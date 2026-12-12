@@ -4,7 +4,9 @@ import { cadEngineHttp } from '../../../common/resilience/engine-http';
 import type { DrawingReadingView } from '../../../modules/bom-items/services/feature-tolerance.service';
 import { DRAWING_PREFIX, GENERATED_PREFIX, NcProgramService } from '../../../modules/bom-items/services/nc-program.service';
 
-jest.mock('../../../common/resilience/engine-http', () => ({ cadEngineHttp: { post: jest.fn() } }));
+jest.mock('../../../common/resilience/engine-http', () => ({
+  ...jest.requireActual<Record<string, unknown>>('../../../common/resilience/engine-http'), cadEngineHttp: { post: jest.fn() },
+}));
 const post = cadEngineHttp.post as jest.Mock;
 
 // A made-up milled part on a made-up mill. Every database read answers from `tables`; every write is recorded.
@@ -225,6 +227,29 @@ describe('NC programs generated from a part\'s 3D model', () => {
     ]);
   });
 
+  it('plans a lathe + mill route on its lathe, though the mill\'s line runs longer: the part is turned, not milled whole', async () => {
+    const forms: string[] = [];
+    post.mockImplementation(async (url: string, form: { getBuffer?: () => Buffer }) => {
+      forms.push(form.getBuffer ? form.getBuffer().toString('latin1') : '');
+      return url.endsWith('/cam/generate') ? { data: GENERATION } : timesAnswer(form, { total_s: 10 });
+    });
+    // As Apply writes the route: every line notes it, and the route is named by its lathe's class.
+    const notes = 'auto_fill_from_route:2_axis_lathe';
+    const { svc, writes } = service({
+      item: { familyClassification: 'turned' },
+      lines: [
+        { mhr_id: 'mill', machine_name: 'Test Mill', machine_class: '3_axis_mill', cycle_time: 400, notes },
+        { mhr_id: 'lathe', machine_name: 'Test Lathe', machine_class: '2_axis_lathe', cycle_time: 60, notes },
+      ],
+      machines: { mill: MILL, lathe: LATHE },
+    });
+    await svc.generate(input);
+    expect(forms[0]).toMatch(/name="kind"\r\n\r\nlathe/);
+    const inserts = writes.filter((w) => w.op === 'insert').map((w) => w.value as { kind: string; machine: { name: string } });
+    expect(inserts.length).toBeGreaterThan(0);
+    expect(inserts.every((r) => r.kind === 'lathe' && r.machine.name === 'Test Lathe')).toBe(true);
+  });
+
   it('mills from the piece the quote buys: the costing\'s stock goes to the engine, and none when the costing chooses none', async () => {
     const forms: string[] = [];
     post.mockImplementation((url: string, form: { getBuffer?: () => Buffer }) => {
@@ -240,6 +265,34 @@ describe('NC programs generated from a part\'s 3D model', () => {
     forms.length = 0;
     await svc.generate(input);
     expect(forms[0]).not.toMatch(/name="stock_mm"/);
+  });
+
+  it('turns from the bar or tube the quote buys: the lathe is asked for its stock, and a tube\'s bore goes with it', async () => {
+    const forms: string[] = [];
+    post.mockImplementation((url: string, form: { getBuffer?: () => Buffer }) => {
+      forms.push(form.getBuffer ? form.getBuffer().toString('utf8') : '');
+      return Promise.resolve(url.endsWith('/cam/generate') ? { data: { ...GENERATION, kind: 'lathe' } } : timesAnswer(form, { total_s: 10 }));
+    });
+    const { svc } = service({ machine: LATHE, item: { familyClassification: 'turned' } });
+    const camStockOf = jest.fn(async (..._asked: unknown[]) => ({ form: 'round_tube', sizesMm: [90, 90, 26.4] as [number, number, number], boreMm: 60 }));
+    Object.assign(svc, { moduleRef: { get: () => ({ camStockOf }) } });
+    await svc.generate(input);
+    expect(camStockOf.mock.calls[0]?.[3]).toBe('lathe');
+    expect(forms[0]).toMatch(/name="stock_mm"\r\n\r\n\[90,90,26.4\]\r\n/);
+    expect(forms[0]).toMatch(/name="stock_bore_mm"\r\n\r\n60\r\n/);
+  });
+
+  it('plans a part with no saved cost for the machine of the route an Apply would write, so its first cost has its cutting time', async () => {
+    post.mockImplementation((url: string, form: unknown) => Promise.resolve(url.endsWith('/cam/generate') ? { data: GENERATION } : timesAnswer(form, { total_s: 10 })));
+    const { svc, writes } = service({ lines: [], machines: { 'mhr-route': MILL } });
+    const camMachineOf = jest.fn(async () => 'mhr-route');
+    Object.assign(svc, { moduleRef: { get: () => ({ camStockOf: async () => null, camMachineOf }) } });
+    await svc.generate(input);
+    expect(camMachineOf).toHaveBeenCalledWith('item-1', 'user-1', 'token', undefined);
+    expect(writes.filter((w) => w.table === 'bom_item_nc_programs' && w.op === 'insert')).toHaveLength(2);
+    // With no route to take a machine from either (no place the part is made in), there is still nothing to time on.
+    camMachineOf.mockResolvedValueOnce(null as never);
+    await expect(svc.generate(input)).rejects.toThrow("this part's applied route has no CNC mill or lathe");
   });
 
   it('sends what the drawing asks of the milling (precision), and nothing when it asks nothing', async () => {

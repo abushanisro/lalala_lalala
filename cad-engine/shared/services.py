@@ -69,8 +69,9 @@ class StepReader:
             # Get shape
             shape = reader.OneShape()
             
-            if shape.IsNull():
-                raise StepReadError("STEP file contains no valid shapes")
+            # A STEP file with no solid in it (a specification or a placeholder) transfers nothing: OneShape() is None.
+            if shape is None or shape.IsNull():
+                raise StepReadError("STEP file contains no solid geometry")
             
             logger.info(f"Successfully read STEP file - Shape type: {shape.ShapeType()}")
             return shape

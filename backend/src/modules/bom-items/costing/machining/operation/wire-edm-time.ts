@@ -80,6 +80,8 @@ export interface WireCut {
   thicknessMm: number;
   opening: string | null;
   count: number;
+  /** The wire's path when it is not a slot's (an inside corner's cut): stated as it is, with how it was worked out. */
+  path?: { pathMm: number; how: string };
 }
 
 /** The wire's path round one slot: along it for a slit, else its outline (a slot with round ends: 2 (L - W) + pi W). */
@@ -106,7 +108,7 @@ export interface WireCutTime {
 
 /** One group of slots: its cuts timed on the machine's table. */
 export function wireCutTime(cut: WireCut, cuts: number, tech: WireEdmTech): WireCutTime {
-  const { pathMm, how } = cutPathMm(cut);
+  const { pathMm, how } = cut.path ?? cutPathMm(cut);
   const areaRate = areaRateAt(tech, cut.thicknessMm);
   const roughFeed = areaRate / cut.thicknessMm;                       // mm/min along the path
   const roughS = (pathMm / roughFeed) * 60;

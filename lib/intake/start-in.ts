@@ -2,10 +2,11 @@
  * Where a new job on the New page is costed before the person says otherwise: a country, and the region of it whose machine, labour
  * and power rates the cost uses.
  *
- * It is India and Hosur (the owner's decision of 2026-12-09: a new job is costed in the India scenario, region Hosur, in rupees, without
- * being asked). A deployment for someone else sets NEXT_PUBLIC_DEFAULT_FACTORY and NEXT_PUBLIC_DEFAULT_REGION; a factory the
- * application does not have ("ask") makes the place be asked each time, as it was before. What the person writes ("made in Germany")
- * and what they choose always rule over it.
+ * It is India, in its default region (Pune, Maharashtra: cost_regions.is_default), in rupees, without being asked (the owner's
+ * decisions of 2026-12-09: a new job is costed in the India scenario; "keep Pune and Maharashtra as default", replacing Hosur). A
+ * deployment for someone else sets NEXT_PUBLIC_DEFAULT_FACTORY and NEXT_PUBLIC_DEFAULT_REGION; a factory the application does not have
+ * ("ask") makes the place be asked each time, as it was before. What the person writes ("made in Germany") and what they choose always
+ * rule over it.
  *
  * Pure: the lists are handed in.
  */
@@ -17,7 +18,8 @@ export const NOWHERE: StartIn = { location: "", region: "", regionName: "", curr
 
 export const CONFIGURED_START = {
   location: (process.env.NEXT_PUBLIC_DEFAULT_FACTORY ?? "India").trim(),
-  region: (process.env.NEXT_PUBLIC_DEFAULT_REGION ?? "Hosur").trim(),
+  // None named: the country's own default region, as the database states it (Pune for India), never a second default held here.
+  region: (process.env.NEXT_PUBLIC_DEFAULT_REGION ?? "").trim(),
 };
 
 const plain = (value: string): string => value.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();

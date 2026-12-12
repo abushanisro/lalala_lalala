@@ -47,6 +47,25 @@ export function liveToolHoles(features: readonly MachiningFeatureLike[] | null |
   return [...byKey.values()].sort((a, b) => (a.why === b.why ? a.diameterMm - b.diameterMm : a.why === 'cross' ? -1 : 1));
 }
 
+/**
+ * A part's drilled-hole groups, split between a lathe with no live tool and the mill that follows it: the holes a live tool would drill
+ * (liveToolHoles: cross and off-axis, by diameter and count) are the mill's, the rest stay on the lathe. Both lists come from the same
+ * CAD holes, so a diameter matches exactly; a diameter drilled both on and off the axis is divided by count.
+ */
+export function splitHoleGroups<G extends { diameter_mm: number; count: number }>(
+  groups: readonly G[], live: readonly LiveToolHole[],
+): { onAxis: G[]; offAxis: G[] } {
+  const onAxis: G[] = [];
+  const offAxis: G[] = [];
+  for (const g of groups) {
+    const liveCount = live.filter((h) => Math.abs(h.diameterMm - g.diameter_mm) < 1e-6).reduce((sum, h) => sum + h.count, 0);
+    const away = Math.min(g.count, liveCount);
+    if (away > 0) offAxis.push(away === g.count ? g : { ...g, count: away });
+    if (g.count - away > 0) onAxis.push(away === 0 ? g : { ...g, count: g.count - away });
+  }
+  return { onAxis, offAxis };
+}
+
 /** The feature types a lathe mills, having no turning or drilling tool for them: a keyway that is not broached, a slot, and a flat. */
 export const LATHE_MILLED_FEATURE_TYPES = ['Keyway', 'Slot', 'Flat'] as const;
 export type LatheMilledFeatureType = (typeof LATHE_MILLED_FEATURE_TYPES)[number];
@@ -97,7 +116,7 @@ const describeMilled = (milled: readonly LiveToolMilledFeature[]): string =>
   milled.map((m) => `${m.count} ${m.type.toLowerCase()}${m.count === 1 ? '' : 's'}`).join(' and ');
 
 /** What the live tool does on the part: "mill the part's 1 keyway and drill its 2 cross holes (2x Ø2.5)". */
-const describe = (work: LiveToolWork): string => [
+export const describeLiveToolWork = (work: LiveToolWork): string => [
   work.milled.length > 0 ? `mill the part's ${describeMilled(work.milled)}` : null,
   work.holes.length > 0 ? `drill ${work.milled.length > 0 ? 'its' : 'the part\'s'} ${describeHoles(work.holes)}` : null,
 ].filter(Boolean).join(' and ');
@@ -117,11 +136,11 @@ export function liveToolingVerdict(
   if (kw === 0) {
     return {
       capable: false,
-      warnings: [`${machineName} has no live-tool spindle (memory/Machining/machine): it cannot ${describe(work)}; a lathe with live tooling (C/Y axis) or a mill is needed.`],
+      warnings: [`${machineName} has no live-tool spindle (memory/Machining/machine): it cannot ${describeLiveToolWork(work)}; a lathe with live tooling (C/Y axis) or a mill is needed.`],
     };
   }
   return {
     capable: true,
-    warnings: [`Live tooling of ${machineName} is not on file: whether it can ${describe(work)} is not checked.`],
+    warnings: [`Live tooling of ${machineName} is not on file: whether it can ${describeLiveToolWork(work)} is not checked.`],
   };
 }

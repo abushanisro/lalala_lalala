@@ -54,8 +54,22 @@ const NO_CAD_EXTRACTOR: ReadonlySet<string> = new Set(['assembly', 'part_assembl
  */
 const ROUTED_AS_COSTED: ReadonlySet<string> = new Set([...NO_CAD_EXTRACTOR, 'pcb'])
 
+/**
+ * The catalogue group the machining operations, mills and lathes are filed under: the route Stock Machining runs. It is not a Process of
+ * its own (user decision 2026-12-11; the backend's MACHINING_ROUTE_GROUP, part-family-process-group.ts): machining a part and stock
+ * machining it are one Process, so a part saved as Machining before is a Stock Machining part.
+ */
+const MACHINING_ROUTE_GROUP = 'Machining';
+const STOCK_MACHINING = 'Stock Machining';
+
+/** A part's Process as it is shown and chosen: a process group as it is, and Stock Machining for one saved as Machining. */
+export function asProcess<T extends string | null | undefined>(group: T): T | typeof STOCK_MACHINING {
+  return group === MACHINING_ROUTE_GROUP ? STOCK_MACHINING : group;
+}
+
+/** The Process a part of a CAD family is shown as: its family's process group, and Stock Machining for a machined part. */
 export function familyToProcessGroupLabel(family: string | null | undefined): string | null {
-  return (family && FAMILY_HINT_TO_PROCESS_GROUP[family]) || null;
+  return asProcess((family && FAMILY_HINT_TO_PROCESS_GROUP[family]) || null);
 }
 
 /**
@@ -161,17 +175,17 @@ export function isProcessGroupOffered(group: string, scope: readonly string[] = 
   if (scope.length === 0) return true;
   const own = Object.entries(FAMILY_HINT_TO_PROCESS_GROUP).filter(([, g]) => g === group).map(([family]) => family);
   const families = own.length > 0 ? own : COSTED_AS_FAMILIES[group] ?? [];
-  return families.length > 0 && families.every((family) => scope.includes(familyToProcessGroupLabel(family) ?? ''));
+  return families.length > 0 && families.every((family) => scope.includes(FAMILY_HINT_TO_PROCESS_GROUP[family] ?? ''));
 }
 
 /**
  * Primary process_group options from the live process catalog rows. A Process this deployment does not cost is left out: the
- * backend would leave a part set to it "not costed".
+ * backend would leave a part set to it "not costed". So is the Machining group: it is Stock Machining's route, not a Process.
  */
 export function processGroupOptionsFrom(mappings: { processGroup: string }[] | undefined, scope: readonly string[] = SCOPED_PROCESS_GROUPS): string[] {
   const groups = new Set<string>();
   for (const m of mappings ?? []) {
-    if (!PROCESS_GROUP_EXCLUDE.has(m.processGroup) && isProcessGroupOffered(m.processGroup, scope)) groups.add(m.processGroup);
+    if (!PROCESS_GROUP_EXCLUDE.has(m.processGroup) && m.processGroup !== MACHINING_ROUTE_GROUP && isProcessGroupOffered(m.processGroup, scope)) groups.add(m.processGroup);
   }
   return Array.from(groups).sort((a, b) => a.localeCompare(b));
 }

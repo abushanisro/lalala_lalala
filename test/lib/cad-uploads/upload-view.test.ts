@@ -4,7 +4,7 @@ import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 import type { AssemblyNode, CadUpload } from '@/lib/api/cad-uploads';
-import { MESH_EXTENSIONS, NATIVE_CAD_FORMATS, PACKED_ARCHIVES, PARASOLID_EXTENSIONS, isMesh, UPLOAD_CARD_ACCEPT, convertedLine, describeFailure, extensionOf, isInFlight, isPackedArchive, isParasolid, isReadUpload, madeLine, nativeCadFormat, rejectedFileMessage, summarize, visibleRows } from '@/lib/cad-uploads/upload-view';
+import { MESH_EXTENSIONS, NATIVE_CAD_FORMATS, PACKED_ARCHIVES, PARASOLID_EXTENSIONS, isMesh, UPLOAD_CARD_ACCEPT, convertedLine, isDrawingFile, packNameOf, sendingOf, describeFailure, extensionOf, isInFlight, isPackedArchive, isParasolid, isReadUpload, madeLine, nativeCadFormat, rejectedFileMessage, summarize, visibleRows } from '@/lib/cad-uploads/upload-view';
 
 const node = (name: string, kind: AssemblyNode['kind'], quantity = 1, children: AssemblyNode[] = []): AssemblyNode => ({
   definition: name, name, kind, quantity, file: 'a.step', children,
@@ -250,5 +250,33 @@ describe('a done upload with a part created without its model', () => {
     const upload = { status: 'done', createdItemIds: ['a', 'b'], result: { report: { parts: [], inputs: [], problems: [] }, skipped: [],
       withoutModel: [{ definition: '0:2', name: 'Front cover', reason: 'Its own 3D model is too large to keep (over 50 MB), so Front cover was created without one.' }] } };
     expect(summarize(upload as never).warnings).toEqual(['Its own 3D model is too large to keep (over 50 MB), so Front cover was created without one.']);
+  });
+});
+
+describe('drawings dropped on the upload card', () => {
+  const f = (name: string) => ({ name });
+
+  it('are offered and told from models by their kind', () => {
+    const offered = Object.values(UPLOAD_CARD_ACCEPT).flat();
+    for (const extension of ['.pdf', '.png', '.jpg', '.jpeg']) expect(offered).toContain(extension);
+    expect(['spec.PDF', 'a.png', 'b.JPG', 'c.jpeg', 'd.step', 'e.zip'].map(isDrawingFile)).toEqual([true, true, true, true, false, false]);
+  });
+
+  it('go in one zip with the loose models dropped beside them, so each is paired by name; a zip goes as it is', () => {
+    const [bracket, sheet, coating, pack] = [f('Bracket.step'), f('Bracket.pdf'), f('Coating spec.pdf'), f('rest.zip')];
+    expect(sendingOf([bracket, sheet, coating, pack])).toEqual({ packed: [bracket, sheet, coating], alone: [pack] });
+    expect(sendingOf([sheet, coating])).toEqual({ packed: [sheet, coating], alone: [] });
+  });
+
+  it('change nothing in a drop without one: every file is sent on its own', () => {
+    const files = [f('a.step'), f('b.x_t'), f('c.zip')];
+    expect(sendingOf(files)).toEqual({ packed: [], alone: files });
+  });
+
+  it("name the zip after what it holds", () => {
+    expect(packNameOf([f('Bracket.step'), f('Bracket.pdf')])).toBe('Bracket with drawings.zip');
+    expect(packNameOf([f('a.pdf')])).toBe('1 drawing.zip');
+    expect(packNameOf([f('a.pdf'), f('b.png')])).toBe('2 drawings.zip');
+    expect(packNameOf([f('a.step'), f('b.step'), f('a.pdf')])).toBe('2 models and 1 drawing.zip');
   });
 });

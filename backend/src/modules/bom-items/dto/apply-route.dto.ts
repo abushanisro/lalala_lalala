@@ -75,6 +75,9 @@ export const VALID_ROUTE_IDS: RouteId[] = [
  */
 export const AUTO_ROUTE_ID = 'auto';
 
+/** How the operations of a route built in the Workflow Builder are marked (process_cost_records.notes, followed by the part's id). */
+export const CUSTOM_ROUTE_NOTE = 'auto_fill_from_custom_route:';
+
 export class ApplyRouteDto {
   @IsString()
   @IsIn([...VALID_ROUTE_IDS, AUTO_ROUTE_ID])

@@ -55,3 +55,24 @@ describe('buildProcessTree: how many times the part is held', () => {
     expect(byLabel(tree, 'Rough Turning')?.setups).toBeUndefined();
   });
 });
+
+// A line the part's CAM programs time keeps the CAD features it makes as its rows (backend milledFeatureRows, tapThreadGroups). The line
+// has one time, its programs': a row names its feature and lights it, and states no time of its own.
+describe('buildProcessTree: the features of a CAM-timed step', () => {
+  const camTime = { source: 'generated', programs: ['live-tool-1.nc'], machineName: 'Lathe A', operations: [], calculatorMin: null, unreachedPct: 0 };
+  const slots = { name: 'Slot Milling // Slot ×2', timeSec: 4, featureType: 'Slot', count: 2, featureIds: ['Slot-radial_c9'], faceIds: [4, 5, 6, 7] };
+  const graph = { classification: { family: 'turned' }, feature_graph_v2: { features: [{ id: 'Slot-radial_c9', feature_type: 'Slot', variant: 'radial', occurrences: [{}, {}, {}] }] } } as unknown as FeatureGraph;
+  const rows = (over: Record<string, unknown>) => {
+    const tree = buildProcessTree(item, graph, summary, 'USA', undefined, cost({ processLines: [line({ process: 'Bulk Milling', featureBreakdown: [slots], ...over })] }));
+    return byLabel(tree, 'Bulk Milling')?.children ?? [];
+  };
+
+  it('lists the slots it mills, lighting their own faces, with no calculator time', () => {
+    expect(rows({ camTime })).toMatchObject([{ label: 'Slot Milling // Slot ×2', faceOccurrences: [[4, 5, 6, 7]], attrs: [] }]);
+  });
+
+  it('a step its calculators time states each row\'s time', () => {
+    expect(rows({})).toMatchObject([{ label: 'Slot Milling // Slot ×2', faceOccurrences: [[4, 5, 6, 7]], attrs: [{ name: 'Time', value: '4 sec' }] }]);
+  });
+});
+

@@ -45,6 +45,7 @@ class RecessedFloors:
         topexp.MapShapes(shape, TopAbs_FACE, self._faces)
         self._edge_faces = TopTools_IndexedDataMapOfShapeListOfShape()
         topexp.MapShapesAndAncestors(shape, TopAbs_EDGE, TopAbs_FACE, self._edge_faces)
+        self._edge_points: Dict[int, np.ndarray] = {}
 
     def _edges(self, face: Any) -> List[Any]:
         from OCC.Core.TopAbs import TopAbs_EDGE  # type: ignore
@@ -67,17 +68,35 @@ class RecessedFloors:
             it.Next()
         return out
 
+    def _points_on_edges(self, face: Any) -> np.ndarray:
+        """
+        The points sampled along a face's edges, one row each. They are the face's own, whatever floor asks about it, and a wall stands
+        beside many floors (and every floor fillet's neighbours are asked about again): sampled once per face and kept.
+        """
+        from OCC.Core.BRepAdaptor import BRepAdaptor_Curve  # type: ignore
+        key = self._faces.FindIndex(face)
+        points = self._edge_points.get(key)
+        if points is None:
+            rows: List[Tuple[float, float, float]] = []
+            for edge in self._edges(face):
+                curve = BRepAdaptor_Curve(edge)
+                lo, hi = curve.FirstParameter(), curve.LastParameter()
+                for k in range(_SAMPLES):
+                    p = curve.Value(lo + (hi - lo) * k / (_SAMPLES - 1))
+                    rows.append((p.X(), p.Y(), p.Z()))
+            points = np.array(rows, dtype=float).reshape(-1, 3)
+            if key:  # a face of another shape has no index here: nothing to keep it under
+                self._edge_points[key] = points
+        return points
+
     def _rise(self, face: Any, origin: Tuple[float, float, float], normal: Tuple[float, float, float]) -> float:
         """The highest point of a face above the plane through origin, along normal (from its edges)."""
-        from OCC.Core.BRepAdaptor import BRepAdaptor_Curve  # type: ignore
-        best = float("-inf")
-        for edge in self._edges(face):
-            curve = BRepAdaptor_Curve(edge)
-            lo, hi = curve.FirstParameter(), curve.LastParameter()
-            for k in range(_SAMPLES):
-                p = curve.Value(lo + (hi - lo) * k / (_SAMPLES - 1))
-                best = max(best, (p.X() - origin[0]) * normal[0] + (p.Y() - origin[1]) * normal[1] + (p.Z() - origin[2]) * normal[2])
-        return best
+        points = self._points_on_edges(face)
+        if not len(points):
+            return float("-inf")
+        # Term by term in the order it was always summed, so the height is the same number to the last digit.
+        height = (points[:, 0] - origin[0]) * normal[0] + (points[:, 1] - origin[1]) * normal[1] + (points[:, 2] - origin[2]) * normal[2]
+        return float(height.max())
 
     def measure(self, face: Any) -> Optional[Dict[str, Any]]:
         """The floor measurements of a planar face, or None when it is not planar."""

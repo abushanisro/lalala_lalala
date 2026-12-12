@@ -72,8 +72,11 @@ export interface WorkholdingToolingInput {
   amortizationParts: number | null;
   /** The piece the machine starts from: its largest dimension, a bar's diameter, a tube's bore. */
   piece: { largestMm: number | null; barDiameterMm: number | null; tubeIdMm: number | null };
-  /** A turned part's largest turned diameter and its length along the turning axis. */
-  turned: { diameterMm: number; lengthMm: number } | null;
+  /**
+   * A turned part's largest turned diameter and its length along the turning axis, and the hole through the whole part on that axis
+   * (the largest round that passes it) where it has one: what a mandrel holds a part cut from solid bar by.
+   */
+  turned: { diameterMm: number; lengthMm: number; throughBoreMm?: number | null } | null;
   /** The setup time of the route's own machine, minutes: what setting it up to make a one-off item takes. Null: none on file. */
   machineSetup: { minutes: number; source: string; ref?: SourceRef } | null;
   time: WorkholdingCutTimer;
@@ -191,9 +194,13 @@ function mandrel(input: WorkholdingToolingInput, setup: number): MachiningWorkho
   const key = `mandrel-setup-${setup}`;
   const description = `Mandrel (setup ${setup})`;
   const none = (why: string, steps: CalculationTraceStep[] = []) => notCosted(key, 'mandrel', setup, description, why, input.amortizationParts, steps);
-  const boreMm = input.piece.tubeIdMm;
+  // The bore it holds the part by: a tube's own, else the hole through the part on its turning axis, which the first holding makes.
+  const tubeMm = input.piece.tubeIdMm;
+  const ofTube = tubeMm != null && tubeMm > 0;
+  const boreMm = ofTube ? tubeMm : (input.turned?.throughBoreMm ?? null);
+  const boreSource = ofTube ? 'The bore of the tube the part is cut from' : 'CAD: the hole through the whole part on its turning axis (the largest round that passes it)';
   const lengthMm = input.turned?.lengthMm ?? null;
-  if (boreMm == null || !(boreMm > 0)) return none('the bore the mandrel holds the part by is not on file (only a tube\'s bore is measured).');
+  if (boreMm == null || !(boreMm > 0)) return none('the part has no bore for a mandrel to hold it by: its stock is not a tube, and no hole goes through it on its turning axis.');
   if (lengthMm == null || !(lengthMm > 0)) return none('the part\'s length along its turning axis is not on file.');
   const { stock, mandrelBar: bar, buildRate } = input.shop;
   if (!stock) return none('the stock model\'s reference is not staged, so the mandrel\'s bar could not be sized.');
@@ -211,14 +218,14 @@ function mandrel(input: WorkholdingToolingInput, setup: number): MachiningWorkho
   const massKg = (option.purchasedVolumeMm3 / 1e9) * bar.densityKgM3;
   const barUsd = massKg * bar.pricePerKgUsd;
   const geometry: Record<string, CalcSeed> = {
-    'Turned Diameter': { value: boreMm, source: 'The mandrel\'s diameter: the bore of the tube it holds' },
+    'Turned Diameter': { value: boreMm, source: `The mandrel's diameter: the bore it holds the part by (${ofTube ? 'the tube\'s' : 'the hole through the part'})` },
     'Turned Length': { value: lengthMm, source: 'The mandrel\'s length: the part\'s length along its turning axis' },
     'Bar Diameter': { value: barMm, source: `The bar the stock model cuts the mandrel from (${option.sizeLabel})` },
   };
   const rough = input.time('Rough Turning', bar.material, geometry);
   const finish = input.time('Finish Turning', bar.material, geometry);
   const steps: CalculationTraceStep[] = [
-    inputStep('Mandrel diameter', 'mm', boreMm, 'The bore of the tube the part is cut from'),
+    inputStep('Mandrel diameter', 'mm', boreMm, boreSource),
     inputStep('Mandrel length', 'mm', lengthMm, 'The part\'s length along its turning axis'),
     inputStep('Bar stock', null, option.sizeLabel, `The stock model's round bar for that cylinder (${bar.material}), as for any turned part`),
     inputStep('Bar bought', 'kg', massKg, `The bar bought for one mandrel (${Math.round(option.purchasedVolumeMm3).toLocaleString('en-US')} mm³) x ${bar.densityKgM3} kg/m³`),

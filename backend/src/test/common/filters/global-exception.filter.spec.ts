@@ -14,6 +14,7 @@ import {
 
 import { GlobalExceptionFilter } from '../../../common/filters/global-exception.filter';
 import { TryAgainLaterException } from '../../../common/http/try-again-later.exception';
+import { cadEngineNotAnswering } from '../../../modules/bom-items/services/auto-fill.service';
 
 describe('GlobalExceptionFilter', () => {
   it('never logs or echoes the query string', () => {
@@ -132,6 +133,14 @@ describe('GlobalExceptionFilter', () => {
         .toMatchObject({ status: 503, code: 'AI_DISABLED', detail: 'AI features are switched off by the operator.' });
       expect(send(new TryAgainLaterException(HttpStatus.SERVICE_UNAVAILABLE, 'The server is busy. Try again in a minute.', 60)).body)
         .toMatchObject({ status: 503, detail: 'The server is busy. Try again in a minute.' });
+    });
+
+    it('says that the CAD engine is not answering in those words, not as an unexplained failure with a reference', () => {
+      const { body } = send(cadEngineNotAnswering('bracket.step', 'analysed'));
+      expect(body).toMatchObject({
+        status: 503, code: 'CAD_ENGINE_NOT_ANSWERING',
+        detail: 'The CAD engine is not answering, so bracket.step was not analysed. Nothing is wrong with the file: try again in a minute.',
+      });
     });
 
     it('leaves client errors (4xx) as they are', () => {

@@ -7,6 +7,7 @@
 // Port of cad-engine/shared/assembly.py.
 #pragma once
 
+#include <array>
 #include <map>
 #include <string>
 #include <vector>
@@ -26,6 +27,9 @@ struct Node {
   std::string name;
   Kind kind = Kind::Part;
   long quantity = 1;
+  // Where each instance sits in its parent's frame, one entry per instance: the matrix row by row (r11 .. r33), then the
+  // translation (tx ty tz) in mm. Empty for a root. As cad-engine/shared/assembly.py Node.placements.
+  std::vector<std::array<double, 12>> placements;
   std::vector<Node> children;  // empty unless kind == Assembly
 };
 

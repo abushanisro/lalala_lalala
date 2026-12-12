@@ -1,6 +1,7 @@
 import { type BOMItem, type PlasticDfmView } from '@/lib/api/hooks/useBOMItems';
 import { isSupersededPlasticCheck, isSupersededPlasticWarning, plasticDfmReadiness } from '@/lib/dfm/plastic-superseded';
 import {
+  asProcess,
   familyToProcessGroupLabel,
 } from '@/lib/features/process-group';
 import type { FeatureGraph } from '@/lib/types/manufacturing';
@@ -21,7 +22,7 @@ export function costedGrade(item: { materialGrade?: string | null; material?: st
 export function partProcessGroup(item: BOMItem, fg: FeatureGraph | null | undefined): string | null {
   // || on purpose: a blank saved choice falls back to the family, like an absent one
   // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing, @typescript-eslint/no-unnecessary-condition
-  return (item.scenarioOverrides?.processGroup as string | undefined) || familyToProcessGroupLabel(item.familyClassification ?? fg?.classification?.family) || null;
+  return asProcess(item.scenarioOverrides?.processGroup as string | undefined) || familyToProcessGroupLabel(item.familyClassification ?? fg?.classification?.family) || null;
 }
 
 /** The applied route is no longer one the engine offers for this part (the part's process changed since). */

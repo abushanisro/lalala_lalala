@@ -1,5 +1,5 @@
 import { ApiProperty, ApiPropertyOptional, PartialType } from '@nestjs/swagger';
-import { IsString, IsOptional, IsUUID, IsNumber, IsEnum, IsPositive, Min, Max, IsIn, registerDecorator, ValidationOptions, ValidationArguments } from 'class-validator';
+import { IsArray, IsString, IsOptional, IsUUID, IsNumber, IsEnum, IsPositive, Min, Max, IsIn, registerDecorator, ValidationOptions, ValidationArguments } from 'class-validator';
 import { PAGE_LIMIT_PICKER_MAX } from '../../../common/dto/page-query';
 import { Type } from 'class-transformer';
 
@@ -159,6 +159,11 @@ export class CreateBOMItemDto {
   @IsOptional()
   @IsString()
   fileStepPath?: string;
+
+  @ApiPropertyOptional({ description: 'Where each instance of this part sits in its parent: 12 numbers per instance (rotation row by row, then translation in mm)', type: 'array', items: { type: 'array', items: { type: 'number' } } })
+  @IsOptional()
+  @IsArray()
+  instancePlacements?: number[][];
 
   @ApiPropertyOptional({ example: 'file-path-2d.pdf' })
   @IsOptional()

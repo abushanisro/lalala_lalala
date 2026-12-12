@@ -1,5 +1,5 @@
 import { fetchMachinePool } from '../../../../../../modules/bom-items/costing/shared/capability/machine-selection/selector';
-import { liveToolHoles, liveToolMilledFeatures, liveToolingVerdict } from '../../../../../../modules/bom-items/costing/machining/capability/live-tooling';
+import { liveToolHoles, liveToolMilledFeatures, liveToolingVerdict, splitHoleGroups } from '../../../../../../modules/bom-items/costing/machining/capability/live-tooling';
 
 // R_M-0230-032 lead nut housing, its machining_features as the CAD engine stored them (local database). The two bores on the turning axis
 // need no driven tool; the cross holes do. The off-axis axial bores carry distance_from_axis_mm once the CAD engine exports it for them.
@@ -217,5 +217,17 @@ describe('fetchMachinePool carries each machine\'s live-tool spindle', () => {
     const without = { from: () => ({ select: () => ({ eq: () => ({ not: () => read([]), is: () => read(stripped) }) }) }) };
     const before = await fetchMachinePool(without as never, `live-tooling-src-before-${Date.now()}`);
     for (const c of withColumn) expect(c.capabilitySource).toBe(before.find((b) => b.machineName === c.machineName)!.capabilitySource);
+  });
+});
+
+describe('splitHoleGroups: the holes of a lathe with no live tool and of the mill after it', () => {
+  const groups = [{ diameter_mm: 20, count: 1, depth_mm: 40 }, { diameter_mm: 3.2, count: 2 }, { diameter_mm: 6, count: 3 }];
+  it('gives the mill the holes a live tool would drill and leaves the lathe the rest; a shared diameter is divided by count', () => {
+    const { onAxis, offAxis } = splitHoleGroups(groups, [{ diameterMm: 3.2, count: 2, why: 'cross' }, { diameterMm: 6, count: 2, why: 'off_axis' }]);
+    expect(offAxis).toEqual([{ diameter_mm: 3.2, count: 2 }, { diameter_mm: 6, count: 2 }]);
+    expect(onAxis).toEqual([{ diameter_mm: 20, count: 1, depth_mm: 40 }, { diameter_mm: 6, count: 1 }]);
+  });
+  it('leaves every hole on the lathe when none needs a live tool', () => {
+    expect(splitHoleGroups(groups, [])).toEqual({ onAxis: groups, offAxis: [] });
   });
 });

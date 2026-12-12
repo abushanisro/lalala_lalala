@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { isGeneratedProgram, type NcProgram, type Toolpath } from '@/lib/cam/nc-programs';
 
 import { apiClient } from '../client';
+import { analysisStatusKey } from './useAnalysisStatus';
 import { useAuthEnabledWith } from './useAuthEnabled';
 
 // A part's NC programs, each timed on the machine that cuts it (GET/POST/DELETE /bom-items/:id/nc-programs; generated from the 3D model:
@@ -12,10 +13,14 @@ import { useAuthEnabledWith } from './useAuthEnabled';
 
 const programsKey = (itemId: string | undefined) => ['bom-items', itemId, 'nc-programs'] as const;
 
-/** The part's cost and routes are timed by its programs: asked again after any change to them. */
+/**
+ * The part's cost and routes are timed by its programs: asked again after any change to them. So is its analysis status: the saved cost is
+ * then of other programs, and the page's analysis run (useAutoAnalysis) applies the saved scenario again on the new ones.
+ */
 function costsChanged(queryClient: ReturnType<typeof useQueryClient>, itemId: string): void {
   void queryClient.invalidateQueries({ queryKey: ['bom-items', itemId, 'cost-summary'] });
   void queryClient.invalidateQueries({ queryKey: ['bom-items', itemId, 'route-comparison'] });
+  void queryClient.invalidateQueries({ queryKey: analysisStatusKey(itemId) });
 }
 
 export function useNcPrograms(itemId: string | undefined) {

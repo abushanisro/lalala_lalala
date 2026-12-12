@@ -23,7 +23,7 @@ describe("what the reading of a part's drawing states of its tolerances, kept wi
     const update = db.calls.find((call) => call.op === 'update')!;
     expect(update).toMatchObject({ table: 'bom_items', filters: [['id', 'item-1']] });
     expect(update.payload).toEqual({ drawing_reading: {
-      reader: '4', tolerances: [hole], generalTolerance: 'ISO 2768-mK', holes: [], unsure: [], material: null, shape: null, features: [], questions: [],
+      reader: '5', tolerances: [hole], generalTolerance: 'ISO 2768-mK', holes: [], unsure: [], material: null, shape: null, features: [], questions: [],
       keptAt: expect.any(String) as string,
     } });
   });

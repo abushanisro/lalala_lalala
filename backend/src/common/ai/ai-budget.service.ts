@@ -2,6 +2,7 @@ import { ForbiddenException, HttpException, HttpStatus, Injectable, Logger, Serv
 import { ConfigService } from '@nestjs/config';
 import Anthropic from '@anthropic-ai/sdk';
 
+import { aiServiceRefusal } from './ai-service-errors';
 import { AiAccountService } from './ai-account.service';
 import { monthSpentUsd, reportedSince, type ReportedMonth } from './ai-month-budget';
 import { aiCallCostUsd, aiCallUsage, aiModelPriced } from './ai-pricing';
@@ -354,24 +355,32 @@ export class AiSession {
   async create(params: CreateParams, options?: Anthropic.RequestOptions): Promise<Anthropic.Message> {
     this.budget.assertFilesMaySend(params.messages);
     await this.beforeCall();
-    const message = await this.client.messages.create({ ...params, max_tokens: this.maxTokens }, options);
+    const message = await this.client.messages.create({ ...params, max_tokens: this.maxTokens }, options).catch((error: unknown) => {
+      throw aiServiceRefusal(error) ?? error;
+    });
     await this.budget.record(this.caller, this.useCase, params.model, message.usage, this.subject);
     return message;
   }
 
-  /** Streams one call, handing each text delta to onText. Usage is recorded even when the stream fails or is aborted midway. */
-  async stream(params: StreamParams, onText: (delta: string) => void, options?: Anthropic.RequestOptions): Promise<Anthropic.Message> {
+  /**
+   * Streams one call, handing each text delta to onText and, when the call asks for its thinking to be shown (`thinking.display`
+   * 'summarized'), each delta of that summary to onThinking. Usage is recorded even when the stream fails or is aborted midway.
+   */
+  async stream(
+    params: StreamParams, onText: (delta: string) => void, options?: Anthropic.RequestOptions, onThinking?: (delta: string) => void,
+  ): Promise<Anthropic.Message> {
     this.budget.assertFilesMaySend(params.messages);
     await this.beforeCall();
     const stream = this.client.messages.stream({ ...params, max_tokens: this.maxTokens }, options);
     stream.on('text', onText);
+    if (onThinking) stream.on('thinking', (delta) => { onThinking(delta); });
     let message: Anthropic.Message;
     try {
       message = await stream.finalMessage();
     } catch (error) {
       const partial = stream.currentMessage?.usage;
       if (partial) await this.budget.record(this.caller, this.useCase, params.model, partial, this.subject).catch(() => undefined); // already logged; the call's own error wins
-      throw error;
+      throw aiServiceRefusal(error) ?? error;
     }
     await this.budget.record(this.caller, this.useCase, params.model, message.usage, this.subject);
     return message;

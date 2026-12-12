@@ -2,6 +2,7 @@ import Anthropic from '@anthropic-ai/sdk';
 import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 
+import { withCacheBreakpoint } from './cache-breakpoint';
 import { drawingBlock } from './drawing-readings.service';
 import {
   ASSEMBLY_PLAN_TOOLS, INTAKE_PLAN_SYSTEM, IntakePlanError, MAX_KEPT_FOUND_CHARS, MAX_KEPT_LOOKED_CHARS, MAX_PLAN_ROUNDS, costedGroupsOf, MAX_WEB_SEARCHES, PLAN_ROUNDS_TO_LOOK_UP, PLAN_TOOLS, PLAN_WRAP_UP,
@@ -12,6 +13,7 @@ import { INTAKE_SEARCH_MODEL, PlanSearches, SEARCH_SYSTEM, SEARCH_WEB, SEARCH_WE
 import { IntakeToolRunner } from './intake-tools';
 import { costedHere, processChoices } from './process-choices';
 import { SUGGEST_PROCESSES, SUGGEST_PROCESSES_TOOL, processReviewFrom, type ProcessChoices } from './process-options';
+import { aiProviderError, refusedByAiService } from '../../common/ai/ai-service-errors';
 import { AI_FILES_NOT_SENT, AiBudgetExceededException, AiBudgetService, type AiCaller, type AiSession } from '../../common/ai/ai-budget.service';
 import { BOMItemsService } from '../bom-items/bom-items.service';
 import { BOMsService } from '../boms/boms.service';
@@ -159,7 +161,8 @@ export class IntakePlansService {
           tools,
           // The last round must be words: nothing more is looked up, and the person is told where the plan stands.
           ...(last ? { tool_choice: { type: 'none' as const } } : {}),
-          messages,
+          // The calls of a turn each send the whole conversation: the next reads what the last sent from the cache.
+          messages: withCacheBreakpoint(messages),
         }, delta => { emit({ type: 'text', delta }); }, { signal: requestSignal });
         spend(usage, message.usage);
         emit({ type: 'usage', usage: { ...usage } });
@@ -320,7 +323,7 @@ export class IntakePlansService {
       if (signal.aborted || error instanceof AiBudgetExceededException) throw error;
       if (error instanceof Anthropic.BadRequestError && /web[ _]?search/i.test(error.message)) return { ok: false, off: true, why: 'web search is not switched on for this AI account' };
       this.logger.warn(`intake plan search failed user=${session.caller.userId} cause=${(error as Error | undefined)?.name ?? ''}: ${(error as Error | undefined)?.message ?? ''}`);
-      return { ok: false, why: error instanceof Anthropic.RateLimitError ? 'the AI is busy just now' : 'the search could not be made just now' };
+      return { ok: false, why: aiProviderError(error) instanceof Anthropic.RateLimitError ? 'the AI is busy just now' : 'the search could not be made just now' };
     }
     return searchResultFrom(content);
   }
@@ -358,7 +361,8 @@ function spend(usage: PlanUsage, used: Anthropic.Usage): void {
 
 function errorCode(error: unknown): PlanErrorCode {
   if (error instanceof AiBudgetExceededException) return 'budget_exhausted';
-  if (error instanceof Anthropic.RateLimitError) return 'rate_limited';
-  if (error instanceof Anthropic.APIConnectionError || error instanceof Anthropic.InternalServerError) return 'upstream_unavailable';
+  const raw = aiProviderError(error);
+  if (raw instanceof Anthropic.RateLimitError) return 'rate_limited';
+  if (refusedByAiService(raw)) return 'upstream_unavailable';
   return 'internal';
 }

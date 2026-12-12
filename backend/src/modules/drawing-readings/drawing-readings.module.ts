@@ -5,6 +5,7 @@ import {
   IntakeTitlesController,
 } from './drawing-readings.controller';
 import { DrawingInterpretationService } from './drawing-interpretation.service';
+import { PartDrawingReadService } from './part-drawing-read.service';
 import { DrawingReadingsService } from './drawing-readings.service';
 import { IntakeAnswersService } from './intake-answers.service';
 import { IntakeBriefsService } from './intake-briefs.service';
@@ -12,7 +13,6 @@ import { IntakePicksService } from './intake-picks.service';
 import { IntakePlansService } from './intake-plans.service';
 import { IntakeProcessOptionsService } from './intake-process-options.service';
 import { IntakeTitlesService } from './intake-titles.service';
-import { PartDrawingReadService } from './part-drawing-read.service';
 import { DatabaseModule } from '../../common/database/database.module';
 import { BOMItemsModule } from '../bom-items/bom-items.module';
 import { BOMsModule } from '../boms/boms.module';

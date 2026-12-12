@@ -153,7 +153,7 @@ describe('IntakeAnswersService', () => {
     const part = (options: { processGroup: string; why: string }[]) => ({ parts: [{ part: 'Bracket', refs: ['bracket.png'], understood: 'A small aluminium bracket with two bores.', options }] });
     const create = jest.fn()
       .mockResolvedValueOnce(use('s1', part([{ processGroup: 'Lost Wax', why: 'x' }])))
-      .mockResolvedValueOnce(use('s2', part([{ processGroup: 'Machining', why: 'Two toleranced bores and a low quantity.' }, { processGroup: 'Die Casting', why: 'Fits the alloy; the die does not pay back at this quantity.' }])))
+      .mockResolvedValueOnce(use('s2', part([{ processGroup: 'Stock Machining', why: 'Two toleranced bores and a low quantity.' }, { processGroup: 'Die Casting', why: 'Fits the alloy; the die does not pay back at this quantity.' }])))
       .mockResolvedValueOnce({ stop_reason: 'end_turn', content: [{ type: 'text', text: 'I recommend machining it.' }] });
     const close = jest.fn();
     const answers = new IntakeAnswersService({ open: jest.fn().mockResolvedValue({ create, close }), filesMaySend: () => true } as unknown as AiBudgetService, ...NO_DATA);
@@ -161,7 +161,7 @@ describe('IntakeAnswersService', () => {
     expect(result.answer).toBe('I recommend machining it.');
     expect(result.processes).toEqual({ sources: [], suggestions: [{
       part: 'Bracket', refs: ['bracket.png'], understood: 'A small aluminium bracket with two bores.',
-      options: [{ processGroup: 'Machining', why: 'Two toleranced bores and a low quantity.', available: true }, { processGroup: 'Die Casting', why: 'Fits the alloy; the die does not pay back at this quantity.', available: true }],
+      options: [{ processGroup: 'Stock Machining', why: 'Two toleranced bores and a low quantity.', available: true }, { processGroup: 'Die Casting', why: 'Fits the alloy; the die does not pay back at this quantity.', available: true }],
     }] });
     const [refused] = (create.mock.calls[1] as [Sent])[0].messages[2]?.content as { content: string; is_error?: boolean }[];
     expect(refused).toMatchObject({ is_error: true, content: expect.stringContaining('"Lost Wax" (for Bracket) is not a listed process group.') as string });

@@ -15,8 +15,9 @@
  * 3: every tolerance the drawing states (on a dimension, in a feature control frame), and its general tolerance note.
  * 4: the face each hole is made from, and a turned part's bore depth. The machined features and the open questions are a second reading
  *    of their own (DRAWING_MACHINING_SCHEMA): the answer form of both in one is larger than the model's API takes.
+ * 5: a geometric tolerance says what it is on (the dimension or the feature its frame is attached to), after its frame.
  */
-export const DRAWING_READER_VERSION = '4';
+export const DRAWING_READER_VERSION = '5';
 
 export const PROCESS_FAMILIES = ['machining', 'sheet_metal', 'casting', 'forging', 'plastic_molding', 'other'] as const;
 export type ProcessFamily = (typeof PROCESS_FAMILIES)[number];
@@ -78,7 +79,10 @@ export type GeometricCharacteristic = (typeof GEOMETRIC_CHARACTERISTICS)[number]
 /** One tolerance the drawing states: on a dimension (size), or in a feature control frame (geometric). */
 export interface DrawingTolerance {
   kind: 'size' | 'geometric';
-  /** The callout as written: "Ø4.46 ±0.01", "Ø10 H7", "flatness 0.05", "position Ø0.05 A B". Shown to the person. */
+  /**
+   * The callout as written, shown to the person: "Ø4.46 ±0.01", "Ø10 H7". A geometric tolerance is its frame, then in brackets what
+   * it is on: "⌖ 0.05 A B C (36X Ø6.2 - 15 DEEP)", "⏥ 0.1 (top face, 1060 × 910)". Datums are read from the frame (one-setup-rule.ts).
+   */
   stated: string;
   /** What a geometric tolerance controls; null for a size. */
   characteristic: GeometricCharacteristic | null;
@@ -216,7 +220,7 @@ Rules:
 - tightestToleranceMm is the narrowest tolerance band on any dimension (a dimension of ±0.05 has a band of 0.1). null when no dimension carries its own tolerance.
 - tolerances: one entry for each tolerance the drawing states on a dimension or in a feature control frame. The same callout on several features is one entry with their count.
   - kind is "size" for a dimension with its own tolerance (limits, plus and minus deviations, or a fit class), "geometric" for a feature control frame.
-  - stated is the callout as written.
+  - stated is the callout as written. A size is the dimension with its tolerance ("Ø4.46 ±0.01", "RIB WIDTH = 2 ±0.05"). A geometric tolerance is its feature control frame, then in brackets what the frame is on, in the drawing's own figures: the dimension or hole callout it is attached to, or for a surface the feature and a dimension that tells which one ("⌖ 0.05 A B C (36X Ø6.2 - 15 DEEP)", "⊥ 0.5 A (side wall, 241 high)", "⏥ 0.1 (top face, 1060 × 910)"). A frame alone does not say which feature must hold it. When the drawing does not show what it is on, give the frame alone and set unsure.
   - nominalMm is the dimension it is on (a hole's diameter, a length), and diameter is true when that dimension is a diameter. For a geometric tolerance on a surface that carries no dimension, nominalMm is 0 and diameter is false.
   - bandMm is the width of the tolerance: for a size, the upper deviation minus the lower (±0.01 is 0.02; +0.02/0 is 0.02), or 0 when only a fit class is given; for a geometric tolerance, the width or diameter of its zone.
   - fit is the ISO fit class of a size as written (H7, g6), otherwise "". characteristic is what a geometric tolerance controls, and "none" for a size.

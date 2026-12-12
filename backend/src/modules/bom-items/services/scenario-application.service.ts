@@ -8,7 +8,7 @@ import { BomItemCostingService } from '../bom-item-costing.service';
 import { COST_REGION_KEY, loadCostRegions } from '../costing/shared/region/cost-region';
 import { NO_COST_FEATURE } from '../costing/shared/core/engine-kernel';
 import { CostOverridesService } from './cost-overrides.service';
-import { AUTO_ROUTE_ID } from '../dto/apply-route.dto';
+import { AUTO_ROUTE_ID, CUSTOM_ROUTE_NOTE } from '../dto/apply-route.dto';
 import type { AppliedScenarioState, ApplyScenarioDto, ScenarioApplicationResult } from '../dto/apply-scenario.dto';
 import { MaterialCostSnapshotService } from './material-cost-snapshot.service';
 import { ToolingCostSnapshotService } from './tooling-cost-snapshot.service';
@@ -24,6 +24,8 @@ export interface ScenarioApplicationInput {
   organizationId: string;
   token: string;
   request: ApplyScenarioDto;
+  /** Who asked: a person (the default), or the analysis run bringing the saved cost up to date with a new analysis (reapply). */
+  trigger?: 'person' | 'analysis';
 }
 
 /** The state key on scenario_overrides. Only this service writes it. */
@@ -78,8 +80,11 @@ export class ScenarioApplicationService {
     private readonly audit: AuditService,
     private readonly shownCosts: BomItemCostService,
     private readonly costTables: CostTableService,
-    /** A machined part's CAM programs, generated again when what they were planned from changed (step 3b). Absent in narrow tests. */
-    private readonly camStatuses?: AnalysisStatusService,
+    /**
+     * The part's analysis status: a machined part's CAM programs are generated again when what they were planned from changed (step 3b),
+     * and what the applied cost is worked out from is recorded (step 7). Absent in narrow tests.
+     */
+    private readonly analysisStatuses?: AnalysisStatusService,
     private readonly ncPrograms?: NcProgramService,
   ) {}
 
@@ -193,9 +198,11 @@ export class ScenarioApplicationService {
         }
       }
 
-      // 7. Applied: revision + 1.
+      // 7. Applied: revision + 1, with what the cost was worked out from (the analysis run applies it again when that changes).
+      const costedFrom = await this.analysisStatuses?.costedFrom(await this.bomItems.findOne(id, userId, token), token);
       const scenario: AppliedScenarioState = {
         revision: revision + 1, status: 'applied', startedAt, appliedAt: new Date().toISOString(), analysisVersion: currentFeatureGraphVersion(),
+        ...(costedFrom ? { costedFrom } : {}),
       };
       await this.bomItems.patchScenarioOverrides(id, { [APPLIED_SCENARIO_KEY]: scenario }, token);
       await this.audit.recordBestEffort({
@@ -203,7 +210,7 @@ export class ScenarioApplicationService {
         targetType: 'bom_item',
         targetId: id,
         organizationId,
-        meta: { revision: scenario.revision, route: route.routeId ?? route.mode, material: grade ?? null },
+        meta: { revision: scenario.revision, route: route.routeId ?? route.mode, material: grade ?? null, trigger: input.trigger ?? 'person' },
       });
       // 8. What the BOM shows of the part is made current: its stored cost, and the rolled-up cost of every assembly above it.
       //    Writing the cost records only marks that figure as out of date; left so, the part showed 0.00 in its BOM and every
@@ -228,6 +235,21 @@ export class ScenarioApplicationService {
       await this.fail(id, revision, startedAt, e, token);
       throw e;
     }
+  }
+
+  /**
+   * Applies the part's saved scenario again as it stands: the same place, quantities, material and route (kept), so its cost is worked out
+   * from the part's current analysis and CAM programs. What the analysis run does when those changed since the last apply (the status's
+   * `applied_cost`), so nobody has to press Apply for a cost the app can work out by itself. Against the revision read here: an apply a
+   * person starts meanwhile wins, and this one is refused (scenario_revision_conflict).
+   */
+  async reapply(input: Omit<ScenarioApplicationInput, 'request' | 'trigger'>): Promise<ScenarioApplicationResult> {
+    const item = await this.bomItems.findOne(input.bomItemId, input.userId, input.token);
+    const scenario = (item.scenarioOverrides ?? {}) as Record<string, unknown>;
+    const location = typeof scenario['location'] === 'string' ? scenario['location'].trim() : '';
+    if (!location) throw new BadRequestException('The part has no place it is made in: there is no saved cost to work out again.');
+    const revision = Number((scenario[APPLIED_SCENARIO_KEY] as AppliedScenarioState | undefined)?.revision ?? 0);
+    return this.apply({ ...input, trigger: 'analysis', request: { location, expectedRevision: revision, route: { mode: 'keep' } } });
   }
 
   private async applyRoute(
@@ -276,9 +298,9 @@ export class ScenarioApplicationService {
    */
   /** Generates the part's CAM programs when it needs them and they are missing or stale; why not, when they cannot be. */
   private async camCurrent(input: { id: string; userId: string; organizationId: string; token: string }): Promise<string | null> {
-    if (!this.camStatuses || !this.ncPrograms) return null;
+    if (!this.analysisStatuses || !this.ncPrograms) return null;
     const { id, userId, organizationId, token } = input;
-    const status = await this.camStatuses.forItem(await this.bomItems.findOne(id, userId, token), token);
+    const status = await this.analysisStatuses.forItem(await this.bomItems.findOne(id, userId, token), token);
     if (status.cam !== 'none' && status.cam !== 'stale') return null;
     try {
       await this.ncPrograms.generate({ id, userId, organizationId, token });
@@ -294,7 +316,7 @@ export class ScenarioApplicationService {
     let routeId: string | null = null, custom = false;
     for (const row of (data ?? []) as Array<{ notes: string | null }>) {
       routeId ??= /^auto_fill_from_route:(.+)$/.exec(row.notes ?? '')?.[1] ?? null;
-      if ((row.notes ?? '').startsWith('auto_fill_from_custom_route:')) custom = true;
+      if ((row.notes ?? '').startsWith(CUSTOM_ROUTE_NOTE)) custom = true;
     }
     return { routeId, custom };
   }

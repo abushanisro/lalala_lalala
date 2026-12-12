@@ -161,7 +161,12 @@ export function settled(saved: Omit<SavedDraft, "savedAt">): IntakeDraft {
   }
   const creating = since.some(e => e.kind === "step" && e.key.startsWith("make:"));
   if (creating) {
-    const say = "The page was reloaded while this was being created, so it stopped here. What was already made is in Projects: look there before sending it again.";
+    // What was made is kept in the conversation as it is made (build.ts create): every part already in the BOM is shown, and the ones
+    // not costed can be costed again from there. Before any part was in it, what was made is in Projects.
+    const kept = since.some(e => e.kind === "result");
+    const say = kept
+      ? "The page was reloaded while the parts were being costed, so it stopped here. Every part is in its BOM above: the ones not costed say so, and Cost again costs them."
+      : "The page was reloaded while this was being created, so it stopped here. What was already made is in Projects: look there before sending it again.";
     return { ...settledDraft, thread: [...thread, { kind: "say", id: Date.now(), text: say }], note: saved.note, files: saved.files, build: null };
   }
   // Nothing was created yet: what was sent goes back into the box, unless the person has put something else there since.

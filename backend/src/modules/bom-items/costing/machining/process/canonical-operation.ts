@@ -47,6 +47,8 @@ const MILLING_OPERATION_BY_FEATURE: Readonly<Record<string, string>> = {
   // capability table links it to Milling.
   'Flat:default': 'Rough Milling',
   'Cutout:default': 'Perimeter Milling',
+  // A void (an internal cavity): the reference's machining operation for it is Rough Milling.
+  'Void:default': 'Rough Milling',
   'PlanarFace:default': 'Fine Finish Milling',
   'CurvedWall:default': 'Contouring',
   'CurvedSurface:default': 'Contouring',

@@ -79,6 +79,23 @@ export const RAPID_PROTOTYPING_PROCESS_GROUP = 'Rapid Prototyping';
 export const STOCK_MACHINING_PROCESS_GROUP = 'Stock Machining';
 
 /**
+ * The catalogue group the machining operations, mills and lathes are filed under: the route Stock Machining runs. It is not a Process of
+ * its own (user decision 2026-12-11: machining a part and stock machining it are one Process). A part saved as Machining before, and a
+ * machined part with no Process chosen, is a Stock Machining part.
+ */
+export const MACHINING_ROUTE_GROUP = 'Machining';
+
+/** Whether a machined part's Process is Stock Machining: chosen so, saved as Machining, or not chosen at all. */
+export function isStockMachiningProcess(processGroup: string | null | undefined): boolean {
+  return !processGroup || processGroup === MACHINING_ROUTE_GROUP || processGroup === STOCK_MACHINING_PROCESS_GROUP;
+}
+
+/** The Process a part of a CAD family is given: its family's process group, and Stock Machining for a machined part. */
+export function processOfFamily(family: string): string | undefined {
+  return isMachiningFamily(family) ? STOCK_MACHINING_PROCESS_GROUP : CAD_FAMILY_TO_PROCESS_GROUP[family];
+}
+
+/**
  * The cad-engine family_hint for a machining process that is not one family (cad-engine shared/part_family.py MACHINED_HINT): the part is
  * analysed as a machined part and the geometry picks milled, turned or mill-turn. Not a family: no analysis is stored as it.
  */
@@ -173,8 +190,8 @@ export function processChoiceConflict(
   const chosen = classification?.family;
   const geometric = classification?.geometricFamily;
   if (!chosen || !geometric) return null;
-  const chosenGroup = CAD_FAMILY_TO_PROCESS_GROUP[chosen];
-  const geometricGroup = CAD_FAMILY_TO_PROCESS_GROUP[geometric];
+  const chosenGroup = processOfFamily(chosen);
+  const geometricGroup = processOfFamily(geometric);
   if (!chosenGroup || !geometricGroup || chosenGroup === geometricGroup) return null;
   return `This part's Process is ${chosenGroup}, but its geometry reads as ${geometricGroup} (${geometric}). Set its Process to ${geometricGroup}; reanalyzing as ${chosenGroup} will not change this.`;
 }

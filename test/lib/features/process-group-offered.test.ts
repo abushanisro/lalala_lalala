@@ -21,10 +21,11 @@ const templateLine = fs.readFileSync(path.resolve(process.cwd(), 'env/onprem.env
 const namedByTemplate = (templateLine ?? '').slice('PROCESS_GROUPS='.length).split(',').map((g) => g.trim()).filter(Boolean)
 
 describe('the Processes a part can be set to', () => {
-  it('are every primary process of the catalog where the deployment names no process groups: the list is what it always was', () => {
-    const primary = CATALOG.map((m) => m.processGroup).filter((g) => !SECONDARY.includes(g)).sort((a, b) => a.localeCompare(b))
+  it('are every primary process of the catalog where the deployment names no process groups, but Machining: it is Stock Machining\'s route, not a Process', () => {
+    const primary = CATALOG.map((m) => m.processGroup).filter((g) => !SECONDARY.includes(g) && g !== 'Machining').sort((a, b) => a.localeCompare(b))
     expect(processGroupOptionsFrom(CATALOG, [])).toEqual(primary)
-    expect(primary).toHaveLength(25)
+    expect(primary).toHaveLength(24)
+    expect(primary).toContain('Stock Machining')
     expect(isProcessGroupOffered('Sheet Plastic', [])).toBe(true)
   })
 
@@ -33,9 +34,9 @@ describe('the Processes a part can be set to', () => {
     expect(processGroupOptionsFrom(CATALOG, namedByTemplate)).toEqual(processGroupOptionsFrom(CATALOG, []))
   })
 
-  it('are only the ones the deployment costs where it names some: the same four the backend costs for Machining and Forging', () => {
-    // backend: effective-family.spec.ts pins the same list for the same template line
-    expect(processGroupOptionsFrom(CATALOG, templateScope)).toEqual(['Forging', 'Machining', 'Multi-Spindle Machining', 'Stock Machining'])
+  it('are only the ones the deployment costs where it names some: the ones the backend costs for Machining and Forging, Machining itself being Stock Machining', () => {
+    // backend: effective-family.spec.ts pins the costed list for the same template line
+    expect(processGroupOptionsFrom(CATALOG, templateScope)).toEqual(['Forging', 'Multi-Spindle Machining', 'Stock Machining'])
   })
 
   it('leave out a Process that needs a family the deployment does not cost, and one with no cost model', () => {
@@ -51,6 +52,6 @@ describe('the Processes a part can be set to', () => {
   })
 
   it('are not widened by a secondary group in the list: it scopes the Master Data pages only', () => {
-    expect(processGroupOptionsFrom(CATALOG, [...templateScope, 'Heat Treatment', 'Surface Treatment'])).toEqual(['Forging', 'Machining', 'Multi-Spindle Machining', 'Stock Machining'])
+    expect(processGroupOptionsFrom(CATALOG, [...templateScope, 'Heat Treatment', 'Surface Treatment'])).toEqual(['Forging', 'Multi-Spindle Machining', 'Stock Machining'])
   })
 })

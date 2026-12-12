@@ -19,7 +19,6 @@ import {
   NotFoundException,
   Logger,
   Patch,
-  ServiceUnavailableException,
   UseGuards,
   ParseUUIDPipe,
   ParseEnumPipe,
@@ -60,7 +59,7 @@ import { BomItemCostService } from './services/bom-item-cost.service';
 import { StepConverterService } from './services/step-converter.service';
 import { PartModelFileService } from './services/part-model-file.service';
 import { CADAnalysisService } from './services/cad-analysis.service';
-import { AutoFillService } from './services/auto-fill.service';
+import { AutoFillService, cadEngineNotAnswering } from './services/auto-fill.service';
 import { SecondaryProcessService } from './services/secondary-process.service';
 import { NreService } from './services/nre.service';
 import { resolveCostingInputs } from './costing/shared/physics/costing-inputs';
@@ -524,6 +523,13 @@ export class BOMItemsController {
     await this.blankModelService.remove(id, user.id, token);
   }
 
+  @OrgRole('viewer')
+  @Get(':id/drawing-reading')
+  @ApiOperation({ summary: "What the reading of the part's drawing states (tolerances, general tolerance, holes, unclear values), kept with the part or with a pack's drawing of it; null when none" })
+  async getDrawingReading(@Param('id', ParseUUIDPipe) id: string, @AccessToken() token: string) {
+    return { reading: await this.featureToleranceService.drawingReadingView(id, token) };
+  }
+
   @Put(':id/drawing-reading')
   @ApiOperation({ summary: "Keep what the reading of the part's drawing states with the part: { tolerances, generalTolerance, holes, unsure, material, shape }" })
   async keepDrawingReading(@Param('id', ParseUUIDPipe) id: string, @Body() body: Record<string, unknown>, @AccessToken() token: string) {
@@ -802,6 +808,23 @@ export class BOMItemsController {
     }
     const signedUrl = await this.fileStorageService.getSignedUrl(bomItem.fileDxfPath, 3600);
     return { url: signedUrl };
+  }
+
+  // Registered before the generic route below. The file as it was uploaded (a STEP file stays a STEP file): `file-url/3d` is the
+  // model the part shows, which is the mesh the preview queue made once it is ready.
+  @OrgRole('viewer')
+  @Get(':id/file-url/original')
+  @ApiOperation({ summary: 'Get signed URL for the 3D file exactly as it was uploaded' })
+  @ApiResponse({ status: 200, description: 'Signed URL generated successfully' })
+  async getOriginalFileUrl(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() user: User,
+    @AccessToken() token: string,
+  ): Promise<{ url: string }> {
+    const bomItem = await this.bomItemsService.findOne(id, user.id, token);
+    const path = bomItem.fileStepPath ?? bomItem.file3dPath;
+    if (!path) throw new BadRequestException('No 3D file found for this item');
+    return { url: await this.fileStorageService.getSignedUrl(path, 3600) };
   }
 
   @OrgRole('viewer')
@@ -1347,9 +1370,8 @@ export class BOMItemsController {
         return r;
       }, isServiceUnavailable);
     } catch (e: any) {
-      throw new ServiceUnavailableException(
-        `CAD engine is not reachable, so ${stepFile.originalname} was not processed. Start the CAD engine and try again (${e?.message ?? e}).`,
-      );
+      this.logger.warn(`CAD engine gave no answer for ${stepFile.originalname} (${e?.message ?? e})`);
+      throw cadEngineNotAnswering(stepFile.originalname, 'processed');
     }
 
     if (!cadResponse.ok) {

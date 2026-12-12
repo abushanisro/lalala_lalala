@@ -221,7 +221,7 @@ class TestRoute:
         r = self.post(client, self.step_bytes(tmp_path_factory))
         assert r.status_code == 200, r.text
         body = r.json()
-        assert body["version"] == "cam-gen-10"
+        assert body["version"] == "cam-gen-17"
         assert [p["name"] for p in body["programs"]][:2] == ["SETUP 1 - TOP", "SETUP 2 - BOTTOM, FLIPPED"]
         assert all(read_frame(p["gcode"]) is not None for p in body["programs"])
 
@@ -936,16 +936,127 @@ def _pocket(corner_r, depth, height=30.0):
     return _cut(BRepPrimAPI_MakeBox(100, 80, height).Shape(), fillet.Shape())
 
 
-def test_inside_corners_tighter_than_the_smallest_cutter_are_estimated_as_sinker_edm_not_left_uncosted():
-    """R0.5 corners 10 deep: the D3 leaves (1 - pi/4)(1.5^2 - 0.5^2) mm2 in each, 4 x 10 mm long, 17 mm3: burnt by sinker EDM at the
-    assumed rate (user decision 2026-12-11, "Estimate them": the part was Incomplete for them)."""
-    from cam.generate import EDM_FINISH_MM3_MIN
+def _slitted_plate():
+    """A 60 x 40 plate 10 thick with a slit through it, 1 mm wide and 20 long with full round (R0.5) ends; and the indices of the
+    slit's faces, in the order a face explorer visits the model's (as the part's analysis numbers them)."""
+    from OCC.Core.BRepAlgoAPI import BRepAlgoAPI_Fuse  # type: ignore
+    from OCC.Core.BRepGProp import brepgprop  # type: ignore
+    from OCC.Core.BRepPrimAPI import BRepPrimAPI_MakeCylinder  # type: ignore
+    from OCC.Core.GProp import GProp_GProps  # type: ignore
+    from OCC.Core.TopAbs import TopAbs_FACE  # type: ignore
+    from OCC.Core.TopExp import TopExp_Explorer  # type: ignore
+    from OCC.Core.gp import gp_Ax2, gp_Dir  # type: ignore
+    slit = BRepPrimAPI_MakeBox(gp_Pnt(20.5, 19.5, -1), 19, 1, 12).Shape()
+    for x in (20.5, 39.5):
+        slit = BRepAlgoAPI_Fuse(slit, BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(x, 20, -1), gp_Dir(0, 0, 1)), 0.5, 12).Shape()).Shape()
+    plate = _cut(BRepPrimAPI_MakeBox(60, 40, 10).Shape(), slit)
+    faces, exp, index = [], TopExp_Explorer(plate, TopAbs_FACE), 0
+    while exp.More():
+        props = GProp_GProps()
+        brepgprop.SurfaceProperties(exp.Current(), props)
+        c = props.CentreOfMass()
+        if 19 < c.X() < 41 and 19 < c.Y() < 21 and 1 < c.Z() < 9:        # a wall of the slit, not a face of the plate
+            faces.append(index)
+        exp.Next()
+        index += 1
+    return plate, faces
+
+
+def test_a_feature_another_process_makes_is_neither_cut_nor_estimated_here():
+    """A 1 mm slit through a plate is no cutter's: left alone it is estimated as sinker EDM, on its own faces (the quote lights them).
+    When the part's route cuts the slit by wire EDM, the planner is told its faces: the slit is no work of these programs, so it is
+    costed once, by the wire (2026-12-11: a ring's wire-cut slits were also a Sinker EDM estimate, with no feature on its line)."""
+    plate, slit = _slitted_plate()
+    assert len(slit) >= 4
+    alone = generate(plate, "aluminium")
+    edm = [e for e in alone["estimated"] if e["process"] == "edm"]
+    assert edm and any(set(e.get("face_ids", [])) & set(slit) for e in edm), alone["estimated"]
+    assert all(set(e.get("face_ids", [])) <= set(slit) for e in edm)
+    wired = generate(plate, "aluminium", made_elsewhere=[slit])
+    assert not [e for e in wired["estimated"] if e["process"] == "edm"], wired["estimated"]
+    assert wired["unreached_pct"] <= alone["unreached_pct"]
+    assert not any("tighter than the smallest cutter" in w for w in wired["warnings"]), wired["warnings"]
+    assert any("made by another process" in a for a in wired["assumptions"])
+
+
+def test_each_setup_states_the_side_of_the_part_it_is_cut_from():
+    """The costing counts a machine's clampings from them (a 3 axis mill clamps once per side): a pocketed block is cut from the top,
+    and from the bottom when its stock leaves that face to make."""
+    out = generate(_pocket(3.0, 10.0), "aluminium")
+    sides = {p["frame"]: p["axis"] for p in out["programs"]}
+    assert sides["top"] == [0.0, 0.0, 1.0]
+    assert all(len(axis) == 3 and math.isclose(sum(v * v for v in axis), 1.0, abs_tol=1e-5) for axis in sides.values())
+    if "bottom" in sides:
+        assert sides["bottom"] == [0.0, 0.0, -1.0]
+
+
+def test_an_inside_corner_of_the_smallest_cutters_own_radius_is_cut_whole_and_is_no_edm_estimate():
+    """R1.5 corners: the D3 forms them and leaves nothing. They were listed as sinker EDM of 0 mm3 in 0 min, which the quote showed as
+    work that could not be costed (a small milled part read Incomplete for it, 2026-12-11)."""
+    out = generate(_pocket(1.5, 10.0), "aluminium")
+    assert not [e for e in out["estimated"] if e["process"] == "edm"], out["estimated"]
+    assert all(e["minutes"] > 0 for e in out["estimated"]), out["estimated"]
+    assert not any("tighter than the smallest cutter" in w for w in out["warnings"]), out["warnings"]
+    assert any("inside corners down to R1.50 cleaned with a D3" in a for a in out["assumptions"]), out["assumptions"]
+
+
+def test_inside_corners_tighter_than_the_planned_cutters_are_a_small_end_mills_where_one_reaches_and_an_electrodes_burn_where_none_does():
+    """R0.5 corners closed at the floor: the D3 leaves (1 - pi/4)(1.5^2 - 0.5^2) mm2 in each. 10 deep, a D1 end mill (the reference's
+    flat end mill series runs from 0.1 mm) is as tight as the corner and reaches its length (10 x D): a mill estimate, no EDM. 25
+    deep, no small end mill as tight reaches: burned by an EDM electrode at the reference's own burn rate (it was an assumed 6
+    mm3/min for both). Neither is left uncosted (user decision 2026-12-11, "Estimate them")."""
+    from cam.generate import EDM_BURN_MM3_MIN
+    assert EDM_BURN_MM3_MIN == 68.28            # memory/Plastic Modeling/lookup/cmToolMachiningRates, "EDM Electrode Burn"
     out = generate(_pocket(0.5, 10.0), "aluminium")
-    assert not any("tighter than the smallest cutter" in g for g in out["not_generated"]), out["not_generated"]
-    edm = [e for e in out["estimated"] if e["process"] == "edm" and "tighter than the smallest cutter" in e["what"]]
-    assert len(edm) == 1, out["estimated"]
-    mm3 = (1.0 - math.pi / 4.0) * (1.5 ** 2 - 0.5 ** 2) * 40.0
-    assert edm[0]["minutes"] == pytest.approx(mm3 / EDM_FINISH_MM3_MIN, rel=0.05)
+    assert not any("tighter than" in g for g in out["not_generated"]), out["not_generated"]
+    assert not [e for e in out["estimated"] if e["process"] == "edm"], out["estimated"]
+    milled = [e for e in out["estimated"] if e["process"] == "mill" and "tighter than the D3" in e["what"]]
+    assert len(milled) == 1 and "D1" in milled[0]["basis"] and milled[0]["minutes"] > 0.0 and len(milled[0]["face_ids"]) == 4, out["estimated"]
+    deep = generate(_pocket(0.5, 25.0, height=35.0), "aluminium")
+    edm = [e for e in deep["estimated"] if e["process"] == "edm"]
+    assert len(edm) == 1 and "smallest end mill that reaches them" in edm[0]["what"], deep["estimated"]
+    mm3 = (1.0 - math.pi / 4.0) * (1.5 ** 2 - 0.5 ** 2) * 100.0
+    assert edm[0]["minutes"] == pytest.approx(mm3 / EDM_BURN_MM3_MIN, rel=0.05)
+    assert "EDM Electrode Burn" in edm[0]["basis"]
+
+
+def test_tight_inside_corners_of_a_through_window_are_a_wire_edm_cut_stated_for_the_wire_machines_table():
+    """A 30 x 20 window right through a 10 mm plate, corners R0.5: a wire threaded through the window cuts each corner where the D3
+    leaves it, 2 x (1.5 - 0.5) mm of wall and a quarter turn of R0.5, through 10 mm. One window: the wire is threaded once. The same
+    corners in a pocket with a floor, too deep for a small end mill, stay an electrode's burn (no wire passes)."""
+    from OCC.Core.BRepFilletAPI import BRepFilletAPI_MakeFillet
+    from OCC.Core.TopAbs import TopAbs_EDGE
+    from OCC.Core.TopExp import TopExp_Explorer
+    from OCC.Core.BRepAdaptor import BRepAdaptor_Curve
+    from OCC.Core.TopoDS import topods
+
+    def window(x0: float):
+        box = BRepPrimAPI_MakeBox(gp_Pnt(x0, 10, -1), 30, 20, 12).Shape()
+        rounded = BRepFilletAPI_MakeFillet(box)
+        exp = TopExp_Explorer(box, TopAbs_EDGE)
+        seen = []
+        while exp.More():
+            edge = topods.Edge(exp.Current())
+            exp.Next()
+            c = BRepAdaptor_Curve(edge)
+            a, b = c.Value(c.FirstParameter()), c.Value(c.LastParameter())
+            if abs(a.Z() - b.Z()) > 1.0 and not any(edge.IsSame(e) for e in seen):      # the four edges along Z
+                seen.append(edge)
+                rounded.Add(0.5, edge)
+        return rounded.Shape()
+
+    one = generate(_cut(BRepPrimAPI_MakeBox(100, 40, 10).Shape(), window(10.0)), "aluminium")
+    edm = [e for e in one["estimated"] if e["process"] == "edm"]
+    assert len(edm) == 1 and "open at both ends" in edm[0]["what"] and "4 corners" in edm[0]["what"], one["estimated"]
+    path = 2.0 * (1.5 - 0.5) + 0.5 * math.pi / 2.0
+    assert edm[0]["wire"] == {"cuts": [{"path_mm": round(path, 2), "thickness_mm": 10.0, "count": 4}], "starts": 1}
+    assert "wire EDM" in edm[0]["basis"] and len(edm[0]["face_ids"]) == 4
+    two = generate(_cut(_cut(BRepPrimAPI_MakeBox(100, 40, 10).Shape(), window(10.0)), window(55.0)), "aluminium")
+    wire = [e for e in two["estimated"] if e.get("wire")]
+    assert len(wire) == 1 and wire[0]["wire"]["starts"] == 2 and wire[0]["wire"]["cuts"][0]["count"] == 8
+    blind = generate(_pocket(0.5, 25.0, height=35.0), "aluminium")
+    assert not [e for e in blind["estimated"] if e.get("wire")], blind["estimated"]
+    assert any("EDM electrode" in e["basis"] for e in blind["estimated"] if e["process"] == "edm")
 
 
 def test_inside_corners_deeper_than_the_corner_cutter_reaches_are_estimated_at_its_slowest_reach_step():
@@ -958,22 +1069,87 @@ def test_inside_corners_deeper_than_the_corner_cutter_reaches_are_estimated_at_i
 
 
 def test_the_stock_model_measures_what_is_left_by_the_biggest_cutter_that_fits_the_space_around_it():
-    """On 1 mm voxels, what is left in a 5 mm gap between two walls is a D5's (the biggest whose 5 voxel cube fits the gap), all of it;
-    in a 2 mm gap no cutter from D3 up fits, so it is none's (the EDM estimate's)."""
+    """On 1 mm voxels, what is left in a 5 mm gap between two walls is a D5's (the biggest whose 5 voxel cube fits the gap), all of it,
+    in a 4 mm gap a D4's, in a 3 mm gap a D3's; in a 2 mm gap no cutter from D3 up fits, so it is none's (the EDM estimate's)."""
     from cam.generate import _StockModel
     sm = _StockModel(np.zeros((0, 3, 3)), 40.0, 40.0, 20.0)
     g = 1.0
     sm.g, sm.gx, sm.gy, sm.gz = g, np.arange(0.5, 40.0, g), np.arange(0.5, 40.0, g), np.arange(-20.0 + 0.5, 0.0, g)
     shape = (len(sm.gx), len(sm.gy), len(sm.gz))
-    for gap, want in ((5, 5.0), (2, None)):
+    for gap, want in ((5, 5.0), (4, 4.0), (3, 3.0), (2, None)):      # a gap as wide as a cutter is that cutter's, odd or even in voxels
         sm.air = np.ones(shape, dtype=bool)
         sm.air[10:20, :, :] = False
         sm.air[20 + gap:30 + gap, :, :] = False
+        sm.free = sm.air.copy()             # a milled piece: all that is not the part is stock
         sm.edge = np.zeros(shape, dtype=bool)
         sm.cut = np.ones(shape, dtype=bool)
         sm.cut[20:20 + gap, 15:25, 5:15] = False
         fits = sm.fits((10.0, 8.0, 6.0, 5.0, 4.0, 3.0))
         assert fits == [(want, pytest.approx(1.0))], fits
+    # Round a turned piece the space beyond it is open, not stock and not the part: a 2 mm sliver to take off its side (a flat on a
+    # diameter) with one wall of the part behind it is cut from outside by the biggest cutter, not a space no cutter fits.
+    sm.free = np.ones(shape, dtype=bool)
+    sm.free[10:20, :, :] = False            # the part
+    sm.air = np.zeros(shape, dtype=bool)
+    sm.air[20:22, :, :] = True              # the piece's own material beside it: 2 mm, then open space
+    sm.cut = np.ones(shape, dtype=bool)
+    sm.cut[20:22, 15:25, 5:15] = False
+    assert sm.fits((10.0, 8.0, 6.0, 5.0, 4.0, 3.0)) == [(10.0, pytest.approx(1.0))]
+    # A skin 1 mm thick left on a wide face at the very top of the stock (the part under it, nothing over it): the biggest cutter takes
+    # it standing over the stock, it is not a space no cutter fits. The same at the stock's bottom and at its side.
+    for skin in ((slice(None), slice(None), slice(19, 20)), (slice(None), slice(None), slice(0, 1)), (slice(0, 1), slice(None), slice(None))):
+        sm.free = np.zeros(shape, dtype=bool)
+        sm.free[skin] = True
+        sm.air = sm.free.copy()
+        sm.cut = np.ones(shape, dtype=bool)
+        sm.cut[skin] = False
+        assert sm.fits((10.0, 8.0, 6.0, 5.0, 4.0, 3.0)) == [(10.0, pytest.approx(1.0))], skin
+
+
+def test_a_space_under_the_planned_cutters_is_a_small_end_mills_only_within_its_reach_of_where_a_planned_one_stands():
+    """On 1 mm voxels a 2 mm gap between two walls, open at the top: what is left in it down to 10 x 2 mm below the opening is a D2
+    end mill's (the reference's flat end mill series runs from 0.1 mm), deeper than that no small end mill reaches: none's (the
+    electrode's). Without the small end mills it is all none's, as before."""
+    from cam.generate import _StockModel
+    sm = _StockModel(np.zeros((0, 3, 3)), 40.0, 40.0, 40.0)
+    g = 1.0
+    sm.g, sm.gx, sm.gy, sm.gz = g, np.arange(0.5, 40.0, g), np.arange(0.5, 40.0, g), np.arange(-40.0 + 0.5, 0.0, g)
+    shape = (len(sm.gx), len(sm.gy), len(sm.gz))
+    sm.air = np.ones(shape, dtype=bool)
+    sm.air[10:20, :, :] = False
+    sm.air[22:32, :, :] = False                # the gap: x 20..22, the whole height
+    sm.air[20:22, :, 0] = False                # with a floor under it
+    sm.air[20:22, :12, :] = False              # and closed at both ends: open at the top only
+    sm.air[20:22, 28:, :] = False
+    sm.free = sm.air.copy()
+    sm.edge = np.zeros(shape, dtype=bool)
+    sm.cut = np.ones(shape, dtype=bool)
+    sm.cut[20:22, 15:25, 1:40] = False         # left in the gap, from the top (z index 39) down to the floor
+    planned = (10.0, 8.0, 6.0, 5.0, 4.0, 3.0)
+    assert sm.fits(planned) == [(None, pytest.approx(1.0))]
+    fits = dict(sm.fits(planned, (2.0, 1.0), 10.0))
+    # 39 levels left; the top 20 (10 x D2 below the open space over the stock) are the D2's.
+    assert fits[2.0] == pytest.approx(20.0 / 39.0, abs=0.03) and fits[None] == pytest.approx(19.0 / 39.0, abs=0.03), fits
+    assert 1.0 not in fits                      # the D1 reaches 10 mm: nothing the D2 did not take
+
+
+def test_a_slot_at_an_angle_to_the_models_axes_is_the_smallest_cutters_where_its_circle_fits():
+    """A slot 3 mm wide running at 45 degrees holds no 3 mm cube set along the axes, yet a D3 mills it: what is left in it is the D3's,
+    not a space no cutter fits (it went to sinker EDM). One 1.5 mm wide at the same angle is narrower than the D3: none's."""
+    from cam.generate import _StockModel
+    sm = _StockModel(np.zeros((0, 3, 3)), 40.0, 40.0, 10.0)
+    g = 0.5
+    sm.g, sm.gx, sm.gy, sm.gz = g, np.arange(g / 2, 40.0, g), np.arange(g / 2, 40.0, g), np.arange(-10.0 + g / 2, 0.0, g)
+    shape = (len(sm.gx), len(sm.gy), len(sm.gz))
+    across = np.abs(sm.gx[:, None] - sm.gy[None, :]) / math.sqrt(2.0)       # each column's distance from the slot's middle line
+    for width, want in ((3.0, 3.0), (1.5, None)):
+        slot = np.repeat((across <= width / 2.0)[:, :, None], shape[2], axis=2)
+        sm.air, sm.free = slot.copy(), slot.copy()
+        sm.edge = np.zeros(shape, dtype=bool)
+        sm.cut = np.ones(shape, dtype=bool)
+        sm.cut[25:55, 25:55, 5:15] = ~slot[25:55, 25:55, 5:15]
+        fits = sm.fits((10.0, 8.0, 6.0, 5.0, 4.0, 3.0))
+        assert fits == [(want, pytest.approx(1.0))], (width, fits)
 
 
 def test_the_stock_model_marks_side_cells_whole_with_no_lattice_between_them():

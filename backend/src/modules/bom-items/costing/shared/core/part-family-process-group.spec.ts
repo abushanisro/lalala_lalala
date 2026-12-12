@@ -4,7 +4,7 @@ import * as path from 'path';
 import { MACHINING_FAMILIES, isMachiningFamily } from '../../../../../domain/part-family';
 import {
   MACHINED_FAMILY_HINT, NO_CAD_EXTRACTOR_FAMILIES, STOCK_MACHINING_PROCESS_GROUP, costedProcessGroups, familiesAnalysedForHint, familiesOfProcessGroup,
-  familyHintOfProcessGroup, processChoiceConflict,
+  familyHintOfProcessGroup, isStockMachiningProcess, processChoiceConflict, processOfFamily,
 } from './part-family-process-group';
 
 describe('the family hint a process group is analysed with', () => {
@@ -66,13 +66,13 @@ describe('the families an analysis run with a hint may store', () => {
 describe('processChoiceConflict', () => {
   it('names the Process the geometry calls for when the chosen one disagrees', () => {
     expect(processChoiceConflict({ family: 'sheet_metal', geometricFamily: 'milled' })).toBe(
-      "This part's Process is Sheet Metal, but its geometry reads as Machining (milled). Set its Process to Machining; reanalyzing as Sheet Metal will not change this.",
+      "This part's Process is Sheet Metal, but its geometry reads as Stock Machining (milled). Set its Process to Stock Machining; reanalyzing as Sheet Metal will not change this.",
     );
   });
 
   it('says nothing when they agree, are of one process group, or either is unknown', () => {
     expect(processChoiceConflict({ family: 'sheet_metal', geometricFamily: 'sheet_metal' })).toBeNull();
-    expect(processChoiceConflict({ family: 'milled', geometricFamily: 'turned' })).toBeNull(); // both Machining
+    expect(processChoiceConflict({ family: 'milled', geometricFamily: 'turned' })).toBeNull(); // both Stock Machining
     expect(processChoiceConflict({ family: 'sheet_metal' })).toBeNull(); // an analysis from an older engine
     expect(processChoiceConflict({ family: 'sheet_metal', geometricFamily: 'something_new' })).toBeNull();
     expect(processChoiceConflict(undefined)).toBeNull();
@@ -85,6 +85,16 @@ describe('Stock Machining', () => {
     expect(familiesOfProcessGroup('Stock Machining')).toEqual(['milled', 'turned', 'mill_turn']);
     expect(familiesOfProcessGroup('Machining')).toEqual(['milled', 'turned', 'mill_turn']);
     expect(costedProcessGroups()).toContain('Stock Machining');
+  });
+
+  it('is the one Process of a machined part: one saved as Machining, or with none chosen, is a Stock Machining part too', () => {
+    expect(['Stock Machining', 'Machining', null, undefined, ''].map(isStockMachiningProcess)).toEqual([true, true, true, true, true]);
+    // Another machining Process has its own start (a bar on a multi-spindle, a cast blank), and another family's is not machining at all.
+    expect(['Multi-Spindle Machining', '2-Model Machining', 'Forging'].map(isStockMachiningProcess)).toEqual([false, false, false]);
+    // What a part of a CAD family is given: the Machining group is the route's catalogue group, never the Process.
+    expect(['milled', 'turned', 'mill_turn'].map(processOfFamily)).toEqual(['Stock Machining', 'Stock Machining', 'Stock Machining']);
+    expect(processOfFamily('sheet_metal')).toBe('Sheet Metal');
+    expect(processOfFamily('something_new')).toBeUndefined();
   });
 
   it('so its parts are analysed as machined parts, the geometry picking the family: a shaft cut from bar is turned, not forced to milled', () => {

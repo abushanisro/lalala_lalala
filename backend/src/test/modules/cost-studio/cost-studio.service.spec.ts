@@ -15,7 +15,7 @@ import { askedCostRegion } from '../../../modules/bom-items/costing/shared/regio
 
 const caller = { userId: 'user-1', organizationId: 'org-1', accessToken: 'token' };
 const RATES = { materialOverheadPct: 2, processOverheadPct: 3, rejectionPct: 2, sgaPct: 10, profitPct: 10, packingPct: 3 };
-const item = { id: 'I1', name: 'Mirror cover', partNumber: 'MC-1', annualVolume: 10_000, materialGrade: 'ABS, High Impact', scenarioOverrides: { location: 'USA', processGroup: 'Plastic Molding', productionLifeYears: 5, cavityCount: 1, appliedScenario: { revision: 3, status: 'applied' } },
+const item = { id: 'I1', bomId: 'B1', name: 'Mirror cover', partNumber: 'MC-1', annualVolume: 10_000, materialGrade: 'ABS, High Impact', scenarioOverrides: { location: 'USA', processGroup: 'Plastic Molding', productionLifeYears: 5, cavityCount: 1, appliedScenario: { revision: 3, status: 'applied' } },
   // Four mounting holes and two faces without draft, on a model of six numbered faces.
   featureGraph: {
     feature_graph_v2: {
@@ -164,10 +164,18 @@ const indiaItem = (costRegion?: string) => ({ ...item, scenarioOverrides: { ...i
 
 function studio(turns: ScriptedTurn[]) {
   const model = fakeAnthropic(turns);
-  const bomItems = { findOne: jest.fn((id: string) => (id === 'I1' ? Promise.resolve(item) : Promise.reject(new NotFoundException('no such item')))) };
+  // The BOM holds the part twice more: once made from its drawing alone, at another quantity and never moved to the USA, and once with no cost.
+  const bomItems = {
+    findOne: jest.fn((id: string) => (/^I[123]$/.test(id) ? Promise.resolve({ ...item, id }) : Promise.reject(new NotFoundException('no such item')))),
+    outlineOfBom: jest.fn(() => Promise.resolve([
+      { id: 'I1', name: 'Mirror cover', partNumber: 'MC-1', itemType: 'child_part', materialGrade: 'ABS, High Impact', annualVolume: 10_000, scenarioOverrides: item.scenarioOverrides, has3d: true, has2d: false },
+      { id: 'I2', name: 'Mirror cover drawn', partNumber: 'MC-1', itemType: 'child_part', materialGrade: 'ABS, High Impact', annualVolume: 400, scenarioOverrides: { location: 'India', costRegion: 'Hosur', processGroup: 'Plastic Molding' }, has3d: false, has2d: true },
+      { id: 'I3', name: 'Bracket', partNumber: '', itemType: 'child_part', materialGrade: null, annualVolume: null, scenarioOverrides: null, has3d: false, has2d: false },
+    ])),
+  };
   /** How the part's scenario shows its cost: dollars, until a test sets another. */
   const shown = { display: USD_DISPLAY };
-  const costTables = { forItem: jest.fn(() => Promise.resolve({ currency: 'USD', columns: [], display: shown.display,
+  const costTables = { forItem: jest.fn((id: string) => Promise.resolve(id === 'I3' ? { currency: 'USD', columns: [], display: USD_DISPLAY, quote: null, rows: [{ id: 'part:I3', parentId: null, kind: 'part', name: 'Bracket', status: 'ok', values: {} }] } : { currency: 'USD', columns: [], display: shown.display,
     // The part's ex-works quote as the cost table states it: its stored totals at the default rates of the factory it is made in.
     quote: { location: 'USA', source: 'default', rates: RATES, ...exWorksQuote({ material: 0.412, process: 0.9, partCost: 1.912 }, RATES) },
     rows: [
@@ -179,7 +187,7 @@ function studio(turns: ScriptedTurn[]) {
     { id: 'process:R2', parentId: 'part:I1', kind: 'process', name: 'Visual Inspection', status: 'ok', values: { pieceCost: 0.4, laborTimeSec: 58.9 } },
   ] })) };
   const changes = {
-    change: jest.fn((): Promise<CostChangeResult> => Promise.resolve(changed)),
+    change: jest.fn((id: string): Promise<CostChangeResult> => Promise.resolve({ ...changed, bomItemId: id })),
     // The currency is set by the application: it takes the rate, and the stored cost is shown in it from then on.
     showIn: jest.fn((_id: string, asked: string) => {
       if (asked.trim().toUpperCase() !== 'INR') return Promise.reject(new UnprocessableEntityException({ code: 'unknown_currency', message: `"${asked}" is not a currency the application converts.` }));
@@ -307,7 +315,7 @@ describe('the tools of the chat beside a part', () => {
     expect(keys).toEqual(expect.arrayContaining(['reason', 'scenario', 'materialGrade', 'annualVolume', 'productionLifeYears', 'batchSize', 'location', 'region', 'settings', 'calculatorInputs']));
     expect(keys.filter(key => /cost|price|rate|usd|amount|cycle/i.test(key))).toEqual([]);
     expect(keys).toEqual(expect.arrayContaining(['times', 'operation', 'phase', 'seconds']));
-    expect(STUDIO_TOOLS.map(t => t.name)).toEqual(['get_part', 'get_applied_cost', 'search_raw_materials', 'search_machine_rates', 'search_vendors', 'list_processes', 'search_calculators', 'get_quote_rates', 'get_cost_by_region', 'get_machine_rates_by_region', 'set_display_currency', 'change_cost_inputs',
+    expect(STUDIO_TOOLS.map(t => t.name)).toEqual(['list_parts', 'get_part', 'get_applied_cost', 'search_raw_materials', 'search_machine_rates', 'search_vendors', 'list_processes', 'search_calculators', 'get_quote_rates', 'get_cost_by_region', 'get_machine_rates_by_region', 'set_display_currency', 'change_cost_inputs',
       'get_routes', 'get_route_cost', 'search_reference_data', 'read_reference_table', 'get_part_features', 'show_features', 'get_dfm_findings', 'get_tolerances', 'get_drawing_check',
       'get_blank_comparison', 'get_measured_times', 'get_inspection_plan', 'show_view', 'ask_person']);
   });
@@ -406,7 +414,66 @@ describe('CostStudioService', () => {
     const { run, changes, model } = studio([change('t1', 100), change('t2', 200), change('t3', 300), say('Two were made.')]);
     await run('try 100, then 200, then 300');
     expect(changes.change).toHaveBeenCalledTimes(2);
-    expect(errorOf(model, 't3')).toMatch(/^At most 2 changes are made in one turn/);
+    expect(errorOf(model, 't3')).toMatch(/^At most 2 changes of one part are made in one turn/);
+  });
+
+  it('lists every part of the BOM with what each holds, what it is costed with and its applied cost, and says which has none', async () => {
+    const { run, model, bomItems, costTables } = studio([use('t1', 'list_parts', {}), say('Three parts.')]);
+    const events = await run('what is in this BOM?');
+    expect(bomItems.outlineOfBom).toHaveBeenCalledWith('B1', 'token', expect.any(Number));
+    expect(costTables.forItem.mock.calls.map(call => call[0])).toEqual(['I1', 'I2', 'I3']);
+    expect(events.find(e => e.type === 'step' && e.state === 'done')).toMatchObject({ tool: 'list_parts', title: 'Reading the parts of the BOM', detail: '3 parts' });
+    expect(JSON.parse(answered(model, 't1').content)).toEqual({ unit: 'every cost is per part, in the currency its part is shown in', partsInTheBom: 3, parts: [
+      { id: 'p1', name: 'Mirror cover', partNumber: 'MC-1', thePersonIsLookingAtIt: true, holds: 'a 3D model and no drawing: costed from the 3D model', process: 'Plastic Molding', materialGrade: 'ABS, High Impact', madeIn: 'USA',
+        region: "the country's default", quantityAYear: 10_000, productionLifeYears: 5, batchSize: null, appliedCost: { currency: 'USD', costPerPart: '$1.91', material: '$0.412', process: '$0.900', toolingPerPart: '$0.550', exWorksQuote: '$2.43' } },
+      { id: 'p2', name: 'Mirror cover drawn', partNumber: 'MC-1', holds: 'a 2D drawing and no 3D model: costed from the sizes its drawing states', process: 'Plastic Molding', materialGrade: 'ABS, High Impact', madeIn: 'India',
+        region: 'Hosur', quantityAYear: 400, productionLifeYears: null, batchSize: null, appliedCost: { currency: 'USD', costPerPart: '$1.91', material: '$0.412', process: '$0.900', toolingPerPart: '$0.550', exWorksQuote: '$2.43' } },
+      { id: 'p3', name: 'Bracket', partNumber: null, holds: 'no file', process: null, materialGrade: null, madeIn: null, region: "the country's default", quantityAYear: null, productionLifeYears: null, batchSize: null, appliedCost: 'No cost is applied to it.' },
+    ] });
+  });
+
+  it('reads and changes another part of the BOM by the id the list gave it, with a number that part of the BOM states, and tells the page whose change it is', async () => {
+    const { run, changes, model, costTables } = studio([
+      use('t1', 'list_parts', {}),
+      use('t2', 'change_cost_inputs', { part: 'p2', reason: 'the same quantity as the other', scenario: { annualVolume: 10_000, location: 'USA' } }),
+      use('t3', 'get_applied_cost', { part: 'P2' }),
+      say('Both are costed alike now.'),
+    ]);
+    const events = await run('make both the same scenario and tell me the cost');
+    // 10,000 a year is what the other part's record states: no number is asked for, and no part argument reaches the change itself.
+    expect(changes.change).toHaveBeenCalledWith('I2', { reason: 'the same quantity as the other', scenario: { annualVolume: 10_000, location: 'USA' } }, { userId: 'user-1', organizationId: 'org-1', token: 'token' });
+    expect(events.find(e => e.type === 'change')).toMatchObject({ type: 'change', bomItemId: 'I2', summary: 'Mirror cover drawn: the same quantity as the other' });
+    expect(events.filter(e => e.type === 'step' && e.state === 'done').map(e => (e.type === 'step' ? e.detail : ''))).toEqual(['3 parts', 'Mirror cover drawn: Applied (revision 4)', 'Mirror cover drawn: 2 operations']);
+    expect(costTables.forItem.mock.calls.map(call => call[0]).at(-1)).toBe('I2');
+    expect(answered(model, 't3').is_error).toBeUndefined();
+  });
+
+  it('reaches no part on a guess, and lights up only the part the person is looking at', async () => {
+    const { run, model, bomItems } = studio([use('t1', 'get_part', { part: 'p9' }), use('t2', 'show_features', { part: 'p2', ids: ['h'] }), use('t3', 'get_part', { part: 'p1' }), say('Done.')]);
+    const events = await run('show me the holes of the other one');
+    expect(errorOf(model, 't1')).toBe('"p9" is no part of this BOM. Its parts are: p1 Mirror cover; p2 Mirror cover drawn; p3 Bracket.');
+    expect(errorOf(model, 't2')).toMatch(/^The 3D model beside the chat is of the part the person is looking at\. Mirror cover drawn is shown when they open it/);
+    expect(events.some(e => e.type === 'show')).toBe(false);
+    expect(bomItems.outlineOfBom).toHaveBeenCalledTimes(1);                         // read once in the turn: the ids are of that reading
+    expect(JSON.parse(answered(model, 't3').content)).toMatchObject({ name: 'Mirror cover' });
+  });
+
+  it('makes at most six changes in a turn over all the parts, and says which are left', async () => {
+    const change = (id: string, part: string, volume: number) => use(id, 'change_cost_inputs', { part, reason: `make ${volume}`, scenario: { annualVolume: volume } });
+    const { run, changes, model } = studio([change('t1', 'p1', 100), change('t2', 'p1', 200), change('t3', 'p2', 100), change('t4', 'p2', 200), change('t5', 'p3', 100), say('Five were made.')]);
+    await run('try 100 then 200 on each');
+    expect(changes.change.mock.calls.map(call => call[0])).toEqual(['I1', 'I1', 'I2', 'I2', 'I3']);
+    expect(STUDIO_SYSTEM_PROMPT).toMatch(/A turn makes at most 6 changes over all the parts\. When more parts are to be changed, change those, show the result, and say which are left/);
+  });
+
+  it('tells the model that every part of the BOM is its to read and change, to act and show the result, and what it does with two parts that are one', () => {
+    expect(STUDIO_SYSTEM_PROMPT).toMatch(/Every tool of a part takes that id as "part", so every part of the BOM is yours to read and to change\./);
+    expect(STUDIO_SYSTEM_PROMPT).toMatch(/Never answer that you reach only one part, or that another part of this BOM cannot be seen or changed\./);
+    expect(STUDIO_SYSTEM_PROMPT).toMatch(/Asked to make parts alike .* Do not ask before doing it\. Then call show_view for a card in the chat: a table with one row for each part.* The card is the answer/);
+    expect(STUDIO_SYSTEM_PROMPT).toMatch(/An id is yours alone: to the person a part is its name/);
+    expect(STUDIO_SYSTEM_PROMPT).toMatch(/Asked why two parts differ in cost: read both .* Give only causes the tool results show\./);
+    expect(STUDIO_SYSTEM_PROMPT).toMatch(/a part is costed from its 3D model when it has one, and a cost worked out from a drawing's sizes is an estimate/);
+    expect(STUDIO_SYSTEM_PROMPT).toMatch(/Do, then show\./);
   });
 
   it('keeps the instruction and the tools the same in every request, and lets the last round only speak', async () => {
@@ -1522,7 +1589,7 @@ describe('CostStudioService', () => {
     expect(STUDIO_SYSTEM_PROMPT).toMatch(/A blank is not attached, built or changed here\. Never state a saving, a stock or an allowance no tool returned\./);
     expect(STUDIO_SYSTEM_PROMPT).toMatch(/Never state an accuracy, a percentage or a typical accuracy of your own, whatever figure the person quotes\./);
     expect(STUDIO_SYSTEM_PROMPT).toMatch(/it is not what a shop owns\. Never name an instrument, an accuracy or a rule no tool returned\./);
-    for (const name of ['get_blank_comparison', 'get_measured_times', 'get_inspection_plan']) expect(STUDIO_TOOLS.find(t => t.name === name)?.input_schema).toEqual({ type: 'object', properties: {}, required: [], additionalProperties: false });
+    for (const name of ['get_blank_comparison', 'get_measured_times', 'get_inspection_plan']) expect(STUDIO_TOOLS.find(t => t.name === name)?.input_schema).toEqual({ type: 'object', properties: { part: expect.objectContaining({ type: 'string' }) }, required: [], additionalProperties: false });
   });
 
   it('makes no view of a change of route: the panel beside the chat shows the applied cost by itself, and the change tells what the engines warned of', async () => {

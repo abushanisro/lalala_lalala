@@ -1,6 +1,7 @@
 'use client';
 
 import { type PartSummary, usePartSummary } from '@/lib/api/hooks/useBOMItems';
+import { operationDisplayName } from '@/lib/costing/operation-display-name';
 
 // The Summary tab (Part Summary): six panels (component, production and material information; cost by category; cost by process; component costs and targets) under a banner that says
 // when the part has operations that failed to cost. Every value is the part summary the backend projects from the applied cost table; a value the model does not hold shows a
@@ -131,7 +132,7 @@ export function PartSummaryView({ summary, uncostedOperations = [] }: { summary:
               {summary.costByProcess.map((row, rowIndex) => (
                 <tr key={`${row.process}:${rowIndex}`} className="border-b border-border/40 last:border-b-0" title={`${number(row.usd, 4)} USD per part`}>
                   <td className="py-1 pr-2">
-                    <span className="block [overflow-wrap:anywhere]">{row.process}</span>
+                    <span className="block [overflow-wrap:anywhere]">{operationDisplayName(row.process)}</span>
                     <span className="mt-0.5 flex"><Bar pct={row.pct} color={PROCESS_COLOR} label={row.process} /></span>
                   </td>
                   <td className="py-1 text-right align-top tabular-nums">{number(row.pct, 1)}</td>

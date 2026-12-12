@@ -122,11 +122,29 @@ function documentRows(table: string, doc: Raw): ToolRow[] {
   return materials.length > 0 ? materials.flatMap((m) => perMaterial(m)) : perMaterial(null);
 }
 
+/**
+ * A tool list (tblDovetailToolParameters): the tool, its series and its life are stated once on the document, the life in seconds, and
+ * each tool of the list has its own diameter and price. One tool row per tool, for every material (the list names none).
+ */
+function toolListRows(table: string, doc: Raw, tools: unknown[]): ToolRow[] {
+  const lifeS = num(doc.tool_life_s);
+  return tools.filter(isRecord).map((tool) => {
+    const cost = num(tool.tool_cost_usd);
+    return {
+      table, toolType: text(doc.tool_type), toolSeries: text(doc.tool_series), cutType: text(doc.cut_type), pricedPerMinute: false,
+      cutCode: null, hardnessHb: null, diameterMm: num(tool.tool_diameter_mm), construction: text(doc.construction),
+      toolLifeMin: lifeS != null ? lifeS / 60 : null, toolLifeCostUsd: cost, key: null,
+      lifeColumn: lifeS != null ? 'tool_life_s' : null, costColumn: cost != null ? 'tool_cost_usd' : null,
+    };
+  });
+}
+
 /** Every tool row of a staged machining lookup table, whatever shape it was staged in. A table that is absent or holds no rows has none. */
 export function toolRowsOf(table: string, raw: unknown): ToolRow[] {
   if (Array.isArray(raw)) return raw.filter(isRecord).map((r) => flatRow(table, r));
   if (!isRecord(raw)) return [];
   if (Array.isArray(raw.rows)) return raw.rows.filter(isRecord).map((r) => flatRow(table, r));
+  if (Array.isArray(raw.tools) && 'tool_life_s' in raw) return toolListRows(table, raw, raw.tools);
   if ('tool_life_min' in raw || 'tool_life_cost_usd' in raw || 'tool_life_cost_usd_by_diameter' in raw) return documentRows(table, raw);
   return [];
 }

@@ -16,7 +16,6 @@ import {
 import { Loader2, Calculator as CalculatorIcon, Play, Eye } from '@/components/ui/icons';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { LocationMark } from '@/components/ui/location-mark';
 import {
   Select,
   SelectContent,
@@ -33,7 +32,6 @@ import { useMaterialUsage, type MaterialUsageExplanation } from '@/lib/api/hooks
 import { useRawMaterials, useRawMaterialFilterOptions, useMaterialAliases, type RawMaterial } from '@/lib/api/hooks/useRawMaterials';
 import {
   MATERIAL_PRICE_CURRENCY,
-  listedLocationPrices,
   materialUnitCostUsd,
   priceInDisplayCurrency,
   shownUnitPrice,
@@ -45,6 +43,15 @@ import { CalculationTracePanel } from './CalculationTracePanel';
 import { MaterialUsageJustification } from './MaterialUsageJustification';
 import { ReferenceTable } from './ReferenceTable';
 import { UsageCalculatorForm } from './UsageCalculatorForm';
+
+/**
+ * Every field inside the dialog's two panes at one compact size (inputs, the group select, the material picker), set once on the
+ * panes rather than on each field.
+ */
+const DENSE_FIELDS = [
+  '[&_input]:h-8 [&_input]:rounded-sm [&_input]:px-2.5 [&_input]:text-xs',
+  '[&_[role=combobox]]:h-8 [&_[role=combobox]]:rounded-sm [&_[role=combobox]]:px-2.5 [&_[role=combobox]]:text-xs',
+].join(' ');
 
 
 // Static lookup — defined outside component so it is never recreated on re-render
@@ -1107,704 +1114,644 @@ export function RawMaterialDialog({
         onOpenChange(openState);
       }}
     >
-      <DialogContent className="max-w-4xl max-h-[90vh] overflow-hidden">
-        <DialogHeader>
-          <DialogTitle className="text-primary">
+      <DialogContent className="flex max-h-[92vh] w-[min(96vw,72rem)] max-w-none flex-col gap-0 overflow-hidden rounded-md p-0">
+        <DialogHeader className="space-y-0.5 border-b border-border px-5 py-3 pr-12 text-left">
+          <DialogTitle className="text-sm font-semibold tracking-tight text-foreground">
             {editData ? 'Edit Material Cost' : 'Create Material Cost'}
           </DialogTitle>
-          <DialogDescription>
+          <DialogDescription className="text-xs">
             Select raw materials and calculate costs with weight and scrap factors
           </DialogDescription>
         </DialogHeader>
 
-        <div className="max-h-[calc(90vh-120px)] overflow-y-auto">
-          <form onSubmit={handleSubmit}>
-            <div className="space-y-4">
-            {/* Loading State */}
-            {(isLoading || isLoadingOptions) && (
-              <div className="flex items-center justify-center py-8">
-                <Loader2 className="h-8 w-8 animate-spin text-primary" />
-                <span className="ml-2 text-muted-foreground">Loading materials...</span>
-              </div>
-            )}
-
-            {!isLoading && !isLoadingOptions && (
-              <>
-                {/* Info Banner - Show when no data available */}
-                {materialGroups.length === 0 && (
-                  <Card className="border-primary/40 bg-primary/10 dark:bg-primary/15 dark:border-primary/40">
-                    <CardContent className="pt-4 pb-4">
-                      <div className="flex gap-3">
-                        <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5 text-primary dark:text-primary shrink-0 mt-0.5" viewBox="0 0 20 20" fill="currentColor">
-                          <path fillRule="evenodd" d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-7-4a1 1 0 11-2 0 1 1 0 012 0zM9 9a1 1 0 000 2v3a1 1 0 001 1h1a1 1 0 100-2v-3a1 1 0 00-1-1H9z" clipRule="evenodd" />
-                        </svg>
-                        <div className="flex-1">
-                          <h4 className="text-sm font-semibold text-primary dark:text-primary mb-1">
-                            No Raw Materials Available
-                          </h4>
-                          <p className="text-xs text-primary dark:text-primary">
-                            There are no raw materials in your database yet. Please add raw materials by uploading an Excel file or creating them manually in the Raw Materials management page.
-                          </p>
-                        </div>
-                      </div>
-                    </CardContent>
-                  </Card>
-                )}
-
-                {/* Material first, and always in view: the group and material pickers stay at the top
-                    while the rest of the form scrolls under them. */}
-                <div className="sticky top-0 z-20 space-y-3 bg-background pb-3">
-                <div className="space-y-2">
-                  {/* Material Group */}
-                  <label className="text-sm font-semibold">Material Group</label>
-                  <Select value={materialGroup} onValueChange={setMaterialGroup}>
-                    <SelectTrigger>
-                      <SelectValue placeholder="Select material group" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {materialGroups.length > 0 ? (
-                        materialGroups.map((group) => (
-                          <SelectItem key={group} value={group}>
-                            {group}
-                          </SelectItem>
-                        ))
-                      ) : (
-                        <SelectItem key="no-groups" value="none" disabled>
-                          No material groups available
-                        </SelectItem>
-                      )}
-                    </SelectContent>
-                  </Select>
-                  {/* Pricing location is now chosen from the "Price data available
-                      for this material" matrix below (click a location to use its
-                      price) once a material is selected -- this standalone dropdown
-                      duplicated that and could disagree with it, so it's removed. */}
+        <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col">
+          {/* Two panes: what is chosen and typed, and what follows from it. One column, scrolled as a whole, on a narrow screen. */}
+          <div className={`grid min-h-0 flex-1 grid-cols-1 overflow-y-auto lg:grid-cols-[minmax(0,1.2fr)_minmax(0,0.8fr)] lg:overflow-hidden ${DENSE_FIELDS}`}>
+            <div className="space-y-4 px-5 py-4 lg:min-h-0 lg:overflow-y-auto">
+              {/* Loading State */}
+              {(isLoading || isLoadingOptions) && (
+                <div className="flex items-center justify-center py-8">
+                  <Loader2 className="h-8 w-8 animate-spin text-primary" />
+                  <span className="ml-2 text-muted-foreground">Loading materials...</span>
                 </div>
+              )}
 
-                {/* Material Selection */}
-                <div className="space-y-2">
-                  <label className="text-sm font-semibold">
-                    Material
-                    {!materialGroup && (
-                      <span className="ml-2 text-xs text-muted-foreground font-normal">
-                        (Select material group first)
-                      </span>
+              {!isLoading && !isLoadingOptions && (
+                <>
+                  {/* Info Banner - Show when no data available */}
+                  {materialGroups.length === 0 && (
+                    <Card className="rounded-sm border-border bg-muted/40 shadow-none">
+                      <CardContent className="pt-4 pb-4">
+                        <div className="flex gap-3">
+                          <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5 text-primary dark:text-primary shrink-0 mt-0.5" viewBox="0 0 20 20" fill="currentColor">
+                            <path fillRule="evenodd" d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-7-4a1 1 0 11-2 0 1 1 0 012 0zM9 9a1 1 0 000 2v3a1 1 0 001 1h1a1 1 0 100-2v-3a1 1 0 00-1-1H9z" clipRule="evenodd" />
+                          </svg>
+                          <div className="flex-1">
+                            <h4 className="text-sm font-semibold text-primary dark:text-primary mb-1">
+                              No Raw Materials Available
+                            </h4>
+                            <p className="text-xs text-primary dark:text-primary">
+                              There are no raw materials in your database yet. Please add raw materials by uploading an Excel file or creating them manually in the Raw Materials management page.
+                            </p>
+                          </div>
+                        </div>
+                      </CardContent>
+                    </Card>
+                  )}
+
+                  {/* Material first: its group and the material itself, side by side at the top of the pane. */}
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)]">
+                  <div className="space-y-1.5">
+                    {/* Material Group */}
+                    <label className="block text-[10px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">Material Group</label>
+                    <Select value={materialGroup} onValueChange={setMaterialGroup}>
+                      <SelectTrigger>
+                        <SelectValue placeholder="Select material group" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {materialGroups.length > 0 ? (
+                          materialGroups.map((group) => (
+                            <SelectItem key={group} value={group}>
+                              {group}
+                            </SelectItem>
+                          ))
+                        ) : (
+                          <SelectItem key="no-groups" value="none" disabled>
+                            No material groups available
+                          </SelectItem>
+                        )}
+                      </SelectContent>
+                    </Select>
+                    {/* Pricing location is now chosen from the "Price data available
+                        for this material" matrix below (click a location to use its
+                        price) once a material is selected -- this standalone dropdown
+                        duplicated that and could disagree with it, so it's removed. */}
+                  </div>
+
+                  {/* Material Selection */}
+                  <div className="space-y-1.5">
+                    <label className="block text-[10px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
+                      Material
+                      {!materialGroup && (
+                        <span className="ml-2 text-[10px] font-normal normal-case tracking-normal">
+                          (Select material group first)
+                        </span>
+                      )}
+                    </label>
+                    <Combobox
+                      options={materialOptions}
+                      value={selectedMaterialId}
+                      onValueChange={setSelectedMaterialId}
+                      disabled={!materialGroup}
+                      placeholder={materialGroup ? "Select material" : "Select material group first"}
+                      searchPlaceholder="Search by name or grade (e.g. AL6101)..."
+                      emptyText={materialGroup ? 'No materials found' : 'Select material group first'}
+                    />
+                  </div>
+                  </div>
+                </>
+              )}
+
+              {/* Manual Unit Cost Input (when material has no cost) */}
+              {(selectedMaterialId || editData) && (!selectedMaterial ||
+                (!selectedMaterial.unitCost && !selectedMaterial.cost)) && (
+                <div className="space-y-1.5">
+                  <label className="block text-[10px] font-semibold uppercase tracking-[0.08em] text-warning">
+                    Manual Unit Cost <span className="text-[10px] font-normal text-muted-foreground normal-case tracking-normal">(Material has no cost data)</span>
+                  </label>
+                  <div className="rounded-sm border border-warning/40 bg-warning/5 p-3">
+                    <div className="flex items-center gap-3">
+                      <span className="text-sm">{hasDisplayCurrency ? displaySymbol : '…'}</span>
+                      <Input
+                        type="number"
+                        step="0.01"
+                        disabled={!hasDisplayCurrency}
+                        // Typed and shown in the live Digital Factory currency;
+                        // stored internally as USD (manualUnitCost's own
+                        // convention — matches materialUnitCostUsd and
+                        // every other cost this dialog computes) via the same
+                        // real FX rate used everywhere else on this page, never
+                        // a second hardcoded table.
+                        value={manualUnitCost === 0 ? '' : hasDisplayCurrency ? manualUnitCost * usdToDisplay! : manualUnitCost}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          const parsed = val === '' ? 0 : parseFloat(val) || 0;
+                          setManualUnitCost(hasDisplayCurrency ? parsed / usdToDisplay! : parsed);
+                        }}
+                        placeholder={hasDisplayCurrency ? 'Enter unit cost' : 'Loading Digital Factory rate…'}
+                        className="flex-1"
+                      />
+                      <span className="text-xs text-muted-foreground">per unit</span>
+                    </div>
+                    <div className="text-xs text-warning mt-2">
+                      This cost will be used for calculations since the selected material has no cost data.
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* ── CAD Geometry Banner ────────────────────────────────────────── */}
+              {cadVolumeMm3 != null && cadVolumeMm3 > 0 && (
+                <div className="rounded-sm border border-border border-l-2 border-l-primary bg-background px-3 py-2">
+                  <p className="mb-1 text-[10px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">From CAD Analysis</p>
+                  <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-foreground">
+                    <span>Volume: <strong>{cadVolumeMm3.toLocaleString(undefined, { maximumFractionDigits: 2 })} mm³</strong></span>
+                    {bomItemData?.weight && <span>Weight: <strong>{Number(bomItemData.weight).toFixed(4)} kg</strong></span>}
+                    {bomItemData?.materialGrade && <span>Grade: <strong>{bomItemData.materialGrade}</strong></span>}
+                    {matDensityKgM3 && <span>Density: <strong>{matDensityKgM3} kg/m³</strong></span>}
+                  </div>
+                  {smartFillAvailable && (
+                    <Button type="button" size="sm" variant="outline"
+                      className="mt-2 h-7 rounded-sm text-xs"
+                      onClick={handleSmartFill}>
+                      Smart Fill — net usage from geometry
+                    </Button>
+                  )}
+                </div>
+              )}
+
+              {/* Usage and Cost Fields */}
+              {!selectedMaterialId && !editData && (
+                <div className="rounded-sm border border-dashed border-border px-3 py-2 text-xs text-muted-foreground">
+                  Select a material above to enable usage and cost fields
+                </div>
+              )}
+
+              {/* Net Usage + Gross Usage */}
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div className="space-y-1.5">
+                  <label className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
+                    Net Usage
+                    <span className="text-[10px] font-normal normal-case tracking-normal">(kg · finished part)</span>
+                    {cadFilled && (
+                      <span className="text-[10px] bg-primary/10 dark:bg-primary/15 text-primary dark:text-primary px-1.5 py-0.5 rounded font-semibold">CAD</span>
                     )}
                   </label>
-                  <Combobox
-                    options={materialOptions}
-                    value={selectedMaterialId}
-                    onValueChange={setSelectedMaterialId}
-                    disabled={!materialGroup}
-                    placeholder={materialGroup ? "Select material" : "Select material group first"}
-                    searchPlaceholder="Search by name or grade (e.g. AL6101)..."
-                    emptyText={materialGroup ? 'No materials found' : 'Select material group first'}
-                  />
-                </div>
-                </div>
-              </>
-            )}
-
-            {/* Material Details + Location Price Matrix + Unit Cost (single guard) */}
-            {selectedMaterial && (() => {
-              // ── Rate calculations ──────────────────────────────────────────────
-              // Every price on the record is USD per kg, whichever location it
-              // is for (lib/costing/material-location-price.ts). It is converted
-              // once, to the Digital Factory display currency, to be shown; the
-              // stored dollar figure is written beside it wherever the two differ.
-              const { usdPerKg: usdPrice, isLocationPrice: hasRegionalCost } = shownUnitPrice(selectedMaterial, country);
-              const showStoredPrice = nestingCostSummary?.currency !== MATERIAL_PRICE_CURRENCY;
-
-              // ── Price matrix ───────────────────────────────────────────────────
-              const locationPrices = listedLocationPrices(selectedMaterial);
-
-              return (
-                <div className="space-y-3">
-                  {/* Material Details */}
-                  <div className="bg-secondary/20 p-4 rounded-lg space-y-3">
-                    <label className="text-sm font-semibold block">Material Details</label>
-                    <div className="grid grid-cols-2 gap-3 text-sm">
-                      <div>
-                        <span className="text-muted-foreground">Material:</span>
-                        <span className="ml-2 font-medium">{selectedMaterial.material}</span>
-                      </div>
-                      {selectedMaterial.materialType && (
-                        <div>
-                          <span className="text-muted-foreground">Type:</span>
-                          <span className="ml-2 font-medium">{selectedMaterial.materialType}</span>
-                        </div>
-                      )}
-                      {selectedMaterial.materialDescription && (
-                        <div className="col-span-2">
-                          <span className="text-muted-foreground">Description:</span>
-                          <span className="ml-2 font-medium">{selectedMaterial.materialDescription}</span>
-                        </div>
-                      )}
-                      {selectedMaterial.densityKgM3 && (
-                        <div>
-                          <span className="text-muted-foreground">Density:</span>
-                          <span className="ml-2 font-medium">{selectedMaterial.densityKgM3} kg/m³</span>
-                        </div>
-                      )}
-                    </div>
-
-                    {/* Location price matrix */}
-                    {locationPrices.length > 0 && (
-                      <div className="border-t border-border pt-3">
-                        <p className="text-xs text-muted-foreground mb-2 font-medium">Price data available for this material:</p>
-                        <div className="grid grid-cols-2 gap-1">
-                          {locationPrices.map(p => {
-                            const isSelected = country === p.label;
-                            // Null until the Digital Factory rate has loaded:
-                            // that must read as "—", never as a price at a
-                            // guessed rate.
-                            const locDisplay = hasDisplayCurrency ? priceInDisplayCurrency(p.usdPerKg, usdToDisplay) : null;
-                            return (
-                              <button
-                                key={p.label}
-                                type="button"
-                                onClick={() => setCountry(p.label)}
-                                className={`flex items-center justify-between text-xs px-2 py-1 rounded transition-colors text-left ${
-                                  isSelected
-                                    ? 'bg-primary text-primary-foreground font-semibold'
-                                    : 'bg-background hover:bg-primary/10 border border-border'
-                                }`}
-                              >
-                                <span><LocationMark location={p.label} />{p.label}</span>
-                                <div className="text-right ml-2">
-                                  <div className="font-mono tabular-nums">
-                                    {locDisplay != null ? `${displaySymbol}${locDisplay.toFixed(2)}` : '—'}
-                                  </div>
-                                  {showStoredPrice && (
-                                    <div className={`text-[9px] tabular-nums ${isSelected ? 'text-primary-foreground/70' : 'text-muted-foreground'}`}>
-                                      {storedPriceText(p.usdPerKg)}
-                                    </div>
-                                  )}
-                                </div>
-                              </button>
-                            );
-                          })}
-                        </div>
-                        <p className="text-[10px] text-muted-foreground mt-1.5">
-                          Click a location to use that price · Stored in {MATERIAL_PRICE_CURRENCY} per kg
-                          {nestingCostSummary?.currency && showStoredPrice ? `, shown in ${nestingCostSummary.currency} at the Digital Factory rate` : ''}
-                        </p>
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Unit Cost */}
-                  <div className="space-y-2">
-                    <label className="text-sm font-semibold">Unit Cost</label>
-                    <div className="p-4 border-2 border-primary/20 bg-primary/5 rounded-lg space-y-2">
-                      <div className="flex items-center justify-between">
-                        <span className="text-sm font-bold text-primary">
-                          Price{nestingCostSummary?.currency ? ` (${nestingCostSummary.currency})` : ''}{country ? ` · ${country}` : ''}:
-                        </span>
-                        <span className="text-lg font-bold text-primary">
-                          {hasDisplayCurrency ? `${displaySymbol}${priceInDisplayCurrency(usdPrice, usdToDisplay).toFixed(2)} / kg` : 'Loading Digital Factory rate…'}
-                        </span>
-                      </div>
-                      {showStoredPrice && usdPrice > 0 && (
-                        <div className="flex items-center justify-between text-xs text-muted-foreground border-t border-primary/10 pt-1">
-                          <span>Stored price:</span>
-                          <span>{storedPriceText(usdPrice)}</span>
-                        </div>
-                      )}
-                      {country && !hasRegionalCost && (
-                        <div className="text-xs text-warning border-t border-primary/10 pt-1">
-                          No {country}-specific price in database — showing base rate
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                </div>
-              );
-            })()}
-
-            {/* Manual Unit Cost Input (when material has no cost) */}
-            {(selectedMaterialId || editData) && (!selectedMaterial ||
-              (!selectedMaterial.unitCost && !selectedMaterial.cost)) && (
-              <div className="space-y-2">
-                <label className="text-sm font-semibold text-warning">
-                  Manual Unit Cost <span className="text-xs text-muted-foreground">(Material has no cost data)</span>
-                </label>
-                <div className="p-4 border-2 border-warning/40 bg-warning/10 rounded-lg">
-                  <div className="flex items-center gap-3">
-                    <span className="text-sm">{hasDisplayCurrency ? displaySymbol : '…'}</span>
+                  <div className="flex gap-2">
                     <Input
                       type="number"
-                      step="0.01"
-                      disabled={!hasDisplayCurrency}
-                      // Typed and shown in the live Digital Factory currency;
-                      // stored internally as USD (manualUnitCost's own
-                      // convention — matches materialUnitCostUsd and
-                      // every other cost this dialog computes) via the same
-                      // real FX rate used everywhere else on this page, never
-                      // a second hardcoded table.
-                      value={manualUnitCost === 0 ? '' : hasDisplayCurrency ? manualUnitCost * usdToDisplay! : manualUnitCost}
+                      step="0.000001"
+                      value={netUsage === '' ? '' : netUsage.toString()}
                       onChange={(e) => {
                         const val = e.target.value;
-                        const parsed = val === '' ? 0 : parseFloat(val) || 0;
-                        setManualUnitCost(hasDisplayCurrency ? parsed / usdToDisplay! : parsed);
+                        setNetUsage(val === '' ? '' : parseFloat(val) || 0);
+                        setCadFilled(false);
                       }}
-                      placeholder={hasDisplayCurrency ? 'Enter unit cost' : 'Loading Digital Factory rate…'}
+                      placeholder="Enter net usage"
                       className="flex-1"
+                      disabled={!selectedMaterialId && !editData}
                     />
-                    <span className="text-xs text-muted-foreground">per unit</span>
+                    <Button
+                      type="button" variant="outline" size="icon" className="h-8 w-8 shrink-0 rounded-sm"
+                      onClick={(e) => {
+                        e.preventDefault(); e.stopPropagation(); e.nativeEvent?.stopImmediatePropagation?.();
+                        // Every family but sheet metal (which has its own reference calculators here): the button fills the fields from the engine's calculation.
+                        if (calculatorShowsEngineUsage) { showUsageCalculation('netUsage'); return; }
+                        setCalculatorTarget('netUsage');
+                        setCalculatorResults(null);
+                        setCalculatorWarnings([]);
+                        if (isSheetMetalItem && netUsageCalculator) {
+                          setSelectedCalculatorId(netUsageCalculator.id);
+                          setCalculatorInputs({});
+                          autoPopulateUsageCalculatorInputs('netUsage');
+                        }
+                        setCalculatorOpen(true);
+                      }}
+                      onMouseDown={(e) => { e.preventDefault(); e.stopPropagation(); e.nativeEvent?.stopImmediatePropagation?.(); }}
+                      onPointerDown={(e) => { e.preventDefault(); e.stopPropagation(); }}
+                      title={!isSheetMetalItem && usageIsCalculated ? 'Open the calculation of this usage' : 'Use DB Calculator'}
+                      disabled={!selectedMaterialId && !editData}
+                    >
+                      <CalculatorIcon className="h-4 w-4" />
+                    </Button>
                   </div>
-                  <div className="text-xs text-warning mt-2">
-                    This cost will be used for calculations since the selected material has no cost data.
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {/* ── CAD Geometry Banner ────────────────────────────────────────── */}
-            {cadVolumeMm3 != null && cadVolumeMm3 > 0 && (
-              <div className="rounded-lg border border-primary/40 bg-primary/10 dark:border-primary/40 dark:bg-primary/30 px-3 py-2.5">
-                <p className="text-[10px] uppercase tracking-wider text-primary dark:text-primary font-semibold mb-1.5">From CAD Analysis</p>
-                <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-primary dark:text-primary">
-                  <span>Volume: <strong>{cadVolumeMm3.toLocaleString(undefined, { maximumFractionDigits: 2 })} mm³</strong></span>
-                  {bomItemData?.weight && <span>Weight: <strong>{Number(bomItemData.weight).toFixed(4)} kg</strong></span>}
-                  {bomItemData?.materialGrade && <span>Grade: <strong>{bomItemData.materialGrade}</strong></span>}
-                  {matDensityKgM3 && <span>Density: <strong>{matDensityKgM3} kg/m³</strong></span>}
-                </div>
-                {smartFillAvailable && (
-                  <Button type="button" size="sm" variant="outline"
-                    className="mt-2 h-7 text-xs border-primary/40 text-primary dark:text-primary hover:bg-primary/10 dark:hover:bg-primary/15"
-                    onClick={handleSmartFill}>
-                    Smart Fill — net usage from geometry
-                  </Button>
-                )}
-              </div>
-            )}
-
-            {/* Usage and Cost Fields */}
-            {!selectedMaterialId && !editData && (
-              <div className="bg-primary/10 dark:bg-primary/50 border border-primary/40 dark:border-primary/40 rounded-lg p-3 text-xs text-primary dark:text-primary">
-                Select a material above to enable usage and cost fields
-              </div>
-            )}
-
-            {/* Net Usage + Gross Usage */}
-            <div className="grid grid-cols-2 gap-4">
-              <div className="space-y-2">
-                <label className="text-sm font-semibold flex items-center gap-2">
-                  Net Usage
-                  <span className="text-muted-foreground text-xs font-normal">(kg · finished part)</span>
-                  {cadFilled && (
-                    <span className="text-[10px] bg-primary/10 dark:bg-primary/15 text-primary dark:text-primary px-1.5 py-0.5 rounded font-semibold">CAD</span>
+                  {cadFilled && cadVolumeMm3 && matDensityKgM3 ? (
+                    <p className="text-[11px] text-primary dark:text-primary font-mono">
+                      {cadVolumeMm3.toLocaleString(undefined, { maximumFractionDigits: 2 })} mm³ × {matDensityKgM3.toLocaleString()} kg/m³ ÷ 1,000,000,000
+                    </p>
+                  ) : (
+                    <p className="text-[11px] text-muted-foreground">weight of finished part in the material</p>
                   )}
-                </label>
-                <div className="flex gap-2">
-                  <Input
-                    type="number"
-                    step="0.000001"
-                    value={netUsage === '' ? '' : netUsage.toString()}
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      setNetUsage(val === '' ? '' : parseFloat(val) || 0);
-                      setCadFilled(false);
-                    }}
-                    placeholder="Enter net usage"
-                    className="flex-1"
-                    disabled={!selectedMaterialId && !editData}
-                  />
-                  <Button
-                    type="button" variant="outline" size="icon"
-                    onClick={(e) => {
-                      e.preventDefault(); e.stopPropagation(); e.nativeEvent?.stopImmediatePropagation?.();
-                      // Every family but sheet metal (which has its own reference calculators here): the button fills the fields from the engine's calculation.
-                      if (calculatorShowsEngineUsage) { showUsageCalculation('netUsage'); return; }
-                      setCalculatorTarget('netUsage');
-                      setCalculatorResults(null);
-                      setCalculatorWarnings([]);
-                      if (isSheetMetalItem && netUsageCalculator) {
-                        setSelectedCalculatorId(netUsageCalculator.id);
-                        setCalculatorInputs({});
-                        autoPopulateUsageCalculatorInputs('netUsage');
-                      }
-                      setCalculatorOpen(true);
-                    }}
-                    onMouseDown={(e) => { e.preventDefault(); e.stopPropagation(); e.nativeEvent?.stopImmediatePropagation?.(); }}
-                    onPointerDown={(e) => { e.preventDefault(); e.stopPropagation(); }}
-                    title={!isSheetMetalItem && usageIsCalculated ? 'Open the calculation of this usage' : 'Use DB Calculator'}
-                    disabled={!selectedMaterialId && !editData}
-                  >
-                    <CalculatorIcon className="h-4 w-4" />
-                  </Button>
                 </div>
-                {cadFilled && cadVolumeMm3 && matDensityKgM3 ? (
-                  <p className="text-[11px] text-primary dark:text-primary font-mono">
-                    {cadVolumeMm3.toLocaleString(undefined, { maximumFractionDigits: 2 })} mm³ × {matDensityKgM3.toLocaleString()} kg/m³ ÷ 1,000,000,000
-                  </p>
-                ) : (
-                  <p className="text-[11px] text-muted-foreground">weight of finished part in the material</p>
-                )}
-              </div>
 
-              <div className="space-y-2">
-                <label className="text-sm font-semibold flex items-center gap-2">
-                  Gross Usage
-                  <span className="text-muted-foreground text-xs font-normal">
-                    {grossUsageOverridden
-                      ? '(kg · manually overridden)'
-                      : nestingIsTrustworthy
-                        ? '(kg · from nesting engine, per part)'
-                        : stockDriven
-                          ? '(kg · auto-calculated from stock)'
-                          : isSheetMetalItem
-                          ? '(kg · enter manually)'
-                          : '(kg · auto-calculated)'}
-                  </span>
-                </label>
-                <div className="flex gap-2">
-                  <Input
-                    type="number"
-                    step="0.000001"
-                    value={grossUsage === '' ? '' : grossUsage.toString()}
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      setGrossUsage(val === '' ? '' : parseFloat(val) || 0);
-                    }}
-                    placeholder={isSheetMetalItem && !nestingIsTrustworthy ? 'Enter gross usage — nesting unavailable/unverified' : 'Enter gross usage'}
-                    className="flex-1"
-                    disabled={(grossIsDerived && !grossUsageOverridden) || (!selectedMaterialId && !editData)}
-                    title={grossIsDerived && !grossUsageOverridden
-                      ? (stockDriven
-                        ? 'Weight of the selected stock (stock volume × material density) — use "Edit — override manually" below to override'
-                        : 'Derived from the real nesting result — click the calculator icon to view the justification or override')
-                      : undefined}
-                  />
-                  <Button
-                    type="button" variant="outline" size="icon"
-                    onClick={(e) => {
-                      e.preventDefault(); e.stopPropagation(); e.nativeEvent?.stopImmediatePropagation?.();
-                      if (calculatorShowsEngineUsage) { showUsageCalculation('grossUsage'); return; }
-                      setCalculatorTarget('grossUsage');
-                      setCalculatorResults(null);
-                      setCalculatorWarnings([]);
-                      if (isSheetMetalItem && grossUsageCalculator) {
-                        setSelectedCalculatorId(grossUsageCalculator.id);
-                        setCalculatorInputs({});
-                        autoPopulateUsageCalculatorInputs('grossUsage');
-                      }
-                      setCalculatorOpen(true);
-                    }}
-                    onMouseDown={(e) => { e.preventDefault(); e.stopPropagation(); e.nativeEvent?.stopImmediatePropagation?.(); }}
-                    onPointerDown={(e) => { e.preventDefault(); e.stopPropagation(); }}
-                    title={isSheetMetalItem && grossUsageCalculator ? 'View calculation & override' : usageIsCalculated ? 'Open the calculation of this usage' : 'Use DB Calculator'}
-                    disabled={!selectedMaterialId && !editData}
-                  >
-                    <CalculatorIcon className="h-4 w-4" />
-                  </Button>
-                </div>
-                {grossIsDerived ? (
-                  <div className="space-y-0.5">
-                    {nestingIsTrustworthy && (
-                      <>
-                        <p className="text-[11px] text-primary dark:text-primary font-mono">
-                          {nestingBlankSpec.sheetWidthMm}×{nestingBlankSpec.sheetLengthMm}mm sheet · {nestingBlankSpec.partsPerSheet} parts/sheet · {nestingBlankSpec.utilizationPct}% util · verified CAD flat pattern
-                        </p>
-                        {typeof nestingBlankSpec.sheetsRequired === 'number' && (
-                          <p className="text-[11px] text-muted-foreground font-mono">
-                            Batch: {nestingBlankSpec.sheetsRequired} sheet{nestingBlankSpec.sheetsRequired === 1 ? '' : 's'} required · {nestingBlankSpec.plannedParts} planned / {nestingBlankSpec.excessPositions} excess
+                <div className="space-y-1.5">
+                  <label className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
+                    Gross Usage
+                    <span className="text-[10px] font-normal normal-case tracking-normal">
+                      {grossUsageOverridden
+                        ? '(kg · manually overridden)'
+                        : nestingIsTrustworthy
+                          ? '(kg · from nesting engine, per part)'
+                          : stockDriven
+                            ? '(kg · auto-calculated from stock)'
+                            : isSheetMetalItem
+                            ? '(kg · enter manually)'
+                            : '(kg · auto-calculated)'}
+                    </span>
+                  </label>
+                  <div className="flex gap-2">
+                    <Input
+                      type="number"
+                      step="0.000001"
+                      value={grossUsage === '' ? '' : grossUsage.toString()}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setGrossUsage(val === '' ? '' : parseFloat(val) || 0);
+                      }}
+                      placeholder={isSheetMetalItem && !nestingIsTrustworthy ? 'Enter gross usage — nesting unavailable/unverified' : 'Enter gross usage'}
+                      className="flex-1"
+                      disabled={(grossIsDerived && !grossUsageOverridden) || (!selectedMaterialId && !editData)}
+                      title={grossIsDerived && !grossUsageOverridden
+                        ? (stockDriven
+                          ? 'Weight of the selected stock (stock volume × material density) — use "Edit — override manually" below to override'
+                          : 'Derived from the real nesting result — click the calculator icon to view the justification or override')
+                        : undefined}
+                    />
+                    <Button
+                      type="button" variant="outline" size="icon" className="h-8 w-8 shrink-0 rounded-sm"
+                      onClick={(e) => {
+                        e.preventDefault(); e.stopPropagation(); e.nativeEvent?.stopImmediatePropagation?.();
+                        if (calculatorShowsEngineUsage) { showUsageCalculation('grossUsage'); return; }
+                        setCalculatorTarget('grossUsage');
+                        setCalculatorResults(null);
+                        setCalculatorWarnings([]);
+                        if (isSheetMetalItem && grossUsageCalculator) {
+                          setSelectedCalculatorId(grossUsageCalculator.id);
+                          setCalculatorInputs({});
+                          autoPopulateUsageCalculatorInputs('grossUsage');
+                        }
+                        setCalculatorOpen(true);
+                      }}
+                      onMouseDown={(e) => { e.preventDefault(); e.stopPropagation(); e.nativeEvent?.stopImmediatePropagation?.(); }}
+                      onPointerDown={(e) => { e.preventDefault(); e.stopPropagation(); }}
+                      title={isSheetMetalItem && grossUsageCalculator ? 'View calculation & override' : usageIsCalculated ? 'Open the calculation of this usage' : 'Use DB Calculator'}
+                      disabled={!selectedMaterialId && !editData}
+                    >
+                      <CalculatorIcon className="h-4 w-4" />
+                    </Button>
+                  </div>
+                  {grossIsDerived ? (
+                    <div className="space-y-0.5">
+                      {nestingIsTrustworthy && (
+                        <>
+                          <p className="text-[11px] text-primary dark:text-primary font-mono">
+                            {nestingBlankSpec.sheetWidthMm}×{nestingBlankSpec.sheetLengthMm}mm sheet · {nestingBlankSpec.partsPerSheet} parts/sheet · {nestingBlankSpec.utilizationPct}% util · verified CAD flat pattern
                           </p>
-                        )}
-                      </>
-                    )}
-                    {stockDriven && nestingBlankSpec && (
-                      <>
-                        <p className="text-[11px] text-primary dark:text-primary font-mono">
-                          {nestingBlankSpec.sizeLabel} ({nestingBlankSpec.form.replace(/_/g, ' ')})
-                          {typeof nestingBlankSpec.stockVolumeMm3 === 'number' && typeof nestingBlankSpec.densityKgM3 === 'number'
-                            ? ` · ${nestingBlankSpec.stockVolumeMm3.toLocaleString()} mm³ × ${nestingBlankSpec.densityKgM3.toLocaleString()} kg/m³`
-                            : ''}
-                        </p>
-                        <p className="text-[11px] text-muted-foreground font-mono">
-                          Net {nestingBlankSpec.netWeightKg.toFixed(3)} kg · Utilization {nestingBlankSpec.utilizationPct}% · Chip/Scrap {nestingBlankSpec.wasteKg.toFixed(3)} kg
-                        </p>
-                      </>
-                    )}
-                    {grossUsageOverridden ? (
-                      <div className="rounded border border-warning/40 bg-warning/10 p-2 space-y-0.5">
-                        <p className="text-[11px] font-semibold text-warning">
-                          <Mark kind="warn" /> Manual Override — {typeof grossUsage === 'number' ? grossUsage.toFixed(4) : '—'} kg/part
-                        </p>
-                        <p className="text-[11px] text-muted-foreground">
-                          Calculated value: {(derivedGrossKg ?? 0).toFixed(4)} kg/part
-                        </p>
-                        <p className="text-[11px] text-muted-foreground">
-                          Difference: {typeof grossUsage === 'number'
-                            ? `${grossUsage - (derivedGrossKg ?? 0) >= 0 ? '+' : ''}${(grossUsage - (derivedGrossKg ?? 0)).toFixed(4)}`
-                            : '—'} kg/part
-                        </p>
-                        {grossUsageOverrideReason && (
-                          <p className="text-[11px] text-muted-foreground italic">Reason: {grossUsageOverrideReason}</p>
-                        )}
+                          {typeof nestingBlankSpec.sheetsRequired === 'number' && (
+                            <p className="text-[11px] text-muted-foreground font-mono">
+                              Batch: {nestingBlankSpec.sheetsRequired} sheet{nestingBlankSpec.sheetsRequired === 1 ? '' : 's'} required · {nestingBlankSpec.plannedParts} planned / {nestingBlankSpec.excessPositions} excess
+                            </p>
+                          )}
+                        </>
+                      )}
+                      {stockDriven && nestingBlankSpec && (
+                        <>
+                          <p className="text-[11px] text-primary dark:text-primary font-mono">
+                            {nestingBlankSpec.sizeLabel} ({nestingBlankSpec.form.replace(/_/g, ' ')})
+                            {typeof nestingBlankSpec.stockVolumeMm3 === 'number' && typeof nestingBlankSpec.densityKgM3 === 'number'
+                              ? ` · ${nestingBlankSpec.stockVolumeMm3.toLocaleString()} mm³ × ${nestingBlankSpec.densityKgM3.toLocaleString()} kg/m³`
+                              : ''}
+                          </p>
+                          <p className="text-[11px] text-muted-foreground font-mono">
+                            Net {nestingBlankSpec.netWeightKg.toFixed(3)} kg · Utilization {nestingBlankSpec.utilizationPct}% · Chip/Scrap {nestingBlankSpec.wasteKg.toFixed(3)} kg
+                          </p>
+                        </>
+                      )}
+                      {grossUsageOverridden ? (
+                        <div className="rounded border border-warning/40 bg-warning/10 p-2 space-y-0.5">
+                          <p className="text-[11px] font-semibold text-warning">
+                            <Mark kind="warn" /> Manual Override — {typeof grossUsage === 'number' ? grossUsage.toFixed(4) : '—'} kg/part
+                          </p>
+                          <p className="text-[11px] text-muted-foreground">
+                            Calculated value: {(derivedGrossKg ?? 0).toFixed(4)} kg/part
+                          </p>
+                          <p className="text-[11px] text-muted-foreground">
+                            Difference: {typeof grossUsage === 'number'
+                              ? `${grossUsage - (derivedGrossKg ?? 0) >= 0 ? '+' : ''}${(grossUsage - (derivedGrossKg ?? 0)).toFixed(4)}`
+                              : '—'} kg/part
+                          </p>
+                          {grossUsageOverrideReason && (
+                            <p className="text-[11px] text-muted-foreground italic">Reason: {grossUsageOverrideReason}</p>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => { setGrossUsageOverridden(false); setGrossUsageOverrideReason(''); }}
+                            className="text-[11px] text-warning hover:underline"
+                          >
+                            Clear override — use calculated value
+                          </button>
+                        </div>
+                      ) : (
                         <button
                           type="button"
-                          onClick={() => { setGrossUsageOverridden(false); setGrossUsageOverrideReason(''); }}
-                          className="text-[11px] text-warning hover:underline"
-                        >
-                          Clear override — use calculated value
-                        </button>
-                      </div>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setGrossUsageEditDraft((derivedGrossKg ?? 0).toFixed(4));
-                          setGrossUsageEditReasonDraft('');
-                          setGrossUsageEditOpen((v) => !v);
-                        }}
-                        className="text-[11px] text-muted-foreground hover:text-foreground hover:underline"
-                      >
-                        {grossUsageEditOpen ? 'Cancel edit' : 'Edit — override manually'}
-                      </button>
-                    )}
-                    {grossUsageEditOpen && !grossUsageOverridden && (
-                      <div className="rounded border border-border bg-muted/20 p-2 space-y-2">
-                        <div>
-                          <Label className="text-[10px]">Calculated Value</Label>
-                          <p className="text-[11px] font-mono tabular-nums">{(derivedGrossKg ?? 0).toFixed(4)} kg/part</p>
-                        </div>
-                        <div>
-                          <Label className="text-[10px]">Manual Override (kg/part)</Label>
-                          <Input
-                            type="number" step="0.000001" className="h-7 text-xs"
-                            value={grossUsageEditDraft}
-                            onChange={(e) => setGrossUsageEditDraft(e.target.value)}
-                          />
-                        </div>
-                        <div>
-                          <Label className="text-[10px]">Reason</Label>
-                          <Input
-                            type="text" className="h-7 text-xs"
-                            placeholder="e.g. Customer-supplied material allocation"
-                            value={grossUsageEditReasonDraft}
-                            onChange={(e) => setGrossUsageEditReasonDraft(e.target.value)}
-                          />
-                        </div>
-                        <Button
-                          type="button" size="sm" className="h-7 text-xs"
-                          disabled={!grossUsageEditReasonDraft.trim()}
                           onClick={() => {
-                            const parsed = parseFloat(grossUsageEditDraft);
-                            if (!Number.isNaN(parsed) && parsed > 0) {
-                              setGrossUsage(parsed);
-                              setGrossUsageOverrideReason(grossUsageEditReasonDraft.trim());
-                              setGrossUsageOverridden(true);
-                            }
-                            setGrossUsageEditOpen(false);
+                            setGrossUsageEditDraft((derivedGrossKg ?? 0).toFixed(4));
+                            setGrossUsageEditReasonDraft('');
+                            setGrossUsageEditOpen((v) => !v);
                           }}
+                          className="text-[11px] text-muted-foreground hover:text-foreground hover:underline"
                         >
-                          Apply Override
-                        </Button>
+                          {grossUsageEditOpen ? 'Cancel edit' : 'Edit — override manually'}
+                        </button>
+                      )}
+                      {grossUsageEditOpen && !grossUsageOverridden && (
+                        <div className="rounded border border-border bg-muted/20 p-2 space-y-2">
+                          <div>
+                            <Label className="text-[10px]">Calculated Value</Label>
+                            <p className="text-[11px] font-mono tabular-nums">{(derivedGrossKg ?? 0).toFixed(4)} kg/part</p>
+                          </div>
+                          <div>
+                            <Label className="text-[10px]">Manual Override (kg/part)</Label>
+                            <Input
+                              type="number" step="0.000001" className="h-7 text-xs"
+                              value={grossUsageEditDraft}
+                              onChange={(e) => setGrossUsageEditDraft(e.target.value)}
+                            />
+                          </div>
+                          <div>
+                            <Label className="text-[10px]">Reason</Label>
+                            <Input
+                              type="text" className="h-7 text-xs"
+                              placeholder="e.g. Customer-supplied material allocation"
+                              value={grossUsageEditReasonDraft}
+                              onChange={(e) => setGrossUsageEditReasonDraft(e.target.value)}
+                            />
+                          </div>
+                          <Button
+                            type="button" size="sm" className="h-7 text-xs"
+                            disabled={!grossUsageEditReasonDraft.trim()}
+                            onClick={() => {
+                              const parsed = parseFloat(grossUsageEditDraft);
+                              if (!Number.isNaN(parsed) && parsed > 0) {
+                                setGrossUsage(parsed);
+                                setGrossUsageOverrideReason(grossUsageEditReasonDraft.trim());
+                                setGrossUsageOverridden(true);
+                              }
+                              setGrossUsageEditOpen(false);
+                            }}
+                          >
+                            Apply Override
+                          </Button>
+                        </div>
+                      )}
+                    </div>
+                  ) : hasRealNesting ? (
+                    // Nesting ran but only on the folded-3D-bbox fallback (true flat
+                    // pattern unresolved) — disclosed honestly, but NOT trusted to
+                    // auto-fill anything: for a bent part that box overcounts
+                    // capacity (see nestingIsTrustworthy's doc comment).
+                    <p className="text-[11px] text-warning">
+                      Nesting ran on an unverified fallback ({nestingBlankSpec.sheetWidthMm}×{nestingBlankSpec.sheetLengthMm}mm sheet, {nestingBlankSpec.partsPerSheet} parts/sheet — folded 3D bounding box, not the true flat pattern) — this typically overcounts capacity for a bent part. Not used to fill Gross Usage; enter the real value manually.
+                    </p>
+                  ) : isSheetMetalItem ? (
+                    <p className="text-[11px] text-muted-foreground">Flat-pattern geometry unavailable — nesting could not run for this part. Enter Gross Usage manually.</p>
+                  ) : usageIsCalculated && materialUsage.source !== 'scrap_allowance_fallback' ? (
+                    // The engine has a real figure for this part (a casting's charge, a molding shot): the working is in the panel below, not this generic formula.
+                    <p className="text-[11px] text-muted-foreground">{materialUsage.gross.title}: see the calculation below</p>
+                  ) : typeof netUsage === 'number' && netUsage > 0 ? (
+                    <p className="text-[11px] text-muted-foreground font-mono">
+                      {netUsage} ÷ (1 − {typeof scrap === 'number' ? scrap : 0}% / 100)
+                    </p>
+                  ) : (
+                    <p className="text-[11px] text-muted-foreground">net ÷ (1 − scrap%) — includes material lost in process</p>
+                  )}
+                  {!grossIsDerived && !isSheetMetalItem && nestingBlankSpec?.stockFormOverrideNote && (
+                    <p className="text-[11px] text-warning">
+                      Selected stock weight unavailable — using the scrap-allowance estimate above. {nestingBlankSpec.stockFormOverrideNote}
+                    </p>
+                  )}
+                </div>
+              </div>
+
+              <MaterialUsageJustification
+                usage={materialUsage}
+                loading={materialUsageLoading}
+                fields={{ net: netUsage, gross: grossUsage }}
+                onUse={applyCalculatedUsage}
+              />
+
+              {/* Scrap, Reclaim Rate, Overhead */}
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                <div className="space-y-1.5">
+                  <label className="block text-[10px] font-semibold uppercase tracking-[0.08em] text-muted-foreground" title={isSheetMetalItem || stockDriven ? 'Derived display: (Gross Usage − Net Usage) / Gross Usage — not an independent input for this part' : '% of gross lost as chips/trim/yield — drives Gross = Net ÷ (1 − scrap%)'}>
+                    Scrap / Yield Loss %
+                  </label>
+                  <Input
+                    type="number" step="0.01"
+                    value={
+                      isSheetMetalItem || stockDriven
+                        ? (() => {
+                          const g = typeof grossUsage === 'number' ? grossUsage : 0;
+                          const n = typeof netUsage === 'number' ? netUsage : 0;
+                          return g > 0 ? (((g - n) / g) * 100).toFixed(2) : '';
+                        })()
+                        : (scrap === '' ? '' : scrap.toString())
+                    }
+                    onChange={(e) => { const v = e.target.value; setScrap(v === '' ? '' : parseFloat(v) || 0); }}
+                    placeholder={isSheetMetalItem || stockDriven ? '—' : 'e.g. 10.5'}
+                    disabled={isSheetMetalItem || stockDriven || (!selectedMaterialId && !editData)}
+                    title={isSheetMetalItem || stockDriven ? 'Derived from Gross Usage and Net Usage — not independently editable for this part' : undefined}
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="block text-[10px] font-semibold uppercase tracking-[0.08em] text-muted-foreground" title="Scrap metal reclaim value per kg (e.g. chip buy-back rate). Must not exceed unit cost.">
+                    Reclaim Rate ($/kg)
+                  </label>
+                  <Input
+                    type="number" step="0.001"
+                    value={reclaimRate === '' ? '' : reclaimRate.toString()}
+                    onChange={(e) => { const v = e.target.value; setReclaimRate(v === '' ? '' : parseFloat(v) || 0); }}
+                    placeholder="e.g. 0.30"
+                    disabled={!selectedMaterialId && !editData}
+                    className={previewBreakdown?.reclaimRateInvalid ? 'border-destructive focus-visible:ring-destructive' : ''}
+                  />
+                  {previewBreakdown?.reclaimRateInvalid ? (
+                    <p className="text-xs text-destructive">
+                      Must be less than unit cost ({hasDisplayCurrency
+                        ? `${displaySymbol}${(((previewBreakdown.grossMaterialCost ?? 0) / (previewBreakdown.gross || 1)) * usdToDisplay!).toFixed(3)}/kg`
+                        : '…'})
+                    </p>
+                  ) : null}
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="block text-[10px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">Overhead %</label>
+                  <Input
+                    type="number" step="0.01"
+                    value={overhead === '' ? '' : overhead.toString()}
+                    onChange={(e) => { const v = e.target.value; setOverhead(v === '' ? '' : parseFloat(v) || 0); }}
+                    placeholder="e.g. 5.0"
+                    disabled={!selectedMaterialId && !editData}
+                  />
+                </div>
+              </div>
+
+            </div>
+
+            <aside className="space-y-4 border-t border-border bg-muted/30 px-5 py-4 lg:min-h-0 lg:overflow-y-auto lg:border-l lg:border-t-0">
+              {/* The unit cost of the chosen material, at the Digital Factory's price (single guard) */}
+              {selectedMaterial && (() => {
+                // ── Rate calculations ──────────────────────────────────────────────
+                // Every price on the record is USD per kg, whichever location it
+                // is for (lib/costing/material-location-price.ts). It is converted
+                // once, to the Digital Factory display currency, to be shown; the
+                // stored dollar figure is written beside it wherever the two differ.
+                const { usdPerKg: usdPrice, isLocationPrice: hasRegionalCost } = shownUnitPrice(selectedMaterial, country);
+                const showStoredPrice = nestingCostSummary?.currency !== MATERIAL_PRICE_CURRENCY;
+
+                return (
+                  <div className="space-y-4">
+                    {/* Unit Cost */}
+                    <div className="space-y-1.5">
+                      <label className="block text-[10px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">Unit Cost</label>
+                      <div className="space-y-1.5 rounded-sm border border-border bg-background p-3">
+                        <div className="flex items-center justify-between">
+                          <span className="text-xs text-muted-foreground">
+                            Price{nestingCostSummary?.currency ? ` (${nestingCostSummary.currency})` : ''}{country ? ` · ${country}` : ''}:
+                          </span>
+                          <span className="font-mono text-base font-semibold tabular-nums text-foreground">
+                            {hasDisplayCurrency ? `${displaySymbol}${priceInDisplayCurrency(usdPrice, usdToDisplay).toFixed(2)} / kg` : 'Loading Digital Factory rate…'}
+                          </span>
+                        </div>
+                        {showStoredPrice && usdPrice > 0 && (
+                          <div className="flex items-center justify-between text-xs text-muted-foreground border-t border-border pt-1.5">
+                            <span>Stored price:</span>
+                            <span>{storedPriceText(usdPrice)}</span>
+                          </div>
+                        )}
+                        {country && !hasRegionalCost && (
+                          <div className="text-xs text-warning border-t border-border pt-1.5">
+                            No {country}-specific price in database — showing base rate
+                          </div>
+                        )}
                       </div>
-                    )}
+                    </div>
                   </div>
-                ) : hasRealNesting ? (
-                  // Nesting ran but only on the folded-3D-bbox fallback (true flat
-                  // pattern unresolved) — disclosed honestly, but NOT trusted to
-                  // auto-fill anything: for a bent part that box overcounts
-                  // capacity (see nestingIsTrustworthy's doc comment).
-                  <p className="text-[11px] text-warning">
-                    Nesting ran on an unverified fallback ({nestingBlankSpec.sheetWidthMm}×{nestingBlankSpec.sheetLengthMm}mm sheet, {nestingBlankSpec.partsPerSheet} parts/sheet — folded 3D bounding box, not the true flat pattern) — this typically overcounts capacity for a bent part. Not used to fill Gross Usage; enter the real value manually.
+                );
+              })()}
+
+              {/* Nothing chosen yet: the pane says what it will hold, rather than standing empty. */}
+              {!selectedMaterial && (
+                <div className="space-y-1.5">
+                  <p className="text-[10px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">Unit Cost</p>
+                  <p className="rounded-sm border border-dashed border-border px-3 py-2.5 text-xs leading-snug text-muted-foreground">
+                    Choose a material group and a material: its price per kg at the Digital Factory is shown here.
                   </p>
-                ) : isSheetMetalItem ? (
-                  <p className="text-[11px] text-muted-foreground">Flat-pattern geometry unavailable — nesting could not run for this part. Enter Gross Usage manually.</p>
-                ) : usageIsCalculated && materialUsage.source !== 'scrap_allowance_fallback' ? (
-                  // The engine has a real figure for this part (a casting's charge, a molding shot): the working is in the panel below, not this generic formula.
-                  <p className="text-[11px] text-muted-foreground">{materialUsage.gross.title}: see the calculation below</p>
-                ) : typeof netUsage === 'number' && netUsage > 0 ? (
-                  <p className="text-[11px] text-muted-foreground font-mono">
-                    {netUsage} ÷ (1 − {typeof scrap === 'number' ? scrap : 0}% / 100)
-                  </p>
-                ) : (
-                  <p className="text-[11px] text-muted-foreground">net ÷ (1 − scrap%) — includes material lost in process</p>
-                )}
-                {!grossIsDerived && !isSheetMetalItem && nestingBlankSpec?.stockFormOverrideNote && (
-                  <p className="text-[11px] text-warning">
-                    Selected stock weight unavailable — using the scrap-allowance estimate above. {nestingBlankSpec.stockFormOverrideNote}
-                  </p>
-                )}
-              </div>
-            </div>
+                </div>
+              )}
 
-            <MaterialUsageJustification
-              usage={materialUsage}
-              loading={materialUsageLoading}
-              fields={{ net: netUsage, gross: grossUsage }}
-              onUse={applyCalculatedUsage}
-            />
-
-            {/* Scrap, Reclaim Rate, Overhead */}
-            <div className="grid grid-cols-3 gap-4">
-              <div className="space-y-2">
-                <label className="text-sm font-semibold" title={isSheetMetalItem || stockDriven ? 'Derived display: (Gross Usage − Net Usage) / Gross Usage — not an independent input for this part' : '% of gross lost as chips/trim/yield — drives Gross = Net ÷ (1 − scrap%)'}>
-                  Scrap / Yield Loss %
-                </label>
-                <Input
-                  type="number" step="0.01"
-                  value={
-                    isSheetMetalItem || stockDriven
-                      ? (() => {
-                        const g = typeof grossUsage === 'number' ? grossUsage : 0;
-                        const n = typeof netUsage === 'number' ? netUsage : 0;
-                        return g > 0 ? (((g - n) / g) * 100).toFixed(2) : '';
-                      })()
-                      : (scrap === '' ? '' : scrap.toString())
-                  }
-                  onChange={(e) => { const v = e.target.value; setScrap(v === '' ? '' : parseFloat(v) || 0); }}
-                  placeholder={isSheetMetalItem || stockDriven ? '—' : 'e.g. 10.5'}
-                  disabled={isSheetMetalItem || stockDriven || (!selectedMaterialId && !editData)}
-                  title={isSheetMetalItem || stockDriven ? 'Derived from Gross Usage and Net Usage — not independently editable for this part' : undefined}
-                />
-              </div>
-
-              <div className="space-y-2">
-                <label className="text-sm font-semibold" title="Scrap metal reclaim value per kg (e.g. chip buy-back rate). Must not exceed unit cost.">
-                  Reclaim Rate ($/kg)
-                </label>
-                <Input
-                  type="number" step="0.001"
-                  value={reclaimRate === '' ? '' : reclaimRate.toString()}
-                  onChange={(e) => { const v = e.target.value; setReclaimRate(v === '' ? '' : parseFloat(v) || 0); }}
-                  placeholder="e.g. 0.30"
-                  disabled={!selectedMaterialId && !editData}
-                  className={previewBreakdown?.reclaimRateInvalid ? 'border-destructive focus-visible:ring-destructive' : ''}
-                />
-                {previewBreakdown?.reclaimRateInvalid ? (
-                  <p className="text-xs text-destructive">
-                    Must be less than unit cost ({hasDisplayCurrency
-                      ? `${displaySymbol}${(((previewBreakdown.grossMaterialCost ?? 0) / (previewBreakdown.gross || 1)) * usdToDisplay!).toFixed(3)}/kg`
-                      : '…'})
-                  </p>
-                ) : null}
-              </div>
-
-              <div className="space-y-2">
-                <label className="text-sm font-semibold">Overhead %</label>
-                <Input
-                  type="number" step="0.01"
-                  value={overhead === '' ? '' : overhead.toString()}
-                  onChange={(e) => { const v = e.target.value; setOverhead(v === '' ? '' : parseFloat(v) || 0); }}
-                  placeholder="e.g. 5.0"
-                  disabled={!selectedMaterialId && !editData}
-                />
-              </div>
-            </div>
-
-            {/* ── Live 8-Step Cost Breakdown — always visible ───────────────── */}
-            {(() => {
-              const b = previewBreakdown;
-              const dim = 'text-muted-foreground/40';
-              // b's own fields (grossMaterialCost, totalCostVal, ...) are USD
-              // internally, same as everywhere else in this dialog — convert
-              // to the live Digital Factory display currency here, never a
-              // hardcoded '$'. When the rate hasn't loaded yet, show '—'
-              // rather than a guessed symbol/number.
-              const sym = hasDisplayCurrency ? displaySymbol! : null;
-              const dsp = (n: number) => (usdToDisplay ?? 0) * n;
-              const val = (n: number | undefined, d = 4) => (b && sym) ? `${sym}${dsp(n ?? 0).toFixed(d)}` : '—';
-              const unitCostDisplay = (b && sym) ? `${sym}${dsp((b.grossMaterialCost ?? 0) / (b.gross || 1)).toFixed(3)}/kg` : '—';
-              const grossKg = b ? `${(b.gross ?? 0).toFixed(4)} kg` : '— kg';
-              const scrapKg = b ? `${(b.scrapAmount ?? 0).toFixed(4)} kg` : '— kg';
-              const reclaimRateDisplay = (b && sym) ? `${sym}${dsp(Number(reclaimRate || 0)).toFixed(3)}/kg` : '—';
-              return (
-                <div className="rounded-lg border border-border bg-muted/20 overflow-hidden">
-                  {/* header */}
-                  <div className="px-4 py-2 border-b border-border flex items-center justify-between">
-                    <span className="text-[11px] font-bold uppercase tracking-widest text-muted-foreground">Live Cost Breakdown</span>
-                    <span className={`text-xl font-bold tabular-nums ${b ? 'text-foreground' : dim}`}>
-                      {(b && sym) ? `${sym}${dsp(b.totalCostVal ?? 0).toFixed(4)}` : '—'}
-                    </span>
-                  </div>
-
-                  {/* rows */}
-                  <div className="px-4 py-3 space-y-1.5 text-xs">
-
-                    {/* Gross material cost */}
-                    <div className={`flex items-baseline justify-between gap-4 ${b ? 'text-foreground' : dim}`}>
-                      <span className="shrink-0">Gross material cost</span>
-                      <span className={`font-mono text-muted-foreground text-[11px] flex-1 text-right truncate`}>
-                        {grossKg} × {unitCostDisplay}
-                      </span>
-                      <span className="tabular-nums font-mono shrink-0">{val(b?.grossMaterialCost)}</span>
-                    </div>
-
-                    {/* Reclaim value */}
-                    <div className={`flex items-baseline justify-between gap-4 ${b && (b.reclaimValue ?? 0) > 0 ? 'text-success' : dim}`}>
-                      <span className="shrink-0">− Reclaim value</span>
-                      <span className="font-mono text-[11px] flex-1 text-right truncate">
-                        {scrapKg} × {reclaimRateDisplay}
-                      </span>
-                      <span className="tabular-nums font-mono shrink-0">
-                        {(b && sym) ? `−${sym}${dsp(b.reclaimValue ?? 0).toFixed(4)}` : '—'}
-                      </span>
-                    </div>
-
-                    {/* Net material cost */}
-                    <div className={`flex items-baseline justify-between gap-4 ${b ? 'text-foreground' : dim}`}>
-                      <span className="shrink-0">= Net material cost</span>
-                      <span className="font-mono text-[11px] flex-1 text-right text-muted-foreground/60">
-                        gross − reclaim
-                      </span>
-                      <span className="tabular-nums font-mono shrink-0">{val(b?.netMaterialCost)}</span>
-                    </div>
-
-                    {/* Overhead */}
-                    <div className={`flex items-baseline justify-between gap-4 ${b && (b.overheadCost ?? 0) > 0 ? 'text-foreground' : dim}`}>
-                      <span className="shrink-0">+ Overhead</span>
-                      <span className="font-mono text-[11px] flex-1 text-right text-muted-foreground/60">
-                        net × {Number(overhead || 0)}%
-                      </span>
-                      <span className="tabular-nums font-mono shrink-0">
-                        {(b && sym) ? `+${sym}${dsp(b.overheadCost ?? 0).toFixed(4)}` : '—'}
-                      </span>
-                    </div>
-
-                    {/* Total */}
-                    <div className="border-t border-border mt-1 pt-2 flex items-baseline justify-between font-bold">
-                      <span>Total cost</span>
-                      <span className={`tabular-nums font-mono text-sm ${b ? 'text-foreground' : dim}`}>
+              {/* ── Live 8-Step Cost Breakdown — always visible ───────────────── */}
+              {(() => {
+                const b = previewBreakdown;
+                const dim = 'text-muted-foreground/40';
+                // b's own fields (grossMaterialCost, totalCostVal, ...) are USD
+                // internally, same as everywhere else in this dialog — convert
+                // to the live Digital Factory display currency here, never a
+                // hardcoded '$'. When the rate hasn't loaded yet, show '—'
+                // rather than a guessed symbol/number.
+                const sym = hasDisplayCurrency ? displaySymbol! : null;
+                const dsp = (n: number) => (usdToDisplay ?? 0) * n;
+                const val = (n: number | undefined, d = 4) => (b && sym) ? `${sym}${dsp(n ?? 0).toFixed(d)}` : '—';
+                const unitCostDisplay = (b && sym) ? `${sym}${dsp((b.grossMaterialCost ?? 0) / (b.gross || 1)).toFixed(3)}/kg` : '—';
+                const grossKg = b ? `${(b.gross ?? 0).toFixed(4)} kg` : '— kg';
+                const scrapKg = b ? `${(b.scrapAmount ?? 0).toFixed(4)} kg` : '— kg';
+                const reclaimRateDisplay = (b && sym) ? `${sym}${dsp(Number(reclaimRate || 0)).toFixed(3)}/kg` : '—';
+                return (
+                  <div className="overflow-hidden rounded-sm border border-border bg-background">
+                    {/* header */}
+                    <div className="flex items-center justify-between border-b border-border px-3 py-2">
+                      <span className="text-[10px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">Live Cost Breakdown</span>
+                      <span className={`font-mono text-lg font-semibold tabular-nums ${b ? 'text-foreground' : dim}`}>
                         {(b && sym) ? `${sym}${dsp(b.totalCostVal ?? 0).toFixed(4)}` : '—'}
                       </span>
                     </div>
 
-                    {/* Efficiency row */}
-                    <div className={`flex gap-6 pt-0.5 text-[11px] ${b ? 'text-muted-foreground' : dim}`}>
-                      <span>
-                        Utilization:{' '}
-                        <strong className={!b ? '' : (b.utilRate ?? 0) < 50 ? 'text-destructive' : (b.utilRate ?? 0) < 75 ? 'text-warning' : 'text-success'}>
-                          {b ? `${(b.utilRate ?? 0).toFixed(1)}%` : '—'}
-                        </strong>
-                      </span>
-                      <span>
-                        Eff. {nestingCostSummary?.currency ? `${nestingCostSummary.currency}/kg` : '$/kg'}:{' '}
-                        <strong>{(b && sym) ? `${sym}${dsp(b.effPerUnit ?? 0).toFixed(3)}` : '—'}</strong>
-                      </span>
+                    {/* rows */}
+                    <div className="space-y-1.5 px-3 py-2.5 text-xs">
+
+                      {/* Gross material cost */}
+                      <div className={`flex items-baseline justify-between gap-4 ${b ? 'text-foreground' : dim}`}>
+                        <span className="shrink-0">Gross material cost</span>
+                        <span className={`font-mono text-muted-foreground text-[11px] flex-1 text-right truncate`}>
+                          {grossKg} × {unitCostDisplay}
+                        </span>
+                        <span className="tabular-nums font-mono shrink-0">{val(b?.grossMaterialCost)}</span>
+                      </div>
+
+                      {/* Reclaim value */}
+                      <div className={`flex items-baseline justify-between gap-4 ${b && (b.reclaimValue ?? 0) > 0 ? 'text-success' : dim}`}>
+                        <span className="shrink-0">− Reclaim value</span>
+                        <span className="font-mono text-[11px] flex-1 text-right truncate">
+                          {scrapKg} × {reclaimRateDisplay}
+                        </span>
+                        <span className="tabular-nums font-mono shrink-0">
+                          {(b && sym) ? `−${sym}${dsp(b.reclaimValue ?? 0).toFixed(4)}` : '—'}
+                        </span>
+                      </div>
+
+                      {/* Net material cost */}
+                      <div className={`flex items-baseline justify-between gap-4 ${b ? 'text-foreground' : dim}`}>
+                        <span className="shrink-0">= Net material cost</span>
+                        <span className="font-mono text-[11px] flex-1 text-right text-muted-foreground/60">
+                          gross − reclaim
+                        </span>
+                        <span className="tabular-nums font-mono shrink-0">{val(b?.netMaterialCost)}</span>
+                      </div>
+
+                      {/* Overhead */}
+                      <div className={`flex items-baseline justify-between gap-4 ${b && (b.overheadCost ?? 0) > 0 ? 'text-foreground' : dim}`}>
+                        <span className="shrink-0">+ Overhead</span>
+                        <span className="font-mono text-[11px] flex-1 text-right text-muted-foreground/60">
+                          net × {Number(overhead || 0)}%
+                        </span>
+                        <span className="tabular-nums font-mono shrink-0">
+                          {(b && sym) ? `+${sym}${dsp(b.overheadCost ?? 0).toFixed(4)}` : '—'}
+                        </span>
+                      </div>
+
+                      {/* Total */}
+                      <div className="border-t border-border mt-1 pt-2 flex items-baseline justify-between font-bold">
+                        <span>Total cost</span>
+                        <span className={`tabular-nums font-mono text-sm ${b ? 'text-foreground' : dim}`}>
+                          {(b && sym) ? `${sym}${dsp(b.totalCostVal ?? 0).toFixed(4)}` : '—'}
+                        </span>
+                      </div>
+
+                      {/* Efficiency row */}
+                      <div className={`flex gap-6 pt-0.5 text-[11px] ${b ? 'text-muted-foreground' : dim}`}>
+                        <span>
+                          Utilization:{' '}
+                          <strong className={!b ? '' : (b.utilRate ?? 0) < 50 ? 'text-destructive' : (b.utilRate ?? 0) < 75 ? 'text-warning' : 'text-success'}>
+                            {b ? `${(b.utilRate ?? 0).toFixed(1)}%` : '—'}
+                          </strong>
+                        </span>
+                        <span>
+                          Eff. {nestingCostSummary?.currency ? `${nestingCostSummary.currency}/kg` : '$/kg'}:{' '}
+                          <strong>{(b && sym) ? `${sym}${dsp(b.effPerUnit ?? 0).toFixed(3)}` : '—'}</strong>
+                        </span>
+                      </div>
+
+                      {!b && (
+                        <p className="text-[11px] text-muted-foreground/50 pt-0.5 italic">
+                          Select a material and enter net usage to see live numbers
+                        </p>
+                      )}
                     </div>
-
-                    {!b && (
-                      <p className="text-[11px] text-muted-foreground/50 pt-0.5 italic">
-                        Select a material and enter net usage to see live numbers
-                      </p>
-                    )}
                   </div>
-                </div>
-              );
-            })()}
-            </div>
+                );
+              })()}
+            </aside>
+          </div>
 
-            <DialogFooter className="mt-6">
-              <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
+            <DialogFooter className="gap-2 border-t border-border px-5 py-3 sm:space-x-0">
+              <Button type="button" variant="outline" size="sm" className="h-8 rounded-sm" onClick={() => onOpenChange(false)}>
                 Cancel
               </Button>
               <Button
                 type="submit"
+                size="sm"
+                className="h-8 rounded-sm"
                 disabled={
                   !!previewBreakdown?.reclaimRateInvalid ||
                   (editData
@@ -1816,7 +1763,6 @@ export function RawMaterialDialog({
               </Button>
             </DialogFooter>
           </form>
-        </div>
       </DialogContent>
 
       {/* Calculator Side Panel */}

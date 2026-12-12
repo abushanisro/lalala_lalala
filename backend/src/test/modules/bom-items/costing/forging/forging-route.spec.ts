@@ -1,7 +1,7 @@
-import { buildForgingRoutes, chooseForgingRoute, ringOf, type ForgingPart, type ForgingRoute, type ForgingRouteInput, type ForgingRouteKey } from '../../../../../modules/bom-items/costing/forging/forging-route';
+import { buildForgingRoutes, chooseForgingRoute, openDieVolumeMm3, ringOf, rolledRingVolumeMm3, type ForgingPart, type ForgingRoute, type ForgingRouteInput, type ForgingRouteKey } from '../../../../../modules/bom-items/costing/forging/forging-route';
 import { forgingCalculatorsByName, loadForgingCalculatorSpec } from '../../../../../modules/bom-items/costing/forging/calculators/forging-calculator-spec';
-import { forgingOverridesOf, forgingPart, machiningStockMm3 } from '../../../../../modules/bom-items/costing/forging/forging-cost.service';
-import { buildForgingCostSummary } from '../../../../../modules/bom-items/costing/forging/forging-cost-summary';
+import { forgingOverridesOf, forgingPart, machiningStockMm3, unforgedHoleMm3 } from '../../../../../modules/bom-items/costing/forging/forging-cost.service';
+import { buildForgingCostSummary, forgingBlankSpec } from '../../../../../modules/bom-items/costing/forging/forging-cost-summary';
 import { forgingRouteFor } from '../../../../../modules/bom-items/costing/forging/forging-route-comparison';
 import { routeToolingItems } from '../../../../../modules/bom-items/costing/shared/route-tooling';
 import { findRouteDataGaps } from '../../../../../modules/bom-items/costing/shared/core/engine-kernel';
@@ -202,6 +202,59 @@ describe('ring rolling', () => {
   it('is not a route for a part that is not a ring', () => {
     expect(routesOf().gaps.find((g) => g.key === 'ring_rolling')!.reason).toMatch(/not a ring/);
   });
+
+  // A square block 500 mm a side, 300 mm high, with a 200 mm bore through it: as long as it is wide, so its two plan extents are equal, but
+  // its outline is a square (parting line 4 x 500 = 2,000 mm, not pi x 500 = 1,571 mm). It is not rolled: it was quoted as a ring before.
+  const SQUARE_WITH_BORE: ForgingPart = {
+    volumeMm3: (500 ** 2 - (Math.PI / 4) * 200 ** 2) * 300, projectedAreaMm2: 500 ** 2 - (Math.PI / 4) * 200 ** 2, partingPerimeterMm: 2000,
+    dieDepthMm: 300, planLengthMm: 500, planWidthMm: 500, holes: [{ diameterMm: 200, depthMm: 300, angleToDieDeg: 0, variant: 'through' }],
+  };
+
+  it('a square block with a bore through it is not a ring: round in plan is the outline, not two equal extents', () => {
+    expect(ringOf(SQUARE_WITH_BORE, 25.4)).toBeNull();
+    expect(routesOf({ part: SQUARE_WITH_BORE }).gaps.find((g) => g.key === 'ring_rolling')!.reason).toMatch(/not a ring/);
+    // Its outline area is right for a circle of its width but its parting line is not; and a round outline whose area is a square's is not either.
+    expect(ringOf({ ...RING, projectedAreaMm2: 200 ** 2 - (Math.PI / 4) * 120 ** 2 }, 10)).toBeNull();
+  });
+
+  it('rolls a plain ring over the part: a stepped ring is rolled to its outside, bore and height with stock all round', () => {
+    // The ring with a 20 mm deep, 30 mm wide groove turned in its outside: less metal than the plain ring it is rolled as.
+    const grooved: ForgingPart = { ...RING, volumeMm3: RING.volumeMm3 - Math.PI * 200 * 30 * 20 };
+    expect(rolledRingVolumeMm3({ outsideMm: 200, boreMm: 120, heightMm: 50 }, 0.25, grooved.volumeMm3))
+      .toBeCloseTo((Math.PI / 4) * (200.5 ** 2 - 119.5 ** 2) * 50.5, 3);
+    const route = routeOf('ring_rolling', { part: grooved });
+    expect(route.material.forgedKg).toBeCloseTo(rolledRingVolumeMm3({ outsideMm: 200, boreMm: 120, heightMm: 50 }, 0.25, grooved.volumeMm3) * 1e-9 * 7830, 4);
+    expect(route.material.forgedKg).toBeGreaterThan(grooved.volumeMm3 * 1e-9 * 7830);
+  });
+});
+
+describe('open-die forging makes a plain block of the outline, not the part', () => {
+  it('fills the openings flat dies cannot pierce and carries stock all round', () => {
+    const plate: ForgingPart = { ...BLOCK, holes: [{ diameterMm: 30, depthMm: 40, angleToDieDeg: 0, variant: 'through' }] };
+    const filled = 6_000 + (Math.PI / 4) * 30 ** 2 + 320 * 0.25;
+    expect(openDieVolumeMm3(plate, 0.25)).toBeCloseTo(filled * 40.5, 3);
+    expect(openDieVolumeMm3({ ...plate, dieDepthMm: null }, 0.25)).toBeNull();
+    // A part as full as its block is its own volume.
+    expect(openDieVolumeMm3({ ...BLOCK, volumeMm3: 1e9 }, 0.25)).toBe(1e9);
+    const route = routeOf('open_die', { ...complexity(2), part: plate });
+    expect(route.material.forgedKg).toBeCloseTo(filled * 40.5 * 1e-9 * 7830, 4);
+  });
+});
+
+describe('the bar a mult is sawn from', () => {
+  it('is the bar within the billet ratio range that buys the least bar per mult, not the thinnest', () => {
+    const route = routeOf('closed_die_press', { part: BIG });
+    const ref = realForgingReference();
+    const [stock, kerf, minR, maxR] = ['standardStockLength', 'bandSawKerfWidth', 'minBilletRatio', 'maxBilletRatio'].map((n) => ref.number(n)!);
+    const multMm3 = route.material.forgedKg / 7830 * 1e9 * 1.03;
+    const bought = (d: number) => { const a = (Math.PI * d ** 2) / 4; return a * (stock / Math.max(1, Math.floor(stock / (multMm3 / a + kerf)))); };
+    const sizes = ref.table('forging_roundBarSizes').map((r) => Number(r['Size (mm)'])).filter((d) => {
+      const q = (4 * multMm3) / (Math.PI * d ** 3);
+      return q >= minR && q <= maxR;
+    });
+    expect(sizes).toContain(route.barDiameterMm);
+    for (const d of sizes) expect(bought(route.barDiameterMm)).toBeLessThanOrEqual(bought(d) + 1e-6);
+  });
 });
 
 describe("the engineer's settings over the engine's (Cost Guide)", () => {
@@ -398,5 +451,37 @@ describe('machining stock on a forging', () => {
     expect(machiningStockMm3(0, 0.25)).toBe(0);
     expect(machiningStockMm3(8000, null)).toBe(0);
     expect(machiningStockMm3(null, 0.25)).toBe(0);
+  });
+});
+
+describe('the metal over the holes a forging cannot pierce', () => {
+  it('is in the mult: a hole under minForgeableHoleDiameter or across the die direction is drilled from solid', () => {
+    const holes = [
+      { diameterMm: 10, depthMm: 20, angleToDieDeg: 0, variant: 'blind' },
+      { diameterMm: 40, depthMm: 100, angleToDieDeg: 90, variant: 'through' },
+      { diameterMm: 60, depthMm: 50, angleToDieDeg: 0, variant: 'through' },
+      { diameterMm: 8, depthMm: null, angleToDieDeg: 0, variant: 'blind' },
+    ];
+    const r = unforgedHoleMm3(holes, 25.4);
+    expect(r.volumeMm3).toBeCloseTo((Math.PI / 4) * (10 ** 2 * 20 + 40 ** 2 * 100), 3);
+    expect(r).toMatchObject({ holes: 2, unsized: 1 });
+    expect(unforgedHoleMm3(holes, null)).toEqual({ volumeMm3: 0, holes: 0, unsized: 0 });
+  });
+});
+
+describe('the raw material of a forged part', () => {
+  it('is the mult bought, the forging trimmed of its flash and the finished part, never a bar the part is machined out of', () => {
+    const route = routeOf('closed_die_press');
+    const finishedKg = 140_000 * 1e-9 * 7830;
+    const blank = forgingBlankSpec(route, finishedKg);
+    expect(blank.form).toBe('forging');
+    expect(blank.grossWeightKg).toBeCloseTo(route.material.boughtKg, 3);
+    expect(blank.forgedWeightKg).toBeCloseTo(route.material.netKg, 3);
+    expect(blank.netWeightKg).toBeCloseTo(finishedKg, 3);
+    expect(blank.utilizationPct).toBeCloseTo((100 * finishedKg) / route.material.boughtKg, 1);
+    expect(blank.wasteKg).toBeCloseTo(route.material.boughtKg - finishedKg, 3);
+    // A flashless ring is its forged mass.
+    const ring = routeOf('ring_rolling', { part: RING });
+    expect(forgingBlankSpec(ring, null).forgedWeightKg).toBeCloseTo(ring.material.forgedKg, 3);
   });
 });

@@ -107,6 +107,19 @@ function isVariantOf(m: { name: string | null; grade: string | null }, name: str
   return [m.name, m.grade].some((x) => !!x && x.toLowerCase().startsWith(base) && /^[\s,(]/.test(x.slice(base.length)));
 }
 
+/**
+ * Whether the grade is the material with a designation in brackets after it ("Generic Aluminum, ANSI 6061 (LD30)" of "Aluminum, ANSI 6061"),
+ * the catalog's "Generic " prefix aside. The same alloy, so closer than another of its type: without it a 6061 part was forged as 7020, the
+ * first aluminium by density. Only a bracketed designation: words after the name ("30% GF") change the material, and are not the same.
+ */
+function qualifies(m: { name: string | null; grade: string | null }, name: string): boolean {
+  const grade = name.trim().toLowerCase().replace(/^generic\s+/, '');
+  return [m.name, m.grade].some((x) => {
+    const base = x?.trim().toLowerCase().replace(/^generic\s+/, '');
+    return !!base && grade.startsWith(base) && /^\s*\([^()]*\)\s*$/.test(grade.slice(base.length));
+  });
+}
+
 /** The material type every one of the grade's rows has; null when they differ or none is known. */
 function sharedMaterialType(own: readonly OwnMaterial[]): string | null {
   const first = own[0]?.materialType ?? null;
@@ -138,7 +151,7 @@ export function closestProcessMaterial(own: readonly OwnMaterial[], materials: r
   const names = own.flatMap((o) => [o.name, o.grade]).filter((n): n is string => !!n);
   const type = sharedMaterialType(own);
   const kind = (m: ProcessMaterial) =>
-    names.some((n) => isMaterialNamed(m, n)) ? 0 : names.some((n) => isVariantOf(m, n)) ? 1 : same(m.materialType, type) ? 2 : 3;
+    names.some((n) => isMaterialNamed(m, n)) ? 0 : names.some((n) => isVariantOf(m, n) || qualifies(m, n)) ? 1 : same(m.materialType, type) ? 2 : 3;
   const distance = (m: ProcessMaterial, to: number | null) => (to != null && m.densityKgM3 != null ? Math.abs(m.densityKgM3 - to) : Infinity);
   // The closest material to a density `to`, by kind first, then by name. Two unknown distances are equal (Infinity - Infinity is not a number).
   const closestTo = (to: number | null) => materials.reduce((b, m) => {
@@ -178,7 +191,7 @@ function substituteNote(grade: string, processLabel: string, group: string, own:
       : `"${grade}" is not a ${processLabel} material`;
   const base = own.flatMap((o) => [o.name, o.grade]).find((n) => !!n && isVariantOf(material, n));
   const why = by === 'grade' ? (own.length > 1 ? 'one of them' : 'the same grade')
-    : by === 'variant' ? `a variant of "${base ?? ''}"`
+    : by === 'variant' ? (base ? `a variant of "${base}"` : `the same alloy: "${grade}" is "${material.name}" with a qualifier`)
     : by === 'material type' ? `the same material type, ${material.materialType ?? ''}`
     : 'nearest density';
   return `${what}: priced as "${material.name}", its closest ${processLabel} material (${why}). ${choose}`;

@@ -171,6 +171,18 @@ export const ASSEMBLY_SCHEMA = {
         "file": {
           "type": "string"
         },
+        "placements": {
+          "type": "array",
+          "description": "Where each instance sits in its parent's frame, one entry per instance: the rotation row by row (r11 r12 r13 r21 r22 r23 r31 r32 r33) then the translation (tx ty tz) in mm",
+          "items": {
+            "type": "array",
+            "minItems": 12,
+            "maxItems": 12,
+            "items": {
+              "type": "number"
+            }
+          }
+        },
         "children": {
           "type": "array",
           "items": {

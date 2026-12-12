@@ -68,8 +68,10 @@ VARIANTS: Mapping[str, FrozenSet[str]] = {
     # straight: elongated milled slot; radial: a slot on a turned part that runs
     # across the turning axis (milled into a turned diameter or a bore, or across
     # an end face or a shoulder);
-    # groove: any other round-bottomed toroidal groove (Groove Milling//Slot).
-    "Slot": frozenset({"straight", "radial", "groove"}),
+    # groove: any other round-bottomed toroidal groove (Groove Milling//Slot);
+    # dovetail: an undercut groove, its walls leaning in over its floor (Finish
+    # Dovetail Milling//Slot) -- see undercut_groove.py.
+    "Slot": frozenset({"straight", "radial", "groove", "dovetail"}),
     "Keyway": frozenset({"default"}),
     "PocketV2": frozenset({"default"}),
     "Cutout": frozenset({"default"}),

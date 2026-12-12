@@ -16,6 +16,16 @@ const transport: AxiosAdapter = axios.getAdapter(axios.defaults.adapter);
 const RETRY_DELAYS_MS = [15_000, 20_000, 30_000];
 const MAX_RETRY_AFTER_MS = 60_000;
 
+/**
+ * Whether a failed engine call may succeed when asked again later: the engine did not answer (down, restarting, a timeout, the circuit
+ * open) or said it is busy (429) or not ready (502, 503, 504). Anything else is its answer to this request (a model it cannot read, an
+ * error of its own on this model), which asking again does not change.
+ */
+export function engineMayAnswerLater(error: unknown): boolean {
+  const status = (error as { response?: { status?: number } } | null)?.response?.status;
+  return typeof status !== 'number' || status === 429 || status === 502 || status === 503 || status === 504;
+}
+
 /** Runs `attempt`, and again after a wait each time the engine answers 429 (its Retry-After when it sends one). Any other failure is the caller's. */
 export async function retryOnRateLimit<T>(
   attempt: () => Promise<T>,

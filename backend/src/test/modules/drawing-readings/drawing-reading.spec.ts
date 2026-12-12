@@ -216,8 +216,10 @@ describe('the machined features, hole faces and open questions a drawing gives (
     kind: 'pocket', face: 'top', lengthMm: 40, widthMm: 30, depthMm: 8, through: false, cornerRadiusMm: 5, count: 2, stated: ' 40 x 30 x 8 DP ', unsure: false, ...over,
   });
 
-  it('is what makes this reader version 4: a drawing read by an earlier reader is read again, once', () => {
-    expect(DRAWING_READER_VERSION).toBe('4');
+  it('is read again by reader 5, once: a geometric tolerance now says what it is on, after its frame', () => {
+    expect(DRAWING_READER_VERSION).toBe('5');
+    expect(DRAWING_READING_SYSTEM).toContain('A geometric tolerance is its feature control frame, then in brackets what the frame is on');
+    expect(DRAWING_READING_SYSTEM).toContain('"⊥ 0.5 A (side wall, 241 high)"');
   });
 
   it('keeps a feature as read, a size not stated as none, and a through feature with no depth of its own', () => {
@@ -309,16 +311,23 @@ describe('the overall size a drawing states', () => {
 describe('DrawingReadingsService', () => {
   const caller = { userId: 'u', organizationId: 'o', accessToken: 't' };
   /** What the service sent the model for the reading: the arguments of its one call. */
-  interface Sent { model: string; system: string; output_config: unknown; messages: { content: [unknown, { text: string }] }[] }
+  interface Sent { model: string; system: string; thinking: unknown; output_config: unknown; messages: { content: [unknown, { text: string }] }[] }
+  type StreamCall = [Sent, (delta: string) => void, unknown, ((delta: string) => void) | undefined];
   const sent = (create: jest.Mock): [Sent, unknown] => {
-    const found = (create.mock.calls as [Sent, unknown][]).find(([params]) => params.system === DRAWING_READING_SYSTEM);
+    const found = (create.mock.calls as StreamCall[]).find(([params]) => params.system === DRAWING_READING_SYSTEM);
     if (!found) throw new Error('the model was not asked that');
-    return found;
+    return [found[0], found[2]];
   };
   function service(answer: { stop_reason?: string; text?: string }) {
-    const create = jest.fn((_params: Sent) => Promise.resolve({ stop_reason: answer.stop_reason ?? 'end_turn', content: [{ type: 'thinking', thinking: '' }, { type: 'text', text: answer.text ?? JSON.stringify(bracket()) }] }));
+    // The session's stream: what the model thought is handed on as it is written, then the whole answer.
+    const create = jest.fn((_params: Sent, _onText: (delta: string) => void, _options: unknown, onThinking?: (delta: string) => void) => {
+      onThinking?.('The title block names the part. ');
+      onThinking?.('Two holes are dimensioned.');
+      return Promise.resolve({ stop_reason: answer.stop_reason ?? 'end_turn', content: [{ type: 'thinking', thinking: '' }, { type: 'text', text: answer.text ?? JSON.stringify(bracket()) }] });
+    });
     const close = jest.fn();
-    const open = jest.fn().mockResolvedValue({ create, close });
+    // The reading is streamed and the machined features are one plain call: the session answers both the same way.
+    const open = jest.fn().mockResolvedValue({ stream: create, create, close });
     return { readings: new DrawingReadingsService({ open, filesMaySend: () => true } as unknown as AiBudgetService), open, create, close };
   }
 
@@ -329,7 +338,7 @@ describe('DrawingReadingsService', () => {
     const result = await readings.readMachining({ buffer: PNG }, caller, { shape: { kind: 'block', lengthMm: 120, widthMm: 60, heightMm: 12 }, holes: [] });
     expect(result).toMatchObject({ features: [{ kind: 'slot', count: 2, cornerRadiusMm: null }], questions: [{ question: 'Which face?' }], dropped: 0 });
     expect(open).toHaveBeenCalledWith(caller, 'drawing_extraction');
-    const params = (create.mock.calls[0] as [Sent])[0];
+    const params = (create.mock.calls[0] as StreamCall)[0];
     expect(params.system).toBe(DRAWING_MACHINING_SYSTEM);
     expect(params.output_config).toEqual({ effort: 'high', format: { type: 'json_schema', schema: DRAWING_MACHINING_SCHEMA } });
     expect(params.messages[0]?.content[1].text).toContain('"lengthMm":120');
@@ -364,7 +373,17 @@ describe('DrawingReadingsService', () => {
     expect(params.messages[0]?.content[0]).toEqual({ type: 'image', source: { type: 'base64', media_type: 'image/png', data: PNG.toString('base64') } });
     expect(params.messages[0]?.content[1].text).toBe('Read this drawing.\nThe person who uploaded it wrote: "500 a year"');
     expect(options).toEqual({ timeout: 180_000, maxRetries: 1 });
+    expect(params.thinking).toEqual({ type: 'adaptive', display: 'omitted' });
     expect(close).toHaveBeenCalledTimes(1);
+  });
+
+  it("hands on the model's summarized reasoning as it is written, when someone is following it", async () => {
+    const { readings, create } = service({});
+    const thought: string[] = [];
+    const result = await readings.read({ buffer: PNG, originalname: 'bracket.png' }, caller, undefined, (delta) => { thought.push(delta); });
+    expect(sent(create)[0].thinking).toEqual({ type: 'adaptive', display: 'summarized' });
+    expect(thought.join('')).toBe('The title block names the part. Two holes are dimensioned.');
+    expect(result.reading).toMatchObject({ partName: 'Mounting bracket' });
   });
 
   it('reads the file in one call: no second call asks how the part is put together, as no model is built from a reading', async () => {

@@ -18,9 +18,10 @@ import { stockCutOffOf, type StockCutOff } from './costing/stock-machining/stock
 import type { PlateCutPrice, PlateCutRequest } from './costing/stock-machining/plate-cutting';
 import type { PlateCutProcess } from './costing/stock/plate-roughing';
 import { asSuppliedFaces } from './costing/stock/stock-part';
+import { blankSizesMm } from './costing/stock/stock-selection';
 import { withoutAsSuppliedFaces } from './costing/machining/operation/as-supplied-faces';
 import { stockPriceFormOf, type StockPriceForm } from './costing/machining/stock-price';
-import { latheMillingOps } from './costing/machining/process/lathe-milling';
+import { latheMillingOps, milledFeatureRows } from './costing/machining/process/lathe-milling';
 import { turnedGrooveGroups } from './costing/machining/operation/turned-grooves';
 import { calculatorInputSteps, groupedRunsTrace } from './costing/machining/process/machining-trace';
 import { turnedRings, type TurnedRing } from './costing/machining/process/turned-diameters';
@@ -31,12 +32,12 @@ import { drawingThreadsOf, holeGroupsOfFeatures, normalizeThreadSpecs, tappedHol
 import { knurlsOnRings, nominalThreadDiameterMm, splitExternalThreads, unifiedThreadSize, type ExternalThread, type KnurlOp } from './costing/machining/external-threads';
 import {
   ASSEMBLY_FAMILY, CASTING_PROCESS_GROUP, HYDROFORMING_PROCESS_GROUP, PART_ASSEMBLY_FAMILY, PCB_FAMILY, INSERT_MOLDING_PROCESS_GROUP, MULTI_SHOT_PROCESS_GROUP,
-  MULTI_SPINDLE_PROCESS_GROUP, ROLL_FORMING_PROCESS_GROUP, STOCK_MACHINING_PROCESS_GROUP, familiesOfProcessGroup,
+  MULTI_SPINDLE_PROCESS_GROUP, ROLL_FORMING_PROCESS_GROUP, STOCK_MACHINING_PROCESS_GROUP, familiesOfProcessGroup, isStockMachiningProcess,
 } from './costing/shared/core/part-family-process-group';
 import { electricityUsd, loadLocationElectricity } from './costing/shared/location-electricity';
 import { castingSourcePath } from '../sand-casting/casting-source';
 import { isMachiningFamily, isTurnedFamily, type MachiningFamily } from '../../domain/part-family';
-import { liveToolHoles, liveToolMilledFeatures, type LiveToolWork } from './costing/machining/capability/live-tooling';
+import { describeLiveToolWork, liveToolHoles, liveToolMilledFeatures, splitHoleGroups, type LiveToolWork } from './costing/machining/capability/live-tooling';
 import { applySustainabilityFactors } from './costing/shared/physics/sustainability';
 import { gridCarbonFactor, materialCarbonFactor, stockOf } from './costing/shared/physics/carbon-factors';
 import { PlasticCatalogOperationsService, type PlasticFeatureGraph } from './costing/plastic-molding/operation/plastic-catalog-operations.service';
@@ -64,10 +65,10 @@ import type { LaserCutParams } from './costing/sheet-metal/lookup/sheet-metal-lo
 import { computeNesting, resolveNestingDimensions, EDGE_ALLOWANCE_MM, computePartAllowanceMm } from './costing/sheet-metal/machine/sheet-metal-nesting.engine';
 import { resolveNetUsagePhysics } from './costing/sheet-metal/raw-material/sheet-metal-net-usage.physics';
 import {
-  computeMillingCostSummary, computeTurningCostSummary, machineRecordId, millingOperationsCost,
+  isCamEdmLine, computeMillingCostSummary, computeTurningCostSummary, drillingOperationOf, machineRecordId, millingOperationsCost,
   checkMachiningCapability, checkLatheCapability, computeRouteComplexityScore,
   meetsRequiredMilledClass, hasMachineRate, machiningRouteStanding,
-  detectMaterialClass, materialClassFromName, MILLING_DOUBLE_BILLED_ELSEWHERE, MILLING_DRILLING_OPERATIONS, resolveOperationName,
+  detectMaterialClass, materialClassFromName, MILLING_DOUBLE_BILLED_ELSEWHERE, MILLING_DRILLING_OPERATIONS, realProcessName, resolveOperationName,
 } from './costing/machining/process/cost-machining-engine';
 import type { MachiningCostInput, MachineClassId, MachiningRouteStanding, MachiningToolingInput, MachiningWorkbookInput, MachiningWorkholdingInput, SpindleMachine } from './costing/machining/process/cost-machining-engine';
 import { machiningMaterialKey } from './costing/machining/tooling/material-key';
@@ -77,6 +78,8 @@ import { WORKBOOK_TABLES } from './costing/machining/lookup/workbook-cutting-dat
 import { machiningFeatureCounts } from './costing/machining/operation/machining-feature-counts';
 import { lineMembers, lineSetups } from './costing/machining/process/line-setups';
 import { featuresBySetups, partSetups, placeFaces, requiredMilledClassFromToolAxes, setupAngleToleranceDeg, setupsBeyondClass, type FaceDirection, type PartSetup, type SetupApproach } from './costing/machining/setup-axis-rule';
+import { drawingFaceDirections, higherMillClass, oneSetupRequirement, positionTolerancesOf, type PositionTolerance } from './costing/machining/one-setup-rule';
+import { automationReadyRecords, resolvePmiRecords } from './costing/shared/tolerance/pmi-records';
 import { PlasticReferenceService } from './costing/plastic-molding/lookup/plastic-reference.service';
 import { PlasticRouteComparisonService, assignMoldingRouteBadges } from './costing/plastic-molding/plastic-route-comparison.service';
 import { moldingRecommendation } from './costing/plastic-molding/molding-recommendation';
@@ -93,7 +96,7 @@ import { isWorkbookField, specLookupSeeds, type KeywayBroachReference, type Look
 const SPEC_RESOLVED_TABLES: ReadonlySet<string> = new Set(['tblRotarySurfaceGrinding', 'tblStraightBevelGearCutting', 'tblSpiralBevelGearCutting', 'tblShaping', 'tblChamfering', 'tblCornerRoundingMill', 'tblChemicalMilling', 'tblChemicalMillingEtchingRates']);
 import { NcProgramService } from './services/nc-program.service';
 import { DEFAULT_COSTING_LOCATION } from './costing/shared/core/default-rates.constants';
-import { camTimeOf, camTimeOn, latheCamTimeOf, latheCamTimeOn, withoutHoleLines, type CamTime, type LatheCamTime, type StoredNcProgram } from './costing/cam/cam-time';
+import { camTimeOf, camTimeOn, latheAndMillCam, latheCamTimeOf, latheCamTimeOn, type CamTime, type LatheCamTime, type StoredNcProgram } from './costing/cam/cam-time';
 import { chemicalMillingCallout, splitChemicallyMilledPockets } from './costing/chemical-milling/chemical-milling-engine';
 import { resolveGearRoute } from './costing/machining/operation/gear-routing';
 import { polygonCallout, resolvePolygons, splitPolygonPockets } from './costing/machining/operation/polygon-routing';
@@ -103,13 +106,14 @@ import { engineRunsOf, inputsOfRun, type CalculatorInputsDto } from './costing/s
 import { BlankOptimizerService } from './costing/sheet-metal/machine/blank-optimizer.service';
 import { buildOperationSequence, injectDrawingIntelligence, toroidsWithoutArc } from './costing/machining/operation/operation-sequencer';
 import type { OperationLine } from './costing/machining/operation/operation-sequencer';
-import { featureRemovedVolumeMm3, stockExcess } from './costing/machining/operation/stock-excess';
+import { BULK_CAVITY_MIN_WIDTH_MM, featureRemovedVolumeMm3, LARGEST_ROUGHING_CUTTER_MM, stockExcess, withoutBulkCavities } from './costing/machining/operation/stock-excess';
 import { splitDeepHoleOccurrences, resolveDeepHoleRules } from './costing/machining/operation/deep-hole-routing';
-import { broachWidthRangeMm, splitKeywayOccurrences } from './costing/machining/operation/keyway-routing';
+import { broachLengthRangeMm, broachWidthRangeMm, splitKeywayOccurrences } from './costing/machining/operation/keyway-routing';
 import { catalogGapSummary, machiningCatalogCompatibility, workTheMachineCanMake } from './costing/machining/operation/catalog-compatibility';
 import { afterOwnMachine, composedRouteReview, ownMachineLines, reviewSentence, type ComposedRouteFinding } from './costing/machining/process/route-transfer';
 import type { RouteCompatibility } from './costing/plastic-molding/operation/route-compatibility';
 import { splitWireEdmOccurrences } from './costing/machining/operation/wire-edm-routing';
+import { camFaceGroupsOf, camTurnedFeaturesOf, type CamRouteWork } from './costing/cam/cam-threads';
 import { computeInjectionMoldedCostSummary, costMoldOnPresses, moldingInputOn, type MoldingPress } from './costing/plastic-molding/process/cost-injection-molding-engine';
 import { evaluateIMCandidate, injectionPressRequirements, moldingPressOf, selectionCostedOn } from './costing/plastic-molding/machine/machine-selector-im';
 import type { PlasticReference } from './costing/plastic-molding/plastic-reference';
@@ -148,7 +152,9 @@ import {
   pressFormingRequirement, rollBendingRequirement, deburrSecPerMm,
 } from './costing/shared/capability/machine-selection/physics';
 import { sandCastingRoute } from './costing/casting/sand/sand-route-comparison';
-import { findRouteDataGaps, noCostFeatureLine, selectRecommendedRoute, selectQuotedRoute, shouldAddSeparatePressBrakeLine, rollBendingGeometryCapability, rolledFormNeedsRollBender,
+import { ncKindOf, type NcKind } from './costing/cam/nc-machine';
+import { costGapsOf } from './costing/shared/core/cost-gaps';
+import { findRouteDataGaps, noCostFeatureLine, recommendableRoutes, selectAppliableRoute, selectRecommendedRoute, selectQuotedRoute, shouldAddSeparatePressBrakeLine, rollBendingGeometryCapability, rolledFormNeedsRollBender,
   drawnShellNeedsDrawing, drawnShellFromFeatures, routeProducesBlank, cuttingFeatureCoverage, requiredCutFeatures, CUT_FEATURE_TYPES, preferRealRate,
   hardToolingVolumeCapability, isAutoRoutable, routesTakingSecondary, unpricedReason, r2 } from './costing/shared/core/engine-kernel';
 import { computeProgressiveDieToolingCost, progressiveDieToolingDataGap, buildProgressiveDieToolingLine } from './costing/sheet-metal/process/progressive-die-tooling-engine';
@@ -355,14 +361,25 @@ interface StockRouteMaterial {
   };
 }
 /**
- * Whether a part's Process is Stock Machining: the one Process whose quote costs sawing the stock to pieces (the Band Saw line). Every
- * machined part's stock is the stock model's, whatever its Process (usesStockModel).
+ * Whether a machined part's Process is Stock Machining, whose quote costs sawing the stock to pieces (the Band Saw line): chosen so,
+ * saved as Machining, or not chosen (isStockMachiningProcess). Another machining Process (Multi-Spindle, 2-Model) has its own start.
+ * Every machined part's stock is the stock model's, whatever its Process (usesStockModel).
  */
-const isStockMachining = (item: { scenarioOverrides?: Record<string, unknown> | null }) => item.scenarioOverrides?.processGroup === STOCK_MACHINING_PROCESS_GROUP;
+const isStockMachining = (item: { scenarioOverrides?: Record<string, unknown> | null }) => isStockMachiningProcess(item.scenarioOverrides?.processGroup as string | null | undefined);
 /**
  * Whether the stock model (costing/stock) chooses the part's stock: every machined part's (user decision 2026-11-22: one stock model),
  * but a multi-spindle's, whose bar is its own engine's (costing/multi-spindle/multi-spindle-stock.ts).
  */
+/** The piece a machine is given to cut a part from (BomItemCostingService.machinedPieceOf). */
+interface MachinedPiece {
+  /** Its three sizes in mm, largest first. */
+  sizesMm: [number, number, number];
+  /** Its weight; null when the material's density is not known. */
+  weightKg: number | null;
+  /** A bar: the circle a lathe turns it down from, and its length. Null for plate. */
+  bar: { diameterMm: number; lengthMm: number } | null;
+}
+
 const usesStockModel = (item: { scenarioOverrides?: Record<string, unknown> | null }, family: string) =>
   isMachiningFamily(family) && !(family === 'turned' && isMultiSpindle(item));
 /**
@@ -384,8 +401,7 @@ type PlateCutClass = 'fiber_laser' | 'co2_laser' | 'plasma_cut' | 'oxyfuel_cut' 
  * A milled part made by machining has its cutting timed by its CAM programs and by nothing else (user decision 2026-12-09: no CAM = not
  * costed): the milling engine names its cutting lines as gaps when it has none. Other processes keep their calculators.
  */
-const MILLING_TIMED_BY_CAM_GROUPS: ReadonlySet<string> = new Set(['Machining', STOCK_MACHINING_PROCESS_GROUP]);
-const millingTimedByCam = (processGroup: string | null): boolean => !processGroup || MILLING_TIMED_BY_CAM_GROUPS.has(processGroup);
+const millingTimedByCam = (processGroup: string | null): boolean => isStockMachiningProcess(processGroup);
 
 const processGroupOf = (item: { scenarioOverrides?: Record<string, unknown> | null }): string | null => {
   const g = item.scenarioOverrides?.['processGroup'];
@@ -809,6 +825,8 @@ export class BomItemCostingService {
     // Turned parts: the CAD turned diameter and axial length (resolveTurnedGeometry).
     turnedGeometry?: { diameterMm: number; lengthMm: number } | null;
     weightKg: number;
+    // A part machined from bought stock: the piece its machine is given (machinedPieceOf), which the mill or lathe must take.
+    machinedPiece?: MachinedPiece | null;
     // Real per-bend lengths from the cad-engine's bend clustering (see
     // RawGeometry.bendLengths) — sized to the LONGEST real bend line, since a
     // press brake bends one line at a time and must cover the worst case, not
@@ -1028,12 +1046,17 @@ export class BomItemCostingService {
       }
     }
 
-    if (input.family === 'milled') {
+    // A milled part, and a part machined after its primary process (a forging, a casting, a powder metal part): the mill must hold the
+    // piece it is given: the one cut from the bought stock, else the part itself (a forging or casting is near its size). Without the
+    // requirement the machining after a forging or casting was costed on the smallest mill whatever the part's size.
+    const piece = input.machinedPiece;
+    if (input.family === 'milled' || input.family === 'forged' || input.family === 'powder_metal' || castingProcessOfFamily(input.family) !== null) {
+      const [x, y, z] = piece?.sizesMm ?? [input.bboxXMm, input.bboxYMm, input.bboxZMm];
       const vmcReq = vmcRequirement({
-        bboxXMm: input.bboxXMm,
-        bboxYMm: input.bboxYMm,
-        bboxZMm: input.bboxZMm,
-        finishedWeightKg: input.weightKg,
+        bboxXMm: x,
+        bboxYMm: y,
+        bboxZMm: z,
+        finishedWeightKg: piece?.weightKg ?? input.weightKg,
         materialMrrCm3PerMin: MATERIAL_MRR_CM3_MIN[matFamily] ?? MATERIAL_MRR_CM3_MIN.OTHER,
       });
       // Discovered from the database (real mhr_records rows joined through
@@ -1054,9 +1077,12 @@ export class BomItemCostingService {
       // bounding box (longest side = length) only when the part has no
       // recognised turned-diameter feature.
       const dims = [input.bboxXMm, input.bboxYMm, input.bboxZMm].sort((a, b) => b - a);
-      const latheReq = input.turnedGeometry
-        ? latheRequirement({ maxDiameterMm: input.turnedGeometry.diameterMm, maxLengthMm: input.turnedGeometry.lengthMm })
-        : latheRequirement({ maxDiameterMm: dims[1]!, maxLengthMm: dims[0]! });
+      const latheReq = piece?.bar
+        // The bar the part is turned down from, as bought and cut.
+        ? latheRequirement({ maxDiameterMm: piece.bar.diameterMm, maxLengthMm: piece.bar.lengthMm })
+        : input.turnedGeometry
+          ? latheRequirement({ maxDiameterMm: input.turnedGeometry.diameterMm, maxLengthMm: input.turnedGeometry.lengthMm })
+          : latheRequirement({ maxDiameterMm: dims[1]!, maxLengthMm: dims[0]! });
       const turningClasses = await this.machineDiscoveryService.getEligibleClasses(
         'primary_turning', input.location, input.accessToken,
       );
@@ -1680,6 +1706,30 @@ export class BomItemCostingService {
    * The sides the part's feature tool axes need it cut from (principal plus oblique, setup-axis-rule.ts): their number, the approach
    * directions themselves and the angle within which two are one. Null when they are not derived.
    */
+  /**
+   * The least mill class the part needs: the higher of what its features' tool axes take (setup-axis-rule.ts) and the one-setup rule
+   * (one-setup-rule.ts, user decision 2026-12-09: features on 3+ faces held to a position tolerance of 0.05 mm or finer from datums are
+   * made in one setup). The faces are the tool axes' setups, or with no tool axes the faces its drawing's holes and features are on; the
+   * position tolerances are its drawing's and its model's PMI that may drive a decision (native, or approved by an engineer).
+   */
+  private async millClassNeed(item: { id: string }, fg: any, accessToken: string): Promise<{ required: string | null; reason: string }> {
+    const rule = (await this.machiningLookup.getSetupAxisRule()).rule;
+    const features = (fg as { feature_graph_v2?: { features?: Parameters<typeof partSetups>[0] } } | null)?.feature_graph_v2?.features;
+    const axes = requiredMilledClassFromToolAxes(features, rule);
+    const reading = await this.featureToleranceService.drawingReadingView(item.id, accessToken).catch(() => null);
+    const fromAxes = rule ? partSetups(features, rule).map((s) => s.axis) : [];
+    const faces = fromAxes.length > 0
+      ? fromAxes
+      : drawingFaceDirections([...(reading?.holes ?? []).map((h) => h.face), ...(reading?.features ?? []).map((f) => f.face)]);
+    const fromPmi: PositionTolerance[] = automationReadyRecords(resolvePmiRecords(fg))
+      .filter((r) => r.recordType === 'gdt' && r.characteristic === 'position' && (r.zoneMm ?? 0) > 0)
+      .map((r) => ({ zoneMm: r.zoneMm as number, datums: r.datumRefs ?? [], stated: `position ${r.zoneMm} ${(r.datumRefs ?? []).join(' ')}`.trim() }));
+    const oneSetup = oneSetupRequirement(faces, [...positionTolerancesOf(reading?.tolerances ?? []), ...fromPmi]);
+    const required = higherMillClass(axes.required, oneSetup.required);
+    // The reason of the rule that set the class: the one-setup rule's when it asks for more than the tool axes do.
+    return { required, reason: oneSetup.required && required === oneSetup.required && required !== axes.required ? oneSetup.reason : axes.reason };
+  }
+
   private async partSetupsFromToolAxes(fg: any): Promise<{ setups: number; approaches: SetupApproach[]; angleToleranceDeg: number } | null> {
     const rule = (await this.machiningLookup.getSetupAxisRule()).rule;
     const features = (fg as { feature_graph_v2?: { features?: Parameters<typeof partSetups>[0] } } | null)?.feature_graph_v2?.features;
@@ -1736,9 +1786,12 @@ export class BomItemCostingService {
     const matClass = detectMaterialClass(grade);
     const machinabilityRating = (fg?.machining_features?.material_machinability ?? null) as number | null;
     const machinabilityFactor = machinabilityRating != null ? machinabilityRating / 75 : 1.0;
-    const fgv2Features = withoutAsSuppliedFaces(
+    const allFeatures = withoutAsSuppliedFaces(
       ((fg?.feature_graph_v2 ?? fg?.machining_features?.feature_graph_v2 ?? null)?.features ?? null) as unknown[] | null, new Set(asSuppliedFaceIds),
     );
+    // On a milled route the part's big cavities are stock to mill away, not holes to bore or pockets to rough one by one (stock-excess.ts).
+    const bulk = milledPiece && milledPiece.billetVolMm3 > 0 ? withoutBulkCavities(allFeatures) : null;
+    const fgv2Features = bulk ? bulk.kept : allFeatures;
     if (asSuppliedFaceIds.length > 0) {
       warnings.push(`${asSuppliedFaceIds.length} face(s) of the part lie on the stock's own surface, where the stock carries no allowance: they are left as supplied, and the mill does not finish them.`);
     }
@@ -1750,6 +1803,13 @@ export class BomItemCostingService {
         facedMm3: milledPiece.facing?.volumeMm3 ?? 0, partAreaMm2: Number(item.surfaceArea) || 0,
       })
       : null;
+    if (bulk && bulk.cavities > 0) {
+      warnings.push(
+        `${bulk.cavities} cavit${bulk.cavities === 1 ? 'y' : 'ies'} wider than ${BULK_CAVITY_MIN_WIDTH_MM} mm (twice the ${LARGEST_ROUGHING_CUTTER_MM} mm roughing cutter) `
+        + `${bulk.cavities === 1 ? 'is' : 'are'} milled away in bulk with the stock around the part (${Math.round(bulk.cavityMm3).toLocaleString('en-US')} mm³), `
+        + `at the roughing cutter's removal rate, not bored or roughed pass by pass (the engine's rule).`,
+      );
+    }
     if (stockAround?.inconsistent) {
       const mm3 = (v: number) => Math.round(v).toLocaleString('en-US');
       warnings.push(
@@ -1782,7 +1842,7 @@ export class BomItemCostingService {
     // Keyway Broaching (see keyway-routing.ts): same pre-filter pattern,
     // chained after the deep-hole split so both filters compose —
     // fgv2Features can carry both a deep hole AND a keyway on the same part.
-    const keywaySplit = splitKeywayOccurrences(deepHoleSplit.filteredFeatures, broachWidthRangeMm(keywayBroach));
+    const keywaySplit = splitKeywayOccurrences(deepHoleSplit.filteredFeatures, broachWidthRangeMm(keywayBroach), width => broachLengthRangeMm(keywayBroach, width));
     // Wire EDM (see wire-edm-routing.ts): same pre-filter pattern, chained
     // after the keyway split — only pulls real "slot" occurrences when a
     // real heat-treat callout is present; otherwise a no-op pass-through.
@@ -1989,12 +2049,15 @@ export class BomItemCostingService {
   /**
    * The part's turning time by its lathe programs, read for each costing (user decision 2026-12-09, "CAM for every machine"): each lathe
    * priced takes the programs re-timed on its own machine (NcProgramService.timeOn, kind lathe), else their own machine's time and says
-   * so. The programs drill and bore on the centreline only: a part with holes a live tool makes keeps the calculators for its Drilling and
-   * ID Turning, so none of its holes is left out. `base` is null when the part has no lathe program; a read that fails is logged and the
-   * part is costed by its calculators.
+   * so. The programs hold the live tools' work too (holes off the centreline, their threads, slots and flats). `base` is null when the
+   * part has no lathe program; a read that fails is logged and the part is costed as one with no program.
    */
-  private async latheCamTimeFor(bomItemId: string, accessToken: string, rates: readonly MHRRateInput[], liveToolHoleCount: number): Promise<{ base: LatheCamTime | null; on: (rate: MHRRateInput) => LatheCamTime | null }> {
-    const none = { base: null, on: () => null };
+  private async latheCamTimeFor(bomItemId: string, accessToken: string, rates: readonly MHRRateInput[]): Promise<{
+    base: LatheCamTime | null; on: (rate: MHRRateInput) => LatheCamTime | null;
+    /** The programs as a lathe with no live tool and a mill after it run them (cam-time.ts latheAndMillCam); `rates` names those mills too. */
+    onTwo: (lathe: MHRRateInput, mill: MHRRateInput) => { lathe: LatheCamTime; mill: CamTime } | null;
+  }> {
+    const none = { base: null, on: () => null, onTwo: () => null };
     const machineIds = [...new Set(rates.map(machineRecordId).filter((m): m is string => m != null && UUID.test(m)))];
     let rows: StoredNcProgram[];
     try {
@@ -2006,23 +2069,21 @@ export class BomItemCostingService {
         rows = data as StoredNcProgram[];
       }
     } catch (err: unknown) {
-      this.logger.warn(`Lathe programs of ${bomItemId} not read (${err instanceof Error ? err.message : String(err)}): the part is turned by its calculators.`);
+      this.logger.warn(`Lathe programs of ${bomItemId} not read (${err instanceof Error ? err.message : String(err)}): the part is costed as one with no lathe program.`);
       return none;
     }
     const base = latheCamTimeOf(rows);
     if (!base) return none;
-    const holesKept = (cam: LatheCamTime) => (liveToolHoleCount > 0
-      ? withoutHoleLines(cam, `${liveToolHoleCount} hole${liveToolHoleCount === 1 ? '' : 's'} need${liveToolHoleCount === 1 ? 's' : ''} a live tool (cross, or off the centreline), which the lathe programs do not drill`)
-      : cam);
     return {
       base,
       on: (rate) => {
         const id = machineRecordId(rate);
         const own = id ? latheCamTimeOn(rows, id) : null;
-        if (own) return holesKept(own);
+        if (own) return own;
         const name = rate.machineName ?? 'this lathe';
-        return holesKept({ ...base, notes: [...base.notes, `the lathe programs are not timed on ${name}: their time on ${base.machineName ?? 'their own lathe'} is used`] });
+        return { ...base, notes: [...base.notes, `the lathe programs are not timed on ${name}: their time on ${base.machineName ?? 'their own lathe'} is used`] };
       },
+      onTwo: (lathe, mill) => latheAndMillCam(rows, machineRecordId(lathe) ?? null, machineRecordId(mill) ?? null),
     };
   }
 
@@ -2404,7 +2465,10 @@ export class BomItemCostingService {
     const fai = dto.family === 'plastic_molded' && sec.firstArticle
       ? { firstArticleInspection: firstArticleSummary(sec.firstArticle, dto.resolvedInputs.annualVolume, dto.resolvedInputs.productionLifeYears) }
       : {};
-    return { ...summary, ...fai, ...(await this.realSustainability(summary, location, accessToken)), secondaryOperations: sec.dto };
+    return {
+      ...summary, ...fai, ...(await this.realSustainability(summary, location, accessToken)), secondaryOperations: sec.dto,
+      costGaps: costGapsOf(summary),
+    };
   }
 
   /**
@@ -2776,6 +2840,7 @@ export class BomItemCostingService {
               height: ((item as any).maxHeight ?? 0) as number,
             }),
             weightKg: (((item as any).weight ?? 0) as number),
+            machinedPiece: await this.machinedPieceOf(item, fg, family, location, materialDensityKgM3),
             bendLengthsMm: realBendLengthsMm(fg),
             utsMpa,
             materialClamp: clampProperties,
@@ -2911,7 +2976,7 @@ export class BomItemCostingService {
       const baseCncInput: Omit<MachiningCostInput, 'mhrRate' | 'tappingRate'> = {
         // Each mill's own CAM time is set per route below (camTimeFor).
         cam: null,
-        camOnly: family === 'milled' && millingTimedByCam(processGroupOf(item)),
+        camOnly: millingTimedByCam(processGroupOf(item)),
         volume: (item.volume ?? 0) as number,
         surfaceArea: (item.surfaceArea ?? 0) as number,
         maxLength: bbox.length,
@@ -3049,9 +3114,7 @@ export class BomItemCostingService {
       // Single source of truth with Route Comparison: every route the comparison prices for the part is priced here on the same machines
       // (primaryMachiningRates, milledRouteMachines), stated by the same facts (machiningRouteStanding) and chosen by the same rule
       // (quotedMachiningRoute): the Cost tab quotes the route the comparison recommends. Two prices for the same part is a P0 for quoting.
-      const axisRequirement = requiredMilledClassFromToolAxes(
-        fg?.feature_graph_v2?.features, (await this.machiningLookup.getSetupAxisRule()).rule,
-      );
+      const axisRequirement = await this.millClassNeed(item, fg, accessToken);
       const requiredClass = axisRequirement.required as MachineClassId | null;
 
       // Discovered from the database (real mhr_records rows joined through
@@ -3075,7 +3138,7 @@ export class BomItemCostingService {
 
       const finer = await this.finerOperations({ id, accessToken, family, grade, mhrRates, batchSize, routeClasses: candidateClasses.map((c) => c.cls), need: toleranceNeed });
       // A mill whose axes cannot take every setup leaves those setups to the capable mill that makes them for the least (user decision
-      // 2026-12-03), as the route comparison prices it. The pair is quoted here only once it is verified (composedMilledRoute): the Cost tab
+      // 2026-12-03), as the route comparison prices it. The pair is quoted here only once it is verified (composedRoute): the Cost tab
       // quotes the route the comparison recommends.
       const holdsThePart = (cls: MachineClassId, rate: MHRRateInput) => {
         const candidate = rate.selection?.balanced?.candidate;
@@ -3094,8 +3157,11 @@ export class BomItemCostingService {
       const rateOfClass = (cls: MachineClassId) => candidateClasses.find((c) => c.cls === cls)!.rate;
       const cams = family === 'milled' ? await this.camTimeFor(id, accessToken, candidateClasses.map((c) => c.rate)) : null;
       // A turned part's lathe programs time its lathe lines on every lathe that turns it (latheCamTimeFor).
+      // The mills its work off the turning axis can go to, after a lathe with no live tool (turnedWithMill), are timed too.
+      const millsAfter = family !== 'milled' && (liveTool.holes.length > 0 || liveTool.milled.length > 0)
+        ? await this.millsAfterALathe(location, accessToken, primaryRateByClass, baseCncInput) : [];
       const latheCams = family !== 'milled'
-        ? await this.latheCamTimeFor(id, accessToken, candidateClasses.map((c) => c.rate), liveToolHoles(fg?.machining_features?.features).reduce((n, h) => n + h.count, 0))
+        ? await this.latheCamTimeFor(id, accessToken, [...candidateClasses.map((c) => c.rate), ...millsAfter.map((m) => m.rate)])
         : null;
       const costedRoutes = candidateClasses.map(({ cls, rate, compatibility }) => {
         const tappingRate = this.rates.inheritCncTappingRate(mhrRates.tapping, rate);
@@ -3125,18 +3191,13 @@ export class BomItemCostingService {
             ...input, featureOps: split.stay, cam: null,
             ...(baseCncInput.partSetup && allSetups !== null ? { partSetup: { ...baseCncInput.partSetup, setups: Math.max(1, allSetups - split.awaySetups), approaches: split.stayApproaches } } : {}),
           }, cls);
-          const made = this.composedMilledRoute({
+          const made = this.composedRoute({
             cls, rate, ownCost: stock ? stock.apply(stays, stockCutOffFor(cls)) : stays, offer, awaySetups: split.awaySetups,
             ownSides: allSetups === null ? null : allSetups - split.awaySetups, allSetups, unreachedFaces,
             ownHolds: holdsThePart(cls, rate), awayHolds: holdsThePart(offer.cls, rateOfClass(offer.cls)), finer,
           });
           return made.findings.length === 0 ? { cost: made.cost, split, offer } : null;
         })() : null;
-        // A milled route names its machines with the setups each takes: the pair's two, or its one.
-        // The machine's setups for the part: a mill's clampings, a lathe's chuckings.
-        const cost: CostSummaryDto = pair?.cost ?? (alone.setupCount != null
-          ? { ...alone, setupsByMachine: [{ machineClass: cls, label: this.humanizeMachineClass(cls), setups: alone.setupCount }] }
-          : alone);
         const selectedCandidate = rate.selection?.balanced?.candidate;
         // A mill is checked for its envelope (its class is gated below). A lathe is checked as the route comparison checks
         // it (checkLatheCapability): its envelope, and the live tool the part's cross holes, keyways and slots need.
@@ -3145,6 +3206,17 @@ export class BomItemCostingService {
           { maxLength: baseCncInput.maxLength, maxWidth: baseCncInput.maxWidth, maxHeight: baseCncInput.maxHeight, weightKg: baseCncInput.finishedWeightKg, liveTool },
           { name: rate.machineName ?? this.humanizeMachineClass(cls), capability: selectedCandidate?.capability, capabilitySource: selectedCandidate?.capabilitySource },
         );
+        // A lathe with no live tool, with the work off its axis made on a mill after it: quoted once that pair is verified, as the comparison offers it.
+        const made = lathe && !lathe.hasTheLiveTool && latheCams && baseCncInput.partSetup ? this.turnedWithMill({
+          cls, rate, input, mills: millsAfter, camOf: latheCams.onTwo, tapping: mhrRates.tapping, partSetup: baseCncInput.partSetup, liveTool,
+          withStock: (quote) => (stock ? stock.apply(quote, stockCutOffFor(cls)) : quote), latheHolds: lathe.holdsThePart && hasMachineRate(rate), finer,
+        }) : null;
+        const withMill = made?.findings.length === 0 ? made : null;
+        // A route names its machines with the setups each takes: the pair's two, or its one.
+        // The machine's setups for the part: a mill's clampings, a lathe's chuckings.
+        const cost: CostSummaryDto = pair?.cost ?? withMill?.cost ?? (alone.setupCount != null
+          ? { ...alone, setupsByMachine: [{ machineClass: cls, label: this.humanizeMachineClass(cls), setups: alone.setupCount }] }
+          : alone);
         const capability = lathe ?? checkMachiningCapability(
           cls, baseCncInput.maxLength, baseCncInput.maxWidth, baseCncInput.maxHeight,
           baseCncInput.finishedWeightKg,
@@ -3164,10 +3236,12 @@ export class BomItemCostingService {
         // a real rate (hasMachineRate: the comparison's routes are held to it too).
         const hasRealRate = hasMachineRate(rate);
         // A verified pair makes the whole part: the class the features demand is met by the mill that takes the setups this one leaves.
+        // A lathe with no live tool is capable with the mill that makes that work, as long as it holds the part itself.
         const capable =
-          capability.overallCapable && hasRealRate &&
+          (withMill && lathe ? lathe.holdsThePart : capability.overallCapable) && hasRealRate &&
           (family !== 'milled' || pair !== null || meetsRequiredMilledClass(cls, requiredClass));
-        return { ...machiningRouteStanding(cls, cost, capable, compatibility), compatibility, cls, cost, hasRealRate, liveToolWarnings: lathe?.liveToolWarnings ?? [], pair };
+        const liveToolWarnings = withMill ? [this.offAxisOnAMill(cls, withMill.mill, liveTool)] : lathe?.liveToolWarnings ?? [];
+        return { ...machiningRouteStanding(cls, cost, capable, compatibility), compatibility, cls, cost, hasRealRate, liveToolWarnings, pair };
       });
 
       const recommended = quotedMachiningRoute(costedRoutes);
@@ -3655,6 +3729,7 @@ export class BomItemCostingService {
           batchSize,
           costContext: FEATURE_MACHINING_COST_CONTEXT,
           handling,
+          gapUnpriced: true,
           disclosures: [
             ...(axisReq.required != null ? [`Machining after ${nearNet}: ${setups} setup${setups === 1 ? '' : 's'} from the machined features' tool axes (${axisReq.reason}) on the ${axisReq.required.replace(/_/g, ' ')}; access is checked by feature direction, not for obstruction by other part geometry.`] : []),
             ...accessNotes,
@@ -6790,6 +6865,7 @@ export class BomItemCostingService {
               height: ((item as any).maxHeight ?? 0) as number,
             }),
             weightKg: (((item as any).weight ?? 0) as number),
+            machinedPiece: await this.machinedPieceOf(item, fg, family, location, materialDensityKgM3),
             bendLengthsMm: realBendLengthsMm(fg),
             utsMpa,
             materialClamp: rcClampProperties,
@@ -7243,13 +7319,18 @@ export class BomItemCostingService {
           record: rcMaterialRecord ? { id: rcMaterialRecord.id, name: rcMaterialRecord.name, densityColumn: rcMaterialRecord.columns.densityKgM3 } : null,
         },
       };
+      // The workholding each route's setups are held by, its made items costed as the Cost tab costs them: a route of two machines is
+      // then verified on the same facts in both (composedRoute), and the comparison never recommends a pair the Cost tab does not quote.
+      const routeWorkholding = await this.machiningWorkholdingInput(grade, graphFeaturesOf(fg), {
+        item, fg, family, location, accessToken, rates, localCode: locInfo.code, mill: mhrRates.mill3ax, annualVolume, productionLifeYears,
+      });
       if (family === 'milled') {
         return attachToRoutes(await this.buildMilledRoutes(
           id, item, fg, summary, grade, materialCostPerKg, materialDensityKgM3,
           materialSource, mhrRates, batchSize, comparisonWarnings, locInfo, location, stockMaterial,
           cncSurfaceTreatmentDbRate, routeDeburrLinearSpeed,
           routeJigBoreTable, routeCylindricalGrindingParams, routeInternalGrindingParams, routeKeywayBroach, routeWireEdmParams,
-          accessToken, routeWorkbook,
+          accessToken, routeWorkbook, routeWorkholding,
         ));
       }
       const turned = await this.buildTurnedRoutes(
@@ -7260,6 +7341,7 @@ export class BomItemCostingService {
         routeWorkbook,
         accessToken,
         family as MachiningFamily,
+        routeWorkholding,
       );
       // A mill the operation catalog says can make every feature of this turned part is priced as its milled route,
       // beside the lathes. (The mills it rules out are already listed by buildTurnedRoutes.)
@@ -7271,7 +7353,7 @@ export class BomItemCostingService {
           materialSource, mhrRates, batchSize, [], locInfo, location, stockMaterial,
           cncSurfaceTreatmentDbRate, routeDeburrLinearSpeed,
           routeJigBoreTable, routeCylindricalGrindingParams, routeInternalGrindingParams, routeKeywayBroach, routeWireEdmParams,
-          accessToken, routeWorkbook,
+          accessToken, routeWorkbook, routeWorkholding,
         );
         // Fastest and best quality are awarded among the lathes; a mill route joins the ranking by its cost alone, so lowest cost is
         // decided again over all of them: it names the route the comparison recommends.
@@ -8792,12 +8874,101 @@ export class BomItemCostingService {
     return offers.sort((a, b) => a.gaps - b.gaps || a.cost - b.cost)[0] ?? null;
   }
 
+  /** Said of a lathe + mill route: what the lathe has no live tool for, and the mill that makes it. */
+  private offAxisOnAMill(lathe: MachineClassId, mill: MachineClassId, work: LiveToolWork): string {
+    return `The ${this.humanizeMachineClass(lathe)} has no live-tool spindle, so the ${this.humanizeMachineClass(mill)} is used after turning to ${describeLiveToolWork(work)}, as its own operation with its own setup.`;
+  }
+
   /**
-   * A milled route whose machine leaves work to another, as one quote: its own work, the other machine's lines after it, the finer operations its
+   * The mills a turned part's off-axis work can go to after a lathe with no live-tool spindle (turnedWithMill): the location's mills that
+   * hold the part and have a rate, discovered from the database as every route's machines are.
+   */
+  private async millsAfterALathe(
+    location: string, accessToken: string, rates: ReadonlyMap<string, MHRRateInput>,
+    part: { maxLength: number; maxWidth: number; maxHeight: number; finishedWeightKg: number },
+  ): Promise<{ cls: MachineClassId; rate: MHRRateInput }[]> {
+    const discovered = await this.machineDiscoveryService.getEligibleClasses('primary_milling', location, accessToken);
+    return discovered.flatMap((cls) => {
+      const rate = rates.get(cls);
+      if (!rate || !hasMachineRate(rate)) return [];
+      const candidate = rate.selection?.balanced?.candidate;
+      const holds = checkMachiningCapability(cls as MachineClassId, part.maxLength, part.maxWidth, part.maxHeight, part.finishedWeightKg, candidate?.capability, candidate?.capabilitySource).overallCapable;
+      return holds ? [{ cls: cls as MachineClassId, rate }] : [];
+    });
+  }
+
+  /**
+   * A lathe with no live-tool spindle and a mill after it, as one route (user decision 2026-12-11, the lathe + mill route): the lathe
+   * turns the part by its own programs, and the work off the turning axis (cross and off-axis holes, their threads, slots, flats) is
+   * cut on the capable mill that does it for the least, by the programs planned for it from the turned piece (cam-time.ts
+   * latheAndMillCam), with that mill's own part setup and its clampings for the sides those programs cut from. One quote, checked as
+   * every route of two machines is (composedRoute): it may be recommended only when nothing is left to review. Null when the part's
+   * programs hold no such work or no mill prices it: the lathe's own route stands as it is, not capable.
+   */
+  private turnedWithMill(args: {
+    cls: MachineClassId; rate: MHRRateInput;
+    /** The lathe's whole input, its stock on it: the mill is given the same piece (the route's stock, for the weight a setup handles). */
+    input: MachiningCostInput;
+    mills: readonly { cls: MachineClassId; rate: MHRRateInput }[];
+    camOf: (lathe: MHRRateInput, mill: MHRRateInput) => { lathe: LatheCamTime; mill: CamTime } | null;
+    tapping: MHRRateInput; partSetup: NonNullable<MachiningCostInput['partSetup']>; liveTool: LiveToolWork;
+    withStock: (cost: CostSummaryDto) => CostSummaryDto; latheHolds: boolean;
+    finer: Awaited<ReturnType<BomItemCostingService['finerOperations']>>;
+  }): { cost: CostSummaryDto; findings: ComposedRouteFinding[]; mill: MachineClassId } | null {
+    // The holes off the turning axis are the mill's to drill, the rest the lathe's: each machine's drills wear for its own holes.
+    const holes = splitHoleGroups(args.input.holeGroups, args.liveTool.holes);
+    const offers = args.mills.flatMap(({ cls, rate }) => {
+      const cam = args.camOf(args.rate, rate);
+      if (!cam) return [];
+      const sides = cam.mill.approaches;
+      // What a live tool would make is this mill's: the milling the sequencer plans on the keyways, slots and flats, and the drilling of
+      // the holes off the axis. Its programs time them; these give the tools that wear, for the programs' minutes, as on a live-tool lathe.
+      const drilled = drillingOperationOf(args.input, holes.offAxis, rate);
+      const work = [...(args.input.latheMilling ?? []), ...(drilled ? [drilled] : [])];
+      const quote = computeMillingCostSummary({
+        ...args.input, family: 'milled', mhrRate: rate, tappingRate: this.rates.inheritCncTappingRate(args.tapping, rate),
+        // Its programs time all it cuts; the turning, the holes on the axis and what the drawing calls for on the diameters are the lathe's.
+        cam: cam.mill, camOnly: true, latheCam: null, featureOps: work, holeGroups: [], holeCount: 0,
+        externalThreads: [], knurls: [], turnedGrooves: [], latheMilling: [],
+        // The sides its programs cut from: its clampings are counted from them by its own axes.
+        partSetup: { ...args.partSetup, setups: sides.length > 0 ? sides.length : null, approaches: sides },
+      }, cls);
+      // Its own lines, then what its programs leave to a sinker EDM: an estimate line at that machine's rate, which the engine writes among
+      // the mill's lines and which is stated here after them, with the work it is of.
+      const leftToEdm = (l: ProcessLineCost) => isCamEdmLine(l.process);
+      // Its milling line lists the keyways, slots and flats it mills for the lathe, as a live-tool lathe's milling line does (each with
+      // its calculator's time on this mill's spindle, as the engine times them).
+      const milled = milledFeatureRows(timeOperations(args.input.latheMilling ?? [], args.input.machiningCalculators, spindleLimitSeed(rate, args.input.location)) as typeof args.input.latheMilling);
+      const withMilled = (l: ProcessLineCost): ProcessLineCost => (milled.length > 0 && l.camTime && l.process === realProcessName(cls)
+        ? { ...l, featureBreakdown: [...(l.featureBreakdown ?? []), ...milled] } : l);
+      const lines = [...ownMachineLines(quote.processLines.filter((l) => !leftToEdm(l)), cls).map(withMilled), ...quote.processLines.filter(leftToEdm)];
+      return lines.length === 0 ? [] : [{
+        cls, lines, cam, cost: lines.reduce((t, l) => t + l.totalCost, 0), gaps: lines.filter((l) => l.physicsGap).length,
+        setupCount: quote.setupCount ?? 1, workholding: quote.machiningWorkholding ?? null, tooling: quote.machiningTooling ?? [],
+      }];
+    });
+    const offer = offers.sort((a, b) => a.gaps - b.gaps || a.cost - b.cost)[0];
+    if (!offer) return null;
+    // The lathe's own work: its programs' turning, with the tapping and the milling left to the mill.
+    const turned = args.withStock(computeTurningCostSummary({
+      ...args.input, latheCam: offer.cam.lathe, threads: [], latheMilling: [], holeGroups: holes.onAxis, holeCount: holes.onAxis.reduce((sum, g) => sum + g.count, 0),
+    }, args.cls));
+    const latheSetups = turned.setupCount ?? 1;
+    const made = this.composedRoute({
+      cls: args.cls, rate: args.rate, ownCost: turned, offer,
+      // Every program is one machine's: the lathe's chuckings and the mill's clampings are the route's setups.
+      awaySetups: offer.setupCount, ownSides: latheSetups, allSetups: latheSetups + offer.setupCount, unreachedFaces: 0,
+      ownHolds: args.latheHolds, awayHolds: true, finer: args.finer,
+    });
+    return { ...made, mill: offer.cls };
+  }
+
+  /**
+   * A route whose machine leaves work to another, as one quote: its own work, the other machine's lines after it, the finer operations its
    * tolerances need and both machines' workholding; with what of the pair is not verified (route-transfer.ts composedRouteReview). The route may be
    * recommended only when nothing is left to review (project owner's decision of 2026-12-03).
    */
-  private composedMilledRoute(args: {
+  private composedRoute(args: {
     cls: MachineClassId; rate: MHRRateInput; ownCost: CostSummaryDto; offer: NonNullable<ReturnType<BomItemCostingService['transferOffer']>>;
     /** The part's sides in all (null: not read), and how many of them each machine is given. */
     awaySetups: number; ownSides: number | null; allSetups: number | null; unreachedFaces: number; ownHolds: boolean; awayHolds: boolean;
@@ -8810,7 +8981,11 @@ export class BomItemCostingService {
     const ownHeld = ownCost.machiningWorkholding?.setups ?? [];
     // The other machine's setups follow the route's own, and an item made for one of them keeps a key of its own.
     const awayHeld = (offer.workholding?.setups ?? []).map((held, index) => ({ ...held, setup: ownHeld.length + index + 1 }));
-    const tooling = [...(ownCost.machiningTooling ?? []), ...offer.tooling.map((item) => ({ ...item, key: `${item.key}@${offer.cls}`, setup: ownHeld.length + item.setup }))];
+    const tooling = [...(ownCost.machiningTooling ?? []), ...offer.tooling.map((item) => ({
+      ...item, key: `${item.key}@${offer.cls}`, setup: ownHeld.length + item.setup,
+      // The description names the setup too: it is renumbered with the item, or the two machines' "setup 1" read as one tool written twice.
+      description: item.description.replace(/\(setup \d+\)/, `(setup ${ownHeld.length + item.setup})`),
+    }))];
     const kind = ownCost.machiningWorkholding?.machineKind ?? offer.workholding?.machineKind;
     const cost: CostSummaryDto = {
       ...lines,
@@ -8874,6 +9049,10 @@ export class BomItemCostingService {
       machineFor: (mill: MHRRateInput) => (calculator: string): MHRRateInput | undefined => ({
         Drilling: mill,
         Reaming: mill,
+        // A stepped hole is drilled step by step on the same mill as a plain hole.
+        'Step Drilling': mill,
+        // A cavity or pocket the primary process does not form is roughed out on the same mill.
+        'Rough Milling': mill,
         // The faces and walls the primary process leaves are milled on the part's own mill.
         'Fine Finish Milling': mill,
         Contouring: mill,
@@ -9678,6 +9857,21 @@ export class BomItemCostingService {
     routes.forEach((r) => { r.badges.lowestCost = r === recommended; });
   }
 
+  /**
+   * A machining comparison's Fastest and Best quality badges: the least realized cycle time and the fewest setups (the least
+   * repositioning error), among the routes a recommendation is chosen from. A route whose cutting is not costed states a time that is
+   * not its whole time, so it is never the fastest: it was, at the time of the lines it does state.
+   */
+  private static badgeFastestAndBestQuality(routes: RouteResultDto[]): void {
+    const ranked = new Set(recommendableRoutes(routes.filter(isRecommendable)));
+    const fastest = Math.min(...[...ranked].map((r) => r.cycleTimes.totalMin));
+    const fewestSetups = Math.min(...[...ranked].map((r) => r.setupCount ?? 99));
+    routes.forEach((r) => {
+      r.badges.fastest = ranked.has(r) && r.cycleTimes.totalMin === fastest;
+      r.badges.bestQuality = ranked.has(r) && (r.setupCount ?? 99) === fewestSetups;
+    });
+  }
+
   /** The part's features as the operation catalog is checked against them. */
   private static catalogFeatures(fg: any): unknown[] | undefined {
     return (fg?.feature_graph_v2 ?? fg?.machining_features?.feature_graph_v2)?.features as unknown[] | undefined;
@@ -9813,6 +10007,8 @@ export class BomItemCostingService {
     accessToken: string = '',
     /** The machining workbook's cutting data and tool prices, with the rupee rates (machiningWorkbookInput). */
     workbook: MachiningWorkbookInput | null = null,
+    /** What the part's workholding is chosen from and its made items costed with, as the Cost tab's quote has it (machiningWorkholdingInput). */
+    workholding: MachiningWorkholdingInput | null = null,
   ): Promise<Omit<RouteComparisonDto, 'recommendedRouteId'>> {
     // Fix 1: milled parts always use feature recognizer hole count (not raw cylinder count)
     const milledCncSummary = machiningFeatureCounts(fg?.machining_features);
@@ -9890,7 +10086,7 @@ export class BomItemCostingService {
       workbook,
       machiningCalculators: await this.resolveMachiningCalculators(accessToken, id),
       workholderTable: await this.machiningLookup.getWorkholderTable(),
-      workholding: await this.machiningWorkholdingInput(grade, graphFeaturesOf(fg)),
+      workholding,
       jigBoreTable: jigBoreTable ?? null,
       jigBoreRate: mhrRates.jigBore,
       ...(await this.machiningCapabilityInput()),
@@ -9931,9 +10127,7 @@ export class BomItemCostingService {
     const pocketCount = machiningFeatureCounts(fg?.machining_features)?.pockets ?? 0;
     // Same feature gate the cost summary uses — a route below the class the
     // part's features demand must not win the lowest-cost badge.
-    const axisRequirement = requiredMilledClassFromToolAxes(
-      fg?.feature_graph_v2?.features, (await this.machiningLookup.getSetupAxisRule()).rule,
-    );
+    const axisRequirement = await this.millClassNeed(item, fg, accessToken);
     const requiredClass = axisRequirement.required as MachineClassId | null;
 
     const threadCount = baseInput.threads.reduce((s, t) => s + t.count, 0);
@@ -9950,7 +10144,7 @@ export class BomItemCostingService {
     const catalogProcess = (cls: string) => loadMachiningCalculatorSpec().stations[cls] ?? this.humanizeMachineClass(cls);
     // What a route's machine cannot make is made on the capable machine that makes it for the least, as that machine's own operation with
     // its own setup (user decision 2026-12-03): the route is then makeable and its cost whole. A mill that leaves setups to another is
-    // recommended, and quoted on the Cost tab, once the pair is verified (composedMilledRoute); any other such route is the engineer's choice.
+    // recommended, and quoted on the Cost tab, once the pair is verified (composedRoute); any other such route is the engineer's choice.
     const envelopeOf = (cls: MachineClassId) => {
       const candidate = primaryRateByClass.get(cls)!.selection?.balanced?.candidate;
       return checkMachiningCapability(cls, maxLength, maxWidth, maxHeight, finishedWeightKg, candidate?.capability, candidate?.capabilitySource);
@@ -9993,7 +10187,7 @@ export class BomItemCostingService {
         ? this.transferOffer(transferFrom, { ops: awayOps, threads: split || !makeable || makeable.threads.length > 0 ? [] : baseInput.threads, setups: split ? split.awaySetups : allSetups, ...(split ? { approaches: split.awayApproaches } : {}) }, mc)
         : null;
       const envelope = envelopeOf(mc);
-      const composed = transfer ? this.composedMilledRoute({
+      const composed = transfer ? this.composedRoute({
         cls: mc, rate: routeRate, ownCost, offer: transfer, awaySetups: split ? split.awaySetups : allSetups ?? 1,
         // A mill that leaves setups is given the rest; one whose missing operations are made elsewhere is still given every side.
         ownSides: allSetups === null ? null : split ? allSetups - split.awaySetups : allSetups, allSetups, unreachedFaces,
@@ -10098,26 +10292,9 @@ export class BomItemCostingService {
     });
     routes.push(...await this.routerRoutes(fg, location, accessToken, routes[0]?.ratesSource ?? RATES_SOURCE_LABEL));
 
-    // Badges — only among capable routes. Lowest cost names the route the comparison recommends (badgeLowestCost), which is the
-    // route the Cost tab quotes.
-    const capable = routes.filter((r) => r.capability.overallCapable);
+    // Badges. Lowest cost names the route the comparison recommends (badgeLowestCost), which is the route the Cost tab quotes.
     BomItemCostingService.badgeLowestCost(routes);
-    if (capable.length > 0) {
-
-      // Fastest: minimum realized cycle time among capable routes — the
-      // axis-count proxy this used to be (many pockets -> 5-axis, otherwise
-      // 3-axis) was always a stand-in for cycle time, which is already
-      // computed per route; ranking on it directly works for any number of
-      // discovered candidates, not just a fixed 3-way choice.
-      const fastestCycleMin = Math.min(...capable.map((r) => r.cycleTimes.totalMin ?? Infinity));
-      routes.forEach((r) => {
-        r.badges.fastest = r.capability.overallCapable && (r.cycleTimes.totalMin ?? Infinity) === fastestCycleMin;
-      });
-
-      // Best quality: fewest setups among capable routes (minimum repositioning error)
-      const minSetups = Math.min(...capable.map((r) => r.setupCount ?? 99));
-      routes.forEach((r) => { r.badges.bestQuality = r.capability.overallCapable && (r.setupCount ?? 99) === minSetups; });
-    }
+    BomItemCostingService.badgeFastestAndBestQuality(routes);
 
     const billetWeightKg = (routes[0]?.materialCost ?? 0) / Math.max(materialCostPerKg, 1);
     const drawingCadConsistency = this.buildDrawingCadConsistency({
@@ -10157,21 +10334,83 @@ export class BomItemCostingService {
   /**
    * The piece a machined part's material is bought as, for its CAM programs to be cut from (the same choice its quote prices: the stock
    * model's sawn piece): its form and its three sizes in mm, the bar's section then its length, or a plate's length, width and thickness.
-   * Null for a part the stock model does not choose for, or a round or hex bar (the programs plan from a box). The location is the part's
-   * saved one, else the costing's default.
+   * A mill's programs plan from a box: null for a round or hex bar or a tube. A lathe's turn from a bar: the circle round its section
+   * (twice) then its length, with a tube's bore; null for plate. Null too for a part the stock model does not choose for. The location
+   * is the part's saved one, else the costing's default.
    */
-  async camStockOf(id: string, userId: string, token: string): Promise<{ form: string; sizesMm: [number, number, number] } | null> {
+  async camStockOf(id: string, userId: string, token: string, kind: NcKind = 'mill'): Promise<{ form: string; sizesMm: [number, number, number]; boreMm?: number } | null> {
     const item = await this.items.findOne(id, userId, token);
     const family = isMachiningFamily(item.familyClassification) ? item.familyClassification! : 'milled';
     if (!usesStockModel(item, family)) return null;
     const saved = (item.scenarioOverrides as Record<string, unknown> | null | undefined)?.['location'];
     const location = typeof saved === 'string' && saved ? saved : DEFAULT_COSTING_LOCATION;
     const chosen = (await this.stockMachiningChoice(item, item.featureGraph, family as MachiningFamily, location)).choice?.selection.saw.chosen;
-    if (!chosen || chosen.form === 'round_bar' || chosen.form === 'hex_bar' || chosen.form === 'round_tube') return null;
-    const sizes: [number, number, number] = chosen.blank.widthMm != null && chosen.blank.thicknessMm != null
-      ? [chosen.blank.lengthMm, chosen.blank.widthMm, chosen.blank.thicknessMm]
-      : [chosen.saw.widthMm, chosen.saw.heightMm, chosen.blank.lengthMm];
+    if (!chosen) return null;
+    if (kind === 'lathe') {
+      const round = chosen.circumscribedMm;
+      if (round == null || !(round > 0 && chosen.blank.lengthMm > 0)) return null;
+      const bore = chosen.form === 'round_tube' ? chosen.bMm : null;
+      return { form: chosen.form, sizesMm: [round, round, chosen.blank.lengthMm], ...(bore != null && bore > 0 ? { boreMm: bore } : {}) };
+    }
+    if (chosen.form === 'round_bar' || chosen.form === 'hex_bar' || chosen.form === 'round_tube') return null;
+    const sizes = blankSizesMm(chosen);
     return sizes.every((v) => v > 0) ? { form: chosen.form, sizesMm: sizes } : null;
+  }
+
+  /**
+   * What a machined part's route tells its CAM programs beyond its model (cam-threads.ts CamRouteWork), from the feature plan its cost
+   * is worked from, so both say the same: the slots its route cuts by wire EDM and the keyways it broaches, as the model faces they are
+   * (the programs neither mill nor estimate them: the Wire EDM and Keyway Broaching lines cost them), and for a lathe the external threads it turns and the knurls it rolls, which
+   * only the drawing states.
+   */
+  async camRouteWorkOf(id: string, userId: string, token: string, kind: NcKind = 'mill'): Promise<CamRouteWork> {
+    const item = await this.items.findOne(id, userId, token);
+    const fg = item.featureGraph as any;
+    const grade = (item.materialGrade ?? (item as any).material ?? null) as string | null;
+    const plan = await this.machiningFeaturePlan(item, fg, grade, token);
+    const features = ((fg?.feature_graph_v2 ?? fg?.machining_features?.feature_graph_v2 ?? null)?.features ?? null) as unknown[] | null;
+    const wired = plan.wireEdmSplit.wireEdmCandidates.flatMap((c) => c.occurrences ?? []);
+    const broached = plan.keywaySplit.keywayCandidates.flatMap((c) => c.occurrences ?? []);
+    const turned = kind === 'lathe' ? this.resolveTurnedThreading(item, fg) : null;
+    return {
+      madeElsewhere: camFaceGroupsOf(features, [...wired, ...broached]),
+      turned: turned ? camTurnedFeaturesOf(turned.externalThreads, turned.knurls) : [],
+    };
+  }
+
+  /**
+   * The piece a machined part's machine is given: the one cut for it from its bought stock (the stock model's choice, which its quote
+   * prices). A machine is chosen to take that piece, not the smaller part it leaves: its sizes largest first (it lies on its largest
+   * face), its weight, and for a bar the circle a lathe turns it down from with its length. Null for a part the stock model does not
+   * choose for (one machined after a forging or a casting): the part's own box and weight stand.
+   */
+  private async machinedPieceOf(item: any, fg: any, family: string, location: string, densityKgM3: number): Promise<MachinedPiece | null> {
+    if (!usesStockModel(item, family)) return null;
+    const chosen = (await this.stockMachiningChoice(item, fg, family as MachiningFamily, location)).choice?.selection.saw.chosen;
+    if (!chosen) return null;
+    const sizesMm = blankSizesMm(chosen).sort((a, b) => b - a) as [number, number, number];
+    if (!sizesMm.every((v) => v > 0)) return null;
+    return {
+      sizesMm,
+      weightKg: densityKgM3 > 0 ? (chosen.blank.volumeMm3 / 1e9) * densityKgM3 : null,
+      bar: chosen.circumscribedMm != null ? { diameterMm: chosen.circumscribedMm, lengthMm: chosen.blank.lengthMm } : null,
+    };
+  }
+
+  /**
+   * The NC machine of the route an Apply would write for the part where it is made (RouteApplicationService: the recommended route, else
+   * the best there is). A part's CAM programs are planned for it while no cost of the part is saved: the first cost of a part is then
+   * worked out with its cutting time, not without. Null with no place the part is made in, or no machine of the kind on that route.
+   */
+  async camMachineOf(id: string, userId: string, token: string, wanted?: NcKind): Promise<string | null> {
+    const item = await this.items.findOne(id, userId, token);
+    const location = (item.scenarioOverrides as Record<string, unknown> | null | undefined)?.['location'];
+    if (typeof location !== 'string' || !location) return null;
+    const comparison = await this.getRouteComparison(id, userId, token, undefined, location);
+    const routeId = comparison.recommendedRouteId ?? selectAppliableRoute(comparison.routes)?.routeId;
+    const lines = comparison.routes.find((r) => r.routeId === routeId)?.processLines ?? [];
+    return lines.filter((l) => ncKindOf(l.machineClass, wanted) != null)
+      .map((l) => l.machineSelection?.balanced?.candidate?.machineId ?? l.mhrId).find((machineId) => !!machineId) ?? null;
   }
 
   /** The stock form a machined part's material is priced on: the form its stock model chose (a billet as plate); none for a part the model does not choose for. */
@@ -10239,7 +10478,7 @@ export class BomItemCostingService {
     }
     const zeroCtx = { qairPerHr: 0, inspTimeMin: 0, samplingRate: 0, yieldPct: 1, netMatCost: 0, netWeightKg: 0, scrapPricePerKg: 0 };
     const name = ctx.material.name ?? ctx.material.grade ?? 'the material';
-    // Sawing the stock to pieces is costed for a Stock Machining part only: the one switch between its quote and any other machined part's.
+    // Sawing the stock to pieces is costed for a Stock Machining part: every machined part but one of another machining Process.
     const sawCosted = isStockMachining(item);
     // A mill's route: what a plate part's drop-off techniques are priced from. A lathe's plate is sawn to a blank, its one technique.
     const roughing = family === 'milled' ? {
@@ -10564,6 +10803,8 @@ export class BomItemCostingService {
     accessToken: string = '',
     /** turned or mill_turn: the stock is chosen for the part's own family, as on the Cost tab. */
     family: MachiningFamily = 'turned',
+    /** What the part's workholding is chosen from and its made items costed with, as the Cost tab's quote has it (machiningWorkholdingInput). */
+    workholding: MachiningWorkholdingInput | null = null,
   ): Promise<Omit<RouteComparisonDto, 'recommendedRouteId'>> {
     // The part's stock on every route, as the cost summary prices it: a bar-fed lathe parts the piece off the bar, any other lathe is
     // loaded with a piece cut to length (stockCutOffOf).
@@ -10584,6 +10825,8 @@ export class BomItemCostingService {
     // What the tolerance engine decided of the part's features, read once: it prices their finer operations and, having judged the finish, stands in for the engine's own trigger.
     const toleranceNeed = await this.featureToleranceService.getMachiningNeed(item.id, accessToken, undefined, family);
     const baseInput: Omit<MachiningCostInput, 'mhrRate' | 'tappingRate'> = {
+      // The lathe programs time the cutting, on each route's own lathe (latheCamTimeFor below).
+      camOnly: millingTimedByCam(processGroupOf(item)),
       volume:               (item.volume ?? 0) as number,
       surfaceArea:          (item.surfaceArea ?? 0) as number,
       maxLength, maxWidth, maxHeight,
@@ -10620,7 +10863,7 @@ export class BomItemCostingService {
       deburrMatch: (await this.machiningLookup.getDeburrParams(detectMaterialClass(grade))).match ?? null,
       machiningCalculators: await this.resolveMachiningCalculators(accessToken, id),
       workholderTable: await this.machiningLookup.getWorkholderTable(),
-      workholding: await this.machiningWorkholdingInput(grade, graphFeaturesOf(fg)),
+      workholding,
       // Same real Ra signal + real grinding physics getCostSummary resolves
       // — must match line for line.
       tightestRaMicron: this.engineFinishTrigger(item, toleranceNeed),
@@ -10638,6 +10881,9 @@ export class BomItemCostingService {
       surfaceGrindingRate: mhrRates.surfaceGrinder,
       ...(await this.polygonInputs(item, fg)),
       latheMilling: featurePlan.latheMilling,
+      // Read by a mill only: the mill that follows a lathe with no live tool is priced on them as the Cost tab prices it (turnedWithMill).
+      machinabilityRating: featurePlan.machinabilityRating ?? undefined,
+      rapidTransferDistanceFactor: await this.machiningRapidTransferFactor(),
       turnedGrooves: featurePlan.turnedGrooves,
       groovingTable: await this.machiningLookup.getGroovingTable(),
       keywayCandidates: featurePlan.keywaySplit.keywayCandidates,
@@ -10673,16 +10919,17 @@ export class BomItemCostingService {
     // What says of each route's lines how many of their machine's setups their features are reached in (attachLineSetups).
     const lineSetupsCtx = await this.lineSetupsContext(fg);
     // The part's lathe programs time its lathe lines on each route's own lathe (latheCamTimeFor), as in the cost summary.
-    const latheCams = await this.latheCamTimeFor(item.id, accessToken, machineClasses.map((mc) => primaryRateByClass.get(mc)!),
-      featurePlan.liveTool.holes.reduce((n, h) => n + h.count, 0));
+    // The mills the work off the turning axis can go to, after a lathe with no live tool (turnedWithMill): timed with the lathes.
+    const needsLiveTool = featurePlan.liveTool.holes.length > 0 || featurePlan.liveTool.milled.length > 0;
+    const millsAfter = needsLiveTool ? await this.millsAfterALathe(location, accessToken, primaryRateByClass, { maxLength, maxWidth, maxHeight, finishedWeightKg }) : [];
+    const millPartSetup = millsAfter.length > 0 ? await this.partSetupInput(null) : null;
+    const latheCams = await this.latheCamTimeFor(item.id, accessToken, [...machineClasses.map((mc) => primaryRateByClass.get(mc)!), ...millsAfter.map((m) => m.rate)]);
     const routes: RouteResultDto[] = machineClasses.map((mc) => {
       const routeRate = primaryRateByClass.get(mc)!;
       const cutOff = stockCutOffOf(mc);
-      const engineCost = computeTurningCostSummary(
-        { ...baseInput, ...stock.input(cutOff), mhrRate: routeRate, tappingRate: this.rates.inheritCncTappingRate(mhrRates.tapping, routeRate), latheCam: latheCams.on(routeRate) },
-        mc,
-      );
-      const cost = withFinerOperations(stock.apply(engineCost, cutOff), finer.price?.(routeRate), mc);
+      const routeInput: MachiningCostInput = {
+        ...baseInput, ...stock.input(cutOff), mhrRate: routeRate, tappingRate: this.rates.inheritCncTappingRate(mhrRates.tapping, routeRate), latheCam: latheCams.on(routeRate),
+      };
       const routeCandidate = routeRate.selection?.balanced?.candidate;
       // The lathe's envelope, and the live tool the part's cross and off-axis holes, keyways and slots need: the check the cost summary makes.
       const capability = checkLatheCapability(
@@ -10690,21 +10937,38 @@ export class BomItemCostingService {
         { maxLength, maxWidth, maxHeight, weightKg: finishedWeightKg, liveTool: featurePlan.liveTool },
         { name: routeRate.machineName ?? this.humanizeMachineClass(mc), capability: routeCandidate?.capability, capabilitySource: routeCandidate?.capabilitySource },
       );
+      // A lathe with no live tool leaves the work off its axis to a mill: one route of the two machines, recommended once it is verified.
+      const withMill = !capability.hasTheLiveTool && millPartSetup ? this.turnedWithMill({
+        cls: mc, rate: routeRate, input: routeInput, mills: millsAfter, camOf: latheCams.onTwo, tapping: mhrRates.tapping, partSetup: millPartSetup, liveTool: featurePlan.liveTool,
+        withStock: (quote) => stock.apply(quote, cutOff), latheHolds: capability.holdsThePart && hasMachineRate(routeRate), finer,
+      }) : null;
+      const verified = withMill !== null && withMill.findings.length === 0;
+      const cost = withMill?.cost ?? withFinerOperations(stock.apply(computeTurningCostSummary(routeInput, mc), cutOff), finer.price?.(routeRate), mc);
+      // With that mill the route makes the whole part: what the lathe cannot make is said as where it is made, and what is left to
+      // review of the pair leads the route's reasons.
+      const madeBy = withMill
+        ? [
+          ...(verified ? [] : [reviewSentence(withMill.findings)]),
+          this.offAxisOnAMill(mc, withMill.mill, featurePlan.liveTool),
+          ...capability.machineCapabilityWarnings.filter((w) => !capability.liveToolWarnings.includes(w)),
+        ]
+        : capability.machineCapabilityWarnings;
       // A class with no machine rate on file is priced at 0 per hour: never a route the part can be quoted on (hasMachineRate).
-      const capabilityWarnings = hasMachineRate(routeRate) ? capability.machineCapabilityWarnings
-        : [...capability.machineCapabilityWarnings, `HR Rates has no ${this.humanizeMachineClass(mc)} machine with a rate for ${location}.`];
+      const capabilityWarnings = hasMachineRate(routeRate) ? madeBy
+        : [...madeBy, `HR Rates has no ${this.humanizeMachineClass(mc)} machine with a rate for ${location}.`];
       // Judged on the same facts as the Cost tab's candidate on this machine (machiningRouteStanding).
-      const standing = machiningRouteStanding(mc, cost, capability.overallCapable && hasMachineRate(routeRate));
+      const standing = machiningRouteStanding(mc, cost, (withMill ? capability.holdsThePart : capability.overallCapable) && hasMachineRate(routeRate));
       const routeSetups = cost.setupCount ?? 1;
-      // The lathe's chuckings for the part, and of each line how many of them its own features are reached in.
-      const setupsByMachine = [{ machineClass: mc as string, label: this.humanizeMachineClass(mc), setups: routeSetups }];
+      // Each machine's setups for the part (a lathe's chuckings, a mill's clampings), and of each line how many of them its own features are reached in.
+      const setupsByMachine = cost.setupsByMachine ?? [{ machineClass: mc as string, label: this.humanizeMachineClass(mc), setups: routeSetups }];
       this.attachLineSetups(cost.processLines, lineSetupsCtx, setupsByMachine);
       return {
         routeId: mc as unknown as RouteId,
-        routeLabel: this.humanizeMachineClass(mc),
+        // A route of two machines is named by both: the lathe that turns the part and the mill that follows it.
+        routeLabel: withMill ? `${this.humanizeMachineClass(mc)} + ${this.humanizeMachineClass(withMill.mill)}` : this.humanizeMachineClass(mc),
         processFamily: 'cutting',
         toolingVolumeNote: null,
-        autoRoutable: true, // cutting-family route: always eligible, as before
+        autoRoutable: !withMill || verified, // a pair of machines not yet verified is the engineer's choice only
         processLines: cost.processLines,
         materialCost: cost.materialCost,
         abrasiveCost: 0,
@@ -10722,7 +10986,7 @@ export class BomItemCostingService {
         },
         badges: { lowestCost: false, fastest: false, bestQuality: false },
         capability: {
-          cuttingCapable:    capability.overallCapable,
+          cuttingCapable:    withMill ? capability.holdsThePart : capability.overallCapable,
           pressBrakeCapable: true,
           overallCapable:    standing.capability.overallCapable,
           confidence:        standing.capability.overallCapable ? 'high' : 'low',
@@ -10756,20 +11020,8 @@ export class BomItemCostingService {
     // per-part rechuck penalty is often costlier than live tooling, so the old
     // hardcoded "lathe = cheapest" badge could contradict the numbers next to it.
     // It names the route the comparison recommends (badgeLowestCost), which is the route getCostSummary quotes.
-    const capable = routes.filter((r) => r.capability.overallCapable);
     BomItemCostingService.badgeLowestCost(routes);
-    if (capable.length > 0) {
-      // Fastest: minimum realized cycle time among capable routes — replaces
-      // the old unconditional "mill-turn is always fastest" badge, which had
-      // no physical justification beyond being the last of 3 fixed literals.
-      const fastestCycleMin = Math.min(...capable.map((r) => r.cycleTimes.totalMin ?? Infinity));
-      routes.forEach((r) => {
-        r.badges.fastest = r.capability.overallCapable && (r.cycleTimes.totalMin ?? Infinity) === fastestCycleMin;
-      });
-      // Best quality: fewest setups among capable routes
-      const minSetups = Math.min(...capable.map((r) => r.setupCount ?? 99));
-      routes.forEach((r) => { r.badges.bestQuality = r.capability.overallCapable && (r.setupCount ?? 99) === minSetups; });
-    }
+    BomItemCostingService.badgeFastestAndBestQuality(routes);
 
     const barWeightKg = (routes[0]?.materialCost ?? 0) / Math.max(materialCostPerKg, 1);
     const drawingCadConsistency = this.buildDrawingCadConsistency({

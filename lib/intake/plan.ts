@@ -101,6 +101,11 @@ export interface PlanPart {
   /** The overall size the drawing states, as a fact about the part. Nothing is built from it. */
   shape: DrawingShape | null;
   /**
+   * The overall size is an estimate the person took (or skipped to) where the drawing does not state it: it is said with the part's
+   * cost, and kept with the part as a point to check (`unsure`).
+   */
+  sizeEstimated?: true;
+  /**
    * The tolerances the drawing states, and its general tolerance note, as read. They are kept with the part once it is created, and are
    * judged there against what makes each feature. Absent on a part with no drawing, or one read before tolerances were.
    */
@@ -116,12 +121,44 @@ export interface PlanPart {
   holes: DrawingHole[];
   /** What the reader could not read clearly, in its own words. */
   unsure: string[];
+  /**
+   * The part made earlier in this chat that this file is of. A 3D model of a part drawn before (matchEarlier) is costed with that
+   * part's material and process. `attach`: the model is added to that part as its 3D model, and the part is costed again from it;
+   * otherwise the model is a part of its own, in a BOM of its own (IntakePlan.newBom). A drawing of a part modelled before
+   * (matchModelled) is always added to that part (`inBom.addDrawing`).
+   */
+  earlier?: { itemId: string; name: string; attach: boolean };
+  /**
+   * A part that is in a BOM already, with its files, costed again from the chat (Cost again): it is not created; its process is set
+   * and it is analysed and costed where it is. Nothing is sent to it but its drawing, when this is the drawing of a part the chat made
+   * from its 3D model before (`addDrawing`, matchModelled).
+   */
+  inBom?: {
+    itemId: string;
+    /** A part with only a drawing: it is sized from the drawing's overall form, asked for when the drawing gives none. */
+    drawingOnly?: boolean;
+    /** The plan's drawing (`file`) is added to the part as its drawing, with what was read from it, before it is costed again from its 3D model. */
+    addDrawing?: true;
+  };
 }
 
 const num = (v: number): string => String(Math.round(v * 100) / 100);
 
-/** "Ø4.46 ±0.01 (×2)": one tolerance as the drawing writes it, with how many features carry it. */
-export const toleranceAsWritten = (t: DrawingTolerance): string => (t.count > 1 ? `${t.stated} (×${t.count})` : t.stated);
+/**
+ * The dimension a geometric tolerance is on, when its frame as written does not show it: "Ø6.2 mm". Empty when it shows it or is on
+ * none, and for a size, which is its dimension.
+ */
+function dimensionOf(t: DrawingTolerance): string {
+  if (t.kind !== "geometric" || t.nominalMm === null) return "";
+  const shown = (t.stated.replace(/,/g, ".").match(/\d*\.?\d+/g) ?? []).some(figure => Number(figure) === t.nominalMm);
+  return shown ? "" : `${t.diameter ? "Ø" : ""}${num(t.nominalMm)} mm`;
+}
+
+/** "Ø4.46 ±0.01 (×2)", "⌖ 0.05 A B (on Ø6.2 mm) (×4)": one tolerance as the drawing writes it, with its dimension and how many features carry it. */
+export function toleranceAsWritten(t: DrawingTolerance): string {
+  const on = dimensionOf(t);
+  return `${t.stated}${on ? ` (on ${on})` : ""}${t.count > 1 ? ` (×${t.count})` : ""}`;
+}
 
 /**
  * "Ø4.46 ±0.01 (×2), flatness 0.05; general ISO 2768-mK. To check: position Ø0.05 A B": the tolerances a drawing states, each as written.
@@ -149,16 +186,19 @@ export function shapeSummary(shape: DrawingShape | null, holes: readonly Drawing
     + `${shape.boreDiameterMm ? `, ⌀${num(shape.boreDiameterMm)} bore` : ""}${holed}`;
 }
 
-/** The process group of the app's catalog that a drawing's process family means, when the catalog has exactly that one. */
+/**
+ * The groups a drawing's process family means, the one a part is given first. A machined part is Stock Machining (the Machining group
+ * is its route, and is not offered: lib/features/process-group.ts). Casting has several (sand, die, investment): the person chooses.
+ */
+const GROUPS_OF_FAMILY: Partial<Record<ProcessFamily, readonly string[]>> = {
+  machining: ["Stock Machining", "Machining"], sheet_metal: ["Sheet Metal"], forging: ["Forging"], plastic_molding: ["Plastic Molding"],
+};
+
+/** The process group of the app's catalog that a drawing's process family means; null when the catalog has none of them. */
 export function processGroupFor(family: ProcessFamily | undefined, groups: readonly string[]): string | null {
-  const wanted: Partial<Record<ProcessFamily, RegExp>> = {
-    machining: /^machining$/i, sheet_metal: /^sheet metal$/i, forging: /^forging$/i, plastic_molding: /^plastic molding$/i,
-  };
-  const pattern = family ? wanted[family] : undefined;      // casting has several groups (sand, die, investment): the person chooses
-  return (pattern && groups.find(g => pattern.test(g))) ?? null;
+  return (family ? GROUPS_OF_FAMILY[family] ?? [] : []).find(group => groups.includes(group)) ?? null;
 }
 
-/** A reading as a part of the plan. Null when the file is not a drawing of a part. */
 /** A file's name without its ending: what a part or a project is called when nothing better is known. */
 export const stemOf = (file: string): string => file.replace(/\.[^.]+$/, "");
 
@@ -193,6 +233,7 @@ export function namelessFile(stem: string): boolean {
   return NAMELESS_FILE.test(stem.trim());
 }
 
+/** A reading as a part of the plan. Null when the file is not a drawing of a part. */
 export function planPart(file: string, reading: DrawingReading, groups: readonly string[]): PlanPart | null {
   if (!reading.isDrawing) return null;
   const stem = stemOf(file);
@@ -245,13 +286,17 @@ export const hasOwnCad = (part: Pick<PlanPart, "model">): boolean => part.model 
  * Whether a part with no CAD file is costed from its drawing: the drawing dimensions its overall form, so the analysis works its
  * volume and surface area out from the stated sizes and holes. No 3D model is made from a drawing.
  */
-export const fromDrawing = (part: Pick<PlanPart, "model" | "shape">): boolean => part.model === undefined && part.shape != null;
+export const fromDrawing = (part: Pick<PlanPart, "model" | "shape" | "inBom">): boolean =>
+  part.model === undefined && part.shape != null && (part.inBom === undefined || part.inBom.drawingOnly === true);
 
-/** Whether a part has the sizes it is costed from: its own CAD file, or a drawing that dimensions its form (`fromDrawing`). */
-export const sized = (part: Pick<PlanPart, "model" | "shape">): boolean => hasOwnCad(part) || fromDrawing(part);
+/**
+ * Whether a part has the sizes it is costed from: its own CAD file, a drawing that dimensions its form (`fromDrawing`), or the files of
+ * a part that is in a BOM already (`inBom`).
+ */
+export const sized = (part: Pick<PlanPart, "model" | "shape" | "inBom">): boolean => hasOwnCad(part) || fromDrawing(part) || (part.inBom !== undefined && !part.inBom.drawingOnly);
 
 /** Why a part with no CAD file and no stated overall size has no cost, and what to do about it. */
-export const NO_CAD_FILE = "It has no CAD file, and its overall size was neither on its drawing nor given, so its volume and surface area cannot be worked out and it has no cost. Give its size in a new chat, or add the part's STEP or Parasolid file.";
+export const NO_CAD_FILE = "It has no CAD file, and its overall size was neither on its drawing nor given, so its volume and surface area cannot be worked out and it has no cost. Cost it again to give its size, or add the part's STEP or Parasolid file.";
 
 const stemOfFile = (name: string): string => name.replace(/\.[^.]+$/, "");
 /** A name with everything but its letters and figures taken out, in small letters: "Back cover" and "BACK-COVER" are the same name. */
@@ -304,6 +349,111 @@ export function modelOnlyParts(cadFiles: readonly string[], onePart: (file: stri
 
 /** Whether the part is only its own 3D model, with no drawing (modelOnlyParts): its file is that model. */
 export const modelOnly = (part: Pick<PlanPart, "file" | "model">): boolean => part.model !== undefined && part.model === part.file;
+
+/** A part this chat made before, as its BOM holds it: what a 3D model or a drawing of it sent later is costed with. */
+export interface EarlierPart {
+  itemId: string;
+  name: string;
+  partNumber: string;
+  /** Whether the part holds a 3D model, and a drawing. */
+  has3d: boolean;
+  has2d: boolean;
+  grade: string | null;
+  processGroup: string | null;
+  location: string | null;
+  annualVolume: number | null;
+  productionLifeYears: number | null;
+}
+
+/** A revision at the end of a file or part name ("-R2", "_rev B", " Rev.03"): the same part, drawn or modelled again. */
+const REVISION = /[\s_.-]+(?:rev(?:ision)?[\s_.-]*[0-9a-z]{1,3}|r[0-9]{1,3})$/i;
+const withoutRevision = (text: string): string => text.trim().replace(REVISION, "");
+
+/**
+ * Gives each 3D model that is a part of its own (modelOnlyParts) the part costed earlier in this chat that it is of: the same name or
+ * part number as its file, a revision at the end of either set aside ("GEN-P01-R2.step" is part "GEN-P01"). The same name is taken
+ * first; else one name within the other, the longest such name, when both are long enough to be a name. Each earlier part is given
+ * once. A model given one is costed with its material and process; `attach`: it is added to that part as its 3D model.
+ */
+export function matchEarlier(parts: readonly PlanPart[], earlier: readonly EarlierPart[], attach: boolean): PlanPart[] {
+  // Only a part costed with a material and a process has them to give: an uncosted part of the same name (a model imported before
+  // and never costed) would leave the model's material to be asked again.
+  const find = finderAmong(earlier.filter(p => p.grade !== null && p.processGroup !== null));
+  return parts.map(part => {
+    if (!modelOnly(part) || part.model === undefined) return part;
+    const of = find([stemOfFile(part.model)]);
+    if (!of) return part;
+    return {
+      ...part, name: attach ? of.name : part.name, grade: part.grade ?? of.grade, processGroup: part.processGroup ?? of.processGroup,
+      earlier: { itemId: of.itemId, name: of.name, attach },
+    };
+  });
+}
+
+/**
+ * Finds, among parts the chat made before, the one some names are of: the same name or part number, a revision at the end of either
+ * set aside. The same name is taken first; else one name within the other, the longest such name, when both are long enough to be a
+ * name. Each earlier part is given once.
+ */
+function finderAmong(earlier: readonly EarlierPart[]): (names: readonly string[]) => EarlierPart | undefined {
+  const keysOf = (names: readonly string[]): string[] => [...new Set(names.flatMap(t => [t, withoutRevision(t)]).map(nameKey).filter(k => k.length >= 3))];
+  const taken = new Set<string>();
+  return names => {
+    const own = keysOf(names);
+    const free = earlier.filter(p => !taken.has(p.itemId));
+    let found = free.find(p => keysOf([p.partNumber, p.name]).some(k => own.includes(k)));
+    if (!found) {
+      let longest = 0;
+      for (const p of free) {
+        for (const k of keysOf([p.partNumber, p.name])) {
+          const within = own.some(o => Math.min(o.length, k.length) >= 5 && (o.includes(k) || k.includes(o)));
+          if (within && k.length > longest) { found = p; longest = k.length; }
+        }
+      }
+    }
+    if (found) taken.add(found.itemId);
+    return found;
+  };
+}
+
+/**
+ * Gives each drawing that came with no 3D model the part this chat made before from its 3D model, when it is the drawing of that part:
+ * the same name or part number, as the drawing states them or as its file is called, on a part that holds a model and no drawing yet.
+ * The drawing is then that part's drawing, not a second part costed from the drawing's sizes: it is added to the part (`inBom.addDrawing`),
+ * and the part is costed again from its 3D model, with the material and process it was costed with.
+ */
+export function matchModelled(parts: readonly PlanPart[], earlier: readonly EarlierPart[]): PlanPart[] {
+  const find = finderAmong(earlier.filter(p => p.has3d && !p.has2d));
+  return parts.map(part => {
+    if (hasOwnCad(part) || part.inBom !== undefined) return part;
+    const of = find([part.partNumber, part.name, stemOfFile(part.file)]);
+    if (!of) return part;
+    return {
+      ...part, name: of.name, grade: part.grade ?? of.grade, processGroup: of.processGroup ?? part.processGroup,
+      earlier: { itemId: of.itemId, name: of.name, attach: true }, inBom: { itemId: of.itemId, addDrawing: true },
+    };
+  });
+}
+
+/** Whether the person's words ask for what they send now to be kept apart from the parts made before ("as a separate part", "in a new BOM"). */
+export const keepsApart = (note: string): boolean => /\b(separate|separately|apart|alone|own bom|new bom|another bom)\b/.test(note.toLowerCase());
+
+/**
+ * Whether the person's words ask for the 3D models to be added to the parts drawn before ("add this 3D also in the 2D", "match these
+ * models with the drawings"), and not quoted apart from them.
+ */
+export function addsToDrawn(note: string): boolean {
+  const said = note.toLowerCase();
+  if (keepsApart(note)) return false;
+  const toDrawn = /\b(2d|2-d|drawings?|drawn|existing parts?|same bom|first bom|earlier parts?)\b/.test(said);
+  return toDrawn && /\b(add|adds|adding|attach|match|merge|combine|link|put|pair|join|with|into)\b/.test(said);
+}
+
+/** What a cost is worked out with besides the part itself: where it is made, how many a year, for how long, in what batches. */
+export type Job = Pick<IntakePlan, "location" | "region" | "regionName" | "annualVolume" | "productionLifeYears" | "batchSize">;
+export const jobOf = ({ location, region, regionName, annualVolume, productionLifeYears, batchSize }: IntakePlan): Job => ({
+  location, ...(region ? { region } : {}), ...(regionName ? { regionName } : {}), annualVolume, ...(productionLifeYears != null ? { productionLifeYears } : {}), batchSize,
+});
 
 /** Whether a part of the plan will be costed, and if not, why. A part with no CAD file is still created, with its drawing. */
 export function costable(part: PlanPart): { ok: true } | { ok: false; why: string } {

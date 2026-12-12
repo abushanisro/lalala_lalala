@@ -13,6 +13,7 @@ import type { RouteComparisonResponseDto } from '../bom-items/dto/route-comparis
 import type { BomItemCostDto, CostAggregationService } from '../costing/cost-aggregation.service';
 import { exWorksQuote, quoteForModel, type QuoteBases } from '../../common/quote-rates/ex-works-quote';
 import type { FactoryQuoteRates, QuoteRatesService } from '../../common/quote-rates/quote-rates.service';
+import { costGapsOf } from '../bom-items/costing/shared/core/cost-gaps';
 import type { BlankCostComparison } from '../bom-items/costing/near-net/near-net-blank';
 import type { BlankModelService } from '../bom-items/services/blank-model.service';
 import type { TimeActualsService } from '../bom-items/services/time-actuals.service';
@@ -292,7 +293,8 @@ export function compactCostSummary(cs: CostSummaryResponseDto): Record<string, u
     ...(cs.nearNetBlank ? { machinedFromItsBlank: cs.nearNetBlank.fileName ?? true } : {}),
     resolvedInputs: cs.resolvedInputs,
     drawingCadConsistency: clipField(cs.drawingCadConsistency, 1_500),
-    warnings: compactWarnings(cs.warnings),
+    // What the quote leaves uncosted, not every engine note on where a figure came from (user decision 2026-12-09).
+    costGaps: compactWarnings(cs.costGaps ?? costGapsOf(cs)),
     lines: (cs.processLines ?? []).map(compactLine),
   };
 }
@@ -344,7 +346,7 @@ export function compactRouteComparison(rc: RouteComparisonResponseDto): Record<s
       cycleTimes: r.cycleTimes,
       ...setupsOf(r),
       badges: r.badges,
-      warnings: compactWarnings(r.warnings).slice(0, 5),
+      costGaps: compactWarnings(costGapsOf(r)).slice(0, 5),
       machineCapabilityWarnings: compactWarnings(r.machineCapabilityWarnings).slice(0, 5),
     })),
   };
@@ -600,7 +602,7 @@ export class CopilotToolRunner {
             totalProcessCost: cs.totalProcessCost,
             totalCost: cs.totalCost,
             exWorksQuote: await this.exWorksQuote({ material: cs.materialCost, process: cs.totalProcessCost, partCost: cs.totalCost }, sc.location ?? this.ctx.location),
-            warningCount: cs.warnings?.length ?? 0,
+            costGapCount: (cs.costGaps ?? costGapsOf(cs)).length,
           };
         } catch (err) {
           return { label, error: toolErrorMessage(err) };

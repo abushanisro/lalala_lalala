@@ -55,27 +55,47 @@ function featureLabels(ops: readonly LatheMillingOp[]): string[] {
   });
 }
 
+/** The row of one sequenced operation: the features it mills, and the CAD faces of the instances where it mills some of a feature's. */
+function rowOf(op: LatheMillingOp, label: string): FeatureOp {
+  const count = op.count ?? 1;
+  return {
+    name: `${op.name} // ${label}${count > 1 ? ` ×${count}` : ''}`,
+    timeSec: op.missing ? 0 : op.timeSec, featureType: op.cadFeatureType, count,
+    ...(op.featureIds?.length ? { featureIds: [...op.featureIds] } : {}),
+    ...(op.faceIds?.length ? { faceIds: [...op.faceIds] } : {}),
+  };
+}
+
+/** The sequenced operations by operation name, in the sequencer's order. */
+function byOperationName(ops: readonly LatheMillingOp[] | null | undefined): [string, LatheMillingOp[]][] {
+  const byOperation = new Map<string, LatheMillingOp[]>();
+  for (const op of ops ?? []) byOperation.set(op.name, [...(byOperation.get(op.name) ?? []), op]);
+  return [...byOperation];
+}
+
+/**
+ * The features a line mills when the part's CAM programs time it (the lathe's live tools, or the mill a lathe leaves its milling to): a
+ * row for every sequenced operation, whether or not a calculator could time it, since the programs cut the feature either way. The line's
+ * time is its programs'; a row's is the calculator's for that feature, for comparison.
+ */
+export function milledFeatureRows(ops: readonly LatheMillingOp[] | null | undefined): FeatureOp[] {
+  return byOperationName(ops).flatMap(([, group]) => {
+    const labels = featureLabels(group);
+    return group.map((op, i) => rowOf(op, labels[i]));
+  });
+}
+
 /**
  * The lathe's milling lines, one per operation name in the sequencer's order. A line is emitted only when it has a time or names what it
  * lacks: an operation with nothing to cut (no volume to rough) is not missing data.
  */
 export function latheMillingLines(ops: readonly LatheMillingOp[] | null | undefined): LatheMillingLine[] {
-  const byOperation = new Map<string, LatheMillingOp[]>();
-  for (const op of ops ?? []) byOperation.set(op.name, [...(byOperation.get(op.name) ?? []), op]);
-  return [...byOperation].map(([operation, group]): LatheMillingLine => {
+  return byOperationName(ops).map(([operation, group]): LatheMillingLine => {
     const labels = featureLabels(group);
     return {
       operation,
       run: sumRuns(group.map((op, i) => ({ label: labels[i], run: runOf(op) })), `${operation} cycle time`),
-      rows: group.flatMap((op, i) => {
-        if (!(op.timeSec > 0) || op.missing) return [];
-        const count = op.count ?? 1;
-        return [{
-          name: `${operation} // ${labels[i]}${count > 1 ? ` ×${count}` : ''}`,
-          timeSec: op.timeSec, featureType: op.cadFeatureType, count,
-          ...(op.featureIds?.length ? { featureIds: [...op.featureIds] } : {}),
-        }];
-      }),
+      rows: group.flatMap((op, i) => (op.timeSec > 0 && !op.missing ? [rowOf(op, labels[i])] : [])),
       toolJobs: group.filter((op) => !op.missing).flatMap((op) => op.toolJobs ?? []),
     };
   }).filter((line) => (line.run.sec ?? 0) > 0 || line.run.missing.length > 0);

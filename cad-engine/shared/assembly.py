@@ -52,6 +52,9 @@ class Node:
     kind: str
     quantity: int = 1
     children: List["Node"] = field(default_factory=list)  # empty unless kind == "assembly"
+    # Where each instance sits in its parent's frame: 12 numbers per instance, the rotation (row by row: r11 r12 r13 r21 ... r33)
+    # then the translation (tx ty tz), in mm. One entry per instance, so `len(placements) == quantity` for a node read from a file.
+    placements: List[List[float]] = field(default_factory=list)
 
 
 @dataclass
@@ -114,10 +117,14 @@ def read_assembly(step_path: str, prefix: str = "") -> Assembly:
         children: List[Node] = []
         by_definition: Dict[str, Node] = {}
         for i in range(1, components.Length() + 1):
-            child = build(components.Value(i), depth + 1)
+            component = components.Value(i)
+            child = build(component, depth + 1)
+            placement = _placement(tool, component)
             if child.definition in by_definition:
                 by_definition[child.definition].quantity += 1
+                by_definition[child.definition].placements.append(placement)
             else:
+                child.placements.append(placement)
                 by_definition[child.definition] = child
                 children.append(child)
         return Node(key, name, "assembly", children=children)
@@ -127,6 +134,17 @@ def read_assembly(step_path: str, prefix: str = "") -> Assembly:
     if free.Length() == 0:
         raise StepReadError("STEP file contains no shapes")
     return Assembly([build(free.Value(i), 0) for i in range(1, free.Length() + 1)], shapes)
+
+
+def _placement(tool, label: TDF_Label) -> List[float]:
+    """The instance's own location (its transformation inside its parent), as the 12 numbers Node.placements holds."""
+    return placement_numbers(tool.GetLocation(label).Transformation())
+
+
+def placement_numbers(trsf) -> List[float]:
+    """A transformation as 12 numbers: its matrix row by row, then its translation in mm. The kernel's matrix already carries
+    the scale factor of a mirrored or scaled placement (gp_Trsf.Value), so nothing is multiplied in again."""
+    return [round(trsf.Value(r, c), 9) for r in (1, 2, 3) for c in (1, 2, 3)] + [round(trsf.Value(r, 4), 6) for r in (1, 2, 3)]
 
 
 def _products_named_as_bodies(step_path: str) -> Set[str]:

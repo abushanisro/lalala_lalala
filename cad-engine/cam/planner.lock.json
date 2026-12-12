@@ -1,0 +1,22 @@
+{
+  "cam.drawing_cam": {
+    "code": "680e2643b934d97407ec",
+    "version": "cam-draw-3"
+  },
+  "cam.generate": {
+    "code": "68f084f1320cd749bc30",
+    "version": "cam-gen-17"
+  },
+  "cam.nc_time": {
+    "code": "f47eede517f7b321968e",
+    "version": "nc-time-2"
+  },
+  "cam.turning": {
+    "code": "a2fbea8ecd679a925066",
+    "version": "cam-turn-6"
+  },
+  "machining": {
+    "code": "e2d18314673ff57fb290",
+    "version": "mf_v3"
+  }
+}

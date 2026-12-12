@@ -1,17 +1,17 @@
-import { BadRequestException, Body, Controller, HttpCode, Param, Post, Res, UploadedFile, UploadedFiles, UseGuards, UseInterceptors } from '@nestjs/common';
+import { BadRequestException, Body, Controller, HttpCode, HttpException, Param, Post, Res, UploadedFile, UploadedFiles, UseGuards, UseInterceptors } from '@nestjs/common';
 import { FileInterceptor, FilesInterceptor } from '@nestjs/platform-express';
 import { ApiBearerAuth, ApiConsumes, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { memoryStorage } from 'multer';
 
 import { MAX_DRAWING_BYTES } from './drawing-reading';
-import { DrawingReadingsService, type DrawingReadingResult } from './drawing-readings.service';
+import { DrawingReadingsService, type DrawingReadingResult, type DrawingSizesResult } from './drawing-readings.service';
+import { PartDrawingReadService } from './part-drawing-read.service';
 import { IntakeAnswersService, type IntakeAnswer } from './intake-answers.service';
 import { IntakeBriefsService, type IntakeBriefResult } from './intake-briefs.service';
 import { IntakePicksService, type IntakePicks } from './intake-picks.service';
 import { IntakePlansService } from './intake-plans.service';
 import { IntakeProcessOptionsService, type IntakeProcessOptions } from './intake-process-options.service';
 import { IntakeTitlesService, type IntakeTitle } from './intake-titles.service';
-import { PartDrawingReadService } from './part-drawing-read.service';
 import { SpentOn } from '../../common/ai/ai-subject.decorator';
 import { OrgRole } from '../../common/authz/authz-policy';
 import { AccessToken } from '../../common/decorators/access-token.decorator';
@@ -30,6 +30,12 @@ import type { Response } from 'express';
  * before a project, a BOM or a part is created from it. A reading is facts about the part (its material, its stated size, its notes):
  * no 3D model is made from it. It spends the caller's AI budget (429 when used up, 503 when AI is off).
  */
+
+/**
+ * One event of a stream. `<` is written as its JSON escape (the value read back is the same), so a stream that is ever opened as a
+ * page holds no markup: what a person typed or a drawing printed is in these events.
+ */
+const eventLine = (event: unknown): string => `data: ${JSON.stringify(event).replace(/</g, '\\u003c')}\n\n`;
 @ApiTags('Drawing readings')
 @ApiBearerAuth()
 @OrgRole('member')
@@ -89,6 +95,40 @@ export class DrawingReadingsController {
     return this.partReads.interpret(id, { userId: user.id, organizationId, accessToken: token, spentOn });
   }
 
+  /** The overall size a 3D-less part most likely has, worked out from its stored drawing: costing it again offers these when its size is asked. */
+  @Post('parts/:id/sizes')
+  @HttpCode(200) // estimates, answered in full: nothing is kept
+  @SpendsAi()
+  @ApiOperation({ summary: "Estimate the overall size of a 3D-less part from its stored drawing, when the drawing does not dimension it: up to three sizes, the likeliest first, each with why." })
+  sizePart(
+    @Param('id') id: string,
+    @CurrentUser() user: { id: string },
+    @AccessToken() token: string,
+    @CurrentOrganization() organizationId: string,
+    @SpentOn() spentOn: AiSubject,
+  ): Promise<DrawingSizesResult> {
+    return this.partReads.estimateSizes(id, { userId: user.id, organizationId, accessToken: token, spentOn });
+  }
+
+  /** The same estimates for a drawing that is not a part's yet: the New page asks a part's size before it creates the part. */
+  @Post('sizes')
+  @HttpCode(200) // estimates, answered in full: nothing is created
+  @SpendsAi()
+  @ApiConsumes('multipart/form-data')
+  @ApiOperation({ summary: 'Estimate the overall size of the part on one drawing (PNG, JPEG, WebP, GIF or PDF) that does not dimension it: up to three sizes, the likeliest first, each with why.' })
+  @UseInterceptors(FileInterceptor('file', { storage: memoryStorage(), limits: { fileSize: MAX_DRAWING_BYTES } }))
+  size(
+    @UploadedFile() file: Express.Multer.File | undefined,
+    @Body() body: { note?: unknown },
+    @CurrentUser() user: { id: string },
+    @AccessToken() token: string,
+    @CurrentOrganization() organizationId: string,
+    @SpentOn() spentOn: AiSubject,
+  ): Promise<DrawingSizesResult> {
+    if (!file) throw new BadRequestException({ code: 'no_file', message: 'Attach the drawing as "file".' });
+    return this.readings.estimateSizes(file, { userId: user.id, organizationId, accessToken: token, spentOn }, typeof body.note === 'string' ? body.note : undefined);
+  }
+
   @Post()
   @HttpCode(200) // a reading, answered in full: nothing is created
   @SpendsAi()
@@ -105,6 +145,48 @@ export class DrawingReadingsController {
   ): Promise<DrawingReadingResult> {
     if (!file) throw new BadRequestException({ code: 'no_file', message: 'Attach the drawing as "file".' });
     return this.readings.read(file, { userId: user.id, organizationId, accessToken: token, spentOn }, typeof body.note === 'string' ? body.note : undefined);
+  }
+
+  /**
+   * The same reading, as an event stream the person can follow: `thinking` events carry the model's summarized reasoning as it is
+   * written, then one `reading` event the result (as POST /drawing-readings answers it) or one `error` event what went wrong.
+   */
+  @Post('streams')
+  @HttpCode(200) // a reading, streamed: nothing is created
+  @SpendsAi()
+  @ApiConsumes('multipart/form-data')
+  @ApiOperation({ summary: "Read one drawing as an event stream: the model's summarized reasoning as it is written (thinking), then the reading (reading) or what went wrong (error)." })
+  @UseInterceptors(FileInterceptor('file', { storage: memoryStorage(), limits: { fileSize: MAX_DRAWING_BYTES } }))
+  async readStreamed(
+    @UploadedFile() file: Express.Multer.File | undefined,
+    @Body() body: { note?: unknown },
+    @CurrentUser() user: { id: string },
+    @AccessToken() token: string,
+    @CurrentOrganization() organizationId: string,
+    @SpentOn() spentOn: AiSubject,
+    @Res() res: Response,
+  ): Promise<void> {
+    if (!file) throw new BadRequestException({ code: 'no_file', message: 'Attach the drawing as "file".' });
+    const emit = (event: Record<string, unknown>) => { if (!res.writableEnded) res.write(eventLine(event)); };
+    const ping = setInterval(() => { if (!res.writableEnded) res.write(': ping\n\n'); }, 15_000);
+    try {
+      res.status(200).set({ 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-cache, no-transform', Connection: 'keep-alive', 'X-Accel-Buffering': 'no' });
+      res.flushHeaders();
+      const result = await this.readings.read(
+        file, { userId: user.id, organizationId, accessToken: token, spentOn }, typeof body.note === 'string' ? body.note : undefined,
+        (text) => { emit({ type: 'thinking', text }); },
+      );
+      emit({ type: 'reading', result });
+    } catch (failure) {
+      // The answer has begun, so a failure is said as an event: its own words when it is one of ours, never an internal message.
+      const known = failure instanceof HttpException ? failure.getResponse() : null;
+      const message = typeof known === 'object' && known !== null && typeof (known as { message?: unknown }).message === 'string'
+        ? (known as { message: string }).message : failure instanceof HttpException ? failure.message : 'The drawing could not be read.';
+      emit({ type: 'error', status: failure instanceof HttpException ? failure.getStatus() : 500, message });
+    } finally {
+      clearInterval(ping);
+      res.end();
+    }
   }
 }
 
@@ -289,7 +371,7 @@ export class IntakePlansController {
   ): Promise<void> {
     const prepared = await this.plans.prepare(body.state, file, { userId: user.id, organizationId, accessToken: token, spentOn });
     const abort = new AbortController();
-    const emit = (event: PlanEvent) => { if (!res.writableEnded) res.write(`data: ${JSON.stringify(event)}\n\n`); };
+    const emit = (event: PlanEvent) => { if (!res.writableEnded) res.write(eventLine(event)); };
     const ping = setInterval(() => { if (!res.writableEnded) res.write(': ping\n\n'); }, PLAN_PING_MS);
     try {
       res.status(200).set({ 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-cache, no-transform', Connection: 'keep-alive', 'X-Accel-Buffering': 'no' });

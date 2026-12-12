@@ -31,6 +31,9 @@ VERSION = "cam-draw-3"            # 3: a pocket or slot drawn many times is plan
 DRAWING_BANNER = "(ESTIMATED FROM THE 2D DRAWING - FEATURE POSITIONS ASSUMED - NOT FOR A MACHINE)"
 
 FACES = ("top", "bottom", "front", "back", "left", "right")
+# The side each face's setup is cut from, in the drawing's box (length along X, width along Y, height along Z): generate.py _approach.
+FACE_AXIS = {"top": [0.0, 0.0, 1.0], "bottom": [0.0, 0.0, -1.0], "front": [0.0, -1.0, 0.0], "back": [0.0, 1.0, 0.0],
+             "left": [-1.0, 0.0, 0.0], "right": [1.0, 0.0, 0.0]}
 WALL_MM = 3.0                   # the wall left between two features laid out on a face, and to the face's edge
 ROUND_CHORD_MM = 0.05           # how far a rounded corner's chords may lie from the true arc
 BREAKTHROUGH_MM = 1.0           # a through hole's drill goes this far past the far face
@@ -296,7 +299,7 @@ def _plan_face(fp: FacePlan, feats: List[Feature], planner: Planner, cut: Dict[s
     base = shadow_from(first, None)
     widest = max(6.0, min(fp.a, fp.b) / 3.0) if profile_depth > 0 else max(
         [6.0] + [min(_bbox(p.region)) for p in first if p.feature.kind != "hole"])
-    d_rough, rough_note = _rough_cutter(planner, fp.stock, height, lambda zs: {round(z + 0.005, 4): base(z) for z in zs},
+    d_rough, rough_note = _rough_cutter(planner, lambda _z: fp.stock, height, lambda zs: {round(z + 0.005, 4): base(z) for z in zs},
                                         lambda z: round(z + 0.005, 4), discs_at, min(widest, END_MILLS[0]))
     d_finish = next((d for d in END_MILLS if d <= d_rough * 0.5), END_MILLS[-1])
     rf = d_finish / 2.0
@@ -570,7 +573,8 @@ def generate_from_drawing(form: Dict[str, Any], features: List[Dict[str, Any]], 
             continue
         n += 1
         title = ("SETUP 1 - TOP" if top else "SETUP 2 - BOTTOM, FLIPPED" if name == "bottom" else f"SETUP {n} - SIDE {name.upper()}")
-        programs.append({"name": title, "frame": name, "gcode": _emit(n, title, None, ops, lambda x, y, z: (x, y, z), DRAWING_BANNER)})
+        programs.append({"name": title, "frame": name, "axis": FACE_AXIS[name],
+                         "gcode": _emit(n, title, None, ops, lambda x, y, z: (x, y, z), DRAWING_BANNER)})
     assumptions += notes
     assumptions.append(f"the top setup cuts the part's outside to its full {H:g} mm height, as for a model")
 
@@ -669,14 +673,14 @@ def _result(tools: List[Dict[str, Any]], programs: List[Dict[str, Any]], group: 
 
 def _turned(shape: Dict[str, Any], feats: List[Feature], material: str, max_rpm: float, max_feed: float) -> Dict[str, Any]:
     """A turned part's two lathe ops from its diameters and lengths (front first), as cam/turning.py turns a model's profile."""
-    from cam.turning import BAR_OVER_MM, FACE_STOCK_MM, LEAVE_MM, TURNING, _Emitter, _op
+    from cam.turning import BAR_OVER_MM, FACE_STOCK_MM, LEAVE_MM, TURNING, _Emitter, _op, cutting_data, lathe_tools
 
     warnings: List[str] = []
     assumptions: List[str] = []
     group = material if material in TURNING else "steel"
     if group != material:
         assumptions.append(f"material group '{material}' is not known: cut as steel")
-    cut = TURNING[group]
+    cut = cutting_data(group)
     assumptions.append(f"cutting data for {group}: turning {cut['vc']:g} m/min, rough {cut['f_rough']:g} and finish {cut['f_finish']:g} "
                        f"mm a revolution, {cut['ap']:g} mm a side a pass; drilling {cut['drill_vc']:g} m/min (general carbide starting "
                        "values), as for a part with a 3D model")
@@ -702,17 +706,16 @@ def _turned(shape: Dict[str, Any], feats: List[Feature], material: str, max_rpm:
     peak = np.nonzero(r_out >= r_out.max() - 1e-3)[0]
     split = int(peak[len(peak) // 2])
     programs = []
-    labels: List[str] = []
+    turret: Dict[str, Dict[str, Any]] = {}
     for op_no, title, idx, sign, face_z in (
         (1, "OP 1 - FRONT", np.arange(n - 1, split - 1, -1), 1.0, length),
         (2, "OP 2 - BACK, TURNED ROUND", np.arange(0, split), -1.0, 0.0),
     ):
         if len(idx) == 0:
             continue
-        em = _Emitter(title, None, max_rpm, DRAWING_BANNER)
+        em = _Emitter(title, None, max_rpm, DRAWING_BANNER, turret)
         _op(em, (zs[idx] - face_z) * sign, r_out[idx], r_in[idx], bar_r, cut, max_rpm, warnings)
         programs.append({"name": title, "frame": f"op {op_no}", "gcode": em.end()})
-        labels += [t for t in em.labels if t not in labels]
     off = len(feats)
     if off:
         warnings.append(f"{off} holes, slots, flats or steps off the turning axis need live tooling or a mill: not in this lathe time")
@@ -721,6 +724,5 @@ def _turned(shape: Dict[str, Any], feats: List[Feature], material: str, max_rpm:
     if shape["bore"]:
         part -= math.pi * shape["bore"] ** 2 / 4.0 * (shape["bore_depth"] if shape["bore_depth"] is not None else length)
     stock_mm3 = math.pi * bar_r ** 2 * (length + 2 * FACE_STOCK_MM)
-    tools = [{"number": i + 1, "kind": "turning", "label": t} for i, t in enumerate(labels)]
-    return _result(tools, programs, group, [2.0 * bar_r, round(length + 2 * FACE_STOCK_MM, 3)], stock_mm3, part,
+    return _result(lathe_tools(turret, max_rpm), programs, group, [2.0 * bar_r, round(length + 2 * FACE_STOCK_MM, 3)], stock_mm3, part,
                    {"drilled": 0, "found": 0}, assumptions, warnings, "lathe")

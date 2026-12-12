@@ -1,7 +1,7 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { NO_BRIEF, type DrawingReading, type IntakeBrief, type IntakePick, type IntakePickRequest, type ProcessReview } from "@/lib/api/drawing-readings";
-import { answerQuestion, approveProcesses, askQuestion, createPlanned, sayOnce, startBuild, stopBuild, type BuildDeps } from "@/lib/intake/build";
+import { answerQuestion, approveProcesses, askQuestion, costPartsAgain, createPlanned, sayOnce, startBuild, stopBuild, type BuildDeps } from "@/lib/intake/build";
 import type { Entry } from "@/lib/intake/conversation";
 import { intakeDraft } from "@/lib/intake/draft";
 import type { IntakePlan } from "@/lib/intake/plan";
@@ -24,7 +24,7 @@ const made: IntakeResult = { projectId: "P1", bomId: "B1", parts: [{ file: "a.pn
 const cover = () => [file("mirror.png"), file("mirror.step")];
 /** The drawing with its STEP file. */
 const bracket = () => [file("a.png"), file("a.step")];
-const NO_CAD = "Car side mirror cover has no CAD file and its drawing does not settle its overall size, so you are asked it below: it is then costed from the drawing like a part whose drawing states it. Skip it, and the part is created with its drawing and no cost.";
+const NO_CAD = "Car side mirror cover has no CAD file and its drawing does not settle its overall size. Its likely size is worked out from the dimensions the drawing does state and offered below: take it, or type the right one. It is then costed from the drawing like a part whose drawing states its size.";
 
 function deps(over: Partial<BuildDeps> = {}) {
   const created: IntakePlan[] = [];
@@ -58,6 +58,10 @@ type QuestionEntry = Extract<Entry, { kind: "question" }>;
 const questions = () => thread().filter((e): e is QuestionEntry => e.kind === "question");
 const openQuestion = () => { const q = questions().find(e => e.answer === null); if (!q) throw new Error("no question is open"); return q; };
 /** Skips the two questions about the whole job that follow the place (how many a year, for how long), for a test that is about something else. */
+/** Skips every question still open, for a test that is about something else. */
+async function skipAll(all: BuildDeps): Promise<void> {
+  while (questions().some(e => e.answer === null)) await answerQuestion(openQuestion().id, { action: "skip" }, all);
+}
 async function skipJob(all: BuildDeps): Promise<void> {
   for (const kind of ["volume", "life"] as const) {
     expect(openQuestion().question.need).toEqual({ kind, part: null });
@@ -116,19 +120,78 @@ describe("a build as a conversation", () => {
     expect(openQuestion().question).toMatchObject({ need: { kind: "overall", part: "mirror.png" }, text: "What is the overall size of Car side mirror cover?", options: [], pick: null });
     expect(created).toHaveLength(0);
     await answerQuestion(openQuestion().id, { action: "skip" }, all);
-    // Nothing more is asked of a part that cannot be measured, and nothing is suggested for it.
-    expect(questions()).toHaveLength(1);
-    expect(pick).not.toHaveBeenCalled();
+    // A skipped size does not stop the questions: its material is asked next (its process is already set), and the part stays uncosted.
+    expect(openQuestion().question.need).toEqual({ kind: "grade", part: "mirror.png" });
+    await skipAll(all);
     expect(created).toHaveLength(1);
     expect(created[0]?.parts[0]).toMatchObject({ file: "mirror.png", name: "Car side mirror cover", processGroup: "Plastic Molding", grade: null, shape: null });
     expect(created[0]?.parts[0]).not.toHaveProperty("model");
     expect(intakeDraft.get()).toMatchObject({ build: null, working: false });
   });
 
+  it("works the likely size out from the drawing and offers it; skipped, the recommended size is taken and the part goes on to a cost", async () => {
+    const asked: { drawing: unknown; note: string }[] = [];
+    const sizes = (drawing: File | { itemId: string }, note: string) => {
+      asked.push({ drawing: drawing instanceof File ? drawing.name : drawing, note });
+      return Promise.resolve([{ size: "300 x 120 x 2.5 mm", why: "Length and width from the outline dimensions; the wall from the section." }, { size: "280 x 120 x 2.5 mm", why: "If the 20 mm tab is not part of the length." }]);
+    };
+    const { all, created } = deps({ sizes, madeIn: "India" });
+    await startBuild("cost this cover", [file("mirror.png")], all);
+    expect(asked).toEqual([{ drawing: "mirror.png", note: "cost this cover" }]);
+    expect(openQuestion().question).toMatchObject({ need: { kind: "overall", part: "mirror.png" }, pick: "300 x 120 x 2.5 mm", skip: "Skip, and the recommended answer is used." });
+    expect(openQuestion().question.options.map(o => o.value)).toEqual(["300 x 120 x 2.5 mm", "280 x 120 x 2.5 mm"]);
+    await answerQuestion(openQuestion().id, { action: "skip" }, all);
+    expect(questions()[0]?.answer).toEqual({ action: "accept", value: "Block 300 × 120 × 2.5 mm (estimated) (recommended, used as you skipped)" });
+    expect(intakeDraft.get().build?.plan.parts[0]).toMatchObject({ shape: { kind: "block", lengthMm: 300, widthMm: 120, heightMm: 2.5 }, sizeEstimated: true });
+    // The part is now one that can be costed: its material is asked, then the place, which a skip answers with the last one used.
+    expect(openQuestion().question.need).toEqual({ kind: "grade", part: "mirror.png" });
+    await answerQuestion(openQuestion().id, { action: "accept", value: "PC/ABS Blend" }, all);
+    expect(openQuestion().question).toMatchObject({ need: { kind: "location", part: null }, pick: "India" });
+    await skipAll(all);
+    expect(created[0]).toMatchObject({ location: "India", parts: [{ grade: "PC/ABS Blend", sizeEstimated: true }] });
+  });
+
+  it("takes the size in the person's own words: the AI writes what they mean in the form the page reads, and what holds no size is refused", async () => {
+    const asked: unknown[] = [];
+    const pick = vi.fn((request: IntakePickRequest): Promise<IntakePick[]> => {
+      if (request.purpose !== "meant") return Promise.resolve([]);
+      asked.push(request);
+      const meant: Record<string, string> = { "you decide": "300 x 120 x 2.5 mm", "the first but 5 thick": "300 x 120 x 5 mm", "no idea what you mean": "", "big": "quite large" };
+      const choice = meant[request.said] ?? "";
+      return Promise.resolve(choice ? [{ choice, why: "What they said." }] : []);
+    });
+    const sizes = () => Promise.resolve([{ size: "300 x 120 x 2.5 mm", why: "From the outline." }, { size: "280 x 120 x 2.5 mm", why: "Without the tab." }]);
+    const { all } = deps({ pick, sizes });
+    await startBuild("", [file("mirror.png")], all);
+    // Words that hold no size, and a written value that is not one, leave the question open with why.
+    expect(await answerQuestion(openQuestion().id, { action: "accept", value: "no idea what you mean" }, all)).toMatch(/^That holds no size I can use\./);
+    expect(await answerQuestion(openQuestion().id, { action: "accept", value: "big" }, all)).toMatch(/^That holds no size I can use\./);
+    expect(asked[0]).toEqual({
+      purpose: "meant", question: "What is the overall size of Car side mirror cover?", said: "no idea what you mean", choices: ["300 x 120 x 2.5 mm", "280 x 120 x 2.5 mm"], recommended: "300 x 120 x 2.5 mm",
+      form: expect.stringContaining('"L x W x H mm"') as string,
+    });
+    // A changed offer is the person's own size; "you decide" is the recommended estimate, kept as one.
+    expect(await answerQuestion(openQuestion().id, { action: "accept", value: "the first but 5 thick" }, all)).toBeNull();
+    expect(questions()[0]?.answer).toEqual({ action: "accept", value: 'Block 300 × 120 × 5 mm (from "the first but 5 thick")' });
+    expect(intakeDraft.get().build?.plan.parts[0]).not.toHaveProperty("sizeEstimated");
+
+    intakeDraft.clear();
+    await startBuild("", [file("mirror.png")], all);
+    expect(await answerQuestion(openQuestion().id, { action: "accept", value: "you decide" }, all)).toBeNull();
+    expect(questions()[0]?.answer).toEqual({ action: "accept", value: 'Block 300 × 120 × 2.5 mm (estimated) (from "you decide")' });
+    expect(intakeDraft.get().build?.plan.parts[0]).toMatchObject({ sizeEstimated: true });
+  });
+
+  it("asks the size as before when it cannot be worked out: a failed estimate never stops the build", async () => {
+    const { all } = deps({ sizes: () => Promise.reject(new Error("The AI is not available just now.")) });
+    await startBuild("", [file("mirror.png")], all);
+    expect(openQuestion().question).toMatchObject({ need: { kind: "overall", part: "mirror.png" }, options: [], pick: null, skip: "Skip, and the part is created without a cost." });
+  });
+
   it("measures a part from the overall size the person gives, then asks what its cost still needs", async () => {
     const { all, created } = deps();
     await startBuild("", [file("mirror.png")], all);
-    expect(await answerQuestion(openQuestion().id, { action: "accept", value: "about a foot" }, all)).toMatch(/^Type three sizes/);
+    expect(await answerQuestion(openQuestion().id, { action: "accept", value: "about a foot" }, all)).toMatch(/^That holds no size I can use\./);
     expect(openQuestion().question.need.kind).toBe("overall");                       // still open after an answer that cannot be used
     await answerQuestion(openQuestion().id, { action: "accept", value: "300 x 120 x 2.5 mm" }, all);
     expect(intakeDraft.get().build?.plan.parts[0]).toMatchObject({ shape: { kind: "block", lengthMm: 300, widthMm: 120, heightMm: 2.5 } });
@@ -143,7 +206,7 @@ describe("a build as a conversation", () => {
     expect(thread()[2]).toMatchObject({ text: expect.stringContaining("Overall: Block 120 × 60 × 12 mm.") as string });
     expect(says("MOUNTING BRACKET has no CAD file, so it is costed from the drawing: the volume and surface area are worked out from the sizes and holes it states, and the mass from the material's density. No 3D model is made.")).toBe(true);
     // It is asked about like a part with a CAD file (its process, its material): the estimate is what the cost is made from.
-    expect(questions().some(q => q.answer === null)).toBe(true);
+    expect(questions().length + (openQuestion() ? 1 : 0)).toBeGreaterThan(0);
     expect(intakeDraft.get().build?.plan.parts[0]).toMatchObject({ shape: { kind: "block", lengthMm: 120, widthMm: 60, heightMm: 12 }, materialRead: "AL 6061-T6" });
     expect(intakeDraft.get().build?.plan.parts[0]).not.toHaveProperty("model");
   });
@@ -153,16 +216,18 @@ describe("a build as a conversation", () => {
     let read = 0;
     const { all, created } = deps({ read: () => Promise.resolve(readings[read++] ?? photo), madeIn: "USA" });
     await startBuild("", [file("left.png"), file("right.png"), file("bracket.png"), file("MOUNTING BRACKET.step")], all);
-    expect(says("2 parts have no CAD file and drawings that do not settle their overall size (Left cover, Right cover), so you are asked each size below: each is then costed from its drawing. A part whose size is skipped is created with its drawing and no cost.")).toBe(true);
+    expect(says("2 parts have no CAD file and drawings that do not settle their overall size (Left cover, Right cover), so the likely size of each is worked out from its drawing and offered below: take it, or type the right one. Each is then costed from its drawing.")).toBe(true);
     for (const cover of ["left.png", "right.png"]) {
       expect(openQuestion().question.need).toEqual({ kind: "overall", part: cover });
       await answerQuestion(openQuestion().id, { action: "skip" }, all);
     }
-    expect(openQuestion().question.need).toEqual({ kind: "location", part: null });      // the bracket has its model, its process and its material: only the job is asked
+    // A skipped size goes on to the part's own questions, then the job's.
+    expect(openQuestion().question.need).toMatchObject({ kind: "grade" });
+    while (openQuestion().question.need.kind !== "location") await answerQuestion(openQuestion().id, { action: "skip" }, all);
     await answerQuestion(openQuestion().id, { action: "accept", value: "USA" }, all);
     await skipJob(all);
     expect(created[0]?.parts.map(part => [part.name, part.model])).toEqual([["Left cover", undefined], ["Right cover", undefined], ["MOUNTING BRACKET", "MOUNTING BRACKET.step"]]);
-    expect(questions().map(e => e.question.need.part)).toEqual(["left.png", "right.png", null, null, null]);   // only their sizes were asked about the two covers
+    expect(questions().map(e => e.question.need.part)).toEqual(["left.png", "right.png", "left.png", "right.png", null, null, null]);   // their sizes first, then each cover's material (its process was read), then the job
   });
 
   it("offers the database's closest grades when it holds the drawing's material for another process only, without asking the model", async () => {
@@ -528,6 +593,28 @@ describe("a build as a conversation", () => {
   });
 });
 
+describe("what the reader thinks while it reads a drawing", () => {
+  beforeEach(() => { intakeDraft.clear(); vi.useFakeTimers({ shouldAdvanceTime: true }); });
+  afterEach(() => { vi.useRealTimers(); });
+
+  it("is kept under the drawing's step as it is written, in order, and stays there once the drawing is reviewed", async () => {
+    const { all } = deps({
+      read: (_file, _note, onThought) => {
+        onThought?.("The title block names a mirror cover. ");
+        onThought?.("\n\nThe walls look about 2 mm.");
+        return new Promise(resolve => { setTimeout(() => { resolve(photo); }, 300); });
+      },
+    });
+    const building = startBuild("cost this cover", cover(), all);
+    await vi.advanceTimersByTimeAsync(200);
+    const reading = thread().find(e => e.kind === "step" && e.key.startsWith("read:"));
+    expect(reading).toMatchObject({ state: "running", thought: "The title block names a mirror cover. \n\nThe walls look about 2 mm." });
+    await vi.advanceTimersByTimeAsync(400);
+    await building;
+    expect(thread().find(e => e.kind === "step" && e.key.startsWith("read:"))).toMatchObject({ state: "done", thought: expect.stringContaining("2 mm") as string });
+  });
+});
+
 describe("a line that several steps of a build can each find out", () => {
   const RULED_OUT = "Die Casting makes non-ferrous metal parts; Polycarbonate is plastic or rubber. No grade is suggested: choose a process that makes plastic or rubber parts, or say that the material has changed.";
   const said = (text: string) => thread().filter(e => e.kind === "say" && e.text === text).length;
@@ -607,10 +694,10 @@ describe("what a build reasons out before it asks", () => {
 
     expect(asked.at(-1)).toMatchObject({ purpose: "volume", choices: ["1", "10", "100", "500", "1,000", "5,000", "10,000", "50,000", "100,000", "500,000", "1,000,000"],
       part: { name: "Car side mirror cover", processGroup: "Plastic Molding", seen: "Material: PC/ABS Blend. Made in India.", note: "cover for a car mirror", size: "" } });
-    expect(openQuestion().question).toMatchObject({ need: { kind: "volume" }, pick: "100,000", options: [{ value: "100,000", why: "An exterior car part." }, { value: "50,000", why: "A smaller model." }] });
+    expect(openQuestion().question).toMatchObject({ need: { kind: "volume" }, pick: "100,000", options: [{ value: "50,000" }, { value: "100,000" }] });   // smallest first, by themselves
     await answerQuestion(openQuestion().id, { action: "accept", value: "100,000" }, all);
     expect(asked.at(-1)).toMatchObject({ purpose: "life", choices: ["1 year", "2 years", "3 years", "5 years", "7 years", "10 years"], part: { seen: "Material: PC/ABS Blend. Made in India. 100,000 are made a year." } });
-    expect(openQuestion().question).toMatchObject({ need: { kind: "life" }, pick: "5 years", options: [{ value: "5 years", why: "A car model's run." }] });
+    expect(openQuestion().question).toMatchObject({ need: { kind: "life" }, pick: "5 years", options: [{ value: "5 years" }] });
     expect(thread().some(e => e.kind === "step" && e.title.startsWith("Looking"))).toBe(false);          // each line goes once its question is there
     expect(created).toHaveLength(0);                                                                      // a suggestion is not an answer
     await answerQuestion(openQuestion().id, { action: "accept", value: "5 years" }, all);
@@ -667,6 +754,7 @@ describe("Plan: the same questions, and nothing created until the plan is checke
     expect(questions().map(e => e.question.need)).toEqual([{ kind: "overall", part: "mirror.png" }]);
     expect(says("Car side mirror cover has no CAD file and its drawing does not settle its overall size")).toBe(true);
     await answerQuestion(openQuestion().id, { action: "skip" }, all);
+    await skipAll(all);
     expect(intakeDraft.get().build).toMatchObject({ review: "ready", plan: { parts: [{ file: "mirror.png" }], cadFiles: [] } });
     expect(created).toHaveLength(0);
     await createPlanned(all);
@@ -779,6 +867,7 @@ describe("a drawing sent with the STEP of the same part", () => {
       // Nothing is built from the picture in the model's place: only its overall size is asked, and skipped it has no cost.
       expect(questions().map(e => e.question.need)).toEqual([{ kind: "overall", part: "mirror.png" }]);
       await answerQuestion(openQuestion().id, { action: "skip" }, all);
+      await skipAll(all);
       expect(created[0]).toMatchObject({ cadFiles: ["Car side mirror cover.step"] });
       expect(created[0]?.parts[0]).not.toHaveProperty("model");
     }
@@ -816,6 +905,25 @@ describe("the processes of an upload, reviewed before anything is costed", () =>
     expect(files?.map(sent => sent.name)).toEqual(["mirror.png", "mirror.step"]);
   });
 
+  it("is not shown when the person's own words said how the part is made: that process is the part's, and the build goes on to its questions", async () => {
+    const processOptions = suggesting();
+    const { all, created } = deps({ processOptions, brief: () => Promise.resolve({ ...NO_BRIEF, process: "machining" }) });
+    await startBuild("build me a should cost for this machining", cover(), all);
+    expect(processOptions).not.toHaveBeenCalled();
+    expect(thread().some(e => e.kind === "processes")).toBe(false);
+    expect(openQuestion().question).toMatchObject({ need: { kind: "grade", part: "mirror.png" } });
+    expect(intakeDraft.get().build?.plan.parts[0]).toMatchObject({ processGroup: "Machining" });
+    expect(created).toHaveLength(0);
+  });
+
+  it("is still shown when only the drawing suggests the process", async () => {
+    const processOptions = suggesting();
+    const { all } = deps({ processOptions });
+    await startBuild("cost this cover", cover(), all);
+    expect(processOptions).toHaveBeenCalledTimes(1);
+    expect(shown().from).toBe("build");
+  });
+
   it("costs each part with what was approved: a switched process is the part's, its material is asked for that process, and the review is not shown again", async () => {
     const processOptions = suggesting();
     const { all, created } = deps({ processOptions });
@@ -830,6 +938,98 @@ describe("the processes of an upload, reviewed before anything is costed", () =>
     expect(processOptions).toHaveBeenCalledTimes(1);
     expect(await approveProcesses(shown().id, ["Die Casting"], all)).toBeNull();                    // approved once: a second OK changes nothing
     expect(shown().approved).toEqual(["Machining"]);
+  });
+
+  it("takes a process the person typed by its name, though the review did not offer it, and the part is costed with it", async () => {
+    const pick = vi.fn(() => Promise.resolve([]));
+    const { all } = deps({ processOptions: suggesting(review([option("Plastic Molding"), option("Machining")])), pick });
+    await startBuild("cost this cover", cover(), all);
+    expect(await approveProcesses(shown().id, ["Plastic Molding"], all, ["sand casting"])).toBeNull();
+    expect(pick).not.toHaveBeenCalledWith(expect.objectContaining({ purpose: "answer" }));          // its name outright: the AI is not asked
+    expect(shown().approved).toEqual(["Sand Casting"]);
+    expect(shown().review.suggestions[0]?.options.at(-1)).toEqual({ processGroup: "Sand Casting", why: "The process you typed for this part.", available: true });
+    expect(intakeDraft.get().build?.plan.parts[0]).toMatchObject({ processGroup: "Sand Casting" });
+  });
+
+  it("has the AI read a typed process that is no process's name, and takes the one it means", async () => {
+    const asked: unknown[] = [];
+    const { all } = deps({
+      processOptions: suggesting(),
+      pick: request => { asked.push(request); return Promise.resolve(request.purpose === "answer" ? [{ choice: "Machining", why: "Turned from bar is machining." }] : []); },
+    });
+    await startBuild("cost this cover", cover(), all);
+    expect(await approveProcesses(shown().id, ["Plastic Molding"], all, ["turned from bar"])).toBeNull();
+    expect(asked).toContainEqual({ purpose: "answer", question: "Which process is Car side mirror cover made by?", said: "turned from bar",
+      choices: ["Die Casting", "Machining", "Plastic Molding", "Sand Casting", "Sheet Metal"] });
+    expect(shown().approved).toEqual(["Machining"]);
+  });
+
+  it("says why a typed process cannot be taken, and approves nothing: it names none costed here, or could be several", async () => {
+    let meant: { choice: string; why: string }[] = [];
+    const { all, created } = deps({ processOptions: suggesting(), pick: request => Promise.resolve(request.purpose === "answer" ? meant : []) });
+    await startBuild("cost this cover", cover(), all);
+    expect(await approveProcesses(shown().id, ["Plastic Molding"], all, ["knitting"]))
+      .toBe('"knitting" is not a process that is costed here, for Car side mirror cover. The processes costed here: Die Casting, Machining, Plastic Molding, Sand Casting, Sheet Metal.');
+    meant = [{ choice: "Die Casting", why: "" }, { choice: "Sand Casting", why: "" }];
+    expect(await approveProcesses(shown().id, ["Plastic Molding"], all, ["cast"])).toBe('"cast" could be Die Casting or Sand Casting for Car side mirror cover: type the one you mean.');
+    expect(shown().approved).toBeUndefined();
+    expect(questions()).toHaveLength(0);
+    expect(created).toHaveLength(0);
+  });
+
+  /** Two parts sent together, each a picture with its own STEP file, and the review of both. */
+  const pair = () => [file("mirror.png"), file("mirror.step"), file("pin.png"), file("pin.step")];
+  const reading = (sent: File) => Promise.resolve(sent.name.startsWith("pin") ? { ...photo, partName: "Dowel pin" } : photo);
+  const both = (): ProcessReview => ({
+    suggestions: [
+      { part: "Car side mirror cover", refs: ["mirror.step"], understood: "", options: [option("Plastic Molding"), option("Machining")] },
+      { part: "Dowel pin", refs: ["pin.step"], understood: "", options: [option("Machining"), option("Die Casting")] },
+    ],
+    sources: [],
+  });
+
+  it("leaves out a part the person removed from the review: it is not created or asked about, and the others are costed as approved", async () => {
+    const { all, created } = deps({ read: reading, processOptions: suggesting(both()) });
+    await startBuild("cost these", pair(), all);
+    expect(intakeDraft.get().build?.plan.parts.map(p => p.name)).toEqual(["Car side mirror cover", "Dowel pin"]);
+    expect(await approveProcesses(shown().id, ["Machining", "Machining"], all, [], [false, true])).toBeNull();
+    expect(shown()).toMatchObject({ approved: ["Machining"], removed: ["Dowel pin"] });
+    expect(shown().review.suggestions.map(s => s.part)).toEqual(["Car side mirror cover"]);
+    expect(says("Left out, as you removed it: Dowel pin. It is not costed now.")).toBe(true);
+    expect(intakeDraft.get().build?.plan.parts.map(p => [p.name, p.processGroup])).toEqual([["Car side mirror cover", "Machining"]]);
+    await skipAll(all);
+    expect(created[0]?.parts.map(p => p.name)).toEqual(["Car side mirror cover"]);
+    expect(questions().some(q => q.question.need.part === "pin.png")).toBe(false);
+  });
+
+  it("does not take an OK with every part removed, and ignores what was typed for a removed part", async () => {
+    const pick = vi.fn(() => Promise.resolve([]));
+    const { all } = deps({ read: reading, processOptions: suggesting(both()), pick });
+    await startBuild("cost these", pair(), all);
+    expect(await approveProcesses(shown().id, [null, null], all, [], [true, true])).toBe("Every part is removed from this list. Put back the ones to cost, or stop.");
+    expect(shown().approved).toBeUndefined();
+    expect(shown().review.suggestions).toHaveLength(2);
+    expect(await approveProcesses(shown().id, ["Plastic Molding", null], all, [null, "knitting"], [false, true])).toBeNull();   // "knitting" was the removed part's
+    expect(pick).not.toHaveBeenCalledWith(expect.objectContaining({ purpose: "answer" }));
+    expect(shown().approved).toEqual(["Plastic Molding"]);
+  });
+
+  it("builds the files of a question without the part the person removed from its review", async () => {
+    const { all } = deps({ read: reading });
+    await askQuestion("how would you make these?", pair(), () => Promise.resolve({ answer: "Mould one, turn the other.", lookups: [], processes: both() }));
+    expect(await approveProcesses(shown().id, ["Plastic Molding", "Machining"], all, [], [false, true])).toBeNull();
+    expect(thread().filter(e => e.kind === "user").at(-1)).toMatchObject({ text: "I approve these processes:\n- Car side mirror cover [mirror.step]: Plastic Molding" });
+    expect(intakeDraft.get().build?.plan.parts.map(p => p.name)).toEqual(["Car side mirror cover"]);
+  });
+
+  it("says why a part that came in a file with other parts cannot be left out after a question, and approves nothing", async () => {
+    const { all } = deps();
+    const packed: ProcessReview = { ...both(), suggestions: both().suggestions.map(s => ({ ...s, refs: [`kit/${s.refs[0] ?? ""}`] })) };
+    await askQuestion("how would you make these?", [file("kit.zip")], () => Promise.resolve({ answer: "Mould one, turn the other.", lookups: [], processes: packed }));
+    expect(await approveProcesses(shown().id, ["Plastic Molding", "Machining"], all, [], [false, true]))
+      .toBe("Dowel pin cannot be left out here: it came in a file that holds other parts too. Approve, then remove it in the list of parts beside the chat.");
+    expect(shown().approved).toBeUndefined();
+    expect(shown().review.suggestions).toHaveLength(2);
   });
 
   it("takes the recommended process when nothing is switched, and never one that is not costed here", async () => {
@@ -851,15 +1051,26 @@ describe("the processes of an upload, reviewed before anything is costed", () =>
     expect(created[0]?.parts[0]).toMatchObject({ processGroup: null, grade: null, model: "mirror.step" });
   });
 
-  it("asks about each part's process as before when no review could be made, and says so", async () => {
+  it("offers the common processes, the drawing's own first, when the AI cannot suggest: the review never fails", async () => {
     for (const processOptions of [suggesting(null), vi.fn(() => Promise.reject(new Error("The AI service is busy.")))]) {
       intakeDraft.clear();
       const { all } = deps({ processOptions });
       await startBuild("cost this cover", cover(), all);
-      expect(thread().some(e => e.kind === "processes")).toBe(false);
-      expect(thread().some(e => e.kind === "step" && e.state === "failed" && e.detail.includes("Each part's process is asked instead."))).toBe(true);
+      expect(shown()).toMatchObject({ from: "build", review: { suggestions: [{ refs: ["mirror.png", "mirror.step"] }] } });
+      expect(shown().review.suggestions[0]?.options[0]).toEqual({ processGroup: "Plastic Molding", why: "The form is a thin moulded cover.", available: true });
+      expect(shown().review.suggestions[0]?.options.map(option => option.processGroup)).toEqual(["Plastic Molding", "Stock Machining", "Forging", "Sheet Metal"]);
+      expect(thread().some(e => e.kind === "step" && e.state === "failed")).toBe(false);
+      expect(thread().some(e => e.kind === "step" && e.state === "done" && e.title === "Processes suggested without the AI" && e.detail.includes("choose the one it is made by"))).toBe(true);
+      expect(await approveProcesses(shown().id, ["Plastic Molding"], all)).toBeNull();
       expect(openQuestion().question.need).toEqual({ kind: "grade", part: "mirror.png" });
     }
+  });
+
+  it("offers the common processes to a part whose drawing named none, when the AI cannot suggest", async () => {
+    const processOptions = vi.fn(() => Promise.reject(new Error("The AI service is busy.")));
+    const { all } = deps({ processOptions, read: () => Promise.resolve({ ...photo, process: { family: "casting", reason: "A cast housing." } }) });
+    await startBuild("cost this cover", cover(), all);
+    expect(shown().review.suggestions[0]?.options.map(option => option.processGroup)).toEqual(["Stock Machining", "Forging", "Sheet Metal", "Plastic Molding"]);
   });
 
   it("suggests nothing for a part that has only a picture: it has no CAD file and no cost", async () => {
@@ -917,5 +1128,209 @@ describe("drawings read two at a time", () => {
     expect(order[0]).not.toBe("a.png");                       // a later drawing finished first ...
     const reviewed = thread().filter((e) => (e as { title?: string }).title?.startsWith("Reviewed")).map((e) => (e as { title: string }).title);
     expect(reviewed.slice(0, 4)).toEqual(["Reviewed a.png", "Reviewed b.png", "Reviewed c.png", "Reviewed d.png"]);   // ... and is told in file order
+  });
+});
+
+describe("3D models sent after the chat made its parts from drawings", () => {
+  beforeEach(() => { intakeDraft.clear(); });
+  const before = [
+    { itemId: "D1", name: "RING-01", partNumber: "BRKT-P01", has3d: false, has2d: true, grade: "Titanium, Ti-6Al-4V", processGroup: "Machining", location: "India", annualVolume: 500, productionLifeYears: 5 },
+    { itemId: "D2", name: "RING-02", partNumber: "BRKT-P02", has3d: false, has2d: true, grade: "Titanium, Ti-6Al-4V", processGroup: "Machining", location: "India", annualVolume: 500, productionLifeYears: 5 },
+  ];
+  const models = () => [file("BRKT-P01-R2.step"), file("BRKT-P02-R1.step")];
+
+  it("costs each model with its drawn part's material, process, place and quantities, in the chat's BOM, and asks nothing", async () => {
+    const { all, created } = deps({ earlierParts: () => Promise.resolve(before) });
+    await startBuild("now do the same for these", models(), all);
+    expect(questions()).toHaveLength(0);
+    expect(created).toHaveLength(1);
+    const [plan] = created;
+    if (!plan) throw new Error("nothing was created");
+    expect(plan).toMatchObject({ bomName: "Parts from drawings", location: "India", annualVolume: 500, productionLifeYears: 5, cadFiles: [] });
+    expect(plan.parts.map(p => [p.model, p.grade, p.processGroup, p.earlier])).toEqual([
+      ["BRKT-P01-R2.step", "Titanium, Ti-6Al-4V", "Machining", { itemId: "D1", name: "RING-01", attach: false }],
+      ["BRKT-P02-R1.step", "Titanium, Ti-6Al-4V", "Machining", { itemId: "D2", name: "RING-02", attach: false }],
+    ]);
+    expect(says("All 2 3D models are of parts drawn earlier in this chat (BRKT-P01-R2.step is RING-01; BRKT-P02-R1.step is RING-02)")).toBe(true);
+    expect(says("They are added to this chat's BOM as parts of their own")).toBe(true);
+  });
+
+  it("adds each model to its drawn part when the person asks, in the BOM the drawings are in", async () => {
+    const { all, created } = deps({ earlierParts: () => Promise.resolve(before) });
+    await startBuild("add this 3D also in the 2D and give me the final cost", models(), all);
+    const [plan] = created;
+    if (!plan) throw new Error("nothing was created");
+    expect(plan.parts.map(p => [p.name, p.earlier?.attach])).toEqual([["RING-01", true], ["RING-02", true]]);
+    expect(says("Each is added to its drawn part as its 3D model")).toBe(true);
+  });
+
+  it("asks the process of a model that is of no drawn part, and only of it", async () => {
+    const { all, created } = deps({ earlierParts: () => Promise.resolve(before) });
+    await startBuild("now these", [...models(), file("COVER-9.step")], all);
+    expect(says("COVER-9.step is of no part drawn in this chat")).toBe(true);
+    expect(openQuestion().question.need).toEqual({ kind: "process", part: "COVER-9.step" });
+    expect(created).toHaveLength(0);
+  });
+
+  it("offers the materials this chat's parts were costed with for a model of no drawn part, and says it is the model that names none", async () => {
+    const { all } = deps({ earlierParts: () => Promise.resolve(before), grades: () => Promise.resolve(["Aluminum, ANSI 6061", "Titanium, Ti-6Al-4V"]) });
+    await startBuild("now these", [file("COVER-9.step")], all);
+    await answerQuestion(openQuestion().id, { action: "accept", value: "Machining" }, all);
+    const question = openQuestion().question;
+    expect(question.need).toEqual({ kind: "grade", part: "COVER-9.step" });
+    expect(question.options[0]).toEqual({ value: "Titanium, Ti-6Al-4V", why: "Suggested. The material of RING-01, costed in this chat." });
+    expect(question.hint).toMatch(/^Its 3D model names no material\. These are suggested/);
+  });
+
+  it("imports the files as they are in a chat that made nothing before", async () => {
+    const { all, created } = deps({ earlierParts: () => Promise.resolve([]) });
+    await startBuild("", models(), all);
+    expect(created[0]?.cadFiles).toEqual(["BRKT-P01-R2.step", "BRKT-P02-R1.step"]);
+    expect(created[0]?.parts).toEqual([]);
+  });
+});
+
+describe("a drawing sent after the chat made its part from the 3D model", () => {
+  beforeEach(() => { intakeDraft.clear(); });
+  /** The part as the chat made it from its model: costed, with no drawing yet. Its name carries the part number its drawing states. */
+  const modelled = { itemId: "M1", name: "BRKT-100 Mounting Bracket", partNumber: "BRKT-100 Mounting Bracket", has3d: true, has2d: false, grade: "Aluminum, ANSI 6061", processGroup: "Machining", location: "India", annualVolume: 1000, productionLifeYears: 5 };
+  const sent = (over: Partial<BuildDeps> = {}) => deps({ read: () => Promise.resolve(drawing), earlierParts: () => Promise.resolve([modelled]), ...over });
+
+  it("is that part's drawing: no second part is made, nothing is asked, and the part is costed again where it is, as it was costed before", async () => {
+    const { all, created } = sent();
+    await startBuild("", [file("bracket.pdf")], all);
+    expect(questions()).toHaveLength(0);
+    const [plan] = created;
+    if (!plan) throw new Error("nothing was created");
+    expect(plan).toMatchObject({ location: "India", annualVolume: 1000, productionLifeYears: 5 });
+    expect(plan.parts).toHaveLength(1);
+    expect(plan.parts[0]).toMatchObject({
+      file: "bracket.pdf", name: "BRKT-100 Mounting Bracket", grade: "Aluminum, ANSI 6061", processGroup: "Machining", materialRead: "AL 6061-T6",
+      inBom: { itemId: "M1", addDrawing: true }, earlier: { itemId: "M1", name: "BRKT-100 Mounting Bracket", attach: true },
+    });
+    expect(says("bracket.pdf is the drawing of BRKT-100 Mounting Bracket, which this chat made from its 3D model: it is added to that part, and the part is costed again from its 3D model.")).toBe(true);
+    // It is not said to be costed from its drawing, and its size is not asked: its model is in the BOM.
+    expect(says("MOUNTING BRACKET has no CAD file")).toBe(false);
+    expect(says("BRKT-100 Mounting Bracket has no CAD file")).toBe(false);
+  });
+
+  it("is a part of its own when the person asks for it apart, when the modelled part has a drawing already, and when it is of no part made before", async () => {
+    const apart = sent();
+    await startBuild("cost this as a separate part", [file("bracket.pdf")], apart.all);
+    expect(says("bracket.pdf is the drawing of")).toBe(false);
+    expect(says("MOUNTING BRACKET has no CAD file, so it is costed from the drawing")).toBe(true);
+    intakeDraft.clear();
+    const drawnAlready = sent({ earlierParts: () => Promise.resolve([{ ...modelled, has2d: true }]) });
+    await startBuild("", [file("bracket.pdf")], drawnAlready.all);
+    expect(says("bracket.pdf is the drawing of")).toBe(false);
+    expect(says("MOUNTING BRACKET has no CAD file, so it is costed from the drawing")).toBe(true);
+    intakeDraft.clear();
+    const another = sent({ earlierParts: () => Promise.resolve([{ ...modelled, name: "Cover plate", partNumber: "CVR-7" }]) });
+    await startBuild("", [file("bracket.pdf")], another.all);
+    expect(says("bracket.pdf is the drawing of")).toBe(false);
+    expect(says("MOUNTING BRACKET has no CAD file, so it is costed from the drawing")).toBe(true);
+  });
+});
+
+describe("what is made is kept as it is made, and a part without a cost is costed again", () => {
+  beforeEach(() => { intakeDraft.clear(); });
+  const results = () => thread().filter((e): e is Extract<Entry, { kind: "result" }> => e.kind === "result");
+
+  it("keeps the BOM and its parts in the conversation as soon as they are in it, and puts the result in their place at the end", async () => {
+    const sofar: IntakeResult = { projectId: "P1", bomId: "B1", cadImported: 0, stopped: true, parts: [{ file: "a.png", itemId: "I1", costed: false, detail: "In the BOM, to be costed." }] };
+    let seen: number | undefined;
+    const before = [{ itemId: "D1", name: "RING-01", partNumber: "BRKT-P01", has3d: false, has2d: true, grade: "Titanium, Ti-6Al-4V", processGroup: "Machining", location: "India", annualVolume: 500, productionLifeYears: 5 }];
+    const { all } = deps({
+      earlierParts: () => Promise.resolve(before),
+      create: (_plan, _files, _onEvent, _stopped, _made, placed) => {
+        placed?.(sofar);
+        seen = results().length;
+        expect(results()[0]?.result).toEqual(sofar);
+        return Promise.resolve(made);
+      },
+    });
+    await startBuild("now these", [file("BRKT-P01-R2.step")], all);
+    expect(seen).toBe(1);
+    expect(results().map(r => r.result)).toEqual([made]);
+  });
+
+  const ring = { name: "Ring", grade: "Titanium, Ti-6Al-4V", processGroup: "Machining", location: "India", costRegion: null, annualVolume: 500, productionLifeYears: 5, batchSize: null, hasFile: true };
+
+  it("goes in the chat: the AI says why the parts have no cost, what is missing is asked with suggestions, then each is costed where it is", async () => {
+    const summarized: { question: string; picked: unknown }[] = [];
+    const { all, created } = deps({
+      readPart: id => Promise.resolve(id === "I2" ? { ...ring, name: "Spacer", grade: null } : ring),
+      grades: () => Promise.resolve(["Aluminum, ANSI 6061", "Titanium, Ti-6Al-4V"]),
+      summarize: (question, picked) => { summarized.push({ question, picked }); return Promise.resolve("Ring was stopped by a reload. Spacer has no material: Ti-6Al-4V is recommended."); },
+    });
+    await costPartsAgain([{ id: "I1", name: "Ring" }, { id: "I2", name: "Spacer" }], { projectId: "P1", bomId: "B1" }, all);
+    expect(thread()[0]).toMatchObject({ kind: "user", text: "Cost again: Ring, Spacer", picked: [{ id: "part:I1", name: "Ring" }, { id: "part:I2", name: "Spacer" }] });
+    expect(summarized[0]?.picked).toEqual([{ id: "part:I1", name: "Ring" }, { id: "part:I2", name: "Spacer" }]);
+    expect(summarized[0]?.question).toContain("- Spacer [part:I2]: files: attached; process: Machining; material: not set; made in: India");
+    expect(says("Ring was stopped by a reload.")).toBe(true);
+    // The Spacer lacks its material: it is asked, with the material the Ring is costed with first.
+    const question = openQuestion().question;
+    expect(question.need).toEqual({ kind: "grade", part: "Spacer" });
+    expect(question.options[0]?.value).toBe("Titanium, Ti-6Al-4V");
+    expect(created).toHaveLength(0);
+    await answerQuestion(openQuestion().id, { action: "accept", value: "Titanium, Ti-6Al-4V" }, all);
+    expect(created).toHaveLength(1);
+    expect(created[0]).toMatchObject({ location: "India", annualVolume: 500, productionLifeYears: 5, cadFiles: [] });
+    expect(created[0]?.parts.map(p => [p.file, p.grade, p.processGroup, p.inBom])).toEqual([
+      ["Ring", "Titanium, Ti-6Al-4V", "Machining", { itemId: "I1" }], ["Spacer", "Titanium, Ti-6Al-4V", "Machining", { itemId: "I2" }],
+    ]);
+  });
+
+  it("does not review the processes of parts that are in the BOM with one: their files are not in this chat, so the AI is not asked to read them", async () => {
+    const processOptions = vi.fn(() => Promise.reject(new Error('Attach the files of the parts as "file".')));
+    const { all, created } = deps({ readPart: () => Promise.resolve(ring), processOptions });
+    await costPartsAgain([{ id: "I1", name: "Ring" }], { projectId: "P1", bomId: "B1" }, all);
+    expect(processOptions).not.toHaveBeenCalled();
+    expect(thread().some(e => e.kind === "processes")).toBe(false);
+    expect(thread().some(e => e.kind === "step" && e.title === "Processes suggested without the AI")).toBe(false);
+    expect(created[0]?.parts.map(p => [p.processGroup, p.inBom])).toEqual([["Machining", { itemId: "I1" }]]);
+  });
+
+  it("asks the AI about many parts within the longest question it takes: the parts are named, and it reads each one's record", async () => {
+    const summarized: string[] = [];
+    const many = Array.from({ length: 30 }, (_, n) => ({ id: `I${n}`, name: `INSERT_THREADED_HELICOIL_NITRONIC_60_LONG_NAME_${n}` }));
+    const { all } = deps({ readPart: id => Promise.resolve({ ...ring, name: many.find(part => part.id === id)?.name ?? "" }), summarize: question => { summarized.push(question); return Promise.resolve("Read."); } });
+    await costPartsAgain(many, { projectId: "P1", bomId: "B1" }, all);
+    expect(summarized).toHaveLength(1);
+    expect(summarized[0]?.length).toBeLessThanOrEqual(2000);
+    expect(summarized[0]).toContain("The parts:\n- INSERT_THREADED_HELICOIL_NITRONIC_60_LONG_NAME_0 [part:I0]");
+    expect(says("Read.")).toBe(true);
+  });
+
+  it("costs a part made without a cost with what this chat already settled, and its size worked out from its stored drawing: nothing is asked twice", async () => {
+    const bare = { name: "Mount", grade: "Aluminum, ANSI 6061", processGroup: "Machining", location: null, costRegion: null, annualVolume: 1000, productionLifeYears: null, batchSize: null, hasFile: true,
+      drawingOnly: { shape: null, holes: [], tolerances: [], generalTolerance: null, unsure: ["Overall length, width and height of the part are not dimensioned."], material: "6061" } };
+    const asked: unknown[] = [];
+    const summarized: string[] = [];
+    const { all, created } = deps({
+      readPart: () => Promise.resolve(bare),
+      summarize: question => { summarized.push(question); return Promise.resolve("Mount has no overall size."); },
+      sizes: drawing => { asked.push(drawing); return Promise.resolve([{ size: "90 x 60 x 25 mm", why: "From the hole pattern and the side view." }]); },
+    });
+    // What the chat made it with: the place, its region and the production life are in no record of the part.
+    const before: IntakeResult = { projectId: "P1", bomId: "B1", cadImported: 0, parts: [{ file: "mount.pdf", itemId: "I1", costed: false, detail: "No size." }],
+      job: { location: "India", region: "pune", regionName: "Pune (Maharashtra)", annualVolume: 1000, productionLifeYears: 3, batchSize: null } };
+    intakeDraft.setThread(() => [{ kind: "result", id: 1, result: before }]);
+    await costPartsAgain([{ id: "I1", name: "Mount" }], { projectId: "P1", bomId: "B1" }, all);
+    expect(summarized[0]).toContain("overall size: not stated on its drawing, which is its only file");
+    expect(asked).toEqual([{ itemId: "I1" }]);
+    expect(openQuestion().question).toMatchObject({ need: { kind: "overall", part: "Mount" }, pick: "90 x 60 x 25 mm" });
+    await answerQuestion(openQuestion().id, { action: "skip" }, all);
+    // The size was all that was missing: the place, the yearly quantity and the production life are the chat's own.
+    expect(questions()).toHaveLength(1);
+    expect(created).toHaveLength(1);
+    expect(created[0]).toMatchObject({ location: "India", region: "pune", regionName: "Pune (Maharashtra)", annualVolume: 1000, productionLifeYears: 3 });
+    expect(created[0]?.parts[0]).toMatchObject({ shape: { kind: "block", lengthMm: 90, widthMm: 60, heightMm: 25 }, sizeEstimated: true, inBom: { itemId: "I1", drawingOnly: true } });
+  });
+
+  it("says the facts itself when the AI cannot be asked", async () => {
+    const { all } = deps({ readPart: () => Promise.resolve(ring), summarize: () => Promise.reject(new Error("busy")) });
+    await costPartsAgain([{ id: "I1", name: "Ring" }], { projectId: "P1", bomId: "B1" }, all);
+    expect(says("This part has no cost yet. What each holds:\n- Ring: files: attached; process: Machining; material: Titanium, Ti-6Al-4V")).toBe(true);
   });
 });

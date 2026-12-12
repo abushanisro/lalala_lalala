@@ -22,6 +22,7 @@ export class PartAnalysisService {
    */
   async analyse(bomItemId: string, caller: AnalysisCaller): Promise<void> {
     await this.reanalysis.reanalyze(bomItemId, caller.userId, caller.token);
-    await this.analyses.ensureCurrent({ bomItemId, userId: caller.userId, organizationId: caller.organizationId, token: caller.token });
+    // The caller applies the part next, for its new process: the run does not apply the old scenario first.
+    await this.analyses.ensureCurrent({ bomItemId, userId: caller.userId, organizationId: caller.organizationId, token: caller.token, leaveCostToCaller: true });
   }
 }

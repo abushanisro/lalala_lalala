@@ -21,7 +21,8 @@ import { specAsCalculators } from '../../../../../../modules/bom-items/costing/m
 import { liveToolMilledFeatures } from '../../../../../../modules/bom-items/costing/machining/capability/live-tooling';
 import { broachWidthRangeMm, splitKeywayOccurrences } from '../../../../../../modules/bom-items/costing/machining/operation/keyway-routing';
 import { buildOperationSequence } from '../../../../../../modules/bom-items/costing/machining/operation/operation-sequencer';
-import { latheMillingLines, latheMillingOps } from '../../../../../../modules/bom-items/costing/machining/process/lathe-milling';
+import { splitWireEdmOccurrences } from '../../../../../../modules/bom-items/costing/machining/operation/wire-edm-routing';
+import { latheMillingLines, latheMillingOps, milledFeatureRows } from '../../../../../../modules/bom-items/costing/machining/process/lathe-milling';
 import { realKeywayBroachReference } from '../real-reference-tables';
 import { workbookFixture } from '../workbook-fixture';
 import { timeOperations } from '../../../../../../modules/bom-items/costing/machining/operation/time-operations';
@@ -100,7 +101,7 @@ describe('a broached keyway is not the lathe\'s milling', () => {
   const split = splitKeywayOccurrences([...TURNED_AND_DRILLED, KEYWAY, OPEN_KEYWAY], broachWidthRangeMm(realKeywayBroachReference()));
 
   it('the open keyway is the broach\'s; the closed one stays to be milled', () => {
-    expect(split.keywayCandidates).toEqual([{ lengthMm: 20, widthMm: 5, depthMm: 3, count: 1 }]);
+    expect(split.keywayCandidates).toEqual([{ lengthMm: 20, widthMm: 5, depthMm: 3, count: 1, occurrences: [{ featureId: 'Keyway-default_c2', occurrenceIndex: 0 }] }]);
     expect(latheMillingOps(sequence(split.filteredFeatures)).map((o) => [o.name, o.featureIds])).toEqual([['Obround Slot Milling', ['Keyway-default_c1']]]);
   });
 
@@ -131,7 +132,7 @@ describe('latheMillingLines: one lathe line per operation', () => {
     const row = { table: 'tblMillingFinishing', row: { MaterialClass: 'aluminum' } };
     expect(line.run.lookups).toEqual({ 'Teeth': row, 'Cutting Speed': row, 'Feed per Tooth per Diameter': row });
     // The keyway is the line's row: the Process tree lists it under the line and lights its faces.
-    expect(line.rows).toEqual([{ name: 'Obround Slot Milling // Keyway', timeSec: expect.closeTo(KEYWAY_SEC, 4), featureType: 'Keyway', count: 1, featureIds: ['Keyway-default_c1'] }]);
+    expect(line.rows).toEqual([{ name: 'Obround Slot Milling // Keyway', timeSec: expect.closeTo(KEYWAY_SEC, 4), featureType: 'Keyway', count: 1, featureIds: ['Keyway-default_c1'], faceIds: [13, 14, 15, 25, 26] }]);
   });
 
   it('the time is the keyway\'s passes, not its volume: a keyway with no removed volume on file is still milled', () => {
@@ -167,7 +168,7 @@ describe('latheMillingLines: one lathe line per operation', () => {
     expect(line.run.trace.find((s) => s.fieldName === 'Keyway 2 · Keyway Width')).toMatchObject({ value: 5 });
     expect(line.run.trace.at(-1)).toMatchObject({ fieldName: 'Obround Slot Milling cycle time', kind: 'calculated', value: 1.4576, unit: 's' });
     expect(line.rows).toEqual([
-      { name: 'Obround Slot Milling // Keyway 1', timeSec: expect.closeTo(KEYWAY_SEC, 4), featureType: 'Keyway', count: 1, featureIds: ['Keyway-default_c1'] },
+      { name: 'Obround Slot Milling // Keyway 1', timeSec: expect.closeTo(KEYWAY_SEC, 4), featureType: 'Keyway', count: 1, featureIds: ['Keyway-default_c1'], faceIds: [13, 14, 15, 25, 26] },
       { name: 'Obround Slot Milling // Keyway 2', timeSec: expect.closeTo(KEYWAY_2_SEC, 6), featureType: 'Keyway', count: 1, featureIds: ['Keyway-default_c2'] },
     ]);
   });
@@ -178,7 +179,7 @@ describe('latheMillingLines: one lathe line per operation', () => {
     expect(rest).toEqual([]);
     expect(line.run.sec).toBeCloseTo(2 * 0.557625, 6);
     expect(line.run.trace.find((s) => s.fieldName === 'Keyways')).toMatchObject({ kind: 'input', value: 2 });
-    expect(line.rows).toEqual([{ name: 'Obround Slot Milling // Keyway ×2', timeSec: expect.closeTo(2 * 0.557625, 6), featureType: 'Keyway', count: 2, featureIds: ['Keyway-default_c1'] }]);
+    expect(line.rows).toEqual([{ name: 'Obround Slot Milling // Keyway ×2', timeSec: expect.closeTo(2 * 0.557625, 6), featureType: 'Keyway', count: 2, featureIds: ['Keyway-default_c1'], faceIds: [13, 14, 15, 25, 26, 31, 32, 33, 34, 35] }]);
   });
 
   it('an operation the sequencer could not time is a line with no time that names what it lacks, and no row', () => {
@@ -243,5 +244,43 @@ describe('latheMillingLines: one lathe line per operation', () => {
     expect(milling(TURNED_AND_DRILLED)).toEqual([]);
     expect(latheMillingLines(undefined)).toEqual([]);
     expect(latheMillingLines([])).toEqual([]);
+  });
+});
+
+// A line the part's CAM programs time lists what it mills whether or not a calculator timed the feature: the programs cut it either way.
+describe('milledFeatureRows: the features a CAM-timed milling line lists', () => {
+  const timed = (features: unknown[], workbook: MachiningWorkbookInput = workbookFixture()) =>
+    timeOperations(latheMillingOps(sequence(features, FINISHING, workbook)), CALCS, LIVE_TOOL) as ReturnType<typeof latheMillingOps>;
+
+  it('a row for each operation, as the lathe\'s own milling lines list them', () => {
+    expect(milledFeatureRows(timed([KEYWAY, SLOTS])).map((r) => [r.name, r.featureIds])).toEqual([
+      ['Obround Slot Milling // Keyway', ['Keyway-default_c1']],
+      ['Slot Milling // Slot ×2', ['Slot-radial_c1']],
+    ]);
+  });
+
+  it('an operation no calculator could time still has its row, at no time', () => {
+    const ops = timed([SLOTS], workbookFixture({ tables: {} }));
+    expect(latheMillingLines(ops)[0].rows).toEqual([]);
+    expect(milledFeatureRows(ops)).toEqual([{ name: 'Slot Milling // Slot ×2', timeSec: 0, featureType: 'Slot', count: 2, featureIds: ['Slot-radial_c1'] }]);
+  });
+
+  it('slots a wire cuts are not the row\'s: it names the CAD faces of the slots left to mill', () => {
+    // Three slots of one feature. The first goes through a wall 8 mm thick at 1 mm wide: too deep for a cutter that narrow, so a wire
+    // cuts it (wire-edm-routing.ts). The other two are milled, and after the split they stand first and second in the feature's list:
+    // their faces, not their places, say which slots they are.
+    const slots = {
+      id: 'Slot-radial_c3', feature_type: 'Slot', variant: 'radial',
+      occurrences: [
+        { face_ids: [1, 2, 3], through_wall: true, depth_mm: 8, width_mm: 1, length_mm: 12, material_removed_mm3: 96 },
+        { face_ids: [4, 5], extents_mm: [6, 3, 0], depth_mm: 2, material_removed_mm3: 36 },
+        { face_ids: [6, 7], extents_mm: [6, 3, 0], depth_mm: 2, material_removed_mm3: 36 },
+      ],
+    };
+    const split = splitWireEdmOccurrences([slots], null, { easyL2DRatio: 3, toolHolderClearanceMm: 1 });
+    expect(split.wireEdmCandidates.map((c) => c.occurrences)).toEqual([[{ featureId: 'Slot-radial_c3', occurrenceIndex: 0 }]]);
+    expect(milledFeatureRows(timed(split.filteredFeatures))).toEqual([
+      { name: 'Slot Milling // Slot ×2', timeSec: SLOTS_SEC, featureType: 'Slot', count: 2, featureIds: ['Slot-radial_c3'], faceIds: [4, 5, 6, 7] },
+    ]);
   });
 });

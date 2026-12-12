@@ -11,6 +11,7 @@ import {
 import { realCapabilityRules } from '../real-reference-tables';
 import { workbookFixture } from '../workbook-fixture';
 
+import type { CamTime } from '../../../../../../modules/bom-items/costing/cam/cam-time';
 import type { MHRRateInput } from '../../../../../../modules/bom-items/costing/shared/core/cost-engine';
 
 const mc = (s: string) => s as MachineClassId;
@@ -25,7 +26,13 @@ const PART_SETUP = {
   adjustmentFactor: 1, repetitions: 1, clampingSec: 2, unclampingSec: 2, blowDownSec: 10,
 };
 
-function quote(machineClass: string, sides: ReturnType<typeof side>[] | null, setups: number | null = sides?.length ?? null) {
+// The part's generated CAM programs, 10 min of milling, each setup stating the side it is cut from (cam-time.ts CamTime.approaches).
+const camOf = (approaches: ReturnType<typeof side>[]): CamTime => ({
+  source: 'generated', programs: approaches.map((_, i) => `model-setup-${i + 1}.nc`), machineName: 'Test mill', millMin: 10, drillMin: 0, tapMin: 0,
+  operations: [], unreachedPct: 0, notes: [], notGenerated: [], estimated: [], skipped: [], approaches,
+});
+
+function quote(machineClass: string, sides: ReturnType<typeof side>[] | null, setups: number | null = sides?.length ?? null, cam: CamTime | null = null) {
   const input: MachiningCostInput = {
     volume: 30_000, surfaceArea: 9_400, maxLength: 50, maxWidth: 40, maxHeight: 20,
     holeCount: 0, holeGroups: [], pocketCount: 0, materialGrade: 'Aluminum, ANSI 6061', materialCostPerKg: 5.875, materialDensityKgM3: 2700,
@@ -38,6 +45,7 @@ function quote(machineClass: string, sides: ReturnType<typeof side>[] | null, se
     capabilityRules: realCapabilityRules(), workbook: workbookFixture(),
     partSetup: { ...PART_SETUP, setups, ...(sides ? { approaches: sides, angleToleranceDeg: 0 } : {}) },
     blankResult: { form: 'billet', sizeLabel: '50 x 40 x 20 billet', billetVolMm3: 40_000, utilizationPct: null },
+    cam,
   };
   const cost = computeMillingCostSummary(input, mc(machineClass));
   const partSetup = cost.processLines.find((l) => l.process === 'Part Setup');
@@ -73,6 +81,18 @@ describe('the setups of a milled route are the clampings its machine needs', () 
       source: "CAD and the machine's axes: 6 sides to cut: 4 square to the rotary axis of a 4 axis mill share one clamping, the other 2 are a clamping each",
     });
     expect(setupsSeed?.ref).toMatchObject({ kind: 'calculation', steps: [{ fieldName: 'Sides to cut', value: 6 }, { fieldName: 'Setups', value: 3 }] });
+  });
+
+  it('the sides the part\'s CAM setups cut from are counted before its features\' tool axes, and where none were read', () => {
+    // A part with no tool axes on its analysis (one costed from its drawing), planned from the top, the bottom and its left side.
+    const planned = camOf([TOP, BOTTOM, LEFT]);
+    expect(['3_axis_mill', '4_axis_mill', '5_axis_mill'].map((cls) => quote(cls, null, null, planned).cost.setupCount)).toEqual([3, 1, 1]);
+    const { setupsSeed } = quote('3_axis_mill', null, null, planned);
+    expect(setupsSeed).toMatchObject({ value: 3, source: 'CAM setups and the machine\'s axes: 3 sides to cut, each a clamping of its own on a 3 axis mill' });
+    // The programs' sides stand where the features' tool axes say fewer (the stock's own faces are planned too).
+    expect(quote('3_axis_mill', [TOP], 1, planned).cost.setupCount).toBe(3);
+    // Programs that state no side (kept before it was recorded, or the shop's own): the features' tool axes, as before.
+    expect(quote('3_axis_mill', [TOP, FRONT], 2, camOf([])).cost.setupCount).toBe(2);
   });
 
   it('a 3 axis mill given the sides is timed exactly as it was by their count', () => {

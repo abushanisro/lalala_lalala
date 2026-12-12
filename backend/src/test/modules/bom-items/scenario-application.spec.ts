@@ -71,13 +71,38 @@ function build(over: {
   const shownCosts = { refreshUpward: jest.fn().mockImplementation(() => { calls.push('shown-cost'); return Promise.resolve(); }) };
   // The stored cost table of the part, read last for the ex-works quote of what was applied.
   const costTables = { forItem: jest.fn().mockImplementation(() => { calls.push('quote'); return Promise.resolve({ quote: QUOTE }); }) };
-  const camStatuses = { forItem: jest.fn().mockResolvedValue({ cam: over.cam ?? 'not_required' }) };
+  const camStatuses = { forItem: jest.fn().mockResolvedValue({ cam: over.cam ?? 'not_required' }), costedFrom: jest.fn().mockResolvedValue('costed-from-now') };
   const ncPrograms = { generate: jest.fn().mockImplementation(() => { calls.push('cam'); return over.camError ? Promise.reject(over.camError) : Promise.resolve([]); }) };
   const svc = new ScenarioApplicationService(bomItems as never, bomItems as never, bomItems as never, database as never, materials as never, toolingCosts as never, routes as never, audit as never, shownCosts as never, costTables as never, camStatuses as never, ncPrograms as never);
   return { svc, calls, patches, bomItems, materials, toolingCosts, routes, audit, shownCosts, costTables, ncPrograms };
 }
 const input = (request: object) => ({ bomItemId: 'i1', userId: 'u', organizationId: 'o', token: 't', request: { location: 'USA', route: { mode: 'auto' }, ...request } as never });
 const stateWritten = (patches: Array<Record<string, unknown>>) => patches.map((p) => p['appliedScenario']).filter(Boolean) as Array<Record<string, unknown>>;
+
+describe('ScenarioApplicationService: the applied cost against what it was worked out from', () => {
+  it('records on the applied scenario what the cost was worked out from (the analysis and CAM programs as they are after the apply)', async () => {
+    const { svc, patches } = build();
+    await svc.apply(input({ materialGrade: 'ABS' }));
+    expect(stateWritten(patches).at(-1)).toMatchObject({ status: 'applied', costedFrom: 'costed-from-now' });
+  });
+
+  it('reapply applies the saved scenario again as it stands: its place, the route kept, against the revision read', async () => {
+    const { svc, bomItems, routes, audit } = build();
+    bomItems.findOne.mockResolvedValue({ id: 'i1', name: 'Frame', materialGrade: 'ABS', scenarioOverrides: { location: 'India', appliedScenario: { revision: 3, status: 'applied' } } });
+    const r = await svc.reapply({ bomItemId: 'i1', userId: 'u', organizationId: 'o', token: 't' });
+    expect(r.scenario).toMatchObject({ revision: 4, status: 'applied' });
+    expect(bomItems.patchScenarioOverrides.mock.calls[0][1]).toEqual({ location: 'India' });
+    expect(routes.applyRoute.mock.calls[0][1]).toMatchObject({ location: 'India' });
+    expect(audit.recordBestEffort.mock.calls[0][0].meta).toMatchObject({ trigger: 'analysis' });
+  });
+
+  it('reapply refuses a part with no place it is made in: it has no saved cost to work out again', async () => {
+    const { svc, bomItems, calls } = build();
+    bomItems.findOne.mockResolvedValue({ id: 'i1', name: 'Frame', scenarioOverrides: { appliedScenario: { revision: 3 } } });
+    await expect(svc.reapply({ bomItemId: 'i1', userId: 'u', organizationId: 'o', token: 't' })).rejects.toThrow(/no place it is made in/);
+    expect(calls).toEqual([]);
+  });
+});
 
 describe('ScenarioApplicationService.apply', () => {
   it('runs the steps in order: the analysis check, begin, fields, material, route, tooling, then the applied state', async () => {
@@ -353,7 +378,7 @@ describe('ScenarioApplicationService.apply', () => {
   it('audits an applied scenario', async () => {
     const { svc, audit } = build();
     await svc.apply(input({ materialGrade: 'ABS' }));
-    expect(audit.recordBestEffort).toHaveBeenCalledWith(expect.objectContaining({ action: 'scenario_application.applied', meta: { revision: 4, route: 'im-standard-200t', material: 'ABS' } }));
+    expect(audit.recordBestEffort).toHaveBeenCalledWith(expect.objectContaining({ action: 'scenario_application.applied', meta: { revision: 4, route: 'im-standard-200t', material: 'ABS', trigger: 'person' } }));
   });
 
   describe('a machined part\'s CAM programs (user decisions 2026-12-09: cutting timed from CAM only)', () => {

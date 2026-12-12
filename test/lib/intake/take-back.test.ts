@@ -77,7 +77,7 @@ describe("a sent message, taken back to be edited", () => {
     expect(sent()).toHaveLength(1);
     expect(first()).toMatchObject({ text: "cost this machined flange, 5,000 a year", via: "build" });
     expect(first().files.map(f => f.name)).toEqual(["flange.png", "flange.step"]);
-    expect(read).toHaveBeenLastCalledWith(expect.any(File), "cost this machined flange, 5,000 a year");
+    expect(read).toHaveBeenLastCalledWith(expect.any(File), "cost this machined flange, 5,000 a year", expect.any(Function));
     expect(openQuestion().id).not.toBe(asked.id);        // asked anew, not the old question left standing
     expect(draft()).toMatchObject({ note: "", files: [] });
     expect(created).toHaveLength(0);

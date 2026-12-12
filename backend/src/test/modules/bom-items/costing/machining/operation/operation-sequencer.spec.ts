@@ -1012,3 +1012,22 @@ describe('a flat milled on a turned diameter: Rough Milling // Flat', () => {
     expect(ops).toEqual([expect.objectContaining({ name: 'Rough Milling', timeSec: 0, missing: expect.stringContaining('end mill') })]);
   });
 });
+
+describe('an undercut (dovetail) groove', () => {
+  // As the CAD engine states one (machining/undercut_groove.py): a Slot of variant dovetail with its measured sizes and no removed volume.
+  const DOVETAIL = {
+    id: 'Slot-dovetail_c1', feature_type: 'Slot', variant: 'dovetail',
+    occurrences: [{
+      centroid: [0, 0, 7], face_ids: [3, 4, 5], material_removed_mm3: 0,
+      depth_mm: 3, width_mm: 4, floor_width_mm: 7, undercut_mm: 1.5, wall_angle_deg: 26.57, wall_length_mm: 160, entry_diameter_mm: 8, axis: [0, 0, 1],
+    }],
+  };
+
+  it('adds no operation of its own: the CAM programs cut it with a dovetail mill (no calculator times one from the feature)', () => {
+    const ops = buildOperationSequence([DOVETAIL], { matClass: 'aluminum', machinabilityFactor: 1.0 });
+    expect(ops.filter((o) => o.source === 'feature')).toEqual([]);
+    // It is no plain slot to mill at a cutter's full width, and no volume for Bulk Milling.
+    expect(ops.map((o) => o.name)).not.toEqual(expect.arrayContaining(['Slot Milling']));
+    expect(ops.map((o) => o.name)).not.toEqual(expect.arrayContaining(['Bulk Milling']));
+  });
+});

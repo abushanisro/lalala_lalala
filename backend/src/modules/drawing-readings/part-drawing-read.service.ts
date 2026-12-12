@@ -1,11 +1,11 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 
 import { DrawingInterpretationService, type DrawingInterpretationResult } from './drawing-interpretation.service';
-import { DrawingReadingsService } from './drawing-readings.service';
+import { DrawingReadingsService, type DrawingSizesResult } from './drawing-readings.service';
 import { BOMItemsService } from '../bom-items/bom-items.service';
-import { BomItemReanalysisService } from '../bom-items/services/bom-item-reanalysis.service';
 import { FeatureToleranceService } from '../bom-items/services/feature-tolerance.service';
 import { FileStorageService } from '../bom-items/services/file-storage.service';
+import { BomItemReanalysisService } from '../bom-items/services/bom-item-reanalysis.service';
 
 import type { AiCaller } from '../../common/ai/ai-budget.service';
 import type { BOMItemResponseDto } from '../bom-items/dto/bom-item-response.dto';
@@ -54,6 +54,12 @@ export class PartDrawingReadService {
   async interpret(id: string, caller: AiCaller): Promise<DrawingInterpretationResult> {
     const { buffer } = await this.drawingOf(id, caller);
     return this.interpretations.interpret({ buffer }, caller);
+  }
+
+  /** The overall size the part most likely has, worked out from its stored drawing: offered when costing it again asks for its size. */
+  async estimateSizes(id: string, caller: AiCaller): Promise<DrawingSizesResult> {
+    const { buffer } = await this.drawingOf(id, caller);
+    return this.readings.estimateSizes({ buffer }, caller);
   }
 
   private async drawingOf(id: string, caller: AiCaller): Promise<{ buffer: Buffer; name: string }> {

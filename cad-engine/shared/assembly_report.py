@@ -71,7 +71,7 @@ def build_report(files: List[Tuple[str, str]]) -> Dict[str, Any]:
 
 def _node(node: Node, file: str) -> Dict[str, Any]:
     return {"definition": node.definition, "name": node.name, "kind": node.kind, "quantity": node.quantity, "file": file,
-            "children": [_node(c, file) for c in node.children]}
+            "placements": node.placements, "children": [_node(c, file) for c in node.children]}
 
 
 def _contains(nodes: List[Node], name: str) -> bool:

@@ -208,6 +208,11 @@ export function priceSecondaryMachining(input: {
   alreadySetUp?: readonly string[];
   /** What a feature that could not be priced is said to need, in its warning. Default: machining (after a casting or a forging). */
   needs?: string;
+  /**
+   * A feature that needs machining and could not be priced is a named gap line (no cost, the quote incomplete), not a warning only: the
+   * machining after a casting or a forging must be done for the part to exist, so leaving it out silently understates the part.
+   */
+  gapUnpriced?: boolean;
 }): SecondaryMachiningResult {
   const byKey = new Map(input.instances.filter((i) => i.key).map((i) => [i.key!, i]));
   const byLabel = new Map(input.instances.map((i) => [i.label, i]));
@@ -346,6 +351,27 @@ export function priceSecondaryMachining(input: {
     lines.push(lineFor(machine, operation, sec, picks.map(({ f, op, inst }) => ({
       name: f.label, featureType: f.featureType, timeSec: r2(op.sec), count: 1, ...occRef(inst), basis: basisOf.get(f.label),
     })), undefined, picks.map(({ f, op }) => ({ label: f.label, run: op.run }))));
+  }
+
+  // The features no operation could be priced for, one gap line per operation they need (the first the tolerance engine offers).
+  if (input.gapUnpriced) {
+    const unpricedBy = new Map<string, { labels: string[]; reasons: Set<string> }>();
+    for (const f of features.filter((x) => x.chosen.length === 0)) {
+      const op = f.unpriced[0]?.operation ?? 'Machining';
+      const g = unpricedBy.get(op) ?? { labels: [], reasons: new Set<string>() };
+      g.labels.push(f.label);
+      for (const u of f.unpriced) g.reasons.add(u.reason);
+      unpricedBy.set(op, g);
+    }
+    for (const [operation, g] of unpricedBy) {
+      const reason = `${g.labels.length} feature${g.labels.length === 1 ? '' : 's'} need${g.labels.length === 1 ? 's' : ''} ${operation} and could not be priced (${[...g.reasons].join('; ').slice(0, 400)}): ${g.labels.slice(0, 12).join(', ')}${g.labels.length > 12 ? ', ...' : ''}`;
+      lines.push({
+        process: operation, processGroup: 'Machining', processRoute: 'Machining', operation,
+        setupCost: 0, runCost: 0, totalCost: 0, cycleTimeMin: 0, hourlyRate: 0, rateSource: 'no_db_rate',
+        machineClass: 'machining', machineName: null, commodityCode: null, labourRate: null,
+        physicsGap: { gapType: 'unsupported_operation', process: operation, machineClass: 'machining', reason },
+      });
+    }
   }
 
   // Deburring: the sharp edges machining creates -- every CAD sharp edge

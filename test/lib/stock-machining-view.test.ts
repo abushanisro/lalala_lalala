@@ -17,9 +17,14 @@ const MILLED = techniqueOf(STIFFNER_PLATE_ROUGHING, 'perimeter_milling_dropoff')
 const CUT = techniqueOf(STIFFNER_PLATE_ROUGHING, 'plate_cutting_dropoff');
 
 describe('the Stock Machining Cost Guide', () => {
-  it('is the panel of a part whose Process is Stock Machining, not of a plain Machining part', () => {
-    expect(isStockMachiningItem({ scenarioOverrides: { processGroup: 'Stock Machining' } })).toBe(true);
-    expect(isStockMachiningItem({ scenarioOverrides: { processGroup: 'Machining' } })).toBe(false);
+  it('is the panel of every machined part: one set to Stock Machining, saved as Machining, or with no Process and a machining family', () => {
+    const part = (over: object) => over as Parameters<typeof isStockMachiningItem>[0];
+    expect(isStockMachiningItem(part({ scenarioOverrides: { processGroup: 'Stock Machining' } }))).toBe(true);
+    expect(isStockMachiningItem(part({ scenarioOverrides: { processGroup: 'Machining' } }))).toBe(true);
+    expect(isStockMachiningItem(part({ familyClassification: 'turned' }))).toBe(true);
+    // Another machining Process has its own start, and another family is not machined.
+    expect(isStockMachiningItem(part({ familyClassification: 'turned', scenarioOverrides: { processGroup: 'Multi-Spindle Machining' } }))).toBe(false);
+    expect(isStockMachiningItem(part({ familyClassification: 'sheet_metal' }))).toBe(false);
     expect(isStockMachiningItem(null)).toBe(false);
   });
 

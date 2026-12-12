@@ -44,7 +44,10 @@ export interface ShownFeatures {
 }
 
 export const MAX_ROUNDS = 6;
+/** How many changes one turn makes of one part. */
 export const MAX_CHANGES_PER_TURN = 2;
+/** How many changes one turn makes over all the parts of the BOM: each is an Apply of a part, and the turn's time is one request's. */
+export const MAX_CHANGES_IN_TURN = 6;
 export const MAX_MESSAGES = 12;
 export const MAX_MESSAGE_CHARS = 4000;
 

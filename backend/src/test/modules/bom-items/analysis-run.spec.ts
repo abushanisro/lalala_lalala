@@ -1,10 +1,12 @@
-import { deriveAnalysisStatus } from '../../../modules/bom-items/analysis-status';
-import { AnalysisRunService } from '../../../modules/bom-items/services/analysis-run.service';
+import { deriveAnalysisStatus, MACHINING_FEATURES_VERSION } from '../../../modules/bom-items/analysis-status';
+import { ServiceUnavailableException, UnprocessableEntityException } from '@nestjs/common';
+
+import { AnalysisRunService, RUN_AGAIN_AFTER_MS, mayPass } from '../../../modules/bom-items/services/analysis-run.service';
 import { familiesOfProcessGroup } from '../../../modules/bom-items/costing/shared/core/part-family-process-group';
 import { AutoFillService } from '../../../modules/bom-items/services/auto-fill.service';
 
 const V = 4;
-const graph = (family: string, version = V) => ({ classification: { family }, feature_graph_version: version });
+const graph = (family: string, version = V) => ({ classification: { family }, feature_graph_version: version, machining_features_version: MACHINING_FEATURES_VERSION });
 
 describe('deriveAnalysisStatus: the chosen process against the analysed family', () => {
   const base = { file3dPath: 'p.step', featureGraph: graph('milled') };
@@ -75,6 +77,7 @@ describe('AnalysisRunService.ensureCurrent', () => {
     const queue = [...statuses];
     const reanalysis = { reanalyze: jest.fn().mockResolvedValue({}), analyzeDrawing: jest.fn().mockResolvedValue({}) };
     const casting = { request: jest.fn().mockResolvedValue({}) };
+    const scenarios = { reapply: jest.fn().mockResolvedValue({}) };
     const svc = new AnalysisRunService(
       { findOne: jest.fn().mockResolvedValue(item) } as never,
       { forItem: jest.fn().mockImplementation(() => Promise.resolve(queue.length > 1 ? queue.shift() : queue[0])) } as never,
@@ -82,8 +85,9 @@ describe('AnalysisRunService.ensureCurrent', () => {
       casting as never,
       { cadAnalysisProgress: jest.fn().mockResolvedValue(null) } as never,
       { generate: jest.fn().mockResolvedValue([]) } as never,
+      scenarios as never,
     );
-    return { svc, reanalysis, casting };
+    return { svc, reanalysis, casting, scenarios };
   }
 
   it('refuses to run without an organization context', async () => {
@@ -142,6 +146,50 @@ describe('AnalysisRunService.ensureCurrent', () => {
     expect(r.status.missing).toEqual(['casting_analysis']);
   });
 
+  describe('the saved cost, worked out again from a new analysis', () => {
+    const costStale = { ...ready, cost: 'stale', ready: false, missing: ['applied_cost'] };
+    const camAndCostStale = { ...ready, cam: 'stale', cost: 'stale', ready: false, missing: ['cam_programs', 'applied_cost'] };
+
+    it('applies the saved scenario again when the analysis it was costed from changed, and nothing else', async () => {
+      const { svc, reanalysis, scenarios } = build([costStale, costStale, costStale, { ...ready, cost: 'ready' }]);
+      const r = await svc.ensureCurrent(input);
+      expect(scenarios.reapply).toHaveBeenCalledWith({ bomItemId: 'i1', userId: 'u', organizationId: 'o', token: 't' });
+      expect(reanalysis.reanalyze).not.toHaveBeenCalled();
+      expect(r.ran).toEqual(['applied_cost']);
+      expect(r.status.ready).toBe(true);
+    });
+
+    it('applies it after the CAM programs are generated again, not before', async () => {
+      const { svc, scenarios } = build([camAndCostStale, camAndCostStale, costStale, { ...ready, cost: 'ready' }]);
+      const r = await svc.ensureCurrent(input);
+      expect(r.ran).toEqual(['cam_programs', 'applied_cost']);
+      expect(scenarios.reapply).toHaveBeenCalledTimes(1);
+    });
+
+    it('keeps the saved cost when the CAM programs could not be generated: it is not replaced by one of an unfinished analysis', async () => {
+      const { svc, scenarios } = build([camAndCostStale]);
+      await svc.ensureCurrent(input);
+      expect(scenarios.reapply).not.toHaveBeenCalled();
+    });
+
+    it('leaves the saved cost to a caller that applies the part itself next, and that is no failure', async () => {
+      const { svc, scenarios } = build([costStale]);
+      const r = await svc.ensureCurrent({ ...input, leaveCostToCaller: true });
+      expect(scenarios.reapply).not.toHaveBeenCalled();
+      expect(r.ran).toEqual([]);
+      expect((await svc.liveStatus({ id: 'i1', file2dPath: null } as never, 't')).failure).toBeNull();
+    });
+
+    it('a refused apply is the run\'s failure, said with its reason, so the same run is not started again and again', async () => {
+      const { svc, scenarios } = build([costStale]);
+      scenarios.reapply.mockRejectedValue(new Error('scenario_apply_in_progress'));
+      const r = await svc.ensureCurrent(input);
+      expect(r.ran).toEqual([]);
+      expect((await svc.liveStatus({ id: 'i1', file2dPath: null } as never, 't')).failure)
+        .toBe('Its saved cost could not be worked out again (scenario_apply_in_progress).');
+    });
+  });
+
   it('is single flight per item: a second call while one runs shares it, and a later call runs again', async () => {
     const { svc, reanalysis } = build([needsCad, ready]);
     let release!: () => void;
@@ -173,6 +221,7 @@ describe('AnalysisRunService.ensureCurrent', () => {
       { request: jest.fn() } as never,
       { cadAnalysisProgress: jest.fn().mockResolvedValue(null) } as never,
       { generate: jest.fn().mockResolvedValue([]) } as never,
+      { reapply: jest.fn() } as never,
     );
     const a = svc.ensureCurrent(input);
     const b = svc.ensureCurrent({ ...input, bomItemId: 'i2' });
@@ -204,6 +253,7 @@ describe('AnalysisRunService.start: the analysis starts by itself and the status
       casting as never,
       engine as never,
       cam as never,
+      { reapply: jest.fn() } as never,
     );
     return { svc, reanalysis, casting, engine, item, cam };
   }
@@ -403,6 +453,75 @@ describe('AnalysisRunService.start: the analysis starts by itself and the status
       reanalysis.reanalyze.mockRejectedValue(new Error('engine down'));
       await expect(svc.ensureCurrent(input)).rejects.toThrow('engine down');
       expect(cam.generate).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('a run that fails because the engine was busy or did not answer is tried again by itself (nobody is asked to retry)', () => {
+    const needsCam = { cad: 'ready', drawing: 'not_required', casting: 'not_required', cam: 'none', ready: false, missing: ['cam_programs'] };
+    const done = { ...needsCam, cam: 'ready', ready: true, missing: [] };
+    /** The waits the run asked for, none of them sat through. */
+    const unwaited = (svc: AnalysisRunService) => {
+      const waits: number[] = [];
+      Object.assign(svc, { pause: (ms: number) => { waits.push(ms); return Promise.resolve(); } });
+      return waits;
+    };
+
+    it('tells a failure that may pass (no answer, busy) from the engine\'s answer to this model', () => {
+      expect(mayPass(new ServiceUnavailableException('The CAD engine did not answer'))).toBe(true);
+      expect(mayPass(new UnprocessableEntityException('Toolpaths could not be generated from this model'))).toBe(false);
+      expect(mayPass(new Error('anything else'))).toBe(false);
+    });
+
+    it('the CAM programs of a large part: the first try times out, the next one gets them, and the run ends ready with no failure', async () => {
+      let generated = false;
+      const { svc, cam, item } = build(() => (generated ? done : needsCam));
+      const waits = unwaited(svc);
+      cam.generate
+        .mockRejectedValueOnce(new ServiceUnavailableException('The CAD engine did not answer, so no toolpaths were generated (timeout of 300000ms exceeded).'))
+        .mockImplementation(() => { generated = true; return Promise.resolve([]); });
+      const result = await svc.ensureCurrent(input);
+      expect(cam.generate).toHaveBeenCalledTimes(2);
+      expect(waits).toEqual([RUN_AGAIN_AFTER_MS[0]]);
+      expect(result).toMatchObject({ ran: ['cam_programs'], status: { ready: true } });
+      expect(await svc.liveStatus(item as never, 't')).toMatchObject({ failure: null, retryable: false });
+    });
+
+    it('the model analysis: an engine that is restarting is asked again, and the status says it is waited for meanwhile', async () => {
+      let analysed = false;
+      const { svc, reanalysis, item } = build(() => (analysed ? ready : needsCad));
+      let goOn!: () => void;
+      let waiting!: () => void;
+      const reached = new Promise<void>((r) => { waiting = r; });
+      Object.assign(svc, { pause: () => { waiting(); return new Promise<void>((r) => { goOn = r; }); } });
+      reanalysis.reanalyze
+        .mockRejectedValueOnce(new ServiceUnavailableException('The CAD engine is not answering'))
+        .mockImplementation(() => { analysed = true; return Promise.resolve({}); });
+      const run = svc.ensureCurrent(input);
+      await reached;
+      expect(await svc.liveStatus(item as never, 't')).toMatchObject({ running: true, failure: null, progress: { step: 'Waiting for the CAD engine' } });
+      goOn();
+      expect(await run).toMatchObject({ ran: ['cad_features'], status: { ready: true } });
+      expect(reanalysis.reanalyze).toHaveBeenCalledTimes(2);
+    });
+
+    it('gives up when the waits are used up, and says the failure may still pass, so the page starts it again later', async () => {
+      const { svc, cam, item } = build(() => needsCam);
+      const waits = unwaited(svc);
+      cam.generate.mockRejectedValue(new ServiceUnavailableException('The CAD engine did not answer'));
+      await svc.ensureCurrent(input);
+      expect(waits).toEqual([...RUN_AGAIN_AFTER_MS]);
+      expect(cam.generate).toHaveBeenCalledTimes(RUN_AGAIN_AFTER_MS.length + 1);
+      expect(await svc.liveStatus(item as never, 't')).toMatchObject({ running: false, retryable: true, failure: expect.stringContaining('did not answer') });
+    });
+
+    it('is not tried again when the engine answered that it cannot work this model: the same model gives the same answer', async () => {
+      const { svc, cam, item } = build(() => needsCam);
+      const waits = unwaited(svc);
+      cam.generate.mockRejectedValue(new UnprocessableEntityException('Toolpaths could not be generated from this model: no solid'));
+      await svc.ensureCurrent(input);
+      expect(waits).toEqual([]);
+      expect(cam.generate).toHaveBeenCalledTimes(1);
+      expect(await svc.liveStatus(item as never, 't')).toMatchObject({ retryable: false, failure: expect.stringContaining('no solid') });
     });
   });
 });

@@ -67,7 +67,7 @@
 import { computeBoreCycle, computeDrillCycle, computeTapCycle, DRILL_DEPTH_TO_DIAMETER_RATIO, detectMaterialClass, workbookCycle, largestDrillMm, type MachiningWorkbookInput } from '../process/cost-machining-engine';
 import { runMachiningCalculator, type CalcRun, type CalcSeed, type MachiningCalculators, type PlannedRun } from '../calculators/machining-calculator';
 import { calculationRef, graphFeatureRef, inputStep, MACHINING_REFERENCE_DOMAIN, resultStep, withSourceRef } from '../calculators/machining-source-refs';
-import type { CalculationTraceStep, SourceRef } from '../../../dto/cost-breakdown.dto';
+import type { CalculationTraceStep, FeatureOp, SourceRef } from '../../../dto/cost-breakdown.dto';
 import type { FeatureOccurrenceRef } from '../feature-occurrences';
 import type { MaterialClass } from '../process/cost-machining-engine';
 import type { ToolWearJob } from '../tooling/tool-wear';
@@ -471,6 +471,12 @@ export interface OperationLine {
   // feature_graph_v2 ids of the detected feature(s) this op machines, so the
   // UI highlights exactly those occurrences instead of every feature of a type.
   featureIds?: string[];
+  /**
+   * The CAD faces of the instances it cuts (a keyway, slot or flat operation), so the part's view lights exactly those and not every
+   * instance of the feature: one slot size of several, or the slots left after a wire took the others. A feature's instances are listed
+   * by position and a routing split that takes some away moves the rest, so their faces, not their places, say which they are.
+   */
+  faceIds?: number[];
   // Present when this op could not be priced from real inputs (timeSec is 0
   // for it): names the missing CAD measurement or lookup row. Never replaced
   // by an estimated time.
@@ -489,6 +495,8 @@ export interface OperationLine {
   timeFactor?: number;
   /** The tools its timed runs are cut with, as the jobs their wear is costed from (tooling/tool-wear.ts); none for a run that was not timed. */
   toolJobs?: ToolWearJob[];
+  /** The features its line lists, where the operation is of holes given by group and not of one feature (the engine's drillingOperationOf). */
+  rows?: FeatureOp[];
 }
 
 
@@ -868,6 +876,11 @@ export function buildOperationSequence(fgv2Features: unknown[] | null | undefine
     // The feature's occurrences (all, or those at `occ`) as the ref of the CAD values measured or counted on them.
     const refOf = (label: string, occ?: readonly number[]) => graphFeatureRef(f, label, occ);
     const all = refOf(`${ft} ${variant}`.replace(' default', ''));
+    // The CAD faces of the occurrences at `occ`: which instances an operation cuts (OperationLine.faceIds).
+    const facesOf = (occ: readonly number[]): { faceIds?: number[] } => {
+      const ids = [...new Set(occ.flatMap((i) => ((occurrences[i]?.face_ids ?? []) as unknown[]).filter((id): id is number => typeof id === 'number')))];
+      return ids.length > 0 ? { faceIds: ids } : {};
+    };
     // The same occurrences as the drilling and tapping calculators take them (FeatureOccurrenceRef).
     const occRefs = (occ?: readonly number[]): FeatureOccurrenceRef[] | undefined => (typeof f.id === 'string' && f.id
       ? (occ ?? occurrences.map((_: unknown, i: number) => i)).map((occurrenceIndex) => ({ featureId: f.id as string, occurrenceIndex }))
@@ -907,7 +920,7 @@ export function buildOperationSequence(fgv2Features: unknown[] | null | undefine
         // its volume. Walls on both sides confine the cutter to the slot's width.
         const slots = cutGroups(occurrences, (o) => { const z = o.through_wall === true ? wallSlotSize(o) : floorSize(o); return z && { ...z, confined: true }; }, standardToolMm);
         if (!slots) ops.push({ name: "Slot Milling", timeSec: 0, missing: 'the CAD length, width and depth of every slot', source: "feature", cadFeatureType: ft });
-        for (const g of slots ?? []) ops.push({ name: "Slot Milling", ...slotOp(g, refOf(`${g.cuts} slot${g.cuts === 1 ? '' : 's'}`, g.occ)), source: "feature", cadFeatureType: ft, count: g.cuts });
+        for (const g of slots ?? []) ops.push({ name: "Slot Milling", ...slotOp(g, refOf(`${g.cuts} slot${g.cuts === 1 ? '' : 's'}`, g.occ)), source: "feature", cadFeatureType: ft, count: g.cuts, ...facesOf(g.occ) });
         break;
       }
 
@@ -919,7 +932,7 @@ export function buildOperationSequence(fgv2Features: unknown[] | null | undefine
           const timed = g.lacks.length > 0
             ? { timeSec: 0, missing: `the CAD ${listed(g.lacks)} of ${g.keyways > 1 ? `${g.keyways} keyways` : 'the keyway'}` }
             : keywayOp(g, refOf(`${g.keyways} keyway${g.keyways === 1 ? '' : 's'}`, g.occ));
-          ops.push({ name: KEYWAY_MILLING, ...timed, source: "feature", cadFeatureType: ft, count: g.keyways });
+          ops.push({ name: KEYWAY_MILLING, ...timed, source: "feature", cadFeatureType: ft, count: g.keyways, ...facesOf(g.occ) });
         }
         break;
 
@@ -932,7 +945,7 @@ export function buildOperationSequence(fgv2Features: unknown[] | null | undefine
         if (!flats) {
           ops.push({ name: "Rough Milling", timeSec: 0, missing: `the CAD length, width and depth of ${count > 1 ? `${count} flats` : 'the flat'}`, source: "feature", cadFeatureType: ft });
         }
-        for (const g of flats ?? []) ops.push({ name: "Rough Milling", ...roughOp(g, 'flat', refOf(`${g.cuts} flat${g.cuts === 1 ? '' : 's'}`, g.occ)), source: "feature", cadFeatureType: ft, count: g.cuts });
+        for (const g of flats ?? []) ops.push({ name: "Rough Milling", ...roughOp(g, 'flat', refOf(`${g.cuts} flat${g.cuts === 1 ? '' : 's'}`, g.occ)), source: "feature", cadFeatureType: ft, count: g.cuts, ...facesOf(g.occ) });
         break;
       }
 
@@ -1121,6 +1134,12 @@ export function buildOperationSequence(fgv2Features: unknown[] | null | undefine
         // 2026-11-25). A turned groove ("Plunging//Ring") is plunged on a lathe (the turning engine's Plunging line); on a mill, or milled
         // with a live tool, it is milled the same way.
         ops.push({ name: "Groove Milling", ...ballNoseOp('Groove Milling', 'groove', occurrences.map((o, i) => ({ ...o, __occ: i })), diamMm, refOf), source: "feature", cadFeatureType: ft, diameterMm: diamMm > 0 ? diamMm : undefined });
+        break;
+
+      case "Slot:dovetail":
+        // An undercut (dovetail) groove, the catalog's "Finish Dovetail Milling//Slot": the part's CAM programs cut it with a dovetail
+        // mill and time it by the reference's dovetail tables (cad-engine cam/undercut_groove.py). No calculator times one from the
+        // feature alone, so it adds no operation of its own here.
         break;
 
       case "PlanarFace:default":
