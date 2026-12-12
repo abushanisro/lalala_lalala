@@ -57,7 +57,7 @@ import numpy as np
 from cam.undercut_groove import CUT_EFFICIENCY, DOVETAIL_MILLS, cutter_paths, dovetail_cutter, feed_per_tooth, passes_a_side, tool_direction
 from machining.undercut_groove import ModelFaces, find_undercut_grooves, floor_directions
 
-VERSION = "cam-gen-17"
+VERSION = "cam-gen-18"  # 18: the kept programs timed again (nc-time-3: no tool change for the tool already in the spindle)
 
 # Practical metric cutting data for solid carbide end mills, carbide drills, an indexable face mill and machine taps, by material group,
 # from tool makers' published speed and feed tables (Haas Tooling metric sheets by ISO / VDI 3323 material group; Helical HVTI-6 for

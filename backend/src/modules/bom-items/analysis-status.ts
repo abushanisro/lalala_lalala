@@ -126,9 +126,11 @@ export function camRequired(family: string | null | undefined, processGroup: str
  * under the planned cutters is a small end mill's where one reaches it (the reference's flat end mill series runs from 0.1 mm) and an
  * EDM electrode's burn at the reference's own burn rate where none does (it was sinker EDM at an assumed 6 mm3/min for both); a slot
  * as wide as a cutter, or at an angle to the model's axes, is that cutter's; a wide thread on a turned part's axis is the lathe's.
+ * cam-gen-18: the programs timed again, an M6 that calls the tool already in the spindle taking no tool change time (cam/nc_time.py
+ * nc-time-3; a semi-finish and a finish with one ball nose were charged a change between them).
  * The engine's cam/planner.lock.json ties each planner's version to its code, and a test here keeps this one equal to the engine's.
  */
-export const CAM_PLANNING_VERSION = 'cam-gen-17';
+export const CAM_PLANNING_VERSION = 'cam-gen-18';
 
 /** What a part's CAM programs are generated from. Programs kept with another one are stale: the next run generates them again. */
 export function camFingerprint(item: {

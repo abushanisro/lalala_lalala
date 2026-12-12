@@ -13,7 +13,8 @@ from typing import Any, Dict, Iterator, List, Optional, Tuple
 from cam.gcode import Event, Move, Program, UNREAD_MOTION, parse
 from cam.motion import MachineLimits, time_feed_chain, time_rapid
 
-VERSION = "nc-time-2"  # 2: a G96 move that changes the diameter is timed at every radius (gcode.py CSS_PIECE_MM)
+VERSION = "nc-time-3"  # 2: a G96 move that changes the diameter is timed at every radius (gcode.py CSS_PIECE_MM)
+# 3: an M6 that calls the tool already in the spindle takes no tool change time
 
 
 def _bucket() -> Dict[str, float]:

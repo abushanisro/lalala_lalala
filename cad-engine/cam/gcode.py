@@ -386,9 +386,15 @@ def parse(text: str, kind: str = "mill", peck_clearance_mm: float = 0.5, tapping
                 s.pending_tool = t
         for m in ms:
             if m == 6:
-                s.tool = s.pending_tool or s.tool
+                # The tool already in the spindle is not changed: a control skips the swap (Haas ignores the M6, a Fanuc tool change
+                # macro checks the spindle's tool first), so only a different tool, or the first, takes the change's time. The M6
+                # still starts an operation: a CAM post writes one for each, the same tool or not.
+                tool = s.pending_tool or s.tool
+                changed = s.tool is None or tool != s.tool
+                s.tool = tool
                 start_operation(n)
-                prog.steps.append(Event("tool_change", n, 0.0, op_index))
+                if changed:
+                    prog.steps.append(Event("tool_change", n, 0.0, op_index))
             elif m in (3, 4):
                 if not s.spindle_on:
                     ensure_operation(n)

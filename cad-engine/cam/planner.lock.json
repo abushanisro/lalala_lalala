@@ -5,11 +5,11 @@
   },
   "cam.generate": {
     "code": "68f084f1320cd749bc30",
-    "version": "cam-gen-17"
+    "version": "cam-gen-18"
   },
   "cam.nc_time": {
-    "code": "f47eede517f7b321968e",
-    "version": "nc-time-2"
+    "code": "355bd0673f3c08fd60be",
+    "version": "nc-time-3"
   },
   "cam.turning": {
     "code": "a2fbea8ecd679a925066",
