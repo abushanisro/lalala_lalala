@@ -7,16 +7,19 @@ Statuses:
   not_built     no solid (the drawing is not of a part this can build, or a step failed)
   not_vector    the PDF has no text or lines to read (a scan, or text turned into outlines)
 
-The stages (sheet extraction, interpretation, solve and build, verification) are added one pull request at a time;
-until a stage exists every drawing is `not_built`, which the benchmark counts as such and never as a wrong model.
+The stages (sheet extraction, interpretation, solve and build, verification) are added one pull request at a time.
+Sheet extraction (sheet.py) is built: it tells `not_vector` from a sheet that can be read. Until the other stages
+exist every readable drawing is `not_built`, which the benchmark counts as such and never as a wrong model.
 """
 from __future__ import annotations
 
 from dataclasses import dataclass, field
 from typing import Any, Optional
 
+from drawing3d.sheet import read_sheet
+
 STATUSES = ("verified", "needs_review", "not_built", "not_vector")
-PIPELINE_VERSION = "d3_v0"
+PIPELINE_VERSION = "d3_v1"
 
 
 @dataclass
@@ -35,5 +38,12 @@ class Reconstruction:
 
 
 def reconstruct(pdf_bytes: bytes) -> Reconstruction:
-    """The drawing rebuilt as a solid, with its status. No stage is built yet: nothing is reconstructed."""
-    return Reconstruction("not_built", "the reconstruction stages are not built yet")
+    """The drawing rebuilt as a solid, with its status. The sheet is read (stage 1); the stages that interpret it,
+    build the solid and verify it are not built yet, so nothing is reconstructed."""
+    try:
+        sheet = read_sheet(pdf_bytes)
+    except ValueError:
+        return Reconstruction("not_built", "the file is not a PDF that can be read")
+    if sheet["status"] == "not_vector":
+        return Reconstruction("not_vector", sheet["reason"])
+    return Reconstruction("not_built", "the sheet is read; the stages that build its solid are not built yet")
