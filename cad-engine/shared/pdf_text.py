@@ -20,10 +20,16 @@ rectangles are not used: a drawing that places every letter on its own gives one
 from __future__ import annotations
 
 import math
+import threading
 from dataclasses import dataclass
 
 import pypdfium2 as pdfium
 import pypdfium2.raw as pdfium_c
+
+# PDFium is not thread-safe: no two threads may be inside it at once, not even on two different documents. The engine's
+# drawing routes run on the web server's thread pool, so two drawings sent together (a zip of parts) were read at the
+# same time, and the engine's process died with them. Whatever calls PDFium holds this lock while it does.
+PDFIUM_LOCK = threading.RLock()
 
 # Two lines are one block when the gap between them is at most this share of the taller line's height, they
 # overlap across, and neither is more than this much taller than the other.
@@ -57,7 +63,7 @@ class TextBlock:
     text: str  # its lines, top to bottom, joined by "\n"
 
 
-def _shown(page: pdfium.PdfPage):
+def shown_frame(page: pdfium.PdfPage):
     """The map from PDF user space (y up) to the shown page (its /Rotate applied, origin top left, y down)."""
     left, bottom, right, top = page.get_bbox()
     w, h = right - left, top - bottom
@@ -93,7 +99,7 @@ def _along(ccw_angle: float, box: tuple[float, float, float, float]) -> tuple[fl
 def page_lines(page: pdfium.PdfPage) -> list[TextLine]:
     """The page's text lines in the order the page draws them."""
     textpage = page.get_textpage()
-    to_shown = _shown(page)
+    to_shown = shown_frame(page)
     lines: list[TextLine] = []
     chars: list[str] = []
     box: list[float] = []
@@ -181,19 +187,31 @@ def blocks_of(lines: list[TextLine]) -> list[TextBlock]:
     return out
 
 
+def page_as_shown(doc: pdfium.PdfDocument, index: int) -> pdfium.PdfPage:
+    """The page with its annotations merged into it, as a viewer prints it. The caller closes it."""
+    page = doc[index]
+    if pdfium_c.FPDFPage_GetAnnotCount(page.raw) > 0 and \
+            pdfium_c.FPDFPage_Flatten(page.raw, pdfium_c.FLAT_NORMALDISPLAY) == pdfium_c.FLATTEN_SUCCESS:
+        page.close()
+        page = doc[index]  # the flattened page, read again
+    return page
+
+
 def text_blocks(pdf_bytes: bytes, max_pages: int = 2) -> list[TextBlock]:
-    """The text blocks of the first `max_pages` pages, page after page. Raises ValueError for a PDF with no pages."""
+    """The text blocks of the first `max_pages` pages, page after page. Raises ValueError for a PDF with no pages.
+    One drawing at a time (PDFIUM_LOCK): a second caller waits for the first."""
+    with PDFIUM_LOCK:
+        return _text_blocks(pdf_bytes, max_pages)
+
+
+def _text_blocks(pdf_bytes: bytes, max_pages: int) -> list[TextBlock]:
     doc = pdfium.PdfDocument(pdf_bytes)
     try:
         if len(doc) == 0:
             raise ValueError("PDF has no pages")
         blocks: list[TextBlock] = []
         for i in range(min(max_pages, len(doc))):
-            page = doc[i]
-            if pdfium_c.FPDFPage_GetAnnotCount(page.raw) > 0 and \
-                    pdfium_c.FPDFPage_Flatten(page.raw, pdfium_c.FLAT_NORMALDISPLAY) == pdfium_c.FLATTEN_SUCCESS:
-                page.close()
-                page = doc[i]  # the flattened page, read again
+            page = page_as_shown(doc, i)
             try:
                 blocks.extend(blocks_of(page_lines(page)))
             finally:

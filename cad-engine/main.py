@@ -58,6 +58,7 @@ from shared import sldprt_converter
 from parasolid.convert import PARASOLID_EXTENSIONS, ParasolidRefused, ParasolidUnavailable, convert_to_step, looks_like_parasolid
 from mesh.convert import MESH_EXTENSIONS, UNITS as MESH_UNITS, MeshRefused, convert_to_step as convert_mesh_to_step
 from mesh.triangles import looks_like_stl
+from drawing3d.api import router as drawing_sheet_router
 from shared.drawing_analyzer import router as drawing_router
 from drawing3d.build_api import router as drawing_build_router
 from pcb.extraction.board import ExtractionError, extract_board
@@ -216,6 +217,7 @@ def _internal_error(operation: str, status_code: int = 500) -> HTTPException:
 
 # 2D Drawing analysis (text read from the PDF with PDFium; no AI)
 app.include_router(drawing_router, prefix="/drawing", tags=["drawing"], dependencies=[Security(require_api_key)])
+app.include_router(drawing_sheet_router, prefix="/drawing", tags=["drawing"], dependencies=[Security(require_api_key)])
 app.include_router(drawing_build_router, prefix="/drawing", tags=["drawing"], dependencies=[Security(require_api_key)])
 
 # ============================================================================
