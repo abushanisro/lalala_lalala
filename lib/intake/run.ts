@@ -1,6 +1,7 @@
 // Carries an intake plan out: the project, its BOM, then each part (the record, its drawing and its own CAD file, the analysis, the
 // cost), then the CAD files. A part is costed from its own CAD file, or, with none, from the sizes its drawing states: the analysis
-// works its volume and surface area out from them, and no 3D model is made from a picture or a drawing. A part with neither is
+// works its volume and surface area out from them. No 3D model is made from a picture; a PDF drawing has its solid built from its printed
+// sizes beside the cost (buildModel), which costs the part only once it checks out against the drawing or is approved. A part with neither is
 // created with its drawing and has no cost. Every step goes through an existing endpoint, given here
 // as `api` so the order can be tested without a server. One part failing does not stop the others; the project or the BOM failing
 // stops everything.
@@ -26,6 +27,11 @@ export interface IntakeApi {
    * leaves open as questions; keeps them with the part and measures it again. Spends AI. Absent: an older server, measured from the form.
    */
   readMachining?(itemId: string): Promise<{ features: number; questions: number }>;
+  /**
+   * Starts building the solid of a part that has only its PDF drawing from the drawing's printed sizes (it is checked against the drawing;
+   * a verified one becomes the part's model, any other waits for an engineer in the preview). Spends AI. Absent: an older server.
+   */
+  buildModel?(itemId: string): Promise<unknown>;
   setProcessGroup(itemId: string, processGroup: string): Promise<unknown>;
   /** Makes the part's analysis current; ready is false while something is still missing. */
   analyse(itemId: string): Promise<{ status: { ready: boolean; missing: string[]; failure?: string | null } }>;
@@ -359,13 +365,16 @@ async function placePart(part: PlanPart, plan: IntakePlan, bomId: string, drawin
           goOn();
         }
         await analyseAndApply(item, requestFor(plan, part, grade, processGroup), api, wait, goOn, () => { doing = "costing"; say("running", `Costing in ${placeSaid(plan.location, plan.region ? plan.regionName ?? plan.region : null)}`); });
+        // A part with only its PDF drawing: its solid is built from the drawing's printed sizes beside its cost (the preview shows it).
+        const buildModel = !own && /\.pdf$/i.test(drawing?.name ?? "") ? api.buildModel?.bind(api) : undefined;
+        const building = buildModel ? await buildModel(item).then(() => true, () => false) : false;
         // The drawing says what the model cannot (its material, its notes), and is kept with the part as its reference.
         const source = part.earlier && own
           ? part.earlier.attach
             ? `Costed from your 3D model (${own.name}), added to ${part.earlier.name}: its cost from the drawing is replaced by the model's.`
             : `Costed from your 3D model (${own.name}) with the material and process of ${part.earlier.name}, drawn earlier in this chat.`
           : !own
-          ? `Costed from ${drawing?.name ?? "the drawing"}: its volume and surface area are worked out from the sizes it states${part.holes.length > 0 ? ", holes taken out" : ""}${machined && machined.features > 0 ? `, ${machined.features === 1 ? "its machined feature" : `${machined.features} machined features`} taken out` : ""}, and no 3D model is made. Fillets, chamfers and any feature the drawing does not size are not in them: add the part's STEP file for a firmer cost.${machined && machined.questions > 0 ? ` ${machined.questions === 1 ? "One question on the drawing is" : `${machined.questions} questions on the drawing are`} open: see the part's drawing reading.` : ""}`
+          ? `Costed from ${drawing?.name ?? "the drawing"}: its volume and surface area are worked out from the sizes it states${part.holes.length > 0 ? ", holes taken out" : ""}${machined && machined.features > 0 ? `, ${machined.features === 1 ? "its machined feature" : `${machined.features} machined features`} taken out` : ""}${building ? ". A 3D model is being built from its printed sizes (see the preview): the part is costed from it once it checks out against the drawing, or an engineer approves it" : ", and no 3D model is made"}. Fillets, chamfers and any feature the drawing does not size are not in them: add the part's STEP file for a firmer cost.${machined && machined.questions > 0 ? ` ${machined.questions === 1 ? "One question on the drawing is" : `${machined.questions} questions on the drawing are`} open: see the part's drawing reading.` : ""}`
           : `Costed from your 3D model (${own.name})${drawing ? `, with ${drawing.name} kept as its drawing` : ""}.`;
         const detail = part.sizeEstimated ? `${source}${ESTIMATED_SIZE}` : source;
         say("done", detail);

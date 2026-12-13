@@ -1,0 +1,73 @@
+import { BUILD_STALE_MS, buildRefusal, builtStatus, drawingModelView, stepFileName, type DrawingModelRow } from '../../../modules/drawing-readings/drawing-model';
+
+const row = (over: Partial<DrawingModelRow> = {}): DrawingModelRow => ({
+  id: 'm1', bom_item_id: 'i1', status: 'needs_review', reason: 'the front view v1: 3 of its 40 lines are not on the solid', drawing_path: 'u/p/bom-items/i1/2d/1_part.pdf',
+  sheet_version: 'sheet_v2', interpreter: 'd3i_1', interpretation_model: 'claude-x', builder_version: 'd3b_1', verifier_version: 'd3v_1',
+  interpretation: { review: ['t9 is a reference size'] } as DrawingModelRow['interpretation'],
+  verification: {
+    version: 'd3v_1', mismatches: ['the front view v1: 3 of its 40 lines are not on the solid'],
+    views: [{ checked: true }, { checked: false }], sizes: [{ ok: true }, { ok: true }, { ok: false }],
+  },
+  step_path: 'u/p/bom-items/i1/3d/2_part-from-drawing.step', approved_by: null, approved_at: null, adopted_at: null,
+  created_at: '2026-12-13T10:00:00.000Z', finished_at: '2026-12-13T10:01:30.000Z', ...over,
+});
+
+describe('a solid built from a drawing', () => {
+  it('is verified only when the verifier and the interpretation leave nothing for an engineer', () => {
+    expect(builtStatus({ status: 'verified', reason: null }, { review: [] })).toEqual({ status: 'verified', reason: null });
+    expect(builtStatus({ status: 'verified', reason: null }, { review: ['the hole t4 is placed by no printed dimension'] }))
+      .toEqual({ status: 'needs_review', reason: "The drawing's interpretation needs an engineer: the hole t4 is placed by no printed dimension" });
+    expect(builtStatus({ status: 'needs_review', reason: 'the solid weighs 12 g, the sheet prints 11 g' }, { review: [] }))
+      .toEqual({ status: 'needs_review', reason: 'the solid weighs 12 g, the sheet prints 11 g' });
+  });
+
+  it('never takes another word of the engine for verified', () => {
+    for (const status of ['Verified', 'ok', 'not_built', '']) expect(builtStatus({ status, reason: null }, { review: [] }).status).toBe('needs_review');
+  });
+
+  it('shows what was checked and what an engineer must look at', () => {
+    const view = drawingModelView(row(), { file2dPath: 'u/p/bom-items/i1/2d/1_part.pdf', fileStepPath: null }, 'https://signed', Date.parse('2026-12-13T10:02:00Z'));
+    expect(view).toMatchObject({
+      status: 'needs_review', current: true, adopted: false, stepUrl: 'https://signed',
+      mismatches: ['the front view v1: 3 of its 40 lines are not on the solid'], review: ['t9 is a reference size'],
+      views: { checked: 1, of: 2 }, sizes: { checked: 2, of: 3 },
+      versions: { sheet: 'sheet_v2', interpreter: 'd3i_1', model: 'claude-x', builder: 'd3b_1', verifier: 'd3v_1' },
+    });
+  });
+
+  it('is the part model only while the part still reads that STEP, and current only for the drawing the part has now', () => {
+    const adopted = row({ status: 'verified', adopted_at: '2026-12-13T10:02:00Z' });
+    expect(drawingModelView(adopted, { file2dPath: adopted.drawing_path, fileStepPath: adopted.step_path }, null).adopted).toBe(true);
+    expect(drawingModelView(adopted, { file2dPath: adopted.drawing_path, fileStepPath: 'u/p/bom-items/i1/3d/9_own.step' }, null).adopted).toBe(false);
+    expect(drawingModelView(adopted, { file2dPath: 'u/p/bom-items/i1/2d/3_newer.pdf', fileStepPath: adopted.step_path }, null).current).toBe(false);
+  });
+
+  it('a build left building past its time is shown failed, to be started again', () => {
+    const building = row({ status: 'building', reason: null, finished_at: null, created_at: '2026-12-13T10:00:00.000Z' });
+    const start = Date.parse(building.created_at);
+    expect(drawingModelView(building, {}, null, start + 60_000).status).toBe('building');
+    expect(drawingModelView(building, {}, null, start + BUILD_STALE_MS + 1)).toMatchObject({ status: 'failed', reason: 'The build stopped before it finished: build it again.' });
+  });
+});
+
+describe('which parts are built from their drawing', () => {
+  const drawing = { file2dPath: 'u/p/bom-items/i1/2d/1_part.pdf' };
+  it('a part with only a drawing', () => expect(buildRefusal(drawing, [])).toBeNull());
+  it('not a part without a drawing, a board, or a part with its own model', () => {
+    expect(buildRefusal({}, [])).toBe('The part has no drawing to build a solid from.');
+    expect(buildRefusal({ ...drawing, fileBoardPath: 'b.zip' }, [])).toMatch(/board/);
+    expect(buildRefusal({ ...drawing, file3dPath: 'own.step', fileStepPath: 'own.step' }, [])).toMatch(/its own 3D model/);
+    expect(buildRefusal({ ...drawing, file3dPath: 'mesh.glb' }, [])).toMatch(/its own 3D model/);
+  });
+  it('again, when its model is a solid built from its drawing', () => {
+    expect(buildRefusal({ ...drawing, file3dPath: 'mesh.glb', fileStepPath: 'built.step' }, ['built.step'])).toBeNull();
+  });
+});
+
+describe('the STEP file name', () => {
+  it('is the part name made safe, marked as built from the drawing', () => {
+    expect(stepFileName('Housing [T-16] / rev B')).toBe('Housing-T-16-rev-B-from-drawing.step');
+    expect(stepFileName('')).toBe('part-from-drawing.step');
+    expect(stepFileName(undefined)).toBe('part-from-drawing.step');
+  });
+});
