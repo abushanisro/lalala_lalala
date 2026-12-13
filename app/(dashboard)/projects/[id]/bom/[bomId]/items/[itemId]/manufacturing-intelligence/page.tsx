@@ -180,6 +180,7 @@ import { Mark } from '@/components/ui/status-mark';
 import { useApplyScenario, type ScenarioApplicationResult } from '@/lib/api/hooks/useApplyScenario';
 import { useMachiningNeed } from '@/lib/api/hooks/useFeatureTolerances';
 import { useMHRPickerRows, useMHRRecord, useMHRRegions } from '@/lib/api/hooks/useMHR';
+import { partSetupSeconds } from '@/lib/cam/nc-programs';
 import { routeMachineDrift } from '@/lib/costing/applied-route';
 import { isMultiSpindleItem } from '@/lib/costing/multi-spindle-view';
 import { isRollFormingItem } from '@/lib/costing/roll-forming-view';
@@ -7476,7 +7477,8 @@ function AnalysisTabsPanel({
             <div className="p-3">
               <NcProgramsSection itemId={item.id} onToolpath={onToolpath} autoGenerate fromDrawing={!item.file3dPath && !item.fileStepPath && !!item.file2dPath}
                 routeSetups={fmtSetups(summaryForPartTab?.setupCount, summaryForPartTab?.setupsByMachine)}
-                routeMachines={summaryForPartTab?.setupsByMachine ?? null} />
+                routeMachines={summaryForPartTab?.setupsByMachine ?? null}
+                partSetupS={partSetupSeconds(summaryForPartTab?.processLines)} />
             </div>
           ) : (
             <p className="p-3 text-xs text-muted-foreground">CAM toolpaths are for machined parts: this part&apos;s process is not machining.</p>

@@ -16905,6 +16905,35 @@
         ]
       }
     },
+    "/api/v1/bom-items/{id}/nc-toolpaths": {
+      "get": {
+        "operationId": "NcToolpathsController_list_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The toolpaths of all the part's generated NC programs, in setup order, each with its program's id: one engine call for every setup",
+        "tags": [
+          "BOM Items"
+        ]
+      }
+    },
     "/api/v1/bom-items/{id}/nre": {
       "get": {
         "operationId": "BOMItemsController_getNre_v1",

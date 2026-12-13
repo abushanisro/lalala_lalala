@@ -1,8 +1,8 @@
-import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { isGeneratedProgram, type NcProgram, type Toolpath } from '@/lib/cam/nc-programs';
 
-import { apiClient } from '../client';
+import { ApiError, apiClient } from '../client';
 import { analysisStatusKey } from './useAnalysisStatus';
 import { useAuthEnabledWith } from './useAuthEnabled';
 
@@ -75,26 +75,38 @@ export function useRemoveNcProgram(itemId: string) {
   });
 }
 
-/** The toolpaths of several programs at once (all of a part's setups, played together): each read and kept as useNcToolpath keeps it. */
-export function useNcToolpaths(itemId: string | undefined, programIds: readonly string[]) {
-  const enabled = useAuthEnabledWith(!!itemId && programIds.length > 0);
-  return useQueries({
-    queries: programIds.map((programId) => ({
-      queryKey: [...programsKey(itemId), programId, 'toolpath'] as const,
-      queryFn: () => apiClient.get<Toolpath>(`/nc-programs/${programId}/toolpath`, { timeout: 200_000 }),
-      enabled,
-      staleTime: Infinity,
-      retry: false,
-    })),
-    combine: joinedResults,
-  });
-}
+/**
+ * The engine is busy (it answers a few calls a minute in all, and says 503 when it refused one): asked again twice, after 15 s and 45 s,
+ * so a playback is not left unread for a moment's load. Anything else is not asked again.
+ */
+const busyRetry = (count: number, error: unknown): boolean => count < 2 && error instanceof ApiError && (error.status === 503 || error.status === 429);
+const busyDelay = (attempt: number): number => (attempt === 0 ? 15_000 : 45_000);
 
-/** Every toolpath once all are read (in the order asked), whether any is still being read, and the first error. */
-function joinedResults(results: readonly { data?: Toolpath | undefined; isLoading: boolean; error: unknown }[]) {
-  const read = results.flatMap((r) => (r.data ? [r.data] : []));
-  const data = read.length === results.length ? read : undefined;
-  return { data, isLoading: results.some((r) => r.isLoading), error: results.find((r) => r.error)?.error ?? null };
+/**
+ * The toolpaths of all the part's generated setups (played together), in the order of `programIds`: read in one call for every setup
+ * (GET bom-items/:id/nc-toolpaths, one engine call), and kept as each program's own toolpath too, so a setup shown alone is not read
+ * again. `data` is set once every program asked for is answered; a program the answer misses is an error, not a short playback.
+ */
+export function useNcToolpaths(itemId: string | undefined, programIds: readonly string[]) {
+  const queryClient = useQueryClient();
+  const enabled = useAuthEnabledWith(!!itemId && programIds.length > 0);
+  const query = useQuery({
+    // The ids are in the key: a new generation (new programs) is read anew.
+    queryKey: [...programsKey(itemId), 'toolpaths', programIds.join(',')] as const,
+    queryFn: async () => {
+      const { toolpaths } = await apiClient.get<{ toolpaths: { programId: string; toolpath: Toolpath }[] }>(`/bom-items/${itemId ?? ''}/nc-toolpaths`, { timeout: 300_000 });
+      for (const t of toolpaths) queryClient.setQueryData([...programsKey(itemId), t.programId, 'toolpath'], t.toolpath);
+      const byId = new Map(toolpaths.map((t) => [t.programId, t.toolpath]));
+      const ordered = programIds.flatMap((id) => { const tp = byId.get(id); return tp ? [tp] : []; });
+      if (ordered.length !== programIds.length) throw new Error("The setups' toolpaths changed while they were read: read them again.");
+      return ordered;
+    },
+    enabled,
+    staleTime: Infinity, // kept programs do not change; a new generation has new ids
+    retry: busyRetry,
+    retryDelay: busyDelay,
+  });
+  return { data: query.data, isLoading: query.isLoading, error: query.error, refetch: query.refetch, isFetching: query.isFetching };
 }
 
 /** A kept program's toolpath; asked for only when it is shown on the model. */
@@ -104,6 +116,7 @@ export function useNcToolpath(itemId: string | undefined, programId: string | nu
     queryFn: () => apiClient.get<Toolpath>(`/nc-programs/${programId ?? ''}/toolpath`, { timeout: 200_000 }),
     enabled: useAuthEnabledWith(!!itemId && !!programId),
     staleTime: Infinity, // a kept program does not change
-    retry: false,
+    retry: busyRetry,
+    retryDelay: busyDelay,
   });
 }

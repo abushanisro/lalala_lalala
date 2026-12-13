@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { allSetups, assumedValues, formatSeconds, generatedTotal, isCurrentGenerated, isGeneratedProgram, joinToolpaths, machineOverCam, type NcProgram, operationColour, programOnRoute, toViewer, toolAt, type Toolpath } from '@/lib/cam/nc-programs';
+import { allSetups, assumedValues, partSetupSeconds, formatSeconds, generatedTotal, isCurrentGenerated, isGeneratedProgram, joinToolpaths, machineOverCam, type NcProgram, operationColour, programOnRoute, toViewer, toolAt, type Toolpath } from '@/lib/cam/nc-programs';
 
 describe('an NC program on the part page', () => {
   it('times read as people read them', () => {
@@ -249,5 +249,18 @@ describe('all the generated setups as one job', () => {
     const all = allSetups([second, first]);
     if (!all) throw new Error('no setups');
     expect(joinToolpaths(all.setups.map((e) => ({ toolpath: { ...path(10, [0, 0, 1], 0), frame: 'xyz' as const }, ops: e.ops })), all.result.operations)).toBeNull();
+  });
+});
+
+describe("the part's setup time from its cost", () => {
+  it('adds up the route\'s Part Setup lines (one a machine), in seconds', () => {
+    expect(partSetupSeconds([{ process: '3 Axis Mill', cycleTimeMin: 9.18 }, { process: 'Part Setup', cycleTimeMin: 154 / 60 }])).toBeCloseTo(154);
+    expect(partSetupSeconds([{ process: 'Part Setup', cycleTimeMin: 1 }, { process: 'Part Setup', cycleTimeMin: 2 }])).toBeCloseTo(180);
+  });
+
+  it('is nothing without a costed Part Setup line', () => {
+    expect(partSetupSeconds(undefined)).toBeNull();
+    expect(partSetupSeconds([{ process: 'Drilling', cycleTimeMin: 1 }])).toBeNull();
+    expect(partSetupSeconds([{ process: 'Part Setup', cycleTimeMin: Number.NaN }])).toBeNull();
   });
 });
