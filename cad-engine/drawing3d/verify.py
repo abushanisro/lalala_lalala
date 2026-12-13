@@ -11,10 +11,14 @@ imports the builder or its solver):
               another is the solid turned a quarter), starting from the one turn of the solid that fits the sheet best.
   sizes       every printed dimension measures on the solid: between the projected edges its arrows stop on, across
               the circle its leader points at, the count of holes it names. Exactly: to EXACT_MM.
+  threads     a thread callout's leader points at a hole of the solid along the view, from the thread's minor to its
+              major diameter (ISO 68-1 basic profile: a model draws a tapped hole at its drill), through when printed
+              THRU, at least as long as a printed thread length, as many such holes as the callout counts.
   evidence    no coordinate of the solid was placed by the drawing's scale (the builder's own evidence).
 
-Anything that cannot be checked (a section or detail view, an angle, a thread, a size not tied to any line, a view not
-in line with another) is listed and keeps the solid at `needs_review`: unchecked is never taken as right.
+Anything that cannot be checked (a section or detail view, an angle, a depth, a thread with no pitch printed, a size not
+tied to any line, a view not in line with another) is listed and keeps the solid at `needs_review`: unchecked is never
+taken as right.
 
 Coordinates: sheet points (origin top left, y down) on the sheet side; millimetres on the solid side, each view in its
 own (right, up) frame.
@@ -590,6 +594,162 @@ def _count_holes(laid: _Laid, diameter: float) -> int:
 
 
 # ---------------------------------------------------------------------------------------------------------------------
+# Threads: the hole a thread callout names
+# ---------------------------------------------------------------------------------------------------------------------
+
+# An internal thread's basic minor diameter is D1 = D - 2 x 5/8 H, with H = sqrt(3)/2 P the height of the fundamental
+# triangle (ISO 68-1; the same 60-degree basic profile for unified threads, ASME B1.1). A solid models a tapped hole as
+# a plain bore somewhere from D1 (the thread's crests) to D (its roots): CAD hole tools draw the tap drill, about D - P.
+MINOR_PER_PITCH = 1.25 * math.sqrt(3) / 2
+_METRIC = re.compile(r"\bM\s*(?P<d>\d+(?:[.,]\d+)?)(?:\s*[xX×]\s*(?P<p>\d+(?:[.,]\d+)?))?")
+_UNIFIED = re.compile(r"(?:(?P<num>\d+)\s*/\s*(?P<den>\d+)|#\s*(?P<no>\d+)|(?P<inch>\d+(?:\.\d+)?))\s*-\s*(?P<tpi>\d+)"
+                      r"\s*(?P<series>UNC|UNF|UNEF|UNS|UN)\b", re.IGNORECASE)
+# A length printed after the designation: the thread's length (a class such as 6H or 2B is no length).
+_THREAD_LENGTH = re.compile(r"(?:↧|\bDP\.?|\bDEPTH|\bDEEP)?\s*(?<![\w.])(\d{1,4}(?:[.,]\d{1,6})?)(?![\w.])")
+
+
+@dataclass
+class _ThreadCall:
+    major: float              # D, mm
+    pitch: float              # P, mm
+    through: bool
+    length: Optional[float]   # the thread's length, when printed
+
+    @property
+    def minor(self) -> float:
+        return self.major - MINOR_PER_PITCH * self.pitch
+
+
+def _thread_call(text: str) -> Optional[_ThreadCall]:
+    """A thread callout's sizes ("3X M4x0.7 THRU", "M6x1 - 6H 10", "1/4-20 UNC"), or None when its pitch is not
+    printed (a coarse metric thread written "M6": its pitch is a table's, not the sheet's)."""
+    upper = text.upper()
+    metric = _METRIC.search(text)
+    if metric and metric.group("p"):
+        major, pitch, rest = float(metric.group("d").replace(",", ".")), float(metric.group("p").replace(",", ".")), text[metric.end():]
+    else:
+        unified = _UNIFIED.search(text)
+        if not unified:
+            return None
+        if unified.group("num"):
+            inches = int(unified.group("num")) / int(unified.group("den"))
+        elif unified.group("no"):
+            inches = 0.060 + 0.013 * int(unified.group("no"))      # ASME B1.1: a numbered size's basic major diameter
+        else:
+            inches = float(unified.group("inch"))
+        major, pitch, rest = 25.4 * inches, 25.4 / int(unified.group("tpi")), text[unified.end():]
+    through = "THRU" in upper
+    found = None if through else _THREAD_LENGTH.search(re.sub(r"\b\d+[A-Za-z]{1,2}\b", " ", rest))
+    return _ThreadCall(major, pitch, through, float(found.group(1).replace(",", ".")) if found else None)
+
+
+@dataclass
+class _Bore:
+    point: np.ndarray        # on its axis
+    axis: np.ndarray         # unit
+    radius: float
+    length: float            # along the axis, at full radius
+    through: bool
+    start: float = 0.0       # where it runs along its axis, from its point
+    end: float = 0.0
+
+
+def _bores(shape: Any) -> list[_Bore]:
+    """The solid's holes: cylindrical faces with the material outside them (patches of one bore joined), that go all
+    the way round."""
+    from OCC.Core.BRepAdaptor import BRepAdaptor_Surface
+    from OCC.Core.BRepTools import breptools
+    from OCC.Core.GeomAbs import GeomAbs_Cylinder
+    from OCC.Core.IntCurvesFace import IntCurvesFace_ShapeIntersector
+    from OCC.Core.TopAbs import TopAbs_FACE, TopAbs_REVERSED
+    from OCC.Core.TopExp import TopExp_Explorer
+    from OCC.Core.TopoDS import topods
+    from OCC.Core.gp import gp_Dir, gp_Lin, gp_Pnt
+
+    groups: dict[tuple, dict[str, Any]] = {}
+    explorer = TopExp_Explorer(shape, TopAbs_FACE)
+    while explorer.More():
+        face = topods.Face(explorer.Current())
+        explorer.Next()
+        surface = BRepAdaptor_Surface(face)
+        if surface.GetType() != GeomAbs_Cylinder:
+            continue
+        cyl = surface.Cylinder()
+        # A direct cylinder's normal points away from its axis: the solid's outward normal points toward the axis (the
+        # material is outside: a hole) when the face is reversed. An indirect one the other way round.
+        if (face.Orientation() == TopAbs_REVERSED) != cyl.Direct():
+            continue
+        raw = np.array([cyl.Axis().Direction().X(), cyl.Axis().Direction().Y(), cyl.Axis().Direction().Z()])
+        axis = raw if raw[np.argmax(np.abs(raw))] > 0 else -raw       # one sign for both ways along one axis
+        loc = np.array([cyl.Location().X(), cyl.Location().Y(), cyl.Location().Z()])
+        foot = loc - np.dot(loc, axis) * axis                     # where the axis line crosses the plane through 0
+        u0, u1, v0, v1 = breptools.UVBounds(face)
+        along = np.dot(loc, axis) + np.array([v0, v1]) * float(np.dot(raw, axis))
+        key = (round(cyl.Radius(), 6), *np.round(axis, 9), *np.round(foot, 6))
+        g = groups.setdefault(key, {"point": foot, "axis": axis, "radius": cyl.Radius(), "sweep": 0.0, "t": []})
+        g["sweep"] += u1 - u0
+        g["t"] += [float(along.min()), float(along.max())]
+    out = []
+    for g in groups.values():
+        if g["sweep"] < 0.97 * 2.0 * math.pi:
+            continue
+        # Through: no bottom. The axis meets no face of the solid along the hole or just past either end, as far as a
+        # drill point's cone reaches (118 degrees: 0.6 r; 0.75 r to spare). Material further on, across a cavity the
+        # hole opens into, is another wall: the hole is still through its own.
+        p, a, t0, t1, rad = g["point"], g["axis"], min(g["t"]), max(g["t"]), g["radius"]
+        hits = IntCurvesFace_ShapeIntersector()
+        hits.Load(shape, 1e-7)
+        hits.Perform(gp_Lin(gp_Pnt(*map(float, p)), gp_Dir(*map(float, a))), t0 - 0.75 * rad, t1 + 0.75 * rad)
+        out.append(_Bore(p, a, rad, t1 - t0, hits.NbPnt() == 0, t0, t1))
+    return out
+
+
+def _check_thread(laid: _Laid, bores: list[_Bore], leader: dict[str, Any], call: _ThreadCall,
+                  count: int) -> tuple[Optional[float], str]:
+    """The hole a thread callout's leader points at: a bore along the view's direction whose drawn circle (its drill,
+    or the thread's major arc) the arrow tip touches, sized between the thread's minor and major diameters, through
+    or long enough as printed, and as many such holes as the callout counts. Answers the bore's diameter."""
+    frame = laid.fit.frame
+    d, r, u = (np.array(v, dtype=float) for v in (frame.d, frame.r, frame.u))
+    tol = LINE_TOL_PT * laid.mm
+    tip = laid.sheet_to_view(leader["x"], leader["y"])
+
+    def in_view(b: _Bore) -> np.ndarray:
+        # The axis seen end on, in the view's (right, up) mm: where sheet_to_view puts the sheet.
+        return np.array([np.dot(b.point, r), np.dot(b.point, u)])
+
+    def sized(b: _Bore) -> bool:
+        return abs(abs(np.dot(b.axis, d)) - 1.0) <= 1e-9 and call.minor - EXACT_MM <= 2 * b.radius <= call.major + EXACT_MM
+
+    here = [b for b in bores if sized(b) and call.minor / 2 - tol <= np.hypot(*(in_view(b) - tip)) <= call.major / 2 + tol]
+    if not here:
+        return None, f"no hole from Ø{call.minor:.4g} to Ø{call.major:.4g} (the thread's minor and major diameters) where its leader points"
+    if len({(round(b.radius, 9), *np.round(in_view(b), 6)) for b in here}) != 1:
+        return None, "more than one hole where its leader points"
+    bore = here[0]
+    if call.through and not bore.through:
+        return None, "printed THRU: the hole is not open along its axis"
+    if not call.through and call.length is not None and bore.length < call.length - EXACT_MM:
+        return None, f"the hole is {bore.length:.6g} long: shorter than the thread's {call.length:g}"
+
+    def alike(b: _Bore) -> bool:
+        # One callout's holes: the same size, the same way, all through or all blind (a blind one's length may differ
+        # where it starts on a curved face: each is checked against the thread's length on its own).
+        return (abs(b.radius - bore.radius) <= EXACT_MM / 2 and abs(abs(np.dot(b.axis, d)) - 1.0) <= 1e-9
+                and b.through == bore.through)
+
+    seen: list[np.ndarray] = []
+    for b in bores:
+        if alike(b) and not any(np.hypot(*(in_view(b) - k)) <= tol for k in seen):
+            if not call.through and call.length is not None and b.length < call.length - EXACT_MM:
+                return None, f"one of its holes is {b.length:.6g} long: shorter than the thread's {call.length:g}"
+            seen.append(in_view(b))
+    if len(seen) != count:
+        return None, f"{count} printed, {len(seen)} such holes on the solid seen in {laid.view['id']}"
+    return 2 * bore.radius, ""
+
+
+# ---------------------------------------------------------------------------------------------------------------------
 # The pictorial view and the printed mass: the whole part at once
 # ---------------------------------------------------------------------------------------------------------------------
 
@@ -772,7 +932,7 @@ def _verify(shape: Any, sheet: dict[str, Any], interpretation: dict[str, Any],
     if checked_views < 2 and not (form == "revolve" and checked_views == 1 and _turned_about_one_axis(shape)):
         mismatches.append("fewer than two views of the sheet check the solid: its depth is not confirmed")
 
-    sizes = _check_sizes(sheet, interpretation, laid)
+    sizes = _check_sizes(sheet, interpretation, laid, _bores(shape))
     for s in sizes:
         if not s["ok"]:
             mismatches.append(f"{s['text']} ({s['token']}): " + (s["why"] or f"measures {s['measured']:.6g} on the solid, printed {s['printed']:g}"))
@@ -924,7 +1084,17 @@ def _turned_about_one_axis(shape: Any) -> bool:
     return all(abs(abs(n[0] * d.X() + n[1] * d.Y() + n[2] * d.Z()) - 1.0) <= 1e-9 for n in planes)
 
 
-def _check_sizes(sheet: dict[str, Any], interpretation: dict[str, Any], laid: dict[str, _Laid]) -> list[dict[str, Any]]:
+def _view_at(sheet: dict[str, Any], leader: dict[str, Any]) -> Optional[str]:
+    """The view whose box holds a leader's arrow tip (its pen's width to spare), when its target names none."""
+    for v in sheet.get("views", []):
+        x0, y0, x1, y1 = v["box"]
+        if x0 - LINE_TOL_PT <= leader["x"] <= x1 + LINE_TOL_PT and y0 - LINE_TOL_PT <= leader["y"] <= y1 + LINE_TOL_PT:
+            return v["id"]
+    return None
+
+
+def _check_sizes(sheet: dict[str, Any], interpretation: dict[str, Any], laid: dict[str, _Laid],
+                 bores: list[_Bore]) -> list[dict[str, Any]]:
     """Every printed size of the part: each dimension and leader's token, and every size the interpretation names."""
     tokens = {t["id"]: t for t in sheet.get("tokens", [])}
     segments = {s["id"]: s for s in sheet.get("segments", [])}
@@ -964,7 +1134,19 @@ def _check_sizes(sheet: dict[str, Any], interpretation: dict[str, Any], laid: di
             continue
         done.add(t["id"])
         target = segments.get(leader.get("target") or "")
-        view = target.get("view") if target else None
+        view = target.get("view") if target else _view_at(sheet, leader)
+        if t["kind"] == "thread":
+            call = _thread_call(t.get("text", ""))
+            here = laid.get(view or "")
+            if call is None:
+                row(t, view, None, "a thread with no pitch printed is not measured")
+            elif here is None:
+                row(t, view, None, "its view is not checked against the solid")
+            else:
+                measured, why = _check_thread(here, bores, leader, call, t.get("count") or 1)
+                out.append({"token": t["id"], "text": t.get("text", ""), "view": view, "printed": t.get("thread"),
+                            "measured": None if measured is None else round(measured, 6), "ok": not why, "why": why})
+            continue
         if t["kind"] not in ("diameter", "radius"):
             row(t, view, None, f"a {t['kind']} is not measured yet")
             continue
