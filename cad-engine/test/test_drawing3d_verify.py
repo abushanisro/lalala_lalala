@@ -2,7 +2,7 @@
 
 A right solid must come out `verified`, and a solid that is wrong in any way the sheet can show (a size a micron off, a
 hole moved, missing or added, a rounded edge no orthographic view shows, a printed mass it does not weigh) must stay at
-`needs_review`. The sheets are written by the tests in the engine's sheet_v1 form (see test_drawing3d_build.py), drawn
+`needs_review`. The sheets are written by the tests in the engine's sheet_v2 form (see test_drawing3d_build.py), drawn
 a little off their printed sizes as a real sheet's scale leaves them.
 """
 import copy
@@ -166,14 +166,124 @@ def test_a_coordinate_placed_by_the_scale_keeps_the_solid_at_review():
     assert any("placed by the drawing's scale" in m for m in verdict.mismatches)
 
 
-def test_a_section_or_detail_view_is_not_taken_as_checked():
+@pytest.mark.parametrize("role, why", [("section", "the section view v3: no cutting line on the sheet for it"),
+                                       ("detail", "the detail view v3 is not checked against the solid")])
+def test_a_section_with_no_cutting_line_or_a_detail_view_is_not_taken_as_checked(role, why):
     sheet, interp = _plate_sheet()
     sheet["views"].append(_view(3, [300, 100, 320, 120]))
     sheet["segments"] += _rect(20, 300, 100, 320, 120, "v3")
-    interp["views"].append({"view": "v3", "role": "section", "sectionOf": "v1", "labelToken": None})
+    interp["views"].append({"view": "v3", "role": role, "sectionOf": "v1", "labelToken": None})
     verdict = verify(_box_with_hole(), sheet, interp)
     assert verdict.status == "needs_review"
-    assert any("section view v3 is not checked" in m for m in verdict.mismatches)
+    assert why in verdict.mismatches
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Section views: the solid cut where the sheet's cutting line runs
+# ---------------------------------------------------------------------------------------------------------------------
+
+def _sectioned(sight=(-1.0, 0.0), label="SECTION A-A", role="section"):
+    """The 5:1 plate with a second hole, Ø4 at 30 from the left and 12 below the top, and its side view drawn as
+    SECTION A-A: the front view cut square across 20 from the left, between the holes, and seen along the arrows. Seen
+    leftward (the arrows' way, sight -x), the cut keeps the Ø6 hole's half: its walls lie behind the cut face, dashed,
+    and the Ø4 hole is gone (a plain side view would show both holes' walls)."""
+    sheet, interp = _exact_plate()
+    k, fx, fy = 5.0, 100.0, 100.0
+    sheet["segments"].append({"id": "s12", "kind": "circle", "style": "visible", "view": "v1", "cx": fx + 30 * k, "cy": fy + 12 * k, "r": 2 * k})
+    sheet["tokens"] += [{"id": "t7", "text": label, "box": [0, 0, 1, 1], "kind": "note"},
+                        {"id": "t8", "text": "A", "box": [0, 0, 1, 1], "kind": "note"},
+                        {"id": "t9", "text": "A", "box": [0, 0, 1, 1], "kind": "note"}]
+    sheet["sections"] = [{"id": "x1", "letter": "A", "view": "v1", "x0": fx + 20 * k, "y0": fy + 20 * k + 10,
+                          "x1": fx + 20 * k, "y1": fy - 10, "sight": list(sight), "tokens": ["t8", "t9"]}]
+    interp["views"] = [{"view": "v1", "role": "front", "sectionOf": None, "labelToken": None},
+                       {"view": "v2", "role": role, "sectionOf": "v1" if role == "section" else None,
+                        "labelToken": "t7" if role == "section" else None}]
+    return sheet, interp
+
+
+def _two_holes():
+    return _box_with_hole(holes=((10.0, 8.0, 3.0), (30.0, 12.0, 2.0)))
+
+
+def test_a_section_view_is_the_solid_cut_where_its_line_runs_seen_along_its_arrows():
+    sheet, interp = _sectioned()
+    verdict = verify(_two_holes(), sheet, interp)
+    assert verdict.status == "verified", verdict.mismatches
+    v2 = next(v for v in verdict.views if v["view"] == "v2")
+    assert v2["cut"] == {"line": "x1", "letter": "A", "of": "v1", "toward": [1, 0, 0], "at": 20.0, "drawnAt": 20.0, "onFeature": True}
+    assert v2["explained"] == v2["sheetLines"] == 6 and v2["undrawn"] == []
+    assert next(s for s in verdict.sizes if s["token"] == "t6")["measured"] == 5.0     # a size on the section measures
+
+
+def test_a_section_seen_the_other_way_is_not_the_drawing():
+    sheet, interp = _sectioned(sight=(1.0, 0.0))
+    verdict = verify(_two_holes(), sheet, interp)
+    assert verdict.status == "needs_review"
+    assert any(m.startswith("the section view v2: ") and "not on the cut solid" in m for m in verdict.mismatches), verdict.mismatches
+
+
+def test_a_pocket_only_the_section_shows_is_not_verified():
+    """A pocket in the back face, across the cutting line: the front and side views would show it only dashed (a
+    hidden edge need not be drawn), but cut through, its walls are edges seen: the section must draw them."""
+    from OCC.Core.BRepAlgoAPI import BRepAlgoAPI_Cut
+    from OCC.Core.BRepPrimAPI import BRepPrimAPI_MakeBox
+    from OCC.Core.gp import gp_Pnt
+
+    sheet, interp = _sectioned()
+    pocket = BRepPrimAPI_MakeBox(gp_Pnt(18.0, -4.0, -5.0), 4.0, 2.0, 2.0).Shape()
+    verdict = verify(BRepAlgoAPI_Cut(_two_holes(), pocket).Shape(), sheet, interp)
+    assert verdict.status == "needs_review"
+    v2 = next(v for v in verdict.views if v["view"] == "v2")
+    assert v2["undrawn"], v2
+    assert all(v["undrawn"] == [] for v in verdict.views if v["view"] != "v2")
+
+
+@pytest.mark.parametrize("label, why", [
+    ("SECTION B-B", "the section view v2: no cutting line on the sheet for it"),
+    ("SECTION A-B", "the section view v2: no cutting line on the sheet for it"),
+])
+def test_a_section_is_the_cutting_line_its_label_names(label, why):
+    sheet, interp = _sectioned(label=label)
+    interp["views"][1]["sectionOf"] = "v4"                     # nor is it found by a view the sheet does not cut
+    verdict = verify(_two_holes(), sheet, interp)
+    assert verdict.status == "needs_review"
+    assert why in verdict.mismatches
+
+
+def test_a_section_named_in_another_view_than_its_line_is_not_checked():
+    sheet, interp = _sectioned()
+    interp["views"][1]["sectionOf"] = "v2"
+    verdict = verify(_two_holes(), sheet, interp)
+    assert "the section view v2: its cutting line A-A is drawn in the view v1, not in v2" in verdict.mismatches
+
+
+def test_a_cutting_line_whose_section_is_not_checked_keeps_the_solid_at_review():
+    sheet, interp = _sectioned(role="right")
+    verdict = verify(_two_holes(), sheet, interp)
+    assert verdict.status == "needs_review"
+    assert verdict.mismatches == ["the sheet cuts the view v1 at A-A, and no section view of it is checked"]
+
+
+def test_a_section_drawn_as_a_picture_is_named_so():
+    """A program may place a shaded section as an image with no lines: nothing in a picture is read."""
+    sheet, interp = _sectioned(role="right")
+    label = next(t for t in sheet["tokens"] if t["id"] == "t7")
+    label["box"] = [420.0, 230.0, 480.0, 240.0]
+    sheet["pictures"] = [[400.0, 120.0, 500.0, 220.0]]
+    verdict = verify(_two_holes(), sheet, interp)
+    assert verdict.mismatches == ["the sheet cuts the view v1 at A-A, and its section view is drawn as a picture, not as lines: it cannot be checked"]
+    sheet["pictures"] = [[100.0, 100.0, 400.0, 220.0]]               # a picture under the views' lines is a shading
+    assert verify(_two_holes(), sheet, interp).mismatches == ["the sheet cuts the view v1 at A-A, and no section view of it is checked"]
+
+
+def test_a_section_is_drawn_through_the_feature_its_line_is_drawn_on():
+    """A line drawn a little off a hole's axis cuts the hole on its axis: a bore cut off it would measure narrower."""
+    sheet, interp = _sectioned()
+    sheet["sections"][0]["x0"] = sheet["sections"][0]["x1"] = 100.0 + 30 * 5.0 + 0.4      # 0.08 mm off the Ø4 axis
+    sheet["sections"][0]["sight"] = [1.0, 0.0]
+    verdict = verify(_two_holes(), sheet, interp)
+    v2 = next(v for v in verdict.views if v["view"] == "v2")
+    assert v2["cut"]["at"] == 30.0 and v2["cut"]["onFeature"] and v2["cut"]["toward"] == [-1, 0, 0]
 
 
 @pytest.mark.parametrize("kind, text", [("angle", "45°"), ("thread", "M6")])

@@ -1,6 +1,6 @@
 """Stage 3b of the drawing-to-solid reconstruction: the part's body built from one view's outline and printed dimensions.
 
-In: the sheet (stage 1, `sheet_v1`) and the interpretation (stage 2, `d3i_1`): which view shows the body's profile, and
+In: the sheet (stage 1, `sheet_v2`) and the interpretation (stage 2, `d3i_1`): which view shows the body's profile, and
 whether the body is a profile pushed straight through (`extrude`) or turned about an axis (`revolve`).
 
   extrude  the profile view's outline, less its through holes, pushed through by the body's depth. The depth is the

@@ -233,6 +233,94 @@ def test_a_stroked_arrowhead_outline_is_not_geometry():
     assert len(outlined["segments"]) == len(plain["segments"])
 
 
+def _cut_plate(cut):
+    """The plate's two views and its height dimension, and a cutting line (`cut`, drawn by the test) across them."""
+    return (
+        _frame() + _text(570, 530, "SCALE 1:1") + _text(570, 562, "THIRD ANGLE PROJECTION")
+        + _box(100, 200, 244, 272, THICK) + _circle(172, 236, 18, THICK) + _box(320, 200, 350, 272, THICK)
+        + _stroke([(96, 200), (66, 200)], THIN) + _stroke([(96, 272), (66, 272)], THIN)
+        + _stroke([(70, 200), (70, 272)], THIN) + _head((70, 200), (0, -1)) + _head((70, 272), (0, 1))
+        + _text(67, 246, "25.4", angle=90) + cut
+    )
+
+
+CHAIN = (12, 2, 2, 2)
+
+
+def _ended(x, top, bottom, toward, letters=("A", "A")):
+    """A vertical cutting line at x from top to bottom, a short stem out of each end with an arrowhead at its far end
+    pointing `toward` (the direction of sight), a letter beyond each head."""
+    out = _stroke([(x, top), (x, bottom)], THIN, dash=CHAIN)
+    for y, letter in zip((top, bottom), letters):
+        out += _stroke([(x, y), (x + 12 * toward, y)], THIN) + _head((x + 20 * toward, y), (toward, 0))
+        out += _text(x + 32 * toward - 4, y + 4, letter, size=10)
+    return out
+
+
+def test_a_cutting_line_with_its_arrows_and_letters_is_a_section_of_the_view_it_crosses():
+    sheet = _read(_cut_plate(_ended(172, 184, 288, -1)))
+    (cut,) = sheet["sections"]
+    letters = [t["id"] for t in sheet["tokens"] if t["text"] == "A"]
+    assert cut == {"id": "x1", "letter": "A", "view": "v1", "x0": pytest.approx(172, abs=0.01), "y0": pytest.approx(288, abs=0.01),
+                   "x1": pytest.approx(172, abs=0.01), "y1": pytest.approx(184, abs=0.01), "sight": [-1.0, 0.0], "tokens": letters}
+    assert sheet["leaders"] == []                                  # the stems are no leaders
+
+
+def test_arrowheads_on_the_cutting_line_point_the_way_it_is_seen():
+    """Heads touching the line from outside, their stems behind them (another program's way): the same reading."""
+    cut = _stroke([(88, 236), (256, 236)], THIN, dash=CHAIN)
+    for x in (92, 252):
+        cut += _stroke([(x, 262), (x, 236)], THICK) + _head((x, 236), (0, -1), length=10)
+        cut += _text(x - 14, 262, "B", size=10)
+    (got,) = _read(_cut_plate(cut))["sections"]
+    assert (got["letter"], got["view"], got["sight"]) == ("B", "v1", [0.0, -1.0])
+    assert (got["x0"], got["y0"], got["x1"], got["y1"]) == pytest.approx((92, 236, 252, 236), abs=0.01)
+
+
+@pytest.mark.parametrize("cut", [
+    _ended(172, 184, 288, -1, letters=("A", "B")),                 # two letters: two lines, not one
+    _ended(172, 184, 288, -1, letters=("A", "")),                  # one letter
+    _ended(172, 184, 250, -1),                                     # a line that stops inside the view
+    _ended(290, 184, 288, -1),                                     # a line between views, through none
+])
+def test_what_is_not_one_named_cutting_line_through_one_view_is_no_section(cut):
+    assert _read(_cut_plate(cut))["sections"] == []
+
+
+def test_a_corner_cut_by_a_chamfer_is_three_lines_not_an_arc():
+    """Two long edges either side of a short 45-degree chamfer bend as evenly as an arc's chords and their four ends lie
+    near one circle; each long edge would span 75 and 91 degrees of it, more than a corner may turn: lines."""
+    pieces = _pieces(_Stroke([(686.52, 219.36), (686.52, 198.78), (685.08, 197.4), (660.96, 197.4)], THICK, ()))
+    assert [p.kind for p in pieces] == ["line", "line", "line"]
+
+
+def test_a_picture_placed_on_the_page_is_kept_as_its_box_and_not_read():
+    image = f"q 120 0 0 80 400 {H - 280} cm BI /W 1 /H 1 /CS /G /BPC 8 ID \x80 EI Q\n"
+    sheet, plain = _read(_plate() + image), _read(_plate())
+    assert sheet["pictures"] == [pytest.approx([400, 200, 520, 280], abs=0.01)] and plain["pictures"] == []
+    assert sheet["segments"] == plain["segments"] and sheet["views"] == plain["views"]
+
+
+def _beside(values):
+    """Two short dimensions side by side at 1:1: 10 mm (28.35 pt) at y 406 and 3 mm (8.5 pt) at y 420, the first value
+    written nearer the second's arrows than its own (its own still in reach) and the second value beside them."""
+    ten, three = 10.0 / MM_PER_POINT, 3.0 / MM_PER_POINT
+    return (_stroke([(560, 406), (560 + ten, 406)], THIN) + _head((560, 406), (-1, 0)) + _head((560 + ten, 406), (1, 0))
+            + _stroke([(600, 420), (600 + three, 420)], THIN) + _head((600, 420), (-1, 0)) + _head((600 + three, 420), (1, 0))
+            + _text(597, 414, values[0]) + _text(622, 423, values[1]))
+
+
+@pytest.mark.parametrize("values, swapped", [(("10.00", "3.00"), True), (("10.00", "4.00"), False)])
+def test_a_value_nearer_its_neighbours_arrows_takes_its_own_when_both_then_agree(values, swapped):
+    sheet = _read(_plate() + _beside(values))
+    by_text = {_token_named(sheet, text)["id"]: text for text in values}
+    spans = {by_text[d["token"]]: round(d["span"] * MM_PER_POINT, 3) for d in sheet["dimensions"] if d["token"] in by_text}
+    if swapped:
+        assert spans == {"10.00": 10.0, "3.00": 3.0}
+    else:                                   # the value left over is not the other pair's size: nothing moves
+        assert spans == {"10.00": 3.0}
+
+
 def _chords(cx, cy, r, start, sweep, n):
     return [(cx + r * math.cos(math.radians(start + sweep * i / n)), cy + r * math.sin(math.radians(start + sweep * i / n)))
             for i in range(n + 1)]
