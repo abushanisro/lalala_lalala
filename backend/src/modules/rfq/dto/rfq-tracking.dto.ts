@@ -1,4 +1,4 @@
-import { IsString, IsUUID, IsArray, IsOptional, IsNumber, IsBoolean, IsEnum, ValidateNested, Min } from 'class-validator';
+import { IsString, IsUUID, IsArray, IsOptional, IsNumber, IsEnum, ValidateNested, Min } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 
@@ -104,23 +104,6 @@ export class CreateRfqTrackingDto {
   parts: RfqTrackingPartDto[];
 }
 
-export class UpdateVendorResponseDto {
-  @ApiProperty({ description: 'Whether vendor has responded' })
-  @IsBoolean()
-  responded: boolean;
-
-  @ApiPropertyOptional({ description: 'Quote amount if responded', minimum: 0 })
-  @IsOptional()
-  @IsNumber()
-  @Min(0)
-  quoteAmount?: number;
-
-  @ApiPropertyOptional({ description: 'Lead time in days if responded', minimum: 1 })
-  @IsOptional()
-  @IsNumber()
-  @Min(1)
-  leadTimeDays?: number;
-}
 
 export class UpdateTrackingStatusDto {
   @ApiProperty({ 

@@ -95,37 +95,3 @@ function generateSessionId(): string {
   return `ses_${timestamp}_${random}`;
 }
 
-/**
- * Hook for components that need to track specific operations
- */
-export function useOperationTracing() {
-  const { getContext } = useCorrelationContext();
-
-  const trackOperation = async <T>(
-    operationName: string,
-    operation: () => Promise<T>,
-    metadata?: Record<string, any>
-  ): Promise<T> => {
-    const context = getContext();
-    const startTime = performance.now();
-
-    try {
-      return await operation();
-    } catch (error) {
-      const duration = performance.now() - startTime;
-
-      // Log failed operation with correlation context
-      console.error(`[TRACE] ${operationName} FAILED`, {
-        ...context && correlationManager.getLogMetadata(),
-        duration: `${duration.toFixed(2)}ms`,
-        success: false,
-        error: error instanceof Error ? error.message : 'Unknown error',
-        ...metadata
-      });
-
-      throw error;
-    }
-  };
-
-  return { trackOperation };
-}

@@ -58,42 +58,6 @@ export type SupplierEvaluation = {
   updatedAt: string;
 };
 
-export type CreateSupplierEvaluationData = {
-  vendorId: string;
-  projectId?: string;
-  bomItemId?: string;
-  processId: string; // REQUIRED: Process context
-  materialAvailabilityScore?: number;
-  equipmentCapabilityScore?: number;
-  processFeasibilityScore?: number;
-  qualityCertificationScore?: number;
-  financialStabilityScore?: number;
-  capacityScore?: number;
-  leadTimeScore?: number;
-  quotedCost?: number;
-  marketAverageCost?: number;
-  costCompetitivenessScore?: number;
-  vendorRatingScore?: number;
-  evaluationRound?: number;
-  evaluatorNotes?: string;
-  recommendationStatus?: RecommendationStatus;
-};
-
-export type UpdateSupplierEvaluationData = {
-  materialAvailabilityScore?: number;
-  equipmentCapabilityScore?: number;
-  processFeasibilityScore?: number;
-  qualityCertificationScore?: number;
-  financialStabilityScore?: number;
-  capacityScore?: number;
-  leadTimeScore?: number;
-  quotedCost?: number;
-  marketAverageCost?: number;
-  costCompetitivenessScore?: number;
-  vendorRatingScore?: number;
-  evaluatorNotes?: string;
-  recommendationStatus?: RecommendationStatus;
-};
 
 export type SupplierEvaluationQuery = {
   vendorId?: string;
@@ -123,12 +87,3 @@ export async function getSupplierEvaluations(
 // VENDOR PROCESS CAPABILITIES (Industry-standard)
 // ============================================================================
 
-export type VendorCapability = {
-  vendor_id: string;
-  vendor_name: string;
-  vendor_code: string;
-  equipment_available: string[];
-  capacity_per_month: number;
-  lead_time_days: number;
-  certifications: string[];
-};

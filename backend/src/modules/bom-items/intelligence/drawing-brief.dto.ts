@@ -104,27 +104,3 @@ export interface DrawingBrief {
   extractionWarnings: string[];    // anything the model flagged as uncertain
 }
 
-export const UNAVAILABLE_DRAWING_BRIEF: DrawingBrief = {
-  available: false,
-  source: 'unavailable',
-  extractedAt: null,
-  extractionModel: null,
-  sourceFilePath: null,
-  drawingNumber: null,
-  revision: null,
-  title: null,
-  scale: null,
-  material: null,
-  heatTreatment: null,
-  surfaceTreatment: null,
-  hardness: null,
-  generalTolerance: null,
-  datums: [],
-  dimensions: [],
-  gdt: [],
-  surfaceFinishes: [],
-  threads: [],
-  holes: [],
-  notes: [],
-  extractionWarnings: [],
-};

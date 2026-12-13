@@ -213,30 +213,3 @@ export class CustomValidationPipe extends NestValidationPipe implements PipeTran
   }
 }
 
-/**
- * Pre-configured validation pipes for different use cases
- */
-export const ValidationPipes = {
-  // For request bodies - strict validation
-  body: new CustomValidationPipe({
-    transform: true,
-    whitelist: true,
-    forbidNonWhitelisted: true,
-  }),
-  
-  // For query parameters - lenient validation
-  query: new CustomValidationPipe({
-    transform: true,
-    whitelist: true,
-    forbidNonWhitelisted: false,
-    skipMissingProperties: true,
-  }),
-  
-  // For path parameters - minimal validation
-  param: new CustomValidationPipe({
-    transform: true,
-    whitelist: true,
-    forbidNonWhitelisted: false,
-    skipMissingProperties: false,
-  }),
-};

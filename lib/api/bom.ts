@@ -47,16 +47,6 @@ export type CreateBOMData = {
 
 export type UpdateBOMData = Partial<Omit<CreateBOMData, 'projectId'>>;
 
-export type CreateBOMItemData = {
-  materialId: string;
-  quantity: number;
-  referenceDesignator?: string;
-  notes?: string;
-  level?: number;
-  position?: number;
-};
-
-export type UpdateBOMItemData = Partial<CreateBOMItemData>;
 
 export type BOMQuery = {
   projectId?: string;

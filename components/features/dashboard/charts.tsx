@@ -278,34 +278,6 @@ export function ProjectTrendChart({ projects }: { projects: any[] }) {
   );
 }
 
-export function EfficiencyGaugeChart({ efficiency }: { efficiency: number }) {
-  const data = [
-    { name: 'Efficiency', value: efficiency },
-    { name: 'Remaining', value: 100 - efficiency }
-  ];
-
-  return (
-    <div className="h-32">
-      <ResponsiveContainer width="100%" height="100%">
-        <PieChart accessibilityLayer={false}>
-          <Pie
-            data={data}
-            cx="50%"
-            cy="50%"
-            startAngle={180}
-            endAngle={0}
-            innerRadius={40}
-            outerRadius={60}
-            dataKey="value"
-          >
-            <Cell fill="hsl(var(--chart-1))" />
-            <Cell fill="hsl(var(--muted))" />
-          </Pie>
-        </PieChart>
-      </ResponsiveContainer>
-    </div>
-  );
-}
 
 // Manufacturing Analytics Dashboard Charts
 export function ManufacturingPerformanceChart({ modules }: { modules: any[] }) {

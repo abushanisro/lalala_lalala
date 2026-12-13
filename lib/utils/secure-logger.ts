@@ -332,12 +332,3 @@ export function createSecureLogger(context: string): SecureLogger {
   return new SecureLogger(context);
 }
 
-/**
- * Utility functions for backward compatibility
- */
-export const secureLogging = {
-  maskSensitiveData,
-  sanitizeHeaders,
-  sanitizeData,
-  hashId,
-};

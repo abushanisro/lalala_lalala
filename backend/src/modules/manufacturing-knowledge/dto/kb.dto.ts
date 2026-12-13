@@ -70,35 +70,6 @@ export interface PartFamilyRoutingTemplate {
   created_at: string;
 }
 
-export interface MachineProcessMapping {
-  id: string;
-  feature_type: string;
-  process_key: string;
-  machine_type: string;
-  applies_to_family: string | null;
-  applies_when: Record<string, any> | null;
-  priority: number;
-  is_required: boolean;
-  notes: string | null;
-  is_system: boolean;
-  owner_id: string | null;
-  created_at: string;
-}
-
-export interface ProcessPlanFeedback {
-  id: string;
-  bom_item_id: string;
-  owner_id: string;
-  ai_process_sequence: string[];
-  ai_machines: Record<string, string> | null;
-  engineer_sequence: string[];
-  engineer_machines: Record<string, string> | null;
-  correction_reason: string | null;
-  part_family: string | null;
-  material: string | null;
-  is_training_candidate: boolean;
-  created_at: string;
-}
 
 export interface RouteIssue {
   ruleId: string;
@@ -144,19 +115,4 @@ export interface CreateProcessRoutingRuleDto {
   suggestedFix?: string;
 }
 
-export interface SubmitFeedbackDto {
-  bomItemId: string;
-  aiProcessSequence: string[];
-  aiMachines?: Record<string, string>;
-  engineerSequence: string[];
-  engineerMachines?: Record<string, string>;
-  correctionReason?: string;
-  partFamily?: string;
-  material?: string;
-}
 
-export interface ValidateRouteDto {
-  processSequence: string[];
-  partFamily: string;
-  machineAssignments?: Record<string, string>;
-}

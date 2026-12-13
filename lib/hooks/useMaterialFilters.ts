@@ -21,13 +21,6 @@ export interface MaterialFilterState {
   limit?: number;
 }
 
-export interface MaterialFilterOptions {
-  availableLocations: string[];
-  availableYears: number[];
-  costRange: { min: number; max: number };
-  densityRange: { min: number; max: number };
-  temperatureRange: { min: number; max: number };
-}
 
 export interface UseMaterialFiltersProps {
   initialFilters?: Partial<MaterialFilterState>;

@@ -147,14 +147,6 @@ export type VendorsResponse = {
   limit: number;
 };
 
-export type VendorPerformance = {
-  vendorId: string;
-  totalOrders: number;
-  onTimeDeliveryRate: number;
-  qualityScore: number;
-  averageLeadTime: number;
-  costCompetitiveness: number;
-};
 
 export type CsvImportResult = {
   message: string;
