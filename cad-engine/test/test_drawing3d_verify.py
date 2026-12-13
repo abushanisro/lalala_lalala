@@ -8,6 +8,7 @@ a little off their printed sizes as a real sheet's scale leaves them.
 import copy
 import math
 import os
+import re
 import sys
 
 import numpy as np
@@ -186,7 +187,7 @@ def test_a_size_that_is_not_measured_keeps_the_solid_at_review(kind, text):
 
 
 @pytest.mark.parametrize("token", [
-    {"text": "M6x1", "kind": "thread", "thread": "M6x1"},           # a thread prints no value, only its designation
+    {"text": "M6", "kind": "thread", "thread": "M6"},               # a thread prints no value; this one not its pitch
     {"text": "DP 4", "kind": "depth", "value": 4.0},
 ])
 def test_a_size_with_no_measure_yet_is_never_skipped(token):
@@ -205,6 +206,108 @@ def test_a_geometric_tolerance_sizes_nothing():
     verdict = verify(_box_with_hole(), sheet, interp)
     assert verdict.status == "verified", verdict.mismatches
     assert all(s["token"] != "t9" for s in verdict.sizes)
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Thread callouts: the hole the callout names
+# ---------------------------------------------------------------------------------------------------------------------
+
+def _tapped(text, drill=2.5):
+    """The 5:1 plate's hole tapped: drawn at its drill (radius `drill`, as the solid models it), called out `text`."""
+    sheet, interp = _exact_plate()
+    k = 5.0
+    for seg in sheet["segments"]:
+        if seg["id"] == "s9":
+            seg["r"] = drill * k
+        if seg["id"] in ("s10", "s11"):                      # the hole's walls seen from the side
+            seg["y0"] = seg["y1"] = 100.0 + (8.0 + (drill if seg["id"] == "s11" else -drill)) * k
+    token = next(t for t in sheet["tokens"] if t["id"] == "t3")
+    token.clear()
+    count = re.match(r"(\d+)\s*[xX]\s", text)                     # as the sheet reader counts "2X"
+    token.update({"id": "t3", "text": text, "box": [0, 0, 1, 1], "kind": "thread", "thread": text,
+                  "count": int(count.group(1)) if count else None})
+    interp["features"][0]["sizeTokens"] = []
+    return sheet, interp
+
+
+def _thread_row(verdict):
+    return next(s for s in verdict.sizes if s["token"] == "t3")
+
+
+def test_a_tapped_hole_modelled_at_its_drill_is_the_thread_it_is_called():
+    sheet, interp = _tapped("M6x1 - 6H THRU")
+    verdict = verify(_box_with_hole(holes=((10.0, 8.0, 2.5),)), sheet, interp)
+    assert verdict.status == "verified", verdict.mismatches
+    assert _thread_row(verdict)["measured"] == 5.0
+
+
+@pytest.mark.parametrize("holes, text, why", [
+    (((10.0, 8.0, 2.25),), "M6x1 THRU", "no hole from Ø4.917 to Ø6"),      # Ø4.5: below the thread's minor diameter
+    (((10.0, 8.0, 2.5),), "2X M6x1 THRU", "2 printed, 1 such holes"),
+    (((10.0, 8.0, 2.5),), "M8x1.25 THRU", "no hole from Ø6.647 to Ø8"),
+])
+def test_a_hole_that_is_not_the_called_thread_is_not_verified(holes, text, why):
+    sheet, interp = _tapped(text)
+    verdict = verify(_box_with_hole(holes=holes), sheet, interp)
+    assert verdict.status == "needs_review"
+    assert why in _thread_row(verdict)["why"], _thread_row(verdict)
+
+
+def _blind(depth, r=2.5):
+    """The plate with a blind hole from its front face, `depth` deep at full radius, a 118-degree drill point below."""
+    from OCC.Core.BRepAlgoAPI import BRepAlgoAPI_Cut, BRepAlgoAPI_Fuse
+    from OCC.Core.BRepPrimAPI import BRepPrimAPI_MakeCone, BRepPrimAPI_MakeCylinder
+    from OCC.Core.gp import gp_Ax2, gp_Dir, gp_Pnt
+
+    tip = r / math.tan(math.radians(59))
+    drill = BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(10, -8, -depth), gp_Dir(0, 0, 1)), r, depth + 1).Shape()
+    drill = BRepAlgoAPI_Fuse(drill, BRepPrimAPI_MakeCone(gp_Ax2(gp_Pnt(10, -8, -depth - tip), gp_Dir(0, 0, 1)), 0.0, r, tip).Shape()).Shape()
+    return BRepAlgoAPI_Cut(_box_with_hole(holes=()), drill).Shape()
+
+
+def test_a_blind_hole_is_neither_thru_nor_shorter_than_its_thread():
+    sheet, interp = _tapped("M6x1 THRU")
+    assert "not open along its axis" in _thread_row(verify(_blind(3.0), sheet, interp))["why"]
+    sheet, interp = _tapped("M6x1 - 6H ↧4")
+    assert "shorter than the thread's 4" in _thread_row(verify(_blind(3.0), sheet, interp))["why"]
+    sheet, interp = _tapped("M6x1 - 6H ↧3")
+    assert _thread_row(verify(_blind(3.0), sheet, interp))["ok"]
+
+
+def test_a_hole_through_a_wall_into_a_cavity_is_through():
+    """A hole through a box's top wall into its closed cavity: the cavity's floor on the hole's axis is another wall."""
+    from OCC.Core.BRepAlgoAPI import BRepAlgoAPI_Cut
+    from OCC.Core.BRepPrimAPI import BRepPrimAPI_MakeBox, BRepPrimAPI_MakeCylinder
+    from OCC.Core.gp import gp_Ax2, gp_Dir, gp_Pnt
+    from drawing3d.verify import _bores
+
+    box = BRepAlgoAPI_Cut(BRepPrimAPI_MakeBox(40, 40, 30).Shape(), BRepPrimAPI_MakeBox(gp_Pnt(5, 5, 5), 30, 30, 20).Shape()).Shape()
+    box = BRepAlgoAPI_Cut(box, BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(20, 20, 24), gp_Dir(0, 0, 1)), 1.65, 7).Shape()).Shape()
+    (hole,) = _bores(box)
+    assert hole.through and hole.length == pytest.approx(5.0, abs=1e-9) and hole.radius == pytest.approx(1.65)
+
+
+@pytest.mark.parametrize("text, expected", [
+    ("3X M4x0.7 THRU", (4.0, 0.7, True, None)),
+    ("2X M4x0.7 6.00", (4.0, 0.7, False, 6.0)),
+    ("M3x0.5 - 6H", (3.0, 0.5, False, None)),                      # a class is no length
+    ("1/4-20 UNC", (6.35, 1.27, False, None)),
+    ("#10-32 UNF-2B ↧8", (4.826, 25.4 / 32, False, 8.0)),           # ASME B1.1: #10 is 0.190 in
+])
+def test_a_thread_callout_reads_its_sizes(text, expected):
+    from drawing3d.verify import _thread_call
+
+    call = _thread_call(text)
+    assert (call.major, call.pitch, call.through, call.length) == pytest.approx(expected)
+    assert call.minor == pytest.approx(call.major - 1.082532 * call.pitch, abs=1e-6)
+
+
+def test_a_coarse_thread_without_its_pitch_is_not_measured():
+    from drawing3d.verify import _thread_call
+
+    assert _thread_call("M6") is None
+    sheet, interp = _tapped("M6 THRU")
+    assert "no pitch printed" in _thread_row(verify(_box_with_hole(holes=((10.0, 8.0, 2.5),)), sheet, interp))["why"]
 
 
 def test_a_check_that_cannot_run_fails_closed():
