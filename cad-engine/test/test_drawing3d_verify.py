@@ -185,6 +185,28 @@ def test_a_size_that_is_not_measured_keeps_the_solid_at_review(kind, text):
     assert any(s["token"] == "t9" and not s["ok"] for s in verdict.sizes)
 
 
+@pytest.mark.parametrize("token", [
+    {"text": "M6x1", "kind": "thread", "thread": "M6x1"},           # a thread prints no value, only its designation
+    {"text": "DP 4", "kind": "depth", "value": 4.0},
+])
+def test_a_size_with_no_measure_yet_is_never_skipped(token):
+    sheet, interp = _plate_sheet()
+    sheet["tokens"].append({"id": "t9", "box": [0, 0, 1, 1], **token})
+    sheet["leaders"].append({"token": "t9", "x": 112, "y": 106, "target": "s9"})
+    verdict = verify(_box_with_hole(), sheet, interp)
+    assert verdict.status == "needs_review"
+    assert any(s["token"] == "t9" and not s["ok"] for s in verdict.sizes)
+
+
+def test_a_geometric_tolerance_sizes_nothing():
+    sheet, interp = _plate_sheet()
+    sheet["tokens"].append({"id": "t9", "text": "0.05", "box": [0, 0, 1, 1], "kind": "geometric", "value": 0.05})
+    sheet["leaders"].append({"token": "t9", "x": 100, "y": 104, "target": "s1"})
+    verdict = verify(_box_with_hole(), sheet, interp)
+    assert verdict.status == "verified", verdict.mismatches
+    assert all(s["token"] != "t9" for s in verdict.sizes)
+
+
 def test_a_check_that_cannot_run_fails_closed():
     sheet, interp = _plate_sheet()
     del sheet["segments"]

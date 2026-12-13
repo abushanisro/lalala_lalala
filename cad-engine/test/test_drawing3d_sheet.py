@@ -149,6 +149,33 @@ def test_a_leader_names_the_circle_its_arrowhead_touches():
     assert leader["mmPerPt"] == pytest.approx(MM_PER_POINT, rel=1e-3) and leader["agrees"] is True
 
 
+def _control_frame(x, y, value, datums=("A",), cell=20.0):
+    """A feature control frame as a CAD program draws it: a row of cells of thin lines, the first holding the
+    characteristic's symbol (flatness: a parallelogram drawn as lines), then the tolerance value, then datum letters."""
+    out = _box(x, y, x + cell, y + cell, THIN)
+    out += _stroke([(x + 4, y + 14), (x + 7, y + 6), (x + 16, y + 6), (x + 13, y + 14)], THIN, close=True)
+    value_x1 = x + cell + 34
+    out += _stroke([(x + cell, y), (value_x1, y), (value_x1, y + cell), (x + cell, y + cell)], THIN)
+    out += _text(x + cell + 4, y + 14, value)
+    at = value_x1
+    for letter in datums:
+        out += _stroke([(at, y), (at + cell, y), (at + cell, y + cell), (at, y + cell)], THIN) + _text(at + 6, y + 14, letter)
+        at += cell
+    return out
+
+
+def test_a_value_in_a_feature_control_frame_is_a_geometric_tolerance_not_a_size():
+    sheet = _read(_plate() + _control_frame(400, 120, "0.05") + _control_frame(400, 160, "0.1", datums=()))
+    assert [t["kind"] for t in sheet["tokens"] if t["text"] in ("0.05", "0.1")] == ["geometric", "geometric"]
+    assert _token_named(sheet, "0.05")["value"] == 0.05            # the tolerance itself is kept
+    assert _token_named(sheet, "50.8")["kind"] == "linear"        # the plate's own sizes are untouched
+
+
+def test_a_value_boxed_alone_is_a_basic_dimension_and_stays_a_size():
+    sheet = _read(_plate() + _box(400, 120, 440, 140, THIN) + _text(406, 134, "32.5"))
+    assert _token_named(sheet, "32.5")["kind"] == "linear"
+
+
 def test_a_dimension_that_is_not_its_span_is_flagged_and_kept():
     sheet = _read(_plate(width_text="60"))
     wrong = next(d for d in sheet["dimensions"] if d["token"] == _token_named(sheet, "60")["id"])

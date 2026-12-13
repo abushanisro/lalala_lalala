@@ -133,6 +133,18 @@ describe("the model's answer, checked against the sheet", () => {
     expect(got.review).toContain('The answer pointed at 4 ids that are not on the sheet; they were left out.');
   });
 
+  it('never sizes from a geometric tolerance (a value in a feature control frame)', () => {
+    const withFrame = sheet();
+    withFrame.tokens.push({ id: 't11', text: '0.05', box: [300, 120, 320, 128], kind: 'geometric', value: 0.05 });
+    const got = interpretationFromAi(disc({
+      features: [
+        { kind: 'pocket', view: 'v1', sizeTokens: ['t11', 't4'], placeTokens: [], countToken: null, onAxis: false, through: false, stated: 'pocket', unsure: false },
+      ],
+    }), withFrame);
+    expect(got.features[0].sizeTokens).toEqual(['t4']);
+    expect(got.review).toContain('Feature 1 (pocket, "pocket") points at t11 ("0.05"), a geometric tolerance, which sizes nothing.');
+  });
+
   it('never sizes from text that is no number, and sends a reference size, a table value or a disagreeing dimension to review', () => {
     const got = interpretationFromAi(disc({
       features: [

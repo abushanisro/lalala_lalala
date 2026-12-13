@@ -210,6 +210,7 @@ export function interpretationFromAi(raw: unknown, sheet: ReadSheet): DrawingInt
       if (at == null || out.includes(at)) continue;
       const token = tokens.get(at)!;
       if (token.value == null) { review.push(`${what} points at ${at} ("${token.text}"), which is no size.`); continue; }
+      if (token.kind === 'geometric') { review.push(`${what} points at ${at} ("${token.text}"), a geometric tolerance, which sizes nothing.`); continue; }
       if (token.reference) review.push(`${what} is sized by ${at} ("${token.text}"), a reference dimension.`);
       if (token.inTable) review.push(`${what} is sized by ${at} ("${token.text}"), a value in a table.`);
       const arrowed = dimensionOf.get(at) ?? leaderOf.get(at);
