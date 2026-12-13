@@ -60,6 +60,8 @@ THREAD_ARC_DEG = (200.0, 330.0)
 # A centre mark drawn with even dashes reads as a dashed line: one through a drawn circle's centre, at least this share
 # of its diameter long, is taken as the circle's centre line.
 CENTRE_MARK_SHARE = 0.8
+# A view is laid on the solid from at most this many circles of the solid as large as the view's largest circle.
+START_CIRCLES = 8
 # Views the solid is checked against; the others are skipped (isometric, not a view) or keep it at review.
 ORTHOGRAPHIC = ("front", "top", "bottom", "left", "right", "rear")
 PICTORIAL = ("isometric",)
@@ -255,6 +257,13 @@ class _ViewLines:
     hidden: list[tuple[str, np.ndarray]]
     not_edges: list[str] = field(default_factory=list)   # dashed lines that run past the view's outline
     segments: dict[str, dict[str, Any]] = field(default_factory=dict)
+    cache: dict[str, Any] = field(default_factory=dict)  # lookups of the sheet's own points, the same for every frame tried
+
+    def circles(self) -> list[tuple[np.ndarray, float]]:
+        """The view's visible whole circles (view mm), largest first."""
+        out = [(np.array([s["cx"] * self.mm, -s["cy"] * self.mm]), s["r"] * self.mm) for s in self.segments.values()
+               if s.get("style") == "visible" and s["kind"] in ("circle", "arc") and _whole(s)]
+        return sorted(out, key=lambda c: -c[1])
 
 
 def _view_lines(sheet: dict[str, Any], view: dict[str, Any], step_pt: float) -> _ViewLines:
@@ -310,30 +319,52 @@ def _fit(lines: _ViewLines, proj: _Projection, ref: Frame, frame: Frame) -> _Fit
 
 def _compare(lines: _ViewLines, vis: list[np.ndarray], hid: list[np.ndarray], smooth: list[np.ndarray], frame: Optional[Frame],
              circles: Optional[list[tuple[np.ndarray, float]]] = None) -> _Fit:
-    """The view's lines against the solid's projected edges (view mm, not yet laid on the view): laid by the middles
-    of what each shows, every sheet line must lie on an edge and every sharp edge seen must be drawn."""
+    """The view's lines against the solid's projected edges (view mm, not yet laid on the view): laid where most of the
+    solid lies on the view's lines, every sheet line must lie on an edge and every sharp edge seen must be drawn."""
     tol = LINE_TOL_PT * lines.mm
-    sheet_vis = np.concatenate([p for _, p in lines.visible]) if lines.visible else np.zeros((0, 2))
+    if "vis" not in lines.cache:
+        sheet_vis = np.concatenate([p for _, p in lines.visible]) if lines.visible else np.zeros((0, 2))
+        lines.cache.update(vis=sheet_vis, index=_index(sheet_vis, 6 * tol), near=_Near(sheet_vis, tol))
+    sheet_vis, index, sheet_near = lines.cache["vis"], lines.cache["index"], lines.cache["near"]
     model_vis = np.concatenate(vis) if vis else np.zeros((0, 2))
     if not len(sheet_vis) or not len(model_vis):
         return _Fit(frame, np.zeros(2), 0.0)
-    # Laid on the view by the middles of what each shows, then moved by the median gap of near points (twice).
-    shift = (sheet_vis.min(0) + sheet_vis.max(0)) / 2 - (model_vis.min(0) + model_vis.max(0)) / 2
-    index = _index(sheet_vis, 6 * tol)
-    for _ in range(2):
-        gaps = []
-        for p in model_vis[:: max(1, len(model_vis) // 600)]:
+    # Laid on the view from a start, then moved by the median gap of near points (twice). The starts: the middles of
+    # what each shows, and the centre of the view's largest circle on each circle of the solid that size (dimension
+    # lines drawn in the outline's pen move a view's middle; on a regular grid of holes a start that far off settles
+    # on the wrong row). The start that lays the most of the solid's points on the sheet's lines is taken.
+    sample = model_vis[:: max(1, len(model_vis) // 600)]
+    starts = [(sheet_vis.min(0) + sheet_vis.max(0)) / 2 - (model_vis.min(0) + model_vis.max(0)) / 2]
+    drawn_circles = lines.circles()
+    if drawn_circles and circles:
+        centre, radius = drawn_circles[0]
+        for c, r in circles:
+            start = centre - c
+            if abs(r - radius) <= tol and len(starts) <= START_CIRCLES and all(np.hypot(*(start - o)) > tol for o in starts):
+                starts.append(start)
+    best: Optional[tuple[int, np.ndarray]] = None
+    for shift in starts:
+        for _ in range(2):
+            gaps = []
+            for p in sample:
+                q = _nearest(index, p + shift, 6 * tol)
+                if q is not None:
+                    gaps.append(q - (p + shift))
+            if not gaps:
+                break
+            shift = shift + np.median(np.array(gaps), axis=0)
+        on = 0
+        for p in sample:
             q = _nearest(index, p + shift, 6 * tol)
-            if q is not None:
-                gaps.append(q - (p + shift))
-        if not gaps:
-            break
-        shift = shift + np.median(np.array(gaps), axis=0)
+            on += q is not None and float(np.sum((q - p - shift) ** 2)) <= tol * tol
+        if best is None or on > best[0]:
+            best = (on, shift)
+    assert best is not None
+    shift = best[1]
     all_pts = np.concatenate([model_vis] + hid + smooth) + shift
     seen_pts = np.concatenate([model_vis] + smooth) + shift
     model_all = _Near(all_pts, tol)
     model_seen = _Near(seen_pts, tol)
-    sheet_near = _Near(sheet_vis, tol)
     fit = _Fit(frame, shift, 0.0, seen_pts=seen_pts, all_pts=all_pts)
     for sid, pts in lines.visible:
         fit.sheet_lines += 1
@@ -698,6 +729,7 @@ def _bores(shape: Any) -> list[_Bore]:
         g["sweep"] += u1 - u0
         g["t"] += [float(along.min()), float(along.max())]
     out = []
+    hits: Optional[Any] = None
     for g in groups.values():
         if g["sweep"] < 0.97 * 2.0 * math.pi:
             continue
@@ -705,8 +737,9 @@ def _bores(shape: Any) -> list[_Bore]:
         # drill point's cone reaches (118 degrees: 0.6 r; 0.75 r to spare). Material further on, across a cavity the
         # hole opens into, is another wall: the hole is still through its own.
         p, a, t0, t1, rad = g["point"], g["axis"], min(g["t"]), max(g["t"]), g["radius"]
-        hits = IntCurvesFace_ShapeIntersector()
-        hits.Load(shape, 1e-7)
+        if hits is None:                                          # loaded once: it indexes every face of the solid
+            hits = IntCurvesFace_ShapeIntersector()
+            hits.Load(shape, 1e-7)
         hits.Perform(gp_Lin(gp_Pnt(*map(float, p)), gp_Dir(*map(float, a))), t0 - 0.75 * rad, t1 + 0.75 * rad)
         out.append(_Bore(p, a, rad, t1 - t0, hits.NbPnt() == 0, t0, t1))
     return out
@@ -963,7 +996,8 @@ def _verify(shape: Any, sheet: dict[str, Any], interpretation: dict[str, Any],
     if checked_views < 2 and not (form == "revolve" and checked_views == 1 and _turned_about_one_axis(shape)):
         mismatches.append("fewer than two views of the sheet check the solid: its depth is not confirmed")
 
-    sizes = _check_sizes(sheet, interpretation, laid, _bores(shape))
+    threads = any(t.get("kind") == "thread" for t in sheet.get("tokens", []))
+    sizes = _check_sizes(sheet, interpretation, laid, _bores(shape) if threads else [])
     for s in sizes:
         if not s["ok"]:
             mismatches.append(f"{s['text']} ({s['token']}): " + (s["why"] or f"measures {s['measured']:.6g} on the solid, printed {s['printed']:g}"))
