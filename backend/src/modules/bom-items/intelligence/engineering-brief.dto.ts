@@ -70,12 +70,6 @@ export interface BriefDfm {
   cadDetectedFamily?: string;
 }
 
-/**
- * The process-plan generator's single working currency: retrieval converts
- * every candidate rate into it (queryMhr/queryLhr/queryRawMaterials), so the
- * draft's amounts and the rows persisted from it are in this currency.
- */
-export const PLAN_WORKING_CURRENCY = 'INR' as const;
 
 interface BriefContext {
   /** Digital Factory location the plan is for; null when neither the item nor its organization names one (see warnings). */

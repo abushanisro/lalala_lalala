@@ -322,12 +322,3 @@ export function useBulkUpdateTableRows() {
 // VENDOR PROCESS CAPABILITIES (OEM-Standard Sourcing)
 // ============================================================================
 
-export interface VendorProcessCapability {
-  vendorId: string;
-  vendorName: string;
-  vendorCode: string;
-  equipmentAvailable: string[];
-  capacityPerMonth: number;
-  leadTimeDays: number;
-  certifications: string[];
-}

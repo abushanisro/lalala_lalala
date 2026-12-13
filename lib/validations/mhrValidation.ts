@@ -171,17 +171,3 @@ export const mhrFormSchema = z.object({
 
 export type MHRFormData = z.infer<typeof mhrFormSchema>;
 
-/**
- * Helper function to get user-friendly error messages
- */
-export function getMHRValidationError(error: unknown): string {
-  if (error instanceof z.ZodError) {
-    return error.issues.map(e => `${e.path.join('.')}: ${e.message}`).join('; ');
-  }
-
-  if (error instanceof Error) {
-    return error.message;
-  }
-
-  return 'An unknown validation error occurred';
-}

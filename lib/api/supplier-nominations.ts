@@ -58,14 +58,6 @@ export interface CreateSupplierNominationData {
   }>;
 }
 
-export interface CreateCriteriaData {
-  criteriaName: string;
-  criteriaCategory: string;
-  weightPercentage: number;
-  maxScore?: number;
-  displayOrder?: number;
-  isMandatory?: boolean;
-}
 
 export interface UpdateVendorEvaluationData {
   vendorType?: VendorType;
@@ -110,66 +102,6 @@ export interface EvaluationScore {
 }
 
 // Evaluation Data Types
-export interface EvaluationData {
-  id: string;
-  vendor_id: string;
-  overall_score: number;
-  final_rank: number;
-  overview: {
-    overall_score: number;
-    rank: number;
-    recommendation: Recommendation;
-    risk_level: RiskLevel;
-    evaluation_notes?: string;
-    last_updated: string;
-  };
-  cost_analysis: {
-    score: number;
-    weight_percentage: number;
-    details: any;
-    cost_per_unit?: number;
-    total_cost?: number;
-    cost_competitiveness?: number;
-  };
-  rating_engine: {
-    score: number;
-    weight_percentage: number;
-    details: any;
-    overall_rating?: number;
-    quality_rating?: number;
-    delivery_rating?: number;
-    risk_level: RiskLevel;
-    minor_nc_count?: number;
-    major_nc_count?: number;
-  };
-  capability: {
-    score: number;
-    weight_percentage: number;
-    details: any;
-    manufacturing_capability?: number;
-    process_maturity?: number;
-    equipment_quality?: number;
-  };
-  technical: {
-    score: number;
-    discussion?: string;
-    details: any;
-    feasibility_score?: number;
-    innovation_capacity?: number;
-    technical_capabilities?: any;
-  };
-  criteria_scores: Array<{
-    criterion_id: string;
-    criterion_name: string;
-    category: string;
-    score: number;
-    max_score: number;
-    weighted_score: number;
-    weight_percentage: number;
-    evidence_notes?: string;
-  }>;
-}
-
 export interface VendorEvaluation {
   id: string;
   vendorId: string;
@@ -484,24 +416,11 @@ export interface SupplierRanking {
   overallRank: number;
 }
 
-export interface StoredRanking extends SupplierRanking {
-  netPriceUnit: number;
-  developmentCost: number;
-  leadTimeDays: number;
-  calculatedAt: string;
-}
 
 // ============================================================================
 // EVALUATION SCORES API
 // ============================================================================
 
-export interface EvaluationScores {
-  overall_score: number;
-  cost_score: number;
-  rating_score: number;
-  capability_score: number;
-  overview_score: number;
-}
 
 // ============================================================================
 // APPROVED VENDORS API
@@ -606,27 +525,6 @@ export interface BulkUpdatePartWiseCostAnalysisData {
   baseData?: CreatePartWiseCostBaseData;
 }
 
-export interface PartWiseAnalysisSummary {
-  bomItemId: string;
-  bomItemName: string;
-  partNumber: string;
-  vendorCount: number;
-  vendors: Array<{
-    vendorId: string;
-    netPrice: number;
-    developmentCost: number;
-    leadTime: number;
-    totalScore: number;
-    rank: number;
-  }>;
-  lowestNetPrice: number | null;
-  lowestDevelopmentCost: number | null;
-  shortestLeadTime: number | null;
-  topVendor: {
-    vendorId: string;
-    totalScore: number;
-  } | null;
-}
 
 /**
  * Get approved vendors for a specific BOM part from supplier nominations

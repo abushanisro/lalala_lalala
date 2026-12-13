@@ -357,7 +357,6 @@ class ApiClient {
   }
 
 
-
   private async executeRequest<T>(
     endpoint: string,
     options: RequestOptions = {},
@@ -1445,106 +1444,6 @@ export function createAbortSignal(timeoutMs?: number): {
   };
 }
 
-/**
- * Check if the API is healthy by making a lightweight request
- */
-export async function checkApiHealth(): Promise<{
-  healthy: boolean;
-  responseTime: number;
-  error?: string;
-}> {
-  const startTime = Date.now();
-
-  try {
-    // Use the health endpoint (matches the backend API structure)
-    await apiClient.get('/health', {
-      timeout: 5000,
-      bypassCircuitBreaker: true,
-      retry: false,
-    });
-
-    return {
-      healthy: true,
-      responseTime: Date.now() - startTime,
-    };
-  } catch (error) {
-    return {
-      healthy: false,
-      responseTime: Date.now() - startTime,
-      error: error instanceof ApiError ? error.getUserMessage() : String(error),
-    };
-  }
-}
-
-/**
- * Export metrics for monitoring dashboards
- */
-export function getApiMetrics() {
-  return {
-    request: apiClient.getRequestMetrics(),
-    circuitBreaker: apiClient.getCircuitBreakerMetrics(),
-    timestamp: new Date().toISOString(),
-  };
-}
-
-/**
- * Export detailed metrics with recommendations
- */
-export function getApiDiagnostics() {
-  const metrics = apiClient.getRequestMetrics();
-  const cbMetrics = apiClient.getCircuitBreakerMetrics();
-
-  // Generate recommendations based on metrics
-  const recommendations: string[] = [];
-
-  if (metrics.failureRate > 0.1) {
-    recommendations.push('High failure rate detected. Consider investigating backend health.');
-  }
-
-  if (metrics.totalTimeouts > metrics.totalRequests * 0.05) {
-    recommendations.push(
-      'Elevated timeout rate. Consider increasing timeout values or optimizing backend performance.',
-    );
-  }
-
-  if (cbMetrics.state !== 'CLOSED') {
-    recommendations.push(
-      `Circuit breaker is ${cbMetrics.state}. Service reliability is degraded.`,
-    );
-  }
-
-  // Identify slow endpoints
-  const slowEndpoints: Array<{ endpoint: string; p95: number }> = [];
-  metrics.endpointMetrics.forEach((endpointMetric, key) => {
-    if (endpointMetric.p95ResponseTime > 3000) {
-      slowEndpoints.push({
-        endpoint: key,
-        p95: endpointMetric.p95ResponseTime,
-      });
-    }
-  });
-
-  if (slowEndpoints.length > 0) {
-    recommendations.push(
-      `Slow endpoints detected: ${slowEndpoints.map((e) => `${e.endpoint} (${e.p95}ms)`).join(', ')}`,
-    );
-  }
-
-  return {
-    metrics,
-    circuitBreaker: cbMetrics,
-    recommendations,
-    timestamp: new Date().toISOString(),
-  };
-}
-
-/**
- * Reset all monitoring state (useful for testing)
- */
-export function resetApiMetrics() {
-  requestMetrics.clear();
-  apiClient.resetCircuitBreaker();
-}
 
 // Export utilities
 export { requestMetrics } from './request-metrics';

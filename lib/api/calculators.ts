@@ -82,23 +82,6 @@ export type CalculatorFormula = {
   updatedAt: string;
 };
 
-export type CalculatorExecution = {
-  id: string;
-  calculatorId: string;
-  userId: string;
-  executionName?: string;
-  description?: string;
-  inputValues: Record<string, any>;
-  databaseReferences: Record<string, any>;
-  calculationResults: Record<string, any>;
-  executedAt: string;
-  calculationDurationMs?: number;
-  calculatorVersion: number;
-  tags: string[];
-  projectReference?: string;
-  createdAt: string;
-  updatedAt: string;
-};
 
 // Request Types
 export type CreateCalculatorData = {
@@ -170,35 +153,6 @@ export type ExecuteCalculatorData = {
   itemId?: string;
 };
 
-export type SaveExecutionData = {
-  calculatorId: string;
-  executionName?: string;
-  description?: string;
-  inputValues: Record<string, any>;
-  databaseReferences?: Record<string, any>;
-  calculationResults: Record<string, any>;
-  calculationDurationMs?: number;
-  tags?: string[];
-  projectReference?: string;
-};
-
-export type ValidateFormulaData = {
-  formulaExpression: string;
-  availableFields?: string[];
-  availableFormulas?: string[];
-};
-
-export type ResolveDatabaseFieldData = {
-  dataSource: DataSource;
-  recordId: string;
-  fieldName: string;
-};
-
-export type GetLookupOptionsData = {
-  dataSource: DataSource;
-  search?: string;
-  limit?: number;
-};
 
 // Query Types
 export type CalculatorQuery = {
@@ -232,12 +186,6 @@ export type CalculatorListResponse = {
   hasMore?: boolean;
 };
 
-export type ExecutionListResponse = {
-  executions: CalculatorExecution[];
-  total: number;
-  page: number;
-  limit: number;
-};
 
 export type ExecutionResult = {
   success: boolean;
@@ -247,19 +195,6 @@ export type ExecutionResult = {
   warnings?: string[];
 };
 
-export type FormulaValidationResult = {
-  isValid: boolean;
-  error?: string;
-  ast?: any;
-  detectedFields?: string[];
-  detectedFormulas?: string[];
-};
-
-export type LookupRecord = {
-  id: string;
-  displayLabel: string;
-  metadata?: Record<string, any>;
-};
 
 // ========================================
 // API CLIENT

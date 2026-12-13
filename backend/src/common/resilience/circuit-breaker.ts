@@ -111,9 +111,6 @@ export function breakerFor(service: string): CircuitBreaker {
   return breaker;
 }
 
-export function breakerSnapshots(): BreakerSnapshot[] {
-  return [...breakers.values()].map((b) => b.snapshot());
-}
 
 /**
  * Whether an HTTP call's error means the service is unavailable: no response (refused, reset, DNS, timeout or abort) or

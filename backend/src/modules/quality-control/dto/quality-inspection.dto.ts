@@ -198,69 +198,6 @@ export class UpdateQualityInspectionDto {
   metadata?: Record<string, any>;
 }
 
-class InspectionChecklistResultDto {
-  @ApiProperty()
-  @IsString()
-  checklistItemId: string;
-
-  @ApiProperty({ enum: InspectionResult })
-  @IsEnum(InspectionResult)
-  result: InspectionResult;
-
-  @ApiPropertyOptional()
-  @IsOptional()
-  @IsString()
-  actualValue?: string;
-
-  @ApiPropertyOptional()
-  @IsOptional()
-  @IsString()
-  notes?: string;
-
-  @ApiPropertyOptional()
-  @IsOptional()
-  @IsArray()
-  @IsString({ each: true })
-  attachments?: string[];
-
-  @ApiPropertyOptional()
-  @IsOptional()
-  @IsString()
-  inspectedBy?: string;
-
-  @ApiPropertyOptional()
-  @IsOptional()
-  @IsDateString()
-  inspectedAt?: string;
-}
-
-export class InspectionResultDto {
-  @ApiProperty({ type: [InspectionChecklistResultDto] })
-  @IsArray()
-  @ValidateNested({ each: true })
-  @Type(() => InspectionChecklistResultDto)
-  checklistResults: InspectionChecklistResultDto[];
-
-  @ApiProperty({ enum: InspectionResult })
-  @IsEnum(InspectionResult)
-  overallResult: InspectionResult;
-
-  @ApiPropertyOptional()
-  @IsOptional()
-  @IsString()
-  notes?: string;
-
-  @ApiPropertyOptional()
-  @IsOptional()
-  @IsString()
-  recommendations?: string;
-
-  @ApiPropertyOptional()
-  @IsOptional()
-  @IsArray()
-  @IsString({ each: true })
-  attachments?: string[];
-}
 
 export class QualityInspectionResponseDto {
   @ApiProperty()

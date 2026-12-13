@@ -101,11 +101,6 @@ function SelectionWhy({ selection, fmtRate, currencySymbol }: { selection: Machi
   );
 }
 
-export function confidenceColor(confidence: number): string {
-  if (confidence >= 80) return 'text-emerald-500';
-  if (confidence >= 60) return 'text-amber-500';
-  return 'text-red-500';
-}
 
 function AvailabilityChip({ candidate }: { candidate: MachineCandidate }) {
   const status = candidate.availabilityStatus;

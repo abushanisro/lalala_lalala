@@ -94,51 +94,6 @@ export interface ProcessSubtask {
   remarks?: string;
 }
 
-export interface DailyProductionEntry {
-  id: string;
-  productionLotId: string;
-  productionProcessId?: string;
-  entryDate: string;
-  entryType: 'daily' | 'weekly' | 'shift';
-  plannedQuantity: number;
-  actualQuantity: number;
-  rejectedQuantity: number;
-  reworkQuantity: number;
-  efficiencyPercentage: number;
-  downtimeHours: number;
-  downtimeReason?: string;
-  shift?: string;
-  operatorsCount: number;
-  supervisor?: string;
-  remarks?: string;
-  issuesEncountered?: string;
-  enteredBy: string;
-  createdAt: string;
-  updatedAt: string;
-}
-
-export interface ProductionSummary {
-  totalPlannedQuantity: number;
-  totalActualQuantity: number;
-  totalRejectedQuantity: number;
-  totalReworkQuantity: number;
-  overallEfficiency: number;
-  totalDowntime: number;
-  activeProcesses: number;
-  completedProcesses: number;
-  dailyProduction: {
-    date: string;
-    plannedQuantity: number;
-    actualQuantity: number;
-    efficiency: number;
-  }[];
-  qualityMetrics: {
-    acceptanceRate: number;
-    rejectionRate: number;
-    reworkRate: number;
-    firstPassYield: number;
-  };
-}
 
 // API functions
 const productionPlanningApi = {
