@@ -18,7 +18,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 sys.path.insert(0, os.path.dirname(__file__))
 
 from drawing3d.build import build  # noqa: E402
-from drawing3d.verify import Frame, _project, printed_mass, verify  # noqa: E402
+from drawing3d.verify import Frame, _compare, _project, _ViewLines, printed_mass, verify  # noqa: E402
 from test_drawing3d_build import _dim, _line, _plate, _rect, _shaft, _sheet, _token, _view  # noqa: E402
 
 
@@ -446,6 +446,28 @@ def test_a_view_named_right_but_drawn_below_the_front_is_laid_by_its_name():
     verdict = verify(_box_with_hole(), sheet, interp)
     assert verdict.status == "verified", verdict.mismatches
     assert next(v for v in verdict.views if v["view"] == "v2")["direction"] == "role"
+
+
+def _ring(cx, cy, r, step=0.4):
+    n = max(8, int(2 * math.pi * r / step))
+    a = np.linspace(0.0, 2 * math.pi, n, endpoint=False)
+    return np.stack([cx + r * np.cos(a), cy + r * np.sin(a)], axis=1)
+
+
+def test_a_grid_of_holes_is_laid_on_its_own_holes_when_dimension_lines_move_the_views_middle():
+    """A Ø60 disc with a 4 mm grid of Ø3 holes, drawn at 1:1 around (100, -100) with a dimension line in the outline's
+    pen running 8 mm past its right side: the middle of what the view shows is one pitch off, where every hole lies on
+    its neighbour's. The view is laid from its largest circle on the solid's, and the outline then fits too."""
+    holes = [(x, y) for x in range(-20, 21, 4) for y in range(-20, 21, 4)]
+    solid = [_ring(0, 0, 30)] + [_ring(x, y, 1.5) for x, y in holes]
+    drawn = [_ring(100 + p[0], -100 + p[1], r) for p, r in [((0, 0), 30)] + [((x, y), 1.5) for x, y in holes]]
+    drawn.append(np.stack([np.linspace(130, 138, 21), np.full(21, -100.0)], axis=1))
+    segments = {f"s{i}": {"id": f"s{i}", "kind": "circle", "style": "visible", "view": "v1", "cx": 100 + x, "cy": 100 - y, "r": r}
+                for i, (x, y, r) in enumerate([(0, 0, 30)] + [(x, y, 1.5) for x, y in holes])}
+    lines = _ViewLines({"id": "v1"}, 1.0, [(f"s{i}", p) for i, p in enumerate(drawn)], [], segments=segments)
+    fit = _compare(lines, solid, [], [], None, [(np.zeros(2), 30.0)] + [(np.array(h, float), 1.5) for h in holes])
+    assert fit.shift == pytest.approx([100.0, -100.0], abs=0.05)
+    assert fit.drawn == fit.model_edges
 
 
 def test_frames_beside_each_other_in_third_and_first_angle():
