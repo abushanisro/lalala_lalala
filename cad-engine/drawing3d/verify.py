@@ -629,7 +629,8 @@ def _pictorial(shape: Any, sheet: dict[str, Any], view: dict[str, Any], step_mm:
             "modelEdges": fit.model_edges, "drawn": fit.drawn, "undrawn": fit.undrawn, "notEdges": lines.not_edges}
 
 
-_MASS_VALUE = re.compile(r"(?<![\w.])(\d+(?:[.,]\d+)?)\s*(kg|gms?|grams?|g)\b", re.IGNORECASE)
+# Bounded (a mass has at most 9 digits each side of its point): sheet text comes from an untrusted PDF.
+_MASS_VALUE = re.compile(r"(?<![\w.])(\d{1,9}(?:[.,]\d{1,9})?)[ \t]{0,3}(kg|gms?|grams?|g)\b", re.IGNORECASE)
 
 
 def printed_mass(sheet: dict[str, Any]) -> Optional[float]:
