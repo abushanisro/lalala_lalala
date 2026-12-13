@@ -67,29 +67,4 @@ function createApiConfig(): ApiConfig {
 
 export const apiConfig = createApiConfig();
 
-/**
- * Validate API configuration
- */
-export function validateApiConfig(): boolean {
-  const required = [
-    'NEXT_PUBLIC_API_URL',
-    'NEXT_PUBLIC_API_GATEWAY_URL',
-  ];
-
-  const missing = required.filter(key => !process.env[key]);
-  
-  if (missing.length > 0) {
-    console.error('Missing required environment variables:', missing);
-    return false;
-  }
-
-  try {
-    new URL(apiConfig.endpoints.base);
-    new URL(apiConfig.endpoints.api.v1);
-    return true;
-  } catch (error) {
-    console.error('Invalid API URLs in configuration:', error);
-    return false;
-  }
-}
 

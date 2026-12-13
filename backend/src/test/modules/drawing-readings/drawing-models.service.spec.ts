@@ -1,0 +1,143 @@
+import { BadRequestException } from '@nestjs/common';
+
+import { DrawingModelsService } from '../../../modules/drawing-readings/drawing-models.service';
+import { cadEngineHttp } from '../../../common/resilience/engine-http';
+
+type Row = Record<string, unknown>;
+
+/** drawing_models in memory, behind the few query shapes the service uses. */
+function table() {
+  const rows: Row[] = [];
+  let n = 0;
+  const query = (filters: Array<(r: Row) => boolean> = [], patch: Row | null = null, insert: Row | null = null) => {
+    const q: Record<string, unknown> = {};
+    const matching = () => rows.filter(r => filters.every(f => f(r)));
+    q.select = () => q;
+    q.eq = (k: string, v: unknown) => query([...filters, r => r[k] === v], patch, insert);
+    q.is = (k: string, v: unknown) => query([...filters, r => (r[k] ?? null) === v], patch, insert);
+    q.not = (k: string) => query([...filters, r => r[k] != null], patch, insert);
+    q.order = () => q;
+    q.limit = async () => ({ data: [...matching()].sort((a, b) => String(b.created_at).localeCompare(String(a.created_at))).slice(0, 1), error: null });
+    q.single = async () => {
+      if (insert) {
+        const row = { id: `m${++n}`, created_at: new Date(Date.now() + n).toISOString(), approved_at: null, approved_by: null, adopted_at: null, step_path: null, reason: null, ...insert };
+        rows.push(row);
+        return { data: { ...row }, error: null };
+      }
+      const hit = matching()[0];
+      if (!hit) return { data: null, error: { message: 'no row' } };
+      Object.assign(hit, patch);
+      return { data: { ...hit }, error: null };
+    };
+    q.then = (ok: (v: unknown) => unknown) => Promise.resolve({ data: matching(), error: null }).then(ok);
+    return q;
+  };
+  return {
+    rows,
+    client: { from: () => ({ insert: (r: Row) => query([], null, r), update: (p: Row) => query([], p), select: () => query() }) },
+  };
+}
+
+const drawingPath = 'u/p/bom-items/i1/2d/1_part.pdf';
+const interpretation = { interpreter: 'd3i_1', sheetVersion: 'sheet_v2', isPartDrawing: true, views: [], form: {}, features: [], datums: [], questions: [], review: [] as string[] };
+const engine = (status: string, reason: string | null) => ({
+  data: { version: 'd3b_1', status, reason, kind: 'revolve', verification: { version: 'd3v_1', mismatches: reason ? [reason] : [], views: [{ checked: true }], sizes: [{ ok: true }] }, flags: [], coordinates: [], measured: {}, stepBase64: Buffer.from('ISO-10303-21;').toString('base64') },
+});
+
+function setup(part: Row = {}) {
+  const db = table();
+  const item: Row = { id: 'i1', bomId: 'b1', name: 'Plate', file2dPath: drawingPath, materialGrade: 'AISI 304', familyClassification: 'stock_machining', ...part };
+  const items = {
+    findOne: jest.fn(async () => ({ ...item })),
+    update: jest.fn(async (_id: string, patch: Row) => Object.assign(item, patch)),
+    getProjectIdForBOM: jest.fn(async () => 'p'),
+  };
+  const files = {
+    download: jest.fn(async () => Buffer.from('%PDF-1.7')),
+    uploadFile: jest.fn(async () => ({ storagePath: 'u/p/bom-items/i1/3d/2_plate-from-drawing.step' })),
+    getSignedUrl: jest.fn(async (p: string) => `https://signed/${p}`),
+  };
+  const interpretations = { interpretSheet: jest.fn(async () => ({ result: { status: 'interpreted', model: 'claude-x', sheet: {}, interpretation }, sheet: { version: 'sheet_v2', status: 'ok' } })) };
+  const materials = { resolveDensityKgM3: jest.fn(async () => 7930) };
+  const analysisRuns = { start: jest.fn(async () => ({ ran: [] })) };
+  const audit = { record: jest.fn(async () => undefined), recordBestEffort: jest.fn(async () => undefined) };
+  const database = { getUserClient: () => db.client, getPrivilegedClient: () => db.client };
+  const service = new DrawingModelsService(database as never, items as never, files as never, interpretations as never, materials as never, analysisRuns as never, audit as never);
+  const caller = { userId: 'u', organizationId: 'o', accessToken: 't' };
+  const settle = async () => { for (let i = 0; i < 20; i++) await new Promise(r => setImmediate(r)); };
+  return { service, db, item, items, files, interpretations, materials, analysisRuns, audit, caller, settle };
+}
+
+describe('DrawingModelsService', () => {
+  let post: jest.SpyInstance;
+  afterEach(() => post?.mockRestore());
+
+  it('answers at once with the build building, then keeps a verified solid as the part model and costs the part again', async () => {
+    const s = setup();
+    post = jest.spyOn(cadEngineHttp, 'post').mockResolvedValue(engine('verified', null));
+    const started = await s.service.build('i1', s.caller);
+    expect(started.status).toBe('building');
+    await s.settle();
+
+    expect(post).toHaveBeenCalledWith(expect.stringMatching(/\/drawing\/build$/), expect.objectContaining({ name: 'Plate', densityGCm3: 7.93 }), expect.anything());
+    expect(s.items.update).toHaveBeenCalledWith('i1', { file3dPath: 'u/p/bom-items/i1/3d/2_plate-from-drawing.step', fileStepPath: 'u/p/bom-items/i1/3d/2_plate-from-drawing.step' }, 'u', 't');
+    expect(s.analysisRuns.start).toHaveBeenCalledWith({ bomItemId: 'i1', userId: 'u', organizationId: 'o', token: 't' });
+    const latest = await s.service.latest('i1', s.caller);
+    expect(latest).toMatchObject({ status: 'verified', adopted: true, current: true, versions: { sheet: 'sheet_v2', builder: 'd3b_1', verifier: 'd3v_1' } });
+    expect(s.audit.recordBestEffort).toHaveBeenCalledWith(expect.objectContaining({ action: 'drawing_model.adopted' }));
+  });
+
+  it('keeps a solid the verifier left for review beside the part, which keeps its drawing-measured cost, until an engineer approves it', async () => {
+    const s = setup();
+    post = jest.spyOn(cadEngineHttp, 'post').mockResolvedValue(engine('needs_review', 'the front view v1: 3 of its 40 lines are not on the solid'));
+    await s.service.build('i1', s.caller);
+    await s.settle();
+    expect(s.items.update).not.toHaveBeenCalled();
+    expect(s.analysisRuns.start).not.toHaveBeenCalled();
+    expect(await s.service.latest('i1', s.caller)).toMatchObject({ status: 'needs_review', adopted: false, stepUrl: 'https://signed/u/p/bom-items/i1/3d/2_plate-from-drawing.step' });
+
+    const approved = await s.service.approve('i1', s.caller);
+    expect(approved).toMatchObject({ status: 'needs_review', adopted: true });
+    expect(approved.approvedAt).not.toBeNull();
+    expect(s.audit.record).toHaveBeenCalledWith(expect.objectContaining({ action: 'drawing_model.approved', actor: { kind: 'user', userId: 'u' }, meta: expect.objectContaining({ mismatches: 1 }) }));
+    expect(s.analysisRuns.start).toHaveBeenCalledTimes(1);
+  });
+
+  it('a verified solid is still kept for review when the interpretation has something for an engineer', async () => {
+    const s = setup();
+    s.interpretations.interpretSheet.mockResolvedValueOnce({ result: { status: 'interpreted', model: 'claude-x', sheet: {}, interpretation: { ...interpretation, review: ['t9 is a reference size'] } }, sheet: { version: 'sheet_v2', status: 'ok' } } as never);
+    post = jest.spyOn(cadEngineHttp, 'post').mockResolvedValue(engine('verified', null));
+    await s.service.build('i1', s.caller);
+    await s.settle();
+    expect(await s.service.latest('i1', s.caller)).toMatchObject({ status: 'needs_review', adopted: false, reason: "The drawing's interpretation needs an engineer: t9 is a reference size" });
+    expect(s.items.update).not.toHaveBeenCalled();
+  });
+
+  it("the engine's refusal is kept as the reason nothing was built", async () => {
+    const s = setup();
+    post = jest.spyOn(cadEngineHttp, 'post').mockRejectedValue(Object.assign(new Error('422'), { isAxiosError: true, response: { status: 422, data: { detail: 'the profile view v2 has no closed outline' } } }));
+    await s.service.build('i1', s.caller);
+    await s.settle();
+    expect(await s.service.latest('i1', s.caller)).toMatchObject({ status: 'not_built', reason: 'the profile view v2 has no closed outline', stepUrl: null });
+    expect(s.files.uploadFile).not.toHaveBeenCalled();
+  });
+
+  it('a drawing that is not a vector PDF is not sent to be built', async () => {
+    const s = setup();
+    s.interpretations.interpretSheet.mockResolvedValueOnce({ result: { status: 'not_vector', reason: 'The sizes are outlines, not text.', sheetVersion: 'sheet_v2' }, sheet: null } as never);
+    post = jest.spyOn(cadEngineHttp, 'post');
+    await s.service.build('i1', s.caller);
+    await s.settle();
+    expect(post).not.toHaveBeenCalled();
+    expect(await s.service.latest('i1', s.caller)).toMatchObject({ status: 'not_vector', reason: 'The sizes are outlines, not text.' });
+  });
+
+  it('refuses a part with its own model, a second build while one runs, and an approval with nothing to approve', async () => {
+    await expect(setup({ file3dPath: 'own.step', fileStepPath: 'own.step' }).service.build('i1', { userId: 'u', organizationId: 'o', accessToken: 't' })).rejects.toBeInstanceOf(BadRequestException);
+    const s = setup();
+    post = jest.spyOn(cadEngineHttp, 'post').mockReturnValue(new Promise(() => undefined));
+    await s.service.build('i1', s.caller);
+    await expect(s.service.build('i1', s.caller)).rejects.toThrow('A solid is already being built');
+    await expect(s.service.approve('i1', s.caller)).rejects.toThrow('no solid built from this part');
+  });
+});

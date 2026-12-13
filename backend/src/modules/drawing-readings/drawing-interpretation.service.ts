@@ -2,7 +2,7 @@ import { BadGatewayException, ForbiddenException, Injectable } from '@nestjs/com
 
 import {
   DRAWING_INTERPRETATION_SCHEMA, DRAWING_INTERPRETATION_SYSTEM, DrawingInterpretationError, interpretationFromAi, sheetDigest,
-  type DrawingInterpretation, type DrawingSheet,
+  type DrawingInterpretation, type DrawingSheet, type ReadSheet,
 } from './drawing-interpretation';
 import { drawingFileKind } from './drawing-reading';
 import { DRAWING_READING_MODEL, drawingBlock } from './drawing-readings.service';
@@ -38,12 +38,17 @@ export class DrawingInterpretationService {
   }
 
   async interpret(file: { buffer: Buffer }, caller: AiCaller): Promise<DrawingInterpretationResult> {
+    return (await this.interpretSheet(file, caller)).result;
+  }
+
+  /** The interpretation and the sheet it names (the solid is built from both); `sheet` is null when the drawing is not a vector PDF. */
+  async interpretSheet(file: { buffer: Buffer }, caller: AiCaller): Promise<{ result: DrawingInterpretationResult; sheet: ReadSheet | null }> {
     // A solid is never built from a picture of a drawing: only a vector PDF's own sizes can be pointed at.
     if (drawingFileKind(file.buffer) !== 'pdf') {
-      return { status: 'not_vector', reason: 'The drawing is a picture, not a PDF: a solid is built only from a vector PDF drawing.', sheetVersion: null };
+      return { result: { status: 'not_vector', reason: 'The drawing is a picture, not a PDF: a solid is built only from a vector PDF drawing.', sheetVersion: null }, sheet: null };
     }
     const sheet = await this.sheetOf(file.buffer);
-    if (sheet.status !== 'ok') return { status: 'not_vector', reason: sheet.reason, sheetVersion: sheet.version };
+    if (sheet.status !== 'ok') return { result: { status: 'not_vector', reason: sheet.reason, sheetVersion: sheet.version }, sheet: null };
     if (!this.ai.filesMaySend()) {
       throw new ForbiddenException({ code: 'AI_FILES_NOT_AUTHORIZED', message: `${AI_FILES_NOT_SENT} The drawing's sheet was read here; its views and features need the AI to be named.` });
     }
@@ -70,9 +75,12 @@ export class DrawingInterpretationService {
         throw error;
       }
       return {
-        status: 'interpreted', model: DRAWING_READING_MODEL,
-        sheet: { version: sheet.version, views: sheet.views.length, tokens: sheet.tokens.length, dimensions: sheet.dimensions.length },
-        interpretation,
+        result: {
+          status: 'interpreted', model: DRAWING_READING_MODEL,
+          sheet: { version: sheet.version, views: sheet.views.length, tokens: sheet.tokens.length, dimensions: sheet.dimensions.length },
+          interpretation,
+        },
+        sheet,
       };
     } finally {
       session.close();

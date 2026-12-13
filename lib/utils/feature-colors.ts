@@ -61,22 +61,6 @@ export function toViewerFeature(feature: any): any | null {
   return { ...feature, type: meta.dfmType };
 }
 
-// Create a minimal synthetic feature when no real CAD features are available.
-// Needed for parts without DFM analysis — ensures DFMColorMesh still renders.
-export function syntheticViewerFeature(dfmType: string): any {
-  return {
-    id: `synth-${dfmType}`,
-    type: dfmType,
-    position: { x: 0, y: 0, z: 0 },
-    dimensions: {},
-    manufacturingProcess: '',
-    cycleTime: 0,
-    tooling: [],
-    warnings: [],
-    aiRecommendations: [],
-  };
-}
-
 export function featureMetaFromGroup(group: FeatureGroup | null | undefined): GroupMeta | null {
   if (!group) return null;
   return FEATURE_GROUP_META[group as FeatureGroup] ?? FEATURE_GROUP_META.GENERAL;

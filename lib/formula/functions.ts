@@ -166,12 +166,6 @@ export const FORMULA_FUNCTIONS: FormulaFunction[] = [
   },
 ];
 
-/**
- * Get functions by category
- */
-export function getFunctionsByCategory(category: FormulaFunction['category']): FormulaFunction[] {
-  return FORMULA_FUNCTIONS.filter(f => f.category === category);
-}
 
 /**
  * Get function by name

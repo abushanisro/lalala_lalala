@@ -148,15 +148,6 @@ export function useMaterialDensity(grade: string | null | undefined) {
   });
 }
 
-export function useMaterialIntelligence(itemId: string | undefined) {
-  return useQuery({
-    queryKey: ['material-intelligence', itemId],
-    queryFn: () => apiClient.get<MaterialCandidate[]>(`/bom-items/${itemId}/material-intelligence`),
-    enabled: useAuthEnabledWith(!!itemId),
-    staleTime: 5 * 60 * 1000,
-    retry: 1,
-  });
-}
 
 export interface CreateBOMItemDto {
   bomId: string;
@@ -499,16 +490,6 @@ export async function analyzeForAutoFill(file: File, familyHint?: string): Promi
   return promise;
 }
 
-export function useAnalysisVersion() {
-  return useQuery({
-    queryKey: bomItemKeys.analysisVersion(),
-    queryFn: async () => {
-      const data = await apiClient.get<{ version: number; cad_engine_version: string }>('/bom-items/analysis-version');
-      return data ?? { version: 4, cad_engine_version: 'unknown' };
-    },
-    staleTime: 5 * 60 * 1000, // version rarely changes; cache for 5 min
-  });
-}
 
 export function useDFMScores(bomItemId?: string) {
   return useQuery({
@@ -681,7 +662,6 @@ export function useForgingDfm(bomItemId: string | undefined, enabled: boolean) {
 
 export type CapabilitySource = 'imported' | 'seed' | 'default_class';
 export type AvailabilityStatus = 'available' | 'maintenance' | 'down' | 'retired' | 'commissioning';
-export type SelectionProfile = 'balanced' | 'cheapest' | 'fastest';
 
 export interface MachineCapability {
   maxXMm: number | null;
@@ -2362,36 +2342,6 @@ export interface ApplyCustomRouteStep {
   processGroup?: string;
   processRoute?: string;
   machineClass?: string;
-}
-export function useApplyCustomRoute(bomItemId: string | undefined) {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: (payload: { baseCuttingRouteId: string; steps: ApplyCustomRouteStep[]; batchSize?: number; location?: string }) =>
-      apiClient.post<{ created: number; operations: string[]; routeLabel: string; needsManualCycleTime: string[] }>(
-        `/bom-items/${bomItemId}/custom-route-applications`,
-        payload,
-        // Same route-comparison re-run as apply-route (46-157 s). A shorter client
-        // timeout reports failure for a write still running and invites a second click.
-        { timeout: 180000 },
-      ),
-    onSuccess: (data) => {
-      queryClient.invalidateQueries({ queryKey: ['process-costs'], exact: false });
-      // Same gap as useApplyRoute above — the Cost tab never refetched after
-      // a successful custom-route apply without these.
-      queryClient.invalidateQueries({ queryKey: ['bom-items', bomItemId, 'cost-summary'] });
-      // Marked stale, not refetched now: writing process records does not change what
-      // the comparison computes (its inputs are location, batch and scenario), and
-      // re-running it is a 46-157 s server computation on the Apply critical path.
-      queryClient.invalidateQueries({ queryKey: ['bom-items', bomItemId, 'route-comparison'], refetchType: 'none' });
-      toast.success(`${data.created} operations filled from "${data.routeLabel}"`);
-      if (data.needsManualCycleTime.length) {
-        toast.warning(`Set cycle time via Edit Process Cost for: ${data.needsManualCycleTime.join(', ')} — no real geometric trigger found, so cost is $0 until then.`);
-      }
-    },
-    onError: (err: Error) => {
-      toast.error(`Custom route apply failed: ${err.message}`);
-    },
-  });
 }
 
 // ── Machine override ──────────────────────────────────────────────────────────

@@ -95,14 +95,6 @@ export interface DetailedInspectionReport {
   };
 }
 
-export interface QualityDashboardMetrics {
-  totalInspections: number;
-  completedInspections: number;
-  passRate: number;
-  nonConformances: number;
-  avgInspectionTime: number;
-  inspectionsThisMonth: number;
-}
 
 const QUERY_KEYS = {
   inspections: (projectId?: string, filters?: any) => ['quality-inspections', projectId, filters],

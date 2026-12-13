@@ -114,6 +114,28 @@ describe("runIntake", () => {
     expect(events.map(e => e.detail)).toContain("Measuring the part from its drawing's sizes for Machining");
   });
 
+  it("starts building the solid of a part costed from its PDF drawing after its cost, and says the part is costed from it once it checks out", async () => {
+    const s = server();
+    s.api.buildModel = id => { s.calls.push(`build model ${id}`); return Promise.resolve({ status: "building" }); };
+    const { result } = await run(plan({ parts: [drawn("ring.pdf")] }), s, ["ring.pdf"]);
+    expect(s.calls.at(-1)).toBe("build model I1");
+    expect(s.calls.indexOf("build model I1")).toBeGreaterThan(s.calls.findIndex(c => c.startsWith("apply I1")));
+    expect(result.parts[0]?.detail).toContain("A 3D model is being built from its printed sizes (see the preview): the part is costed from it once it checks out against the drawing, or an engineer approves it.");
+    expect(result.parts[0]?.detail).not.toContain("no 3D model is made");
+  });
+
+  it("never builds a solid from a picture of a drawing, and says no model is made when the build cannot start", async () => {
+    const s = server();
+    s.api.buildModel = id => { s.calls.push(`build model ${id}`); return Promise.reject(new Error("budget")); };
+    const picture = await run(plan({ parts: [drawn("a.png")] }), s, ["a.png"]);
+    expect(s.calls).not.toContain("build model I1");
+    expect(picture.result.parts[0]?.detail).toContain("no 3D model is made");
+    const t = server();
+    t.api.buildModel = () => Promise.reject(new Error("budget"));
+    const refused = await run(plan({ parts: [drawn("ring.pdf")] }), t, ["ring.pdf"]);
+    expect(refused.result.parts[0]?.detail).toContain("no 3D model is made");
+  });
+
   it("says with the cost that the overall size is an estimate, when the drawing did not state it", async () => {
     const s = server();
     const { result } = await run(plan({ parts: [drawn("a.png", { sizeEstimated: true })] }), s, ["a.png"]);

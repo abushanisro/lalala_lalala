@@ -19982,6 +19982,91 @@
         ]
       }
     },
+    "/api/v1/drawing-readings/parts/{id}/model": {
+      "get": {
+        "operationId": "DrawingReadingsController_partModel_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The latest solid built from a part's PDF drawing: its status, what was checked against the drawing, what an engineer must look at, and a link to its STEP file.",
+        "tags": [
+          "Drawing readings"
+        ]
+      },
+      "post": {
+        "operationId": "DrawingReadingsController_buildPartModel_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Start building a part's solid from its stored PDF drawing; a verified solid becomes the part's 3D model, any other waits for an engineer's approval.",
+        "tags": [
+          "Drawing readings"
+        ]
+      }
+    },
+    "/api/v1/drawing-readings/parts/{id}/model-approvals": {
+      "post": {
+        "operationId": "DrawingReadingsController_approvePartModel_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Approve the solid built from a part's drawing that the verifier left for review: it becomes the part's 3D model and the part is costed from it.",
+        "tags": [
+          "Drawing readings"
+        ]
+      }
+    },
     "/api/v1/drawing-readings/parts/{id}/readings": {
       "post": {
         "operationId": "DrawingReadingsController_readPart_v1",

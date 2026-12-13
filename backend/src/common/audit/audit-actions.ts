@@ -9,6 +9,11 @@ export const AUDIT_ACTIONS = {
   'upload.completed': ['fileName', 'parts', 'items', 'durationMs'],
   'upload.failed': ['fileName', 'errorCode'],
   'upload.approved': ['fileName', 'bomId'],
+  // a solid was built from a part's vector PDF drawing and measured against it (modules/drawing-readings/drawing-models.service.ts);
+  // an engineer approved one the verifier left for review; a solid became the part's 3D model (verified, or approved)
+  'drawing_model.built': ['drawingModelId', 'status', 'builder', 'verifier'],
+  'drawing_model.approved': ['drawingModelId', 'mismatches', 'review'],
+  'drawing_model.adopted': ['drawingModelId', 'status'],
   'casting_analysis.requested': ['bomItemId', 'reused', 'drawDirection'],
   // an engineer fixed (or released) the draw axis of a sand-cast part; the reason is the engineer's own words
   'casting_draw_direction.set': ['axis', 'reason', 'previousAxis'],

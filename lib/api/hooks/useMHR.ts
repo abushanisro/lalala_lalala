@@ -193,17 +193,6 @@ export function useMHRWageGrades() {
   });
 }
 
-export function useMHRCurrencies() {
-  return useQuery({
-    queryKey: [...mhrKeys.all, 'currencies'],
-    queryFn: () => mhrApi.getCurrencies(),
-    staleTime: 1000 * 60 * 5,
-    retry: false,
-    refetchOnWindowFocus: false,
-    throwOnError: false,
-    select: (data) => data ?? [],
-  });
-}
 
 /**
  * The regions of a location whose machines have their own cost (India: its states and Hosur). A location with none, or a failed
@@ -377,17 +366,6 @@ export function useDeleteMHR() {
   });
 }
 
-export function useDeleteAllMHR() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: () => mhrApi.deleteAll(),
-    onSuccess: (result) => {
-      queryClient.invalidateQueries({ queryKey: mhrKeys.lists() });
-      toast.success(`Deleted ${result.deleted} MHR records`);
-    },
-    onError: () => toast.error('Failed to delete all MHR records'),
-  });
-}
 
 export function useImportMHRFromExcel() {
   const queryClient = useQueryClient();
