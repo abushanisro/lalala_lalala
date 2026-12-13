@@ -40,7 +40,7 @@ import { GdtAnalysisService } from './services/gdt-analysis.service';
 import { CostOverridesService } from './services/cost-overrides.service';
 import { FeatureToleranceService } from './services/feature-tolerance.service';
 import { currentFeatureGraphVersion, type LiveAnalysisStatus } from './analysis-status';
-import { CreateBOMItemDto, UpdateBOMItemDto, QueryBOMItemsDto, BOMItemType } from './dto/bom-items.dto';
+import { CreateBOMItemDto, UpdateBOMItemDto, QueryBOMItemsDto, BOMItemType, ReorderBOMItemsDto, UpdateBOMItemThumbnailDto } from './dto/bom-items.dto';
 import { BOMItemResponseDto, BOMItemListResponseDto } from './dto/bom-item-response.dto';
 import { AutoFillResponseDto } from './dto/auto-fill.dto';
 import { MachineOverrideDto } from './dto/machine-selection.dto';
@@ -263,21 +263,11 @@ export class BOMItemsController {
   @OrgRole('viewer')
   @Get()
   @ApiOperation({ summary: 'Get all BOM items' })
-  @ApiResponse({ status: 200, description: 'BOM items retrieved successfully', type: BOMItemListResponseDto })
+  @ApiResponse({ status: 200, description: 'One page of BOM items, newest first, with the count of all that match', type: BOMItemListResponseDto })
+  @ApiResponse({ status: 400, description: 'A filter is not valid: the answer names the field' })
   async findAll(@Query() query: QueryBOMItemsDto, @CurrentUser() user: User, @AccessToken() token: string): Promise<BOMItemListResponseDto> {
-    try {
-      this.logger.log(`Finding BOM items for user: ${user?.id || 'unknown'}`);
-      
-      if (!user?.id) {
-        throw new BadRequestException('User authentication required');
-      }
-      
-      const { bomId, search, itemType, page, limit } = query;
-      return await this.bomItemsService.findAll(bomId, search, itemType, page, limit, user.id, token);
-    } catch (error) {
-      this.logger.error(`Failed to find BOM items: ${error.message}`, error.stack);
-      throw error;
-    }
+    const { bomId, search, itemType, page, limit } = query;
+    return this.bomItemsService.findAll(bomId, search, itemType, page, limit, user.id, token);
   }
 
   @OrgRole('viewer')
@@ -726,14 +716,6 @@ export class BOMItemsController {
     return this.reanalysis.analyzeDrawing(id, user.id, token);
   }
 
-  @OrgRole('viewer')
-  @Get(':id/dependencies')
-  @ApiOperation({ summary: 'Check BOM item delete dependencies' })
-  @ApiResponse({ status: 200, description: 'Dependencies checked successfully' })
-  async checkDeleteDependencies(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: User, @AccessToken() token: string) {
-    return this.bomItemsService.checkDeleteDependencies(id, user.id, token);
-  }
-
   /**
    * An organization admin deletes an item even though other members' production lots use it: the lot references go with it. The
    * database function checks the admin role in the item's own organization and writes the audit event (migration 945).
@@ -751,8 +733,9 @@ export class BOMItemsController {
   @HttpCode(HttpStatus.NO_CONTENT)
   @Delete(':id')
   @ApiOperation({ summary: 'Delete BOM item' })
-  @ApiResponse({ status: 200, description: 'BOM item deleted successfully' })
-  @ApiResponse({ status: 400, description: 'Cannot delete - item has dependencies' })
+  @ApiResponse({ status: 204, description: 'BOM item deleted' })
+  @ApiResponse({ status: 404, description: 'BOM item not found' })
+  @ApiResponse({ status: 409, description: 'The item is used in another member\'s production lot, or other data refers to it: the answer says which' })
   async remove(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: User, @AccessToken() token: string) {
     return this.audit.auditedRowChange('bom_items', id, 'bom_item.deleted', async () => {
     return this.bomItemsService.remove(id, user.id, token);
@@ -761,12 +744,14 @@ export class BOMItemsController {
 
   @Patch(':id/thumbnail')
   @ApiOperation({ summary: 'Persist thumbnail URL for a BOM item (captured from 3D viewer)' })
-  @ApiResponse({ status: 200, description: 'Thumbnail URL saved' })
+  @ApiResponse({ status: 200, description: 'Thumbnail saved' })
+  @ApiResponse({ status: 400, description: 'Not a PNG, JPEG or WebP data URL, or too large' })
+  @ApiResponse({ status: 404, description: 'BOM item not found' })
   async updateThumbnail(
     @Param('id', ParseUUIDPipe) id: string,
-    @Body() body: { thumbnailUrl: string },
+    @Body() body: UpdateBOMItemThumbnailDto,
     @AccessToken() token: string,
-  ): Promise<{ ok: boolean }> {
+  ): Promise<{ ok: true }> {
     return this.bomItemsService.updateThumbnailUrl(id, body.thumbnailUrl, token);
   }
 
@@ -783,9 +768,11 @@ export class BOMItemsController {
 
   @Patch('reorder')
   @ApiOperation({ summary: 'Update BOM items sort order (drag and drop)' })
-  @ApiResponse({ status: 200, description: 'Sort order updated successfully' })
+  @ApiResponse({ status: 200, description: 'Every item listed has its new place' })
+  @ApiResponse({ status: 400, description: 'The list is empty, too long, names an item twice, or a place is not a whole number from 0' })
+  @ApiResponse({ status: 404, description: 'An item listed was not found: no order was changed' })
   async updateSortOrder(
-    @Body() body: { items: Array<{ id: string; sortOrder: number }> },
+    @Body() body: ReorderBOMItemsDto,
     @CurrentUser() user: User,
     @AccessToken() token: string,
   ) {

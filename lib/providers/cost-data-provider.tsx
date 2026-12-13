@@ -3,7 +3,7 @@
 import React, { createContext, useContext, useState } from 'react';
 
 import { apiClient } from '@/lib/api/client';
-import type { BOMItem } from '@/lib/api/hooks/useBOMItems';
+import { BOM_ITEMS_PAGE_MAX, type BOMItem } from '@/lib/api/hooks/useBOMItems';
 import { aggregateBomCosts, costResultFromAnalysis } from '@/lib/services/cost-engine';
 import type {
   AggregatedBomCosts,
@@ -59,7 +59,7 @@ export const CostDataProvider: React.FC<CostDataProviderProps> = ({ children }) 
     });
 
     try {
-      const response = await apiClient.get<{ items?: BOMItem[]; data?: BOMItem[] } | null>(`/boms/${bomId}/items`);
+      const response = await apiClient.get<{ items?: BOMItem[]; data?: BOMItem[] } | null>(`/bom-items?bomId=${encodeURIComponent(bomId)}&limit=${BOM_ITEMS_PAGE_MAX}`);
       const bomItems: BOMItem[] = response?.items ?? response?.data ?? [];
 
       const itemCosts = await Promise.all(

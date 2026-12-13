@@ -7,7 +7,7 @@ import { aiUsageApi } from "@/lib/api/ai-usage";
 import { bomApi } from "@/lib/api/bom";
 import { cadUploadsApi } from "@/lib/api/cad-uploads";
 import { apiClient } from "@/lib/api/client";
-import { createBOMItem, type BOMItem } from "@/lib/api/hooks/useBOMItems";
+import { BOM_ITEMS_PAGE_MAX, createBOMItem, type BOMItem } from "@/lib/api/hooks/useBOMItems";
 import type { DrawingHole, DrawingShape, DrawingTolerance } from "@/lib/api/drawing-readings";
 import { projectsApi } from "@/lib/api/projects";
 
@@ -83,7 +83,7 @@ export const intakeApi: IntakeApi = {
 
 /** The parts a chat made before, as their BOM holds them, with what each was costed with: 3D models sent later are matched to them. */
 export async function earlierPartsOf(bomId: string): Promise<EarlierPart[]> {
-  const { items } = await apiClient.get<{ items: BOMItem[] }>(`/bom-items?bomId=${encodeURIComponent(bomId)}`);
+  const { items } = await apiClient.get<{ items: BOMItem[] }>(`/bom-items?bomId=${encodeURIComponent(bomId)}&limit=${BOM_ITEMS_PAGE_MAX}`);
   const text = (value: unknown): string | null => (typeof value === "string" && value.trim() !== "" ? value : null);
   const count = (value: unknown): number | null => (typeof value === "number" && Number.isFinite(value) && value > 0 ? value : null);
   return items.map(item => {

@@ -1,7 +1,17 @@
 import { ApiProperty, ApiPropertyOptional, PartialType } from '@nestjs/swagger';
-import { IsArray, IsString, IsOptional, IsUUID, IsNumber, IsEnum, IsPositive, Min, Max, IsIn, registerDecorator, ValidationOptions, ValidationArguments } from 'class-validator';
+import { ArrayMaxSize, ArrayMinSize, ArrayUnique, IsArray, IsInt, IsString, IsOptional, IsUUID, IsNumber, IsEnum, IsPositive, Matches, MaxLength, Min, Max, IsIn, ValidateNested, registerDecorator, ValidationOptions, ValidationArguments } from 'class-validator';
 import { PAGE_LIMIT_PICKER_MAX } from '../../../common/dto/page-query';
 import { Type } from 'class-transformer';
+
+/** The longest search text a list of BOM items takes. */
+export const BOM_ITEM_SEARCH_MAX = 200;
+/** The last page a list of BOM items can be asked for. */
+export const BOM_ITEM_PAGE_MAX = 100_000;
+/** How many items one reorder may place (a page of the list at its largest), and the highest place. */
+export const BOM_ITEM_REORDER_MAX = PAGE_LIMIT_PICKER_MAX;
+export const BOM_ITEM_SORT_ORDER_MAX = 1_000_000;
+/** The longest thumbnail kept on an item, in characters of its data URL (about 190 KB of picture). */
+export const BOM_ITEM_THUMBNAIL_MAX = 256_000;
 
 export enum BOMItemType {
   ASSEMBLY = 'assembly',
@@ -48,11 +58,13 @@ export class CreateBOMItemDto {
 
   @ApiProperty({ example: 'Cylinder Head Assembly' })
   @IsString()
+  @MaxLength(255)
   name: string;
 
   @ApiPropertyOptional({ example: 'CH-2024-001' })
   @IsOptional()
   @IsString()
+  @MaxLength(100)
   partNumber?: string;
 
   @ApiPropertyOptional({ example: 'Main cylinder head with integrated cooling channels' })
@@ -90,16 +102,19 @@ export class CreateBOMItemDto {
   @ApiPropertyOptional({ example: 'pcs' })
   @IsOptional()
   @IsString()
+  @MaxLength(50)
   unit?: string;
 
   @ApiPropertyOptional({ example: 'Cast Iron' })
   @IsOptional()
   @IsString()
+  @MaxLength(100)
   material?: string;
 
   @ApiPropertyOptional({ example: 'EN-GJL-250' })
   @IsOptional()
   @IsString()
+  @MaxLength(100)
   materialGrade?: string;
 
   @ApiPropertyOptional({ example: 'make', description: 'Make or buy decision: make (manufacturing) or buy (purchasing)' })
@@ -237,6 +252,7 @@ export class CreateBOMItemDto {
   @ApiPropertyOptional({ example: 'sheet_metal', description: 'Denormalised family; auto-populated from featureGraph by service if omitted' })
   @IsOptional()
   @IsString()
+  @MaxLength(50)
   familyClassification?: string;
 
   @ApiPropertyOptional({ example: 0.94, description: 'Denormalised confidence; auto-populated from featureGraph by service if omitted' })
@@ -306,23 +322,59 @@ export class QueryBOMItemsDto {
   @IsEnum(BOMItemType)
   itemType?: BOMItemType;
 
-  @ApiPropertyOptional()
+  @ApiPropertyOptional({ description: 'Words in the item\'s name, part number or description', maxLength: BOM_ITEM_SEARCH_MAX })
   @IsOptional()
   @IsString()
+  @MaxLength(BOM_ITEM_SEARCH_MAX)
   search?: string;
 
   @ApiPropertyOptional()
   @IsOptional()
   @Type(() => Number)
-  @IsNumber()
+  @IsInt()
   @Min(1)
+  @Max(BOM_ITEM_PAGE_MAX)
   page?: number;
 
   @ApiPropertyOptional()
   @IsOptional()
   @Type(() => Number)
-  @IsNumber()
+  @IsInt()
   @Min(1)
   @Max(PAGE_LIMIT_PICKER_MAX)
   limit?: number;
+}
+
+/** One item's place in its BOM. */
+export class BOMItemSortOrderDto {
+  @ApiProperty({ format: 'uuid' })
+  @IsUUID()
+  id!: string;
+
+  @ApiProperty({ minimum: 0, maximum: BOM_ITEM_SORT_ORDER_MAX })
+  @IsInt()
+  @Min(0)
+  @Max(BOM_ITEM_SORT_ORDER_MAX)
+  sortOrder!: number;
+}
+
+/** The new order of items of a BOM (drag and drop): every one is saved, or none is. */
+export class ReorderBOMItemsDto {
+  @ApiProperty({ type: [BOMItemSortOrderDto], minItems: 1, maxItems: BOM_ITEM_REORDER_MAX })
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(BOM_ITEM_REORDER_MAX)
+  @ArrayUnique((item: unknown) => (item as { id?: unknown } | null)?.id)
+  @ValidateNested({ each: true })
+  @Type(() => BOMItemSortOrderDto)
+  items!: BOMItemSortOrderDto[];
+}
+
+/** The picture of a part captured from its 3D model in the browser: a PNG, JPEG or WebP as a data URL, and nothing else. */
+export class UpdateBOMItemThumbnailDto {
+  @ApiProperty({ description: 'A data URL of a PNG, JPEG or WebP picture (base64)', maxLength: BOM_ITEM_THUMBNAIL_MAX })
+  @IsString()
+  @MaxLength(BOM_ITEM_THUMBNAIL_MAX)
+  @Matches(/^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/, { message: 'thumbnailUrl must be a PNG, JPEG or WebP picture as a base64 data URL' })
+  thumbnailUrl!: string;
 }

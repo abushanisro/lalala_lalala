@@ -391,6 +391,24 @@
         ],
         "type": "object"
       },
+      "BOMItemSortOrderDto": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "sortOrder": {
+            "maximum": 1000000,
+            "minimum": 0,
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "sortOrder"
+        ],
+        "type": "object"
+      },
       "BOMListResponseDto": {
         "properties": {
           "boms": {
@@ -8483,6 +8501,22 @@
         ],
         "type": "object"
       },
+      "ReorderBOMItemsDto": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/BOMItemSortOrderDto"
+            },
+            "maxItems": 1000,
+            "minItems": 1,
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
+      },
       "RequestCastingAnalysisDto": {
         "properties": {
           "bomItemId": {
@@ -10396,6 +10430,19 @@
             "type": "number"
           }
         },
+        "type": "object"
+      },
+      "UpdateBOMItemThumbnailDto": {
+        "properties": {
+          "thumbnailUrl": {
+            "description": "A data URL of a PNG, JPEG or WebP picture (base64)",
+            "maxLength": 256000,
+            "type": "string"
+          }
+        },
+        "required": [
+          "thumbnailUrl"
+        ],
         "type": "object"
       },
       "UpdateBalloonDiagramDto": {
@@ -14489,10 +14536,12 @@
             }
           },
           {
+            "description": "Words in the item's name, part number or description",
             "in": "query",
             "name": "search",
             "required": false,
             "schema": {
+              "maxLength": 200,
               "type": "string"
             }
           },
@@ -14522,7 +14571,10 @@
                 }
               }
             },
-            "description": "BOM items retrieved successfully"
+            "description": "One page of BOM items, newest first, with the count of all that match"
+          },
+          "400": {
+            "description": "A filter is not valid: the answer names the field"
           }
         },
         "security": [
@@ -14781,9 +14833,25 @@
       "patch": {
         "operationId": "BOMItemsController_updateSortOrder_v1",
         "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReorderBOMItemsDto"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
-            "description": "Sort order updated successfully"
+            "description": "Every item listed has its new place"
+          },
+          "400": {
+            "description": "The list is empty, too long, names an item twice, or a place is not a whole number from 0"
+          },
+          "404": {
+            "description": "An item listed was not found: no order was changed"
           }
         },
         "security": [
@@ -14927,11 +14995,14 @@
           }
         ],
         "responses": {
-          "200": {
-            "description": "BOM item deleted successfully"
+          "204": {
+            "description": "BOM item deleted"
           },
-          "400": {
-            "description": "Cannot delete - item has dependencies"
+          "404": {
+            "description": "BOM item not found"
+          },
+          "409": {
+            "description": "The item is used in another member's production lot, or other data refers to it: the answer says which"
           }
         },
         "security": [
@@ -15692,35 +15763,6 @@
           }
         ],
         "summary": "Write process cost records from a dynamically-assembled Workflow Builder route",
-        "tags": [
-          "BOM Items"
-        ]
-      }
-    },
-    "/api/v1/bom-items/{id}/dependencies": {
-      "get": {
-        "operationId": "BOMItemsController_checkDeleteDependencies_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Dependencies checked successfully"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Check BOM item delete dependencies",
         "tags": [
           "BOM Items"
         ]
@@ -17685,9 +17727,25 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateBOMItemThumbnailDto"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
-            "description": "Thumbnail URL saved"
+            "description": "Thumbnail saved"
+          },
+          "400": {
+            "description": "Not a PNG, JPEG or WebP data URL, or too large"
+          },
+          "404": {
+            "description": "BOM item not found"
           }
         },
         "security": [
@@ -18174,45 +18232,6 @@
           }
         ],
         "summary": "Get comprehensive cost report for a BOM",
-        "tags": [
-          "BOMs"
-        ]
-      }
-    },
-    "/api/v1/boms/{id}/items": {
-      "get": {
-        "operationId": "BOMsController_getBomItems_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BOMItemListResponseDto"
-                }
-              }
-            },
-            "description": "BOM items retrieved successfully"
-          },
-          "404": {
-            "description": "BOM not found"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Get all BOM items for a specific BOM",
         "tags": [
           "BOMs"
         ]
