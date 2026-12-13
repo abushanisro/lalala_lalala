@@ -63,7 +63,14 @@ PICTORIAL_SCALE_SHARE = 0.03
 # The solid's mass from its volume and the material's density must agree with the mass printed on the sheet to this
 # share (published densities of one alloy differ by about 0.4 %).
 MASS_SHARE = 0.005
-MEASURED_KINDS = ("linear", "diameter", "radius", "angle", "thread")
+# Tokens that size nothing: words, and geometric tolerances (a feature control frame's value). Every other kind is a
+# size of the part: measured when the verifier can, else it keeps the solid at review (a depth, a thread, ...).
+NOT_SIZES = ("note", "geometric")
+
+
+def _sizes_part(token: Optional[dict[str, Any]]) -> bool:
+    """Whether a token is a size of the part: a printed value, or a thread (printed as "M6x1", with no value)."""
+    return token is not None and token.get("kind") not in NOT_SIZES and (token.get("value") is not None or bool(token.get("thread")))
 
 Vec = tuple[int, int, int]
 AXES: tuple[Vec, ...] = ((1, 0, 0), (-1, 0, 0), (0, 1, 0), (0, -1, 0), (0, 0, 1), (0, 0, -1))
@@ -629,7 +636,8 @@ def _pictorial(shape: Any, sheet: dict[str, Any], view: dict[str, Any], step_mm:
             "modelEdges": fit.model_edges, "drawn": fit.drawn, "undrawn": fit.undrawn, "notEdges": lines.not_edges}
 
 
-_MASS_VALUE = re.compile(r"(?<![\w.])(\d+(?:[.,]\d+)?)\s*(kg|gms?|grams?|g)\b", re.IGNORECASE)
+# Bounded (a mass has at most 9 digits each side of its point): sheet text comes from an untrusted PDF.
+_MASS_VALUE = re.compile(r"(?<![\w.])(\d{1,9}(?:[.,]\d{1,9})?)[ \t]{0,3}(kg|gms?|grams?|g)\b", re.IGNORECASE)
 
 
 def printed_mass(sheet: dict[str, Any]) -> Optional[float]:
@@ -932,7 +940,7 @@ def _check_sizes(sheet: dict[str, Any], interpretation: dict[str, Any], laid: di
 
     for d in sheet.get("dimensions", []):
         t = tokens.get(d["token"])
-        if t is None or t.get("kind") not in MEASURED_KINDS or t.get("value") is None:
+        if t is None or not _sizes_part(t):
             continue
         done.add(t["id"])
         if t["kind"] not in ("linear", "diameter"):
@@ -952,7 +960,7 @@ def _check_sizes(sheet: dict[str, Any], interpretation: dict[str, Any], laid: di
         row(t, d.get("view"), measured, why)
     for leader in sheet.get("leaders", []):
         t = tokens.get(leader.get("token") or "")
-        if t is None or t.get("kind") not in MEASURED_KINDS or t.get("value") is None or t["id"] in done:
+        if t is None or not _sizes_part(t) or t["id"] in done:
             continue
         done.add(t["id"])
         target = segments.get(leader.get("target") or "")
@@ -983,7 +991,7 @@ def _check_sizes(sheet: dict[str, Any], interpretation: dict[str, Any], laid: di
         named |= set(f.get("sizeTokens", [])) | set(f.get("placeTokens", []))
     for tid in sorted(named - done):
         t = tokens.get(tid)
-        if t is None or t.get("kind") not in MEASURED_KINDS or t.get("value") is None or t.get("inTable"):
+        if t is None or not _sizes_part(t) or t.get("inTable"):
             continue
         done.add(tid)
         row(t, None, None, "printed but not tied to any line of the sheet: not measured")

@@ -15,7 +15,8 @@ What is read, in sheet coordinates (PDF points on the page as it is shown, origi
   frame       the border, the title block and every table joined to it: found as the strokes that touch the border,
               so the part's views are whatever does not.
   views       clusters of visible segments (a hole inside an outline belongs to it).
-  tokens      each line of text with its box, and what it reads as: a length, a diameter, a radius, an angle, a thread.
+  tokens      each line of text with its box, and what it reads as: a length, a diameter, a radius, an angle, a thread,
+              or a geometric tolerance (a value in a feature control frame's cell, which sizes nothing).
   dimensions  a token joined to the two arrowheads of its dimension line: the span between the tips is what the token
               measures on the sheet. Printed value over span is the scale that dimension implies.
   leaders     a token joined to the single arrowhead of its leader, and the segment the arrowhead touches.
@@ -123,7 +124,7 @@ class Token:
     id: str
     text: str
     box: Box
-    kind: str  # linear | diameter | radius | angle | thread | note
+    kind: str  # linear | diameter | radius | angle | depth | thread | geometric | note
     value: Optional[float] = None  # millimetres (or degrees), as printed
     decimals: int = 0
     count: Optional[int] = None
@@ -828,6 +829,79 @@ _TOLERANCE = re.compile(
     rf"|(?P<fit>[A-Za-z]{{1,2}}\d{{1,2}}))?\s*(?:TYP\.?|REF\.?|THRU(?:\s+ALL)?|MAX\.?|MIN\.?)?$", re.IGNORECASE)
 
 
+def _ruled(thin: list[Segment], at: float, lo: float, hi: float, horizontal: bool) -> bool:
+    """Whether thin lines rule the span lo..hi along `at` (a row's y, or a column's x): pieces that meet count as one."""
+    pieces = []
+    for s in thin:
+        (x0, y0), (x1, y1) = s.a, s.b
+        if horizontal and abs(y0 - y1) <= _JOIN and abs((y0 + y1) / 2.0 - at) <= _JOIN:
+            pieces.append((min(x0, x1), max(x0, x1)))
+        elif not horizontal and abs(x0 - x1) <= _JOIN and abs((x0 + x1) / 2.0 - at) <= _JOIN:
+            pieces.append((min(y0, y1), max(y0, y1)))
+    reached = lo
+    for a, b in sorted(pieces):
+        if a > reached + _JOIN:
+            break
+        reached = max(reached, b)
+    return reached >= hi - _JOIN
+
+
+def _cell_around(thin: list[Segment], box: Box, text: float) -> Optional[Box]:
+    """The closed box of thin lines that holds a text box of text height `text`: snug above and below (a frame's row is
+    sized to its text), with room beside the text (a value cell leaves space for a Ø or a modifier). None if none."""
+    x0, y0, x1, y1 = box
+
+    def nearest(at: float, outward: float, horizontal: bool) -> Optional[float]:
+        margin = (1.0 if horizontal else 4.0) * text + 2.0 * _JOIN
+        # The rule just outside the text's side (the text may reach half a pen width over it).
+        found = set()
+        for s in thin:
+            (ax, ay), (bx, by) = s.a, s.b
+            # Only a rule that runs past the text: a line at that height elsewhere on the sheet is not this cell's.
+            if horizontal and abs(ay - by) <= _JOIN and min(ax, bx) <= x0 and max(ax, bx) >= x1:
+                where = (ay + by) / 2.0
+            elif not horizontal and abs(ax - bx) <= _JOIN and min(ay, by) <= y0 and max(ay, by) >= y1:
+                where = (ax + bx) / 2.0
+            else:
+                continue
+            if -_JOIN <= (where - at) * outward <= margin:
+                found.add(round(where, 3))
+        return min(found, key=lambda v: abs(v - at)) if found else None
+
+    top, bottom = nearest(y0, -1.0, True), nearest(y1, 1.0, True)
+    left, right = nearest(x0, -1.0, False), nearest(x1, 1.0, False)
+    if None in (top, bottom, left, right):
+        return None
+    assert top is not None and bottom is not None and left is not None and right is not None
+    closed = (_ruled(thin, top, left, right, True) and _ruled(thin, bottom, left, right, True)
+              and _ruled(thin, left, top, bottom, False) and _ruled(thin, right, top, bottom, False))
+    return (left, top, right, bottom) if closed else None
+
+
+def _mark_tolerance_frames(sheet: _Sheet, tokens: list[Token]) -> None:
+    """A feature control frame is a row of boxed cells: the characteristic's symbol (drawn as lines), the tolerance
+    value, then any datum letters. A value in such a cell is a geometric tolerance (flatness 0.05, position Ø0.1): it
+    sizes nothing, so it must never be read as a length or a diameter. A value boxed alone is a basic (theoretically
+    exact) dimension and stays a size: only a cell with a closed cell of the same height beside it is a frame's."""
+    thin = [s for s in sheet.segments if s.kind == "line" and s.style == "thin" and not s.frame]
+    walls = sorted({round((s.a[0] + s.b[0]) / 2.0, 3) for s in thin if abs(s.a[0] - s.b[0]) <= _JOIN})
+    for token in tokens:
+        if token.kind in ("note", "thread") or token.in_table:
+            continue
+        cell = _cell_around(thin, token.box, token.size)
+        if cell is None:
+            continue
+        left, top, right, bottom = cell
+        height = bottom - top
+        for wall, other in ((left, [w for w in walls if left - 6.0 * height <= w < left - 2.0 * _JOIN]),
+                            (right, [w for w in walls if right + 2.0 * _JOIN < w <= right + 6.0 * height])):
+            lo_hi = [(min(w, wall), max(w, wall)) for w in other]
+            if any(_ruled(thin, x, top, bottom, False) and _ruled(thin, top, lo, hi, True) and _ruled(thin, bottom, lo, hi, True)
+                   for x, (lo, hi) in zip(other, lo_hi)):
+                token.kind = "geometric"
+                break
+
+
 def _signed(text: str) -> float:
     return (-1.0 if text[0] in "-−–" else 1.0) * _number(text[1:].strip())[0]
 
@@ -1184,6 +1258,7 @@ def read_sheet(pdf_bytes: bytes, page_index: int = 0) -> dict[str, Any]:
     tokens = [_token(at, line) for at, line in enumerate(lines, start=1)]
     for token in tokens:
         token.in_table = _in_table(sheet, token.box)
+    _mark_tolerance_frames(sheet, tokens)
     if all(token.kind == "note" for token in tokens):
         return not_vector("The page has no size written as text: its dimensions were turned into outlines.", pages)
     stated, projection = _stated(lines)
