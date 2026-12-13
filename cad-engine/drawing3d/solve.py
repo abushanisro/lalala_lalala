@@ -101,6 +101,12 @@ class Axis:
         self._tokens[ra] |= self._tokens[rb] | {token}
         return True
 
+    def tied(self, a: int, b: int) -> Optional[float]:
+        """value(b) - value(a) when the printed dimensions related so far give it, else None."""
+        ra, oa = self._find(a)
+        rb, ob = self._find(b)
+        return ob - oa if ra == rb else None
+
     def anchor(self, a: int, value_mm: float, token: str) -> bool:
         """value(a) = value_mm from the origin (a radius from the axis)."""
         if not self.has_origin:

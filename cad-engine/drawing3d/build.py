@@ -165,11 +165,10 @@ def _leaving_angle(outline: _Outline, edge: _Edge, start: int) -> float:
     return math.atan2(ey - sy, ex - sx)
 
 
-def _boundaries(outline: _Outline) -> list[list[tuple[_Edge, int]]]:
-    """The outer boundary of each connected group of edges, as (edge, corner it starts from) in order.
-
-    Faces are traced on the planar graph (at each corner, take the next edge clockwise from the one arrived on); the
-    outer boundary of a group is its face of negative area in the sheet frame (y down)."""
+def _faces(outline: _Outline) -> list[list[tuple[_Edge, int]]]:
+    """Every face of the outline's planar graph, as (edge, corner it starts from) in order: traced by taking, at each
+    corner, the next edge clockwise from the one arrived on. A group's outer boundary is one of them, traced the other
+    way round."""
     at: dict[int, list[_Edge]] = {}
     for e in outline.edges:
         at.setdefault(e.a, []).append(e)
@@ -195,6 +194,13 @@ def _boundaries(outline: _Outline) -> list[list[tuple[_Edge, int]]]:
                 corner = nxt
             if face and face[0][1] == corner and edge is face[0][0]:
                 faces.append(face)
+    return faces
+
+
+def _boundaries(outline: _Outline) -> list[list[tuple[_Edge, int]]]:
+    """The outer boundary of each connected group of edges, as (edge, corner it starts from) in order: the face of the
+    group that encloses the most area."""
+    faces = _faces(outline)
     groups: dict[int, list[tuple[_Edge, int]]] = {}
     group_of = _groups(outline)
     for face in faces:
@@ -565,6 +571,18 @@ def _build(sheet: dict[str, Any], interpretation: dict[str, Any]) -> Body:
 
     axis_y = None
     if kind == "revolve":
+        roles = {v.get("view"): v.get("role") for v in interpretation.get("views", [])}
+        # A feature of another kind counts when it has a printed size (a boss): a note without one (a marking) is not cut.
+        off_axis = [f for f in interpretation.get("features", []) if not f.get("onAxis")
+                    and (f.get("kind") in OFF_AXIS_KINDS or (f.get("kind") == "other" and f.get("sizeTokens")))]
+        if roles.get(form["view"]) == "section" and off_axis:
+            # A section cuts through every hole and boss it crosses: turned as drawn, each would become a ring. The
+            # turned profile is what the view along the axis confirms (section_profile.py), and the features off the
+            # axis are built where that view draws them (patterns.py).
+            from drawing3d.patterns import add_patterns
+            from drawing3d.section_profile import turned_from_section
+            turned = turned_from_section(sheet, interpretation, view, tokens, candidates)
+            return _checked(add_patterns(turned, sheet, interpretation, tokens), "revolve", turned.flags, turned.coordinates)
         axis_y = _axis_line(view, segs_all, visible)
         if axis_y is None:
             # A part drawn standing (its axis up the sheet) is the same drawing turned a quarter: solved and built
@@ -575,12 +593,6 @@ def _build(sheet: dict[str, Any], interpretation: dict[str, Any]) -> Body:
             axis_y = _axis_line(view, segs_all, visible)
         if axis_y is None:
             raise NotBuilt("the turned part's axis is not drawn as a horizontal centre line, and its outline is not symmetric about one")
-        roles = {v.get("view"): v.get("role") for v in interpretation.get("views", [])}
-        off_axis = [f for f in interpretation.get("features", []) if f.get("kind") in OFF_AXIS_KINDS and not f.get("onAxis")]
-        if roles.get(form["view"]) == "section" and off_axis:
-            # A section cuts through every hole and pocket it crosses: turned about the axis, each would become a ring.
-            raise NotBuilt(f"the profile is a section through {len(off_axis)} feature(s) off the axis "
-                           f"({', '.join(sorted({f['kind'] for f in off_axis}))}): turning it would make each a ring")
     hidden = [s for s in segs_all if s.get("style") == "hidden"] if kind == "extrude" else []
     solved = _solve_view(sheet, view, visible + hidden, tokens, axis_y, candidates)
     flags = list(solved.flags)
@@ -597,13 +609,18 @@ def _build(sheet: dict[str, Any], interpretation: dict[str, Any]) -> Body:
     else:
         shape = _revolve(sheet, interpretation, view, solved, outline, boundaries, polygons, order, tokens, candidates, mm, flags, axis_y)
 
+    coordinates = [{"axis": "x", "pt": round(c.pt, 3), "mm": round(c.mm, 6), "tokens": c.tokens, "fromScale": c.from_scale} for c in solved.xs]
+    coordinates += [{"axis": "r" if axis_y is not None else "y", "pt": round(c.pt, 3), "mm": round(c.mm, 6), "tokens": c.tokens,
+                     "fromScale": c.from_scale} for c in solved.ys]
+    return _checked(shape, kind, flags, coordinates)
+
+
+def _checked(shape, kind: str, flags: list[str], coordinates: list[dict[str, Any]]) -> Body:
+    """The built shape as a body, once the kernel says it is one valid solid."""
     from shared.built_solid import measure
     measured = measure(shape)
     if not measured["valid"] or measured["solids"] != 1:
         raise NotBuilt(f"the built body is not one valid solid ({measured['solids']} solids, valid: {measured['valid']})")
-    coordinates = [{"axis": "x", "pt": round(c.pt, 3), "mm": round(c.mm, 6), "tokens": c.tokens, "fromScale": c.from_scale} for c in solved.xs]
-    coordinates += [{"axis": "r" if axis_y is not None else "y", "pt": round(c.pt, 3), "mm": round(c.mm, 6), "tokens": c.tokens,
-                     "fromScale": c.from_scale} for c in solved.ys]
     return Body("needs_review", "built; not yet measured against the sheet", shape, kind, list(dict.fromkeys(flags)), coordinates, measured)
 
 
