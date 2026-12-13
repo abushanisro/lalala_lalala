@@ -1,0 +1,128 @@
+/**
+ * Stage 5 of a solid from a vector PDF drawing: what a build of a part's solid is, and when it may be the part's 3D model.
+ *
+ * The cad-engine builds the body from the sheet and its interpretation and measures it against the sheet (POST /drawing/build); its
+ * status is the verifier's. Here the interpretation's own review is added: a solid whose interpretation an engineer must look at is never
+ * `verified`, whatever the verifier found, and a sheet the model called no part drawing is not built at all. A `verified` solid is the
+ * part's model at once; a `needs_review` one only once an engineer approves it. Until then the part keeps its drawing-measured cost.
+ *
+ * Pure: no engine call, no database.
+ */
+import type { DrawingInterpretation } from './drawing-interpretation';
+
+export type DrawingModelStatus = 'building' | 'verified' | 'needs_review' | 'not_built' | 'not_vector' | 'failed';
+
+/** A build still `building` after this long stopped with its server (a restart): it is shown as failed and may be started again. */
+export const BUILD_STALE_MS = 20 * 60 * 1000;
+
+/** The engine's answer to POST /drawing/build (drawing3d/build_api.py). */
+export interface EngineBuild {
+  version: string;
+  status: string;
+  reason: string | null;
+  kind: string;
+  verification: { version?: string; mismatches?: string[]; views?: Array<{ checked?: boolean }>; sizes?: Array<{ ok?: boolean }> } & Record<string, unknown>;
+  flags: unknown[];
+  coordinates: unknown[];
+  measured: unknown;
+  stepBase64: string;
+}
+
+/**
+ * The build's status: the verifier's `verified` only when the interpretation leaves nothing for an engineer either. Every other built
+ * solid is `needs_review`, with the verifier's reason first, else the interpretation's first review item.
+ */
+export function builtStatus(engine: Pick<EngineBuild, 'status' | 'reason'>, interpretation: Pick<DrawingInterpretation, 'review'>): { status: 'verified' | 'needs_review'; reason: string | null } {
+  if (engine.status === 'verified' && interpretation.review.length === 0) return { status: 'verified', reason: null };
+  if (engine.status !== 'verified') return { status: 'needs_review', reason: engine.reason || 'The solid does not match the drawing everywhere.' };
+  return { status: 'needs_review', reason: `The drawing's interpretation needs an engineer: ${interpretation.review[0]}` };
+}
+
+/** A row of drawing_models, as read. */
+export interface DrawingModelRow {
+  id: string;
+  bom_item_id: string;
+  status: DrawingModelStatus;
+  reason: string | null;
+  drawing_path: string;
+  sheet_version: string | null;
+  interpreter: string | null;
+  interpretation_model: string | null;
+  builder_version: string | null;
+  verifier_version: string | null;
+  interpretation: DrawingInterpretation | null;
+  verification: EngineBuild['verification'] | null;
+  step_path: string | null;
+  approved_by: string | null;
+  approved_at: string | null;
+  adopted_at: string | null;
+  created_at: string;
+  finished_at: string | null;
+}
+
+export const DRAWING_MODEL_COLUMNS =
+  'id, bom_item_id, status, reason, drawing_path, sheet_version, interpreter, interpretation_model, builder_version, verifier_version, '
+  + 'interpretation, verification, step_path, approved_by, approved_at, adopted_at, created_at, finished_at';
+
+/** What the pages show of the part's latest build. */
+export interface DrawingModelView {
+  id: string;
+  status: DrawingModelStatus;
+  reason: string | null;
+  /** Built from the drawing the part has now (a newer drawing is built again). */
+  current: boolean;
+  /** The part's 3D model is this solid. */
+  adopted: boolean;
+  approvedAt: string | null;
+  createdAt: string;
+  finishedAt: string | null;
+  /** What an engineer must look at: the verifier's mismatches, then the interpretation's review. */
+  mismatches: string[];
+  review: string[];
+  /** Views checked against the solid, and printed sizes that measure on it, of how many. */
+  views: { checked: number; of: number };
+  sizes: { checked: number; of: number };
+  versions: { sheet: string | null; interpreter: string | null; model: string | null; builder: string | null; verifier: string | null };
+  /** A signed link to the solid (STEP), when one was built. */
+  stepUrl: string | null;
+}
+
+export function drawingModelView(row: DrawingModelRow, part: { file2dPath?: string | null; fileStepPath?: string | null }, stepUrl: string | null, now = Date.now()): DrawingModelView {
+  const stale = row.status === 'building' && now - Date.parse(row.created_at) > BUILD_STALE_MS;
+  const views = row.verification?.views ?? [];
+  const sizes = row.verification?.sizes ?? [];
+  return {
+    id: row.id,
+    status: stale ? 'failed' : row.status,
+    reason: stale ? 'The build stopped before it finished: build it again.' : row.reason,
+    current: !!part.file2dPath && row.drawing_path === part.file2dPath,
+    adopted: !!row.adopted_at && !!row.step_path && row.step_path === part.fileStepPath,
+    approvedAt: row.approved_at,
+    createdAt: row.created_at,
+    finishedAt: row.finished_at,
+    mismatches: row.verification?.mismatches ?? [],
+    review: row.interpretation?.review ?? [],
+    views: { checked: views.filter(v => v.checked).length, of: views.length },
+    sizes: { checked: sizes.filter(s => s.ok === true).length, of: sizes.length },
+    versions: { sheet: row.sheet_version, interpreter: row.interpreter, model: row.interpretation_model, builder: row.builder_version, verifier: row.verifier_version },
+    stepUrl,
+  };
+}
+
+/**
+ * Whether a solid may be built for the part: it needs a drawing, and no model of its own. A part whose model is a solid built from its
+ * drawing (adopted earlier) may be built again: a newer drawing, reader or verifier.
+ */
+export function buildRefusal(part: { file2dPath?: string | null; file3dPath?: string | null; fileStepPath?: string | null; fileBoardPath?: string | null }, adoptedSteps: string[]): string | null {
+  if (!part.file2dPath) return 'The part has no drawing to build a solid from.';
+  if (part.fileBoardPath) return 'The part is a board: it is measured from its board files, not built from its drawing.';
+  const ownModel = part.fileStepPath ?? part.file3dPath;
+  if (ownModel && !adoptedSteps.includes(part.fileStepPath ?? '')) return 'The part has its own 3D model: it is measured from it, not built from its drawing.';
+  return null;
+}
+
+/** The STEP file's name: the part's name, safe for a file store, marked as built from its drawing. */
+export function stepFileName(partName: string | null | undefined): string {
+  const safe = (partName ?? '').normalize('NFKD').replace(/[^A-Za-z0-9._-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 80);
+  return `${safe || 'part'}-from-drawing.step`;
+}

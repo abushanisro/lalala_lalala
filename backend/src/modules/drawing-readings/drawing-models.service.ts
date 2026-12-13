@@ -1,0 +1,227 @@
+import { BadRequestException, ConflictException, HttpException, Injectable, InternalServerErrorException, Logger } from '@nestjs/common';
+import { isAxiosError } from 'axios';
+
+import { DRAWING_INTERPRETER_VERSION, type DrawingInterpretation, type ReadSheet } from './drawing-interpretation';
+import { DrawingInterpretationService } from './drawing-interpretation.service';
+import {
+  BUILD_STALE_MS, DRAWING_MODEL_COLUMNS, buildRefusal, builtStatus, drawingModelView, stepFileName,
+  type DrawingModelRow, type DrawingModelStatus, type DrawingModelView, type EngineBuild,
+} from './drawing-model';
+import type { AiCaller } from '../../common/ai/ai-budget.service';
+import { AuditService } from '../../common/audit/audit.service';
+import { DatabaseService } from '../../common/database/database.service';
+import { DEFAULT_CAD_ENGINE_URL } from '../../common/engine-urls';
+import { cadEngineHttp } from '../../common/resilience/engine-http';
+import { BOMItemsService } from '../bom-items/bom-items.service';
+import type { BOMItemResponseDto } from '../bom-items/dto/bom-item-response.dto';
+import { AnalysisRunService } from '../bom-items/services/analysis-run.service';
+import { FileStorageService } from '../bom-items/services/file-storage.service';
+import { MaterialResolutionService } from '../bom-items/services/material-resolution.service';
+
+/** How long the engine may take to build a body and measure it against its sheet: a plate of a few hundred holes takes about a minute. */
+const BUILD_TIMEOUT_MS = 10 * 60 * 1000;
+/** The sheet sent with the build: a dense sheet's strokes are a few megabytes of JSON. */
+const MAX_BODY_BYTES = 200 * 1024 * 1024;
+
+type Caller = AiCaller & { organizationId: string };
+
+/**
+ * A part's solid built from its vector PDF drawing (drawing-model.ts): the sheet read and interpreted (stage 2, one AI call from the
+ * caller's budget), the body built and measured against the sheet by the cad-engine (stages 3 and 4), one drawing_models row per build.
+ *
+ * A build runs after the request that starts it has answered (a minute or two); the pages read the part's latest build until it is done.
+ * A `verified` solid becomes the part's 3D model at once and the part is analysed and costed again from it; a `needs_review` one only
+ * when an engineer approves it (audited). Until then the part keeps its drawing-measured cost: nothing here changes that path.
+ */
+@Injectable()
+export class DrawingModelsService {
+  private readonly logger = new Logger(DrawingModelsService.name);
+
+  constructor(
+    private readonly database: DatabaseService,
+    private readonly items: BOMItemsService,
+    private readonly files: FileStorageService,
+    private readonly interpretations: DrawingInterpretationService,
+    private readonly materials: MaterialResolutionService,
+    private readonly analysisRuns: AnalysisRunService,
+    private readonly audit: AuditService,
+  ) {}
+
+  /** The part's latest build, or null when none was ever started. */
+  async latest(id: string, caller: Caller): Promise<DrawingModelView | null> {
+    const item = await this.items.findOne(id, caller.userId, caller.accessToken); // a part of another organization is "not found"
+    const row = await this.latestRow(id, caller.accessToken);
+    return row ? this.view(row, item) : null;
+  }
+
+  /** Starts a build of the part's solid from its stored drawing; answers at once with the build `building`. */
+  async build(id: string, caller: Caller): Promise<DrawingModelView> {
+    const item = await this.items.findOne(id, caller.userId, caller.accessToken);
+    const refused = buildRefusal(item, await this.adoptedSteps(id, caller.accessToken));
+    if (refused) throw new BadRequestException(refused);
+    const last = await this.latestRow(id, caller.accessToken);
+    if (last?.status === 'building' && Date.now() - Date.parse(last.created_at) <= BUILD_STALE_MS) {
+      throw new ConflictException('A solid is already being built from this part\'s drawing.');
+    }
+    const { data, error } = await this.writer().from('drawing_models').insert({
+      bom_item_id: id, organization_id: caller.organizationId, status: 'building', drawing_path: item.file2dPath, created_by: caller.userId,
+    }).select(DRAWING_MODEL_COLUMNS).single();
+    if (error || !data) throw new InternalServerErrorException('The build could not be started.');
+    const row = data as unknown as DrawingModelRow;
+    void this.run(row, item, caller).catch(failure => this.logger.error(`Drawing model ${row.id}: ${failure instanceof Error ? failure.message : failure}`));
+    return this.view(row, item);
+  }
+
+  /** An engineer's approval of the part's latest `needs_review` solid: it becomes the part's 3D model, and the part is costed from it. */
+  async approve(id: string, caller: Caller): Promise<DrawingModelView> {
+    const item = await this.items.findOne(id, caller.userId, caller.accessToken);
+    const row = await this.latestRow(id, caller.accessToken);
+    if (!row || row.status !== 'needs_review' || !row.step_path) throw new BadRequestException('There is no solid built from this part\'s drawing waiting for review.');
+    if (row.drawing_path !== item.file2dPath) throw new BadRequestException('The part has a newer drawing than this solid was built from: build it again.');
+    if (row.approved_at) return this.view(row, item);
+    const { data, error } = await this.writer().from('drawing_models')
+      .update({ approved_by: caller.userId, approved_at: new Date().toISOString() })
+      .eq('id', row.id).is('approved_at', null).select(DRAWING_MODEL_COLUMNS).single();
+    if (error || !data) throw new InternalServerErrorException('The approval could not be kept.');
+    await this.audit.record({
+      action: 'drawing_model.approved', targetType: 'bom_item', targetId: id, organizationId: caller.organizationId, actor: { kind: 'user', userId: caller.userId },
+      meta: { drawingModelId: row.id, mismatches: row.verification?.mismatches?.length ?? 0, review: row.interpretation?.review.length ?? 0 },
+    });
+    const adopted = await this.adopt(data as unknown as DrawingModelRow, item, caller);
+    return this.view(adopted, await this.items.findOne(id, caller.userId, caller.accessToken));
+  }
+
+  // ── the build ────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+  private async run(row: DrawingModelRow, item: BOMItemResponseDto, caller: Caller): Promise<void> {
+    let status: DrawingModelStatus = 'failed';
+    let reason: string | null = 'The solid could not be built: build it again.';
+    try {
+      const pdf = await this.files.download(item.file2dPath!);
+      if (!pdf) return void (await this.finish(row, caller, { status: 'failed', reason: "This part's drawing is not in file storage. Upload it again on the part." }));
+
+      const { result, sheet } = await this.interpretations.interpretSheet({ buffer: pdf }, caller);
+      if (result.status === 'not_vector' || !sheet) {
+        status = 'not_vector';
+        return void (await this.finish(row, caller, { status, reason: result.status === 'not_vector' ? result.reason : 'The drawing could not be read.', sheet_version: result.status === 'not_vector' ? result.sheetVersion : null }));
+      }
+      const interpretation = result.interpretation;
+      const versions = { sheet_version: sheet.version, interpreter: DRAWING_INTERPRETER_VERSION, interpretation_model: result.model, interpretation };
+      if (!interpretation.isPartDrawing) {
+        status = 'not_built';
+        return void (await this.finish(row, caller, { ...versions, status, reason: 'The drawing is not the drawing of one part.' }));
+      }
+
+      const density = item.materialGrade ? await this.materials.resolveDensityKgM3(caller.accessToken, item.materialGrade, item.familyClassification ?? 'unknown') : null;
+      const built = await this.engineBuild(sheet, interpretation, item.name, density ? density / 1000 : null);
+      if ('refused' in built) {
+        status = 'not_built';
+        return void (await this.finish(row, caller, { ...versions, status, reason: built.refused }));
+      }
+
+      const projectId = await this.items.getProjectIdForBOM(item.bomId, caller.userId, caller.accessToken);
+      const step = Buffer.from(built.stepBase64, 'base64');
+      const stored = await this.files.uploadFile(
+        { fieldname: 'file3d', originalname: stepFileName(item.name), encoding: '7bit', mimetype: 'application/step', size: step.length, buffer: step },
+        '3d', caller.userId, projectId, item.id,
+      );
+      const judged = builtStatus(built, interpretation);
+      status = judged.status;
+      reason = judged.reason;
+      const done = await this.finish(row, caller, {
+        ...versions, status, reason, builder_version: built.version, verifier_version: built.verification.version ?? null,
+        verification: built.verification, evidence: built.coordinates, flags: built.flags, measured: built.measured, step_path: stored.storagePath,
+      });
+      // A verified solid is the part's model at once, if the part still has the drawing it was built from and no model of its own.
+      if (done.status === 'verified') {
+        const now = await this.items.findOne(item.id, caller.userId, caller.accessToken);
+        if (now.file2dPath === row.drawing_path && !buildRefusal(now, await this.adoptedSteps(item.id, caller.accessToken))) await this.adopt(done, now, caller);
+      }
+    } catch (failure) {
+      this.logger.warn(`Drawing model ${row.id} failed: ${failure instanceof Error ? failure.message : failure}`);
+      // A refusal the caller can act on (the AI budget spent, files not to be sent to the AI) is said as it is.
+      if (failure instanceof HttpException && failure.getStatus() < 500) reason = failure.message;
+      await this.finish(row, caller, { status: 'failed', reason }).catch(() => undefined);
+    }
+  }
+
+  /** POST /drawing/build; a body the drawing does not give is the engine's own sentence (422). */
+  private async engineBuild(sheet: ReadSheet, interpretation: DrawingInterpretation, name: string, densityGCm3: number | null): Promise<EngineBuild | { refused: string }> {
+    const key = process.env.CAD_ENGINE_API_KEY || '';
+    try {
+      const response = await cadEngineHttp.post<EngineBuild>(
+        `${process.env.CAD_ENGINE_URL || DEFAULT_CAD_ENGINE_URL}/drawing/build`,
+        { sheet, interpretation, name: name || 'part', ...(densityGCm3 ? { densityGCm3 } : {}) },
+        {
+          headers: { 'Content-Type': 'application/json', ...(key && { 'X-API-Key': key }) },
+          timeout: BUILD_TIMEOUT_MS, maxBodyLength: MAX_BODY_BYTES, maxContentLength: MAX_BODY_BYTES,
+        },
+      );
+      return response.data;
+    } catch (error) {
+      if (isAxiosError(error) && error.response?.status === 422) {
+        const detail = (error.response.data as { detail?: unknown } | undefined)?.detail;
+        return { refused: typeof detail === 'string' && detail ? detail : 'The drawing does not give a body that can be built.' };
+      }
+      throw error;
+    }
+  }
+
+  private async finish(row: DrawingModelRow, caller: Caller, patch: Record<string, unknown>): Promise<DrawingModelRow> {
+    const { data, error } = await this.writer().from('drawing_models').update({ ...patch, finished_at: new Date().toISOString() })
+      .eq('id', row.id).select(DRAWING_MODEL_COLUMNS).single();
+    if (error || !data) throw new InternalServerErrorException('The build could not be kept.');
+    await this.audit.recordBestEffort({
+      action: 'drawing_model.built', targetType: 'bom_item', targetId: row.bom_item_id, organizationId: caller.organizationId, actor: { kind: 'user', userId: caller.userId },
+      meta: { drawingModelId: row.id, status: String(patch.status), builder: (patch.builder_version as string | undefined) ?? null, verifier: (patch.verifier_version as string | undefined) ?? null },
+    });
+    return data as unknown as DrawingModelRow;
+  }
+
+  /** The solid becomes the part's 3D model: its preview is made by the model preview queue, and the part is analysed and costed again. */
+  private async adopt(row: DrawingModelRow, item: BOMItemResponseDto, caller: Caller): Promise<DrawingModelRow> {
+    await this.items.update(item.id, { file3dPath: row.step_path!, fileStepPath: row.step_path! }, caller.userId, caller.accessToken);
+    const { data, error } = await this.writer().from('drawing_models').update({ adopted_at: new Date().toISOString() })
+      .eq('id', row.id).select(DRAWING_MODEL_COLUMNS).single();
+    if (error || !data) throw new InternalServerErrorException('The solid was set as the part\'s model, but that could not be recorded.');
+    await this.audit.recordBestEffort({
+      action: 'drawing_model.adopted', targetType: 'bom_item', targetId: item.id, organizationId: caller.organizationId, actor: { kind: 'user', userId: caller.userId },
+      meta: { drawingModelId: row.id, status: row.status },
+    });
+    await this.analysisRuns.start({ bomItemId: item.id, userId: caller.userId, organizationId: caller.organizationId, token: caller.accessToken });
+    return data as unknown as DrawingModelRow;
+  }
+
+  // ── reads ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+  private async latestRow(id: string, token: string): Promise<DrawingModelRow | null> {
+    const { data, error } = await this.database.getUserClient(token).from('drawing_models').select(DRAWING_MODEL_COLUMNS)
+      .eq('bom_item_id', id).order('created_at', { ascending: false }).limit(1);
+    if (error) throw new InternalServerErrorException('The part\'s solids from its drawing could not be read.');
+    return ((data ?? []) as unknown as DrawingModelRow[])[0] ?? null;
+  }
+
+  private async adoptedSteps(id: string, token: string): Promise<string[]> {
+    const { data, error } = await this.database.getUserClient(token).from('drawing_models').select('step_path')
+      .eq('bom_item_id', id).not('adopted_at', 'is', null);
+    if (error) throw new InternalServerErrorException('The part\'s solids from its drawing could not be read.');
+    return ((data ?? []) as Array<{ step_path: string | null }>).flatMap(r => (r.step_path ? [r.step_path] : []));
+  }
+
+  private async view(row: DrawingModelRow, item: BOMItemResponseDto): Promise<DrawingModelView> {
+    let url: string | null = null;
+    if (row.step_path) {
+      try {
+        url = await this.files.getSignedUrl(row.step_path);
+      } catch {
+        url = null; // the record is still worth showing: the link is asked for again with the next read
+      }
+    }
+    return drawingModelView(row, item, url);
+  }
+
+  private writer() {
+    return this.database.getPrivilegedClient('drawing models: keep a solid built from a part\'s drawing after an RLS check of the BOM item');
+  }
+}
+

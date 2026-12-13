@@ -165,6 +165,7 @@ import { ConciseNote } from '@/components/ui/concise-note';
 import { ArrowLeft, Maximize2, Minimize2, ChevronDown, ChevronRight, AlertCircle, GripVertical, GripHorizontal, Calculator, Loader2, Activity, Edit, X, Search, Database, Zap, XCircle, AlertTriangle, Info, CheckCircle2 } from '@/components/ui/icons';
 import { ListSkeleton } from '@/components/ui/loading-skeleton';
 import { modelViewerMessage } from '@/lib/cad-uploads/model-viewer-message';
+import { DrawingModelPanel } from '@/components/features/workspace/DrawingModelPanel';
 import { calculationOfLine, calculationOfRecord, calculatorChangedSince, NO_CALCULATION, seedOfCalculation, tracedLineOf, type LineCalculation } from '@/lib/calculators/calculator-run';
 import { additiveSectionTitle } from '@/lib/costing/additive-view';
 import { isHydroformingItem } from '@/lib/costing/hydroforming-view';
@@ -8269,9 +8270,11 @@ export default function ManufacturingIntelligencePage() {
   const [file3dUrlRetryToken, setFile3dUrlRetryToken] = useState(0);
   const [file2dUrl, setFile2dUrl] = useState<string | null>(null);
   const [chosenViewerTab, setViewerTab] = useState<'3d' | '2d'>('3d');
-  // A part with only its 2D drawing has no 3D model to show (none is made from a drawing): the viewer shows the drawing alone.
+  // A part with only its 2D drawing has no 3D model of its own. A PDF drawing has the solid built from its printed sizes on the 3D tab
+  // (DrawingModelPanel: its build, what an engineer must check, its approval); a picture of a drawing has none: the viewer shows it alone.
   const drawingOnly = !!item && !item.file3dPath && !!item.file2dPath && item.itemType === 'child_part';
-  const viewerTab: '3d' | '2d' = drawingOnly ? '2d' : chosenViewerTab;
+  const drawingOnlyPdf = drawingOnly && /\.pdf$/i.test(item.file2dPath ?? '');
+  const viewerTab: '3d' | '2d' = drawingOnly && !drawingOnlyPdf ? '2d' : chosenViewerTab;
   const drawingMeasure = drawingOnly ? item.featureGraph?.summary?.drawingMeasure : undefined;
   const [file2dFailed, setFile2dFailed] = useState(false);
   // The drawing is downloaded only once someone looks at it (the 2D tab, or at
@@ -9542,7 +9545,7 @@ export default function ManufacturingIntelligencePage() {
                         </span>
                         {facesInNoFeatureToggle}
                         {/* 3D / 2D tab pills — right-aligned, only shown when the part has both a 3D model and a 2D drawing */}
-                        {item.file2dPath && !drawingOnly && (
+                        {item.file2dPath && (!drawingOnly || drawingOnlyPdf) && (
                           <div className="flex items-center gap-0.5 shrink-0">
                             <button
                               type="button"
@@ -9572,7 +9575,7 @@ export default function ManufacturingIntelligencePage() {
                     </PanelHeader>
                     {facesInNoFeatureHint}
                     <div className="relative flex-1 overflow-hidden min-h-0 bg-muted/10 [&>div]:min-h-0">
-                      {drawingMeasure && file2dUrl && (
+                      {drawingMeasure && file2dUrl && viewerTab === '2d' && (
                         <div className="absolute bottom-3 right-3 top-3 z-10 flex items-end">
                           <DrawingMeasureCard measure={drawingMeasure} densityKgM3={partCost?.blankSpec?.densityKgM3 ?? null} materialName={item.materialGrade ?? item.material ?? null} />
                         </div>
@@ -9622,6 +9625,8 @@ export default function ManufacturingIntelligencePage() {
                             flatPatternPierceCount={item.pierceCount}
                             flatPatternAreaMm2={item.flatPatternAreaMm2}
                           />
+                        ) : drawingOnlyPdf ? (
+                          <DrawingModelPanel item={item} />
                         ) : !item.file3dPath && item.itemType !== 'child_part' ? (
                           // An assembly has no model of its own: it is shown from the models of its parts, with explode and selection.
                           <AssemblyViewer bomId={item.bomId} assemblyId={item.id} highlightedIds={componentIdsUnder(selectedNodeId ? findNode(tree, selectedNodeId) : null)} onPickPart={(itemIds) => { const row = findComponentNode(tree, itemIds); if (row) handleTreeSelect(row); }} />

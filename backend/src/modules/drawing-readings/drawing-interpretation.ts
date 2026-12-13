@@ -1,7 +1,7 @@
 /**
  * Stage 2 of building a part's solid from its vector PDF drawing: the model says what the sheet's pieces are, by their ids.
  *
- * The cad-engine reads the sheet first (POST /drawing/sheet, `sheet_v1`): its views, its text tokens with their printed values and its
+ * The cad-engine reads the sheet first (POST /drawing/sheet, `sheet_v2`): its views, its text tokens with their printed values and its
  * dimensions, each with an id (`v2`, `t75`, `d14`). The model gets the drawing and that list and answers ONLY with those ids: which view
  * is which, whether the part is turned (revolve) or a profile pushed through (extrude), which tokens size and place each feature. Its
  * answer form has no number in it, so no size can come from the model: every size in the solid is a token's printed value.
@@ -18,7 +18,7 @@ import { list, object, orNull, text } from './drawing-reading';
 /** Which interpretation this is. It changes when the schema or the instructions change what an interpretation holds. */
 export const DRAWING_INTERPRETER_VERSION = 'd3i_1';
 
-// ── The sheet, as the cad-engine reads it (drawing3d/sheet.py, sheet_v1) ──────────────────────────────────────────────────────────
+// ── The sheet, as the cad-engine reads it (drawing3d/sheet.py, sheet_v2) ──────────────────────────────────────────────────────────
 // Only what the interpretation uses; sheet coordinates are PDF points on the page as shown, origin top left, y down.
 
 export interface SheetView { id: string; box: [number, number, number, number]; scale: { mmPerPt: number | null; from: string; dimensions: number; agree: number } }
