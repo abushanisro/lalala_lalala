@@ -11,12 +11,15 @@ imports the builder or its solver):
               another is the solid turned a quarter), starting from the one turn of the solid that fits the sheet best.
   sizes       every printed dimension measures on the solid: between the projected edges its arrows stop on, across
               the circle its leader points at, the count of holes it names. Exactly: to EXACT_MM.
+  sections    a section view is the solid cut where the sheet's cutting line runs (laid on the view it cuts) and seen
+              along its arrows: the part beyond the cut, projected, checked line for line as an orthographic view is.
+              A cutting line on the sheet whose section view is not checked keeps the solid at review.
   threads     a thread callout's leader points at a hole of the solid along the view, from the thread's minor to its
               major diameter (ISO 68-1 basic profile: a model draws a tapped hole at its drill), through when printed
               THRU, at least as long as a printed thread length, as many such holes as the callout counts.
   evidence    no coordinate of the solid was placed by the drawing's scale (the builder's own evidence).
 
-Anything that cannot be checked (a section or detail view, an angle, a depth, a thread with no pitch printed, a size not
+Anything that cannot be checked (a detail view, a section with no cutting line read, an angle, a depth, a thread with no pitch printed, a size not
 tied to any line, a view not in line with another) is listed and keeps the solid at `needs_review`: unchecked is never
 taken as right.
 
@@ -60,6 +63,11 @@ CENTRE_MARK_SHARE = 0.8
 # Views the solid is checked against; the others are skipped (isometric, not a view) or keep it at review.
 ORTHOGRAPHIC = ("front", "top", "bottom", "left", "right", "rear")
 PICTORIAL = ("isometric",)
+SECTION = "section"
+# A section's name as its label prints it ("SECTION A-A"): the same letters at both ends of the cutting line.
+_SECTION_NAME = re.compile(r"(?<![A-Z])([A-Z]{1,2})\s*[-\u2013]\s*([A-Z]{1,2})(?![A-Z])")
+# A cutting line square to one of the solid's axes to this (cosine): a line at another angle is not checked.
+SECTION_AXIS = 0.9999
 SKIPPED = ("not_a_view",)
 # A pictorial view's scale is fitted (a CAD program may draw it at any scale): its width and height must give the
 # same scale to this share.
@@ -886,7 +894,7 @@ def _verify(shape: Any, sheet: dict[str, Any], interpretation: dict[str, Any],
     view_rows: list[dict[str, Any]] = []
     for v in sheet.get("views", []):
         role = roles.get(v["id"])
-        if role in SKIPPED or role in PICTORIAL:
+        if role in SKIPPED or role in PICTORIAL or role == SECTION:
             continue
         if role not in ORTHOGRAPHIC:
             mismatches.append(f"the {role or 'unnamed'} view {v['id']} is not checked against the solid")
@@ -910,6 +918,29 @@ def _verify(shape: Any, sheet: dict[str, Any], interpretation: dict[str, Any],
             if row["undrawn"]:
                 parts.append(f"{len(row['undrawn'])} of the solid's {row['modelEdges']} edges seen from there are not drawn")
             mismatches.append(f"the {row['role']} view {row['view']}: " + "; ".join(parts))
+    cuts = _sections(shape, sheet, interpretation, laid)
+    view_rows += [row for row, _ in cuts]
+    for row, lay in cuts:
+        if lay is not None:
+            laid[row["view"]] = lay
+        if not row["checked"]:
+            mismatches.append(f"the section view {row['view']}: {row['why']}")
+        elif row["unexplained"] or row["undrawn"]:
+            parts = []
+            if row["unexplained"]:
+                parts.append(f"{len(row['unexplained'])} of its {row['sheetLines']} lines are not on the cut solid")
+            if row["undrawn"]:
+                parts.append(f"{len(row['undrawn'])} of the cut solid's {row['modelEdges']} edges seen from there are not drawn")
+            mismatches.append(f"the section view {row['view']}: " + "; ".join(parts))
+    looked = {row["cut"]["line"] for row, _ in cuts if row.get("cut")}
+    for c in sheet.get("sections") or []:
+        if c["id"] not in looked:
+            name = f"{c['letter']}-{c['letter']}"
+            if _section_picture(sheet, c["letter"]) is not None:
+                mismatches.append(f"the sheet cuts the view {c['view']} at {name}, and its section view is drawn as a picture, "
+                                  "not as lines: it cannot be checked")
+            else:
+                mismatches.append(f"the sheet cuts the view {c['view']} at {name}, and no section view of it is checked")
     for v in sheet.get("views", []):
         if roles.get(v["id"]) in PICTORIAL and v.get("scale", {}).get("mmPerPt"):
             # Sampled for this view's own tolerance (half of it again: its scale is fitted, and may be larger).
@@ -927,7 +958,7 @@ def _verify(shape: Any, sheet: dict[str, Any], interpretation: dict[str, Any],
     mass = _mass_check(sheet, solid.get("volume_mm3", 0.0), density_g_cm3)
     if mass.get("checked") and not mass["ok"]:
         mismatches.append(f"the sheet prints a mass of {mass['printed']:g} g; the solid in this material weighs {mass['solid']:.4g} g")
-    checked_views = sum(1 for r in fit_rows if r["checked"])
+    checked_views = sum(1 for r in fit_rows if r["checked"]) + sum(1 for r, _ in cuts if r["checked"])
     form = (interpretation.get("form") or {}).get("kind")
     if checked_views < 2 and not (form == "revolve" and checked_views == 1 and _turned_about_one_axis(shape)):
         mismatches.append("fewer than two views of the sheet check the solid: its depth is not confirmed")
@@ -1039,6 +1070,153 @@ def _lay_views(shape: Any, sheet: dict[str, Any], checkable: list[dict[str, Any]
                      "undrawn": f.undrawn, "notEdges": lines[v["id"]].not_edges, "conventions": f.conventions})
     angle_used = next((why.split()[0] for f, why in chosen.values() if why != "role"), None)
     return laid, (stated or angle_used), rows
+
+
+def _section_letter(text: str) -> Optional[str]:
+    m = _SECTION_NAME.search(text.upper())
+    return m.group(1) if m and m.group(1) == m.group(2) else None
+
+
+# A view's label is written under it: its top at most this many label heights below the view.
+LABEL_REACH = 4.0
+
+
+def _section_picture(sheet: dict[str, Any], letter: str) -> Optional[list[float]]:
+    """The picture a section is drawn as, when it has no lines: an image right above the label that names it ("SECTION
+    A-A") with no view of the sheet's lines in it. Nothing in a picture is read (no geometry from an image)."""
+    for t in sheet.get("tokens", []):
+        if "SECTION" not in t.get("text", "").upper() or _section_letter(t.get("text", "")) != letter:
+            continue
+        x0, y0, x1, y1 = t["box"]
+        middle, height = (x0 + x1) / 2.0, y1 - y0
+        for box in sheet.get("pictures") or []:
+            if not (box[0] <= middle <= box[2] and y0 - LABEL_REACH * height <= box[3] <= y0 + height):
+                continue
+            if any(box[0] <= (v["box"][0] + v["box"][2]) / 2.0 <= box[2] and box[1] <= (v["box"][1] + v["box"][3]) / 2.0 <= box[3]
+                   for v in sheet.get("views", [])):
+                continue
+            return box
+    return None
+
+
+def _cut(shape: Any, point: np.ndarray, sight: Vec, size: float) -> Any:
+    """The part of the solid beyond a plane: what a section seen along `sight` through `point` shows."""
+    from OCC.Core.BRepAlgoAPI import BRepAlgoAPI_Common
+    from OCC.Core.BRepPrimAPI import BRepPrimAPI_MakeBox
+    from OCC.Core.gp import gp_Ax2, gp_Dir, gp_Pnt
+
+    n = np.array(sight, dtype=float)
+    x = np.array(next(a for a in AXES if _dot(a, sight) == 0), dtype=float)
+    y = np.cross(n, x)
+    big = 4.0 * size
+    corner = point - big * x - big * y
+    half = BRepPrimAPI_MakeBox(gp_Ax2(gp_Pnt(*corner), gp_Dir(*n), gp_Dir(*x)), 2 * big, 2 * big, big).Shape()
+    common = BRepAlgoAPI_Common(shape, half)
+    common.Build()
+    if not common.IsDone():
+        raise RuntimeError("the solid could not be cut")
+    return common.Shape()
+
+
+def _sections(shape: Any, sheet: dict[str, Any], interpretation: dict[str, Any],
+              laid: dict[str, _Laid]) -> list[tuple[dict[str, Any], Optional[_Laid]]]:
+    """Each section view against the solid cut where the sheet's cutting line runs: the line is found on the sheet
+    (sheet.py `sections`: its two arrowheads give the direction of sight, its letters name it), laid on the view it
+    cuts, which gives the plane on the solid; the part beyond the plane is projected along the arrows and must explain
+    every line of the section view and draw every sharp edge it shows, as an orthographic view does. The plane is moved
+    onto a hole's axis or the solid's middle when the line is drawn there (within a line's width): a section is drawn
+    through a feature, and a bore cut off its axis would measure narrower. The section view may be drawn turned on
+    the sheet: of the four frames that look along the arrows, its lines pick one."""
+    from OCC.Core.Bnd import Bnd_Box
+    from OCC.Core.BRepBndLib import brepbndlib
+
+    tokens = {t["id"]: t for t in sheet.get("tokens", [])}
+    lines_on_sheet = sheet.get("sections") or []
+    views = {v["id"]: v for v in sheet.get("views", [])}
+    out: list[tuple[dict[str, Any], Optional[_Laid]]] = []
+    box = Bnd_Box()
+    brepbndlib.Add(shape, box)
+    x0, y0, z0, x1, y1, z1 = box.Get()
+    size = max(x1 - x0, y1 - y0, z1 - z0)
+    for entry in interpretation.get("views", []):
+        if entry.get("role") != SECTION or entry.get("view") not in views:
+            continue
+        v = views[entry["view"]]
+        row: dict[str, Any] = {"view": v["id"], "role": SECTION, "checked": False}
+
+        def skip(why: str) -> None:
+            row["why"] = why
+            out.append((row, None))
+
+        if not v.get("scale", {}).get("mmPerPt"):
+            skip("no scale")
+            continue
+        label = tokens.get(entry.get("labelToken") or "")
+        letter = _section_letter(label.get("text", "")) if label else None
+        if letter is not None:
+            matching = [c for c in lines_on_sheet if c["letter"] == letter]
+        else:
+            matching = [c for c in lines_on_sheet if c["view"] == entry.get("sectionOf")]
+        if len(matching) != 1:
+            skip(f"{'no' if not matching else 'more than one'} cutting line on the sheet for it")
+            continue
+        line = matching[0]
+        if entry.get("sectionOf") and entry["sectionOf"] != line["view"]:
+            skip(f"its cutting line {letter}-{letter} is drawn in the view {line['view']}, not in {entry['sectionOf']}")
+            continue
+        parent = laid.get(line["view"])
+        if parent is None:
+            skip(f"the view {line['view']} its cutting line is drawn in is not checked against the solid")
+            continue
+        frame = parent.fit.frame
+        assert frame is not None
+        r, u = np.array(frame.r, dtype=float), np.array(frame.u, dtype=float)
+        sx, sy = line["sight"]
+        sight_mm = sx * r - sy * u
+        axis = next((a for a in AXES if float(np.dot(a, sight_mm)) >= SECTION_AXIS), None)
+        if axis is None:
+            skip("its cutting line is at an angle to the solid's axes: not checked")
+            continue
+        # Where the cut is, across the line, in the parent view's own (right, up) frame.
+        mid = parent.sheet_to_view((line["x0"] + line["x1"]) / 2.0, (line["y0"] + line["y1"]) / 2.0)
+        point = mid[0] * r + mid[1] * u
+        k = 0 if abs(float(np.dot(r, axis))) > 0.5 else 1
+        drawn_at = float(mid[k])
+        tol = LINE_TOL_PT * parent.mm
+        lows = [float(np.min(p[:, k])) for p in parent.edges if len(p)]
+        highs = [float(np.max(p[:, k])) for p in parent.edges if len(p)]
+        snaps = [float(c[k]) for c, _, _ in parent.circles] + ([(min(lows) + max(highs)) / 2.0] if lows else [])
+        near = [c for c in snaps if abs(c - drawn_at) <= tol]
+        at = min(near, key=lambda c: abs(c - drawn_at)) if near else drawn_at
+        along_view = r if k == 0 else u
+        point = point + (at - drawn_at) * along_view
+        try:
+            piece = _cut(shape, point, axis, size)
+        except RuntimeError as exc:
+            skip(str(exc))
+            continue
+        toward = _neg(axis)
+        lines = _view_lines(sheet, v, SAMPLE_SHARE * LINE_TOL_PT)
+        step_mm = max(SAMPLE_SHARE * LINE_TOL_PT * v["scale"]["mmPerPt"], size / 4000.0)
+        ref = next(f for f in FRAMES if f.d == toward)
+        proj = _project(piece, toward, ref.r, step_mm)
+        best: Optional[_Fit] = None
+        for f in FRAMES:
+            if f.d != toward:
+                continue
+            fit = _fit(lines, proj, ref, f)
+            if best is None or fit.score > best.score:
+                best = fit
+        assert best is not None
+        row.update(checked=True, cut={"line": line["id"], "letter": line["letter"], "of": line["view"],
+                                      "toward": list(toward), "at": round(at, 6), "drawnAt": round(drawn_at, 6),
+                                      "onFeature": bool(near)},
+                   frame={"right": list(best.frame.r), "up": list(best.frame.u), "toward": list(best.frame.d)},
+                   sheetLines=best.sheet_lines, explained=best.explained, unexplained=best.unexplained,
+                   offPt=_offsets(best, lines), modelEdges=best.model_edges, drawn=best.drawn, undrawn=best.undrawn,
+                   notEdges=lines.not_edges, conventions=best.conventions)
+        out.append((row, _laid(v, proj, ref, best)))
+    return out
 
 
 def _turned_about_one_axis(shape: Any) -> bool:

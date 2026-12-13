@@ -8,7 +8,8 @@ verifier lays the built solid's edges over these very segments.
 What is read, in sheet coordinates (PDF points on the page as it is shown, origin top left, y down):
 
   segments    lines, arcs and circles. A CAD program writes a circle as Béziers or as many short chords: both are
-              flattened to chords and a circle is fitted to each run of chords that bends evenly. A segment's style is
+              flattened to chords and a circle is fitted to each run of chords that bends evenly and no chord of
+              which spans more than a corner may turn (a chamfered corner is three lines). A segment's style is
               `visible` (the thick pen), `thin` (dimension, extension and leader lines), `hidden` (dashed), `centre`
               (chain) or `phantom` (chain with two short dashes), from its dash pattern and from the sheet's own two
               pen widths. Dashes that the program wrote out as separate short strokes are joined back into one line.
@@ -20,6 +21,11 @@ What is read, in sheet coordinates (PDF points on the page as it is shown, origi
   dimensions  a token joined to the two arrowheads of its dimension line: the span between the tips is what the token
               measures on the sheet. Printed value over span is the scale that dimension implies.
   leaders     a token joined to the single arrowhead of its leader, and the segment the arrowhead touches.
+  pictures    the boxes of images placed on the page (a shaded view, a logo): nothing in a picture is read, and a
+              view drawn only as a picture has no lines to check.
+  sections    a cutting-plane line: two arrowheads that point the same way at the ends of one straight line drawn
+              right across a view, the same letter beside each. The view it cuts, where, and the direction of sight
+              (the arrows' way): what the verifier cuts the solid with for the section view of that letter.
   scale       millimetres per point for each view: the title block's stated scale when the view's dimensions agree
               with it, their median when they do not. A dimension that disagrees is flagged, never dropped.
 
@@ -42,7 +48,8 @@ from shared.pdf_text import PDFIUM_LOCK, TextLine, blocks_of, page_as_shown, pag
 # The ids (s, t, v, d) are the same for the same PDF on every read: segments are numbered by view and then by place on
 # the page, views by place, tokens in the order the page draws its text, dimensions by their token. What the AI
 # answered about a sheet is stored by these ids with this version: raise it whenever a change can move an id.
-SHEET_VERSION = "sheet_v1"
+# sheet_v2: a chamfered corner is no longer read as an arc (segment ids after it move; token and view ids do not).
+SHEET_VERSION = "sheet_v2"
 MM_PER_POINT = 25.4 / 72.0
 
 Point = tuple[float, float]
@@ -254,10 +261,11 @@ def _distinct(points: list[Point]) -> list[Point]:
     return out
 
 
-def _read_page(page: pdfium.PdfPage) -> tuple[list[_Stroke], list[tuple[Point, Point, Point]]]:
+def _read_page(page: pdfium.PdfPage) -> tuple[list[_Stroke], list[tuple[Point, Point, Point]], list[Box]]:
     to_shown = shown_frame(page)
     strokes: list[_Stroke] = []
     triangles: list[tuple[Point, Point, Point]] = []
+    pictures: list[Box] = []
 
     def walk(count: int, get: Callable[[int], Any], outer: tuple[float, ...], depth: int) -> None:
         for i in range(count):
@@ -265,12 +273,18 @@ def _read_page(page: pdfium.PdfPage) -> tuple[list[_Stroke], list[tuple[Point, P
             kind = pdfium_c.FPDFPageObj_GetType(obj)
             if kind == pdfium_c.FPDF_PAGEOBJ_PATH:
                 _read_path(obj, _then(_matrix_of(obj), outer), to_shown, strokes, triangles)
+            elif kind == pdfium_c.FPDF_PAGEOBJ_IMAGE:
+                corners = [_then(_matrix_of(obj), outer)]
+                a, b, c, d, e, f = corners[0]
+                # An image is drawn into the unit square its matrix places: its corners on the page.
+                shown = [to_shown(a * x + c * y + e, b * x + d * y + f) for x, y in ((0, 0), (1, 0), (0, 1), (1, 1))]
+                pictures.append((min(p[0] for p in shown), min(p[1] for p in shown), max(p[0] for p in shown), max(p[1] for p in shown)))
             elif kind == pdfium_c.FPDF_PAGEOBJ_FORM and depth < _MAX_FORM_DEPTH:
                 walk(pdfium_c.FPDFFormObj_CountObjects(obj), lambda j, form=obj: pdfium_c.FPDFFormObj_GetObject(form, j),
                      _then(_matrix_of(obj), outer), depth + 1)
 
     walk(pdfium_c.FPDFPage_CountObjects(page.raw), lambda i: pdfium_c.FPDFPage_GetObject(page.raw, i), _IDENTITY, 0)
-    return strokes, triangles
+    return strokes, triangles, pictures
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -302,6 +316,12 @@ def _arc(points: list[Point], grows: bool, width: float, dash: tuple[float, ...]
     centre, radius, miss = _fit_circle(points)
     if miss > _ON_CIRCLE + _ON_CIRCLE_SHARE * radius:
         return None
+    # A curve written as chords turns at each point by about what its chords span; a chord that spans more than a
+    # corner may turn is a straight edge, and the run a corner cut by a chamfer (two long edges either side of a short
+    # one bend as evenly as an arc does, and their four ends can lie on one circle).
+    for p, q in zip(points, points[1:]):
+        if math.dist(p, q) > 2.0 * radius * math.sin(math.radians(_BEND_MAX_DEG) / 2.0):
+            return None
     first, last = (points[0], points[-1]) if grows else (points[-1], points[0])
     a0 = math.degrees(math.atan2(first[1] - centre[1], first[0] - centre[0]))
     sweep = (math.degrees(math.atan2(last[1] - centre[1], last[0] - centre[0])) - a0) % 360.0
@@ -1034,8 +1054,16 @@ def _half_step(decimals: int) -> float:
     return 0.5 * 10.0 ** (-decimals)
 
 
-def _dimensions(sheet: _Sheet, tokens: list[Token]) -> tuple[list[dict[str, Any]], set[int]]:
-    """Each length or diameter token with the arrow pair nearest to it. Nearest first, each arrowhead used once."""
+def _agrees(value: float, decimals: int, on_sheet: float, mm_per_pt: float) -> bool:
+    """A printed value agrees with a span at a scale when the span at that scale is the value, within what the printing
+    rounded away and what the pen can show."""
+    return abs(on_sheet * mm_per_pt - value) <= _half_step(decimals) + 2.0 * _ON_CIRCLE * mm_per_pt + 1e-6 * value
+
+
+def _dimensions(sheet: _Sheet, tokens: list[Token], stated: Optional[dict[str, Any]] = None) -> tuple[list[dict[str, Any]], set[int]]:
+    """Each length or diameter token with the arrow pair nearest to it. Nearest first, each arrowhead used once. Then,
+    at the title's scale, a token whose pair is not its size takes a free pair that is, when a token left without a
+    pair is the size of the one it gives up (a value written nearer to its neighbour's arrows than to its own)."""
     pairs = _arrow_pairs(sheet.arrows)
     wanted = [t for t in tokens if t.kind in ("linear", "diameter") and not t.in_table and t.value]
     candidates = []
@@ -1046,14 +1074,29 @@ def _dimensions(sheet: _Sheet, tokens: list[Token]) -> tuple[list[dict[str, Any]
                 candidates.append((away, token.id, i, j))
     candidates.sort()
     by_id = {t.id: t for t in tokens}
-    taken: set[str] = set()
+    paired: dict[str, tuple[int, int]] = {}
     used: set[int] = set()
-    out = []
     for _, token_id, i, j in candidates:
-        if token_id in taken or i in used or j in used:
+        if token_id in paired or i in used or j in used:
             continue
-        taken.add(token_id)
+        paired[token_id] = (i, j)
         used.update((i, j))
+    if stated:
+        def fits(token_id: str, i: int, j: int) -> bool:
+            token = by_id[token_id]
+            return _agrees(token.value, token.decimals, math.dist(sheet.arrows[i].tip, sheet.arrows[j].tip), stated["mmPerPt"])  # type: ignore[arg-type]
+
+        for token_id in sorted(paired, key=lambda t: int(t[1:])):
+            i, j = paired[token_id]
+            if fits(token_id, i, j):
+                continue
+            free = next(((p, q) for _, t, p, q in candidates if t == token_id and p not in used and q not in used and fits(t, p, q)), None)
+            heir = next((t for _, t, p, q in candidates if (p, q) == (i, j) and t not in paired and fits(t, i, j)), None)
+            if free is not None and heir is not None:
+                paired[token_id], paired[heir] = free, (i, j)
+                used.update(free)
+    out = []
+    for token_id, (i, j) in paired.items():
         token = by_id[token_id]
         a, b = sheet.arrows[i].tip, sheet.arrows[j].tip
         span = math.dist(a, b)
@@ -1124,13 +1167,159 @@ def _leaders(sheet: _Sheet, tokens: list[Token], used: set[int]) -> list[dict[st
     return out
 
 
+_SECTION_LETTER = re.compile(r"^[A-Z]{1,2}$")
+_PARALLEL = 0.9999  # cosine: two directions this close are one direction (about 0.8 degree)
+_SQUARE = 0.01  # cosine: a line this close to square across a direction is square to it
+_CUT_COVER = 0.5  # a chain line is at least this much ink between its arrows
+
+
+def _stem(arrow: Arrow, sight: Point, lines: list[Segment]) -> tuple[float, float]:
+    """How far along its axis an arrowhead reaches with the straight stem drawn behind or in front of it: the span of
+    depths (along `sight`, the direction of the pair it is one of) its head and every line on its axis that joins it
+    cover."""
+    across = (-sight[1], sight[0])
+    side = arrow.tip[0] * across[0] + arrow.tip[1] * across[1]
+    hi = arrow.tip[0] * sight[0] + arrow.tip[1] * sight[1]
+    lo = hi - arrow.length
+    on_axis = []
+    for s in lines:
+        dx, dy = s.b[0] - s.a[0], s.b[1] - s.a[1]
+        if abs(dx * sight[0] + dy * sight[1]) < _PARALLEL * s.length:
+            continue
+        if any(abs(e[0] * across[0] + e[1] * across[1] - side) > _JOIN for e in (s.a, s.b)):
+            continue
+        depths = sorted(e[0] * sight[0] + e[1] * sight[1] for e in (s.a, s.b))
+        on_axis.append((depths[0], depths[1]))
+    grew = True
+    while grew:
+        grew = False
+        for d0, d1 in on_axis:
+            if d0 <= hi + _JOIN and d1 >= lo - _JOIN and (d0 < lo or d1 > hi):
+                lo, hi = min(lo, d0), max(hi, d1)
+                grew = True
+    return lo, hi
+
+
+def _sections(sheet: _Sheet, tokens: list[Token], views: list[dict[str, Any]], used: set[int],
+              leaders: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Cutting-plane lines. Two arrowheads that point the same way (the direction of sight, ASME Y14.3 and ISO 128-44)
+    at the two ends of one straight line drawn square across them, each with the same letter beside it, the line
+    running right across one view: that view is cut along the line and seen along the arrows. A stepped or bent
+    cutting line, or one that stops inside the view, is not read (its section stays unchecked)."""
+    letters = [t for t in tokens if not t.in_table and _SECTION_LETTER.match(t.text.strip())]
+    if not letters:
+        return []
+    led = {(round(leader["tip"][0], 3), round(leader["tip"][1], 3)) for leader in leaders}
+    free = [a for k, a in enumerate(sheet.arrows) if k not in used and (round(a.tip[0], 3), round(a.tip[1], 3)) not in led]
+    lines = [s for s in sheet.segments if s.kind == "line" and not s.frame and s.length > 0.0]
+    found: list[dict[str, Any]] = []
+    for i, p in enumerate(free):
+        for q in free[i + 1:]:
+            if p.direction[0] * q.direction[0] + p.direction[1] * q.direction[1] < _PARALLEL:
+                continue
+            # The pair's mean direction: a head's own is only as good as its three corners (a few tenths of a degree).
+            mean = (p.direction[0] + q.direction[0], p.direction[1] + q.direction[1])
+            sight = (mean[0] / math.hypot(*mean), mean[1] / math.hypot(*mean))
+            across = (-sight[1], sight[0])
+            sides = sorted(a.tip[0] * across[0] + a.tip[1] * across[1] for a in (p, q))
+            if sides[1] - sides[0] <= 2.0 * _ARROW_MAX:
+                continue
+            stems = [_stem(a, sight, lines) for a in (p, q)]
+            # The lines square across the arrows' axes, between the two of them (the cutting line), by depth.
+            square: list[tuple[float, float, float]] = []
+            for s in lines:
+                dx, dy = s.b[0] - s.a[0], s.b[1] - s.a[1]
+                if abs(dx * sight[0] + dy * sight[1]) > _SQUARE * s.length:
+                    continue
+                depth = ((s.a[0] + s.b[0]) * sight[0] + (s.a[1] + s.b[1]) * sight[1]) / 2.0
+                ends = sorted(e[0] * across[0] + e[1] * across[1] for e in (s.a, s.b))
+                if ends[1] >= sides[0] - _JOIN and ends[0] <= sides[1] + _JOIN:
+                    square.append((depth, ends[0], ends[1]))
+            cuts = []
+            for depth, _, _ in square:
+                if not all(lo - _JOIN <= depth <= hi + _JOIN for lo, hi in stems):
+                    continue
+                if any(abs(depth - c) <= _JOIN for c in cuts):
+                    continue
+                at = [(e0, e1) for d, e0, e1 in square if abs(d - depth) <= _JOIN]
+                if not all(any(e0 - _JOIN <= side <= e1 + _JOIN for e0, e1 in at) for side in sides):
+                    continue
+                covered, reach = 0.0, sides[0]
+                for e0, e1 in sorted(at):
+                    e0, e1 = max(e0, reach), min(e1, sides[1])
+                    if e1 > e0:
+                        covered += e1 - e0
+                        reach = e1
+                if covered >= _CUT_COVER * (sides[1] - sides[0]):
+                    cuts.append(depth)
+            if len(cuts) != 1:
+                continue
+            depth = cuts[0]
+            # Seen square to the cutting line itself (its longest piece): the line is drawn, the heads only marked.
+            longest = max((s for s in lines if abs((s.b[0] - s.a[0]) * sight[0] + (s.b[1] - s.a[1]) * sight[1]) <= _SQUARE * s.length
+                           and abs((s.a[0] + s.b[0]) * sight[0] / 2.0 + (s.a[1] + s.b[1]) * sight[1] / 2.0 - depth) <= _JOIN),
+                          key=lambda s: s.length)
+            along = ((longest.b[0] - longest.a[0]) / longest.length, (longest.b[1] - longest.a[1]) / longest.length)
+            normal = (-along[1], along[0])
+            sight = normal if normal[0] * sight[0] + normal[1] * sight[1] > 0.0 else (-normal[0], -normal[1])
+            across = (-sight[1], sight[0])
+            sides = sorted(a.tip[0] * across[0] + a.tip[1] * across[1] for a in (p, q))
+            depth = (longest.a[0] + longest.b[0]) * sight[0] / 2.0 + (longest.a[1] + longest.b[1]) * sight[1] / 2.0
+            ends = [(depth * sight[0] + side * across[0], depth * sight[1] + side * across[1]) for side in sides]
+            named = []
+            for a, (lo, _) in zip((p, q), stems):
+                back = (a.tip[0] - sight[0] * (a.tip[0] * sight[0] + a.tip[1] * sight[1] - lo),
+                        a.tip[1] - sight[1] * (a.tip[0] * sight[0] + a.tip[1] * sight[1] - lo))
+                near = sorted((_box_to_line(t.box, back, a.tip), t.id, t) for t in letters)
+                near = [(away, t) for away, _, t in near if away <= 2.0 * t.size]
+                named.append(near[0][1] if near else None)
+            if None in named or named[0] is named[1] or named[0].text.strip() != named[1].text.strip():
+                continue
+            # A full section's line runs right across the view it cuts: both its ends outside the view's box.
+            crossed = [v["id"] for v in views if _crosses(ends[0], ends[1], v["box"])
+                       and not any(_inside(e, v["box"]) for e in ends)]
+            if len(crossed) != 1:
+                continue
+            found.append({"letter": named[0].text.strip(), "view": crossed[0], "a": ends[0], "b": ends[1], "sight": sight,
+                          "tokens": sorted((named[0].id, named[1].id), key=lambda tid: int(tid[1:])), "arrows": (id(p), id(q))})
+    # An arrowhead or a letter in two readings is no reading.
+    out = []
+    for f in found:
+        others = [g for g in found if g is not f]
+        if any(set(f["arrows"]) & set(g["arrows"]) or set(f["tokens"]) & set(g["tokens"]) for g in others):
+            continue
+        out.append(f)
+    out.sort(key=lambda f: (f["letter"], f["view"]))
+    return [{"id": f"x{at}", "letter": f["letter"], "view": f["view"], "x0": _r(f["a"][0]), "y0": _r(f["a"][1]),
+             "x1": _r(f["b"][0]), "y1": _r(f["b"][1]), "sight": [round(f["sight"][0], 6) + 0.0, round(f["sight"][1], 6) + 0.0],
+             "tokens": f["tokens"]} for at, f in enumerate(out, start=1)]
+
+
+def _crosses(a: Point, b: Point, box: Box) -> bool:
+    """Whether the straight line from a to b runs through the inside of a box (clipped, Liang-Barsky)."""
+    t0, t1 = 0.0, 1.0
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    for p, q in ((-dx, a[0] - box[0]), (dx, box[2] - a[0]), (-dy, a[1] - box[1]), (dy, box[3] - a[1])):
+        if p == 0.0:
+            if q <= 0.0:
+                return False
+            continue
+        t = q / p
+        if p < 0.0:
+            t0 = max(t0, t)
+        else:
+            t1 = min(t1, t)
+        if t0 >= t1:
+            return False
+    return True
+
+
 def _set_scales(views: list[dict[str, Any]], dims: list[dict[str, Any]], leaders: list[dict[str, Any]],
                 tokens: dict[str, Token], stated: Optional[dict[str, Any]]) -> None:
     """Each view's millimetres per point. A dimension agrees with a scale when its span at that scale is its printed
     value, within what the printing rounded away and what the pen can show. The stated scale is the view's when most
     of its dimensions agree with it; else their median is."""
-    def agrees(value: float, decimals: int, on_sheet: float, mm_per_pt: float) -> bool:
-        return abs(on_sheet * mm_per_pt - value) <= _half_step(decimals) + 2.0 * _ON_CIRCLE * mm_per_pt + 1e-6 * value
+    agrees = _agrees
 
     def box_distance(p: Point, box: Box) -> float:
         return math.hypot(max(box[0] - p[0], 0.0, p[0] - box[2]), max(box[1] - p[1], 0.0, p[1] - box[3]))
@@ -1219,7 +1408,7 @@ def read_sheet(pdf_bytes: bytes, page_index: int = 0) -> dict[str, Any]:
             page = page_as_shown(doc, page_index)
             try:
                 lines = [line for line in page_lines(page) if line.text.strip()]
-                strokes, triangles = _read_page(page)
+                strokes, triangles, pictures = _read_page(page)
                 shown_at = shown_frame(page)
                 left, bottom, right, top = page.get_bbox()
                 corners = [shown_at(left, bottom), shown_at(right, top)]
@@ -1262,8 +1451,9 @@ def read_sheet(pdf_bytes: bytes, page_index: int = 0) -> dict[str, Any]:
     if all(token.kind == "note" for token in tokens):
         return not_vector("The page has no size written as text: its dimensions were turned into outlines.", pages)
     stated, projection = _stated(lines)
-    dims, used = _dimensions(sheet, tokens)
+    dims, used = _dimensions(sheet, tokens, stated)
     leaders = _leaders(sheet, tokens, used)
+    sections = _sections(sheet, tokens, views, used, leaders)
     _set_scales(views, dims, leaders, {t.id: t for t in tokens}, stated)
 
     for view in views:
@@ -1293,5 +1483,7 @@ def read_sheet(pdf_bytes: bytes, page_index: int = 0) -> dict[str, Any]:
             **({"mmPerPt": round(leader["mmPerPt"], 6)} if "mmPerPt" in leader else {}),
             **({"agrees": leader["agrees"]} if "agrees" in leader else {}),
         } for leader in leaders],
+        "sections": sections,
+        "pictures": [[_r(v) for v in box] for box in pictures],
         "notes": sheet.notes,
     }
