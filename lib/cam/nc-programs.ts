@@ -18,6 +18,14 @@ export interface NcOperation {
   cuttingMm: number;
   /** The holes its drilling cycles make (one a cycle point); absent from a program timed before the engine counted them. */
   holes?: number;
+  /** The setup it is cut in: set on the operations of all the part's setups listed together (allSetups), absent on one program's. */
+  setup?: string;
+  /**
+   * The feed (mm/min) and spindle speed (rpm) it cuts most of its length at, as its program writes them (nc-time-4 on): what it runs
+   * at, where the tool sheet gives the tool's base data. Null with no cut; absent from a program timed before.
+   */
+  feedMmMin?: number | null;
+  rpm?: number | null;
 }
 
 export interface NcWarning { code: string; count: number; firstLine: number | null; text: string }
@@ -106,6 +114,105 @@ export function generatedTotal(programs: readonly NcProgram[]): { setups: number
   };
 }
 
+/** One of the part's generated setups as allSetups lists it: its program, its title, and where its operations start in the joined list. */
+export interface SetupEntry {
+  program: NcProgram;
+  title: string;
+  /** Each operation's index in the program (and its toolpath) to its index in the joined list. */
+  ops: ReadonlyMap<number, number>;
+}
+
+/**
+ * All the part's generated setups as one program, the way a CAM system's job summary lists them: the times of every setup summed, their
+ * operations one list in setup order (numbered on from setup to setup, each naming its setup), and their tools one list (a tool keeps
+ * its number from setup to setup). Null with no generated program. Nothing is re-timed: each setup's own result is added up.
+ */
+export function allSetups(programs: readonly NcProgram[], routeMachines?: readonly { label: string }[] | null): { result: NcTime; setups: SetupEntry[] } | null {
+  const generated = programs.filter((p) => p.result.generated)
+    .sort((a, b) => (a.result.generated?.setupIndex ?? 0) - (b.result.generated?.setupIndex ?? 0));
+  const first = generated[0]?.result;
+  if (!first?.generated) return null;
+  const setups: SetupEntry[] = [];
+  const operations: NcOperation[] = [];
+  const tools = new Map<number, NcGenerated['tools'][number]>();
+  for (const p of generated) {
+    const title = programOnRoute(p.result.generated?.setup ?? p.fileName, routeMachines).title;
+    const ops = new Map<number, number>();
+    for (const o of p.result.operations) {
+      ops.set(o.index, operations.length);
+      operations.push({ ...o, index: operations.length, setup: title });
+    }
+    for (const t of p.result.generated?.tools ?? []) if (!tools.has(t.number)) tools.set(t.number, t);
+    setups.push({ program: p, title, ops });
+  }
+  const sum = (key: 'totalS' | 'cuttingS' | 'rapidS' | 'toolChangeS' | 'dwellS' | 'spindleS' | 'nominalS' | 'cuttingMm' | 'rapidMm') =>
+    generated.reduce((n, p) => n + (p.result[key] || 0), 0);
+  const count = (key: keyof NcTime['counts']) => generated.reduce((n, p) => n + (p.result.counts[key] || 0), 0);
+  const unique = (lists: readonly (readonly string[])[]) => [...new Set(lists.flat())];
+  return {
+    setups,
+    result: {
+      version: first.version,
+      complete: generated.every((p) => p.result.complete),
+      units: first.units,
+      totalS: sum('totalS'), cuttingS: sum('cuttingS'), rapidS: sum('rapidS'), toolChangeS: sum('toolChangeS'), dwellS: sum('dwellS'),
+      spindleS: sum('spindleS'), nominalS: sum('nominalS'), cuttingMm: sum('cuttingMm'), rapidMm: sum('rapidMm'),
+      counts: { blocks: count('blocks'), moves: count('moves'), arcs: count('arcs'), toolChanges: count('toolChanges'), holes: count('holes') },
+      operations,
+      assumptions: unique(generated.map((p) => p.result.assumptions)),
+      warnings: generated.flatMap((p) => p.result.warnings),
+      generated: {
+        ...first.generated,
+        setup: 'ALL SETUPS',
+        setupIndex: 1,
+        setups: generated.length,
+        tools: [...tools.values()].sort((a, b) => a.number - b.number),
+        assumptions: unique(generated.map((p) => p.result.generated?.assumptions ?? [])),
+        warnings: unique(generated.map((p) => p.result.generated?.warnings ?? [])),
+      },
+    },
+  };
+}
+
+/**
+ * The toolpaths of all the setups as one, played one setup after another in machine time: each setup's runs start where the one before
+ * ends, carry the spindle direction of their own setup, and name the operation by its index in allSetups' joined list (`operations`,
+ * in that order). Every path must be drawn in the model's own coordinates (a generated program's), so the setups land on the part where
+ * they cut it; the time to clamp the part between setups is not in it (no program states it). Null when there is nothing to join.
+ */
+export function joinToolpaths(parts: readonly { toolpath: Toolpath; ops: ReadonlyMap<number, number> }[], operations: readonly Pick<NcOperation, 'index' | 'tool' | 'label' | 'setup'>[]): Toolpath | null {
+  const first = parts[0]?.toolpath;
+  if (!first || parts.some((p) => p.toolpath.frame !== 'model' || p.toolpath.revolve)) return null;
+  const runs: ToolpathRun[] = [];
+  let offset = 0;
+  let min: [number, number, number] | null = null, max: [number, number, number] | null = null;
+  for (const { toolpath: tp, ops } of parts) {
+    for (const r of tp.runs) {
+      runs.push({
+        ...r, op: ops.get(r.op) ?? r.op, tStart: r.tStart + offset, tEnd: r.tEnd + offset, times: r.times.map((t) => t + offset),
+        toolAxis: r.toolAxis ?? tp.toolAxis ?? [0, 0, 1],
+      });
+    }
+    offset += tp.totalS;
+    if (tp.bounds) {
+      min = min ? [Math.min(min[0], tp.bounds.min[0]), Math.min(min[1], tp.bounds.min[1]), Math.min(min[2], tp.bounds.min[2])] : [...tp.bounds.min];
+      max = max ? [Math.max(max[0], tp.bounds.max[0]), Math.max(max[1], tp.bounds.max[1]), Math.max(max[2], tp.bounds.max[2])] : [...tp.bounds.max];
+    }
+  }
+  return {
+    version: first.version,
+    frame: 'model',
+    totalS: offset,
+    operations: operations.map((o) => ({ index: o.index, tool: o.tool, label: o.label, ...(o.setup ? { setup: o.setup } : {}) })),
+    runs,
+    points: parts.reduce((n, p) => n + p.toolpath.points, 0),
+    thinned: parts.some((p) => p.toolpath.thinned),
+    bounds: min && max ? { min, max } : null,
+    revolve: null,
+    toolAxis: first.toolAxis ?? [0, 0, 1],
+  };
+}
+
 export interface NcMachineValue { value: number | null; source: string; assumed: boolean }
 
 export interface NcProgram {
@@ -127,6 +234,8 @@ export interface ToolpathRun {
   points: number[];
   /** The machine time the tool reaches each point after the first. */
   times: number[];
+  /** The spindle's direction for this run, where the path joins setups cut from different sides (joinToolpaths); else the path's own. */
+  toolAxis?: [number, number, number];
 }
 
 export interface Toolpath {
@@ -134,7 +243,7 @@ export interface Toolpath {
   /** model: a generated program's points, already in the model's own coordinates (its setup frame applied by the engine). */
   frame: 'xyz' | 'lathe_xz_radius' | 'model';
   totalS: number;
-  operations: { index: number; tool: string | null; label: string }[];
+  operations: { index: number; tool: string | null; label: string; setup?: string }[];
   runs: ToolpathRun[];
   points: number;
   thinned: boolean;
@@ -304,8 +413,8 @@ export function toolShape(label: string, lathe: boolean): ToolShape {
 export interface PointReadout {
   position: [number, number, number];
   kind: 'rapid' | 'cut';
-  /** The operation the path is in, with its tool; null when the path names none. */
-  operation: { index: number; tool: string | null; label: string } | null;
+  /** The operation the path is in, with its tool (and its setup, on all the setups played together); null when the path names none. */
+  operation: { index: number; tool: string | null; label: string; setup?: string } | null;
   /** How fast the tool moves here, in mm/min (a rapid's is the machine's own rapid speed along this move). */
   speedMmMin: number;
 }

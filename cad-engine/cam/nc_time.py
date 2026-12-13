@@ -13,7 +13,9 @@ from typing import Any, Dict, Iterator, List, Optional, Tuple
 from cam.gcode import Event, Move, Program, UNREAD_MOTION, parse
 from cam.motion import MachineLimits, time_feed_chain, time_rapid
 
-VERSION = "nc-time-2"  # 2: a G96 move that changes the diameter is timed at every radius (gcode.py CSS_PIECE_MM)
+VERSION = "nc-time-4"  # 2: a G96 move that changes the diameter is timed at every radius (gcode.py CSS_PIECE_MM)
+# 3: an M6 that calls the tool already in the spindle takes no tool change time
+# 4: each operation states the feed and the spindle speed it cuts most of its length at (feed_mm_min, rpm)
 
 
 def _bucket() -> Dict[str, float]:
@@ -68,6 +70,9 @@ def time_program(prog: Program, m: MachineLimits) -> Dict[str, Any]:
         total[key] += value
         per_op.setdefault(op, _bucket())[key] += value
 
+    # Per operation, the cut length at each programmed feed and each spindle speed: what it mostly cuts at.
+    at_feed: Dict[int, Dict[float, float]] = {}
+    at_rpm: Dict[int, Dict[float, float]] = {}
     no_feed = 0
     for step, seconds, nominal in timed_steps(prog, m):
         if isinstance(step, Move):
@@ -75,6 +80,12 @@ def time_program(prog: Program, m: MachineLimits) -> Dict[str, Any]:
                 no_feed += 1
                 continue
             cutting = step.kind != "rapid"
+            if cutting and step.feed:
+                f = at_feed.setdefault(step.op, {})
+                f[round(step.feed)] = f.get(round(step.feed), 0.0) + step.length
+                if step.rpm:
+                    r = at_rpm.setdefault(step.op, {})
+                    r[round(step.rpm)] = r.get(round(step.rpm), 0.0) + step.length
             add(step.op, "cutting_s" if cutting else "rapid_s", seconds)
             add(step.op, "cutting_mm" if cutting else "rapid_mm", step.length)
             add(step.op, "nominal_s", nominal)
@@ -89,11 +100,15 @@ def time_program(prog: Program, m: MachineLimits) -> Dict[str, Any]:
         out["total_s"] = round(b["cutting_s"] + b["rapid_s"] + b["tool_change_s"] + b["dwell_s"] + b["spindle_s"], 3)
         return out
 
+    def most(lengths: Optional[Dict[float, float]]) -> Optional[float]:
+        """The value the most length is cut at (the higher of two that tie), None for none."""
+        return max(lengths.items(), key=lambda kv: (round(kv[1], 6), kv[0]))[0] if lengths else None
+
     operations = []
     for op in prog.operations:
         b = finish(per_op.get(op.index, _bucket()))
         operations.append({"index": op.index, "tool": op.tool, "label": op.label, "first_line": op.first_line, "last_line": op.last_line,
-                           "holes": op.holes, **b})
+                           "holes": op.holes, "feed_mm_min": most(at_feed.get(op.index)), "rpm": most(at_rpm.get(op.index)), **b})
     tools: Dict[str, Dict[str, float]] = {}
     for op in operations:
         key = op["tool"] or "none"

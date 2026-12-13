@@ -57,7 +57,7 @@ import numpy as np
 from cam.undercut_groove import CUT_EFFICIENCY, DOVETAIL_MILLS, cutter_paths, dovetail_cutter, feed_per_tooth, passes_a_side, tool_direction
 from machining.undercut_groove import ModelFaces, find_undercut_grooves, floor_directions
 
-VERSION = "cam-gen-17"
+VERSION = "cam-gen-19"  # 19: a long reach writes its lower spindle speed (S); each operation states its feed and speed (nc-time-4)
 
 # Practical metric cutting data for solid carbide end mills, carbide drills, an indexable face mill and machine taps, by material group,
 # from tool makers' published speed and feed tables (Haas Tooling metric sheets by ISO / VDI 3323 material group; Helical HVTI-6 for
@@ -233,7 +233,7 @@ class Tool:
 class Op:
     tool: Tool
     label: str
-    # ("rapid"|"feed", x, y, z, feed) in the setup's top-frame coordinates, or ("drill", x, y, z_entry, z_bottom, peck)
+    # ("rapid"|"feed", x, y, z, feed[, spindle share]) in the setup's top-frame coordinates, or ("drill", x, y, z_entry, z_bottom, peck)
     moves: List[Tuple] = field(default_factory=list)
 
 
@@ -866,6 +866,17 @@ def _share(k: int) -> Tuple[float, float]:
     return feed * speed, ap
 
 
+def _spin(k: int) -> float:
+    """A REACH_STEPS row's spindle speed share: the program turns the spindle that much slower there (its feed share holds it)."""
+    return REACH_STEPS[k][2]
+
+
+def reach_spin(depth: float, diameter: float) -> float:
+    """The spindle speed share of a cutter of `diameter` sticking out `depth` mm (its REACH_STEPS row's), 1 beyond reach."""
+    xd = max(0.0, depth) / diameter
+    return next((speed for top, _f, speed, _ap in REACH_STEPS if xd <= top + 1e-9), 1.0)
+
+
 # --------------------------------------------------------------------------------------------------------------------------- planning
 
 def _lines(geom: Any) -> List[np.ndarray]:
@@ -1059,13 +1070,14 @@ class Planner:
 
 
 def _cut_paths(op: Op, paths: List[np.ndarray], z: float, safe: float, link_z: float, link_block: Any, feed: float, plunge: float,
-               pos: np.ndarray) -> np.ndarray:
+               pos: np.ndarray, spin: float = 1.0) -> np.ndarray:
     """
     Cut each path at z. Between paths the tool travels at `link_z` (1 mm over the level already cleared) when the straight link keeps
     clear of `link_block` (where material still stands at that height), else over the safe plane; it feeds down into each path at the
-    plunge feed (the time a ramp in takes).
+    plunge feed (the time a ramp in takes). `spin`: the share of the tool's spindle speed the cuts turn at (a long reach's, _spin).
     """
     shapely = _shapely()
+    turn = (spin,) if spin != 1.0 else ()
     for p in _order(paths, pos):
         if len(op.moves) > MAX_MOVES:
             break
@@ -1083,9 +1095,9 @@ def _cut_paths(op: Op, paths: List[np.ndarray], z: float, safe: float, link_z: f
                 op.moves.append(("rapid", pos[0], pos[1], safe))
             op.moves.append(("rapid", a[0], a[1], safe))
             op.moves.append(("rapid", a[0], a[1], link_z))
-        op.moves.append(("feed", a[0], a[1], z, plunge))
+        op.moves.append(("feed", a[0], a[1], z, plunge, *turn))
         for q in p[1:]:
-            op.moves.append(("feed", q[0], q[1], z, feed))
+            op.moves.append(("feed", q[0], q[1], z, feed, *turn))
         pos = p[-1]
     return pos
 
@@ -1127,6 +1139,9 @@ def _emit(number: int, title: str, frame: Optional[Frame], ops: List[Op], to_set
         lines.append(f"({op.label} - {t.label})")
         lines.append(f"T{t.number} M06")
         lines.append(f"S{int(t.rpm)} M03")
+        # A long reach turns the spindle slower (REACH_STEPS' speed share, carried as a feed move's sixth value): its S is written
+        # where it changes, so the program's chip load is the one its feed was planned for.
+        spindle = int(t.rpm)
         first = next(m for m in op.moves if m[0] != "drill") if any(m[0] != "drill" for m in op.moves) else None
         if first is not None:
             x, y, z = to_setup(first[1], first[2], first[3])
@@ -1160,6 +1175,10 @@ def _emit(number: int, title: str, frame: Optional[Frame], ops: List[Op], to_set
                 lines.append(f"G00 X{_fmt(x)} Y{_fmt(y)} Z{_fmt(z)}")
                 last_f = None
             else:
+                rpm = int(t.rpm * (m[5] if len(m) > 5 else 1.0))
+                if rpm != spindle:
+                    lines.append(f"S{rpm}")
+                    spindle = rpm
                 f = int(max(1, round(m[4])))
                 lines.append(f"G01 X{_fmt(x)} Y{_fmt(y)} Z{_fmt(z)}" + (f" F{f}" if f != last_f else ""))
                 last_f = f
@@ -1483,11 +1502,12 @@ def generate(shape: Any, material: str = "steel", max_rpm: float = 12000.0, max_
         as the row's depth of cut takes (a long stick-out takes half the depth of cut)."""
         for k, paths in groups:
             f, a = _share(k)
+            spin = _spin(k)
             passes = max(1, math.ceil(abs(slab_from - z) / max(op.tool.ap * a, 0.1) - 1e-9)) if layers and op.tool.ap > 0 else 1
             z_prev = slab_from
             for i in range(1, passes + 1):
                 zi = slab_from + (z - slab_from) * i / passes
-                pos = _cut_paths(op, paths, zi, safe, z_prev + up * 1.0, link_block, op.tool.feed * f, op.tool.plunge * f, pos)
+                pos = _cut_paths(op, paths, zi, safe, z_prev + up * 1.0, link_block, op.tool.feed * f, op.tool.plunge * f, pos, spin)
                 z_prev = zi
         return pos
 
@@ -2150,6 +2170,7 @@ def generate(shape: Any, material: str = "steel", max_rpm: float = 12000.0, max_
             if d is None:
                 continue
             share = reach(bore_stick(depth, d, h.diameter), d)
+            spin = reach_spin(bore_stick(depth, d, h.diameter), d)
             op = rough_ops.get(d) or Op(planner.tool("end", d, label="" if d in END_MILLS else f"INDEXABLE END MILL D{d:g}"),
                                         f"HELICAL BORE - ROUGH D{d:g}")
             rough_ops[d] = op
@@ -2162,10 +2183,10 @@ def generate(shape: Any, material: str = "steel", max_rpm: float = 12000.0, max_
                 radius -= 0.6 * d
             for radius in reversed(radii):
                 pitch = max(0.02 * d, min(op.tool.ap * share[1], 2.0 * math.pi * radius * math.tan(math.radians(HELIX_RAMP_DEG))))  # type: ignore[index]
-                _helix(op, p[:2], radius, p[2] + 1.0, p[2] - depth, pitch, 0.6 * op.tool.feed * share[0], safe, op.tool.plunge * share[0])  # type: ignore[index]
+                _helix(op, p[:2], radius, p[2] + 1.0, p[2] - depth, pitch, 0.6 * op.tool.feed * share[0], safe, op.tool.plunge * share[0], spin)  # type: ignore[index]
             fop = fin_ops.get(d) or Op(planner.tool("finish", d), f"HELICAL BORE - FINISH D{d:g}")
             fin_ops[d] = fop
-            _helix(fop, p[:2], h.diameter / 2.0 - d / 2.0, p[2] + 1.0, p[2] - depth, 0.5 * d, fop.tool.feed * share[0], safe, fop.tool.plunge)  # type: ignore[index]
+            _helix(fop, p[:2], h.diameter / 2.0 - d / 2.0, p[2] + 1.0, p[2] - depth, 0.5 * d, fop.tool.feed * share[0], safe, fop.tool.plunge, spin)  # type: ignore[index]
             made.append(h)
         return [*rough_ops.values(), *fin_ops.values()], made
 
@@ -2369,14 +2390,14 @@ def generate(shape: Any, material: str = "steel", max_rpm: float = 12000.0, max_
                 ops[("semi", ball)], ops[("fin", ball)] = semi, fin
                 layers = max(1, int(math.ceil(max(residue - LEAVE_XY_MM, 0.0) / (0.5 * ball))))
                 for k in sorted(set(rows[rows >= 0].tolist())):
-                    f = _share(k)[0]
+                    f, spin = _share(k)[0], _spin(k)
                     sel = rows == k
                     for layer in range(layers, 0, -1):
                         passes, _ = _grid_passes(grid, vec, frame.to_local, ball_stepover(ball, 25.0), ball / 2.0,
                                                  offset=LEAVE_XY_MM + max(residue - LEAVE_XY_MM, 0.0) * (layer - 1) / layers, mask=sel)
-                        _raster_moves(semi, passes, safe, min(planner.max_feed, semi.tool.feed / FINISH_FZ) * f, semi.tool.plunge, 3.0 * ball)
+                        _raster_moves(semi, passes, safe, min(planner.max_feed, semi.tool.feed / FINISH_FZ) * f, semi.tool.plunge, 3.0 * ball, spin)
                     passes, covered = _grid_passes(grid, vec, frame.to_local, ball_stepover(ball, ra_finish), ball / 2.0, mask=sel)
-                    _raster_moves(fin, passes, safe, fin.tool.feed * f, fin.tool.plunge, 2.0 * ball_stepover(ball, ra_finish))
+                    _raster_moves(fin, passes, safe, fin.tool.feed * f, fin.tool.plunge, 2.0 * ball_stepover(ball, ra_finish), spin)
                     surf_mm2 += covered
                 done = rows >= 0
                 stock_model.bands(top.to_local(grid["pos"][done]), ap_full, (grid["nor"][done] @ z_axis) >= 0, grid["step"])
@@ -2418,8 +2439,8 @@ def generate(shape: Any, material: str = "steel", max_rpm: float = 12000.0, max_
             for d, o in ((d_finish, op), (d_rough, op_r)):
                 rows = hold.steps(pts, d)
                 if (rows >= 0).all():
-                    f = _share(int(rows.max()))[0]
-                    _raster_moves(o, passes, side_safe, o.tool.feed * f, o.tool.plunge * f, 0.6 * d_finish * 1.5)
+                    f, spin = _share(int(rows.max()))[0], _spin(int(rows.max()))
+                    _raster_moves(o, passes, side_safe, o.tool.feed * f, o.tool.plunge * f, 0.6 * d_finish * 1.5, spin)
                     surf_mm2 += covered
                     if grid is not None:
                         stock_model.bands(top.to_local(grid["pos"][grid["ok"]]), ap_full, (grid["nor"][grid["ok"]] @ z_axis) >= 0,
@@ -2494,7 +2515,7 @@ def generate(shape: Any, material: str = "steel", max_rpm: float = 12000.0, max_
             edge_left_min += _face_area(face) / max(w, 0.1) * passes_e / (planner.rates("finish", d_e).feed * slow_feed)
             continue
         name, passes, d_e, row = best
-        f = _share(row)[0]
+        f, spin = _share(row)[0], _spin(row)
         label = f"CHAMFER MILL D{d_e:g} 90 DEG" if kind == "chamfer" else f"CORNER ROUNDING END MILL R{w:g} D{d_e:g}"
         title = (f"CHAMFER EDGES - CHAMFER MILL D{d_e:g}" if kind == "chamfer" else f"ROUND EDGES - CORNER ROUNDING R{w:g}")
         ops_e = edge_ops.setdefault(name, {})
@@ -2502,7 +2523,7 @@ def generate(shape: Any, material: str = "steel", max_rpm: float = 12000.0, max_
         ops_e[(title, d_e)] = op
         safe = safe_top if name == "top" else safe_bottom if name == "bottom" else side_safe
         times = max(1, int(math.ceil(w / EDGE_LEG_MM - 1e-9))) if kind == "chamfer" else 1
-        _raster_moves(op, passes * times, safe, op.tool.feed * f, op.tool.plunge * f, 2.0 * d_e)
+        _raster_moves(op, passes * times, safe, op.tool.feed * f, op.tool.plunge * f, 2.0 * d_e, spin)
         edge_count[kind] += 1
         edge_mm[kind] += sum(float(np.linalg.norm(np.diff(q, axis=0), axis=1).sum()) for q in passes)
     # Undercut grooves: a dovetail mill along each wall's foot, from the setup that looks at the groove's floor, the passes a side the
@@ -2609,7 +2630,7 @@ def generate(shape: Any, material: str = "steel", max_rpm: float = 12000.0, max_
         out: List[Op] = []
         for op in ops:
             if op.label.startswith(("FINISH WALLS AND FLOORS", "FINISH FROM THE BOTTOM", "FINISH FROM THE SIDE")) and op.moves:
-                moves = [(m[0], m[1], m[2], m[3], min(planner.max_feed, m[4] / FINISH_FZ)) if m[0] == "feed" and len(m) > 4 else m
+                moves = [(m[0], m[1], m[2], m[3], min(planner.max_feed, m[4] / FINISH_FZ), *m[5:]) if m[0] == "feed" and len(m) > 4 else m
                          for m in op.moves]
                 out.append(Op(op.tool, "SEMI-" + op.label, moves))
             out.append(op)
@@ -3244,24 +3265,26 @@ def _window_any(m: np.ndarray, back: int, ahead: int, axis: int) -> np.ndarray:
 
 
 def _helix(op: Op, c: np.ndarray, radius: float, z_from: float, z_to: float, pitch: float, feed: float, safe: float,
-           start_feed: float) -> None:
-    """A helix of `radius` about c from z_from down (or up) to z_to at `pitch` a turn, a full circle at the end, out at the centre."""
+           start_feed: float, spin: float = 1.0) -> None:
+    """A helix of `radius` about c from z_from down (or up) to z_to at `pitch` a turn, a full circle at the end, out at the centre;
+    `spin` the share of the tool's spindle speed it turns at (a long reach's)."""
     sign = -1.0 if z_to < z_from else 1.0
+    turn = (spin,) if spin != 1.0 else ()
     op.moves.append(("rapid", c[0] + radius, c[1], safe))
     op.moves.append(("rapid", c[0] + radius, c[1], z_from))
     span = abs(z_to - z_from)
     if radius < 0.05:
-        op.moves.append(("feed", c[0], c[1], z_to, start_feed))
+        op.moves.append(("feed", c[0], c[1], z_to, start_feed, *turn))
     else:
         turns = max(1.0, span / max(pitch, 0.01))
         steps = int(math.ceil(turns * 24))
         for k in range(1, steps + 1):
             t = 2.0 * math.pi * turns * k / steps
-            op.moves.append(("feed", c[0] + radius * math.cos(t), c[1] + radius * math.sin(t), z_from + sign * span * k / steps, feed))
+            op.moves.append(("feed", c[0] + radius * math.cos(t), c[1] + radius * math.sin(t), z_from + sign * span * k / steps, feed, *turn))
         for k in range(1, 25):
             t = 2.0 * math.pi * k / 24
-            op.moves.append(("feed", c[0] + radius * math.cos(t), c[1] + radius * math.sin(t), z_to, feed))
-        op.moves.append(("feed", c[0], c[1], z_to, feed))
+            op.moves.append(("feed", c[0] + radius * math.cos(t), c[1] + radius * math.sin(t), z_to, feed, *turn))
+        op.moves.append(("feed", c[0], c[1], z_to, feed, *turn))
     op.moves.append(("rapid", c[0], c[1], safe))
 
 
@@ -3728,23 +3751,24 @@ def _thin(p: np.ndarray, tol: float = CHORD_MM) -> np.ndarray:
     return p[keep]
 
 
-def _raster_moves(op: Op, passes: List[np.ndarray], safe: float, feed: Any, plunge: float, link: float) -> None:
+def _raster_moves(op: Op, passes: List[np.ndarray], safe: float, feed: Any, plunge: float, link: float, spin: float = 1.0) -> None:
     """Each pass fed along (`feed` a rate, or a rate for each point); to the next a short feed when it starts within `link` of where the
-    last ended, else out over the safe plane."""
+    last ended, else out over the safe plane. `spin`: the share of the tool's spindle speed it turns at (a long reach's, _spin)."""
     rate = feed if callable(feed) else (lambda _q: feed)
+    turn = (spin,) if spin != 1.0 else ()
     last: Optional[np.ndarray] = None
     for p in passes:
         a = p[0]
         if last is not None and float(np.linalg.norm(a - last)) <= link:
-            op.moves.append(("feed", a[0], a[1], a[2], rate(a)))
+            op.moves.append(("feed", a[0], a[1], a[2], rate(a), *turn))
         else:
             if last is not None:
                 op.moves.append(("rapid", last[0], last[1], safe))
             op.moves.append(("rapid", a[0], a[1], safe))
             op.moves.append(("rapid", a[0], a[1], a[2] + (1.0 if safe > a[2] else -1.0)))
-            op.moves.append(("feed", a[0], a[1], a[2], plunge))
+            op.moves.append(("feed", a[0], a[1], a[2], plunge, *turn))
         for q in p[1:]:
-            op.moves.append(("feed", q[0], q[1], q[2], rate(q)))
+            op.moves.append(("feed", q[0], q[1], q[2], rate(q), *turn))
         last = p[-1]
     if last is not None:
         op.moves.append(("rapid", last[0], last[1], safe))

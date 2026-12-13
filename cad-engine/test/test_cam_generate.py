@@ -221,7 +221,7 @@ class TestRoute:
         r = self.post(client, self.step_bytes(tmp_path_factory))
         assert r.status_code == 200, r.text
         body = r.json()
-        assert body["version"] == "cam-gen-17"
+        assert body["version"] == "cam-gen-19"
         assert [p["name"] for p in body["programs"]][:2] == ["SETUP 1 - TOP", "SETUP 2 - BOTTOM, FLIPPED"]
         assert all(read_frame(p["gcode"]) is not None for p in body["programs"])
 
@@ -1163,3 +1163,26 @@ def test_the_stock_model_marks_side_cells_whole_with_no_lattice_between_them():
     inner = (sm.gx > 5.0) & (sm.gx < 22.0)
     innz = (sm.gz > -25.0) & (sm.gz < -8.0)
     assert sm.cut[np.ix_(inner, inner, innz)].all()
+
+
+class TestLongReachSpindle:
+    """A long reach turns the spindle slower (REACH_STEPS' speed share): the program writes that S, so its feed keeps the chip load."""
+
+    def test_the_slow_rows_s_is_written_where_it_changes_and_set_back_after(self):
+        from cam.generate import Op, Tool, _emit, _spin, REACH_STEPS
+        slow = len(REACH_STEPS) - 1
+        tool = Tool(6, "end", 3.0, 3, "END MILL D3", rpm=10000.0, feed=1140.0, plunge=342.0)
+        op = Op(tool, "ROUGH")
+        op.moves += [("rapid", 0.0, 0.0, 5.0), ("feed", 0.0, 0.0, -1.0, 400.0), ("feed", 5.0, 0.0, -1.0, 428.0, _spin(slow)),
+                     ("feed", 5.0, 5.0, -1.0, 428.0, _spin(slow)), ("feed", 0.0, 5.0, -1.0, 1140.0)]
+        text = _emit(1, "T", None, [op], lambda x, y, z: (x, y, z))
+        lines = text.splitlines()
+        assert "S10000 M03" in lines
+        assert lines.count("S7500") == 1 and lines.count("S10000") == 1
+        assert lines.index("S7500") < lines.index("G01 X5.0 Y0.0 Z-1.0 F428") < lines.index("S10000")
+
+    def test_a_program_at_full_reach_has_one_s_for_each_tool(self):
+        from cam.generate import Op, Tool, _emit
+        tool = Tool(2, "end", 16.0, 3, "END MILL D16", rpm=10000.0, feed=5040.0, plunge=1500.0)
+        op = Op(tool, "ROUGH", [("rapid", 0.0, 0.0, 5.0), ("feed", 0.0, 0.0, -1.0, 1500.0), ("feed", 50.0, 0.0, -1.0, 5040.0)])
+        assert [ln for ln in _emit(1, "T", None, [op], lambda x, y, z: (x, y, z)).splitlines() if ln.startswith("S")] == ["S10000 M03"]

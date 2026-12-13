@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { isGeneratedProgram, type NcProgram, type Toolpath } from '@/lib/cam/nc-programs';
 
@@ -73,6 +73,28 @@ export function useRemoveNcProgram(itemId: string) {
       costsChanged(queryClient, itemId);
     },
   });
+}
+
+/** The toolpaths of several programs at once (all of a part's setups, played together): each read and kept as useNcToolpath keeps it. */
+export function useNcToolpaths(itemId: string | undefined, programIds: readonly string[]) {
+  const enabled = useAuthEnabledWith(!!itemId && programIds.length > 0);
+  return useQueries({
+    queries: programIds.map((programId) => ({
+      queryKey: [...programsKey(itemId), programId, 'toolpath'] as const,
+      queryFn: () => apiClient.get<Toolpath>(`/nc-programs/${programId}/toolpath`, { timeout: 200_000 }),
+      enabled,
+      staleTime: Infinity,
+      retry: false,
+    })),
+    combine: joinedResults,
+  });
+}
+
+/** Every toolpath once all are read (in the order asked), whether any is still being read, and the first error. */
+function joinedResults(results: readonly { data?: Toolpath | undefined; isLoading: boolean; error: unknown }[]) {
+  const read = results.flatMap((r) => (r.data ? [r.data] : []));
+  const data = read.length === results.length ? read : undefined;
+  return { data, isLoading: results.some((r) => r.isLoading), error: results.find((r) => r.error)?.error ?? null };
 }
 
 /** A kept program's toolpath; asked for only when it is shown on the model. */

@@ -182,7 +182,8 @@ export function ToolpathLines({ overlay, modelCentre }: { overlay: ToolpathOverl
       const radial = rel.sub(axis.clone().multiplyScalar(rel.dot(axis)));
       dir = shape.cutter === "turn" && radial.lengthSq() > 1e-6 ? radial.normalize() : axis;
     } else {
-      dir = new THREE.Vector3(...(toolpath.toolAxis ?? [0, 0, 1])).normalize();
+      // All the setups played together: each run stands the tool along its own setup's spindle.
+      dir = new THREE.Vector3(...(toolpath.runs[at.run]?.toolAxis ?? toolpath.toolAxis ?? [0, 0, 1])).normalize();
     }
     const along = new THREE.Quaternion().setFromUnitVectors(up, dir);
     const against = new THREE.Quaternion().setFromUnitVectors(up, dir.clone().negate());
