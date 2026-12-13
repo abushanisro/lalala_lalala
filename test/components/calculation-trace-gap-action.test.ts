@@ -16,6 +16,13 @@ describe('the required action of an unsupported-operation gap', () => {
     expect(out).not.toContain('needs new calculator capability');
   });
 
+  it('does not call a gap an engineering task when it names no capability: its reason says what is missing', () => {
+    const out = html({ ...base, process: 'Band Saw', machineClass: 'band_saw', reason: 'no Band Saw machine fits (the cutting table lists no cut-code family for the material)' });
+    expect(out).toContain('Reason: no Band Saw machine fits (the cutting table lists no cut-code family for the material)');
+    expect(out).not.toContain('Required Action');
+    expect(out).not.toContain('an engineering task');
+  });
+
   it('keeps the engineering-task wording for a gap that is one', () => {
     const out = html({ ...base, requiredCapability: 'Cycle time (material thermal data + press timing)' });
     expect(out).toContain('this process needs new calculator capability (Cycle time (material thermal data + press timing)) — an engineering task, not a missing data row.');

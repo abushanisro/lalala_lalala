@@ -109,7 +109,8 @@ Rules
 Rules
 - Choose only from the list, copying each name exactly as it is written there.
 - Give up to five, the most likely first. Prefer a general-purpose grade over a special one unless what is known points to the special one.
-- When the drawing states a material, choose the listed grades that are that material, or the closest to it.
+- When the drawing or the person states a material, choose the listed grades that are that material. Where the list holds none, a grade of the same kind of material (the same alloy family, the same polymer) may be offered as the closest, and its "why" says it is not the stated one.
+- A different kind of material is never the closest, however alike the names: graphite is not a carbon-fibre laminate, a ceramic is not a metal, a filled polymer is not its filler. Where the list holds nothing of the stated kind, give no pick: the part is then not costed as something it is not made of.
 - The grade suits the process the part is made by: a wrought grade for a machined part, a casting alloy for a cast one, a moulding grade for a moulded one.
 - Give no pick when nothing known about the part points to a material: an empty list is a correct answer.
 - "why" is one short sentence a person can check: what about the part points to this grade. Give no cost, price or rate.
