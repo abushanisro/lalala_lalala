@@ -1,0 +1,382 @@
+"""Stage 4 of the drawing-to-solid reconstruction: the solid measured against its sheet.
+
+A right solid must come out `verified`, and a solid that is wrong in any way the sheet can show (a size a micron off, a
+hole moved, missing or added, a rounded edge no orthographic view shows, a printed mass it does not weigh) must stay at
+`needs_review`. The sheets are written by the tests in the engine's sheet_v1 form (see test_drawing3d_build.py), drawn
+a little off their printed sizes as a real sheet's scale leaves them.
+"""
+import copy
+import math
+import os
+import sys
+
+import numpy as np
+import pytest
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+sys.path.insert(0, os.path.dirname(__file__))
+
+from drawing3d.build import build  # noqa: E402
+from drawing3d.verify import Frame, _project, printed_mass, verify  # noqa: E402
+from test_drawing3d_build import _dim, _line, _plate, _rect, _shaft, _sheet, _token, _view  # noqa: E402
+
+
+def _roles(interp, **roles):
+    interp["views"] = [{"view": v, "role": r, "sectionOf": None, "labelToken": None} for v, r in roles.items()]
+    return interp
+
+
+def _plate_sheet():
+    sheet, interp = _plate()
+    return sheet, _roles(interp, v1="front", v2="right")
+
+
+def _exact_plate(k=5.0):
+    """The plate drawn exactly at k:1 (k points a millimetre), as a CAD program draws it: front view at (100, 100), the
+    right view beside it, every printed size dimensioned. The line tolerance is then 1/k mm on the part."""
+    def rect(start, x, y, w, h, view):
+        return _rect(start, x, y, x + w * k, y + h * k, view)
+
+    fx, fy, sx = 100.0, 100.0, 100.0 + 40 * k + 40
+    segs = rect(1, fx, fy, 40, 20, "v1") + rect(5, sx, fy, 5, 20, "v2")
+    segs.append({"id": "s9", "kind": "circle", "style": "visible", "view": "v1", "cx": fx + 10 * k, "cy": fy + 8 * k, "r": 3 * k})
+    segs += [_line(10, sx, fy + 5 * k, sx + 5 * k, fy + 5 * k, "v2", "hidden"), _line(11, sx, fy + 11 * k, sx + 5 * k, fy + 11 * k, "v2", "hidden")]
+    tokens = [_token(1, 40), _token(2, 20), _token(3, 6, "diameter", "Ø6 THRU"), _token(4, 10), _token(5, 8), _token(6, 5)]
+
+    def dim(i, t, view, x0, y0, x1, y1):
+        d = _dim(i, t, view, x0, y0, x1, y1)
+        d["mmPerPt"] = 1 / k
+        return d
+
+    dims = [dim(1, 1, "v1", fx, fy - 20, fx + 40 * k, fy - 20), dim(2, 2, "v1", fx - 20, fy, fx - 20, fy + 20 * k),
+            dim(4, 4, "v1", fx, fy + 20 * k + 20, fx + 10 * k, fy + 20 * k + 20), dim(5, 5, "v1", fx + 40 * k + 15, fy, fx + 40 * k + 15, fy + 8 * k),
+            dim(6, 6, "v2", sx, fy - 20, sx + 5 * k, fy - 20)]
+    views = [_view(1, [fx, fy, fx + 40 * k, fy + 20 * k], 1 / k), _view(2, [sx, fy, sx + 5 * k, fy + 20 * k], 1 / k)]
+    sheet = _sheet(views, segs, tokens, dims, [{"token": "t3", "x": fx + 12 * k, "y": fy + 6 * k, "target": "s9"}])
+    hole = {"kind": "hole", "view": "v1", "sizeTokens": ["t3"], "placeTokens": ["t4", "t5"], "countToken": None,
+            "onAxis": False, "through": True, "stated": "Ø6 THRU", "unsure": False}
+    from test_drawing3d_build import _interpretation
+    return sheet, _roles(_interpretation("extrude", "v1", ["t1", "t2", "t6"], [hole]), v1="front", v2="right")
+
+
+def _box_with_hole(size=(40.0, 20.0, 5.0), holes=((10.0, 8.0, 3.0),)):
+    """The plate as the builder makes it (its front face at z = 0, its top edge at y = 0, the body toward -z and -y),
+    with holes (x from the left, depth below the top, radius) cut through."""
+    from OCC.Core.BRepAlgoAPI import BRepAlgoAPI_Cut
+    from OCC.Core.BRepPrimAPI import BRepPrimAPI_MakeBox, BRepPrimAPI_MakeCylinder
+    from OCC.Core.gp import gp_Ax2, gp_Dir, gp_Pnt
+
+    w, h, t = size
+    shape = BRepPrimAPI_MakeBox(gp_Pnt(0, -h, -t), w, h, t).Shape()
+    for x, y, r in holes:
+        shape = BRepAlgoAPI_Cut(shape, BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(x, -y, -t - 1), gp_Dir(0, 0, 1)), r, t + 2).Shape()).Shape()
+    return shape
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# A right solid
+# ---------------------------------------------------------------------------------------------------------------------
+
+def test_an_exact_drawing_at_five_to_one_verifies_the_right_solid():
+    sheet, interp = _exact_plate()
+    verdict = verify(_box_with_hole(), sheet, interp)
+    assert verdict.status == "verified", verdict.mismatches
+    v2 = next(v for v in verdict.views if v["view"] == "v2")
+    assert v2["sheetLines"] == 6 and v2["explained"] == 6           # the hole's hidden walls too
+
+
+def test_the_built_plate_is_verified_against_its_sheet():
+    sheet, interp = _plate_sheet()
+    body = build(sheet, interp)
+    verdict = verify(body.shape, sheet, interp, body.coordinates)
+    assert verdict.status == "verified", verdict.mismatches
+    assert {s["token"]: s["measured"] for s in verdict.sizes} == {"t1": 40.0, "t2": 20.0, "t6": 5.0, "t4": 10.0, "t5": 8.0, "t3": 6.0}
+    assert all(v["unexplained"] == [] and v["undrawn"] == [] for v in verdict.views if v["checked"])
+
+
+def test_the_same_solid_turned_and_moved_anywhere_is_verified():
+    from OCC.Core.BRepBuilderAPI import BRepBuilderAPI_Transform
+    from OCC.Core.gp import gp_Ax1, gp_Dir, gp_Pnt, gp_Trsf, gp_Vec
+
+    sheet, interp = _plate_sheet()
+    turn = gp_Trsf()
+    turn.SetRotation(gp_Ax1(gp_Pnt(0, 0, 0), gp_Dir(1, 0, 0)), math.pi / 2)
+    move = gp_Trsf()
+    move.SetTranslation(gp_Vec(123.0, -45.0, 6.5))
+    shape = BRepBuilderAPI_Transform(BRepBuilderAPI_Transform(_box_with_hole(), turn, True).Shape(), move, True).Shape()
+    assert verify(shape, sheet, interp).status == "verified"
+
+
+def test_a_turned_shaft_needs_one_view():
+    sheet, interp = _shaft()
+    _roles(interp, v1="front")
+    body = build(sheet, interp)
+    # As a drawing shows it, the step from Ø20 to Ø12 is one line across the whole Ø20 (the build test draws its outline).
+    sheet["segments"].append(_line(10, 130.3, 193.9, 130.3, 206.1, "v1"))
+    verdict = verify(body.shape, sheet, interp, body.coordinates)
+    assert verdict.status == "verified", verdict.mismatches
+
+
+def test_an_extruded_body_needs_a_second_view_for_its_depth():
+    sheet, interp = _plate_sheet()
+    sheet["views"] = sheet["views"][:1]
+    sheet["segments"] = [s for s in sheet["segments"] if s["view"] == "v1"]
+    sheet["dimensions"] = [d for d in sheet["dimensions"] if d["view"] == "v1"]
+    interp["views"] = interp["views"][:1]
+    verdict = verify(_box_with_hole(), sheet, interp)
+    assert verdict.status == "needs_review"
+    assert any("depth is not confirmed" in m for m in verdict.mismatches)
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# A wrong solid
+# ---------------------------------------------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("shape_args, what", [
+    ({"holes": ((10.001, 8.0, 3.0),)}, "t4"),                   # the hole one micron off its place
+    ({"size": (40.0, 20.0, 5.0005)}, "t6"),                     # half a micron too thick
+    ({"holes": ((10.0, 8.0, 3.25),)}, "t3"),                    # a Ø6.5 hole where Ø6 is printed
+    ({"size": (40.0, 20.0, 5.0), "holes": ()}, "s9"),           # the hole missing
+    ({"holes": ((10.0, 8.0, 3.0), (30.0, 10.0, 2.0))}, "undrawn"),   # a hole the sheet does not draw
+    ({"holes": ((20.0, 8.0, 3.0),)}, "s9"),                     # the hole in the middle (a plate turned over is the same plate)
+])
+def test_a_solid_the_sheet_does_not_show_is_not_verified(shape_args, what):
+    sheet, interp = _plate_sheet()
+    verdict = verify(_box_with_hole(**shape_args), sheet, interp)
+    assert verdict.status == "needs_review"
+    text = " ".join(verdict.mismatches)
+    views = {v["view"]: v for v in verdict.views}
+    if what == "undrawn":
+        assert views["v1"]["undrawn"]
+    elif what.startswith("s"):
+        assert what in views["v1"]["unexplained"] or "t3" in text
+    else:
+        assert any(s["token"] == what and not s["ok"] for s in verdict.sizes), text
+
+
+def test_a_coordinate_placed_by_the_scale_keeps_the_solid_at_review():
+    sheet, interp = _plate()
+    _roles(interp, v1="front", v2="right")
+    sheet2, interp2 = _plate(with_hole_place=False)
+    _roles(interp2, v1="front", v2="right")
+    body = build(sheet2, interp2)
+    verdict = verify(body.shape, sheet2, interp2, body.coordinates)
+    assert verdict.status == "needs_review"
+    assert any("placed by the drawing's scale" in m for m in verdict.mismatches)
+
+
+def test_a_section_or_detail_view_is_not_taken_as_checked():
+    sheet, interp = _plate_sheet()
+    sheet["views"].append(_view(3, [300, 100, 320, 120]))
+    sheet["segments"] += _rect(20, 300, 100, 320, 120, "v3")
+    interp["views"].append({"view": "v3", "role": "section", "sectionOf": "v1", "labelToken": None})
+    verdict = verify(_box_with_hole(), sheet, interp)
+    assert verdict.status == "needs_review"
+    assert any("section view v3 is not checked" in m for m in verdict.mismatches)
+
+
+@pytest.mark.parametrize("kind, text", [("angle", "45°"), ("thread", "M6")])
+def test_a_size_that_is_not_measured_keeps_the_solid_at_review(kind, text):
+    sheet, interp = _plate_sheet()
+    sheet["tokens"].append({"id": "t9", "text": text, "box": [0, 0, 1, 1], "kind": kind, "value": 45.0 if kind == "angle" else 6.0})
+    sheet["leaders"].append({"token": "t9", "x": 112, "y": 106, "target": "s9"})
+    verdict = verify(_box_with_hole(), sheet, interp)
+    assert verdict.status == "needs_review"
+    assert any(s["token"] == "t9" and not s["ok"] for s in verdict.sizes)
+
+
+def test_a_check_that_cannot_run_fails_closed():
+    sheet, interp = _plate_sheet()
+    del sheet["segments"]
+    verdict = verify(_box_with_hole(), sheet, interp)
+    assert verdict.status == "needs_review" and verdict.reason == "the solid could not be checked against the sheet"
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Where the views are drawn
+# ---------------------------------------------------------------------------------------------------------------------
+
+def test_a_view_named_right_but_drawn_below_the_front_is_laid_by_its_name():
+    """CAD programs let a view be placed anywhere: its name gives its direction when its place does not."""
+    sheet, interp = _plate_sheet()
+    for s in sheet["segments"]:
+        if s["view"] == "v2":
+            # The right view moved under the front view, its outline still upright (5.2 wide, 20.2 high).
+            s["x0"], s["x1"] = s["x0"] - 70, s["x1"] - 70
+            s["y0"], s["y1"] = s["y0"] + 60, s["y1"] + 60
+    sheet["views"][1]["box"] = [110, 160, 115.2, 180.2]
+    for d in sheet["dimensions"]:
+        if d["view"] == "v2":
+            d["x0"], d["x1"], d["y0"], d["y1"] = d["x0"] - 70, d["x1"] - 70, d["y0"] + 60, d["y1"] + 60
+    verdict = verify(_box_with_hole(), sheet, interp)
+    assert verdict.status == "verified", verdict.mismatches
+    assert next(v for v in verdict.views if v["view"] == "v2")["direction"] == "role"
+
+
+def test_frames_beside_each_other_in_third_and_first_angle():
+    front = Frame((1, 0, 0), (0, 1, 0))
+    assert front.d == (0, 0, 1)
+    assert front.beside("right", "third").d == (1, 0, 0)          # the right side, seen from the right
+    assert front.beside("right", "first").d == (-1, 0, 0)         # first angle draws the left side there
+    assert front.beside("above", "third").d == (0, 1, 0)
+    assert front.beside("below", "first").d == (0, 1, 0)
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# The isometric view and the printed mass
+# ---------------------------------------------------------------------------------------------------------------------
+
+def _with_isometric(sheet, interp, shape, start=50, k=5.0):
+    """An isometric view drawn at k:1 from the solid itself (its seen edges as short lines), far from the other views."""
+    d = np.array([1.0, 1.0, 1.0]) / math.sqrt(3)
+    r0 = np.cross(d, (0.0, 0.0, 1.0))
+    r0 /= np.linalg.norm(r0)
+    proj = _project(shape, d.tolist(), r0.tolist(), 0.5)
+    segs = []
+    n = start
+    for pts in proj.visible:
+        for a, b in zip(pts[:-1], pts[1:]):
+            n += 1
+            segs.append(_line(n, 700 + k * a[0], 600 - k * a[1], 700 + k * b[0], 600 - k * b[1], "v9"))
+    xs = [v for s in segs for v in (s["x0"], s["x1"])]
+    ys = [v for s in segs for v in (s["y0"], s["y1"])]
+    sheet["views"].append(_view(9, [min(xs), min(ys), max(xs), max(ys)], 1 / k))
+    sheet["segments"] += segs
+    interp["views"].append({"view": "v9", "role": "isometric", "sectionOf": None, "labelToken": None})
+
+
+def _rounded_plate():
+    """The plate with the top edge of its back face rounded R2: the front and right views of the plate's sheet cannot
+    show it apart from a sharp edge to within their line tolerance (seen edge on from the front, a rounded corner of the
+    right view's outline that only a sheet at a finer scale would show)."""
+    from OCC.Core.BRepFilletAPI import BRepFilletAPI_MakeFillet
+    from OCC.Core.BRepAdaptor import BRepAdaptor_Curve
+    from OCC.Core.TopAbs import TopAbs_EDGE
+    from OCC.Core.TopExp import TopExp_Explorer
+    from OCC.Core.TopoDS import topods
+
+    shape = _box_with_hole()
+    fillet = BRepFilletAPI_MakeFillet(shape)
+    explorer = TopExp_Explorer(shape, TopAbs_EDGE)
+    while explorer.More():
+        edge = topods.Edge(explorer.Current())
+        explorer.Next()
+        c = BRepAdaptor_Curve(edge)
+        a, b = c.Value(c.FirstParameter()), c.Value(c.LastParameter())
+        # The edge along x at the top of the back face (y = 0, z = -5).
+        if abs(a.Y()) < 1e-9 and abs(b.Y()) < 1e-9 and abs(a.Z() + 5) < 1e-9 and abs(b.Z() + 5) < 1e-9:
+            fillet.Add(2.0, edge)
+    return fillet.Shape()
+
+
+def test_the_isometric_view_catches_a_rounded_edge_no_other_view_shows():
+    sheet, interp = _plate_sheet()               # 1:1: the right view's tolerance (1 mm) cannot tell an R2 round
+    _with_isometric(sheet, interp, _box_with_hole())
+    assert verify(_box_with_hole(), sheet, interp).status == "verified"
+    verdict = verify(_rounded_plate(), sheet, interp)
+    assert verdict.status == "needs_review"
+    assert any("isometric view v9" in m for m in verdict.mismatches)
+
+
+def _with_mass(sheet, grams):
+    sheet["tokens"] += [{"id": "t40", "text": "MASS:", "box": [700, 500, 730, 510], "kind": "note", "inTable": True},
+                        {"id": "t41", "text": f"{grams} g", "box": [700, 515, 740, 525], "kind": "note", "inTable": True}]
+
+
+def test_the_printed_mass_is_read_from_the_title_block():
+    sheet, _ = _plate_sheet()
+    _with_mass(sheet, "11.6")
+    assert printed_mass(sheet) == pytest.approx(11.6)
+    sheet["tokens"].append({"id": "t42", "text": "WEIGHT 2.5 kg", "box": [100, 500, 160, 510], "kind": "note", "inTable": True})
+    assert printed_mass(sheet) is None          # two masses printed: neither is taken
+
+
+def test_a_solid_that_does_not_weigh_the_printed_mass_is_not_verified():
+    sheet, interp = _exact_plate()
+    volume = 40 * 20 * 5 - math.pi * 9 * 5                      # mm3
+    _with_mass(sheet, f"{volume * 2.70 / 1000:.4f}")
+    shape = _box_with_hole()
+    assert verify(shape, sheet, interp, density_g_cm3=2.70).status == "verified"
+    verdict = verify(shape, sheet, interp, density_g_cm3=7.85)
+    assert verdict.status == "needs_review" and "prints a mass" in verdict.mismatches[0]
+    assert verify(shape, sheet, interp).mass["checked"] is False     # no density: the mass is not checked
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Drafting conventions
+# ---------------------------------------------------------------------------------------------------------------------
+
+def test_a_cosmetic_thread_arc_and_a_centre_mark_are_conventions_not_missing_geometry():
+    sheet, interp = _exact_plate()
+    # The Ø6 hole tapped M7: its major diameter drawn as a three-quarter circle; its centre mark drawn with even dashes.
+    cx, cy, k = 150.0, 140.0, 5.0
+    sheet["segments"] += [
+        {"id": "s30", "kind": "arc", "style": "visible", "view": "v1", "cx": cx, "cy": cy, "r": 3.5 * k,
+         "a0": 0.0, "a1": 270.0, "x0": cx + 3.5 * k, "y0": cy, "x1": cx, "y1": cy - 3.5 * k},
+        _line(31, cx - 4 * k, cy, cx + 4 * k, cy, "v1", "hidden"),
+    ]
+    verdict = verify(_box_with_hole(), sheet, interp)
+    assert verdict.status == "verified", verdict.mismatches
+    v1 = next(v for v in verdict.views if v["view"] == "v1")
+    assert set(v1["conventions"]) == {"s30", "s31"}
+
+
+def test_a_whole_circle_larger_than_the_hole_is_not_taken_as_a_thread():
+    sheet, interp = _exact_plate()
+    sheet["segments"].append({"id": "s30", "kind": "circle", "style": "visible", "view": "v1", "cx": 150.0, "cy": 140.0, "r": 17.5})
+    verdict = verify(_box_with_hole(), sheet, interp)
+    assert verdict.status == "needs_review"
+    assert "s30" in next(v for v in verdict.views if v["view"] == "v1")["unexplained"]
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# The route
+# ---------------------------------------------------------------------------------------------------------------------
+
+def test_the_build_route_answers_the_verifiers_status():
+    from drawing3d.build_api import BuildRequest, drawing_build
+
+    sheet, interp = _plate_sheet()
+    got = drawing_build(BuildRequest(sheet=sheet, interpretation=interp, name="plate"))
+    assert got["status"] == "verified" and got["verification"]["status"] == "verified"
+    sheet2, interp2 = _plate(with_hole_place=False)
+    got2 = drawing_build(BuildRequest(sheet=sheet2, interpretation=_roles(interp2, v1="front", v2="right"), name="plate"))
+    assert got2["status"] == "needs_review"
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Real drawings (DRAWING3D_BENCH: customer PDFs and STEP models kept outside the repository)
+# ---------------------------------------------------------------------------------------------------------------------
+
+def _real_cases():
+    folder = os.environ.get("DRAWING3D_BENCH")
+    if not folder or not os.path.isdir(folder):
+        return []
+    names = sorted(f[: -len(".interp.json")] for f in os.listdir(folder) if f.endswith(".interp.json"))
+    return [(folder, n) for n in names if os.path.exists(os.path.join(folder, f"{n}.sheet.json")) and os.path.exists(os.path.join(folder, f"{n}.step"))]
+
+
+@pytest.mark.skipif(not _real_cases(), reason="DRAWING3D_BENCH holds no read sheets and interpretations of real drawings")
+def test_no_real_drawing_builds_a_wrong_solid_that_is_verified():
+    """The gate on real drawings: each case's saved sheet and interpretation built and verified; a `verified` solid must
+    be the part's own STEP model (compare.py)."""
+    import json
+
+    from drawing3d.bench import read_step
+    from drawing3d.build import NotBuilt
+    from drawing3d.compare import compare
+
+    wrong = []
+    for folder, name in _real_cases():
+        with open(os.path.join(folder, f"{name}.sheet.json")) as f:
+            sheet = json.load(f)
+        with open(os.path.join(folder, f"{name}.interp.json")) as f:
+            interp = json.load(f)
+        try:
+            body = build(sheet, interp)
+        except NotBuilt:
+            continue
+        verdict = verify(body.shape, sheet, interp, body.coordinates)
+        if verdict.status == "verified" and not compare(body.shape, read_step(os.path.join(folder, f"{name}.step")), tolerance_mm=1e-3).same:
+            wrong.append(name)
+    assert wrong == [], f"verified but not the part: {wrong}"
