@@ -90,6 +90,26 @@ export class GeneratedNcProgramsController {
   }
 }
 
+/**
+ * The toolpaths of all the part's generated setups, in setup order, for the 3D viewer to play one after another (one engine call, not
+ * one a setup).
+ */
+@ApiTags('BOM Items')
+@UseGuards(OrganizationContextGuard)
+@ApiBearerAuth()
+@OrgRole('viewer')
+@Controller({ path: 'bom-items/:id/nc-toolpaths', version: '1' })
+export class NcToolpathsController {
+  constructor(private readonly programs: NcProgramService) {}
+
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @Get()
+  @ApiOperation({ summary: "The toolpaths of all the part's generated NC programs, in setup order, each with its program's id: one engine call for every setup" })
+  async list(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: { id: string }, @AccessToken() token: string): Promise<{ toolpaths: { programId: string; toolpath: Record<string, unknown> }[] }> {
+    return this.programs.toolpaths({ id, userId: user.id, token });
+  }
+}
+
 /** A kept NC program by its own id: its toolpath for the 3D viewer (a top-level route, by the API's nesting rule). */
 @ApiTags('BOM Items')
 @UseGuards(OrganizationContextGuard)

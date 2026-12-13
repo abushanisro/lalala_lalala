@@ -1225,6 +1225,73 @@ async def cam_nc_times(
         raise _internal_error("Timing the NC programs")
 
 
+# The toolpaths of several programs in one call (all of a part's setups played together): one request of the engine's per-minute
+# allowance, not one a setup. Each program keeps the single route's own point budget up to this many in all.
+NC_TOOLPATHS_MAX_POINTS = 600_000
+
+
+@app.post("/cam/nc-toolpaths")
+@limiter.limit(f"{config.rate_limit_per_minute}/minute")
+async def cam_nc_toolpaths(
+    request: Request,
+    programs: List[UploadFile] = File(...),
+    machines: str = Form(...),
+    kind: str = Form("mill"),
+    max_points: int = Form(200_000),
+    peck_clearance_mm: float = Form(0.5),
+    tapping_reverse_s: float = Form(0.0),
+    _auth: None = Security(require_api_key),
+) -> Dict[str, Any]:
+    """
+    Several NC programs' toolpaths for the 3D viewer in one call, each as /cam/nc-toolpath gives one: `machines` is a JSON list of
+    the machine dynamics (NcMachine) each program is timed on, in the programs' order. Each program is thinned to `max_points`, or
+    to its share of NC_TOOLPATHS_MAX_POINTS when that is fewer. The answer lists the toolpaths in the order sent.
+    """
+    from cam.gcode import parse, reading_kind  # type: ignore
+    from cam.generate import read_frame  # type: ignore
+    from cam.motion import MachineLimits  # type: ignore
+    from cam.toolpath import toolpath  # type: ignore
+
+    if kind not in ("mill", "lathe"):
+        raise HTTPException(status_code=422, detail="kind must be mill or lathe")
+    if not 1 <= len(programs) <= NC_TIMES_MAX_PROGRAMS:
+        raise HTTPException(status_code=422, detail=f"programs: 1 to {NC_TIMES_MAX_PROGRAMS} NC programs")
+    if not 1000 <= max_points <= 1_000_000:
+        raise HTTPException(status_code=422, detail="max_points must be 1000 to 1000000")
+    try:
+        import json as _json
+        raw = _json.loads(machines)
+        if not isinstance(raw, list):
+            raise ValueError("not a list")
+        limits = [MachineLimits(**NcMachine.model_validate(m).model_dump()) for m in raw]
+    except Exception:
+        raise HTTPException(status_code=422, detail="machines: a JSON list of each program's machine dynamics (rapid_mm_min, max_feed_mm_min, accel_mm_s2, junction_deviation_mm, tool_change_s)")
+    if len(limits) != len(programs):
+        raise HTTPException(status_code=422, detail="machines: one for each program, in the programs' order")
+    if any(min(m.rapid_mm_min, m.max_feed_mm_min, m.accel_mm_s2) <= 0 for m in limits):
+        raise HTTPException(status_code=422, detail="machines: speeds and acceleration must be positive")
+    texts = []
+    total = 0
+    for upload in programs:
+        content = await upload.read(NC_PROGRAM_MAX_BYTES + 1)
+        total += len(content)
+        if len(content) > NC_PROGRAM_MAX_BYTES or total > NC_TIMES_MAX_BYTES:
+            raise HTTPException(status_code=413, detail=f"the NC programs are larger than this call takes ({NC_PROGRAM_MAX_BYTES // (1024 * 1024)} MB each, {NC_TIMES_MAX_BYTES // (1024 * 1024)} MB in all)")
+        if b"\x00" in content[:65536]:
+            raise HTTPException(status_code=422, detail=f"{upload.filename}: the file is not a text NC program")
+        texts.append(content.decode("utf-8", errors="replace"))
+    each = max(1000, min(max_points, NC_TOOLPATHS_MAX_POINTS // len(texts)))
+
+    def run() -> List[Dict[str, Any]]:
+        return [toolpath(parse(text, kind, peck_clearance_mm, tapping_reverse_s), m, reading_kind(text, kind), each, read_frame(text))
+                for text, m in zip(texts, limits)]
+
+    try:
+        return {"toolpaths": await run_in_threadpool(run)}
+    except Exception:
+        raise _internal_error("Reading the NC programs' toolpaths")
+
+
 @app.post("/cam/nc-toolpath")
 @limiter.limit(f"{config.rate_limit_per_minute}/minute")
 async def cam_nc_toolpath(

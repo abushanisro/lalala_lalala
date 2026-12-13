@@ -33,6 +33,12 @@ interface Props {
   routeSetups?: string | null;
   /** The machines of the part's route, in the order it uses them: a lathe + mill route's off-axis programs are named as the mill's setups. */
   routeMachines?: readonly { label: string }[] | null;
+  /**
+   * The part's setup time a part as its cost holds it: the route's Part Setup line(s), loading the part, clamping and unclamping it in
+   * each setup, turning it over and unloading it, from the reference's own times (cost-machining-engine.ts computePartSetupLine).
+   * Null when the cost has no such line yet: the programs' time is then the only one shown.
+   */
+  partSetupS?: number | null;
 }
 
 const ACCEPT = ".nc,.tap,.txt,.mpf,.min,.eia,.ngc,.gcode,.cnc,.ptp,.iso,.h,.spf";
@@ -46,7 +52,7 @@ const message = (error: unknown, fallback: string) => (error instanceof ApiError
  * finding its cycle time, beside the calculators' time on the same machine. A program's toolpath can be shown on the 3D model and played
  * back in machine time. Nothing here changes a cost.
  */
-export function NcProgramsSection({ itemId, onToolpath, autoGenerate = false, fromDrawing = false, routeSetups = null, routeMachines = null }: Props) {
+export function NcProgramsSection({ itemId, onToolpath, autoGenerate = false, fromDrawing = false, routeSetups = null, routeMachines = null, partSetupS = null }: Props) {
   const source = fromDrawing ? "2D drawing" : "3D model";
   const programs = useNcPrograms(itemId);
   const add = useAddNcProgram(itemId);
@@ -67,7 +73,9 @@ export function NcProgramsSection({ itemId, onToolpath, autoGenerate = false, fr
       : null),
     [all, paths.data],
   );
-  const toolpath: { data: Toolpath | null | undefined; isLoading: boolean; error: unknown } = shown === ALL ? { data: joined, isLoading: paths.isLoading, error: paths.error } : one;
+  const toolpath: { data: Toolpath | null | undefined; isLoading: boolean; error: unknown } = shown === ALL
+    ? { data: joined, isLoading: paths.isLoading || (paths.isFetching && !joined), error: paths.isFetching ? null : paths.error }
+    : one;
 
   const [t, setT] = useState(0);
   const [playing, setPlaying] = useState(false);
@@ -200,7 +208,7 @@ export function NcProgramsSection({ itemId, onToolpath, autoGenerate = false, fr
       {fromModel && all && all.setups.length >= 2 ? (
         <AllSetupsCard
           all={all} fromDrawing={fromModel.fromDrawing} routeSetups={routeSetups} unreachedPct={fromModel.unreachedPct}
-          canPlay={playAll} shown={shown === ALL} focus={shown === ALL ? focus : null}
+          canPlay={playAll} shown={shown === ALL} focus={shown === ALL ? focus : null} partSetupS={partSetupS}
           onShow={() => { show(shown === ALL ? null : ALL); }} onPick={(op) => { if (playAll) pick(ALL, op); }}
           onShowSetup={(id) => { show(shown === id ? null : id); }} shownSetup={shown}
         />
@@ -223,7 +231,14 @@ export function NcProgramsSection({ itemId, onToolpath, autoGenerate = false, fr
         <section aria-label="Toolpath playback" className="space-y-1.5 rounded-md border border-border bg-muted/20 px-2.5 py-2">
           <p className="font-medium">{fromDrawing ? "Playback" : "On the model"}: {shown === ALL && all ? `all ${all.setups.length.toString()} setups, one after another` : shownProgram ? (shownProgram.result.generated ? programOnRoute(shownProgram.result.generated.setup, routeMachines).title : shownProgram.fileName) : "the program"}</p>
           {toolpath.isLoading && <p className="flex items-center gap-1.5 text-muted-foreground"><Loader2 className="h-3 w-3 animate-spin" /> {shown === ALL ? "Reading the setups' toolpaths…" : "Reading the toolpath…"}</p>}
-          {toolpath.error != null && <p className="text-destructive">{message(toolpath.error, "The toolpath could not be read.")}</p>}
+          {toolpath.error != null && (
+            <p className="flex flex-wrap items-center gap-2 text-destructive">
+              {message(toolpath.error, shown === ALL ? "The setups' toolpaths could not be read." : "The toolpath could not be read.")}
+              {shown === ALL && (
+                <Button type="button" variant="outline" size="sm" className="h-6 px-2 text-[11px]" onClick={() => { void paths.refetch(); }}>Read again</Button>
+              )}
+            </p>
+          )}
           {shown === ALL && paths.data && !joined && <p className="text-muted-foreground">These setups&apos; toolpaths are not drawn on the model, so they cannot be played together: pick a setup to play it alone.</p>}
           {toolpath.data && (
             <>
@@ -258,7 +273,7 @@ export function NcProgramsSection({ itemId, onToolpath, autoGenerate = false, fr
                   ? "Generated from the model: drawn where it cuts the part, its setup already applied."
                   : "Drawn in the program's own coordinates, placed on the model's origin; set the shift when the program's origin (G54) is elsewhere."} Cuts are coloured by operation, rapids dashed grey.{toolpath.data.thinned ? ` Thinned to ${toolpath.data.points.toLocaleString()} points for the viewer.` : ""}
                 {toolpath.data.frame === "lathe_xz_radius" ? " A lathe program: X is a radius, drawn in the XZ plane." : ""}
-                {shown === ALL ? " The setups play one after another, each from its own side; the time to clamp the part between them is not in it." : ""}
+                {shown === ALL ? " The setups play one after another, each from its own side: the machine's time only, the part setup between them is not played." : ""}
               </p>
             </>
           )}
@@ -287,8 +302,8 @@ export function NcProgramsSection({ itemId, onToolpath, autoGenerate = false, fr
  * it goes, summed over every setup; the setups side by side; every operation in setup order; and every tool with what it cuts over the
  * whole part. "Play all on model" runs the setups one after another on the part.
  */
-function AllSetupsCard({ all, fromDrawing, routeSetups, unreachedPct, canPlay, shown, focus, onShow, onPick, onShowSetup, shownSetup }: {
-  all: { result: NcProgram["result"]; setups: SetupEntry[] }; fromDrawing: boolean; routeSetups: string | null; unreachedPct: number;
+function AllSetupsCard({ all, fromDrawing, routeSetups, unreachedPct, canPlay, shown, focus, onShow, onPick, onShowSetup, shownSetup, partSetupS }: {
+  all: { result: NcProgram["result"]; setups: SetupEntry[] }; fromDrawing: boolean; routeSetups: string | null; unreachedPct: number; partSetupS: number | null;
   canPlay: boolean; shown: boolean; focus: number | null; onShow: () => void; onPick: (op: number) => void;
   onShowSetup: (id: string) => void; shownSetup: string | null;
 }) {
@@ -319,6 +334,16 @@ function AllSetupsCard({ all, fromDrawing, routeSetups, unreachedPct, canPlay, s
       <dl className="mt-1.5 grid grid-cols-[minmax(0,1fr)_auto] gap-x-2 gap-y-0.5 tabular-nums">
         <dt className="text-muted-foreground">Machine time (CAM), all setups</dt>
         <dd className="text-right font-semibold" data-testid="cam-all-setups-total">{formatSeconds(r.totalS)}</dd>
+        {partSetupS != null && partSetupS > 0 && (
+          <>
+            <dt className="text-muted-foreground" title="The route's Part Setup line as the cost holds it: loading the part, clamping and unclamping it in each setup, turning it over between setups and unloading it, from the reference's own times">
+              Part setup: load, clamp each setup, turn over, unload
+            </dt>
+            <dd className="text-right" data-testid="cam-part-setup">{formatSeconds(partSetupS)}</dd>
+            <dt className="font-medium">On the machine for one part</dt>
+            <dd className="text-right font-semibold" data-testid="cam-part-total">{formatSeconds(r.totalS + partSetupS)}</dd>
+          </>
+        )}
         <dt className="text-muted-foreground">Length / feed (CAM screen)</dt>
         <dd className="text-right">{formatSeconds(r.nominalS)}{over != null ? ` (${over >= 0 ? "+" : ""}${over.toString()}% on the machine)` : ""}</dd>
         <dt className="text-muted-foreground">Cutting · rapid · tool change</dt>
@@ -329,7 +354,11 @@ function AllSetupsCard({ all, fromDrawing, routeSetups, unreachedPct, canPlay, s
         <dd className="text-right">{all.setups.length.toString()} · {r.operations.length.toString()} · {(r.generated?.tools.length ?? 0).toString()}</dd>
       </dl>
       {!r.complete && <p className="mt-1 leading-snug text-amber-600 dark:text-amber-400">Incomplete: a setup&apos;s program has motion that is not timed (its card says which).</p>}
-      <p className="mt-1 leading-snug text-muted-foreground">The time to clamp the part between setups is not in these times: no program states it.</p>
+      <p className="mt-1 leading-snug text-muted-foreground">
+        {partSetupS != null && partSetupS > 0
+          ? "Part setup is the route's Part Setup line as costed, from the reference's load, clamping and turn-over times; the machine's set-up for the batch is costed apart, once a batch."
+          : "The time to clamp the part between setups is not in these times: the part has no costed Part Setup line yet (it is costed when a route is applied)."}
+      </p>
       <div className="mt-1.5 overflow-x-auto">
         <table className="w-full min-w-[34rem] border-collapse text-[11px] tabular-nums">
           <caption className="pb-1 text-left font-medium">Setups <span className="font-normal text-muted-foreground">· pick one to play it alone</span></caption>

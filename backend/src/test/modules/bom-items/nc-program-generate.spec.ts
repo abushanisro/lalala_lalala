@@ -478,3 +478,45 @@ describe('NC programs planned from the 2D drawing of a part with no 3D model', (
     expect(kept.result.generated.assumptions[0]).toMatch(/1 hole or feature specification across or off the axis of this turned part are not turned/);
   });
 });
+
+describe("all the part's setups' toolpaths, read together", () => {
+  const LIMITS = { rapid_mm_min: 30000, max_feed_mm_min: 10000, accel_mm_s2: 2000, junction_deviation_mm: 0.01, tool_change_s: 1.8 };
+  const row = (id: string, file: string, setup: number | null, kind = 'mill') => ({
+    id, file_name: file, storage_path: `stored/${file}`, kind, machine: { name: 'Test Mill', limits: LIMITS }, result: setup == null ? {} : { generated: { setup_index: setup } },
+  });
+
+  it('asks the engine once for every generated mill setup, in setup order, each on its own machine, and names each by its program', async () => {
+    post.mockImplementation((_url: string, form: unknown) => {
+      const text = (form as { getBuffer: () => Buffer }).getBuffer().toString('latin1');
+      const names = Array.from(text.matchAll(/filename="([^"]+)"/g), (m: RegExpMatchArray) => m[1]);
+      return Promise.resolve({ data: { toolpaths: names.map((n) => ({ frame: 'model', name: n })) } });
+    });
+    const { svc, files } = service({ earlier: [
+      row('p2', `${GENERATED_PREFIX}2-bottom.nc`, 2), row('p1', `${GENERATED_PREFIX}1-top.nc`, 1),
+      row('u1', 'shop-program.nc', null), row('l1', `${GENERATED_PREFIX}1-lathe.nc`, 1, 'lathe'),
+    ] as never });
+    const out = await svc.toolpaths(input);
+
+    expect(post).toHaveBeenCalledTimes(1);
+    const [url, form] = post.mock.calls[0] as [string, { getBuffer: () => Buffer }];
+    expect(url.endsWith('/cam/nc-toolpaths')).toBe(true);
+    const text = form.getBuffer().toString('latin1');
+    expect(JSON.parse(/name="machines"\r\n\r\n(.*)\r\n/.exec(text)?.[1] ?? '[]')).toEqual([LIMITS, LIMITS]);
+    expect(out.toolpaths.map((t) => [t.programId, (t.toolpath as { name: string }).name])).toEqual([
+      ['p1', `${GENERATED_PREFIX}1-top.nc`], ['p2', `${GENERATED_PREFIX}2-bottom.nc`],
+    ]);
+    expect(files.download).toHaveBeenCalledTimes(2);
+  });
+
+  it('says the engine is busy, and nothing more, when it refuses the call', async () => {
+    post.mockRejectedValue({ response: { status: 429, data: { detail: 'Rate limit exceeded: 10 per 1 minute' } } });
+    const { svc } = service({ earlier: [row('p1', `${GENERATED_PREFIX}1-top.nc`, 1)] as never });
+    await expect(svc.toolpaths(input)).rejects.toThrow('The CAD engine is busy and did not read the toolpaths: try again in a minute.');
+  });
+
+  it('asks nothing of the engine for a part with no generated setup', async () => {
+    const { svc } = service({ earlier: [row('u1', 'shop-program.nc', null)] as never });
+    expect(await svc.toolpaths(input)).toEqual({ toolpaths: [] });
+    expect(post).not.toHaveBeenCalled();
+  });
+});

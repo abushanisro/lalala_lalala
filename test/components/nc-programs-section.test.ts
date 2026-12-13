@@ -39,13 +39,13 @@ vi.mock('@/lib/api/hooks/useNcPrograms', () => ({
   useGenerateNcPrograms: () => ({ isPending: false, mutate: vi.fn() }),
   useRemoveNcProgram: () => ({ isPending: false, mutate: vi.fn(), variables: undefined }),
   useNcToolpath: () => ({ data: undefined, isLoading: false, error: null }),
-  useNcToolpaths: () => ({ data: undefined, isLoading: false, error: null }),
+  useNcToolpaths: () => ({ data: undefined, isLoading: false, error: null, isFetching: false, refetch: vi.fn() }),
 }));
 
 const text = (markup: string) => markup.replace(/<[^>]+>/g, '|').replace(/\|+/g, '|');
-const html = (programs: NcProgram[], fromDrawing = false) => {
+const html = (programs: NcProgram[], fromDrawing = false, partSetupS: number | null = null) => {
   state.programs = programs;
-  return text(renderToStaticMarkup(createElement(NcProgramsSection, { itemId: 'item', fromDrawing })));
+  return text(renderToStaticMarkup(createElement(NcProgramsSection, { itemId: 'item', fromDrawing, partSetupS })));
 };
 
 describe('the NC Programs section of the part page', () => {
@@ -111,6 +111,19 @@ describe('programs generated from the 3D model', () => {
     expect(out).toContain('threads are not modelled as such in a 3D model');
     expect(out).toContain('Cut as cast iron with 1 tools');
     expect(out).toContain('|part.nc|Test Mill|');           // an uploaded program is shown as before
+  });
+
+  it('adds the costed part setup (load, clamp each setup, turn over, unload) to the machine time for the part\'s time on the machine', () => {
+    const out = html([generated(1, 600), generated(2, 120)], false, 154);
+    expect(out).toContain('|Machine time (CAM), all setups|12 min 00 s|Part setup: load, clamp each setup, turn over, unload|2 min 34 s|On the machine for one part|14 min 34 s|');
+    expect(out).toContain('Part setup is the route&#x27;s Part Setup line as costed');
+    expect(out).not.toContain('not in these times');
+  });
+
+  it('says the clamping between setups is not in the time while the part has no costed Part Setup line', () => {
+    const out = html([generated(1, 600), generated(2, 120)]);
+    expect(out).not.toContain('On the machine for one part');
+    expect(out).toContain('the part has no costed Part Setup line yet');
   });
 
   it('keeps the one-line total for a single setup: there is nothing to add up', () => {
