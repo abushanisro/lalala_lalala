@@ -17,6 +17,7 @@ function table() {
     q.eq = (k: string, v: unknown) => query([...filters, r => r[k] === v], patch, insert);
     q.is = (k: string, v: unknown) => query([...filters, r => (r[k] ?? null) === v], patch, insert);
     q.not = (k: string) => query([...filters, r => r[k] != null], patch, insert);
+    q.in = (k: string, values: unknown[]) => query([...filters, r => values.includes(r[k])], patch, insert);
     q.order = () => q;
     q.limit = async () => ({ data: [...matching()].sort((a, b) => String(b.created_at).localeCompare(String(a.created_at))).slice(0, 1), error: null });
     q.single = async () => {
@@ -33,9 +34,14 @@ function table() {
     q.then = (ok: (v: unknown) => unknown) => Promise.resolve({ data: matching(), error: null }).then(ok);
     return q;
   };
+  const profiles: Row[] = [];
   return {
     rows,
-    client: { from: () => ({ insert: (r: Row) => query([], null, r), update: (p: Row) => query([], p), select: () => query() }) },
+    // One table of builds; the people's names are asked of `user_profiles`, whose rows a test puts in `profiles`.
+    profiles,
+    client: { from: (name?: string) => (name === 'user_profiles'
+      ? { select: () => ({ in: async (k: string, values: unknown[]) => ({ data: profiles.filter(p => values.includes(p[k])), error: null }) }) }
+      : { insert: (r: Row) => query([], null, r), update: (p: Row) => query([], p), select: () => query() }) },
   };
 }
 
@@ -293,5 +299,40 @@ describe('DrawingModelsService', () => {
     await s.service.build('i1', s.caller);
     await expect(s.service.build('i1', s.caller)).rejects.toThrow('A solid is already being built');
     await expect(s.service.approve('i1', s.caller)).rejects.toThrow('no solid built from this part');
+  });
+  describe('where the part\'s geometry comes from', () => {
+    it('a verified solid that became the part\'s model is reconstructed and verified, with its build, its checker and its unit', async () => {
+      const s = setup();
+      post = jest.spyOn(cadEngineHttp, 'post').mockResolvedValue(engine('verified', null, inches));
+      await s.service.build('i1', s.caller);
+      await s.settle();
+      expect(await s.service.geometryOf('i1', s.caller)).toEqual({
+        state: 'reconstructed', says: 'Built from the drawing and verified against it.',
+        reconstruction: expect.objectContaining({ validation: 'verified', builder: 'd3b_3', verifier: 'd3v_2', unit: 'inch', unitConverted: true, approvedBy: null, approvedAt: null, fromCurrentDrawing: true }),
+      });
+    });
+
+    it('a solid an engineer approved names the engineer and the day', async () => {
+      const s = setup();
+      s.db.profiles.push({ user_id: 'u', display_name: 'R. Engineer' });
+      post = jest.spyOn(cadEngineHttp, 'post').mockResolvedValue(engine('needs_review', 'a size could not be measured'));
+      await s.service.build('i1', s.caller);
+      await s.settle();
+      expect((await s.service.geometryOf('i1', s.caller)).state).toBe('drawing_only');   // waiting for an engineer: not the part's model
+      await s.service.approve('i1', s.caller);
+      const geometry = await s.service.geometryOf('i1', s.caller);
+      expect(geometry.state).toBe('reconstructed');
+      expect(geometry.reconstruction).toMatchObject({ validation: 'approved', approvedBy: { id: 'u', name: 'R. Engineer' } });
+      expect(geometry.says).toMatch(/^Built from the drawing, approved by R\. Engineer on \d{4}-\d{2}-\d{2}\.$/);
+    });
+
+    it('a model uploaded over a reconstructed one makes the part native again, with nothing told to anybody', async () => {
+      const s = setup();
+      post = jest.spyOn(cadEngineHttp, 'post').mockResolvedValue(engine('verified', null));
+      await s.service.build('i1', s.caller);
+      await s.settle();
+      Object.assign(s.item, { file3dPath: 'u/p/bom-items/i1/3d/9_uploaded.step', fileStepPath: 'u/p/bom-items/i1/3d/9_uploaded.step' });
+      expect(await s.service.geometryOf('i1', s.caller)).toEqual({ state: 'native', says: "The customer's own CAD model.", reconstruction: null });
+    });
   });
 });

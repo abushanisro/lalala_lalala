@@ -54,6 +54,7 @@ import { DEFAULT_FACTORY } from '@/lib/scenario/default-factory';
 import { applyGate } from '@/lib/analysis/analysis-status';
 import { cueAnalysisStatus } from '@/lib/analysis/analysis-cue';
 import { AnalysisStatusChip } from '@/components/features/analysis/AnalysisStatusChip';
+import { GeometryStateChip } from '@/components/features/analysis/GeometryStateChip';
 import { SpecificationView } from '@/components/features/bom/SpecificationView';
 import { MachiningAllowancePanel } from '@/components/features/casting-viewer/MachiningAllowancePanel';
 import { SandCastingFeaturesPanel } from '@/components/features/casting-viewer/SandCastingFeaturesPanel';
@@ -9310,6 +9311,8 @@ export default function ManufacturingIntelligencePage() {
 
       {/* The analysis starts by itself: this says where it stands */}
       <AnalysisStatusChip itemId={item.id} />
+      {/* Where the part's geometry comes from: its CAD model, a model built from its drawing, or the drawing alone */}
+      <GeometryStateChip itemId={item.id} />
 
       {isInjectionMolded && (
         <button

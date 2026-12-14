@@ -101,12 +101,12 @@ One pull request per line, each from `develop`. The order is the priority order.
 | P | Change | State |
 |---|---|---|
 | 0 | Inch and millimetre verification defect | **Done** (unit contract; page classes and unread-sheets gate; audit fields) |
-| 1a | Geometry state on the part: `native`, `reconstructed` (verified or approved, by whom, when, which build), `drawing only`. Written at upload and at adoption; back-filled for existing parts from the build records | next |
+| 1a | Geometry state on the part: `native`, `reconstructed` (verified or approved, by whom, when, which build), `drawing only`. **Done**, and not stored: it is worked out from the part's files and its adopted builds each time it is asked (`geometry-state.ts`), so there was nothing to back-fill and no copy that can disagree with the records | done |
 | 1b | The state carried into the analysis record, the CAM programs, the DFM result and every cost record and quote; shown beside the cost as a fact of the part, not as a warning | after 1a |
 | 2a | CAM planning: the offset loop of rough side milling done in one vector operation | independent of 1 |
 | 2b | CAM planning in a worker process with a memory and time limit, so that a large part cannot take the engine down | after 2a |
 | 2c | Model analysis as a database-backed job that survives a restart | after 2b |
-| 3a | Every sheet of a drawing read on its own at the sheet's sharpness, item lists and item numbers linked, then joined into one reading | in progress |
+| 3a | Every sheet of a drawing read on its own at the sheet's sharpness, item lists and item numbers linked, then joined into one reading | done |
 | 3b | Every value of a reading keeps where it was read: sheet, view, callout as written | after 3a |
 | 3c | Feature control frames kept whole: characteristic, zone, datums, and the feature they are on, into the tolerance editor | after 3b |
 | 4a | Cost from the reading shows its assumptions: each unread or unstated value that the cost depends on, and what was assumed for it | after 3a |
