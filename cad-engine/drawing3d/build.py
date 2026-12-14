@@ -1,6 +1,6 @@
 """Stage 3b of the drawing-to-solid reconstruction: the part's body built from one view's outline and printed dimensions.
 
-In: the sheet (stage 1, `sheet_v2`) and the interpretation (stage 2, `d3i_1`): which view shows the body's profile, and
+In: the sheet (stage 1, `sheet_v3`) and the interpretation (stage 2, `d3i_1`): which view shows the body's profile, and
 whether the body is a profile pushed straight through (`extrude`) or turned about an axis (`revolve`).
 
   extrude  the profile view's outline, less its through holes, pushed through by the body's depth. The depth is the
@@ -26,7 +26,7 @@ from drawing3d.solve import TIP_PT, Axis, Coordinate
 
 logger = logging.getLogger(__name__)
 
-BUILD_VERSION = "d3b_2"
+BUILD_VERSION = "d3b_3"
 # Ends of strokes this close (points) are one corner.
 JOIN_PT = 0.6
 # A printed value is matched to a drawn size (a circle, an outline's extent) when the two agree within this share.
@@ -52,6 +52,7 @@ class Body:
     flags: list[str] = field(default_factory=list)
     coordinates: list[dict[str, Any]] = field(default_factory=list)   # the evidence: every grid line and its tokens
     measured: dict[str, Any] = field(default_factory=dict)
+    units: dict[str, Any] = field(default_factory=dict)             # the sheet's unit record the sizes were read under
     version: str = BUILD_VERSION
 
 
@@ -647,11 +648,21 @@ def _anchor(view: dict[str, Any], outline: _Outline, solved: _Solved) -> Optiona
 def build(sheet: dict[str, Any], interpretation: dict[str, Any]) -> Body:
     """The body of the part. Raises NotBuilt, with the engine's own sentence, for a drawing it cannot build."""
     try:
-        return _build(sheet, interpretation)
+        body = _build(sheet, interpretation)
     except RuntimeError:
         # The kernel refused a step (OCCT raises its failures as RuntimeError): its text stays in the log.
         logger.warning("drawing3d: the kernel could not build a body", exc_info=True)
         raise NotBuilt("the kernel could not build the body from the solved outline") from None
+    # Every size was taken from a token's value, which the sheet's unit record says is millimetres (units.py). The
+    # builder decides no unit: what the record says is carried with the body, first among its flags when it is anything
+    # but plain millimetres, so nobody reads a converted or an unconfirmed size as a printed one.
+    from drawing3d.units import record_of
+    body.units = record_of(sheet)
+    if body.units["status"] != "stated" and body.units["status"] != "shown":
+        body.flags.insert(0, body.units["why"])
+    elif body.units.get("converted"):
+        body.flags.insert(0, f"{body.units['why']}: every size is converted at {body.units['mmPerUnit']:g} mm to the inch")
+    return body
 
 
 def _candidates(interpretation: dict[str, Any]) -> set[str]:

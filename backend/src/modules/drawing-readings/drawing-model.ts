@@ -6,6 +6,9 @@
  * `verified`, whatever the verifier found, and a sheet the model called no part drawing is not built at all. A `verified` solid is the
  * part's model at once; a `needs_review` one only once an engineer approves it. Until then the part keeps its drawing-measured cost.
  *
+ * The drawing's unit is checked here once more (the engine's unit contract, drawing3d/units.py): a solid is `verified` only when the
+ * engine's answer carries a unit record that is confirmed. An answer without one (an engine from before the contract) is never verified.
+ *
  * Pure: no engine call, no database.
  */
 import type { DrawingInterpretation } from './drawing-interpretation';
@@ -16,26 +19,61 @@ export type DrawingModelStatus = 'building' | 'verified' | 'needs_review' | 'not
 /** A build still `building` after this long stopped with its server (a restart): it is shown as failed and may be started again. */
 export const BUILD_STALE_MS = 20 * 60 * 1000;
 
+/**
+ * What unit the drawing's numbers are printed in and how that was decided, as the engine's verifier answers it (drawing3d/units.py and
+ * verify.py). Every size of the solid is in millimetres: `converted` says its numbers were inches, at `mmPerUnit` (25.4).
+ *   stated    a note of the drawing states the unit                      shown     no note; the title block's scale shows millimetres
+ *   inferred  no note; the scale shows inches (converted, to confirm)    unknown   nothing on the sheet says it (built as millimetres)
+ *   conflict  a note states one unit and the scale shows the other       mixed     both units are stated, or a size carries another unit
+ * `ok`: the record can be trusted and the solid, measured against the paper at the title block's scale, is not 25.4 times off it.
+ */
+export interface DrawingUnits {
+  unit: 'mm' | 'inch' | null;
+  status: string;
+  converted: boolean;
+  mmPerUnit: number | null;
+  why: string | null;
+  ok: boolean;
+  declared?: Array<{ unit: string; token: string | null; text: string }>;
+  paper?: { sizes: number; agree: number; unitOff: number; result: string };
+}
+
+const TRUSTED_UNITS = new Set(['stated', 'shown']);
+
+/** Whether a build's unit is confirmed: a trusted record of a known unit (inches converted), which the verifier's own checks agree with. */
+export function unitsConfirmed(units: Partial<DrawingUnits> | null | undefined): boolean {
+  if (!units || units.ok !== true || !TRUSTED_UNITS.has(String(units.status))) return false;
+  return units.unit === 'mm' ? units.converted !== true : units.unit === 'inch' && units.converted === true && units.mmPerUnit === 25.4;
+}
+
 /** The engine's answer to POST /drawing/build (drawing3d/build_api.py). */
 export interface EngineBuild {
   version: string;
   status: string;
   reason: string | null;
   kind: string;
-  verification: { version?: string; mismatches?: string[]; views?: Array<{ checked?: boolean }>; sizes?: Array<{ ok?: boolean }> } & Record<string, unknown>;
+  verification: { version?: string; mismatches?: string[]; views?: Array<{ checked?: boolean }>; sizes?: Array<{ ok?: boolean }>; units?: Partial<DrawingUnits> } & Record<string, unknown>;
   flags: unknown[];
   coordinates: unknown[];
   measured: unknown;
   stepBase64: string;
 }
 
+/** What is said of a build whose engine answered no unit record. */
+export const NO_UNIT_RECORD = "The engine did not say what unit the drawing's numbers are in: an engineer must confirm the solid's size.";
+
 /**
- * The build's status: the verifier's `verified` only when the interpretation leaves nothing for an engineer either. Every other built
- * solid is `needs_review`, with the verifier's reason first, else the interpretation's first review item.
+ * The build's status: the verifier's `verified` only when the drawing's unit is confirmed and the interpretation leaves nothing for an
+ * engineer either. Every other built solid is `needs_review`, with the verifier's reason first, then the unit's, else the
+ * interpretation's first review item.
  */
-export function builtStatus(engine: Pick<EngineBuild, 'status' | 'reason'>, interpretation: Pick<DrawingInterpretation, 'review'>): { status: 'verified' | 'needs_review'; reason: string | null } {
-  if (engine.status === 'verified' && interpretation.review.length === 0) return { status: 'verified', reason: null };
+export function builtStatus(
+  engine: Pick<EngineBuild, 'status' | 'reason'> & { verification?: Pick<EngineBuild['verification'], 'units'> }, interpretation: Pick<DrawingInterpretation, 'review'>,
+): { status: 'verified' | 'needs_review'; reason: string | null } {
   if (engine.status !== 'verified') return { status: 'needs_review', reason: engine.reason || 'The solid does not match the drawing everywhere.' };
+  const units = engine.verification?.units;
+  if (!unitsConfirmed(units)) return { status: 'needs_review', reason: units?.why || NO_UNIT_RECORD };
+  if (interpretation.review.length === 0) return { status: 'verified', reason: null };
   return { status: 'needs_review', reason: `The drawing's interpretation needs an engineer: ${interpretation.review[0]}` };
 }
 
@@ -84,6 +122,12 @@ export interface DrawingModelView {
   views: { checked: number; of: number };
   sizes: { checked: number; of: number };
   versions: { sheet: string | null; interpreter: string | null; model: string | null; builder: string | null; verifier: string | null };
+  /**
+   * The unit the drawing's numbers are printed in, kept with the solid: `converted` when they were inches (the solid is in millimetres),
+   * `confirmed` when nothing about the unit is left for an engineer, and `why` in the engine's own words. Null: no solid, or one built
+   * before units were recorded.
+   */
+  units: { unit: 'mm' | 'inch' | null; status: string; converted: boolean; confirmed: boolean; why: string | null } | null;
   /** A signed link to the solid (STEP), when one was built. */
   stepUrl: string | null;
   /**
@@ -113,8 +157,17 @@ export function drawingModelView(
     views: { checked: views.filter(v => v.checked).length, of: views.length },
     sizes: { checked: sizes.filter(s => s.ok === true).length, of: sizes.length },
     versions: { sheet: row.sheet_version, interpreter: row.interpreter, model: row.interpretation_model, builder: row.builder_version, verifier: row.verifier_version },
+    units: unitsView(row.verification?.units),
     stepUrl: links.stepUrl,
     preview: row.step_path ? links.preview : null,
+  };
+}
+
+function unitsView(units: Partial<DrawingUnits> | null | undefined): DrawingModelView['units'] {
+  if (!units || typeof units.status !== 'string') return null;
+  return {
+    unit: units.unit === 'mm' || units.unit === 'inch' ? units.unit : null, status: units.status, converted: units.converted === true,
+    confirmed: unitsConfirmed(units), why: typeof units.why === 'string' ? units.why : null,
   };
 }
 

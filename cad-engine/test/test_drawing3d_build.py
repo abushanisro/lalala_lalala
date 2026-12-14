@@ -1,6 +1,6 @@
 """Stage 3 of the drawing-to-solid reconstruction: coordinates solved from printed dimensions, and the body built from them.
 
-The sheets here are written by the tests in the engine's sheet_v2 form. Their lines are drawn a little off the printed
+The sheets here are written by the tests in the engine's sheet_v3 form. Their lines are drawn a little off the printed
 sizes on purpose (as a sheet's scale and rounding leave them): a body that comes out at the printed sizes exactly shows
 that every size came from a printed value and none from the drawing.
 """
@@ -79,14 +79,20 @@ def _view(i, box, mm=1.0):
     return {"id": f"v{i}", "box": box, "scale": {"mmPerPt": mm, "from": "dimensions", "dimensions": 1, "agree": 1}}
 
 
+def _millimetres():
+    """The unit record of a sheet that states millimetres, as the reader writes it (drawing3d/units.py)."""
+    from drawing3d.units import resolve
+    return resolve([{"unit": "mm", "token": None, "text": "ALL DIMENSIONS ARE IN MM"}], [], None)
+
+
 def _sheet(views, segments, tokens, dimensions, leaders=()):
-    return {"version": "sheet_v2", "status": "ok", "pages": 1, "page": {"index": 0, "width": 842, "height": 595},
-            "scale": None, "projection": "third", "views": views, "tables": [], "segments": segments, "tokens": tokens,
-            "dimensions": dimensions, "leaders": list(leaders), "notes": []}
+    return {"version": "sheet_v3", "status": "ok", "pages": 1, "page": {"index": 0, "width": 842, "height": 595},
+            "scale": None, "projection": "third", "units": _millimetres(), "views": views, "tables": [], "segments": segments,
+            "tokens": tokens, "dimensions": dimensions, "leaders": list(leaders), "notes": []}
 
 
 def _interpretation(kind, view, sizes, features=()):
-    return {"interpreter": "d3i_1", "sheetVersion": "sheet_v2", "isPartDrawing": True, "views": [],
+    return {"interpreter": "d3i_1", "sheetVersion": "sheet_v3", "isPartDrawing": True, "views": [],
             "form": {"kind": kind, "view": view, "sizeTokens": sizes, "reason": ""}, "features": list(features),
             "datums": [], "questions": [], "review": []}
 

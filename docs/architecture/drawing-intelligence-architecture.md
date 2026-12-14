@@ -66,6 +66,11 @@ writes no note and has no field for units. The builder and verifier are consiste
 second check cannot see it. A `verified` solid is adopted and costed with no person in between. Only a printed mass with
 a known density would catch it. Not run end to end through the AI step, which may or may not put it in `review`.
 
+*Closed by step 0 (the unit contract, `cad-engine/drawing3d/units.py`): the reader decides the unit from the sheet's notes
+and from the title block's scale, converts inches to millimetres in one place and keeps what was printed; the verifier
+checks the record and, separately, the solid against the paper; the backend adopts no solid whose unit is not confirmed.
+A sheet that does not say its unit is built and held for an engineer.*
+
 **F2. Only the first sheet is read.** `sheetOf(pdf, page = 0)` is the only caller and passes no page. A part drawn over
 several sheets is built from sheet 1 alone; when sheet 1 is a pictorial cover sheet, nothing is built. Views on other
 sheets are neither used as evidence nor checked, so `verified` today means "sheet 1 agrees", not "the drawing agrees".
@@ -253,7 +258,7 @@ One pull request each, in this order. A step ships only when its measure in sect
 
 | # | Change | Fixes | Done when |
 |---|---|---|---|
-| 0 | Units read as a document fact; unknown or inch-with-no-conversion can never be `verified` | F1 | inch corpus: 0 false verified |
+| 0 | **Done.** Units read as a fact of the sheet; unknown, inferred, conflicting or mixed units can never be `verified` | F1 | inch corpus: 0 false verified |
 | 1 | Document record with a class per page and its reasons; the page says which sheets are bitmaps | F3 | every page of a mixed PDF classed; chamber: 10 of 10 `bitmap` with pixels per mm |
 | 2 | Durable job, stage keys, interpretation reused | F5 | recovery 100 %; 1 AI call per unchanged drawing |
 | 3 | All sheets read, linked and verified; `verified` needs every sheet | F2 | a two-sheet case with a wrong detail on sheet 2 is not verified |

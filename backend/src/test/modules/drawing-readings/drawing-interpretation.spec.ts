@@ -99,6 +99,11 @@ describe('the sheet as the model reads it', () => {
   it('lists views, tokens, dimensions and leaders by id, with tolerances, counts and disagreements', () => {
     const digest = sheetDigest(sheet());
     expect(digest).toContain('Title-block scale: 1:2. Projection: third.');
+    expect(digest).not.toContain('Units:');             // a sheet read without a unit record says nothing of it
+    const inches = sheetDigest({ ...sheet(), units: { unit: 'inch', status: 'stated', mmPerUnit: 25.4, converted: true, why: 'The drawing states inches (t10)' } });
+    expect(inches).toContain('Units: The drawing states inches (t10). Every value listed is in millimetres, converted at 25.4 mm to the inch; the printed text is unchanged.');
+    expect(sheetDigest({ ...sheet(), units: { unit: 'mm', status: 'shown', mmPerUnit: 1, converted: false, why: 'The drawing does not state its unit; the title block\'s scale 1:2 shows millimetres' } }))
+      .toContain("Units: The drawing does not state its unit; the title block's scale 1:2 shows millimetres.");
     expect(digest).toContain('v1: 100 100 260 260; 0.7056 mm/pt from title; 2 of 3');
     expect(digest).toContain('t2 | "Ø20 H7" | diameter | 20 fit H7 | v1 |');
     expect(digest).toContain('t3 | "4X Ø6 THRU" | diameter | 6 x4 | v1 |');

@@ -1,4 +1,10 @@
-import { BUILD_STALE_MS, buildRefusal, builtStatus, drawingModelView, stepFileName, type DrawingModelRow } from '../../../modules/drawing-readings/drawing-model';
+import {
+  BUILD_STALE_MS, NO_UNIT_RECORD, buildRefusal, builtStatus, drawingModelView, stepFileName, unitsConfirmed, type DrawingModelRow, type DrawingUnits,
+} from '../../../modules/drawing-readings/drawing-model';
+
+const mm: DrawingUnits = { unit: 'mm', status: 'stated', converted: false, mmPerUnit: 1, why: 'The drawing states millimetres (t4)', ok: true };
+const inch: DrawingUnits = { unit: 'inch', status: 'stated', converted: true, mmPerUnit: 25.4, why: 'The drawing states inches (t4)', ok: true };
+const verified = (units?: Partial<DrawingUnits>) => ({ status: 'verified', reason: null, verification: { units } });
 
 const row = (over: Partial<DrawingModelRow> = {}): DrawingModelRow => ({
   id: 'm1', bom_item_id: 'i1', status: 'needs_review', reason: 'the front view v1: 3 of its 40 lines are not on the solid', drawing_path: 'u/p/bom-items/i1/2d/1_part.pdf',
@@ -14,15 +20,61 @@ const row = (over: Partial<DrawingModelRow> = {}): DrawingModelRow => ({
 
 describe('a solid built from a drawing', () => {
   it('is verified only when the verifier and the interpretation leave nothing for an engineer', () => {
-    expect(builtStatus({ status: 'verified', reason: null }, { review: [] })).toEqual({ status: 'verified', reason: null });
-    expect(builtStatus({ status: 'verified', reason: null }, { review: ['the hole t4 is placed by no printed dimension'] }))
+    expect(builtStatus(verified(mm), { review: [] })).toEqual({ status: 'verified', reason: null });
+    expect(builtStatus(verified(mm), { review: ['the hole t4 is placed by no printed dimension'] }))
       .toEqual({ status: 'needs_review', reason: "The drawing's interpretation needs an engineer: the hole t4 is placed by no printed dimension" });
     expect(builtStatus({ status: 'needs_review', reason: 'the solid weighs 12 g, the sheet prints 11 g' }, { review: [] }))
       .toEqual({ status: 'needs_review', reason: 'the solid weighs 12 g, the sheet prints 11 g' });
   });
 
   it('never takes another word of the engine for verified', () => {
-    for (const status of ['Verified', 'ok', 'not_built', '']) expect(builtStatus({ status, reason: null }, { review: [] }).status).toBe('needs_review');
+    for (const status of ['Verified', 'ok', 'not_built', '']) expect(builtStatus({ ...verified(mm), status }, { review: [] }).status).toBe('needs_review');
+  });
+
+  it('is verified in millimetres or in converted inches, and only with a unit that is confirmed', () => {
+    expect(unitsConfirmed(mm)).toBe(true);
+    expect(unitsConfirmed({ ...mm, status: 'shown' })).toBe(true);
+    expect(unitsConfirmed(inch)).toBe(true);
+    expect(builtStatus(verified(inch), { review: [] })).toEqual({ status: 'verified', reason: null });
+  });
+
+  it('is never verified when the engine answers no unit record: an engine from before the contract', () => {
+    expect(builtStatus({ status: 'verified', reason: null }, { review: [] })).toEqual({ status: 'needs_review', reason: NO_UNIT_RECORD });
+    expect(builtStatus(verified(undefined), { review: [] })).toEqual({ status: 'needs_review', reason: NO_UNIT_RECORD });
+    expect(builtStatus(verified({}), { review: [] }).status).toBe('needs_review');
+  });
+
+  it.each([
+    ['inferred from the scale', { ...inch, status: 'inferred', ok: false, why: 'The drawing does not state its unit; the title block\'s scale 1:1 shows inches' }],
+    ['unknown', { unit: null, status: 'unknown', converted: false, mmPerUnit: null, ok: false, why: 'The drawing does not state its unit, and it states no scale' }],
+    ['a note against the scale', { ...inch, status: 'conflict', ok: false, why: 'The drawing states inches (t4), and the title block\'s scale shows millimetres' }],
+    ['both units', { ...inch, status: 'mixed', ok: false, why: 'The drawing states both millimetres and inches (dual dimensions)' }],
+    ['inches that were not converted', { ...inch, converted: false }],
+    ['inches converted at another factor', { ...inch, mmPerUnit: 25 }],
+    ['millimetres marked as converted', { ...mm, converted: true }],
+    ['a unit that is no unit', { ...mm, unit: 'cm' as never }],
+    ['a trusted record the verifier did not confirm', { ...mm, ok: false, why: '6 of 6 sizes of the solid are 25.4 times off what the sheet\'s scale 1:1 draws' }],
+    ['a record the verifier said nothing of', { ...mm, ok: undefined as never }],
+  ])('a unit that is %s keeps a solid the engine called verified with an engineer', (_name, units) => {
+    expect(unitsConfirmed(units)).toBe(false);
+    const judged = builtStatus(verified(units), { review: [] });
+    expect(judged.status).toBe('needs_review');
+    expect(judged.reason).toBe(units.why ?? NO_UNIT_RECORD);
+  });
+
+  it("the verifier's own reason comes before the unit's, and the unit's before the interpretation's", () => {
+    const unknown = { unit: null, status: 'unknown', converted: false, mmPerUnit: null, ok: false, why: 'The drawing does not state its unit' };
+    expect(builtStatus({ status: 'needs_review', reason: 'the front view v1: 3 lines are not on the solid', verification: { units: unknown } }, { review: ['t9'] }).reason)
+      .toBe('the front view v1: 3 lines are not on the solid');
+    expect(builtStatus(verified(unknown), { review: ['t9 is a reference size'] }).reason).toBe('The drawing does not state its unit');
+  });
+
+  it('answers the unit with the solid: what it is, whether it was converted, and whether it is confirmed', () => {
+    const view = (units?: Partial<DrawingUnits>) => drawingModelView(row({ verification: { units } }), {}, { stepUrl: null, preview: null }).units;
+    expect(view(inch)).toEqual({ unit: 'inch', status: 'stated', converted: true, confirmed: true, why: 'The drawing states inches (t4)' });
+    expect(view({ ...inch, status: 'inferred', ok: false })).toMatchObject({ unit: 'inch', status: 'inferred', converted: true, confirmed: false });
+    expect(view(undefined)).toBeNull();                       // built before units were recorded
+    expect(view({ unit: 'cm' as never, status: 'stated', ok: true })).toMatchObject({ unit: null, confirmed: false });
   });
 
   it('shows what was checked and what an engineer must look at', () => {

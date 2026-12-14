@@ -39,9 +39,15 @@ function table() {
 }
 
 const drawingPath = 'u/p/bom-items/i1/2d/1_part.pdf';
-const interpretation = { interpreter: 'd3i_1', sheetVersion: 'sheet_v2', isPartDrawing: true, views: [], form: {}, features: [], datums: [], questions: [], review: [] as string[] };
-const engine = (status: string, reason: string | null) => ({
-  data: { version: 'd3b_1', status, reason, kind: 'revolve', verification: { version: 'd3v_1', mismatches: reason ? [reason] : [], views: [{ checked: true }], sizes: [{ ok: true }] }, flags: [], coordinates: [], measured: {}, stepBase64: Buffer.from('ISO-10303-21;').toString('base64') },
+const interpretation = { interpreter: 'd3i_1', sheetVersion: 'sheet_v3', isPartDrawing: true, views: [], form: {}, features: [], datums: [], questions: [], review: [] as string[] };
+const millimetres = { unit: 'mm', status: 'stated', converted: false, mmPerUnit: 1, why: 'The drawing states millimetres (t4)', ok: true };
+const inches = { unit: 'inch', status: 'stated', converted: true, mmPerUnit: 25.4, why: 'The drawing states inches (t4)', ok: true };
+const engine = (status: string, reason: string | null, units: Record<string, unknown> | null = millimetres) => ({
+  data: {
+    version: 'd3b_3', status, reason, kind: 'revolve',
+    verification: { version: 'd3v_2', mismatches: reason ? [reason] : [], views: [{ checked: true }], sizes: [{ ok: true }], ...(units ? { units } : {}) },
+    flags: [], coordinates: [], measured: {}, stepBase64: Buffer.from('ISO-10303-21;').toString('base64'),
+  },
 });
 
 function setup(part: Row = {}) {
@@ -57,7 +63,7 @@ function setup(part: Row = {}) {
     uploadFile: jest.fn(async () => ({ storagePath: 'u/p/bom-items/i1/3d/2_plate-from-drawing.step' })),
     getSignedUrl: jest.fn(async (p: string) => `https://signed/${p}`),
   };
-  const interpretations = { interpretSheet: jest.fn(async () => ({ result: { status: 'interpreted', model: 'claude-x', sheet: {}, interpretation }, sheet: { version: 'sheet_v2', status: 'ok' } })) };
+  const interpretations = { interpretSheet: jest.fn(async () => ({ result: { status: 'interpreted', model: 'claude-x', sheet: {}, interpretation }, sheet: { version: 'sheet_v3', status: 'ok' } })) };
   const materials = { resolveDensityKgM3: jest.fn(async () => 7930) };
   const analysisRuns = { start: jest.fn(async () => ({ ran: [] })) };
   const audit = { record: jest.fn(async () => undefined), recordBestEffort: jest.fn(async () => undefined) };
@@ -84,8 +90,58 @@ describe('DrawingModelsService', () => {
     expect(s.items.update).toHaveBeenCalledWith('i1', { file3dPath: 'u/p/bom-items/i1/3d/2_plate-from-drawing.step', fileStepPath: 'u/p/bom-items/i1/3d/2_plate-from-drawing.step' }, 'u', 't');
     expect(s.analysisRuns.start).toHaveBeenCalledWith({ bomItemId: 'i1', userId: 'u', organizationId: 'o', token: 't' });
     const latest = await s.service.latest('i1', s.caller);
-    expect(latest).toMatchObject({ status: 'verified', adopted: true, current: true, versions: { sheet: 'sheet_v2', builder: 'd3b_1', verifier: 'd3v_1' } });
-    expect(s.audit.recordBestEffort).toHaveBeenCalledWith(expect.objectContaining({ action: 'drawing_model.adopted' }));
+    expect(latest).toMatchObject({ status: 'verified', adopted: true, current: true, versions: { sheet: 'sheet_v3', builder: 'd3b_3', verifier: 'd3v_2' } });
+    expect(latest?.units).toEqual({ unit: 'mm', status: 'stated', converted: false, confirmed: true, why: 'The drawing states millimetres (t4)' });
+    expect(s.audit.recordBestEffort).toHaveBeenCalledWith(expect.objectContaining({ action: 'drawing_model.adopted', meta: expect.objectContaining({ unit: 'mm', unitConfirmed: true }) }));
+  });
+
+  it('a drawing in inches whose unit is confirmed is the part model, and its unit is kept with the solid, its build and its adoption', async () => {
+    const s = setup();
+    post = jest.spyOn(cadEngineHttp, 'post').mockResolvedValue(engine('verified', null, inches));
+    await s.service.build('i1', s.caller);
+    await s.settle();
+    expect(s.items.update).toHaveBeenCalledTimes(1);
+    expect((await s.service.latest('i1', s.caller))?.units).toEqual({ unit: 'inch', status: 'stated', converted: true, confirmed: true, why: 'The drawing states inches (t4)' });
+    const meta = expect.objectContaining({ unit: 'inch', unitStatus: 'stated', unitConverted: true, unitConfirmed: true });
+    expect(s.audit.recordBestEffort).toHaveBeenCalledWith(expect.objectContaining({ action: 'drawing_model.built', meta }));
+    expect(s.audit.recordBestEffort).toHaveBeenCalledWith(expect.objectContaining({ action: 'drawing_model.adopted', meta }));
+  });
+
+  it.each([
+    ['answers no unit record (an engine from before the unit contract)', null, /did not say what unit/],
+    ['could not tell the unit', { unit: null, status: 'unknown', converted: false, mmPerUnit: null, ok: false, why: 'The drawing does not state its unit, and it states no scale' }, /does not state its unit/],
+    ['inferred inches from the scale', { ...inches, status: 'inferred', ok: false, why: 'The drawing does not state its unit; the scale shows inches' }, /shows inches/],
+    ['found both units stated', { ...inches, status: 'mixed', ok: false, why: 'The drawing states both millimetres and inches (dual dimensions)' }, /both millimetres and inches/],
+    ['found the solid 25.4 times off the paper', { ...millimetres, ok: false, why: 'The drawing states millimetres (t4)' }, /states millimetres/],
+  ])('a solid the engine calls verified but whose engine %s never becomes the part model on its own', async (_name, units, reason) => {
+    const s = setup();
+    post = jest.spyOn(cadEngineHttp, 'post').mockResolvedValue(engine('verified', null, units));
+    await s.service.build('i1', s.caller);
+    await s.settle();
+    // Not the part's model: analysis, CAM and cost keep running from the drawing's measurement, not from this solid.
+    expect(s.items.update).not.toHaveBeenCalled();
+    expect(s.analysisRuns.start).not.toHaveBeenCalled();
+    expect(s.audit.recordBestEffort).not.toHaveBeenCalledWith(expect.objectContaining({ action: 'drawing_model.adopted' }));
+    const latest = await s.service.latest('i1', s.caller);
+    expect(latest).toMatchObject({ status: 'needs_review', adopted: false });
+    expect(latest?.reason).toMatch(reason);
+    expect(latest?.units?.confirmed ?? false).toBe(false);
+  });
+
+  it('a solid whose unit an engineer must confirm becomes the part model only by an approval, recorded with its unit', async () => {
+    const s = setup();
+    const inferred = { ...inches, status: 'inferred', ok: false, why: 'The drawing does not state its unit; the scale shows inches' };
+    post = jest.spyOn(cadEngineHttp, 'post').mockResolvedValue(engine('needs_review', inferred.why, inferred));
+    await s.service.build('i1', s.caller);
+    await s.settle();
+    expect(s.items.update).not.toHaveBeenCalled();
+    const approved = await s.service.approve('i1', s.caller);
+    expect(approved).toMatchObject({ status: 'needs_review', adopted: true, units: { unit: 'inch', status: 'inferred', converted: true, confirmed: false } });
+    expect(s.audit.record).toHaveBeenCalledWith(expect.objectContaining({
+      action: 'drawing_model.approved', actor: { kind: 'user', userId: 'u' }, meta: expect.objectContaining({ unit: 'inch', unitStatus: 'inferred', unitConfirmed: false }),
+    }));
+    expect(s.audit.recordBestEffort).toHaveBeenCalledWith(expect.objectContaining({ action: 'drawing_model.adopted', meta: expect.objectContaining({ approved: true, unitStatus: 'inferred' }) }));
+    expect(s.analysisRuns.start).toHaveBeenCalledTimes(1);
   });
 
   it('keeps a solid the verifier left for review beside the part, which keeps its drawing-measured cost, until an engineer approves it', async () => {
@@ -111,7 +167,7 @@ describe('DrawingModelsService', () => {
 
   it('a verified solid is still kept for review when the interpretation has something for an engineer', async () => {
     const s = setup();
-    s.interpretations.interpretSheet.mockResolvedValueOnce({ result: { status: 'interpreted', model: 'claude-x', sheet: {}, interpretation: { ...interpretation, review: ['t9 is a reference size'] } }, sheet: { version: 'sheet_v2', status: 'ok' } } as never);
+    s.interpretations.interpretSheet.mockResolvedValueOnce({ result: { status: 'interpreted', model: 'claude-x', sheet: {}, interpretation: { ...interpretation, review: ['t9 is a reference size'] } }, sheet: { version: 'sheet_v3', status: 'ok' } } as never);
     post = jest.spyOn(cadEngineHttp, 'post').mockResolvedValue(engine('verified', null));
     await s.service.build('i1', s.caller);
     await s.settle();
@@ -131,7 +187,7 @@ describe('DrawingModelsService', () => {
 
   it('a drawing that is not a vector PDF is not sent to be built', async () => {
     const s = setup();
-    s.interpretations.interpretSheet.mockResolvedValueOnce({ result: { status: 'not_vector', reason: 'The sizes are outlines, not text.', sheetVersion: 'sheet_v2' }, sheet: null } as never);
+    s.interpretations.interpretSheet.mockResolvedValueOnce({ result: { status: 'not_vector', reason: 'The sizes are outlines, not text.', sheetVersion: 'sheet_v3' }, sheet: null } as never);
     post = jest.spyOn(cadEngineHttp, 'post');
     await s.service.build('i1', s.caller);
     await s.settle();

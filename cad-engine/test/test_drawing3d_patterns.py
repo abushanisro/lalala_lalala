@@ -2,7 +2,7 @@
 and bosses off its axis (section_profile.py), and those features built where the view along the axis draws them
 (patterns.py).
 
-The sheet here is written by the tests in the engine's sheet_v2 form: a tray seen along its axis (v1) and in section
+The sheet here is written by the tests in the engine's sheet_v3 form: a tray seen along its axis (v1) and in section
 (v2). Its lines are drawn a little off the printed sizes on purpose, as a sheet's scale and rounding leave them: a
 solid that comes out at the printed sizes exactly shows that every size and place came from a printed value.
 """
@@ -116,8 +116,9 @@ def _tray(taper=False, printed_holes=10, place_the_single_hole=True, with_plan=T
     views = [{"id": "v2", "box": [288, 148, 302, 252], "scale": {"mmPerPt": 1.0, "from": "dimensions", "dimensions": 2, "agree": 2}}]
     if with_plan:
         views.insert(0, {"id": "v1", "box": [48, 148, 152, 252], "scale": {"mmPerPt": 1.0, "from": "dimensions", "dimensions": 3, "agree": 3}})
-    sheet = {"version": "sheet_v2", "status": "ok", "pages": 1, "page": {"index": 0, "width": 842, "height": 595},
-             "scale": None, "projection": None, "views": views, "tables": [], "segments": segs, "tokens": tokens,
+    from test_drawing3d_build import _millimetres
+    sheet = {"version": "sheet_v3", "status": "ok", "pages": 1, "page": {"index": 0, "width": 842, "height": 595},
+             "scale": None, "projection": None, "units": _millimetres(), "views": views, "tables": [], "segments": segs, "tokens": tokens,
              "dimensions": dims, "leaders": [], "notes": []}
 
     def feature(kind, sizes, stated, count=None, on_axis=False, through=True):
@@ -125,7 +126,7 @@ def _tray(taper=False, printed_holes=10, place_the_single_hole=True, with_plan=T
                 "through": through, "stated": stated, "unsure": False}
 
     interpretation = {
-        "interpreter": "d3i_1", "sheetVersion": "sheet_v2", "isPartDrawing": True,
+        "interpreter": "d3i_1", "sheetVersion": "sheet_v3", "isPartDrawing": True,
         "views": [{"view": "v1", "role": "front", "sectionOf": None, "labelToken": None},
                   {"view": "v2", "role": "section", "sectionOf": "v1", "labelToken": None}],
         "form": {"kind": "revolve", "view": "v2", "sizeTokens": ["t1", "t2", "t4", "t5", "t6"], "reason": ""},

@@ -2,7 +2,7 @@
 
 A right solid must come out `verified`, and a solid that is wrong in any way the sheet can show (a size a micron off, a
 hole moved, missing or added, a rounded edge no orthographic view shows, a printed mass it does not weigh) must stay at
-`needs_review`. The sheets are written by the tests in the engine's sheet_v2 form (see test_drawing3d_build.py), drawn
+`needs_review`. The sheets are written by the tests in the engine's sheet_v3 form (see test_drawing3d_build.py), drawn
 a little off their printed sizes as a real sheet's scale leaves them.
 """
 import copy

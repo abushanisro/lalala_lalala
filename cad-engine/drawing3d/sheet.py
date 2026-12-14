@@ -17,7 +17,10 @@ What is read, in sheet coordinates (PDF points on the page as it is shown, origi
               so the part's views are whatever does not.
   views       clusters of visible segments (a hole inside an outline belongs to it).
   tokens      each line of text with its box, and what it reads as: a length, a diameter, a radius, an angle, a thread,
-              or a geometric tolerance (a value in a feature control frame's cell, which sizes nothing).
+              or a geometric tolerance (a value in a feature control frame's cell, which sizes nothing). Every length
+              `value` is in millimetres; a number printed in inches keeps it as `printed` (units.py).
+  units       what unit the drawing's numbers are printed in, what on the sheet says so (a note, or the title block's
+              scale against the dimensions), and whether that can be trusted. The one record every later stage reads.
   dimensions  a token joined to the two arrowheads of its dimension line: the span between the tips is what the token
               measures on the sheet. Printed value over span is the scale that dimension implies.
   leaders     a token joined to the single arrowhead of its leader, and the segment the arrowhead touches.
@@ -43,13 +46,15 @@ import numpy as np
 import pypdfium2 as pdfium
 import pypdfium2.raw as pdfium_c
 
+from drawing3d import units as unit_contract
 from shared.pdf_text import PDFIUM_LOCK, TextLine, blocks_of, page_as_shown, page_lines, shown_frame
 
 # The ids (s, t, v, d) are the same for the same PDF on every read: segments are numbered by view and then by place on
 # the page, views by place, tokens in the order the page draws its text, dimensions by their token. What the AI
 # answered about a sheet is stored by these ids with this version: raise it whenever a change can move an id.
 # sheet_v2: a chamfered corner is no longer read as an arc (segment ids after it move; token and view ids do not).
-SHEET_VERSION = "sheet_v2"
+# sheet_v3: the sheet carries its unit (`units`) and every length value is in millimetres (no id moves).
+SHEET_VERSION = "sheet_v3"
 MM_PER_POINT = 25.4 / 72.0
 
 Point = tuple[float, float]
@@ -132,8 +137,10 @@ class Token:
     text: str
     box: Box
     kind: str  # linear | diameter | radius | angle | depth | thread | geometric | note
-    value: Optional[float] = None  # millimetres (or degrees), as printed
-    decimals: int = 0
+    value: Optional[float] = None  # millimetres (or degrees): the printed number, converted when it is in inches
+    decimals: int = 0               # of the number as printed
+    printed: Optional[float] = None  # the number as printed, when `value` was converted from it
+    per_unit: float = 1.0           # millimetres for one of the unit the number is printed in
     count: Optional[int] = None
     thread: Optional[str] = None
     tolerance: Optional[dict[str, Any]] = None
@@ -1054,10 +1061,11 @@ def _half_step(decimals: int) -> float:
     return 0.5 * 10.0 ** (-decimals)
 
 
-def _agrees(value: float, decimals: int, on_sheet: float, mm_per_pt: float) -> bool:
+def _agrees(value: float, decimals: int, on_sheet: float, mm_per_pt: float, per_unit: float = 1.0) -> bool:
     """A printed value agrees with a span at a scale when the span at that scale is the value, within what the printing
-    rounded away and what the pen can show."""
-    return abs(on_sheet * mm_per_pt - value) <= _half_step(decimals) + 2.0 * _ON_CIRCLE * mm_per_pt + 1e-6 * value
+    rounded away and what the pen can show. `per_unit`: millimetres for one of the unit the number was printed in (its
+    decimals are of that unit)."""
+    return abs(on_sheet * mm_per_pt - value) <= _half_step(decimals) * per_unit + 2.0 * _ON_CIRCLE * mm_per_pt + 1e-6 * value
 
 
 def _dimensions(sheet: _Sheet, tokens: list[Token], stated: Optional[dict[str, Any]] = None) -> tuple[list[dict[str, Any]], set[int]]:
@@ -1084,7 +1092,7 @@ def _dimensions(sheet: _Sheet, tokens: list[Token], stated: Optional[dict[str, A
     if stated:
         def fits(token_id: str, i: int, j: int) -> bool:
             token = by_id[token_id]
-            return _agrees(token.value, token.decimals, math.dist(sheet.arrows[i].tip, sheet.arrows[j].tip), stated["mmPerPt"])  # type: ignore[arg-type]
+            return _agrees(token.value, token.decimals, math.dist(sheet.arrows[i].tip, sheet.arrows[j].tip), stated["mmPerPt"], token.per_unit)  # type: ignore[arg-type]
 
         for token_id in sorted(paired, key=lambda t: int(t[1:])):
             i, j = paired[token_id]
@@ -1337,7 +1345,7 @@ def _set_scales(views: list[dict[str, Any]], dims: list[dict[str, Any]], leaders
         if own:
             choices.append(("dimensions", float(np.median([d["mmPerPt"] for d in own]))))
         for source, mm_per_pt in choices:
-            agree = sum(agrees(tokens[d["token"]].value, tokens[d["token"]].decimals, d["span"], mm_per_pt) for d in own)  # type: ignore[arg-type]
+            agree = sum(agrees(tokens[d["token"]].value, tokens[d["token"]].decimals, d["span"], mm_per_pt, tokens[d["token"]].per_unit) for d in own)  # type: ignore[arg-type]
             if scale["from"] is None or agree > scale["agree"]:
                 scale.update(mmPerPt=mm_per_pt, agree=agree)
                 scale["from"] = source
@@ -1346,7 +1354,7 @@ def _set_scales(views: list[dict[str, Any]], dims: list[dict[str, Any]], leaders
         view["scale"] = scale
         for d in own:
             token = tokens[d["token"]]
-            d["agrees"] = agrees(token.value, token.decimals, d["span"], scale["mmPerPt"])  # type: ignore[arg-type]
+            d["agrees"] = agrees(token.value, token.decimals, d["span"], scale["mmPerPt"], token.per_unit)  # type: ignore[arg-type]
     by_view = {v["id"]: v["scale"]["mmPerPt"] for v in views}
     for leader in leaders:
         target: Optional[Segment] = leader["target"]
@@ -1354,7 +1362,40 @@ def _set_scales(views: list[dict[str, Any]], dims: list[dict[str, Any]], leaders
         if "mmPerPt" in leader and mm_per_pt:
             token = tokens[leader["token"]]
             on_sheet = target.radius * (2.0 if token.kind == "diameter" else 1.0)  # type: ignore[union-attr]
-            leader["agrees"] = agrees(token.value, token.decimals, on_sheet, mm_per_pt)  # type: ignore[arg-type]
+            leader["agrees"] = agrees(token.value, token.decimals, on_sheet, mm_per_pt, token.per_unit)  # type: ignore[arg-type]
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# The drawing's unit
+# ---------------------------------------------------------------------------------------------------------------------
+
+# The kinds whose value is a length. An angle is degrees and a thread is read from its own callout.
+_LENGTHS = ("linear", "diameter", "radius", "depth", "geometric")
+
+
+def _set_units(sheet: _Sheet, tokens: list[Token], lines: list[TextLine], stated: Optional[dict[str, Any]]) -> dict[str, Any]:
+    """The sheet's unit record (units.py), and the one conversion: when the drawing's numbers are inches, every length
+    value becomes millimetres here, before a dimension is laid against a scale or anything is sized from it. The
+    number as printed stays on the token."""
+    texts = [(t.id, t.text, t.box) for t in tokens]
+    blocks = [(b.text, (b.x0, b.y0, b.x1, b.y1)) for b in blocks_of(lines)]
+    as_printed, _ = _dimensions(sheet, tokens, stated)
+    by_id = {t.id: t for t in tokens}
+    record = unit_contract.resolve(
+        unit_contract.declared_units(texts, blocks), unit_contract.own_units(texts),
+        unit_contract.by_scale([(by_id[d["token"]].value or 0.0, d["span"]) for d in as_printed], stated["mmPerPt"] if stated else None),
+        stated["text"] if stated else None)
+    per_unit = record["mmPerUnit"]
+    if per_unit and per_unit != 1.0:
+        for token in tokens:
+            if token.kind not in _LENGTHS or token.value is None:
+                continue
+            token.printed, token.per_unit = token.value, per_unit
+            token.value = round(token.value * per_unit, 9)
+            if token.tolerance and "upper" in token.tolerance:
+                token.tolerance = {k: round(v * per_unit, 9) for k, v in token.tolerance.items()}
+        record["converted"] = True
+    return record
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -1381,6 +1422,8 @@ def _token_out(t: Token) -> dict[str, Any]:
     for key in ("value", "count", "thread", "tolerance"):
         if getattr(t, key) is not None:
             out[key] = getattr(t, key)
+    if t.printed is not None:
+        out["printed"] = {"value": t.printed, "unit": "inch"}
     if t.reference:
         out["reference"] = True
     if t.in_table:
@@ -1451,6 +1494,7 @@ def read_sheet(pdf_bytes: bytes, page_index: int = 0) -> dict[str, Any]:
     if all(token.kind == "note" for token in tokens):
         return not_vector("The page has no size written as text: its dimensions were turned into outlines.", pages)
     stated, projection = _stated(lines)
+    units = _set_units(sheet, tokens, lines, stated)  # every length value is in millimetres from here on
     dims, used = _dimensions(sheet, tokens, stated)
     leaders = _leaders(sheet, tokens, used)
     sections = _sections(sheet, tokens, views, used, leaders)
@@ -1468,6 +1512,7 @@ def read_sheet(pdf_bytes: bytes, page_index: int = 0) -> dict[str, Any]:
         "page": {"index": page_index, "width": _r(sheet.width), "height": _r(sheet.height)},
         "scale": {"text": stated["text"], "mmPerPt": round(stated["mmPerPt"], 6)} if stated else None,
         "projection": projection,
+        "units": units,
         "views": views,
         "tables": [[_r(v) for v in box] for box in sheet.tables],
         "segments": [_segment_out(s) for s in sheet.segments],
