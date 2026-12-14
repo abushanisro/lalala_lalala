@@ -166,6 +166,15 @@ export class NcProgramService {
     return run;
   }
 
+  /**
+   * The part's programs planned on the NC machine of the route an Apply would write for it now (BomItemCostingService.camMachineOf), not
+   * on the machine of its saved cost lines: for a part whose analysis has just changed its family, whose saved lines are its old
+   * family's route (AnalysisRunService). Where the costing names no such machine (no place the part is made in), as `generate`.
+   */
+  async generateOnNewRoute(input: { id: string; userId: string; organizationId: string; token: string }): Promise<NcProgramView[]> {
+    return this.generate(input, (await this.routeMachine(input)) ?? undefined);
+  }
+
   private async generateNow(input: { id: string; userId: string; organizationId: string; token: string }, machineId?: string): Promise<NcProgramView[]> {
     const { id, userId, organizationId, token } = input;
     const item = await this.bomItems.findOne(id, userId, token);

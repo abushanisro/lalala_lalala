@@ -130,9 +130,12 @@ export function camRequired(family: string | null | undefined, processGroup: str
  * nc-time-3; a semi-finish and a finish with one ball nose were charged a change between them).
  * cam-gen-19: a cutter at a long reach turns slower (REACH_STEPS' speed share) and the program now writes that S, not the
  * full speed at the slowed feed; each operation states the feed and speed it cuts at (nc-time-4), which the CAM tab shows.
+ * cam-gen-20: roughing plans no pass for the dust that two outlines of one edge leave between two setups (cam/generate.py _material);
+ * on a plate with hundreds of bosses or holes the dust was thousands of pieces, each grown by the cutter's radius, and the planning
+ * ran the engine out of memory (a tray of 437 bosses: over 4 GB, now 1.6 GB and under three minutes).
  * The engine's cam/planner.lock.json ties each planner's version to its code, and a test here keeps this one equal to the engine's.
  */
-export const CAM_PLANNING_VERSION = 'cam-gen-19';
+export const CAM_PLANNING_VERSION = 'cam-gen-20';
 
 /** What a part's CAM programs are generated from. Programs kept with another one are stale: the next run generates them again. */
 export function camFingerprint(item: {

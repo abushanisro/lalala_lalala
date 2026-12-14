@@ -242,14 +242,20 @@ export class ScenarioApplicationService {
    * from the part's current analysis and CAM programs. What the analysis run does when those changed since the last apply (the status's
    * `applied_cost`), so nobody has to press Apply for a cost the app can work out by itself. Against the revision read here: an apply a
    * person starts meanwhile wins, and this one is refused (scenario_revision_conflict).
+   *
+   * `familyChanged`: the analysis has just changed the part's family (a part costed from its drawing as turned, given a solid the
+   * analysis mills). The route kept was the one applied for the family the part was; it can still be one of the part's routes (a lathe
+   * hosting a milled part's drilling), so it is not replaced as a route of another process is (applyRoute), and its cost had every
+   * cutting line unpriced (2026-12-14). The route recommended for the family the part now is is applied instead.
    */
-  async reapply(input: Omit<ScenarioApplicationInput, 'request' | 'trigger'>): Promise<ScenarioApplicationResult> {
+  async reapply(input: Omit<ScenarioApplicationInput, 'request' | 'trigger'> & { familyChanged?: boolean }): Promise<ScenarioApplicationResult> {
     const item = await this.bomItems.findOne(input.bomItemId, input.userId, input.token);
     const scenario = (item.scenarioOverrides ?? {}) as Record<string, unknown>;
     const location = typeof scenario['location'] === 'string' ? scenario['location'].trim() : '';
     if (!location) throw new BadRequestException('The part has no place it is made in: there is no saved cost to work out again.');
     const revision = Number((scenario[APPLIED_SCENARIO_KEY] as AppliedScenarioState | undefined)?.revision ?? 0);
-    return this.apply({ ...input, trigger: 'analysis', request: { location, expectedRevision: revision, route: { mode: 'keep' } } });
+    const { familyChanged, ...part } = input;
+    return this.apply({ ...part, trigger: 'analysis', request: { location, expectedRevision: revision, route: { mode: familyChanged ? 'auto' : 'keep' } } });
   }
 
   private async applyRoute(
