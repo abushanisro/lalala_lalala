@@ -4,7 +4,7 @@ import { isAxiosError } from 'axios';
 import { DRAWING_INTERPRETER_VERSION, type DrawingInterpretation, type ReadSheet } from './drawing-interpretation';
 import { DrawingInterpretationService } from './drawing-interpretation.service';
 import {
-  BUILD_STALE_MS, DRAWING_MODEL_COLUMNS, buildRefusal, builtStatus, drawingModelView, stepFileName,
+  BUILD_STALE_MS, DRAWING_MODEL_COLUMNS, buildRefusal, builtStatus, drawingModelView, stepFileName, unitsConfirmed,
   type DrawingModelRow, type DrawingModelStatus, type DrawingModelView, type EngineBuild,
 } from './drawing-model';
 import type { AiCaller } from '../../common/ai/ai-budget.service';
@@ -26,6 +26,12 @@ const MAX_BODY_BYTES = 200 * 1024 * 1024;
 
 type Caller = AiCaller & { organizationId: string };
 
+/** The drawing's unit as the audit keeps it with a build, an approval and an adoption. */
+function unitsMeta(row: Pick<DrawingModelRow, 'verification'>): { unit: string | null; unitStatus: string | null; unitConverted: boolean; unitConfirmed: boolean } {
+  const units = row.verification?.units;
+  return { unit: units?.unit ?? null, unitStatus: units?.status ?? null, unitConverted: units?.converted === true, unitConfirmed: unitsConfirmed(units) };
+}
+
 /**
  * A part's solid built from its vector PDF drawing (drawing-model.ts): the sheet read and interpreted (stage 2, one AI call from the
  * caller's budget), the body built and measured against the sheet by the cad-engine (stages 3 and 4), one drawing_models row per build.
@@ -33,6 +39,10 @@ type Caller = AiCaller & { organizationId: string };
  * A build runs after the request that starts it has answered (a minute or two); the pages read the part's latest build until it is done.
  * A `verified` solid becomes the part's 3D model at once and the part is analysed and costed again from it; a `needs_review` one only
  * when an engineer approves it (audited). Until then the part keeps its drawing-measured cost: nothing here changes that path.
+ *
+ * The drawing's unit travels with the solid: the engine's unit record is kept in the build's verification, answered with every read of
+ * the build, and written into the audit of the build, the approval and the adoption. No solid is adopted without an approval unless
+ * its unit is confirmed (drawing-model.ts unitsConfirmed), whatever status it carries.
  */
 @Injectable()
 export class DrawingModelsService {
@@ -87,7 +97,7 @@ export class DrawingModelsService {
     if (error || !data) throw new InternalServerErrorException('The approval could not be kept.');
     await this.audit.record({
       action: 'drawing_model.approved', targetType: 'bom_item', targetId: id, organizationId: caller.organizationId, actor: { kind: 'user', userId: caller.userId },
-      meta: { drawingModelId: row.id, mismatches: row.verification?.mismatches?.length ?? 0, review: row.interpretation?.review.length ?? 0 },
+      meta: { drawingModelId: row.id, mismatches: row.verification?.mismatches?.length ?? 0, review: row.interpretation?.review.length ?? 0, ...unitsMeta(row) },
     });
     const adopted = await this.adopt(data as unknown as DrawingModelRow, item, caller);
     return this.view(adopted, await this.items.findOne(id, caller.userId, caller.accessToken), caller);
@@ -137,7 +147,8 @@ export class DrawingModelsService {
         verification: built.verification, evidence: built.coordinates, flags: built.flags, measured: built.measured, step_path: stored.storagePath,
       });
       // A verified solid is the part's model at once, if the part still has the drawing it was built from and no model of its own.
-      if (done.status === 'verified') {
+      // Its unit must be confirmed in the record that was kept: a solid of the wrong size is wrong for every consumer after this line.
+      if (done.status === 'verified' && unitsConfirmed(done.verification?.units)) {
         const now = await this.items.findOne(item.id, caller.userId, caller.accessToken);
         if (now.file2dPath === row.drawing_path && !buildRefusal(now, await this.adoptedSteps(item.id, caller.accessToken))) await this.adopt(done, now, caller);
       }
@@ -177,7 +188,10 @@ export class DrawingModelsService {
     if (error || !data) throw new InternalServerErrorException('The build could not be kept.');
     await this.audit.recordBestEffort({
       action: 'drawing_model.built', targetType: 'bom_item', targetId: row.bom_item_id, organizationId: caller.organizationId, actor: { kind: 'user', userId: caller.userId },
-      meta: { drawingModelId: row.id, status: String(patch.status), builder: (patch.builder_version as string | undefined) ?? null, verifier: (patch.verifier_version as string | undefined) ?? null },
+      meta: {
+        drawingModelId: row.id, status: String(patch.status), builder: (patch.builder_version as string | undefined) ?? null, verifier: (patch.verifier_version as string | undefined) ?? null,
+        ...unitsMeta(data as unknown as DrawingModelRow),
+      },
     });
     return data as unknown as DrawingModelRow;
   }
@@ -190,7 +204,7 @@ export class DrawingModelsService {
     if (error || !data) throw new InternalServerErrorException('The solid was set as the part\'s model, but that could not be recorded.');
     await this.audit.recordBestEffort({
       action: 'drawing_model.adopted', targetType: 'bom_item', targetId: item.id, organizationId: caller.organizationId, actor: { kind: 'user', userId: caller.userId },
-      meta: { drawingModelId: row.id, status: row.status },
+      meta: { drawingModelId: row.id, status: row.status, approved: !!row.approved_at, ...unitsMeta(row) },
     });
     await this.analysisRuns.start({ bomItemId: item.id, userId: caller.userId, organizationId: caller.organizationId, token: caller.accessToken });
     return data as unknown as DrawingModelRow;

@@ -14,7 +14,7 @@ router = APIRouter()
 
 
 class BuildRequest(BaseModel):
-    sheet: dict[str, Any]            # POST /drawing/sheet's answer (sheet_v2)
+    sheet: dict[str, Any]            # POST /drawing/sheet's answer (sheet_v3)
     interpretation: dict[str, Any]   # the backend's checked interpretation of that sheet (d3i_1)
     name: str = "part"
     # The part material's density (g/cm3), when known: a mass printed on the sheet must then be the solid's.
@@ -37,6 +37,6 @@ def drawing_build(body: BuildRequest) -> dict[str, Any]:
     return {
         "version": built.version, "status": verdict.status, "reason": verdict.reason, "kind": built.kind,
         "verification": verdict.as_dict(),
-        "flags": built.flags, "coordinates": built.coordinates, "measured": built.measured,
+        "flags": built.flags, "coordinates": built.coordinates, "measured": built.measured, "units": verdict.units,
         "stepBase64": base64.b64encode(step).decode("ascii"),
     }

@@ -39,7 +39,7 @@ import numpy as np
 
 logger = logging.getLogger(__name__)
 
-VERIFY_VERSION = "d3v_1"
+VERIFY_VERSION = "d3v_2"
 # A drawn line and a projected edge are the same line when every point of one lies this close to the other (sheet
 # points: 1 pt = 0.35 mm on paper, about one pen width). Positions are not sizes: every size is checked to EXACT_MM.
 LINE_TOL_PT = 1.0
@@ -885,12 +885,13 @@ class Verdict:
     sizes: list[dict[str, Any]]
     mismatches: list[str]
     mass: dict[str, Any] = field(default_factory=dict)
+    units: dict[str, Any] = field(default_factory=dict)
     version: str = VERIFY_VERSION
 
     def as_dict(self) -> dict[str, Any]:
         return {"version": self.version, "status": self.status, "reason": self.reason, "solid": self.solid,
                 "projection": self.projection, "views": self.views, "sizes": self.sizes, "mass": self.mass,
-                "mismatches": self.mismatches}
+                "units": self.units, "mismatches": self.mismatches}
 
 
 def verify(shape: Any, sheet: dict[str, Any], interpretation: dict[str, Any],
@@ -905,7 +906,11 @@ def verify(shape: Any, sheet: dict[str, Any], interpretation: dict[str, Any],
     except Exception:  # noqa: BLE001 - any failure of a check is a solid not verified, never an error to the caller
         logger.warning("drawing3d: the solid could not be checked against the sheet", exc_info=True)
         why = "the solid could not be checked against the sheet"
-        return Verdict("needs_review", why, {}, None, [], [], [why])
+        try:
+            units = _unit_check(sheet, [])[0]
+        except Exception:  # noqa: BLE001 - a sheet that cannot even be asked its unit has none that is confirmed
+            units = {}
+        return Verdict("needs_review", why, {}, None, [], [], [why], units=units)
 
 
 def _verify(shape: Any, sheet: dict[str, Any], interpretation: dict[str, Any],
@@ -916,7 +921,7 @@ def _verify(shape: Any, sheet: dict[str, Any], interpretation: dict[str, Any],
     solid = measure(shape)
     if not solid.get("valid") or solid.get("solids") != 1:
         mismatches.append(f"the solid is not one valid solid ({solid.get('solids')} solids, valid: {solid.get('valid')})")
-        return Verdict("needs_review", mismatches[0], solid, None, [], [], mismatches)
+        return Verdict("needs_review", mismatches[0], solid, None, [], [], mismatches, units=_unit_check(sheet, [])[0])
     scaled = [c for c in (evidence or []) if c.get("fromScale")]
     if scaled:
         mismatches.append(f"{len(scaled)} of the solid's coordinates are placed by the drawing's scale, not by a printed dimension")
@@ -937,7 +942,7 @@ def _verify(shape: Any, sheet: dict[str, Any], interpretation: dict[str, Any],
             view_rows.append({"view": v["id"], "role": role, "checked": False, "why": "no scale"})
     if not checkable:
         mismatches.append("no orthographic view of the sheet to check the solid against")
-        return Verdict("needs_review", mismatches[0], solid, None, view_rows, [], mismatches)
+        return Verdict("needs_review", mismatches[0], solid, None, view_rows, [], mismatches, units=_unit_check(sheet, [])[0])
 
     laid, projection, fit_rows = _lay_views(shape, sheet, checkable, interpretation)
     view_rows += fit_rows
@@ -1001,10 +1006,56 @@ def _verify(shape: Any, sheet: dict[str, Any], interpretation: dict[str, Any],
     for s in sizes:
         if not s["ok"]:
             mismatches.append(f"{s['text']} ({s['token']}): " + (s["why"] or f"measures {s['measured']:.6g} on the solid, printed {s['printed']:g}"))
+    units, unit_mismatches = _unit_check(sheet, sizes)
+    # The unit is said first: a solid in the wrong unit is wrong in every size, whatever else agrees.
+    mismatches[:0] = unit_mismatches
     status = "verified" if not mismatches else "needs_review"
     reason = (f"every line of {checked_views} views and all {len(sizes)} printed sizes check out on the solid"
               if status == "verified" else mismatches[0])
-    return Verdict(status, reason, solid, projection, view_rows, sizes, mismatches, mass)
+    return Verdict(status, reason, solid, projection, view_rows, sizes, mismatches, mass, units)
+
+
+def _unit_check(sheet: dict[str, Any], sizes: list[dict[str, Any]]) -> tuple[dict[str, Any], list[str]]:
+    """The solid's unit, checked two ways that share nothing with how the builder sized it.
+
+    The record: the sheet's own unit record must be one that can be trusted (units.py); a sheet read without one, or
+    one whose unit is inferred, unknown, in conflict or mixed, keeps the solid at review. The notes are read again
+    here: a note that states another unit than the record does is a record that is not the sheet's.
+
+    The paper: every size that measures on the solid, against its arrow span at the title block's scale. A solid 25.4
+    times off the paper was built in the wrong unit whatever the record says."""
+    from drawing3d.units import declared_units, paper_check, record_of, trusted
+
+    if not isinstance(sheet, dict):
+        sheet = {}
+    record = record_of(sheet)
+    mismatches: list[str] = []
+    if not trusted(record):
+        mismatches.append(record["why"])
+    tokens = {t["id"]: t for t in sheet.get("tokens", []) if isinstance(t, dict) and "id" in t}
+    noted = sorted({d["unit"] for d in declared_units((t["id"], t.get("text", ""), tuple(t.get("box", (0, 0, 0, 0)))) for t in tokens.values())
+                    if not d.get("secondary")})
+    if record.get("unit") and noted and noted != [record["unit"]]:
+        mismatches.append(f"the sheet's notes state {' and '.join(noted)}, and its unit record says {record['unit']}")
+    inch = [t["id"] for t in tokens.values() if isinstance(t.get("printed"), dict)]
+    if inch and not (record.get("unit") == "inch" and record.get("converted")):
+        mismatches.append(f"{len(inch)} sizes of the sheet are converted from inches, and its unit record does not say so")
+
+    title = (sheet.get("scale") or {}).get("mmPerPt")
+    spans = {d["token"]: d["span"] for d in sheet.get("dimensions", []) if d.get("span")}
+    for leader in sheet.get("leaders", []):
+        token = tokens.get(leader.get("token"))
+        if token and leader.get("mmPerPt") and token.get("value") and leader["token"] not in spans:
+            spans[leader["token"]] = token["value"] / leader["mmPerPt"]
+    paper = paper_check([(s["measured"], spans[s["token"]]) for s in sizes
+                         if s.get("ok") and isinstance(s.get("measured"), (int, float)) and s["token"] in spans], title)
+    if paper["result"] == "unit_off":
+        mismatches.append(f"{paper['unitOff']} of {paper['sizes']} sizes of the solid are 25.4 times off what the sheet's scale "
+                          f"{(sheet.get('scale') or {}).get('text', '')} draws: the solid is not in the drawing's unit")
+    out = {"unit": record.get("unit"), "status": record.get("status"), "converted": bool(record.get("converted")),
+           "mmPerUnit": record.get("mmPerUnit"), "declared": record.get("declared", []), "why": record.get("why"),
+           "paper": paper, "ok": not mismatches}
+    return out, mismatches
 
 
 def _role_frame(front: Frame, role: str) -> Frame:

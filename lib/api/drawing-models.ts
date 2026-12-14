@@ -35,10 +35,26 @@ export interface DrawingModel {
   views: { checked: number; of: number };
   sizes: { checked: number; of: number };
   versions: { sheet: string | null; interpreter: string | null; model: string | null; builder: string | null; verifier: string | null };
+  /**
+   * The unit the drawing's numbers are printed in, kept with the solid (every size of the solid is in millimetres): `converted` when they
+   * were inches, `confirmed` when nothing about the unit is left for an engineer, `why` in the engine's own words. Null: no solid, or one
+   * built before units were recorded.
+   */
+  units?: { unit: 'mm' | 'inch' | null; status: string; converted: boolean; confirmed: boolean; why: string | null } | null;
   /** The solid (STEP), a link good for an hour. */
   stepUrl: string | null;
   /** The solid as the page draws it: its mesh, made by the queue that prepares every stored model (null: no solid was built). */
   preview: ModelPreview | null;
+}
+
+/**
+ * What the page says of the unit of a solid built from a drawing. Nothing for a drawing in millimetres whose unit is confirmed; that its
+ * sizes were converted, for one in inches; and, in the engine's own words, what an engineer must confirm when the unit is not certain.
+ */
+export function drawingUnitText(units: DrawingModel['units']): string | null {
+  if (!units) return null;
+  if (!units.confirmed) return `Unit to confirm: ${units.why ?? "the drawing does not say what unit its numbers are in"}.`;
+  return units.converted ? 'Dimensioned in inches: every size of this model is converted to millimetres (25.4 mm to the inch).' : null;
 }
 
 export const drawingModelsApi = {

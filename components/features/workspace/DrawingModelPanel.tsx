@@ -9,7 +9,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { Loader2 } from '@/components/ui/icons';
 import { ModelViewer } from '@/components/ui/model-viewer';
-import { useDrawingModel, useDrawingModelActions, type DrawingModel } from '@/lib/api/drawing-models';
+import { drawingUnitText, useDrawingModel, useDrawingModelActions, type DrawingModel } from '@/lib/api/drawing-models';
 import type { BOMItem } from '@/lib/api/hooks/useBOMItems';
 
 /** How many of the items to check are listed before "and N more". */
@@ -82,6 +82,7 @@ export function DrawingModelPanel({ item }: { item: Pick<BOMItem, 'id' | 'file2d
   // Built: verified (about to be the part's model) or waiting for an engineer.
   const toCheck = [...model.mismatches, ...model.review];
   const waiting = model.status === 'needs_review' && !model.adopted;
+  const unitLine = drawingUnitText(model.units);
   return (
     <div className="flex h-full flex-col">
       <div className="min-h-0 flex-1">
@@ -99,6 +100,9 @@ export function DrawingModelPanel({ item }: { item: Pick<BOMItem, 'id' | 'file2d
             {buildButton('Build again')}
           </span>
         </div>
+        {unitLine && (
+          <p className={model.units?.confirmed ? 'text-muted-foreground' : 'font-medium text-amber-700 dark:text-amber-400'} data-testid="drawing-model-units">{unitLine}</p>
+        )}
         {waiting && (
           <p className="text-muted-foreground">
             The part keeps its cost from the drawing's measurement until this model is approved.
@@ -123,6 +127,7 @@ export function DrawingModelPanel({ item }: { item: Pick<BOMItem, 'id' | 'file2d
             <AlertDialogTitle>Use this model for the part?</AlertDialogTitle>
             <AlertDialogDescription>
               It was built from the drawing's printed sizes, but {toCheck.length === 1 ? 'one item does' : `${toCheck.length} items do`} not check out against the drawing.
+              {model.units && !model.units.confirmed && unitLine ? ` ${unitLine}` : ''}
               Once approved, it is the part's 3D model and the part is costed from it. Your approval is recorded.
             </AlertDialogDescription>
           </AlertDialogHeader>
