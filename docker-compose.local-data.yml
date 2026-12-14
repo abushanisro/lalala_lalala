@@ -24,7 +24,7 @@ services:
 
   # Started by `local:load` once the database holds the schema and the `authenticator` role exists.
   postgrest:
-    image: postgrest/postgrest@sha256:5ce030c153500fe90ba157da4da8ba99ab51d3bc7b95e071bd0b544b67a632f7
+    image: postgrest/postgrest@sha256:ffef8afee67c1496cf617f21720073295ea5cf8809e8b9b9c1adbb58853f68fe
     profiles: [api]
     restart: unless-stopped
     # PostgREST is the container's PID 1, which ignores the stop signal: Docker had to kill it, and when Docker itself shut down first (the
