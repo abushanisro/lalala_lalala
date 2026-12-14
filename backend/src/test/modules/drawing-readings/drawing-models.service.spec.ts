@@ -62,10 +62,11 @@ function setup(part: Row = {}) {
   const analysisRuns = { start: jest.fn(async () => ({ ran: [] })) };
   const audit = { record: jest.fn(async () => undefined), recordBestEffort: jest.fn(async () => undefined) };
   const database = { getUserClient: () => db.client, getPrivilegedClient: () => db.client };
-  const service = new DrawingModelsService(database as never, items as never, files as never, interpretations as never, materials as never, analysisRuns as never, audit as never);
+  const previews = { ofFile: jest.fn(async (p: string) => ({ status: 'ready', modelUrl: `https://signed/${p.replace(/\.step$/, '.stl')}` })) };
+  const service = new DrawingModelsService(database as never, items as never, files as never, interpretations as never, materials as never, analysisRuns as never, audit as never, previews as never);
   const caller = { userId: 'u', organizationId: 'o', accessToken: 't' };
   const settle = async () => { for (let i = 0; i < 20; i++) await new Promise(r => setImmediate(r)); };
-  return { service, db, item, items, files, interpretations, materials, analysisRuns, audit, caller, settle };
+  return { service, db, item, items, files, interpretations, materials, analysisRuns, audit, previews, caller, settle };
 }
 
 describe('DrawingModelsService', () => {
@@ -94,7 +95,12 @@ describe('DrawingModelsService', () => {
     await s.settle();
     expect(s.items.update).not.toHaveBeenCalled();
     expect(s.analysisRuns.start).not.toHaveBeenCalled();
-    expect(await s.service.latest('i1', s.caller)).toMatchObject({ status: 'needs_review', adopted: false, stepUrl: 'https://signed/u/p/bom-items/i1/3d/2_plate-from-drawing.step' });
+    // the solid is shown from its mesh, made by the model preview queue as soon as it was stored: an engineer approves what they see
+    expect(s.previews.ofFile).toHaveBeenCalledWith('u/p/bom-items/i1/3d/2_plate-from-drawing.step', 'o', 'u');
+    expect(await s.service.latest('i1', s.caller)).toMatchObject({
+      status: 'needs_review', adopted: false, stepUrl: 'https://signed/u/p/bom-items/i1/3d/2_plate-from-drawing.step',
+      preview: { status: 'ready', modelUrl: 'https://signed/u/p/bom-items/i1/3d/2_plate-from-drawing.stl' },
+    });
 
     const approved = await s.service.approve('i1', s.caller);
     expect(approved).toMatchObject({ status: 'needs_review', adopted: true });
@@ -118,7 +124,8 @@ describe('DrawingModelsService', () => {
     post = jest.spyOn(cadEngineHttp, 'post').mockRejectedValue(Object.assign(new Error('422'), { isAxiosError: true, response: { status: 422, data: { detail: 'the profile view v2 has no closed outline' } } }));
     await s.service.build('i1', s.caller);
     await s.settle();
-    expect(await s.service.latest('i1', s.caller)).toMatchObject({ status: 'not_built', reason: 'the profile view v2 has no closed outline', stepUrl: null });
+    expect(await s.service.latest('i1', s.caller)).toMatchObject({ status: 'not_built', reason: 'the profile view v2 has no closed outline', stepUrl: null, preview: null });
+    expect(s.previews.ofFile).not.toHaveBeenCalled();
     expect(s.files.uploadFile).not.toHaveBeenCalled();
   });
 

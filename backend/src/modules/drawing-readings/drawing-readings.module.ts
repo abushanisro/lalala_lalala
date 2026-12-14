@@ -19,6 +19,7 @@ import { BOMItemsModule } from '../bom-items/bom-items.module';
 import { BOMsModule } from '../boms/boms.module';
 import { CalculatorsModule } from '../calculators/calculators.module';
 import { MHRModule } from '../mhr/mhr.module';
+import { ModelPreviewsModule } from '../model-previews/model-previews.module';
 import { ProcessesModule } from '../processes/processes.module';
 import { RawMaterialsModule } from '../raw-materials/raw-materials.module';
 import { VendorsModule } from '../vendors/vendors.module';
@@ -28,7 +29,7 @@ import { VendorsModule } from '../vendors/vendors.module';
  * Data modules are what "Ask" and the planner look things up in (intake-tools.ts).
  */
 @Module({
-  imports: [DatabaseModule, RawMaterialsModule, MHRModule, VendorsModule, ProcessesModule, CalculatorsModule, BOMsModule, BOMItemsModule],
+  imports: [DatabaseModule, RawMaterialsModule, MHRModule, VendorsModule, ProcessesModule, CalculatorsModule, BOMsModule, BOMItemsModule, ModelPreviewsModule],
   controllers: [DrawingReadingsController, IntakeAnswersController, IntakeBriefsController, IntakePicksController, IntakePlansController, IntakeProcessOptionsController, IntakeTitlesController],
   providers: [DrawingReadingsService, DrawingInterpretationService, DrawingModelsService, PartDrawingReadService, IntakeAnswersService, IntakeBriefsService, IntakePicksService, IntakePlansService, IntakeProcessOptionsService, IntakeTitlesService],
   // The drawings a CAD pack holds are read by the same reader (modules/cad-uploads).

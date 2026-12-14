@@ -9,6 +9,7 @@
  * Pure: no engine call, no database.
  */
 import type { DrawingInterpretation } from './drawing-interpretation';
+import type { ModelPreview } from '../model-previews/model-previews.service';
 
 export type DrawingModelStatus = 'building' | 'verified' | 'needs_review' | 'not_built' | 'not_vector' | 'failed';
 
@@ -85,9 +86,16 @@ export interface DrawingModelView {
   versions: { sheet: string | null; interpreter: string | null; model: string | null; builder: string | null; verifier: string | null };
   /** A signed link to the solid (STEP), when one was built. */
   stepUrl: string | null;
+  /**
+   * The solid as a browser draws it (its mesh and picture), made by the model preview queue like any stored model: a STEP cannot be
+   * drawn in the page, and an engineer approves only what they can see. Null when no solid was built.
+   */
+  preview: ModelPreview | null;
 }
 
-export function drawingModelView(row: DrawingModelRow, part: { file2dPath?: string | null; fileStepPath?: string | null }, stepUrl: string | null, now = Date.now()): DrawingModelView {
+export function drawingModelView(
+  row: DrawingModelRow, part: { file2dPath?: string | null; fileStepPath?: string | null }, links: { stepUrl: string | null; preview: ModelPreview | null }, now = Date.now(),
+): DrawingModelView {
   const stale = row.status === 'building' && now - Date.parse(row.created_at) > BUILD_STALE_MS;
   const views = row.verification?.views ?? [];
   const sizes = row.verification?.sizes ?? [];
@@ -105,7 +113,8 @@ export function drawingModelView(row: DrawingModelRow, part: { file2dPath?: stri
     views: { checked: views.filter(v => v.checked).length, of: views.length },
     sizes: { checked: sizes.filter(s => s.ok === true).length, of: sizes.length },
     versions: { sheet: row.sheet_version, interpreter: row.interpreter, model: row.interpretation_model, builder: row.builder_version, verifier: row.verifier_version },
-    stepUrl,
+    stepUrl: links.stepUrl,
+    preview: row.step_path ? links.preview : null,
   };
 }
 
