@@ -263,6 +263,10 @@ inches, one sheet and several); and the private folder behind `DRAWING3D_BENCH`,
 
 ## 9. Roadmap
 
+**Replaced on 2026-12-15 by `adr-drawing-to-cad-scope.md`.** Steps 0 and 1 below are done. Steps 2 to 8 are re-ordered
+there: reconstruction stays as it is for simple extruded and turned parts, and the work goes to reading drawings and to
+native models. The table is kept as the record of what was planned.
+
 One pull request each, in this order. A step ships only when its measure in section 8 holds.
 
 | # | Change | Fixes | Done when |
