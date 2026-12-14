@@ -52,6 +52,15 @@ export class ModelPreviewsService {
    */
   async of(bomItemId: string, caller: PreviewCaller, retry = false): Promise<ModelPreview> {
     const { file3dPath, organizationId } = await this.bomItems.findShownModel(bomItemId, caller.token);
+    return this.ofFile(file3dPath, organizationId, caller.userId, retry);
+  }
+
+  /**
+   * The preview of one stored model file, prepared by the same queue as a part's own model: a solid built from a part's drawing is
+   * shown from it while an engineer reviews it, before it is the part's model (drawing-models.service.ts). Only for a file the caller
+   * was already allowed to see: its part read as them first.
+   */
+  async ofFile(file3dPath: string | null | undefined, organizationId: string | null, userId: string, retry = false): Promise<ModelPreview> {
     if (!file3dPath) return { status: 'none' };
 
     let row = await this.store.find(file3dPath);
@@ -67,9 +76,9 @@ export class ModelPreviewsService {
       return { status: state.status, ...(state.message ? { message: state.message } : {}), ...(state.noShape ? { noShape: true } : {}) };
     }
     const [modelUrl, posterUrl] = await Promise.all([
-      this.link(caller.userId, state.meshPath),
+      this.link(userId, state.meshPath),
       // a poster that cannot be linked is left out: the model is what matters
-      state.posterPath ? this.link(caller.userId, state.posterPath).catch(() => undefined) : undefined,
+      state.posterPath ? this.link(userId, state.posterPath).catch(() => undefined) : undefined,
     ]);
     return { status: 'ready', modelUrl, fileName: fileNameOf(state.meshPath), ...(posterUrl ? { posterUrl } : {}) };
   }
