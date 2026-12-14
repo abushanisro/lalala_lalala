@@ -1,11 +1,15 @@
-import { BadGatewayException, ForbiddenException, Injectable, PayloadTooLargeException, UnsupportedMediaTypeException } from '@nestjs/common';
+import { BadGatewayException, ForbiddenException, HttpException, Injectable, Logger, PayloadTooLargeException, UnsupportedMediaTypeException } from '@nestjs/common';
 
+import { classedPages, sheetPictures } from './drawing-pages.engine';
 import {
   DRAWING_FILES, DRAWING_MACHINING_SCHEMA, DRAWING_MACHINING_SYSTEM, DRAWING_READING_SCHEMA, DRAWING_READING_SYSTEM, DrawingReadingError, drawingFileKind,
   machiningFromAi, readingFromAi, type DrawingFeature, type DrawingHole, type DrawingQuestion, type DrawingReading, type DrawingShape,
 } from './drawing-reading';
+import {
+  DRAWING_SHEET_SCHEMA, DRAWING_SHEET_SYSTEM, SHEETS_AT_ONCE, sheetContent, sheetFeaturesGiven, sheetFromAi, sheetsGiven, sheetsToRead, type SheetReading,
+} from './drawing-sheet-reading';
 import { DRAWING_SIZE_SCHEMA, DRAWING_SIZE_SYSTEM, sizesFromAi, type DrawingSizeEstimate } from './drawing-size';
-import { AI_FILES_NOT_SENT, AiBudgetService, type AiCaller } from '../../common/ai/ai-budget.service';
+import { AI_FILES_NOT_SENT, AiBudgetService, type AiCaller, type AiSession } from '../../common/ai/ai-budget.service';
 
 import type Anthropic from '@anthropic-ai/sdk';
 
@@ -13,7 +17,11 @@ import type Anthropic from '@anthropic-ai/sdk';
 /** Reading dimensions off a drawing is the step a wrong answer costs most, so it runs on the strongest reader. */
 export const DRAWING_READING_MODEL = 'claude-opus-5-5';
 
-export interface DrawingReadingResult { fileName: string; model: string; reading: DrawingReading }
+/**
+ * `sheets`: each sheet's own reading, when the drawing was read sheet by sheet (drawing-sheet-reading.ts); absent when it was read as
+ * a whole. `reading` is the one reading of the part either way.
+ */
+export interface DrawingReadingResult { fileName: string; model: string; reading: DrawingReading; sheets?: SheetReading[] }
 
 export interface DrawingMachiningResult { features: DrawingFeature[]; questions: DrawingQuestion[]; dropped: number }
 
@@ -44,6 +52,8 @@ export function drawingBlock(buffer: Buffer): Anthropic.ImageBlockParam | Anthro
  */
 @Injectable()
 export class DrawingReadingsService {
+  private readonly logger = new Logger(DrawingReadingsService.name);
+
   constructor(private readonly ai: AiBudgetService) {}
 
   /**
@@ -57,17 +67,23 @@ export class DrawingReadingsService {
     }
     const drawing = drawingBlock(file.buffer);
     const said = note?.trim().slice(0, 500);
+    const ask = said ? `Read this drawing.\nThe person who uploaded it wrote: "${said}"` : 'Read this drawing.';
+    // A drawing of several sheets, or one sheet too large to be sharp as a single picture, is read sheet by sheet first.
+    const pages = sheetsToRead(await classedPages(file.buffer));
 
-    const session = await this.ai.open(caller, 'drawing_extraction');
+    // One session for the whole reading, however many calls it makes: one of the caller's running AI requests, not one a sheet.
+    const session = await this.ai.open(caller, pages ? 'drawing_sheets' : 'drawing_extraction');
     try {
+      const apart = pages ? await this.readSheets(session, file.buffer, pages, onThinking) : null;
       // Streamed, so the reasoning reaches the person while the model reads; the model thinks either way (adaptive), this only shows it.
       const message = await session.stream({
         model: DRAWING_READING_MODEL,
         system: DRAWING_READING_SYSTEM,
         thinking: { type: 'adaptive', display: onThinking ? 'summarized' : 'omitted' },
-        output_config: { effort: 'high', format: { type: 'json_schema', schema: DRAWING_READING_SCHEMA } },
-        messages: [{ role: 'user', content: [drawing, { type: 'text', text: said ? `Read this drawing.\nThe person who uploaded it wrote: "${said}"` : 'Read this drawing.' }] }],
-      }, () => undefined, { timeout: 180_000, maxRetries: 1 }, onThinking);   // a dense drawing at high effort takes longer than the gateway's one minute
+        // Joining sheet readings is reconciling lists already read: at high effort it thought past the room ten sheets leave it.
+        output_config: { effort: apart ? 'medium' : 'high', format: { type: 'json_schema', schema: DRAWING_READING_SCHEMA } },
+        messages: [{ role: 'user', content: [drawing, { type: 'text', text: apart ? `${ask}\n\n${sheetsGiven(apart.sheets, apart.unread)}` : ask }] }],
+      }, () => undefined, { timeout: apart ? 420_000 : 180_000, maxRetries: 1 }, onThinking);   // a dense drawing at high effort takes longer than the gateway's one minute
       if (message.stop_reason === 'refusal') throw new BadGatewayException('The AI service declined to read this file.');
       if (message.stop_reason === 'max_tokens') throw new BadGatewayException('This drawing holds more than one reading can take. Send it one sheet at a time.');
       const answer = message.content.flatMap(block => (block.type === 'text' ? [block.text] : [])).join('');
@@ -78,10 +94,53 @@ export class DrawingReadingsService {
         if (error instanceof DrawingReadingError || error instanceof SyntaxError) throw new BadGatewayException('The AI service did not return a reading of this file.');
         throw error;
       }
-      return { fileName: file.originalname, model: DRAWING_READING_MODEL, reading };
+      return { fileName: file.originalname, model: DRAWING_READING_MODEL, reading, ...(apart ? { sheets: apart.sheets } : {}) };
     } finally {
       session.close();
     }
+  }
+
+  /**
+   * Each sheet read on its own from the engine's pictures of it, SHEETS_AT_ONCE at a time. A sheet whose pictures or reading failed is
+   * named in `unread`, and the joining reading is told so; when no sheet could be read apart the answer is null and the drawing is
+   * read as a whole, as before. A refusal that is the caller's own (no budget left, AI switched off) ends the reading: it is not a
+   * sheet's fault and the next sheet would meet it too.
+   */
+  private async readSheets(session: AiSession, pdf: Buffer, pages: number[], say?: (delta: string) => void): Promise<{ sheets: SheetReading[]; unread: number[] } | null> {
+    const sheets: SheetReading[] = [], unread: number[] = [];
+    for (let at = 0; at < pages.length; at += SHEETS_AT_ONCE) {
+      const group = pages.slice(at, at + SHEETS_AT_ONCE);
+      say?.(`Reading sheet${group.length === 1 ? '' : 's'} ${group.join(', ')} of ${pages.length} at full sharpness.\n`);
+      const read = await Promise.all(group.map(page => this.readSheet(session, pdf, page, pages.length).catch((failure: unknown) => {
+        if (failure instanceof HttpException && [403, 429, 503].includes(failure.getStatus())) throw failure;
+        this.logger.warn(`Sheet ${page} could not be read apart: ${failure instanceof Error ? failure.message : String(failure)}`);
+        return 'unread' as const;
+      })));
+      group.forEach((page, i) => {
+        const sheet = read[i];
+        if (sheet === 'unread') unread.push(page);
+        else if (sheet) sheets.push(sheet);
+      });
+    }
+    if (sheets.length === 0) return null;
+    say?.(`Joining the ${sheets.length} sheet readings into one reading of the part.\n`);
+    return { sheets, unread };
+  }
+
+  /** One sheet's reading, or null when its pictures are no drawing. Throws when the pictures could not be made or the answer is no reading. */
+  private async readSheet(session: AiSession, pdf: Buffer, page: number, of: number): Promise<SheetReading | null> {
+    const pictures = await sheetPictures(pdf, page);
+    if (!pictures) throw new Error('no pictures of the sheet');
+    const message = await session.stream({
+      model: DRAWING_READING_MODEL,
+      system: DRAWING_SHEET_SYSTEM,
+      thinking: { type: 'adaptive', display: 'omitted' },
+      output_config: { effort: 'high', format: { type: 'json_schema', schema: DRAWING_SHEET_SCHEMA } },
+      messages: [{ role: 'user', content: sheetContent(pictures, of) }],
+    }, () => undefined, { timeout: 300_000, maxRetries: 1 });
+    if (message.stop_reason === 'refusal' || message.stop_reason === 'max_tokens') throw new Error(`the reading stopped: ${message.stop_reason}`);
+    const answer = message.content.flatMap(block => (block.type === 'text' ? [block.text] : [])).join('');
+    return sheetFromAi(JSON.parse(answer), page);
   }
 
   /**
@@ -89,19 +148,21 @@ export class DrawingReadingsService {
    * first reading gave, and what the drawing leaves open, as questions with options. A second call: both answers in one form are larger
    * than the model's API takes. Paid from the caller's budget; nothing is saved here.
    */
-  async readMachining(file: { buffer: Buffer }, caller: AiCaller, read: { shape: DrawingShape | null; holes: DrawingHole[] }): Promise<DrawingMachiningResult> {
+  async readMachining(file: { buffer: Buffer }, caller: AiCaller, read: { shape: DrawingShape | null; holes: DrawingHole[] }, sheets: readonly SheetReading[] = []): Promise<DrawingMachiningResult> {
     if (!this.ai.filesMaySend()) {
       throw new ForbiddenException({ code: 'AI_FILES_NOT_AUTHORIZED', message: `${AI_FILES_NOT_SENT} Enter the part's sizes by hand, or upload its 3D model: a STEP file is measured here.` });
     }
     const drawing = drawingBlock(file.buffer);
     const given = `The part's overall form and holes, as already read (millimetres): ${JSON.stringify({ shape: read.shape, holes: read.holes })}`;
+    // The features each sheet's own reading found, when the drawing was read sheet by sheet: sharper than the pages of the file.
+    const found = sheetFeaturesGiven(sheets);
     const session = await this.ai.open(caller, 'drawing_extraction');
     try {
       const message = await session.create({
         model: DRAWING_READING_MODEL,
         system: DRAWING_MACHINING_SYSTEM,
         output_config: { effort: 'high', format: { type: 'json_schema', schema: DRAWING_MACHINING_SCHEMA } },
-        messages: [{ role: 'user', content: [drawing, { type: 'text', text: `${given}\nRead the machined features of this drawing.` }] }],
+        messages: [{ role: 'user', content: [drawing, { type: 'text', text: `${given}\n${found ? `${found}\n` : ''}Read the machined features of this drawing.` }] }],
       }, { timeout: 180_000, maxRetries: 1 });
       if (message.stop_reason === 'refusal') throw new BadGatewayException('The AI service declined to read this file.');
       if (message.stop_reason === 'max_tokens') throw new BadGatewayException('This drawing holds more than one reading can take. Send it one sheet at a time.');

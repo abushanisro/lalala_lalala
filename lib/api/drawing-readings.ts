@@ -157,7 +157,7 @@ export const drawingReadingsApi = {
     const form = new FormData();
     form.append("file", file);
     if (note?.trim()) form.append("note", note.trim());
-    return spendingAi(apiClient.uploadFiles<DrawingReadingResult>("/drawing-readings", form, { timeout: 240_000, headers: aiSubjectHeaders() }));   // a dense drawing takes the reader up to three minutes
+    return spendingAi(apiClient.uploadFiles<DrawingReadingResult>("/drawing-readings", form, { timeout: 600_000, headers: aiSubjectHeaders() }));   // one sheet takes the reader up to three minutes; a drawing of many sheets is read sheet by sheet (about five minutes for ten)
   },
   /**
    * POST /drawing-readings/sizes: the overall size the part on a drawing most likely has, when the drawing does not dimension it: up to
