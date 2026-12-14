@@ -1,7 +1,7 @@
 import { deriveAnalysisStatus, MACHINING_FEATURES_VERSION } from '../../../modules/bom-items/analysis-status';
 import { ServiceUnavailableException, UnprocessableEntityException } from '@nestjs/common';
 
-import { AnalysisRunService, RUN_AGAIN_AFTER_MS, mayPass } from '../../../modules/bom-items/services/analysis-run.service';
+import { AnalysisRunService, RUN_AGAIN_AFTER_MS, mayPass, runAccount } from '../../../modules/bom-items/services/analysis-run.service';
 import { familiesOfProcessGroup } from '../../../modules/bom-items/costing/shared/core/part-family-process-group';
 import { AutoFillService } from '../../../modules/bom-items/services/auto-fill.service';
 
@@ -557,5 +557,25 @@ describe('AnalysisRunService.start: the analysis starts by itself and the status
       expect(cam.generate).toHaveBeenCalledTimes(1);
       expect(await svc.liveStatus(item as never, 't')).toMatchObject({ retryable: false, failure: expect.stringContaining('no solid') });
     });
+  });
+});
+
+describe('runAccount: where an analysis run\'s time went, in one line', () => {
+  it('says each stage\'s time, a stage entered twice once, and leaves out what took no time', () => {
+    const stages = [
+      { doing: 'model' as const, at: 1_000 }, { doing: 'drawing' as const, at: 13_100 }, { doing: 'casting' as const, at: 13_110 },
+      { doing: 'cam' as const, at: 13_120 }, { doing: 'cost' as const, at: 155_420 },
+    ];
+    expect(runAccount({ startedAt: 1_000, stages }, 'ready (cad_features + cam_programs + applied_cost)', 176_200))
+      .toBe('ready (cad_features + cam_programs + applied_cost) in 175.2 s: model 12.1 s, cam 142.3 s, cost 20.8 s');
+  });
+
+  it('counts the waits for an engine that did not answer, and how many times the run was tried', () => {
+    const stages = [
+      { doing: 'model' as const, at: 0 }, { doing: 'waiting' as const, at: 95_000 }, { doing: 'model' as const, at: 110_000 },
+      { doing: 'waiting' as const, at: 205_000 }, { doing: 'model' as const, at: 235_000 },
+    ];
+    expect(runAccount({ startedAt: 0, stages }, 'failed (the CAD engine has not answered for 90 s)', 330_000))
+      .toBe('failed (the CAD engine has not answered for 90 s) in 330.0 s: model 285.0 s, waiting 45.0 s (3 tries)');
   });
 });

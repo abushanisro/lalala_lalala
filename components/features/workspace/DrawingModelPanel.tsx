@@ -85,9 +85,7 @@ export function DrawingModelPanel({ item }: { item: Pick<BOMItem, 'id' | 'file2d
   return (
     <div className="flex h-full flex-col">
       <div className="min-h-0 flex-1">
-        {model.stepUrl
-          ? <ModelViewer key={model.stepUrl} fileUrl={model.stepUrl} fileName="model-from-drawing.step" fileType="step" />
-          : <Message title="The model's file could not be linked." action={<Button size="sm" variant="outline" onClick={() => { void refetch(); }}>Try again</Button>} />}
+        <SolidView model={model} onRetry={() => { void refetch(); }} />
       </div>
       <div className="shrink-0 space-y-2 border-t border-border bg-background px-3 py-2 text-xs" data-testid="drawing-model-status">
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
@@ -136,6 +134,25 @@ export function DrawingModelPanel({ item }: { item: Pick<BOMItem, 'id' | 'file2d
       </AlertDialog>
     </div>
   );
+}
+
+/**
+ * The solid drawn from its mesh (a browser cannot draw a STEP): the mesh is made by the queue that prepares every stored model, in the
+ * seconds after the build. Until it is ready, and when it cannot be made, the STEP can still be downloaded.
+ */
+function SolidView({ model, onRetry }: { model: DrawingModel; onRetry: () => void }) {
+  const preview = model.preview;
+  if (preview?.status === 'ready' && preview.modelUrl) {
+    return <ModelViewer key={preview.modelUrl} fileUrl={preview.modelUrl} fileName={preview.fileName ?? 'model-from-drawing.stl'} fileType="stl" />;
+  }
+  const download = model.stepUrl ? <Button asChild size="sm" variant="outline"><a href={model.stepUrl} download>Download STEP</a></Button> : undefined;
+  if (preview?.status === 'failed' || preview?.status === 'none') {
+    return <Message title="The model could not be prepared for viewing." detail={preview.message} action={download} />;
+  }
+  if (!model.stepUrl && !preview) {
+    return <Message title="The model's file could not be linked." action={<Button size="sm" variant="outline" onClick={onRetry}>Try again</Button>} />;
+  }
+  return <Message title={<span className="inline-flex items-center gap-2"><Loader2 className="h-4 w-4 animate-spin" />Preparing the model for viewing</span>} action={download} />;
 }
 
 function checkedText(model: DrawingModel): string {

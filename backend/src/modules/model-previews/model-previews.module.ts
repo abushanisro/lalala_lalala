@@ -16,5 +16,7 @@ import { BOMItemsModule } from '../bom-items/bom-items.module';
   imports: [DatabaseModule, BOMItemsModule],
   controllers: [ModelPreviewsController, ModelViewsController],
   providers: [ModelPreviewStore, ModelPreviewRunner, ModelPreviewsService],
+  // A solid built from a part's drawing is shown from the same queue while it is reviewed (modules/drawing-readings).
+  exports: [ModelPreviewsService],
 })
 export class ModelPreviewsModule {}

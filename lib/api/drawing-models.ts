@@ -6,6 +6,8 @@ import { spendingAi } from '@/lib/ai/usage-events';
 import { apiClient } from './client';
 import { useAuthEnabledWith } from './hooks/useAuthEnabled';
 
+import type { ModelPreview } from './model-preview';
+
 /**
  * A part's solid built from its vector PDF drawing (backend modules/drawing-readings/drawing-models.service.ts): every size in it is a
  * size printed on the drawing, and it is measured against the drawing's lines and sizes.
@@ -35,6 +37,8 @@ export interface DrawingModel {
   versions: { sheet: string | null; interpreter: string | null; model: string | null; builder: string | null; verifier: string | null };
   /** The solid (STEP), a link good for an hour. */
   stepUrl: string | null;
+  /** The solid as the page draws it: its mesh, made by the queue that prepares every stored model (null: no solid was built). */
+  preview: ModelPreview | null;
 }
 
 export const drawingModelsApi = {
@@ -48,7 +52,7 @@ export const drawingModelsApi = {
 
 export const drawingModelKey = (itemId: string | undefined) => ['bom-items', itemId, 'drawing-model'] as const;
 
-/** How often a build being made is asked about. */
+/** How often a build being made (or its mesh being prepared) is asked about. */
 const BUILDING_POLL_MS = 4_000;
 
 /** The part's latest solid from its drawing, asked again by itself while it is being built. */
@@ -60,7 +64,11 @@ export function useDrawingModel(itemId: string | undefined, enabled = true) {
     // The STEP link lives an hour; a finished build does not change.
     staleTime: 10 * 60_000,
     refetchOnWindowFocus: false,
-    refetchInterval: current => (current.state.data?.status === 'building' ? BUILDING_POLL_MS : false),
+    // asked again while the solid is built, and while its mesh is prepared for viewing
+    refetchInterval: current => {
+      const model = current.state.data;
+      return model?.status === 'building' || model?.preview?.status === 'preparing' ? BUILDING_POLL_MS : false;
+    },
   });
 }
 

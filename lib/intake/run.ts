@@ -33,6 +33,11 @@ export interface IntakeApi {
    */
   buildModel?(itemId: string): Promise<unknown>;
   setProcessGroup(itemId: string, processGroup: string): Promise<unknown>;
+  /**
+   * Keeps what was decided for a part with the part before it is analysed: where it is made, its material, how many and for how long
+   * (PUT /bom-items/:id/scenario). Absent: the part holds them only once it is costed (an older server).
+   */
+  keepScenario?(itemId: string, scenario: Omit<ScenarioRequest, "route">): Promise<unknown>;
   /** Makes the part's analysis current; ready is false while something is still missing. */
   analyse(itemId: string): Promise<{ status: { ready: boolean; missing: string[]; failure?: string | null } }>;
   applyScenario(itemId: string, request: ScenarioRequest): Promise<unknown>;
@@ -169,8 +174,25 @@ async function patiently<T>(work: () => Promise<T>, wait: (ms: number) => Promis
  */
 type Placed = { outcome: PartOutcome } | { itemId: string; costing: () => Promise<PartOutcome>; stop: () => PartOutcome };
 
+/**
+ * What was decided for a part is kept with it before its analysis, which takes minutes and can fail: the part then says its material,
+ * its quantity and where it is made whatever happens next (they used to reach it only with its cost, so a part whose analysis did not
+ * end showed no material and the default factory), and its CAM programs are planned once, with its own material's cutting data. The
+ * costing writes the same again; a keep that does not get through is therefore no failure of the part.
+ */
+async function keepDecided(item: string, request: ScenarioRequest, api: IntakeApi): Promise<void> {
+  if (!api.keepScenario) return;
+  await api.keepScenario(item, {
+    location: request.location, materialGrade: request.materialGrade, scenarioPatch: request.scenarioPatch,
+    ...(request.annualVolume !== undefined ? { annualVolume: request.annualVolume } : {}),
+    ...(request.productionLifeYears !== undefined ? { productionLifeYears: request.productionLifeYears } : {}),
+    ...(request.batchSize !== undefined ? { batchSize: request.batchSize } : {}),
+  }).catch(() => undefined);
+}
+
 /** Analyses a part until nothing a cost needs is missing, and costs it as `request` says. */
 async function analyseAndApply(item: string, request: ScenarioRequest, api: IntakeApi, wait: (ms: number) => Promise<void>, goOn: () => void, applying?: () => void): Promise<void> {
+  await keepDecided(item, request, api);
   for (let attempt = 1; ; attempt++) {
     const { status } = await patiently(() => api.analyse(item), wait);
     // Applied once nothing but the CAM programs is missing: a part whose CAM could not be generated is costed without its cutting.
@@ -540,6 +562,13 @@ async function partsPlanned(file: string, uploadId: string, written: WrittenAsse
     say("running", `Costing part ${n + 1} of ${own.length} as ${chosen.processGroup}`);
     try {
       await api.setProcessGroup(item.id, chosen.processGroup);          // before the analysis: it reads the features of this process
+      const request: ScenarioRequest = {
+        location: plan.location, route: { mode: "auto" }, materialGrade: chosen.materialGrade, scenarioPatch: { ...moldingRoutePatch(chosen.processGroup, chosen.process), ...regionPatch(plan) },
+        ...(plan.annualVolume != null ? { annualVolume: plan.annualVolume } : {}),
+        ...(plan.productionLifeYears != null ? { productionLifeYears: plan.productionLifeYears } : {}),
+        ...(plan.batchSize != null ? { batchSize: plan.batchSize } : {}),
+      };
+      await keepDecided(item.id, request, api);
       let ready = false;
       for (let attempt = 1; attempt <= ANALYSIS_TRIES && !ready && !stopped(); attempt++) {
         const answer = (await patiently(() => api.analyse(item.id), wait)).status;
@@ -547,12 +576,7 @@ async function partsPlanned(file: string, uploadId: string, written: WrittenAsse
         if (!ready && attempt < ANALYSIS_TRIES) await wait(6000);
       }
       if (!ready) throw new Error("its analysis is not complete");
-      await patiently(() => api.applyScenario(item.id, {
-        location: plan.location, route: { mode: "auto" }, materialGrade: chosen.materialGrade, scenarioPatch: { ...moldingRoutePatch(chosen.processGroup, chosen.process), ...regionPatch(plan) },
-        ...(plan.annualVolume != null ? { annualVolume: plan.annualVolume } : {}),
-        ...(plan.productionLifeYears != null ? { productionLifeYears: plan.productionLifeYears } : {}),
-        ...(plan.batchSize != null ? { batchSize: plan.batchSize } : {}),
-      }), wait);
+      await patiently(() => api.applyScenario(item.id, request), wait);
       costed++;
       outcomes.push({ file, itemId: item.id, costed: true, detail: `Costed from its own 3D model as ${chosen.processGroup}, ${chosen.materialGrade}.` });
       if (costed % showEvery === 0 && n + 1 < own.length) await showCosts(api, bomId);

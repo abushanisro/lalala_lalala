@@ -26,9 +26,9 @@ describe('a solid built from a drawing', () => {
   });
 
   it('shows what was checked and what an engineer must look at', () => {
-    const view = drawingModelView(row(), { file2dPath: 'u/p/bom-items/i1/2d/1_part.pdf', fileStepPath: null }, 'https://signed', Date.parse('2026-12-13T10:02:00Z'));
+    const view = drawingModelView(row(), { file2dPath: 'u/p/bom-items/i1/2d/1_part.pdf', fileStepPath: null }, { stepUrl: 'https://signed', preview: { status: 'ready', modelUrl: 'https://mesh' } }, Date.parse('2026-12-13T10:02:00Z'));
     expect(view).toMatchObject({
-      status: 'needs_review', current: true, adopted: false, stepUrl: 'https://signed',
+      status: 'needs_review', current: true, adopted: false, stepUrl: 'https://signed', preview: { status: 'ready', modelUrl: 'https://mesh' },
       mismatches: ['the front view v1: 3 of its 40 lines are not on the solid'], review: ['t9 is a reference size'],
       views: { checked: 1, of: 2 }, sizes: { checked: 2, of: 3 },
       versions: { sheet: 'sheet_v2', interpreter: 'd3i_1', model: 'claude-x', builder: 'd3b_1', verifier: 'd3v_1' },
@@ -37,16 +37,16 @@ describe('a solid built from a drawing', () => {
 
   it('is the part model only while the part still reads that STEP, and current only for the drawing the part has now', () => {
     const adopted = row({ status: 'verified', adopted_at: '2026-12-13T10:02:00Z' });
-    expect(drawingModelView(adopted, { file2dPath: adopted.drawing_path, fileStepPath: adopted.step_path }, null).adopted).toBe(true);
-    expect(drawingModelView(adopted, { file2dPath: adopted.drawing_path, fileStepPath: 'u/p/bom-items/i1/3d/9_own.step' }, null).adopted).toBe(false);
-    expect(drawingModelView(adopted, { file2dPath: 'u/p/bom-items/i1/2d/3_newer.pdf', fileStepPath: adopted.step_path }, null).current).toBe(false);
+    expect(drawingModelView(adopted, { file2dPath: adopted.drawing_path, fileStepPath: adopted.step_path }, { stepUrl: null, preview: null }).adopted).toBe(true);
+    expect(drawingModelView(adopted, { file2dPath: adopted.drawing_path, fileStepPath: 'u/p/bom-items/i1/3d/9_own.step' }, { stepUrl: null, preview: null }).adopted).toBe(false);
+    expect(drawingModelView(adopted, { file2dPath: 'u/p/bom-items/i1/2d/3_newer.pdf', fileStepPath: adopted.step_path }, { stepUrl: null, preview: null }).current).toBe(false);
   });
 
   it('a build left building past its time is shown failed, to be started again', () => {
     const building = row({ status: 'building', reason: null, finished_at: null, created_at: '2026-12-13T10:00:00.000Z' });
     const start = Date.parse(building.created_at);
-    expect(drawingModelView(building, {}, null, start + 60_000).status).toBe('building');
-    expect(drawingModelView(building, {}, null, start + BUILD_STALE_MS + 1)).toMatchObject({ status: 'failed', reason: 'The build stopped before it finished: build it again.' });
+    expect(drawingModelView(building, {}, { stepUrl: null, preview: null }, start + 60_000).status).toBe('building');
+    expect(drawingModelView(building, {}, { stepUrl: null, preview: null }, start + BUILD_STALE_MS + 1)).toMatchObject({ status: 'failed', reason: 'The build stopped before it finished: build it again.' });
   });
 });
 

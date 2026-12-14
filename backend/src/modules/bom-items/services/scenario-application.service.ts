@@ -9,7 +9,7 @@ import { COST_REGION_KEY, loadCostRegions } from '../costing/shared/region/cost-
 import { NO_COST_FEATURE } from '../costing/shared/core/engine-kernel';
 import { CostOverridesService } from './cost-overrides.service';
 import { AUTO_ROUTE_ID, CUSTOM_ROUTE_NOTE } from '../dto/apply-route.dto';
-import type { AppliedScenarioState, ApplyScenarioDto, ScenarioApplicationResult } from '../dto/apply-scenario.dto';
+import type { AppliedScenarioState, ApplyScenarioDto, ScenarioApplicationResult, ScenarioFields, ScenarioKept } from '../dto/apply-scenario.dto';
 import { MaterialCostSnapshotService } from './material-cost-snapshot.service';
 import { ToolingCostSnapshotService } from './tooling-cost-snapshot.service';
 import { BomItemCostService } from './bom-item-cost.service';
@@ -88,8 +88,8 @@ export class ScenarioApplicationService {
     private readonly ncPrograms?: NcProgramService,
   ) {}
 
-  async apply(input: ScenarioApplicationInput): Promise<ScenarioApplicationResult> {
-    const { bomItemId: id, userId, organizationId, token, request } = input;
+  /** What both an apply and a keep refuse before anything is written: a patch of the apply's own state, a region its factory does not have. */
+  private async requireWritable(request: ScenarioFields, token: string): Promise<void> {
     if (request.scenarioPatch && APPLIED_SCENARIO_KEY in request.scenarioPatch) {
       throw new BadRequestException(`scenarioPatch cannot set ${APPLIED_SCENARIO_KEY}: the apply owns it`);
     }
@@ -101,6 +101,68 @@ export class ScenarioApplicationService {
         throw new BadRequestException(`'${String(namedRegion)}' is not a region of ${request.location}.`);
       }
     }
+  }
+
+  /** The scenario's fields, written to the part: how many and which material on the item, the rest among its scenario overrides. */
+  private async writeFields(
+    id: string, before: { materialGrade?: string | null; material?: string | null }, request: ScenarioFields, grade: string | undefined,
+    gradeSource: 'drawing' | 'manual', userId: string, token: string,
+  ): Promise<void> {
+    const itemPatch: Record<string, unknown> = {};
+    if (request.annualVolume !== undefined) itemPatch['annualVolume'] = request.annualVolume;
+    // A different grade is an explicit pick: costing trusts it as such. The grade the part is already costed as keeps its source (a grade
+    // read from the drawing does not become "manual" because Apply was pressed).
+    if (grade && grade !== (before.materialGrade ?? before.material ?? null)) {
+      itemPatch['materialGrade'] = grade;
+      itemPatch['materialSource'] = gradeSource;
+    }
+    if (Object.keys(itemPatch).length > 0) await this.bomItems.update(id, itemPatch as never, userId, token);
+
+    await this.bomItems.patchScenarioOverrides(
+      id,
+      {
+        location: request.location,
+        ...(request.batchSize === null ? { batchSize: null } : request.batchSize !== undefined ? { batchSize: request.batchSize } : {}),
+        ...(request.productionLifeYears !== undefined ? { productionLifeYears: request.productionLifeYears } : {}),
+        ...(request.scenarioPatch ?? {}),
+      },
+      token,
+    );
+  }
+
+  /**
+   * Keeps what was decided for a part with the part, before it is analysed: where it is made, its material, how many and for how long.
+   * An apply writes the same fields the same way (writeFields), but only once the part is analysed, and an analysis can take minutes or
+   * fail. Until then the decision lived only with whoever was going to apply it: a part whose analysis did not end showed no material
+   * and the default factory, though both had been chosen (2026-12-14). Kept first, the part says what was decided whatever happens
+   * next, its CAM programs are planned once, with its own material's cutting data (a part with no material is planned as steel and
+   * planned again when the apply names its material), and an apply started from anywhere costs what was decided.
+   *
+   * Nothing is costed and the applied scenario's own state is untouched: a part that has a saved cost reads as out of date where the
+   * kept fields change what it was worked out from, exactly as when they are changed on its page.
+   */
+  async keep(input: { bomItemId: string; userId: string; token: string; request: ScenarioFields }): Promise<ScenarioKept> {
+    const { bomItemId: id, userId, token, request } = input;
+    await this.requireWritable(request, token);
+    const before = await this.bomItems.findOne(id, userId, token);
+    const named = request.materialGrade?.trim();
+    await this.writeFields(id, before, request, named === '' ? undefined : named, 'manual', userId, token);
+    const after = await this.bomItems.findOne(id, userId, token);
+    const scenario: Record<string, unknown> = after.scenarioOverrides ?? {};
+    const numberOf = (value: unknown): number | null => (typeof value === 'number' ? value : null);
+    const kept: ScenarioKept = {
+      location: request.location,
+      materialGrade: after.materialGrade ?? null,
+      annualVolume: after.annualVolume ?? null,
+      batchSize: numberOf(scenario.batchSize),
+      productionLifeYears: numberOf(scenario.productionLifeYears),
+    };
+    return kept;
+  }
+
+  async apply(input: ScenarioApplicationInput): Promise<ScenarioApplicationResult> {
+    const { bomItemId: id, userId, organizationId, token, request } = input;
+    await this.requireWritable(request, token);
     // Resolved by OrganizationContextGuard on the route. A record written without it is invisible to its own organization (row-level security).
     if (!organizationId) throw new BadRequestException('No organization context: the apply cannot write records for the part.');
     const user = { id: userId };
@@ -121,26 +183,7 @@ export class ScenarioApplicationService {
       const fromDrawing = !request.materialGrade?.trim() && !(before.materialGrade ?? before.material ?? '').trim() ? drawingMaterial(before.drawingIntelligence) : null;
       if (fromDrawing) warnings.push(`No material was set: costed in ${fromDrawing}, the material on the part's drawing (its title block).`);
       const grade = request.materialGrade?.trim() || fromDrawing || undefined;
-      const itemPatch: Record<string, unknown> = {};
-      if (request.annualVolume !== undefined) itemPatch['annualVolume'] = request.annualVolume;
-      // A different grade is an explicit pick: costing trusts it as such. The grade the part is already costed as keeps its source (a grade
-      // read from the drawing does not become "manual" because Apply was pressed).
-      if (grade && grade !== (before.materialGrade ?? before.material ?? null)) {
-        itemPatch['materialGrade'] = grade;
-        itemPatch['materialSource'] = fromDrawing ? 'drawing' : 'manual';
-      }
-      if (Object.keys(itemPatch).length > 0) await this.bomItems.update(id, itemPatch as never, userId, token);
-
-      await this.bomItems.patchScenarioOverrides(
-        id,
-        {
-          location: request.location,
-          ...(request.batchSize === null ? { batchSize: null } : request.batchSize !== undefined ? { batchSize: request.batchSize } : {}),
-          ...(request.productionLifeYears !== undefined ? { productionLifeYears: request.productionLifeYears } : {}),
-          ...(request.scenarioPatch ?? {}),
-        },
-        token,
-      );
+      await this.writeFields(id, before, request, grade, fromDrawing ? 'drawing' : 'manual', userId, token);
 
       // 3b. A machined part's cutting is timed from its CAM programs only (user decision 2026-12-09). Programs planned with another material's
       // cutting data, or from another model or drawing measurement, are generated again first, so the quote is never of stale programs. A part
