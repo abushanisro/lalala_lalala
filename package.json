@@ -51,7 +51,7 @@
     "date-fns": "^3.6.0",
     "dxf-viewer": "1.0.51",
     "exceljs": "4.4.0",
-    "framer-motion": "^14.14.0",
+    "framer-motion": "^15.0.2",
     "html2canvas": "^1.4.1",
     "jspdf": "4.2.1",
     "jspdf-autotable": "^5.0.9",
