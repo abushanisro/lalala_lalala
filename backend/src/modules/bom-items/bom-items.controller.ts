@@ -72,7 +72,7 @@ import { RouteApplicationService } from './services/route-application.service';
 import { ScenarioApplicationService } from './services/scenario-application.service';
 import { CostTableService } from './services/cost-table.service';
 import type { CostTable } from './costing/shared/cost-table';
-import { ApplyScenarioDto, type ScenarioApplicationResult } from './dto/apply-scenario.dto';
+import { ApplyScenarioDto, KeepScenarioDto, ScenarioKept, type ScenarioApplicationResult } from './dto/apply-scenario.dto';
 import type { MaterialUsageExplanation } from './costing/shared/material-usage-explanation';
 import { MaterialCostSnapshotService } from './services/material-cost-snapshot.service';
 import { PartSummaryService } from './services/part-summary.service';
@@ -328,6 +328,26 @@ export class BOMItemsController {
   @ApiResponse({ status: 200, description: 'The cost table; a column the cost model has no data for is declared modelled: false with the reason' })
   async getCostTable(@Param('id', ParseUUIDPipe) id: string, @AccessToken() token: string): Promise<CostTable> {
     return this.costTables.forItem(id, token);
+  }
+
+  @Put(':id/scenario')
+  @ApiOperation({
+    summary: 'Keep what was decided for the part with it, before it is analysed: where it is made, its material, how many and for how long',
+    description:
+      'Writes the same fields an apply writes first, the same way, and costs nothing: no route, no cost record, and the applied scenario state is untouched. ' +
+      'A part is given its scenario here as soon as it is decided, so an analysis that takes long or fails never leaves the part without it, ' +
+      "and its CAM programs are planned once, with its own material's cutting data.",
+  })
+  @ApiResponse({ status: 200, description: 'What the part now holds of the scenario', type: ScenarioKept })
+  @ApiResponse({ status: 400, description: 'A region that is not one of the Digital Factory, or a patch of the applied scenario state' })
+  @ApiResponse({ status: 404, description: 'BOM item not found' })
+  async keepScenario(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() request: KeepScenarioDto,
+    @CurrentUser() user: User,
+    @AccessToken() token: string,
+  ): Promise<ScenarioKept> {
+    return this.scenarioApplications.keep({ bomItemId: id, userId: user.id, token, request });
   }
 
   @HttpCode(HttpStatus.OK)
