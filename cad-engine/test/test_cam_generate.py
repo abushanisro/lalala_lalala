@@ -1250,4 +1250,3 @@ def test_roughing_plans_only_what_material_keeps(monkeypatch, block):
     assert seen, "the roughing asks _material what there is to cut"
     assert cuts(out) > 0
     assert cuts(without) == 0
-
