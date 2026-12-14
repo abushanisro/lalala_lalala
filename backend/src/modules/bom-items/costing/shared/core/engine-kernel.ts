@@ -581,16 +581,24 @@ export function routesTakingSecondary(routes: readonly { processLines: readonly 
 /**
  * The route Apply writes when none is recommended (no route is both feasible and fully costed): Apply never fails, so it is the best route
  * there is. A route with lines first (one with none is not a route the part has: it would write nothing of the part's work), then feasible
- * and compatible routes, then the fewest operations that cannot be costed (each written as a No Cost Feature), then the cheapest, then the
- * shortest cycle and the route id. Null only when the part has no route at all.
+ * and compatible routes, then (for a part with CAM programs) the routes whose cutting those programs time, then the fewest operations that
+ * cannot be costed (each written as a No Cost Feature), then the cheapest, then the shortest cycle and the route id. Null only when the
+ * part has no route at all.
  */
 export function selectAppliableRoute<T extends RankableRoute & { dataGaps?: readonly unknown[] | null; processLines?: readonly unknown[] | null }>(routes: readonly T[]): T | null {
   const empty = (r: T) => Number(r.processLines?.length === 0);
   const fit = (r: T) => Number(!(r.capability.overallCapable && r.isFeasible && r.producesBlank !== false && r.compatibility?.status !== 'incompatible'));
+  // A machined part's cutting is timed from its CAM programs and from nothing else. A route none of whose lines those programs time (a
+  // lathe route for a part whose programs are a mill's) carries no cutting cost at all: it is the cheapest only because its cutting is
+  // not costed, and with as many gaps as a route that is costed bar one thread it won on that price (2026-12-14: a milled part applied
+  // on a lathe route, every cutting line "no CAM program"). When the part has a route its programs time, such a route comes after it.
+  const timed = (r: T) => (r.processLines ?? []).some((l) => (l as { camTime?: unknown } | null)?.camTime != null);
+  const anyTimed = routes.some(timed);
+  const untimed = (r: T) => Number(anyTimed && !timed(r));
   const gaps = (r: T) => r.dataGaps?.length ?? (r.dataComplete ? 0 : 1);
   const cost = (r: T) => (typeof r.totalCost === 'number' ? r.totalCost : Infinity);
   const compare = (a: T, b: T) =>
-    empty(a) - empty(b) || fit(a) - fit(b) || gaps(a) - gaps(b) || (cost(a) === cost(b) ? 0 : cost(a) - cost(b))
+    empty(a) - empty(b) || fit(a) - fit(b) || untimed(a) - untimed(b) || gaps(a) - gaps(b) || (cost(a) === cost(b) ? 0 : cost(a) - cost(b))
     || a.cycleTimes.totalMin - b.cycleTimes.totalMin || (a.routeId < b.routeId ? -1 : a.routeId > b.routeId ? 1 : 0);
   return routes.length === 0 ? null : routes.reduce((best, r) => (compare(r, best) < 0 ? r : best));
 }
