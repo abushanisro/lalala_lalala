@@ -17,6 +17,7 @@ import type { BOMItemResponseDto } from '../bom-items/dto/bom-item-response.dto'
 import { AnalysisRunService } from '../bom-items/services/analysis-run.service';
 import { FileStorageService } from '../bom-items/services/file-storage.service';
 import { MaterialResolutionService } from '../bom-items/services/material-resolution.service';
+import { ModelPreviewsService, type ModelPreview } from '../model-previews/model-previews.service';
 
 /** How long the engine may take to build a body and measure it against its sheet: a plate of a few hundred holes takes about a minute. */
 const BUILD_TIMEOUT_MS = 10 * 60 * 1000;
@@ -45,13 +46,14 @@ export class DrawingModelsService {
     private readonly materials: MaterialResolutionService,
     private readonly analysisRuns: AnalysisRunService,
     private readonly audit: AuditService,
+    private readonly previews: ModelPreviewsService,
   ) {}
 
   /** The part's latest build, or null when none was ever started. */
   async latest(id: string, caller: Caller): Promise<DrawingModelView | null> {
     const item = await this.items.findOne(id, caller.userId, caller.accessToken); // a part of another organization is "not found"
     const row = await this.latestRow(id, caller.accessToken);
-    return row ? this.view(row, item) : null;
+    return row ? this.view(row, item, caller) : null;
   }
 
   /** Starts a build of the part's solid from its stored drawing; answers at once with the build `building`. */
@@ -69,7 +71,7 @@ export class DrawingModelsService {
     if (error || !data) throw new InternalServerErrorException('The build could not be started.');
     const row = data as unknown as DrawingModelRow;
     void this.run(row, item, caller).catch(failure => this.logger.error(`Drawing model ${row.id}: ${failure instanceof Error ? failure.message : failure}`));
-    return this.view(row, item);
+    return this.view(row, item, caller);
   }
 
   /** An engineer's approval of the part's latest `needs_review` solid: it becomes the part's 3D model, and the part is costed from it. */
@@ -78,7 +80,7 @@ export class DrawingModelsService {
     const row = await this.latestRow(id, caller.accessToken);
     if (!row || row.status !== 'needs_review' || !row.step_path) throw new BadRequestException('There is no solid built from this part\'s drawing waiting for review.');
     if (row.drawing_path !== item.file2dPath) throw new BadRequestException('The part has a newer drawing than this solid was built from: build it again.');
-    if (row.approved_at) return this.view(row, item);
+    if (row.approved_at) return this.view(row, item, caller);
     const { data, error } = await this.writer().from('drawing_models')
       .update({ approved_by: caller.userId, approved_at: new Date().toISOString() })
       .eq('id', row.id).is('approved_at', null).select(DRAWING_MODEL_COLUMNS).single();
@@ -88,7 +90,7 @@ export class DrawingModelsService {
       meta: { drawingModelId: row.id, mismatches: row.verification?.mismatches?.length ?? 0, review: row.interpretation?.review.length ?? 0 },
     });
     const adopted = await this.adopt(data as unknown as DrawingModelRow, item, caller);
-    return this.view(adopted, await this.items.findOne(id, caller.userId, caller.accessToken));
+    return this.view(adopted, await this.items.findOne(id, caller.userId, caller.accessToken), caller);
   }
 
   // ── the build ────────────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -125,6 +127,8 @@ export class DrawingModelsService {
         { fieldname: 'file3d', originalname: stepFileName(item.name), encoding: '7bit', mimetype: 'application/step', size: step.length, buffer: step },
         '3d', caller.userId, projectId, item.id,
       );
+      // Its mesh is made now, by the queue that prepares every stored model, so the solid can be looked at as soon as it is done.
+      void this.preview(stored.storagePath, caller);
       const judged = builtStatus(built, interpretation);
       status = judged.status;
       reason = judged.reason;
@@ -208,16 +212,25 @@ export class DrawingModelsService {
     return ((data ?? []) as Array<{ step_path: string | null }>).flatMap(r => (r.step_path ? [r.step_path] : []));
   }
 
-  private async view(row: DrawingModelRow, item: BOMItemResponseDto): Promise<DrawingModelView> {
-    let url: string | null = null;
-    if (row.step_path) {
-      try {
-        url = await this.files.getSignedUrl(row.step_path);
-      } catch {
-        url = null; // the record is still worth showing: the link is asked for again with the next read
-      }
+  /** Read only after the part was read as the caller (row-level security): the links are to that part's own solid. */
+  private async view(row: DrawingModelRow, item: BOMItemResponseDto, caller: Caller): Promise<DrawingModelView> {
+    if (!row.step_path) return drawingModelView(row, item, { stepUrl: null, preview: null });
+    const [stepUrl, preview] = await Promise.all([
+      // the record is still worth showing without a link: both are asked for again with the next read
+      this.files.getSignedUrl(row.step_path).catch(() => null),
+      this.preview(row.step_path, caller),
+    ]);
+    return drawingModelView(row, item, { stepUrl, preview });
+  }
+
+  /** The solid's preview, asked for (queued, or moved to the front) as a viewer of a part's own model asks for it. */
+  private async preview(stepPath: string, caller: Caller): Promise<ModelPreview> {
+    try {
+      return await this.previews.ofFile(stepPath, caller.organizationId, caller.userId);
+    } catch (failure) {
+      this.logger.warn(`The preview of ${stepPath} could not be asked for: ${failure instanceof Error ? failure.message : failure}`);
+      return { status: 'preparing' };
     }
-    return drawingModelView(row, item, url);
   }
 
   private writer() {

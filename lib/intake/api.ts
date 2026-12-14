@@ -57,6 +57,7 @@ export const intakeApi: IntakeApi = {
   // Answers at once: the build runs on the server, and the part's preview follows it.
   buildModel: itemId => drawingModelsApi.build(itemId),
   setProcessGroup: (itemId, processGroup) => apiClient.patch(`/bom-items/${itemId}/scenario-overrides`, { processGroup }),
+  keepScenario: (itemId, scenario) => apiClient.put(`/bom-items/${itemId}/scenario`, scenario, { retry: false }),
   // The run ends with the part's CAM programs (a large machined part's take minutes): followed to its end, so the cost uses them.
   analyse: itemId => analysed(itemId),
   applyScenario: (itemId, request) => apiClient.post(`/bom-items/${itemId}/scenario-applications`, request, { timeout: 240_000, retry: false }),

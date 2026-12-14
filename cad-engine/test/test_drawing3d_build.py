@@ -168,6 +168,32 @@ def test_a_depth_no_dimension_gives_is_taken_from_the_scale_and_flagged():
     assert _extent(body.shape)[2] == pytest.approx(5.2, abs=1e-6)     # the drawn depth, never passed off as printed
 
 
+def _plate_with_edge_views(third_box):
+    """The plate with its edge view below its front view (v2, no dimension on it) and a second edge view in that row (v3),
+    on which the thickness 5 is printed, as a ring's thickness is printed on the edge view that has room for it."""
+    sheet, interp = _plate()
+    x0, y0, x1, y1 = third_box
+    sheet["views"] = [_view(1, [100, 100, 140.3, 120.2]), _view(2, [100, 140, 140.3, 145.2]), _view(3, third_box)]
+    sheet["segments"] = [g for g in sheet["segments"] if g["view"] == "v1"] + _rect(5, 100, 140, 140.3, 145.2, "v2") + _rect(20, x0, y0, x1, y1, "v3")
+    sheet["dimensions"] = [d for d in sheet["dimensions"] if d["view"] == "v1"] + [_dim(6, 6, "v3", x1 + 10, y0, x1 + 10, y1)]
+    return sheet, interp
+
+
+def test_the_depth_printed_on_another_edge_view_of_the_same_row_is_the_bodys_depth():
+    sheet, interp = _plate_with_edge_views([180, 140, 200.2, 145.2])
+    body = build(sheet, interp)
+    assert _extent(body.shape) == pytest.approx((40, 20, 5), abs=1e-6)       # the printed 5, not the drawn 5.2
+    assert not any("depth" in f and "scale" in f for f in body.flags), body.flags
+
+
+def test_a_view_drawn_over_another_extent_does_not_lend_its_dimension_as_the_depth():
+    # The third view stands in the same row but is 9.9 tall where the edge view is 5.2: its 5 is some other size.
+    sheet, interp = _plate_with_edge_views([180, 140, 200.2, 149.9])
+    sheet["tokens"][5]["value"] = 9.9
+    with pytest.raises(NotBuilt, match="depth is not printed"):
+        build(sheet, interp)
+
+
 def _shaft(hollow=False):
     """A shaft turned about a horizontal axis at y = 200: Ø20 for 30, then Ø12 for 30 (drawn 20.4, 12.2, 30.3, 60.5).
     Hollow: a tube Ø30 / Ø20, 40 long, drawn as a full section of two regions."""

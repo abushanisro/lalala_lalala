@@ -79,6 +79,55 @@ function build(over: {
 const input = (request: object) => ({ bomItemId: 'i1', userId: 'u', organizationId: 'o', token: 't', request: { location: 'USA', route: { mode: 'auto' }, ...request } as never });
 const stateWritten = (patches: Array<Record<string, unknown>>) => patches.map((p) => p['appliedScenario']).filter(Boolean) as Array<Record<string, unknown>>;
 
+describe('ScenarioApplicationService.keep: what was decided is kept with the part before it is analysed', () => {
+  const kept = (request: object) => ({ bomItemId: 'i1', userId: 'u', token: 't', request: { location: 'USA', ...request } as never });
+
+  it('writes the material, the quantity and the place to a part that is not analysed, and costs nothing', async () => {
+    const { svc, calls, patches, bomItems } = build({ analysis: { ready: false, missing: ['cad_features'] } });
+    bomItems.findOne
+      .mockResolvedValueOnce({ id: 'i1', name: 'Tray' })
+      .mockResolvedValue({ id: 'i1', name: 'Tray', materialGrade: 'Generic Aluminum, ANSI 6061', annualVolume: 500, scenarioOverrides: { location: 'USA', batchSize: 50, productionLifeYears: 5 } });
+    const answer = await svc.keep(kept({ materialGrade: ' Generic Aluminum, ANSI 6061 ', annualVolume: 500, batchSize: 50, productionLifeYears: 5, scenarioPatch: { costRegion: null } }));
+
+    expect(bomItems.update).toHaveBeenCalledWith('i1', { annualVolume: 500, materialGrade: 'Generic Aluminum, ANSI 6061', materialSource: 'manual' }, 'u', 't');
+    expect(patches).toEqual([{ location: 'USA', batchSize: 50, productionLifeYears: 5, costRegion: null }]);
+    // No analysis asked for, no apply begun, no route, no cost record, and the applied scenario's own state is not touched.
+    expect(calls).toEqual(['item.update', 'overrides']);
+    expect(stateWritten(patches)).toEqual([]);
+    expect(answer).toEqual({ location: 'USA', materialGrade: 'Generic Aluminum, ANSI 6061', annualVolume: 500, batchSize: 50, productionLifeYears: 5 });
+  });
+
+  it('leaves the item as it is when the grade is the one it has and no quantity is named: only the place is written', async () => {
+    const { svc, calls, patches, bomItems } = build();
+    bomItems.findOne.mockResolvedValue({ id: 'i1', name: 'Tray', materialGrade: 'ABS', annualVolume: 100, scenarioOverrides: { location: 'India' } });
+    const answer = await svc.keep(kept({ location: 'India', materialGrade: 'ABS' }));
+    expect(calls).toEqual(['overrides']);
+    expect(patches).toEqual([{ location: 'India' }]);
+    expect(answer).toMatchObject({ location: 'India', materialGrade: 'ABS', annualVolume: 100, batchSize: null, productionLifeYears: null });
+  });
+
+  it('never takes a material off the drawing: naming none keeps none (an apply decides that, and says so)', async () => {
+    const { svc, bomItems } = build();
+    bomItems.findOne.mockResolvedValue({ id: 'i1', name: 'Tray', drawingIntelligence: { titleBlock: { material: 'EN8' } }, scenarioOverrides: {} });
+    const answer = await svc.keep(kept({}));
+    expect(bomItems.update).not.toHaveBeenCalled();
+    expect(answer.materialGrade).toBeNull();
+  });
+
+  it('refuses a patch of the applied scenario state, with nothing written', async () => {
+    const { svc, calls } = build();
+    await expect(svc.keep(kept({ scenarioPatch: { appliedScenario: { revision: 9 } } }))).rejects.toThrow(/the apply owns it/);
+    expect(calls).toEqual([]);
+  });
+
+  it('an apply writes the same fields the same way after it (one writer for both)', async () => {
+    const { svc, patches, bomItems } = build();
+    await svc.apply(input({ materialGrade: 'ABS', annualVolume: 500, batchSize: 50 }));
+    expect(bomItems.update).toHaveBeenCalledWith('i1', { annualVolume: 500, materialGrade: 'ABS', materialSource: 'manual' }, 'u', 't');
+    expect(patches[0]).toEqual({ location: 'USA', batchSize: 50 });
+  });
+});
+
 describe('ScenarioApplicationService: the applied cost against what it was worked out from', () => {
   it('records on the applied scenario what the cost was worked out from (the analysis and CAM programs as they are after the apply)', async () => {
     const { svc, patches } = build();

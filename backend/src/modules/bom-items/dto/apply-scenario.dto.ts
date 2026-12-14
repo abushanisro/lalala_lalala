@@ -1,4 +1,4 @@
-import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional, PickType } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import {
   ArrayMinSize, IsArray, IsIn, IsInt, IsNumber, IsObject, IsOptional, IsString, Max, MaxLength, Min, ValidateIf, ValidateNested,
@@ -116,6 +116,33 @@ export class ApplyScenarioDto {
   @ValidateNested({ each: true })
   @Type(() => ScenarioMachineOverrideDto)
   machineOverrides?: ScenarioMachineOverrideDto[];
+}
+
+/** The scenario's own fields: what an apply writes to the part first, and what a keep keeps with it before it is analysed. */
+export type ScenarioFields = Pick<ApplyScenarioDto, 'location' | 'batchSize' | 'annualVolume' | 'productionLifeYears' | 'materialGrade' | 'scenarioPatch'>;
+
+/**
+ * PUT /bom-items/:id/scenario: what was decided for the part, kept with it before it is analysed (ScenarioApplicationService.keep).
+ * The fields of an apply without its route: nothing is costed.
+ */
+export class KeepScenarioDto extends PickType(ApplyScenarioDto, ['location', 'batchSize', 'annualVolume', 'productionLifeYears', 'materialGrade', 'scenarioPatch'] as const) {}
+
+/** What the part holds of the scenario once it is kept. */
+export class ScenarioKept {
+  @ApiProperty({ description: 'The Digital Factory the part is made in.' })
+  location!: string;
+
+  @ApiProperty({ nullable: true, type: String, description: "The part's material grade; null when none was named and the part had none." })
+  materialGrade!: string | null;
+
+  @ApiProperty({ nullable: true, type: Number })
+  annualVolume!: number | null;
+
+  @ApiProperty({ nullable: true, type: Number, description: 'The fixed batch size; null when it is derived from the annual volume.' })
+  batchSize!: number | null;
+
+  @ApiProperty({ nullable: true, type: Number })
+  productionLifeYears!: number | null;
 }
 
 /** The state stored on the item and returned by an apply: the one canonical record of the applied scenario. */

@@ -15,7 +15,7 @@
 # project's conda environment) — re-run this service's own test/startup path
 # after upgrading, before deploying.
 # 0.162 lets starlette move to 1.x, which closes three HIGH advisories in the 0.41 line (request parsing).
-fastapi==0.165.1
+fastapi==0.167.0
 # FastAPI only says starlette>=0.46, so pin it: otherwise every rebuild could pick a different release.
 starlette==1.10.0
 uvicorn[standard]==0.55.0
@@ -30,10 +30,10 @@ python-multipart==0.0.34
 
 # Telemetry (shared/telemetry.py): off unless OTEL_EXPORTER_OTLP_ENDPOINT is set. The SDK and API move together;
 # the FastAPI instrumentation is the matching 0.x (beta) release of the same train.
-opentelemetry-api==1.45.3
-opentelemetry-sdk==1.45.3
+opentelemetry-api==1.46.1
+opentelemetry-sdk==1.46.1
 opentelemetry-exporter-otlp-proto-http==1.46.1
-opentelemetry-instrumentation-fastapi==0.66b3
+opentelemetry-instrumentation-fastapi==0.67b1
 
 # HTTP client for callbacks
 httpx==0.29.0
