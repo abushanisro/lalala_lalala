@@ -9,8 +9,12 @@
  * The drawing's unit is checked here once more (the engine's unit contract, drawing3d/units.py): a solid is `verified` only when the
  * engine's answer carries a unit record that is confirmed. An answer without one (an engine from before the contract) is never verified.
  *
+ * A solid is built from one sheet of the drawing. When the file has other sheets that are not blank (drawing-document.ts), the solid was
+ * checked against part of the drawing only: it is never `verified` by itself.
+ *
  * Pure: no engine call, no database.
  */
+import { documentView, unreadReason, type DrawingDocument, type DrawingDocumentView } from './drawing-document';
 import type { DrawingInterpretation } from './drawing-interpretation';
 import type { ModelPreview } from '../model-previews/model-previews.service';
 
@@ -63,16 +67,18 @@ export interface EngineBuild {
 export const NO_UNIT_RECORD = "The engine did not say what unit the drawing's numbers are in: an engineer must confirm the solid's size.";
 
 /**
- * The build's status: the verifier's `verified` only when the drawing's unit is confirmed and the interpretation leaves nothing for an
- * engineer either. Every other built solid is `needs_review`, with the verifier's reason first, then the unit's, else the
- * interpretation's first review item.
+ * The build's status: the verifier's `verified` only when the drawing's unit is confirmed, every sheet of the drawing that is not blank
+ * was read (`unread`: drawing-document.ts unreadSheets) and the interpretation leaves nothing for an engineer either. Every other built
+ * solid is `needs_review`, with the verifier's reason first, then the unit's, then the sheets', else the interpretation's first review item.
  */
 export function builtStatus(
   engine: Pick<EngineBuild, 'status' | 'reason'> & { verification?: Pick<EngineBuild['verification'], 'units'> }, interpretation: Pick<DrawingInterpretation, 'review'>,
+  unread: number[] = [],
 ): { status: 'verified' | 'needs_review'; reason: string | null } {
   if (engine.status !== 'verified') return { status: 'needs_review', reason: engine.reason || 'The solid does not match the drawing everywhere.' };
   const units = engine.verification?.units;
   if (!unitsConfirmed(units)) return { status: 'needs_review', reason: units?.why || NO_UNIT_RECORD };
+  if (unread.length > 0) return { status: 'needs_review', reason: unreadReason(unread) };
   if (interpretation.review.length === 0) return { status: 'verified', reason: null };
   return { status: 'needs_review', reason: `The drawing's interpretation needs an engineer: ${interpretation.review[0]}` };
 }
@@ -92,6 +98,8 @@ export interface DrawingModelRow {
   interpretation: DrawingInterpretation | null;
   verification: EngineBuild['verification'] | null;
   step_path: string | null;
+  /** The drawing file as a document: every page classed (drawing-document.ts). Null before migration 1253, or when it could not be classed. */
+  document?: DrawingDocument | null;
   approved_by: string | null;
   approved_at: string | null;
   adopted_at: string | null;
@@ -101,7 +109,7 @@ export interface DrawingModelRow {
 
 export const DRAWING_MODEL_COLUMNS =
   'id, bom_item_id, status, reason, drawing_path, sheet_version, interpreter, interpretation_model, builder_version, verifier_version, '
-  + 'interpretation, verification, step_path, approved_by, approved_at, adopted_at, created_at, finished_at';
+  + 'interpretation, verification, document, step_path, approved_by, approved_at, adopted_at, created_at, finished_at';
 
 /** What the pages show of the part's latest build. */
 export interface DrawingModelView {
@@ -128,6 +136,11 @@ export interface DrawingModelView {
    * before units were recorded.
    */
   units: { unit: 'mm' | 'inch' | null; status: string; converted: boolean; confirmed: boolean; why: string | null } | null;
+  /**
+   * The drawing file's sheets, each with what it is (CAD lines, a picture, notes) and which one the solid is built from. Null: the
+   * file is no PDF, or it was built before its pages were classed.
+   */
+  document: DrawingDocumentView | null;
   /** A signed link to the solid (STEP), when one was built. */
   stepUrl: string | null;
   /**
@@ -158,6 +171,7 @@ export function drawingModelView(
     sizes: { checked: sizes.filter(s => s.ok === true).length, of: sizes.length },
     versions: { sheet: row.sheet_version, interpreter: row.interpreter, model: row.interpretation_model, builder: row.builder_version, verifier: row.verifier_version },
     units: unitsView(row.verification?.units),
+    document: documentView(row.document),
     stepUrl: links.stepUrl,
     preview: row.step_path ? links.preview : null,
   };

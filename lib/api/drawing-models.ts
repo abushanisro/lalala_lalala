@@ -19,6 +19,19 @@ import type { ModelPreview } from './model-preview';
  */
 export type DrawingModelStatus = 'building' | 'verified' | 'needs_review' | 'not_built' | 'not_vector' | 'failed';
 
+/**
+ * What a page of a drawing file is (cad-engine drawing3d/document.py): `vector` CAD lines and text, `mixed` CAD lines and pictures,
+ * `bitmap` a picture of a drawing, `outlined` lines whose text was turned into outlines, `text_only` a page of notes, `blank`.
+ */
+export type DrawingPageClass = 'vector' | 'mixed' | 'bitmap' | 'outlined' | 'text_only' | 'blank';
+
+export interface DrawingDocument {
+  pageCount: number;
+  /** The sheet the solid is built from. */
+  read: number;
+  pages: { page: number; class: DrawingPageClass; readable: boolean; pxPerMm: number | null; sheet: { n: number; of: number } | null }[];
+}
+
 export interface DrawingModel {
   id: string;
   status: DrawingModelStatus;
@@ -41,6 +54,11 @@ export interface DrawingModel {
    * built before units were recorded.
    */
   units?: { unit: 'mm' | 'inch' | null; status: string; converted: boolean; confirmed: boolean; why: string | null } | null;
+  /**
+   * The drawing file's sheets, each with what it is, and the one the solid is built from (`read`). `pxPerMm`: the pixels along one
+   * millimetre of paper of a sheet that is a picture. Null: the file is no PDF, or it was built before its pages were classed.
+   */
+  document?: DrawingDocument | null;
   /** The solid (STEP), a link good for an hour. */
   stepUrl: string | null;
   /** The solid as the page draws it: its mesh, made by the queue that prepares every stored model (null: no solid was built). */
@@ -55,6 +73,68 @@ export function drawingUnitText(units: DrawingModel['units']): string | null {
   if (!units) return null;
   if (!units.confirmed) return `Unit to confirm: ${units.why ?? "the drawing does not say what unit its numbers are in"}.`;
   return units.converted ? 'Dimensioned in inches: every size of this model is converted to millimetres (25.4 mm to the inch).' : null;
+}
+
+const SHEET_WORDS: Record<DrawingPageClass, { one: string; many: string }> = {
+  vector: { one: 'has drawn lines', many: 'have drawn lines' },
+  mixed: { one: 'has drawn lines and pictures', many: 'have drawn lines and pictures' },
+  bitmap: { one: 'is a picture', many: 'are pictures' },
+  outlined: { one: 'has lines but no text', many: 'have lines but no text' },
+  text_only: { one: 'is text only', many: 'are text only' },
+  blank: { one: 'is blank', many: 'are blank' },
+};
+const SHEET_ORDER: DrawingPageClass[] = ['vector', 'mixed', 'bitmap', 'outlined', 'text_only', 'blank'];
+
+const joined = (parts: string[]): string => (parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts.slice(-1).join('')}` : parts.join(''));
+
+/** "2", "1 and 3", "1 to 4 and 7": page numbers as a person lists them. */
+function sheetList(pages: number[]): string {
+  const runs: { from: number; to: number }[] = [];
+  for (const page of pages) {
+    const last = runs.at(-1);
+    if (last && page === last.to + 1) last.to = page;
+    else runs.push({ from: page, to: page });
+  }
+  return joined(runs.flatMap(run => (run.to - run.from >= 2 ? [`${run.from} to ${run.to}`] : run.to > run.from ? [String(run.from), String(run.to)] : [String(run.from)])));
+}
+
+/** "about 12 pixels per mm of paper", or a range when the pictures differ. */
+function pixelText(values: (number | null)[]): string {
+  const known = values.filter((v): v is number => typeof v === 'number' && v > 0).map(v => Math.round(v));
+  if (known.length === 0) return '';
+  const low = Math.min(...known);
+  const high = Math.max(...known);
+  return ` (about ${low === high ? String(low) : `${low} to ${high}`} pixels per mm of paper)`;
+}
+
+/**
+ * What the page says of the drawing file's sheets. Nothing for a drawing of one sheet of CAD lines. For any other: what each sheet is,
+ * the pixels per millimetre of paper of the sheets that are pictures, and, when the file has more than one sheet with something on it,
+ * that the model is built from one sheet only.
+ */
+export function drawingSheetsText(document: DrawingModel['document']): string | null {
+  if (!document || document.pages.length === 0) return null;
+  const { pages, pageCount } = document;
+  const pixels = (kind: DrawingPageClass, of: DrawingDocument['pages']) => (kind === 'bitmap' ? pixelText(of.map(page => page.pxPerMm)) : '');
+  const groups = SHEET_ORDER.map(kind => ({ kind, of: pages.filter(page => page.class === kind) })).filter(group => group.of.length > 0);
+  if (pageCount === 1) {
+    if (pages.every(page => page.readable)) return null;
+    return groups.map(group => `The sheet ${SHEET_WORDS[group.kind].one}${pixels(group.kind, group.of)}.`).join(' ');
+  }
+  const said = groups.length === 1 && pages.length === pageCount
+    ? groups.map(group => `All ${pageCount} sheets ${SHEET_WORDS[group.kind].many}${pixels(group.kind, group.of)}.`).join('')
+    : `${pageCount} sheets: ${[
+      ...groups.map(group => `${group.of.length === 1 ? 'sheet' : 'sheets'} ${sheetList(group.of.map(page => page.page))} ${SHEET_WORDS[group.kind][group.of.length === 1 ? 'one' : 'many']}${pixels(group.kind, group.of)}`),
+      ...(pages.length < pageCount ? [`${pageCount - pages.length} more were not looked at`] : []),
+    ].join('; ')}.`;
+  const built = pages.some(page => page.page === document.read && page.readable);
+  return built && drawingHasUnreadSheets(document) ? `${said} The model is built from sheet ${document.read} only: the other sheets are not checked against it.` : said;
+}
+
+/** Whether the drawing has sheets, beside the one the model is built from, that nothing was checked against. */
+export function drawingHasUnreadSheets(document: DrawingModel['document']): boolean {
+  if (!document) return false;
+  return document.pageCount > document.pages.length || document.pages.some(page => page.page !== document.read && page.class !== 'blank');
 }
 
 export const drawingModelsApi = {
