@@ -120,7 +120,7 @@ describe("runIntake", () => {
     const { result } = await run(plan({ parts: [drawn("ring.pdf")] }), s, ["ring.pdf"]);
     expect(s.calls.at(-1)).toBe("build model I1");
     expect(s.calls.indexOf("build model I1")).toBeGreaterThan(s.calls.findIndex(c => c.startsWith("apply I1")));
-    expect(result.parts[0]?.detail).toContain("A 3D model is being built from its printed sizes (see the preview): the part is costed from it once it checks out against the drawing, or an engineer approves it.");
+    expect(result.parts[0]?.detail).toContain("A 3D model is tried from its drawn lines and printed sizes (see the preview, which also says when none can be built): the part is costed from the model once it checks out against the drawing, or an engineer approves it.");
     expect(result.parts[0]?.detail).not.toContain("no 3D model is made");
   });
 
