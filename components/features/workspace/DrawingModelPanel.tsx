@@ -9,7 +9,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { Loader2 } from '@/components/ui/icons';
 import { ModelViewer } from '@/components/ui/model-viewer';
-import { drawingUnitText, useDrawingModel, useDrawingModelActions, type DrawingModel } from '@/lib/api/drawing-models';
+import { drawingHasUnreadSheets, drawingSheetsText, drawingUnitText, useDrawingModel, useDrawingModelActions, type DrawingModel } from '@/lib/api/drawing-models';
 import type { BOMItem } from '@/lib/api/hooks/useBOMItems';
 
 /** How many of the items to check are listed before "and N more". */
@@ -73,6 +73,7 @@ export function DrawingModelPanel({ item }: { item: Pick<BOMItem, 'id' | 'file2d
       <Message
         title="No 3D model could be built from this drawing"
         detail={model.reason ?? undefined}
+        note={drawingSheetsText(model.document) ?? undefined}
         action={model.status === 'not_vector' ? undefined : buildButton('Try again')}
         error={buildError}
       />
@@ -83,6 +84,7 @@ export function DrawingModelPanel({ item }: { item: Pick<BOMItem, 'id' | 'file2d
   const toCheck = [...model.mismatches, ...model.review];
   const waiting = model.status === 'needs_review' && !model.adopted;
   const unitLine = drawingUnitText(model.units);
+  const sheetsLine = drawingSheetsText(model.document);
   return (
     <div className="flex h-full flex-col">
       <div className="min-h-0 flex-1">
@@ -102,6 +104,9 @@ export function DrawingModelPanel({ item }: { item: Pick<BOMItem, 'id' | 'file2d
         </div>
         {unitLine && (
           <p className={model.units?.confirmed ? 'text-muted-foreground' : 'font-medium text-amber-700 dark:text-amber-400'} data-testid="drawing-model-units">{unitLine}</p>
+        )}
+        {sheetsLine && (
+          <p className={waiting && drawingHasUnreadSheets(model.document) ? 'font-medium text-amber-700 dark:text-amber-400' : 'text-muted-foreground'} data-testid="drawing-model-sheets">{sheetsLine}</p>
         )}
         {waiting && (
           <p className="text-muted-foreground">
@@ -166,11 +171,12 @@ function checkedText(model: DrawingModel): string {
   return `${views} and ${sizes} check out.`;
 }
 
-function Message({ title, detail, action, error }: { title: React.ReactNode; detail?: string | undefined; action?: React.ReactNode; error?: string | null }) {
+function Message({ title, detail, note, action, error }: { title: React.ReactNode; detail?: string | undefined; note?: string | undefined; action?: React.ReactNode; error?: string | null }) {
   return (
     <div className="flex h-full flex-col items-center justify-center gap-2 bg-muted/30 p-6 text-center text-sm text-muted-foreground">
       <div className="font-medium text-foreground">{title}</div>
       {detail && <p className="max-w-md">{detail}</p>}
+      {note && <p className="max-w-md text-xs" data-testid="drawing-model-sheets">{note}</p>}
       {action}
       {error && <p className="max-w-md text-destructive">{error}</p>}
     </div>

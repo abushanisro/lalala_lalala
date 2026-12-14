@@ -1,6 +1,7 @@
 import { BadRequestException } from '@nestjs/common';
 
 import { DrawingModelsService } from '../../../modules/drawing-readings/drawing-models.service';
+import { AUDIT_ACTIONS, type AuditAction } from '../../../common/audit/audit-actions';
 import { cadEngineHttp } from '../../../common/resilience/engine-http';
 
 type Row = Record<string, unknown>;
@@ -50,7 +51,16 @@ const engine = (status: string, reason: string | null, units: Record<string, unk
   },
 });
 
-function setup(part: Row = {}) {
+const sheetPage = (page: number, kind: string, pxPerMm: number | null = null) => ({
+  page, class: kind, readable: kind === 'vector' || kind === 'mixed', widthMm: 420, heightMm: 297, sheet: null,
+  why: { strokes: kind === 'vector' ? 587 : 0, chords: 0, textLines: 27, pictures: pxPerMm ? 1 : 0, pictureShare: pxPerMm ? 0.6 : 0, pxPerMm }, pictures: [],
+});
+const documentOf = (...kinds: string[]) => ({
+  version: 'doc_v1', sha256: 'c'.repeat(64), pageCount: kinds.length, classed: kinds.length,
+  pages: kinds.map((kind, i) => sheetPage(i + 1, kind, kind === 'bitmap' ? 11.8 : null)),
+});
+
+function setup(part: Row = {}, drawing: { document?: Row | null; pages?: number } = {}) {
   const db = table();
   const item: Row = { id: 'i1', bomId: 'b1', name: 'Plate', file2dPath: drawingPath, materialGrade: 'AISI 304', familyClassification: 'stock_machining', ...part };
   const items = {
@@ -63,10 +73,20 @@ function setup(part: Row = {}) {
     uploadFile: jest.fn(async () => ({ storagePath: 'u/p/bom-items/i1/3d/2_plate-from-drawing.step' })),
     getSignedUrl: jest.fn(async (p: string) => `https://signed/${p}`),
   };
-  const interpretations = { interpretSheet: jest.fn(async () => ({ result: { status: 'interpreted', model: 'claude-x', sheet: {}, interpretation }, sheet: { version: 'sheet_v3', status: 'ok' } })) };
+  const interpretations = {
+    documentOf: jest.fn(async () => drawing.document ?? null),
+    interpretSheet: jest.fn(async () => ({ result: { status: 'interpreted', model: 'claude-x', sheet: {}, interpretation }, sheet: { version: 'sheet_v3', status: 'ok', pages: drawing.pages ?? 1 } })),
+  };
   const materials = { resolveDensityKgM3: jest.fn(async () => 7930) };
   const analysisRuns = { start: jest.fn(async () => ({ ran: [] })) };
-  const audit = { record: jest.fn(async () => undefined), recordBestEffort: jest.fn(async () => undefined) };
+  // The audit trail keeps only the metadata keys listed for an action (audit-actions.ts) and drops the rest without a word: a key
+  // this service writes and the list does not name would never reach a row. Here it fails the build instead.
+  const listed = async (event: { action: string; meta?: Row }) => {
+    const allowed: readonly string[] = AUDIT_ACTIONS[event.action as AuditAction];
+    const dropped = Object.keys(event.meta ?? {}).filter(key => !allowed.includes(key));
+    if (dropped.length > 0) throw new Error(`${event.action} would lose ${dropped.join(', ')}: not in AUDIT_ACTIONS`);
+  };
+  const audit = { record: jest.fn(listed), recordBestEffort: jest.fn(listed) };
   const database = { getUserClient: () => db.client, getPrivilegedClient: () => db.client };
   const previews = { ofFile: jest.fn(async (p: string) => ({ status: 'ready', modelUrl: `https://signed/${p.replace(/\.step$/, '.stl')}` })) };
   const service = new DrawingModelsService(database as never, items as never, files as never, interpretations as never, materials as never, analysisRuns as never, audit as never, previews as never);
@@ -193,6 +213,77 @@ describe('DrawingModelsService', () => {
     await s.settle();
     expect(post).not.toHaveBeenCalled();
     expect(await s.service.latest('i1', s.caller)).toMatchObject({ status: 'not_vector', reason: 'The sizes are outlines, not text.' });
+  });
+
+  it('classes every page of the file first and keeps the record with the build: a drawing of one sheet is the part model as before', async () => {
+    const s = setup({}, { document: documentOf('vector') });
+    post = jest.spyOn(cadEngineHttp, 'post').mockResolvedValue(engine('verified', null));
+    await s.service.build('i1', s.caller);
+    await s.settle();
+
+    expect(s.interpretations.documentOf).toHaveBeenCalledTimes(1);
+    expect(s.db.rows[0].document).toMatchObject({ version: 'doc_v1', sha256: 'c'.repeat(64), pageCount: 1 });
+    const latest = await s.service.latest('i1', s.caller);
+    expect(latest).toMatchObject({ status: 'verified', adopted: true });
+    expect(latest?.document).toEqual({ pageCount: 1, read: 1, pages: [{ page: 1, class: 'vector', readable: true, pxPerMm: null, sheet: null }] });
+    expect(s.audit.recordBestEffort).toHaveBeenCalledWith(expect.objectContaining({ action: 'drawing_model.built', meta: expect.objectContaining({ status: 'verified', pages: 1, unreadSheets: 0 }) }));
+  });
+
+  it.each([
+    ['another sheet of CAD lines', { document: documentOf('vector', 'vector'), pages: 2 }, 'Only sheet 1 of the drawing was read: sheet 2 is not checked against this solid.', 1],
+    ['a sheet that is a picture and a page of notes', { document: documentOf('vector', 'bitmap', 'text_only'), pages: 3 }, 'Only sheet 1 of the drawing was read: sheets 2 and 3 are not checked against this solid.', 2],
+    ['sheets the engine could not class', { document: null, pages: 3 }, 'Only sheet 1 of the drawing was read: sheets 2 and 3 are not checked against this solid.', 2],
+    ['more pages than the sheet reader counted', { document: documentOf('vector', 'vector', 'vector'), pages: 1 }, 'Only sheet 1 of the drawing was read: sheets 2 and 3 are not checked against this solid.', 2],
+  ])('a solid the engine verified is never the part model by itself when the drawing has %s', async (_what, drawing, reason, unread) => {
+    const s = setup({}, drawing);
+    post = jest.spyOn(cadEngineHttp, 'post').mockResolvedValue(engine('verified', null));
+    await s.service.build('i1', s.caller);
+    await s.settle();
+
+    expect(await s.service.latest('i1', s.caller)).toMatchObject({ status: 'needs_review', reason, adopted: false });
+    expect(s.items.update).not.toHaveBeenCalled();
+    expect(s.analysisRuns.start).not.toHaveBeenCalled();
+    expect(s.audit.recordBestEffort).not.toHaveBeenCalledWith(expect.objectContaining({ action: 'drawing_model.adopted' }));
+    expect(s.audit.recordBestEffort).toHaveBeenCalledWith(expect.objectContaining({ action: 'drawing_model.built', meta: expect.objectContaining({ status: 'needs_review', unreadSheets: unread }) }));
+
+    // An engineer who has the whole drawing approves it: only then is it the part's model.
+    expect(await s.service.approve('i1', s.caller)).toMatchObject({ status: 'needs_review', adopted: true });
+    expect(s.analysisRuns.start).toHaveBeenCalledTimes(1);
+  });
+
+  it('a build that fails after the pages were classed still keeps what each sheet is', async () => {
+    const s = setup({}, { document: documentOf('vector', 'bitmap'), pages: 2 });
+    s.interpretations.interpretSheet.mockRejectedValueOnce(new Error('the model did not answer'));
+    post = jest.spyOn(cadEngineHttp, 'post');
+    await s.service.build('i1', s.caller);
+    await s.settle();
+
+    const latest = await s.service.latest('i1', s.caller);
+    expect(latest).toMatchObject({ status: 'failed', reason: 'The solid could not be built: build it again.' });
+    expect(latest?.document?.pages.map(page => page.class)).toEqual(['vector', 'bitmap']);
+    expect(s.audit.recordBestEffort).toHaveBeenCalledWith(expect.objectContaining({ action: 'drawing_model.built', meta: expect.objectContaining({ status: 'failed', pages: 2 }) }));
+  });
+
+  it('a second sheet that is blank holds nothing back', async () => {
+    const s = setup({}, { document: documentOf('vector', 'blank'), pages: 2 });
+    post = jest.spyOn(cadEngineHttp, 'post').mockResolvedValue(engine('verified', null));
+    await s.service.build('i1', s.caller);
+    await s.settle();
+    expect(await s.service.latest('i1', s.caller)).toMatchObject({ status: 'verified', adopted: true });
+  });
+
+  it('a drawing whose sheets are pictures is not built, and the build says what each sheet is', async () => {
+    const s = setup({}, { document: documentOf('bitmap', 'bitmap', 'bitmap') });
+    s.interpretations.interpretSheet.mockResolvedValueOnce({ result: { status: 'not_vector', reason: 'The page has no drawn lines to read: it is a picture of a drawing.', sheetVersion: 'sheet_v3' }, sheet: null } as never);
+    post = jest.spyOn(cadEngineHttp, 'post');
+    await s.service.build('i1', s.caller);
+    await s.settle();
+
+    expect(post).not.toHaveBeenCalled();
+    const latest = await s.service.latest('i1', s.caller);
+    expect(latest).toMatchObject({ status: 'not_vector', stepUrl: null });
+    expect(latest?.document?.pages).toEqual([1, 2, 3].map(page => ({ page, class: 'bitmap', readable: false, pxPerMm: 11.8, sheet: null })));
+    expect(s.audit.recordBestEffort).toHaveBeenCalledWith(expect.objectContaining({ action: 'drawing_model.built', meta: expect.objectContaining({ status: 'not_vector', pages: 3, unreadSheets: null }) }));
   });
 
   it('refuses a part with its own model, a second build while one runs, and an approval with nothing to approve', async () => {

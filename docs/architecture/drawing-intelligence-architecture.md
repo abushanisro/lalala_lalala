@@ -80,6 +80,11 @@ reason that applies. There is no record per document of which sheets are vector,
 resolution, or of whether its text is real text. The chamber's title block is real text and its views are bitmaps: the
 answer is right, but nothing says which sheets and why in a form the pages or a job can act on.
 
+*Closed by step 1 (`cad-engine/drawing3d/document.py`, `doc_v1`): every page is classed from four counts (strokes, text
+lines, the pictures that cover 2 % of the page or more, the share they cover), with each picture's pixels per millimetre
+of paper and the page's printed "SHEET n OF N". The record is kept with each build and shown on the part's model panel.
+Until step 3 reads every sheet, a solid of a drawing with other sheets that are not blank is held for an engineer.*
+
 **F4. Where a solid came from is lost at adoption.** Evidence exists for every grid line (`axis, pt, mm, tokens,
 fromScale`), for every printed size and for every view. Features have only sentences (`flags`). After adoption the STEP
 is the part's `file_3d_path` like an uploaded model: nothing in analysis, CAM, DFM or cost reads `drawing_models`. The
@@ -147,10 +152,14 @@ produce plausible sequences, not sizes that can be proven, and do not fit the po
 One record per PDF, keyed by the SHA-256 of its bytes within an organization. It is derived data: it can be thrown away
 and rebuilt from the file and the stage versions.
 
+As built in step 1 the record carries the file's SHA-256 and is kept with each build (`drawing_models.document`), not in
+a table of its own: classing a file takes about 7 ms a page, so making it again costs nothing, and nothing yet looks a
+document up by its key. Step 2 keys its jobs by that SHA-256; a table follows only if a job needs to find one.
+
 ```
 DrawingDocument
   key            organization, sha256, doc version
-  pages[]        class: vector | bitmap | mixed | text_only | blank
+  pages[]        class: vector | mixed | bitmap | outlined (lines, no text) | text_only | blank
                  why (strokes, text lines, pictures and their pixels per mm), sheet "n of N" from the title block
                  sheet (sheet_v2) when vector or mixed
   units          mm | inch | unknown, with the token that says so         (a document fact, never guessed)
@@ -259,7 +268,7 @@ One pull request each, in this order. A step ships only when its measure in sect
 | # | Change | Fixes | Done when |
 |---|---|---|---|
 | 0 | **Done.** Units read as a fact of the sheet; unknown, inferred, conflicting or mixed units can never be `verified` | F1 | inch corpus: 0 false verified |
-| 1 | Document record with a class per page and its reasons; the page says which sheets are bitmaps | F3 | every page of a mixed PDF classed; chamber: 10 of 10 `bitmap` with pixels per mm |
+| 1 | **Done.** Document record with a class per page and its reasons; the page says which sheets are bitmaps; a solid of a drawing with unread sheets is held for review | F3 | every page of a mixed PDF classed; chamber: 10 of 10 `bitmap` with pixels per mm |
 | 2 | Durable job, stage keys, interpretation reused | F5 | recovery 100 %; 1 AI call per unchanged drawing |
 | 3 | All sheets read, linked and verified; `verified` needs every sheet | F2 | a two-sheet case with a wrong detail on sheet 2 is not verified |
 | 4 | Feature ledger and model origin carried to analysis, CAM, DFM and cost | F4 | a cost made from a reviewed solid names its origin and approver |
@@ -273,7 +282,7 @@ Step 7 changes nothing about the rule that no model is made from a picture. Any 
 ## 10. Regression tests to write with each step
 
 - **Units**: the exact plate in inches is never `verified` as built today; with conversion it equals the mm solid. A sheet with no unit note and sizes that disagree with its title scale is held at review.
-- **Classification**: a page of bitmaps with real title text is `bitmap`; a vector view beside a shaded picture is `mixed`; outlined text is `text_only`; each with its counted reasons.
+- **Classification**: a page of bitmaps with real title text is `bitmap`; a vector view beside a shaded picture is `mixed`; lines whose text was turned into outlines are `outlined`; a page of notes is `text_only`; each with its counted reasons.
 - **Multi-sheet**: a section named on sheet 1 and drawn on sheet 2 is cut by its own line; a solid that differs only in a sheet 2 view is not verified; two parts in one PDF are not joined.
 - **Idempotency**: the same file built twice makes one interpretation; a build interrupted after the AI call resumes without another.
 - **Provenance**: every cut feature has a ledger row whose tokens exist on the sheet; a scale-placed feature can never read `exact`; an adopted solid's origin reaches the cost breakdown.

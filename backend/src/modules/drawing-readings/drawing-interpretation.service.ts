@@ -1,5 +1,6 @@
-import { BadGatewayException, ForbiddenException, Injectable } from '@nestjs/common';
+import { BadGatewayException, ForbiddenException, Injectable, Logger } from '@nestjs/common';
 
+import { documentOf, type DrawingDocument } from './drawing-document';
 import {
   DRAWING_INTERPRETATION_SCHEMA, DRAWING_INTERPRETATION_SYSTEM, DrawingInterpretationError, interpretationFromAi, sheetDigest,
   type DrawingInterpretation, type DrawingSheet, type ReadSheet,
@@ -24,6 +25,8 @@ const SHEET_TIMEOUT_MS = 60_000;
  */
 @Injectable()
 export class DrawingInterpretationService {
+  private readonly logger = new Logger(DrawingInterpretationService.name);
+
   constructor(private readonly ai: AiBudgetService) {}
 
   /** The sheet as the cad-engine reads it (POST /drawing/sheet). */
@@ -35,6 +38,26 @@ export class DrawingInterpretationService {
       { headers: { 'Content-Type': 'application/json', ...(key && { 'X-API-Key': key }) }, timeout: SHEET_TIMEOUT_MS, maxContentLength: 150 * 1024 * 1024 },
     );
     return response.data;
+  }
+
+  /**
+   * Every page of the drawing classed (POST /drawing/document), or null: the file is no PDF, or the engine could not say (an engine
+   * from before the route answers 404). A build goes on without the record; what is not known of the other sheets is then not blank.
+   */
+  async documentOf(pdf: Buffer): Promise<DrawingDocument | null> {
+    if (drawingFileKind(pdf) !== 'pdf') return null;
+    const key = process.env.CAD_ENGINE_API_KEY || '';
+    try {
+      const response = await cadEngineHttp.post<unknown>(
+        `${process.env.CAD_ENGINE_URL || DEFAULT_CAD_ENGINE_URL}/drawing/document`,
+        { pdfBase64: pdf.toString('base64') },
+        { headers: { 'Content-Type': 'application/json', ...(key && { 'X-API-Key': key }) }, timeout: SHEET_TIMEOUT_MS, maxContentLength: 150 * 1024 * 1024 },
+      );
+      return documentOf(response.data);
+    } catch (failure) {
+      this.logger.warn(`The drawing's pages could not be classed: ${failure instanceof Error ? failure.message : String(failure)}`);
+      return null;
+    }
   }
 
   async interpret(file: { buffer: Buffer }, caller: AiCaller): Promise<DrawingInterpretationResult> {

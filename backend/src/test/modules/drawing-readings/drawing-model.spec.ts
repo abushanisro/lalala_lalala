@@ -69,6 +69,34 @@ describe('a solid built from a drawing', () => {
     expect(builtStatus(verified(unknown), { review: ['t9 is a reference size'] }).reason).toBe('The drawing does not state its unit');
   });
 
+  it('is never verified when the drawing has sheets that were not read', () => {
+    expect(builtStatus(verified(mm), { review: [] }, [])).toEqual({ status: 'verified', reason: null });
+    expect(builtStatus(verified(mm), { review: [] }, [2, 3]))
+      .toEqual({ status: 'needs_review', reason: 'Only sheet 1 of the drawing was read: sheets 2 and 3 are not checked against this solid.' });
+    expect(builtStatus(verified(inch), { review: ['t9 is a reference size'] }, [2]).reason).toBe('Only sheet 1 of the drawing was read: sheet 2 is not checked against this solid.');
+  });
+
+  it("the verifier's reason and the unit's come before the sheets'", () => {
+    expect(builtStatus({ status: 'needs_review', reason: 'the solid weighs 12 g, the sheet prints 11 g' }, { review: [] }, [2]).reason).toBe('the solid weighs 12 g, the sheet prints 11 g');
+    expect(builtStatus(verified({ ...mm, status: 'unknown', ok: false, why: 'Nothing on the sheet says its unit' }), { review: [] }, [2]).reason).toBe('Nothing on the sheet says its unit');
+  });
+
+  it('answers the document with the build: each sheet and what it is', () => {
+    const document = {
+      version: 'doc_v1', sha256: 'b'.repeat(64), pageCount: 2, classed: 2,
+      pages: [
+        { page: 1, class: 'vector' as const, readable: true, widthMm: 420, heightMm: 297, sheet: { n: 1, of: 2 }, why: { strokes: 587, chords: 2833, textLines: 133, pictures: 0, pictureShare: 0, pxPerMm: null }, pictures: [] },
+        { page: 2, class: 'bitmap' as const, readable: false, widthMm: 420, heightMm: 297, sheet: { n: 2, of: 2 }, why: { strokes: 0, chords: 0, textLines: 27, pictures: 1, pictureShare: 0.6, pxPerMm: 11.8 }, pictures: [] },
+      ],
+    };
+    expect(drawingModelView(row({ document }), {}, { stepUrl: null, preview: null }).document).toEqual({
+      pageCount: 2, read: 1,
+      pages: [{ page: 1, class: 'vector', readable: true, pxPerMm: null, sheet: { n: 1, of: 2 } }, { page: 2, class: 'bitmap', readable: false, pxPerMm: 11.8, sheet: { n: 2, of: 2 } }],
+    });
+    expect(drawingModelView(row(), {}, { stepUrl: null, preview: null }).document).toBeNull();
+    expect(drawingModelView(row({ document: { pages: 'ten' } as never }), {}, { stepUrl: null, preview: null }).document).toBeNull();
+  });
+
   it('answers the unit with the solid: what it is, whether it was converted, and whether it is confirmed', () => {
     const view = (units?: Partial<DrawingUnits>) => drawingModelView(row({ verification: { units } }), {}, { stepUrl: null, preview: null }).units;
     expect(view(inch)).toEqual({ unit: 'inch', status: 'stated', converted: true, confirmed: true, why: 'The drawing states inches (t4)' });

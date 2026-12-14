@@ -11,9 +11,11 @@ export const AUDIT_ACTIONS = {
   'upload.approved': ['fileName', 'bomId'],
   // a solid was built from a part's vector PDF drawing and measured against it (modules/drawing-readings/drawing-models.service.ts);
   // an engineer approved one the verifier left for review; a solid became the part's 3D model (verified, or approved)
-  'drawing_model.built': ['drawingModelId', 'status', 'builder', 'verifier'],
-  'drawing_model.approved': ['drawingModelId', 'mismatches', 'review'],
-  'drawing_model.adopted': ['drawingModelId', 'status'],
+  // with each: the drawing's unit as the solid carries it (mm or inch, how it was decided, whether its sizes were converted and whether
+  // it is confirmed); with a build also the file's page count and how many of its sheets the solid was not checked against
+  'drawing_model.built': ['drawingModelId', 'status', 'builder', 'verifier', 'unit', 'unitStatus', 'unitConverted', 'unitConfirmed', 'pages', 'unreadSheets'],
+  'drawing_model.approved': ['drawingModelId', 'mismatches', 'review', 'unit', 'unitStatus', 'unitConverted', 'unitConfirmed'],
+  'drawing_model.adopted': ['drawingModelId', 'status', 'approved', 'unit', 'unitStatus', 'unitConverted', 'unitConfirmed'],
   'casting_analysis.requested': ['bomItemId', 'reused', 'drawDirection'],
   // an engineer fixed (or released) the draw axis of a sand-cast part; the reason is the engineer's own words
   'casting_draw_direction.set': ['axis', 'reason', 'previousAxis'],

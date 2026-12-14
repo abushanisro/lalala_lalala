@@ -1,6 +1,7 @@
 import { BadRequestException, ConflictException, HttpException, Injectable, InternalServerErrorException, Logger } from '@nestjs/common';
 import { isAxiosError } from 'axios';
 
+import { unreadSheets, type DrawingDocument } from './drawing-document';
 import { DRAWING_INTERPRETER_VERSION, type DrawingInterpretation, type ReadSheet } from './drawing-interpretation';
 import { DrawingInterpretationService } from './drawing-interpretation.service';
 import {
@@ -32,6 +33,11 @@ function unitsMeta(row: Pick<DrawingModelRow, 'verification'>): { unit: string |
   return { unit: units?.unit ?? null, unitStatus: units?.status ?? null, unitConverted: units?.converted === true, unitConfirmed: unitsConfirmed(units) };
 }
 
+/** The drawing's sheets as the audit keeps them with a build: how many the file has, and how many of them nothing was checked against. */
+function sheetsMeta(document: DrawingDocument | null | undefined, unread: number[] | null): { pages: number | null; unreadSheets: number | null } {
+  return { pages: document?.pageCount ?? null, unreadSheets: unread ? unread.length : null };
+}
+
 /**
  * A part's solid built from its vector PDF drawing (drawing-model.ts): the sheet read and interpreted (stage 2, one AI call from the
  * caller's budget), the body built and measured against the sheet by the cad-engine (stages 3 and 4), one drawing_models row per build.
@@ -43,6 +49,9 @@ function unitsMeta(row: Pick<DrawingModelRow, 'verification'>): { unit: string |
  * The drawing's unit travels with the solid: the engine's unit record is kept in the build's verification, answered with every read of
  * the build, and written into the audit of the build, the approval and the adoption. No solid is adopted without an approval unless
  * its unit is confirmed (drawing-model.ts unitsConfirmed), whatever status it carries.
+ *
+ * Every page of the drawing file is classed first (drawing-document.ts) and the record is kept with the build, whatever becomes of it.
+ * A solid is built from one sheet: when the file has other sheets that are not blank, it is held for an engineer.
  */
 @Injectable()
 export class DrawingModelsService {
@@ -108,17 +117,20 @@ export class DrawingModelsService {
   private async run(row: DrawingModelRow, item: BOMItemResponseDto, caller: Caller): Promise<void> {
     let status: DrawingModelStatus = 'failed';
     let reason: string | null = 'The solid could not be built: build it again.';
+    // What each page of the file is: kept with the build whatever becomes of it, also when a later stage fails.
+    let document: DrawingDocument | null = null;
     try {
       const pdf = await this.files.download(item.file2dPath!);
       if (!pdf) return void (await this.finish(row, caller, { status: 'failed', reason: "This part's drawing is not in file storage. Upload it again on the part." }));
 
+      document = await this.interpretations.documentOf(pdf);
       const { result, sheet } = await this.interpretations.interpretSheet({ buffer: pdf }, caller);
       if (result.status === 'not_vector' || !sheet) {
         status = 'not_vector';
-        return void (await this.finish(row, caller, { status, reason: result.status === 'not_vector' ? result.reason : 'The drawing could not be read.', sheet_version: result.status === 'not_vector' ? result.sheetVersion : null }));
+        return void (await this.finish(row, caller, { document, status, reason: result.status === 'not_vector' ? result.reason : 'The drawing could not be read.', sheet_version: result.status === 'not_vector' ? result.sheetVersion : null }));
       }
       const interpretation = result.interpretation;
-      const versions = { sheet_version: sheet.version, interpreter: DRAWING_INTERPRETER_VERSION, interpretation_model: result.model, interpretation };
+      const versions = { document, sheet_version: sheet.version, interpreter: DRAWING_INTERPRETER_VERSION, interpretation_model: result.model, interpretation };
       if (!interpretation.isPartDrawing) {
         status = 'not_built';
         return void (await this.finish(row, caller, { ...versions, status, reason: 'The drawing is not the drawing of one part.' }));
@@ -139,13 +151,15 @@ export class DrawingModelsService {
       );
       // Its mesh is made now, by the queue that prepares every stored model, so the solid can be looked at as soon as it is done.
       void this.preview(stored.storagePath, caller);
-      const judged = builtStatus(built, interpretation);
+      // The solid is built from one sheet: the file's other sheets that are not blank were checked against nothing.
+      const unread = unreadSheets(document, sheet.pages);
+      const judged = builtStatus(built, interpretation, unread);
       status = judged.status;
       reason = judged.reason;
       const done = await this.finish(row, caller, {
         ...versions, status, reason, builder_version: built.version, verifier_version: built.verification.version ?? null,
         verification: built.verification, evidence: built.coordinates, flags: built.flags, measured: built.measured, step_path: stored.storagePath,
-      });
+      }, unread);
       // A verified solid is the part's model at once, if the part still has the drawing it was built from and no model of its own.
       // Its unit must be confirmed in the record that was kept: a solid of the wrong size is wrong for every consumer after this line.
       if (done.status === 'verified' && unitsConfirmed(done.verification?.units)) {
@@ -156,7 +170,7 @@ export class DrawingModelsService {
       this.logger.warn(`Drawing model ${row.id} failed: ${failure instanceof Error ? failure.message : failure}`);
       // A refusal the caller can act on (the AI budget spent, files not to be sent to the AI) is said as it is.
       if (failure instanceof HttpException && failure.getStatus() < 500) reason = failure.message;
-      await this.finish(row, caller, { status: 'failed', reason }).catch(() => undefined);
+      await this.finish(row, caller, { status: 'failed', reason, ...(document ? { document } : {}) }).catch(() => undefined);
     }
   }
 
@@ -182,7 +196,7 @@ export class DrawingModelsService {
     }
   }
 
-  private async finish(row: DrawingModelRow, caller: Caller, patch: Record<string, unknown>): Promise<DrawingModelRow> {
+  private async finish(row: DrawingModelRow, caller: Caller, patch: Record<string, unknown>, unread: number[] | null = null): Promise<DrawingModelRow> {
     const { data, error } = await this.writer().from('drawing_models').update({ ...patch, finished_at: new Date().toISOString() })
       .eq('id', row.id).select(DRAWING_MODEL_COLUMNS).single();
     if (error || !data) throw new InternalServerErrorException('The build could not be kept.');
@@ -190,7 +204,7 @@ export class DrawingModelsService {
       action: 'drawing_model.built', targetType: 'bom_item', targetId: row.bom_item_id, organizationId: caller.organizationId, actor: { kind: 'user', userId: caller.userId },
       meta: {
         drawingModelId: row.id, status: String(patch.status), builder: (patch.builder_version as string | undefined) ?? null, verifier: (patch.verifier_version as string | undefined) ?? null,
-        ...unitsMeta(data as unknown as DrawingModelRow),
+        ...unitsMeta(data as unknown as DrawingModelRow), ...sheetsMeta(patch.document as DrawingDocument | null | undefined, unread),
       },
     });
     return data as unknown as DrawingModelRow;
