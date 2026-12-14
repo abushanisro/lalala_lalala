@@ -219,6 +219,12 @@ const bomItemKeys = {
 };
 
 /**
+ * The most items one request of the list returns (the API's own page limit). A BOM's screens ask for this many: the list's own
+ * default is 50, and a BOM of more parts than that was cut short without a word.
+ */
+export const BOM_ITEMS_PAGE_MAX = 1000;
+
+/**
  * Hook to fetch BOM items for a specific BOM
  */
 export function useBOMItems(bomId?: string) {
@@ -226,7 +232,7 @@ export function useBOMItems(bomId?: string) {
     queryKey: bomItemKeys.list(bomId),
     queryFn: async () => {
       if (!bomId) return { items: [] };
-      return apiClient.get<{ items: BOMItem[] }>(`/bom-items?bomId=${bomId}`);
+      return apiClient.get<{ items: BOMItem[] }>(`/bom-items?bomId=${encodeURIComponent(bomId)}&limit=${BOM_ITEMS_PAGE_MAX}`);
     },
     enabled: useAuthEnabledWith(!!bomId),
     staleTime: 2 * 60 * 1000, // Fresh for 2 minutes - medium-changing data

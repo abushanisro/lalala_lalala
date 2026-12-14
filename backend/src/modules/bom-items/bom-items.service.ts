@@ -15,6 +15,9 @@ import { MaterialResolutionService } from './services/material-resolution.servic
 import { orIlikeContains } from '../../common/db/postgrest-filter';
 
 /** Refusal when a BOM item is still used by a production lot the caller does not own (BOMItemsService.remove). */
+/** What a search of the BOM items reads: a part is found by its name, its part number or its description. */
+const BOM_ITEM_SEARCH_COLUMNS = ['name', 'part_number', 'description'];
+
 export const IN_ANOTHER_MEMBERS_LOT =
   'This part is used in a production lot owned by another member; remove it from that lot first, or ask an organization admin to force the delete';
 
@@ -156,55 +159,32 @@ export class BOMItemsService {
 
     const client = this.databaseService.getUserClient(accessToken);
 
-    let query = client
-      .from('bom_items')
-      .select(BOM_ITEM_DTO_COLUMNS)
-      .order('created_at', { ascending: false });
-
-    // Apply filters
-    if (bomId) {
-      query = query.eq('bom_id', bomId);
-      this.logger.log(`Filtering BOM items for BOM ID: ${bomId}`);
-    }
-    if (search) {
-      query = query.or(orIlikeContains(['part_number', 'description'], search));
-    }
-    if (itemType) {
-      query = query.eq('item_type', itemType);
-    }
-
-    // Get total count with same filters
-    let countQuery = client
-      .from('bom_items')
-      .select('*', { count: 'exact', head: true });
-
-    if (bomId) countQuery = countQuery.eq('bom_id', bomId);
-    if (search) countQuery = countQuery.or(orIlikeContains(['part_number', 'description'], search));
-    if (itemType) countQuery = countQuery.eq('item_type', itemType);
-
-    const { count } = await countQuery;
-
-    // Apply pagination
+    // One request for the page and for the count of everything that matches: PostgREST counts on the select it answers.
+    let query = client.from('bom_items').select(BOM_ITEM_DTO_COLUMNS, { count: 'exact' });
+    if (bomId) query = query.eq('bom_id', bomId);
+    if (search) query = query.or(orIlikeContains(BOM_ITEM_SEARCH_COLUMNS, search));
+    if (itemType) query = query.eq('item_type', itemType);
     const offset = (page - 1) * limit;
-    query = query.range(offset, offset + limit - 1);
-
-    const { data, error } = await query;
-
-    this.logger.log(`Query results: Found ${data?.length || 0} BOM items for BOM ID: ${bomId}`);
-    
-    // Additional debug: Check if the BOM exists but has no items
-    if (bomId && (!data || data.length === 0)) {
-      const { data: bomCheck } = await client.from('boms').select('id, name').eq('id', bomId).single();
-      if (bomCheck) {
-        this.logger.log(`BOM exists but has no items: ${bomCheck.name} (${bomCheck.id})`);
-      } else {
-        this.logger.log(`BOM not found with ID: ${bomId}`);
+    const paged = await query
+      // Newest first; the id breaks a tie, so items made in the same instant keep one order from page to page.
+      .order('created_at', { ascending: false })
+      .order('id', { ascending: true })
+      .range(offset, offset + limit - 1);
+    let { data, count } = paged;
+    if (paged.error) {
+      // A page past the last one is an empty page, not a failure (PostgREST refuses the range when it counts: PGRST103).
+      if (paged.error.code !== 'PGRST103') {
+        this.logger.error(`Error fetching BOM items: ${paged.error.message}`);
+        throw new InternalServerErrorException(`Failed to fetch BOM items: ${paged.error.message}`);
       }
-    }
-    
-    if (error) {
-      this.logger.error(`Error fetching BOM items: ${error.message}`);
-      throw new InternalServerErrorException(`Failed to fetch BOM items: ${error.message}`);
+      let countQuery = client.from('bom_items').select('id', { count: 'exact', head: true });
+      if (bomId) countQuery = countQuery.eq('bom_id', bomId);
+      if (search) countQuery = countQuery.or(orIlikeContains(BOM_ITEM_SEARCH_COLUMNS, search));
+      if (itemType) countQuery = countQuery.eq('item_type', itemType);
+      const counted = await countQuery;
+      if (counted.error) throw new InternalServerErrorException(`Failed to fetch BOM items: ${counted.error.message}`);
+      data = [];
+      count = counted.count;
     }
 
     // Transform database rows to DTOs
@@ -576,22 +556,27 @@ export class BOMItemsService {
     return BOMItemResponseDto.fromDatabase(row);
   }
 
+  /**
+   * The picture of a part captured from its 3D model, kept on the item. The caller must be able to write the item (row level security
+   * decides): an item that is not theirs to write, or does not exist, is not found, and a write that fails is an error, never "ok".
+   */
   async updateThumbnailUrl(
     id: string,
     thumbnailUrl: string,
     accessToken?: string,
-  ): Promise<{ ok: boolean }> {
-    this.logger.log(`Updating thumbnail for BOM item: ${id}`);
-    const { error } = await this.databaseService
+  ): Promise<{ ok: true }> {
+    const { data, error } = await this.databaseService
       .getUserClient(accessToken)
       .from('bom_items')
       .update({ thumbnail_url: thumbnailUrl, updated_at: new Date().toISOString() })
-      .eq('id', id);
+      .eq('id', id)
+      .select('id');
     if (error) {
-      this.logger.error(`Error updating thumbnail: ${error.message}`);
-      // Not fatal — log and continue
+      this.logger.error(`BOM item ${id}: could not save its thumbnail: ${error.message}`);
+      throw new InternalServerErrorException(`Failed to save the thumbnail: ${error.message}`);
     }
-    return { ok: !error };
+    if (!(data as unknown[] | null)?.length) throw new NotFoundException(`BOM item with ID ${id} not found`);
+    return { ok: true };
   }
 
   /**
@@ -641,39 +626,28 @@ export class BOMItemsService {
     return BOMItemResponseDto.fromDatabase(row);
   }
 
+  /**
+   * The order of items in their BOM, saved in one statement: reorder_bom_items() (migration 1251) takes the list as data, never as
+   * SQL text, runs as the caller (row level security decides which items they may write) and changes all of them or none. An item
+   * that is not there, or not the caller's to write, refuses the whole list.
+   */
   async updateSortOrder(
-    items: Array<{ id: string; sortOrder: number }>,
-    userId?: string,
+    items: readonly { id: string; sortOrder: number }[],
+    _userId?: string,
     accessToken?: string,
   ): Promise<{ updated: number }> {
-    this.logger.log(`Updating sort order for ${items.length} BOM items`);
-
-    const client = this.databaseService.getUserClient(accessToken);
-    
-    // Use batch update with single query instead of N+1 pattern
-    try {
-      // Create case-when statements for batch update
-      const caseStatements = items.map(item => 
-        `WHEN id = '${item.id}' THEN ${item.sortOrder}`
-      ).join(' ');
-      
-      const itemIds = items.map(item => `'${item.id}'`).join(',');
-      
-      const { error, count } = await client.rpc('batch_update_sort_order', {
-        case_statements: caseStatements,
-        item_ids: itemIds
-      });
-
-      if (error) {
-        this.logger.error(`Error batch updating sort order: ${error.message}`);
-        return { updated: 0 };
-      }
-
-      return { updated: count || items.length };
-    } catch (error) {
-      this.logger.error(`Error in batch sort order update: ${error}`);
-      return { updated: 0 };
+    const reply = await this.databaseService
+      .getUserClient(accessToken)
+      .rpc('reorder_bom_items', { p_items: items.map((item) => ({ id: item.id, sort_order: item.sortOrder })) });
+    const error = reply.error;
+    if (error) {
+      if (error.code === 'P0002') throw new NotFoundException('One or more of the BOM items were not found: no order was changed.');
+      if (error.code === '22023') throw new BadRequestException(error.message);
+      if (error.code === '42501') throw new ForbiddenException('Insufficient permissions to reorder these BOM items');
+      this.logger.error(`Could not reorder ${items.length} BOM items: ${error.message}`);
+      throw new InternalServerErrorException(`Failed to reorder the BOM items: ${error.message}`);
     }
+    return { updated: Number(reply.data as unknown) };
   }
 
   /**
@@ -916,56 +890,6 @@ export class BOMItemsService {
     }
 
     return data.bom_id;
-  }
-
-  async checkDeleteDependencies(
-    id: string,
-    userId?: string,
-    accessToken?: string,
-  ): Promise<{ canDelete: boolean; blockers: string[]; itemName: string }> {
-    this.logger.log(`Checking delete dependencies for BOM item: ${id}`);
-
-    const client = this.databaseService.getUserClient(accessToken);
-    const blockers: string[] = [];
-    
-    // Get item info
-    const { data: itemData, error: fetchError } = await client
-      .from('bom_items')
-      .select('part_number')
-      .eq('id', id)
-      .single();
-
-    if (fetchError) {
-      throw new NotFoundException(`BOM item with ID ${id} not found`);
-    }
-
-    const itemName = itemData?.part_number || 'Unknown';
-
-    // Check production lot materials
-    const { count: prodCount } = await client
-      .from('production_lot_materials')
-      .select('*', { count: 'exact', head: true })
-      .eq('bom_item_id', id);
-
-    if (prodCount && prodCount > 0) {
-      blockers.push(`${prodCount} production lot material(s)`);
-    }
-
-    // Check child items
-    const { count: childCount } = await client
-      .from('bom_items')
-      .select('*', { count: 'exact', head: true })
-      .eq('parent_item_id', id);
-
-    if (childCount && childCount > 0) {
-      blockers.push(`${childCount} child item(s)`);
-    }
-
-    return {
-      canDelete: blockers.length === 0,
-      blockers,
-      itemName
-    };
   }
 
   async getProjectIdForBOM(
