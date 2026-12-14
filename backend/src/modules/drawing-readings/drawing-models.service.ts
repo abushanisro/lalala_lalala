@@ -117,12 +117,13 @@ export class DrawingModelsService {
   private async run(row: DrawingModelRow, item: BOMItemResponseDto, caller: Caller): Promise<void> {
     let status: DrawingModelStatus = 'failed';
     let reason: string | null = 'The solid could not be built: build it again.';
+    // What each page of the file is: kept with the build whatever becomes of it, also when a later stage fails.
+    let document: DrawingDocument | null = null;
     try {
       const pdf = await this.files.download(item.file2dPath!);
       if (!pdf) return void (await this.finish(row, caller, { status: 'failed', reason: "This part's drawing is not in file storage. Upload it again on the part." }));
 
-      // What each page of the file is, before anything is read from it: kept with the build whatever becomes of it.
-      const document = await this.interpretations.documentOf(pdf);
+      document = await this.interpretations.documentOf(pdf);
       const { result, sheet } = await this.interpretations.interpretSheet({ buffer: pdf }, caller);
       if (result.status === 'not_vector' || !sheet) {
         status = 'not_vector';
@@ -169,7 +170,7 @@ export class DrawingModelsService {
       this.logger.warn(`Drawing model ${row.id} failed: ${failure instanceof Error ? failure.message : failure}`);
       // A refusal the caller can act on (the AI budget spent, files not to be sent to the AI) is said as it is.
       if (failure instanceof HttpException && failure.getStatus() < 500) reason = failure.message;
-      await this.finish(row, caller, { status: 'failed', reason }).catch(() => undefined);
+      await this.finish(row, caller, { status: 'failed', reason, ...(document ? { document } : {}) }).catch(() => undefined);
     }
   }
 

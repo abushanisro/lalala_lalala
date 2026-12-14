@@ -1,6 +1,7 @@
 import { BadRequestException } from '@nestjs/common';
 
 import { DrawingModelsService } from '../../../modules/drawing-readings/drawing-models.service';
+import { AUDIT_ACTIONS, type AuditAction } from '../../../common/audit/audit-actions';
 import { cadEngineHttp } from '../../../common/resilience/engine-http';
 
 type Row = Record<string, unknown>;
@@ -78,7 +79,14 @@ function setup(part: Row = {}, drawing: { document?: Row | null; pages?: number 
   };
   const materials = { resolveDensityKgM3: jest.fn(async () => 7930) };
   const analysisRuns = { start: jest.fn(async () => ({ ran: [] })) };
-  const audit = { record: jest.fn(async () => undefined), recordBestEffort: jest.fn(async () => undefined) };
+  // The audit trail keeps only the metadata keys listed for an action (audit-actions.ts) and drops the rest without a word: a key
+  // this service writes and the list does not name would never reach a row. Here it fails the build instead.
+  const listed = async (event: { action: string; meta?: Row }) => {
+    const allowed: readonly string[] = AUDIT_ACTIONS[event.action as AuditAction];
+    const dropped = Object.keys(event.meta ?? {}).filter(key => !allowed.includes(key));
+    if (dropped.length > 0) throw new Error(`${event.action} would lose ${dropped.join(', ')}: not in AUDIT_ACTIONS`);
+  };
+  const audit = { record: jest.fn(listed), recordBestEffort: jest.fn(listed) };
   const database = { getUserClient: () => db.client, getPrivilegedClient: () => db.client };
   const previews = { ofFile: jest.fn(async (p: string) => ({ status: 'ready', modelUrl: `https://signed/${p.replace(/\.step$/, '.stl')}` })) };
   const service = new DrawingModelsService(database as never, items as never, files as never, interpretations as never, materials as never, analysisRuns as never, audit as never, previews as never);
@@ -241,6 +249,19 @@ describe('DrawingModelsService', () => {
     // An engineer who has the whole drawing approves it: only then is it the part's model.
     expect(await s.service.approve('i1', s.caller)).toMatchObject({ status: 'needs_review', adopted: true });
     expect(s.analysisRuns.start).toHaveBeenCalledTimes(1);
+  });
+
+  it('a build that fails after the pages were classed still keeps what each sheet is', async () => {
+    const s = setup({}, { document: documentOf('vector', 'bitmap'), pages: 2 });
+    s.interpretations.interpretSheet.mockRejectedValueOnce(new Error('the model did not answer'));
+    post = jest.spyOn(cadEngineHttp, 'post');
+    await s.service.build('i1', s.caller);
+    await s.settle();
+
+    const latest = await s.service.latest('i1', s.caller);
+    expect(latest).toMatchObject({ status: 'failed', reason: 'The solid could not be built: build it again.' });
+    expect(latest?.document?.pages.map(page => page.class)).toEqual(['vector', 'bitmap']);
+    expect(s.audit.recordBestEffort).toHaveBeenCalledWith(expect.objectContaining({ action: 'drawing_model.built', meta: expect.objectContaining({ status: 'failed', pages: 2 }) }));
   });
 
   it('a second sheet that is blank holds nothing back', async () => {
