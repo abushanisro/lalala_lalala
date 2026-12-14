@@ -44,6 +44,31 @@ interface ActiveRun {
   startedAt: number;
   doing: 'model' | 'drawing' | 'casting' | 'cam' | 'cost' | 'waiting';
   engine: (CadAnalysisProgress & { at: number }) | null;
+  /** Each stage the run has entered, with when: what its time went on is said when it ends (runAccount). */
+  stages: { doing: ActiveRun['doing']; at: number }[];
+}
+
+/** The run moves to another stage. */
+function enter(run: ActiveRun, doing: ActiveRun['doing'], now: number = Date.now()): void {
+  run.doing = doing;
+  run.stages.push({ doing, at: now });
+}
+
+/**
+ * Where a run's time went, stage by stage, as one log line: "ready in 175.2 s: model 12.1 s, cam 142.3 s, cost 20.8 s". A run that
+ * took minutes is answered from this line (the engine's analysis, its CAM planning, a wait for an engine that did not answer) instead
+ * of from guesses: a 12-minute run of 2026-12-14 was three ten-minute waits on a dead engine, and nothing said so in one place.
+ */
+export function runAccount(run: Pick<ActiveRun, 'startedAt' | 'stages'>, outcome: string, endedAt: number): string {
+  const spent = new Map<string, number>();
+  run.stages.forEach((stage, i) => {
+    const until = run.stages[i + 1]?.at ?? endedAt;
+    spent.set(stage.doing, (spent.get(stage.doing) ?? 0) + (until - stage.at));
+  });
+  const seconds = (ms: number) => `${(ms / 1000).toFixed(1)} s`;
+  const stages = [...spent].filter(([, ms]) => ms >= 50).map(([doing, ms]) => `${doing} ${seconds(ms)}`).join(', ');
+  const tries = run.stages.filter((stage) => stage.doing === 'waiting').length + 1;
+  return `${outcome} in ${seconds(endedAt - run.startedAt)}${stages ? `: ${stages}` : ''}${tries > 1 ? ` (${tries} tries)` : ''}`;
 }
 
 const DOING: Readonly<Record<Exclude<ActiveRun['doing'], 'model'>, string>> = {
@@ -116,9 +141,21 @@ export class AnalysisRunService {
     const running = this.inFlight.get(input.bomItemId);
     if (running) return running;
     this.failures.delete(input.bomItemId);
-    const active: ActiveRun = { runId: randomUUID(), startedAt: Date.now(), doing: 'model', engine: null };
+    const startedAt = Date.now();
+    const active: ActiveRun = { runId: randomUUID(), startedAt, doing: 'model', engine: null, stages: [{ doing: 'model', at: startedAt }] };
     this.active.set(input.bomItemId, active);
-    const run = this.settled(input, active).finally(() => {
+    const said = (outcome: string) => `Analysis run ${active.runId} of ${input.bomItemId}: ${runAccount(active, outcome, Date.now())}`;
+    const run = this.settled(input, active).then(
+      (result) => {
+        const ran = result.ran.length > 0 ? result.ran.join(' + ') : 'nothing to run';
+        this.logger.log(said(result.status.ready ? `ready (${ran})` : `still missing ${result.status.missing.join(', ')} (${ran})`));
+        return result;
+      },
+      (error: unknown) => {
+        this.logger.warn(said(`failed (${error instanceof Error ? error.message : String(error)})`));
+        throw error;
+      },
+    ).finally(() => {
       this.inFlight.delete(input.bomItemId);
       this.active.delete(input.bomItemId);
     });
@@ -188,9 +225,9 @@ export class AnalysisRunService {
       }
       this.logger.warn(`Analysis run of ${input.bomItemId} is tried again in ${wait / 1000} s: ${this.failures.get(input.bomItemId)?.reason}`);
       this.failures.delete(input.bomItemId);
-      active.doing = 'waiting';
+      enter(active, 'waiting');
       await this.pause(wait);
-      active.doing = 'model';
+      enter(active, 'model');
       active.engine = null;
     }
   }
@@ -221,7 +258,7 @@ export class AnalysisRunService {
     // 2. The drawing is read when there is a PDF that has not been read, or when the features were just redone. It is optional: a drawing that
     // cannot be read never undoes the geometry analysis.
     if (item.file2dPath?.toLowerCase().endsWith('.pdf') && (status.drawing === 'none' || ran.includes('cad_features'))) {
-      active.doing = 'drawing';
+      enter(active, 'drawing');
       try {
         await this.reanalysis.analyzeDrawing(bomItemId, userId, token);
         ran.push('drawing');
@@ -232,7 +269,7 @@ export class AnalysisRunService {
 
     // 3. Whether the part also needs its casting analysis is the family's call, now that the features have decided the family.
     if (status.missing.includes('casting_analysis') && (status.casting === 'none' || status.casting === 'failed')) {
-      active.doing = 'casting';
+      enter(active, 'casting');
       try {
         await this.casting.request(input);
         ran.push('casting_analysis');
@@ -254,7 +291,7 @@ export class AnalysisRunService {
     // (2026-12-14).
     const familyChanged = ran.includes('cad_features') && (item.familyClassification ?? null) !== familyGiven;
     if (status.missing.includes('cam_programs') && !status.missing.includes('cad_features')) {
-      active.doing = 'cam';
+      enter(active, 'cam');
       const part = { id: bomItemId, userId, organizationId: input.organizationId, token };
       try {
         await runWithRequestAuth({ accessToken: token, userId, organizationId: input.organizationId }, () =>
@@ -273,7 +310,7 @@ export class AnalysisRunService {
     status = await this.statuses.forItem(item, token);
     let costFailure: { reason: string; retryable: boolean } | null = null;
     if (!input.leaveCostToCaller && status.missing.length === 1 && status.missing[0] === 'applied_cost') {
-      active.doing = 'cost';
+      enter(active, 'cost');
       try {
         await runWithRequestAuth({ accessToken: token, userId, organizationId: input.organizationId }, () =>
           this.scenarios.reapply({ bomItemId, userId, organizationId: input.organizationId, token, ...(familyChanged ? { familyChanged } : {}) }));

@@ -632,6 +632,39 @@ describe("a zip planned before anything was created, on Create", () => {
     return s;
   }
 
+  /** A server that keeps a part's scenario when asked (PUT /bom-items/:id/scenario), told as one more call. */
+  const keeping = (s: ReturnType<typeof server>, refuse = false) => {
+    s.api.keepScenario = (id, scenario) => {
+      s.calls.push(`keep ${id} ${scenario.location} ${scenario.materialGrade} vol ${scenario.annualVolume ?? "-"} life ${scenario.productionLifeYears ?? "-"}${"route" in scenario ? " WITH A ROUTE" : ""}`);
+      return refuse ? Promise.reject(new Error("not just now")) : Promise.resolve(null);
+    };
+    return s;
+  };
+
+  it("keeps what was decided for each part of a CAD file with the part before its analysis: the material, the quantity and the place are the part's whatever the analysis does", async () => {
+    const s = keeping(approving("analyse F1"));
+    const { result } = await run(planned(), s, ["liner.zip"]);
+    expect(s.calls.slice(5)).toEqual([
+      "group S1 Die Casting", "keep S1 India Generic Aluminum, AA 380 vol 5000 life 5", "analyse S1", "apply S1 India auto Generic Aluminum, AA 380 vol 5000 batch - life 5",
+      // Its analysis fails: the part is not costed, and it already holds what was decided for it.
+      "group F1 Machining", "keep F1 India Aluminum, ANSI 6061 vol 5000 life 5", "analyse F1",
+    ]);
+    expect(result.parts.map(p => p.costed)).toEqual([true, false]);
+  });
+
+  it("costs the part all the same when its scenario could not be kept first: the costing writes it", async () => {
+    const s = keeping(approving(), true);
+    const { result } = await run(planned(), s, ["liner.zip"]);
+    expect(result.parts.map(p => p.costed)).toEqual([true, true]);
+    expect(s.calls.filter(call => call.startsWith("apply"))).toHaveLength(2);
+  });
+
+  it("keeps the scenario of a part made from a drawing and its model before that part's analysis too", async () => {
+    const s = keeping(server());
+    await run(plan(), s);
+    expect(s.calls.slice(4)).toEqual(["group I1 Machining", "keep I1 India Aluminum, ANSI 6061 vol 5000 life -", "analyse I1", "apply I1 India auto Aluminum, ANSI 6061 vol 5000 batch -"]);
+  });
+
   it("puts the read file in the BOM instead of importing it again, and costs every part as the plan says, the assembly by its parts", async () => {
     const s = approving();
     const { result, events } = await run(planned(), s, ["liner.zip"]);

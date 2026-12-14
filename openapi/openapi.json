@@ -5290,6 +5290,38 @@
         ],
         "type": "object"
       },
+      "KeepScenarioDto": {
+        "properties": {
+          "annualVolume": {
+            "description": "Written to the item before the batch size is resolved from it.",
+            "type": "number"
+          },
+          "batchSize": {
+            "description": "A number fixes the batch size; null returns it to the one derived from the annual volume; omitted leaves it as it is.",
+            "nullable": true,
+            "type": "object"
+          },
+          "location": {
+            "description": "The Digital Factory. Required: an apply prices and persists against it.",
+            "type": "string"
+          },
+          "materialGrade": {
+            "description": "The material grade to cost. Its Raw Material cost record is made (or kept when still right) from the engine's results.",
+            "type": "string"
+          },
+          "productionLifeYears": {
+            "type": "number"
+          },
+          "scenarioPatch": {
+            "description": "Other scenario keys to merge in one step (processRouting, dieCastingProcess, currency and ask price...). appliedScenario is reserved.",
+            "type": "object"
+          }
+        },
+        "required": [
+          "location"
+        ],
+        "type": "object"
+      },
       "LotVendorAssignmentResponseDto": {
         "properties": {},
         "type": "object"
@@ -9093,6 +9125,40 @@
             "type": "object"
           }
         },
+        "type": "object"
+      },
+      "ScenarioKept": {
+        "properties": {
+          "annualVolume": {
+            "nullable": true,
+            "type": "number"
+          },
+          "batchSize": {
+            "description": "The fixed batch size; null when it is derived from the annual volume.",
+            "nullable": true,
+            "type": "number"
+          },
+          "location": {
+            "description": "The Digital Factory the part is made in.",
+            "type": "string"
+          },
+          "materialGrade": {
+            "description": "The part's material grade; null when none was named and the part had none.",
+            "nullable": true,
+            "type": "string"
+          },
+          "productionLifeYears": {
+            "nullable": true,
+            "type": "number"
+          }
+        },
+        "required": [
+          "location",
+          "materialGrade",
+          "annualVolume",
+          "batchSize",
+          "productionLifeYears"
+        ],
         "type": "object"
       },
       "ScenarioMachineOverrideDto": {
@@ -17587,6 +17653,59 @@
         "summary": "Set one plant variable for this part (with the reason). The cost is recalculated with it. Audited.",
         "tags": [
           "Sand casting"
+        ]
+      }
+    },
+    "/api/v1/bom-items/{id}/scenario": {
+      "put": {
+        "description": "Writes the same fields an apply writes first, the same way, and costs nothing: no route, no cost record, and the applied scenario state is untouched. A part is given its scenario here as soon as it is decided, so an analysis that takes long or fails never leaves the part without it, and its CAM programs are planned once, with its own material's cutting data.",
+        "operationId": "BOMItemsController_keepScenario_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/KeepScenarioDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScenarioKept"
+                }
+              }
+            },
+            "description": "What the part now holds of the scenario"
+          },
+          "400": {
+            "description": "A region that is not one of the Digital Factory, or a patch of the applied scenario state"
+          },
+          "404": {
+            "description": "BOM item not found"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Keep what was decided for the part with it, before it is analysed: where it is made, its material, how many and for how long",
+        "tags": [
+          "BOM Items"
         ]
       }
     },

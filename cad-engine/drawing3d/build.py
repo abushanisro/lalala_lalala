@@ -702,15 +702,27 @@ def _depth(sheet, views, view, tokens, flags) -> float:
         below = not (ox1 < px0 or ox0 > px1) and (oy0 > py1 or oy1 < py0)       # shares its columns: depth runs down y
         if not (beside or below):
             continue
-        extent = (ox1 - ox0 if beside else oy1 - oy0) * other["scale"]["mmPerPt"]
-        for d in sheet.get("dimensions", []):
-            t = tokens.get(d["token"])
-            if d.get("view") != other["id"] or not t or not _usable(t) or t["kind"] != "linear":
+        # The depth is printed once, on whichever edge view has room for it: the neighbour itself, or a view projected from the
+        # neighbour along the depth (an edge view in the same row or column, drawn over exactly the same extent of it). A ring's
+        # thickness printed on the right-hand edge view is the thickness of the edge view above its face.
+        for edge in views.values():
+            if edge["id"] == view["id"] or not edge["scale"]["mmPerPt"]:
                 continue
-            along = abs(d["y0"] - d["y1"]) <= 0.5 if beside else abs(d["x0"] - d["x1"]) <= 0.5
-            # Matched by the drawing within 2 %, or within one point of it on a thin view; the value is the printed one.
-            if along and abs(t["value"] - extent) <= max(MATCH_SHARE * extent, other["scale"]["mmPerPt"]):
-                found.append((t["value"], t["id"]))
+            ex0, ey0, ex1, ey1 = edge["box"]
+            near = max(1.0, MATCH_SHARE * (ox1 - ox0 if beside else oy1 - oy0))
+            same = edge["id"] == other["id"] or (
+                abs(ex0 - ox0) <= near and abs(ex1 - ox1) <= near if beside else abs(ey0 - oy0) <= near and abs(ey1 - oy1) <= near)
+            if not same:
+                continue
+            extent = (ex1 - ex0 if beside else ey1 - ey0) * edge["scale"]["mmPerPt"]
+            for d in sheet.get("dimensions", []):
+                t = tokens.get(d["token"])
+                if d.get("view") != edge["id"] or not t or not _usable(t) or t["kind"] != "linear":
+                    continue
+                along = abs(d["y0"] - d["y1"]) <= 0.5 if beside else abs(d["x0"] - d["x1"]) <= 0.5
+                # Matched by the drawing within 2 %, or within one point of it on a thin view; the value is the printed one.
+                if along and abs(t["value"] - extent) <= max(MATCH_SHARE * extent, edge["scale"]["mmPerPt"]) and (t["value"], t["id"]) not in found:
+                    found.append((t["value"], t["id"]))
     values = {v for v, _ in found}
     if len(values) != 1:
         raise NotBuilt("the body's depth is not printed as one dimension across a neighbouring view"
