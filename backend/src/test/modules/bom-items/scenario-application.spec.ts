@@ -96,6 +96,14 @@ describe('ScenarioApplicationService: the applied cost against what it was worke
     expect(audit.recordBestEffort.mock.calls[0][0].meta).toMatchObject({ trigger: 'analysis' });
   });
 
+  it('reapply applies the route recommended for the part\'s new family when the analysis has just changed it, not the route kept for the old one', async () => {
+    const { svc, bomItems, routes } = build();
+    bomItems.findOne.mockResolvedValue({ id: 'i1', name: 'Tray', materialGrade: 'ABS', scenarioOverrides: { location: 'India', appliedScenario: { revision: 1, status: 'applied' } } });
+    await svc.reapply({ bomItemId: 'i1', userId: 'u', organizationId: 'o', token: 't', familyChanged: true });
+    expect(routes.applyRoute.mock.calls[0][1]).toMatchObject({ routeId: 'auto', location: 'India' });
+    expect(routes.applyRoute.mock.calls[0][4]).toBeUndefined();          // not a kept route with a fallback: the recommendation itself
+  });
+
   it('reapply refuses a part with no place it is made in: it has no saved cost to work out again', async () => {
     const { svc, bomItems, calls } = build();
     bomItems.findOne.mockResolvedValue({ id: 'i1', name: 'Frame', scenarioOverrides: { appliedScenario: { revision: 3 } } });

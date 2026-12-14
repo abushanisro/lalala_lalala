@@ -201,6 +201,7 @@ export class AnalysisRunService {
     let item = await this.bomItems.findOne(bomItemId, userId, token);
     let status = await this.statuses.forItem(item, token);
     const given = analysisRunFingerprint(item);
+    const familyGiven = item.familyClassification ?? null;
     const fail = (reason: string, retryable: boolean) => this.failures.set(bomItemId, { reason, fingerprint: analysisRunFingerprint(item), retryable });
 
     // 1. The CAD features come first: they decide the part family, and the casting analysis depends on the family.
@@ -246,11 +247,18 @@ export class AnalysisRunService {
     item = await this.bomItems.findOne(bomItemId, userId, token);
     status = await this.statuses.forItem(item, token);
     let camFailure: { reason: string; retryable: boolean } | null = null;
+    // A part whose family the features have just changed (a part costed from its drawing as turned, then given a solid the analysis
+    // mills) still holds the cost lines and the route of the family it was. Its programs are planned on the machine of the route
+    // recommended for the family it now is, and its saved scenario is applied on that route (steps 4 and 5): lathe programs under a
+    // milling cost, or a milled part kept on its lathe route, left every cutting line "no CAM program" with the run ended ready
+    // (2026-12-14).
+    const familyChanged = ran.includes('cad_features') && (item.familyClassification ?? null) !== familyGiven;
     if (status.missing.includes('cam_programs') && !status.missing.includes('cad_features')) {
       active.doing = 'cam';
+      const part = { id: bomItemId, userId, organizationId: input.organizationId, token };
       try {
         await runWithRequestAuth({ accessToken: token, userId, organizationId: input.organizationId }, () =>
-          this.ncPrograms.generate({ id: bomItemId, userId, organizationId: input.organizationId, token }));
+          (familyChanged ? this.ncPrograms.generateOnNewRoute(part) : this.ncPrograms.generate(part)));
         ran.push('cam_programs');
       } catch (e: unknown) {
         camFailure = { reason: `Its CAM programs could not be generated (${e instanceof Error ? e.message : String(e)}), so its cutting is not costed.`, retryable: mayPass(e) };
@@ -268,7 +276,7 @@ export class AnalysisRunService {
       active.doing = 'cost';
       try {
         await runWithRequestAuth({ accessToken: token, userId, organizationId: input.organizationId }, () =>
-          this.scenarios.reapply({ bomItemId, userId, organizationId: input.organizationId, token }));
+          this.scenarios.reapply({ bomItemId, userId, organizationId: input.organizationId, token, ...(familyChanged ? { familyChanged } : {}) }));
         ran.push('applied_cost');
       } catch (e: unknown) {
         costFailure = { reason: `Its saved cost could not be worked out again (${e instanceof Error ? e.message : String(e)}).`, retryable: mayPass(e) };

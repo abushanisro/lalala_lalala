@@ -295,6 +295,27 @@ describe('NC programs generated from a part\'s 3D model', () => {
     await expect(svc.generate(input)).rejects.toThrow("this part's applied route has no CNC mill or lathe");
   });
 
+  it('plans on the new route\'s machine, not the saved cost\'s, when asked to (a part whose family the analysis has just changed)', async () => {
+    const asked: string[] = [];
+    post.mockImplementation((url: string, form: { getBuffer?: () => Buffer }) => {
+      if (url.endsWith('/cam/generate')) asked.push(/name="kind"\r\n\r\n(\w+)/.exec(form.getBuffer ? form.getBuffer().toString('utf8') : '')?.[1] ?? '');
+      return Promise.resolve(url.endsWith('/cam/generate') ? { data: GENERATION } : timesAnswer(form, { total_s: 10 }));
+    });
+    // Its saved cost lines are a lathe's (it was costed as a turned part); the route an Apply would write now is a mill's.
+    const { svc } = service({ lines: [{ mhr_id: 'mhr-lathe', machine_name: 'Old Lathe', machine_class: LATHE.machine_class, cycle_time: 10 }], machines: { 'mhr-lathe': LATHE, 'mhr-route': MILL } });
+    const camMachineOf = jest.fn(async () => 'mhr-route');
+    Object.assign(svc, { moduleRef: { get: () => ({ camStockOf: async () => null, camMachineOf }) } });
+    await svc.generateOnNewRoute(input);
+    expect(asked).toEqual(['mill']);
+    // Left to its saved lines, it is planned on the lathe they name.
+    await svc.generate(input);
+    expect(asked).toEqual(['mill', 'lathe']);
+    // With no route to take a machine from, the saved lines' machine is all there is.
+    camMachineOf.mockResolvedValue(null as never);
+    await svc.generateOnNewRoute(input);
+    expect(asked).toEqual(['mill', 'lathe', 'lathe']);
+  });
+
   it('sends what the drawing asks of the milling (precision), and nothing when it asks nothing', async () => {
     const forms: string[] = [];
     post.mockImplementation(async (url: string, form: unknown) => {

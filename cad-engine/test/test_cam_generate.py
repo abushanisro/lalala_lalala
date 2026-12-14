@@ -28,6 +28,7 @@ from OCC.Core.TopAbs import TopAbs_IN  # type: ignore  # noqa: E402
 from OCC.Core.gp import gp_Ax2, gp_Dir, gp_Pnt  # type: ignore  # noqa: E402
 
 from cam.gcode import Move, parse  # noqa: E402
+import cam.generate as planner  # noqa: E402
 from cam.generate import CUTTING, Thread, ball_stepover, deep_drill, generate, reach, read_frame, surface_faces  # noqa: E402
 from cam.motion import MachineLimits  # noqa: E402
 from cam.nc_time import nc_program_time  # noqa: E402
@@ -221,7 +222,7 @@ class TestRoute:
         r = self.post(client, self.step_bytes(tmp_path_factory))
         assert r.status_code == 200, r.text
         body = r.json()
-        assert body["version"] == "cam-gen-19"
+        assert body["version"] == "cam-gen-20"
         assert [p["name"] for p in body["programs"]][:2] == ["SETUP 1 - TOP", "SETUP 2 - BOTTOM, FLIPPED"]
         assert all(read_frame(p["gcode"]) is not None for p in body["programs"])
 
@@ -1186,3 +1187,67 @@ class TestLongReachSpindle:
         tool = Tool(2, "end", 16.0, 3, "END MILL D16", rpm=10000.0, feed=5040.0, plunge=1500.0)
         op = Op(tool, "ROUGH", [("rapid", 0.0, 0.0, 5.0), ("feed", 0.0, 0.0, -1.0, 1500.0), ("feed", 50.0, 0.0, -1.0, 5040.0)])
         assert [ln for ln in _emit(1, "T", None, [op], lambda x, y, z: (x, y, z)).splitlines() if ln.startswith("S")] == ["S10000 M03"]
+
+
+# ---- the dust two outlines of one edge leave (a plate of hundreds of bosses ran the engine out of memory) ----
+
+def _dusty(real, n=400):
+    """`real` with n pieces of dust spread over a 300 mm square: slivers a micron wide, as the difference of two outlines of an edge
+    leaves them, and a triangle of no area."""
+    import shapely
+    dust = [shapely.box(10 + 0.7 * k, 5 + (k % 7), 10 + 0.7 * k + 0.4, 5 + (k % 7) + 0.001) for k in range(n)]
+    dust.append(shapely.Polygon([(200, 200), (201, 200), (200.5, 200.0000001)]))
+    return shapely.MultiPolygon([*getattr(real, "geoms", [real]), *dust])
+
+
+def test_material_is_a_region_without_the_dust_of_two_outlines():
+    import shapely
+    pocket = shapely.box(100, 100, 140, 130)
+    # A ring as wide as the finishing allowance is material (the roughing's own leave around a hole), and is kept whole.
+    ring = shapely.Point(50, 250).buffer(6.3).difference(shapely.Point(50, 250).buffer(6.0))
+    real = shapely.MultiPolygon([pocket, ring])
+    kept = planner._material(_dusty(real))
+    assert shapely.get_num_geometries(kept) == 2
+    assert kept.equals(real)
+    assert planner._material(real) is real                       # nothing to drop: the region itself, not a copy
+    assert planner._material(shapely.Polygon()).is_empty
+    only_dust = planner._material(_dusty(shapely.MultiPolygon([])))
+    assert only_dust.is_empty and only_dust.area == 0.0
+    # A line or a point a difference leaves beside its polygons is no material either.
+    mixed = shapely.GeometryCollection([pocket, shapely.LineString([(0, 0), (5, 5)]), shapely.Point(1, 1)])
+    assert planner._material(mixed).equals(pocket)
+    nested = shapely.GeometryCollection([shapely.MultiPolygon([pocket, ring]), _dusty(shapely.MultiPolygon([]), 5)])
+    assert planner._material(nested).equals(real)
+
+
+def test_dust_grown_by_a_cutters_radius_is_what_made_the_planning_run_out_of_memory():
+    """What the roughing does with its region (rough_level): grows it by the cutter's radius. Each piece of dust becomes a disc that
+    every other must be united with, around nothing a cutter meets; without the dust the grown region is the real pieces' alone."""
+    import shapely
+    pocket = shapely.box(100, 100, 140, 130)
+    dusty = _dusty(pocket)
+    assert shapely.get_num_geometries(dusty) == 402
+    assert dusty.buffer(12.45).area > 3 * pocket.buffer(12.45).area          # passes in the air around every piece of dust
+    assert planner._material(dusty).buffer(12.45).equals(pocket.buffer(12.45))
+
+
+def test_roughing_plans_only_what_material_keeps(monkeypatch, block):
+    """The wiring: the roughing passes are planned from `_material`'s answer, so what it drops is not cut."""
+    import shapely
+    shape, out = block
+    def cuts(plan) -> int:
+        """The cutting moves of the plan's Z-level roughing operations (not the rest roughing's)."""
+        n = 0
+        for p in plan["programs"]:
+            prog = parse(p["gcode"], "mill")
+            rough = {o.index for o in prog.operations if o.label.startswith(("ROUGH Z-LEVEL", "ROUGH FROM THE BOTTOM Z-LEVEL"))}
+            n += sum(1 for m in prog.steps if isinstance(m, Move) and m.op in rough and m.kind != "rapid")
+        return n
+
+    seen = []
+    monkeypatch.setattr(planner, "_material", lambda region: (seen.append(region), shapely.Polygon())[1])
+    without = generate(shape, "aluminium", 12000, 10000)
+    assert seen, "the roughing asks _material what there is to cut"
+    assert cuts(out) > 0
+    assert cuts(without) == 0
+

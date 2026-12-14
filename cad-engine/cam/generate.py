@@ -57,7 +57,7 @@ import numpy as np
 from cam.undercut_groove import CUT_EFFICIENCY, DOVETAIL_MILLS, cutter_paths, dovetail_cutter, feed_per_tooth, passes_a_side, tool_direction
 from machining.undercut_groove import ModelFaces, find_undercut_grooves, floor_directions
 
-VERSION = "cam-gen-19"  # 19: a long reach writes its lower spindle speed (S); each operation states its feed and speed (nc-time-4)
+VERSION = "cam-gen-20"  # 20: roughing plans no pass for the dust two outlines of one edge leave between setups (_material)
 
 # Practical metric cutting data for solid carbide end mills, carbide drills, an indexable face mill and machine taps, by material group,
 # from tool makers' published speed and feed tables (Haas Tooling metric sheets by ISO / VDI 3323 material group; Helical HVTI-6 for
@@ -618,6 +618,21 @@ def _simplified(geom: Any, tolerance: float) -> Any:
     shapely = _shapely()
     out = shapely.simplify(geom, tolerance)
     return out if shapely.is_valid(out) else geom
+
+
+def _material(region: Any) -> Any:
+    """`region` without its dust: the pieces thinner than the outlines' own tolerance (SHADOW_SIMPLIFY_MM a side), and any line or point.
+    A setup's stock less what the other setup took is the difference of two outlines of the same edges, each simplified apart, so around
+    a pattern of bosses or holes it leaves thousands of pieces of no area. None is material a cutter meets, but each one grown by the
+    cutter's radius is a disc to union with every other (a tray of 437 bosses: 18,798 pieces, 17,600 of them dust, over 4 GB)."""
+    shapely = _shapely()
+    parts = shapely.get_parts(shapely.get_parts(region))       # a collection's own multi-part members too
+    if len(parts) == 0:
+        return region
+    kept = parts[~shapely.is_empty(shapely.buffer(parts, -SHADOW_SIMPLIFY_MM, quad_segs=1))]
+    if len(kept) == len(parts):
+        return region
+    return shapely.MultiPolygon(list(kept)) if len(kept) else shapely.Polygon()
 
 
 def _robust_union(current: Any, polys: Any) -> Any:
@@ -1515,7 +1530,7 @@ def generate(shape: Any, material: str = "steel", max_rpm: float = 12000.0, max_
                     cut_z: float, slab_from: float, d: float, title: str, safe: float, link_block: Any, up: float) -> Any:
         """Rough `work` (the stock at level z, its slab from `slab_from` to `cut_z`) with a cutter of diameter d where its holder lets it
         reach: contour-parallel rings around the shadow, each stretch at its REACH_STEPS row. Returns what it roughs."""
-        took = hold.reachable(work, z, d)
+        took = _material(hold.reachable(work, z, d))
         if took.area < 1.0:
             return shapely.Polygon()
         rd = d / 2.0

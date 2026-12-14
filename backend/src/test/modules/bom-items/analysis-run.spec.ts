@@ -448,6 +448,40 @@ describe('AnalysisRunService.start: the analysis starts by itself and the status
       expect(live.failure).toBe('Its CAM programs could not be generated (the drawing gives no overall size), so its cutting is not costed.');
     });
 
+    // A part costed from its drawing as turned, then given the solid built from that drawing, which the analysis mills: its saved cost
+    // lines are a lathe's. Programs planned on that lathe time none of the milling route its cost is then applied on.
+    it('are planned on the new route\'s machine, and the cost applied on that route, when the analysis has just changed the part\'s family; on its saved cost\'s machine and kept route otherwise', async () => {
+      const needsAll = { cad: 'none', drawing: 'not_required', casting: 'not_required', cam: 'none', ready: false, missing: ['cad_features', 'cam_programs'] };
+      const run = async (familyAfter: string) => {
+        let analysed = false, generated = false;
+        const cam = { generate: jest.fn(), generateOnNewRoute: jest.fn() };
+        for (const planned of [cam.generate, cam.generateOnNewRoute]) planned.mockImplementation(() => { generated = true; return Promise.resolve([]); });
+        let applied = false;
+        const needsCost = { ...needsCam, cam: 'ready', missing: ['applied_cost'] };
+        const scenarios = { reapply: jest.fn().mockImplementation(() => { applied = true; return Promise.resolve({}); }) };
+        const svc = new AnalysisRunService(
+          { findOne: jest.fn().mockImplementation(() => Promise.resolve({ id: 'i1', file3dPath: 'a.step', familyClassification: analysed ? familyAfter : 'turned' })) } as never,
+          { forItem: jest.fn().mockImplementation(() => Promise.resolve(applied ? done : generated ? needsCost : analysed ? needsCam : needsAll)) } as never,
+          { reanalyze: jest.fn().mockImplementation(() => { analysed = true; return Promise.resolve({}); }), analyzeDrawing: jest.fn() } as never,
+          { request: jest.fn() } as never, { cadAnalysisProgress: jest.fn().mockResolvedValue(null) } as never, cam as never, scenarios as never,
+        );
+        const result = await svc.ensureCurrent(input);
+        expect(result).toMatchObject({ ran: ['cad_features', 'cam_programs', 'applied_cost'], status: { ready: true } });
+        return { ...cam, reapply: scenarios.reapply };
+      };
+      const part = { id: 'i1', userId: 'u', organizationId: 'o', token: 't' };
+      const cost = { bomItemId: 'i1', userId: 'u', organizationId: 'o', token: 't' };
+      const moved = await run('milled');
+      expect(moved.generateOnNewRoute).toHaveBeenCalledWith(part);
+      expect(moved.generate).not.toHaveBeenCalled();
+      // And its saved scenario is applied on the route recommended for the family it now is, not on the route kept for the old one.
+      expect(moved.reapply).toHaveBeenCalledWith({ ...cost, familyChanged: true });
+      const same = await run('turned');
+      expect(same.generate).toHaveBeenCalledWith(part);
+      expect(same.generateOnNewRoute).not.toHaveBeenCalled();
+      expect(same.reapply).toHaveBeenCalledWith(cost);
+    });
+
     it('are not generated while the features are still missing', async () => {
       const { svc, cam, reanalysis } = build(() => ({ ...needsCam, cad: 'none', missing: ['cad_features', 'cam_programs'] }));
       reanalysis.reanalyze.mockRejectedValue(new Error('engine down'));
