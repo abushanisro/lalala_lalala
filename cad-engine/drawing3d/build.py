@@ -26,7 +26,7 @@ from drawing3d.solve import TIP_PT, Axis, Coordinate
 
 logger = logging.getLogger(__name__)
 
-BUILD_VERSION = "d3b_1"
+BUILD_VERSION = "d3b_2"
 # Ends of strokes this close (points) are one corner.
 JOIN_PT = 0.6
 # A printed value is matched to a drawn size (a circle, an outline's extent) when the two agree within this share.
@@ -157,9 +157,14 @@ def _leaving_angle(outline: _Outline, edge: _Edge, start: int) -> float:
     ex, ey = outline.corners[end]
     if edge.kind == "arc":
         cx, cy = edge.seg["cx"], edge.seg["cy"]
-        # The tangent at the start, turned toward the arc's other end.
+        # The tangent at the start. An arc is written from a0 up to a1, from its first point (the edge's corner a) to its
+        # last: left from a it runs that way round, left from b the other. (Its other end tells the way only for an arc of
+        # less than half a turn: a longer one starts off away from it.)
         tx, ty = -(sy - cy), sx - cx
-        if tx * (ex - sx) + ty * (ey - sy) < 0:
+        if "a0" in edge.seg and "a1" in edge.seg and edge.a != edge.b:
+            if start != edge.a:
+                tx, ty = -tx, -ty
+        elif tx * (ex - sx) + ty * (ey - sy) < 0:
             tx, ty = -tx, -ty
         return math.atan2(ty, tx)
     return math.atan2(ey - sy, ex - sx)
@@ -226,8 +231,28 @@ def _groups(outline: _Outline) -> list[int]:
     return [find(i) for i in range(len(outline.corners))]
 
 
+# An arc is followed in steps of this many degrees where its shape matters (an area, what lies inside it).
+TRACE_DEG = 6.0
+
+
+def _traced(outline: _Outline, face: list[tuple[_Edge, int]]) -> list[tuple[float, float]]:
+    """A traced boundary as a polygon of sheet points that follows its arcs, not only their ends."""
+    pts: list[tuple[float, float]] = []
+    for edge, start in face:
+        pts.append(outline.corners[start])
+        s = edge.seg
+        if edge.kind != "arc" or "a0" not in s or "a1" not in s:
+            continue
+        a0, a1 = (s["a0"], s["a1"]) if start == edge.a else (s["a1"], s["a0"])
+        steps = int(abs(a1 - a0) // TRACE_DEG)
+        for i in range(1, steps + 1):
+            ang = math.radians(a0 + (a1 - a0) * i / (steps + 1))
+            pts.append((s["cx"] + s["r"] * math.cos(ang), s["cy"] + s["r"] * math.sin(ang)))
+    return pts
+
+
 def _area(outline: _Outline, face: list[tuple[_Edge, int]]) -> float:
-    pts = [outline.corners[c] for _, c in face]
+    pts = _traced(outline, face)
     return 0.5 * sum(x0 * y1 - x1 * y0 for (x0, y0), (x1, y1) in zip(pts, pts[1:] + pts[:1]))
 
 
@@ -502,19 +527,96 @@ def _face(outer, inner: list):
 # The body
 # ---------------------------------------------------------------------------------------------------------------------
 
+def _carrier(edge: _Edge, ends: tuple[tuple[float, float], tuple[float, float]], solved: _Solved, sheet: dict, tokens: dict,
+             candidates: set[str], mm: float) -> Optional[tuple]:
+    """What an edge lies on, in the model: its line, or (an arc read as a circle by round_chains) its circle."""
+    if edge.kind == "line":
+        return ("line", ends[0], ends[1])
+    s = edge.seg
+    if not s.get("round"):
+        return None
+    printed = tuple(s["printed"]) if s.get("printed") else _radius_of(s, sheet, tokens, candidates, mm)
+    return ("circle", solved.at(s["cx"], s["cy"])[:2], printed[0] if printed else s["r"] * mm)
+
+
+def _meet(one: Optional[tuple], other: Optional[tuple], near: tuple[float, float]) -> Optional[tuple[float, float]]:
+    """Where a circle meets the edge next to it (a line, another circle, an arc as drawn): the meeting point nearest the
+    corner as solved from the sheet. None when neither edge is a circle."""
+    circles = [c for c in (one, other) if c and c[0] == "circle"]
+    if not circles:
+        return None
+    _, (cx, cy), r = circles[0]
+
+    def onto() -> tuple[float, float]:
+        d = math.hypot(near[0] - cx, near[1] - cy)
+        return (cx + (near[0] - cx) * r / d, cy + (near[1] - cy) * r / d) if d > 1e-12 else near
+
+    partner = other if circles[0] is one else one
+    if partner is None:
+        return onto()
+    found: list[tuple[float, float]] = []
+    if partner[0] == "line":
+        (ax, ay), (bx, by) = partner[1], partner[2]
+        ux, uy = bx - ax, by - ay
+        length = math.hypot(ux, uy)
+        if length < 1e-12:
+            return onto()
+        ux, uy = ux / length, uy / length
+        along = (cx - ax) * ux + (cy - ay) * uy
+        fx, fy = ax + along * ux, ay + along * uy
+        off = math.hypot(cx - fx, cy - fy)
+        if off <= r:
+            h = math.sqrt(r * r - off * off)
+            found = [(fx + h * ux, fy + h * uy), (fx - h * ux, fy - h * uy)]
+        else:       # drawn tangent, a hair outside by the scale: the circle's point nearest the line
+            found = [(cx + (fx - cx) * r / off, cy + (fy - cy) * r / off)]
+    else:
+        _, (ox, oy), q = partner
+        d = math.hypot(ox - cx, oy - cy)
+        if d < 1e-9 and abs(q - r) < 1e-9:
+            return onto()       # two runs of one circle
+        if d > 1e-12 and abs(r - q) <= d <= r + q:
+            a = (r * r - q * q + d * d) / (2 * d)
+            h = math.sqrt(max(0.0, r * r - a * a))
+            mx, my = cx + a * (ox - cx) / d, cy + a * (oy - cy) / d
+            found = [(mx + h * (oy - cy) / d, my - h * (ox - cx) / d), (mx - h * (oy - cy) / d, my + h * (ox - cx) / d)]
+    return min(found, key=lambda p: math.dist(p, near)) if found else onto()
+
+
 def _loop_edges(solved: _Solved, outline: _Outline, boundary: list[tuple[_Edge, int]], sheet: dict, tokens: dict,
                 candidates: set[str], mm: float, flags: list[str]) -> list:
     """A traced boundary as model edges: corners from the solved grid, arcs through their solved ends with their
-    printed radius when there is one."""
-    edges = []
+    printed radius when there is one. Where an edge is a circle read from a run of strokes, its corners are where that
+    circle meets its neighbours: the circle is then exact, and the strokes' own ends (drawn to a tenth of a point) are not."""
+    n = len(boundary)
+    ends = []
     for edge, start in boundary:
         end = edge.b if start == edge.a else edge.a
-        a = solved.at(*outline.corners[start])[:2]
-        b = solved.at(*outline.corners[end])[:2]
+        ends.append((solved.at(*outline.corners[start])[:2], solved.at(*outline.corners[end])[:2]))
+    carriers = [_carrier(edge, ends[k], solved, sheet, tokens, candidates, mm) for k, (edge, _) in enumerate(boundary)]
+    starts = [a for a, _ in ends]
+    for k in range(n):
+        met = _meet(carriers[k - 1], carriers[k], starts[k])
+        if met is None:
+            continue
+        if math.dist(met, starts[k]) > mm:
+            flags.append(f"A corner of the circle through {boundary[k][0].seg['id']} lies {math.dist(met, starts[k]):.3g} mm from where the sheet draws it: left as drawn")
+            continue
+        starts[k] = met
+    edges = []
+    for k, (edge, start) in enumerate(boundary):
+        end = edge.b if start == edge.a else edge.a
+        a = starts[k]
+        b = starts[(k + 1) % n] if boundary[(k + 1) % n][1] == end else ends[k][1]
         if edge.kind == "line":
             edges.append(("line", a, b, None))
             continue
         s = edge.seg
+        ang = math.radians((s["a0"] + s["a1"]) / 2)
+        if carriers[k] is not None:
+            _, centre, radius = carriers[k]
+            edges.append(("arc", a, b, (centre[0] + radius * math.cos(ang), centre[1] - radius * math.sin(ang))))
+            continue
         centre = solved.at(s["cx"], s["cy"])[:2]
         printed = _radius_of(s, sheet, tokens, candidates, mm)
         ra, rb = math.dist(centre, a), math.dist(centre, b)
@@ -525,10 +627,21 @@ def _loop_edges(solved: _Solved, outline: _Outline, boundary: list[tuple[_Edge, 
             flags.append(f"The arc {s['id']}'s ends lie {abs(ra - radius):.4g} and {abs(rb - radius):.4g} mm off its radius {radius:g}")
         # The middle of the arc as drawn (its angles run from a0 up to a1, sheet frame), carried onto the solved circle.
         # The model's y runs up and the sheet's down, on either side of a turned part's axis alike.
-        ang = math.radians((s["a0"] + s["a1"]) / 2)
         mid = (centre[0] + radius * math.cos(ang), centre[1] - radius * math.sin(ang))
         edges.append(("arc", a, b, mid))
     return edges
+
+
+def _anchor(view: dict[str, Any], outline: _Outline, solved: _Solved) -> Optional[tuple[tuple[float, float], tuple[float, float]]]:
+    """The centre the profile's circles are drawn about, when it is the middle of the view: on the sheet and in the model."""
+    x0, y0, x1, y1 = view["box"]
+    about = [s for s in [e.seg for e in outline.edges if e.kind == "arc"] + outline.circles
+             if abs(s["cx"] - (x0 + x1) / 2) <= 1.0 and abs(s["cy"] - (y0 + y1) / 2) <= 1.0]
+    if not about:
+        return None
+    s = max(about, key=lambda s: s["r"])
+    x, y, _ = solved.at(s["cx"], s["cy"])
+    return (s["cx"], s["cy"]), (x, y)
 
 
 def build(sheet: dict[str, Any], interpretation: dict[str, Any]) -> Body:
@@ -568,6 +681,11 @@ def _build(sheet: dict[str, Any], interpretation: dict[str, Any]) -> Body:
     visible = [s for s in segs_all if s.get("style") == "visible"]
     if not visible:
         raise NotBuilt("the profile view has no visible outline")
+    round_notes: list[str] = []
+    if kind == "extrude":
+        # A circle written as a run of short strokes is built as the circle, at its printed size (round_chains.py).
+        from drawing3d.round_chains import merge_round_chains
+        visible = merge_round_chains(visible, sheet, tokens, mm, round_notes)
 
     axis_y = None
     if kind == "revolve":
@@ -595,7 +713,7 @@ def _build(sheet: dict[str, Any], interpretation: dict[str, Any]) -> Body:
             raise NotBuilt("the turned part's axis is not drawn as a horizontal centre line, and its outline is not symmetric about one")
     hidden = [s for s in segs_all if s.get("style") == "hidden"] if kind == "extrude" else []
     solved = _solve_view(sheet, view, visible + hidden, tokens, axis_y, candidates)
-    flags = list(solved.flags)
+    flags = list(solved.flags) + round_notes
 
     outline = _outline(visible)
     boundaries = _boundaries(outline)
@@ -636,11 +754,12 @@ def _extrude(sheet, interpretation, views, view, solved, outline, boundaries, po
     through = [f for f in interpretation.get("features", []) if f.get("through") and f.get("kind") in THROUGH_KINDS]
     through_ids = {i for f in through for i in f.get("sizeTokens", [])}
     cut_inner: list[list[tuple[float, float]]] = []
+    traced = [_traced(outline, b) for b in boundaries]
     for i in order[1:]:
-        if not _inside(polygons[i][0], polygons[outer_i]):
+        if not _inside(polygons[i][0], traced[outer_i]):
             flags.append(f"An outline in the profile view lies outside the body's outline: not built")
             continue
-        if any(_inside(polygons[i][0], polygons[j]) for j in order[1:] if j != i and abs(_area(outline, boundaries[j])) > abs(_area(outline, boundaries[i]))):
+        if any(_inside(polygons[i][0], traced[j]) for j in order[1:] if j != i and abs(_area(outline, boundaries[j])) > abs(_area(outline, boundaries[i]))):
             flags.append("An outline nested inside another inner outline is not built (a counterbore or a boss)")
             continue
         # Cut through only when a feature named as through is printed at this outline's size (its width or height);
@@ -656,18 +775,18 @@ def _extrude(sheet, interpretation, views, view, solved, outline, boundaries, po
                          "no feature printed at its size is named as through")
             continue
         flags.append(f"An inner outline of the profile is cut through the body as \"{sized[0].get('stated', '')}\"")
-        cut_inner.append(polygons[i])
+        cut_inner.append(traced[i])
         inner.append(_wire(_loop_edges(solved, outline, boundaries[i], sheet, tokens, through_ids | candidates, mm, flags)))
     cut_circles: list[tuple[float, float, float]] = []
     for c in sorted(outline.circles, key=lambda c: -c["r"]):
-        if not _inside((c["cx"], c["cy"]), polygons[outer_i]):
+        if not _inside((c["cx"], c["cy"]), traced[outer_i]):
             continue
         # A circle inside what is already cut away (a bore seen through an opening, a hole inside a larger one) is not cut again.
         if any(_inside((c["cx"], c["cy"]), p) for p in cut_inner) or \
                 any(math.hypot(c["cx"] - x, c["cy"] - y) < r for x, y, r in cut_circles):
             flags.append(f"The circle {c['id']} lies inside an opening already cut: not cut again")
             continue
-        printed = _diameter_of(c, sheet, tokens, through_ids, mm)
+        printed = (2 * c["printed"][0], c["printed"][1]) if c.get("printed") else _diameter_of(c, sheet, tokens, through_ids, mm)
         if printed is None:
             flags.append(f"The circle {c['id']} (about Ø{2 * c['r'] * mm:.2f}) is not cut: no through hole of its size is printed")
             continue
@@ -686,7 +805,13 @@ def _extrude(sheet, interpretation, views, view, solved, outline, boundaries, po
             raise single
         return _cut_through(stack, inner)
     face = _face(outer, inner)
-    return BRepPrimAPI_MakePrism(face, gp_Vec(0, 0, -depth)).Shape()
+    body = BRepPrimAPI_MakePrism(face, gp_Vec(0, 0, -depth)).Shape()
+    # What the body shows only edge on: the holes drilled across it and their seats (edge_cuts.py).
+    from drawing3d.edge_cuts import cut_edge_features, unified
+    shape = cut_edge_features(body, sheet, interpretation, views, view, tokens, depth, flags, _anchor(view, outline, solved))
+    if shape is not body or any(e.seg.get("round") for e in outline.edges):
+        shape = unified(shape)
+    return shape
 
 
 def _depth(sheet, views, view, tokens, flags) -> float:
