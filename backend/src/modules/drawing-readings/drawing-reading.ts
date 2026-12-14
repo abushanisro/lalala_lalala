@@ -16,8 +16,10 @@
  * 4: the face each hole is made from, and a turned part's bore depth. The machined features and the open questions are a second reading
  *    of their own (DRAWING_MACHINING_SCHEMA): the answer form of both in one is larger than the model's API takes.
  * 5: a geometric tolerance says what it is on (the dimension or the feature its frame is attached to), after its frame.
+ * 6: a drawing of several sheets, or of one large sheet, is read sheet by sheet from sharp pictures and joined (drawing-sheet-reading.ts):
+ *    its holes include those marked with an item number, with the thread and quantity of the item list.
  */
-export const DRAWING_READER_VERSION = '5';
+export const DRAWING_READER_VERSION = '6';
 
 export const PROCESS_FAMILIES = ['machining', 'sheet_metal', 'casting', 'forging', 'plastic_molding', 'other'] as const;
 export type ProcessFamily = (typeof PROCESS_FAMILIES)[number];

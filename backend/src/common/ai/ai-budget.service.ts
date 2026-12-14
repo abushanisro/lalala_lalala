@@ -21,6 +21,11 @@ export const AI_MAX_TOKENS = {
   copilot_studio: 6_000,
   /** One drawing's reading: a JSON object of a part's form, holes and notes, with room to think (the reader's thinking is always on). */
   drawing_extraction: 16_000,
+  /**
+   * A drawing read sheet by sheet and then joined (drawing-sheet-reading.ts): each call is one sheet's callouts, or the one reading of
+   * the whole drawing reconciled from up to thirty sheet readings, which needs the room to think that through.
+   */
+  drawing_sheets: 32_000,
   /** One answer to a question on the intake page ("Ask"): a few paragraphs, a report, or the processes of every attached part, with room to think. */
   drawing_question: 10_000,
   /** One pick from a list on the intake page (a likely material, or the answer a person's words mean): up to three names and a sentence each. */

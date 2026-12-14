@@ -28,9 +28,9 @@ export class PartDrawingReadService {
   /** Both readings, kept, then the measurement: the part's Refresh when its drawing was never read, or was read by an older reader. */
   async readAndMeasure(id: string, caller: AiCaller): Promise<BOMItemResponseDto> {
     const { buffer, name } = await this.drawingOf(id, caller);
-    const { reading } = await this.readings.read({ buffer, originalname: name }, caller);
+    const { reading, sheets } = await this.readings.read({ buffer, originalname: name }, caller);
     await this.tolerances.keepDrawingReading(id, reading, caller.accessToken);
-    await this.tolerances.keepMachiningReading(id, await this.readings.readMachining({ buffer }, caller, reading), caller.accessToken);
+    await this.tolerances.keepMachiningReading(id, await this.readings.readMachining({ buffer }, caller, reading, sheets), caller.accessToken);
     return this.reanalysis.reanalyze(id, caller.userId, caller.accessToken);
   }
 

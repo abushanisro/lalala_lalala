@@ -6,7 +6,13 @@ import {
 } from '../../../modules/drawing-readings/drawing-reading';
 import { DRAWING_READING_MODEL, DrawingReadingsService } from '../../../modules/drawing-readings/drawing-readings.service';
 
+import { cadEngineHttp } from '../../../common/resilience/engine-http';
+
 import type { AiBudgetService } from '../../../common/ai/ai-budget.service';
+
+// The engine says nothing of these files' pages: each is read as a whole (drawing-sheet-reading.spec.ts covers the sheet-by-sheet reading).
+beforeEach(() => { jest.spyOn(cadEngineHttp, 'post').mockRejectedValue(new Error('no engine in this test')); });
+afterEach(() => { jest.restoreAllMocks(); });
 
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
 const PDF = Buffer.from('%PDF-1.7 ...');
@@ -216,8 +222,8 @@ describe('the machined features, hole faces and open questions a drawing gives (
     kind: 'pocket', face: 'top', lengthMm: 40, widthMm: 30, depthMm: 8, through: false, cornerRadiusMm: 5, count: 2, stated: ' 40 x 30 x 8 DP ', unsure: false, ...over,
   });
 
-  it('is read again by reader 5, once: a geometric tolerance now says what it is on, after its frame', () => {
-    expect(DRAWING_READER_VERSION).toBe('5');
+  it('is read again by reader 6, once: a drawing of several sheets is read sheet by sheet (reader 5: a geometric tolerance says what it is on, after its frame)', () => {
+    expect(DRAWING_READER_VERSION).toBe('6');
     expect(DRAWING_READING_SYSTEM).toContain('A geometric tolerance is its feature control frame, then in brackets what the frame is on');
     expect(DRAWING_READING_SYSTEM).toContain('"⊥ 0.5 A (side wall, 241 high)"');
   });
