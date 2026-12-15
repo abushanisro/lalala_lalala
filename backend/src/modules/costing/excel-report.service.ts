@@ -112,7 +112,6 @@ const TITLE_FONT: Partial<ExcelJS.Font> = { bold: true, size: 16 };
 const SECTION_FONT: Partial<ExcelJS.Font> = { bold: true, size: 10 };
 const LABEL_FONT: Partial<ExcelJS.Font> = { bold: true, color: { argb: 'FF4B5563' } };
 // All cost figures render at 2 decimal places — one consistent format everywhere.
-const CURRENCY_FMT = '$#,##0.00'; // the Calculation Detail sheet's fallback; Sheet 1 uses the scenario's currency (Money.fmt)
 const THIN_BORDER: Partial<ExcelJS.Borders> = {
   top: { style: 'thin', color: { argb: 'FFE5E7EB' } },
   bottom: { style: 'thin', color: { argb: 'FFE5E7EB' } },

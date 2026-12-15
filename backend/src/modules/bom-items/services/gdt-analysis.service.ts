@@ -2,49 +2,10 @@ import { Injectable, NotFoundException } from '@nestjs/common';
 import { DatabaseService } from '../../../common/database/database.service';
 import { resolveGdtCallouts } from '../costing/shared/physics/gdt-callouts';
 
-/** Lookup tables read by the generic spec resolver (specLookupSeeds), not by a resolver of their own. */
-const SPEC_RESOLVED_TABLES: ReadonlySet<string> = new Set(['tblRotarySurfaceGrinding', 'tblStraightBevelGearCutting', 'tblSpiralBevelGearCutting', 'tblShaping', 'tblChamfering', 'tblCornerRoundingMill', 'tblChemicalMilling', 'tblChemicalMillingEtchingRates']);
-// Platform Architecture Remediation Phase 1 (engine registry unification,
-// Rule 8) — getRouteComparison()'s Press Brake/Deburring/Hole Extrusion/
-// Tapping lines now call the exact same registered engines
-// computeCostSummary() uses, instead of hand-rolled arithmetic that omitted
-// labor/inspection-sampling/yield-loss cost (see each engine file's own doc
-// comment for the specific divergence this closes).
-import type { CostSummaryDto, ProcessLineCost } from '../dto/cost-breakdown.dto';
 import { resolveInspectionRule, SEVERITY_RANK } from '../costing/shared/physics/gdt-severity';
 import type { GdtSeverity, InspectionMethod } from '../costing/shared/physics/gdt-severity';
 import { InspectionKnowledgeService } from '../../manufacturing-knowledge/services/inspection-knowledge.service';
 import type { GdtAnalysisDto, GdtFeatureDto } from '../dto/gdt-analysis.dto';
-
-/** A quote with extra lines appended: process total, total, cycle time and completeness follow. */
-function appendLines<T extends CostSummaryDto>(dto: T, lines: ProcessLineCost[]): T {
-  if (lines.length === 0) return dto;
-  const extra = lines.reduce((t, l) => t + l.totalCost, 0);
-  const gaps = lines.filter((l) => l.physicsGap).map((l) => l.process);
-  const incomplete = [...(dto.incompleteProcesses ?? []), ...gaps];
-  return {
-    ...dto,
-    processLines: [...dto.processLines, ...lines],
-    totalProcessCost: dto.totalProcessCost + extra,
-    totalCost: dto.totalCost + extra,
-    cycleTimes: { ...dto.cycleTimes, totalMin: dto.cycleTimes.totalMin + lines.reduce((t, l) => t + l.cycleTimeMin, 0) },
-    ...(incomplete.length ? { incompleteProcesses: incomplete, costStatus: 'incomplete' as const } : {}),
-    ...(gaps.length ? { uncostedOperations: [...new Set([...(dto.uncostedOperations ?? []), ...gaps])] } : {}),
-  };
-}
-
-/** The money of a process line in another currency: every amount the line states, converted by one function. */
-function convertLineMoney(l: ProcessLineCost, conv: (n: number) => number) {
-  return {
-    setupCost: conv(l.setupCost),
-    runCost: conv(l.runCost),
-    totalCost: conv(l.totalCost),
-    hourlyRate: conv(l.hourlyRate),
-    labourRate: l.labourRate != null ? conv(l.labourRate) : l.labourRate,
-    ...(l.machineCostPerPart != null ? { machineCostPerPart: conv(l.machineCostPerPart) } : {}),
-    ...(l.laborCostPerPart != null ? { laborCostPerPart: conv(l.laborCostPerPart) } : {}),
-  };
-}
 
 
 /** The GD&T analysis of a part: its tolerance callouts from the model or the drawing, each with its severity and inspection method. */

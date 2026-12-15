@@ -1,4 +1,3 @@
-interface User { id: string; email: string; [key: string]: any; }
 import { BelongsToModule } from '../../../common/modules/optional-module';
 import {
   Controller,

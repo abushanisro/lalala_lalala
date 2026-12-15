@@ -995,18 +995,6 @@ export class VendorsService {
     return Math.round(num);
   }
 
-  private parsePercentage(value: string): number | null {
-    if (!value || value === 'NA') return null;
-    // Remove percentage sign, whitespace, and convert to number
-    const cleaned = value.toString().trim().replace('%', '');
-    const num = parseFloat(cleaned);
-    if (isNaN(num)) return null;
-
-    // If original value had %, assume it's already in 0-100 range
-    // Otherwise assume it needs no conversion
-    return num;
-  }
-
   private parseArrayField(value: string): string[] {
     if (!value || value.trim() === '' || value.trim() === 'NA') {
       return [];

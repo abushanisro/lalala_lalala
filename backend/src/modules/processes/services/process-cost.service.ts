@@ -14,7 +14,7 @@ import { DatabaseService } from '../../../common/database/database.service';
 import { ExchangeRateService, organizationIdOf } from '../../../common/exchange-rate/exchange-rate.service';
 import { getCurrencyForLocation } from '../../mhr/constants/mhr-calculation.constants';
 import { calculatorColumnsFromClient, NO_CALCULATION } from '../../bom-items/costing/shared/calculator-run';
-import { PERSISTED_PROCESS_COST_COLUMNS, PROCESS_COST_MONEY_COLUMNS, PersistedProcessCostRow, processCostRowsInUsd, resolvePersistedProcessCost, sumPersistedProcessCost } from '../../bom-items/costing/shared/core/persisted-process-cost';
+import { PERSISTED_PROCESS_COST_COLUMNS, PROCESS_COST_MONEY_COLUMNS, processCostRowsInUsd, resolvePersistedProcessCost } from '../../bom-items/costing/shared/core/persisted-process-cost';
 import {
   CreateProcessCostDto,
   UpdateProcessCostDto,
