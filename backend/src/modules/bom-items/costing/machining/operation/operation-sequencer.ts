@@ -1199,9 +1199,12 @@ export function totalCycleTimeSec(ops: OperationLine[]): number {
  * Inject drawing intelligence overrides into an existing operation list.
  *
  * Rules applied (Fix 5):
- *  - Ra < 1.6 μm → scale any Finish* operation +30%, or add a Finish Pass
- *  - Tight tolerance < 0.05 mm → add CMM Inspect (60 s/feature)
- *  - Thread callouts → ensure Rigid Tap exists for each thread size
+ *  - Ra < 1.6 μm → scale the first Finish* / Rough* operation +30%
+ *  - Thread callouts → ensure a Tapping operation exists
+ *
+ * A part with no operations (no feature data) is left with none: the milling engine then faces, bulk mills, drills and bores it by
+ * its own calculators, and an operation added here would stand in for all of that. Nothing is added at a fixed time: a tight
+ * tolerance is inspected on the Inspection line, which is priced from the reference, not as minutes of the mill's spindle.
  *
  * Surface treatment (anodize, powder coat) is handled at a higher level via
  * computeSurfaceTreatmentLine() because it needs surfaceArea + batchSize.
@@ -1214,7 +1217,7 @@ export function injectDrawingIntelligence(
   workbook: MachiningWorkbookInput | null = null,
   calculators: MachiningCalculators | null = null,
 ): OperationLine[] {
-  if (!di) return ops;
+  if (!di || ops.length === 0) return ops;
 
   const result = [...ops];
 
@@ -1228,8 +1231,6 @@ export function injectDrawingIntelligence(
     );
     if (finishIdx >= 0) {
       result[finishIdx] = { ...result[finishIdx], timeSec: result[finishIdx].timeSec * 1.3, timeFactor: (result[finishIdx].timeFactor ?? 1) * 1.3 };
-    } else {
-      result.push({ name: "Finish Pass", timeSec: 120, source: "feature" });
     }
   }
 
@@ -1242,14 +1243,6 @@ export function injectDrawingIntelligence(
     if (!alreadyHas && spec) {
       result.push({ name: "Tapping", ...tapOp(spec, count, detectMaterialClass(materialGrade), t.pitchMm, t.depthMm, workbook, calculators), source: "feature" });
     }
-  }
-
-  // Tight tolerance → CMM
-  const tightest = di.tolerances?.tightest ?? di.tightest_tolerance_mm ?? null;
-  const tightestMm = typeof tightest === "number" ? tightest : parseFloat(tightest ?? "");
-  const hasCmm = result.some((o) => o.name.toLowerCase().includes("cmm"));
-  if (isFinite(tightestMm) && tightestMm < 0.05 && !hasCmm) {
-    result.push({ name: "CMM Inspect", timeSec: 300, source: "feature" });
   }
 
   result.sort((a, b) => opOrderIndex(a.name) - opOrderIndex(b.name));

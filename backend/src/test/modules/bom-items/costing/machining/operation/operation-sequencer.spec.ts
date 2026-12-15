@@ -423,18 +423,16 @@ describe('injectDrawingIntelligence', () => {
     expect(tapCount).toBe(1);
   });
 
-  it('adds CMM Inspect when tightest tolerance < 0.05 mm', () => {
-    const result = injectDrawingIntelligence(baseOps, {
-      tolerances: { tightest: 0.02 },
-    });
-    expect(result.some((o) => o.name === 'CMM Inspect')).toBe(true);
+  it('adds no operation at a fixed time: a tight tolerance is inspected on the Inspection line, a fine finish scales a cut that exists', () => {
+    const tight = injectDrawingIntelligence(baseOps, { tolerances: { tightest: 0.02 }, tightest_tolerance_mm: 0 });
+    expect(tight.map((o) => o.name).sort()).toEqual(baseOps.map((o) => o.name).sort());
+    const noCut = baseOps.filter((o) => !o.name.includes('Finish') && !o.name.includes('Rough'));
+    const fine = injectDrawingIntelligence(noCut, { surfaceFinishRa: { value: 0.8 } });
+    expect(fine.map((o) => o.name).sort()).toEqual(noCut.map((o) => o.name).sort());
   });
 
-  it('does NOT add CMM Inspect when tolerance >= 0.05 mm', () => {
-    const result = injectDrawingIntelligence(baseOps, {
-      tolerances: { tightest: 0.1 },
-    });
-    expect(result.some((o) => o.name === 'CMM Inspect')).toBe(false);
+  it('leaves a part with no operations with none: the engine mills it by its own calculators, which an added operation would switch off', () => {
+    expect(injectDrawingIntelligence([], { threads: [{ spec: 'M6', count: 2 }], tightest_tolerance_mm: 0, surfaceFinishRa: { value: 0.8 } }, 'AISI 1018', workbookFixture(), specAsCalculators())).toEqual([]);
   });
 });
 
