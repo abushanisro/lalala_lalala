@@ -30,3 +30,8 @@ export function rightTabsFor(off?: ReadonlySet<OptionalModule>): RightTab[] {
 export function isRightTabShown(key: RightTabKey, off?: ReadonlySet<OptionalModule>): boolean {
   return rightTabsFor(off).some((tab) => tab.key === key)
 }
+
+/** A tab's name for a part: one with only a drawing has no CAM programs, so its CAM tab shows the drawing and is named for it. */
+export function rightTabLabel(tab: RightTab, drawingOnly: boolean): string {
+  return tab.key === 'cam' && drawingOnly ? 'Drawing' : tab.label
+}

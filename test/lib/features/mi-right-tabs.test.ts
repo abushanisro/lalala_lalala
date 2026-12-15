@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { RIGHT_TABS, isRightTabShown, rightTabsFor } from '@/lib/features/mi-right-tabs'
+import { RIGHT_TABS, isRightTabShown, rightTabLabel, rightTabsFor } from '@/lib/features/mi-right-tabs'
 import { parseDisabledModules } from '@/lib/features/modules'
 
 // The Vendors tab of the Manufacturing Intelligence page calls the vendor, RFQ and supplier APIs. Where the vendors module is switched
@@ -23,5 +23,10 @@ describe('the right-hand tabs of the Manufacturing Intelligence page', () => {
     const off = parseDisabledModules('vave, quality-control, supplier-evaluation')
     expect(isRightTabShown('vendor_network', off)).toBe(true)
     expect(rightTabsFor(off)).toHaveLength(RIGHT_TABS.length)
+  })
+
+  it('name the CAM tab "Drawing" for a part with only a drawing; every other tab keeps its name', () => {
+    expect(RIGHT_TABS.map((t) => rightTabLabel(t, true))).toEqual(['Cost', 'Drawing', 'Summary', 'Validation', 'Sustain', 'Detail', 'Invest', 'Vendors'])
+    expect(RIGHT_TABS.map((t) => rightTabLabel(t, false))).toEqual(RIGHT_TABS.map((t) => t.label))
   })
 })

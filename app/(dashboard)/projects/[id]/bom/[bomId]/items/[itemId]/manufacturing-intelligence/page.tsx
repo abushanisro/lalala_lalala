@@ -29,7 +29,7 @@ import { SandMouldingDetail } from '@/components/costing/SandMouldingDetail';
 import { SandSnapshotsPanel } from '@/components/costing/SandSnapshotsPanel';
 import { StockMachiningSection } from '@/components/costing/StockMachiningSection';
 import { TwoModelSection } from '@/components/costing/TwoModelSection';
-import { DrawingMeasureCard } from '@/components/features/manufacturing-intelligence/DrawingMeasureCard';
+import { DrawingPartPanel } from '@/components/features/manufacturing-intelligence/DrawingPartPanel';
 import { DrawingReadingSection } from '@/components/features/manufacturing-intelligence/DrawingReadingSection';
 import { GcdToleranceTab } from '@/components/features/manufacturing-intelligence/GcdToleranceTab';
 import { MachineChoicePanel } from '@/components/features/manufacturing-intelligence/MachineChoicePanel';
@@ -193,7 +193,7 @@ import { isTwoModelPart } from '@/lib/costing/two-model-view';
 import { hasDfmRiskFactor } from '@/lib/dfm/hasRiskFactor';
 import { FACES_IN_NO_FEATURE_COLOR, facesInNoFeature, facesInNoFeatureHighlight } from '@/lib/features/faces-in-no-feature';
 import { featureOperations, operationsLabel } from '@/lib/features/feature-operations';
-import { isRightTabShown, rightTabsFor, type RightTabKey } from '@/lib/features/mi-right-tabs';
+import { isRightTabShown, rightTabLabel, rightTabsFor, type RightTabKey } from '@/lib/features/mi-right-tabs';
 import {
   completedPicks, instancePicks, isFacePick, isPicksHighlight, looseFacesLike, loosePickedFaces, picksHighlight, picksKey as keyOfPicks, picksOfHighlight,
   toggleGroup, togglePick, unpickedInstances, type ModelPick,
@@ -7427,17 +7427,19 @@ function AnalysisTabsPanel({
   // Panels below that need a definite quantity (an RFQ volume) get this rather
   // than a number this component chose.
   const effBatchSize = batchSize ?? summaryForPartTab?.resolvedInputs.batchSize ?? null;
+  // A part with only a drawing has no model to program from: the CAM tab is its Drawing tab.
+  const drawingOnly = !item.file3dPath && !item.fileStepPath && !!item.file2dPath;
 
   return (
     <div className="flex flex-col h-full">
       {/* Tab bar — wraps to 2 rows so all tabs stay visible at any panel width */}
       <div className="flex flex-wrap border-b shrink-0 bg-muted/20">
-        {SHOWN_RIGHT_TABS.map(({ key, label }) => (
+        {SHOWN_RIGHT_TABS.map((shown) => { const { key } = shown; return (
           <button key={key} onClick={() => { setTab(key); }}
             className={`px-2.5 py-1.5 text-[11px] font-medium border-b-2 whitespace-nowrap transition-colors ${
               tab === key ? 'border-primary/40 text-primary dark:text-primary bg-background' : 'border-transparent text-muted-foreground hover:text-foreground hover:bg-muted/40'
-            }`}>{label}</button>
-        ))}
+            }`}>{rightTabLabel(shown, drawingOnly)}</button>
+        ); })}
       </div>
 
       <div className="flex-1 overflow-y-auto min-h-0">
@@ -7482,14 +7484,13 @@ function AnalysisTabsPanel({
         )}
 
         {/* CAM: the part's toolpaths generated from its own 3D model (and any uploaded NC program), each timed as the machine runs it,
-            with the first setup played on the model. Changes no cost. */}
+            with the first setup played on the model. Changes no cost. A part with only a drawing shows what the drawing gives instead. */}
         {tab === 'cam' && (
-          !item.file3dPath && !item.fileStepPath && !!item.file2dPath ? (
-            // A part with only a drawing has no model to program from: its cycle time is the calculators', on what the drawing states.
-            <p className="p-3 text-xs text-muted-foreground" data-testid="cam-drawing-only">
-              This part has only a drawing, so it has no CAM programs: its cycle time comes from the calculators, on the sizes, holes and
-              features the drawing states (open an operation on the Cost tab to see each input). CAM programs are planned from a 3D model.
-            </p>
+          drawingOnly ? (
+            <DrawingPartPanel itemId={item.id} lines={summaryForPartTab?.processLines ?? []}
+              measure={item.itemType === 'child_part' ? item.featureGraph?.summary?.drawingMeasure : undefined}
+              densityKgM3={summaryForPartTab?.blankSpec?.densityKgM3 ?? null} materialName={item.materialGrade ?? item.material ?? null}
+              enteredWeightKg={Number(item.scenarioOverrides?.['finishedWeightKg']) > 0 ? Number(item.scenarioOverrides?.['finishedWeightKg']) : null} />
           ) : ['milled', 'turned', 'mill_turn', 'forged'].includes(summaryForPartTab?.family ?? item.familyClassification ?? '') ? (
             <div className="p-3">
               <NcProgramsSection itemId={item.id} onToolpath={onToolpath} autoGenerate
@@ -8292,7 +8293,6 @@ export default function ManufacturingIntelligencePage() {
   const drawingOnly = !!item && !item.file3dPath && !!item.file2dPath && item.itemType === 'child_part';
   const drawingOnlyPdf = drawingOnly && /\.pdf$/i.test(item.file2dPath ?? '');
   const viewerTab: '3d' | '2d' = drawingOnly && !drawingOnlyPdf ? '2d' : chosenViewerTab;
-  const drawingMeasure = drawingOnly ? item.featureGraph?.summary?.drawingMeasure : undefined;
   const [file2dFailed, setFile2dFailed] = useState(false);
   // The drawing is downloaded only once someone looks at it (the 2D tab, or at
   // once when there is no 3D model to show instead), then kept for this item
@@ -9594,12 +9594,6 @@ export default function ManufacturingIntelligencePage() {
                     </PanelHeader>
                     {facesInNoFeatureHint}
                     <div className="relative flex-1 overflow-hidden min-h-0 bg-muted/10 [&>div]:min-h-0">
-                      {drawingMeasure && file2dUrl && viewerTab === '2d' && (
-                        <div className="absolute bottom-3 right-3 top-3 z-10 flex items-end">
-                          <DrawingMeasureCard measure={drawingMeasure} densityKgM3={partCost?.blankSpec?.densityKgM3 ?? null} materialName={item.materialGrade ?? item.material ?? null}
-                            itemId={item.id} enteredWeightKg={Number(item.scenarioOverrides?.['finishedWeightKg']) > 0 ? Number(item.scenarioOverrides?.['finishedWeightKg']) : null} />
-                        </div>
-                      )}
                       {viewerTab === '3d' ? (
                         file3dUrl ? (
                           <ModelViewer key={file3dUrl} fileUrl={file3dUrl}
