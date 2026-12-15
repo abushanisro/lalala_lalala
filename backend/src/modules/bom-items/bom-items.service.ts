@@ -371,7 +371,20 @@ export class BOMItemsService {
       `Creating BOM item: ${createBOMItemDto.partNumber}`,
       'BOMItemsService',
     );
-    return this.insertItem(this.databaseService.getUserClient(accessToken), createBOMItemDto, userId, organizationId);
+    const client = this.databaseService.getUserClient(accessToken);
+    await this.bomOfNewItem(client, createBOMItemDto.bomId);
+    return this.insertItem(client, createBOMItemDto, userId, organizationId);
+  }
+
+  /**
+   * The BOM a new item goes in, read as the caller: one that does not exist (a deleted project's), or that row-level security hides
+   * from them, is not found. The insert alone does not decide this: a missing BOM fails it on the foreign key, which reads as a
+   * server error, and a foreign key is checked past row-level security, so it would accept a BOM the caller cannot see.
+   */
+  private async bomOfNewItem(client: DbClient, bomId: string): Promise<void> {
+    const { data, error } = await client.from('boms').select('id').eq('id', bomId).maybeSingle();
+    if (error) throw new InternalServerErrorException(`Failed to read the BOM of the new item: ${error.message}`);
+    if (!data) throw new NotFoundException(`BOM with ID ${bomId} not found`);
   }
 
   private async insertItem(
