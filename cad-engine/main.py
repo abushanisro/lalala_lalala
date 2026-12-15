@@ -41,6 +41,7 @@ from shared.services import StepReader, ShapeMesher, StlWriter, ConversionServic
 from shared.validators import CONVERTIBLE_EXTENSIONS, FileValidator
 from shared.analysis_gate import AnalysisGate
 from shared.assembly_report import build_report, export_parts
+from shared.assembly_clash import interference_report
 from shared.analysis_progress import AnalysisProgress
 from shared.kept_results import KeptResults, analysis_key
 from shared.part_analysis import ComponentFeatureCache, analyze_part
@@ -1595,6 +1596,28 @@ def analyze_assembly(
         named = _stage_step_uploads(request, files, paths)
         with telemetry.stage("assembly_analysis"):
             return build_report(named)
+    finally:
+        cleanup_files(*paths)
+
+
+@app.post("/assembly/interference")
+@limiter.limit(f"{config.rate_limit_per_minute}/minute")
+def assembly_interference(
+    request: Request,
+    files: List[UploadFile] = File(...),
+    _auth: None = Security(require_api_key),
+    _slot: None = Depends(analysis_slot),
+) -> Dict[str, Any]:
+    """
+    Which placed part instances of one product overlap in volume (interference, with its volume, centre and extent) and which only
+    touch. Send the same files as to /analyze/assembly. Bounded in instances, pairs and time: past a bound the result is `partial`
+    and says how many pairs were not checked. Contract: contract/interference.schema.json.
+    """
+    paths: List[str] = []
+    try:
+        named = _stage_step_uploads(request, files, paths)
+        with telemetry.stage("assembly_interference"):
+            return interference_report(named)
     finally:
         cleanup_files(*paths)
 
