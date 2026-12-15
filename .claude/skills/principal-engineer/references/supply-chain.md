@@ -9,7 +9,7 @@ OWASP Top 10:2025 ranks this third (A03 Software Supply Chain Failures). The att
 - **The lockfile decides what is installed.** It is committed, CI installs with `npm ci`, and its diff is reviewed like code: which packages are new, and whether a `resolved` host changed.
 - **A new dependency is a decision.** Say in the pull request why it is needed and that it is maintained. Check the exact name against the registry: a package name suggested by a model or copied from a web page may not exist, or may be a look-alike.
 - **Install scripts.** A dependency's `preinstall`, `install` or `postinstall` script runs with the developer's or CI's access. npm 12 blocks them unless the package is approved in `allowScripts` in `package.json` (`npm approve-scripts`). This repo is on npm 11, where they still run: do not add a dependency that needs one without saying so in the pull request.
-- **Do not install a version published in the last few days,** unless it is the security fix itself. Dependabot already waits three days before proposing a version update (its `cooldown`, which never delays a security update). npm's `min-release-age` (in days) does the same for a hand-run install.
+- **Do not install a version published in the last few days,** unless it is the security fix itself. Dependabot waits three days by default before proposing a version update, without any `cooldown` entry (a `cooldown` in `.github/dependabot.yml` sets other waits, 1 to 90 days; neither ever delays a security update). npm's `min-release-age` (in days) does the same for a hand-run install.
 - **Dependabot.** Minor and patch bumps arrive grouped and go through CI. A major bump is a deliberate migration: it is reviewed, never auto-merged, and an `ignore` entry in `.github/dependabot.yml` states its reason.
 - **Tokens.** No registry or cloud token in the repo, in a workflow file or in a log. This repo publishes nothing to npm (`"private": true`); if that changes, publish by trusted publishing (OIDC), with no long-lived token.
 
@@ -31,11 +31,12 @@ OWASP Top 10:2025 ranks this third (A03 Software Supply Chain Failures). The att
 
 Not adopted here, and each its own pull request if taken up:
 
-- **Workflow dependency lockfile** (`.github/workflows/actions.lock`, written by `gh actions-lock`). It also pins the actions that an action uses. GitHub documents it as superseding SHA pinning for a repository that adopts it. Reusable workflows are still pinned by SHA.
+- **Workflow dependency lockfile** (`.github/workflows/actions.lock`, written by the `gh actions-lock` extension, generally available since 28 October 2026). It also pins the actions that an action uses, and Dependabot updates it with each action bump. Adoption is per workflow. Dependencies of reusable workflow calls are not covered, so those stay pinned by SHA.
 - **Build provenance** (artifact attestations, checked with `gh attestation verify`): listed under Gaps in `docs/GOVERNANCE.md`.
 
 ## Sources (checked December 2026)
 
 - OWASP Top 10:2025 A03, and the OWASP NPM Security Cheat Sheet: cheatsheetseries.owasp.org.
 - npm documentation: config (`min-release-age`, `allow-scripts`, `ignore-scripts`), `npm approve-scripts` (npm 12: "Dependency install scripts are blocked by default"), trusted publishers, access tokens (legacy tokens removed in November 2025): docs.npmjs.com.
-- GitHub documentation: "Secure use reference" for Actions, "Workflow dependency lockfiles", "Artifact attestations", and the Dependabot options reference (`cooldown`): docs.github.com.
+- GitHub documentation: "Secure use reference" for Actions, "Workflow dependency lockfiles" (docs.github.com/en/actions/concepts/security/workflow-dependency-lockfiles; changelog 2026-10-28), "Artifact attestations", and the Dependabot options reference (`cooldown`, default three days for version updates): docs.github.com.
+- NIST SP 800-218 SSDF: version 1.1 (February 2022) is final; version 1.2 (SP 800-218r1) was a public draft in December 2025. Cite 1.1 until 1.2 is final.
