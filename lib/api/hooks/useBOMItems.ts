@@ -2,6 +2,7 @@ import { useQuery, useMutation, useQueryClient, type QueryClient } from '@tansta
 import type { SandGatingLayout } from '@/lib/casting/gating-layout';
 import type { CalculatorRun } from '@/lib/costing/sand-calculations';
 import { apiClient, ApiError } from '../client';
+import { inAnalysisSlot, startWhenFree } from '../analysis-queue';
 import { analysisStatusKey } from './useAnalysisStatus';
 import type { ConvertedFile } from '../cad-uploads';
 import { useAuthEnabledWith } from './useAuthEnabled';
@@ -464,8 +465,8 @@ export async function analyzeForAutoFill(file: File, familyHint?: string): Promi
   if (familyHint) form.append('familyHint', familyHint);
   // Protected from the inactivity sign-out (up to 15 extra minutes): the
   // result only reaches the form through this polling loop.
-  const promise = runProtectedJob('cad-autofill', async () => {
-    const { jobId } = await apiClient.uploadFiles<{ jobId: string }>('/bom-items/autofill-analysis-jobs', form);
+  const promise = runProtectedJob('cad-autofill', () => inAnalysisSlot(async () => {
+    const { jobId } = await startWhenFree(() => apiClient.uploadFiles<{ jobId: string }>('/bom-items/autofill-analysis-jobs', form), sleep);
     if (!jobId) throw new Error('No job started for auto-fill analysis');
 
     const deadline = Date.now() + ANALYZE_MAX_WAIT_MS;
@@ -484,7 +485,7 @@ export async function analyzeForAutoFill(file: File, familyHint?: string): Promi
       await sleep(ANALYZE_POLL_INTERVAL_MS);
     }
     throw new Error('Analysis timed out');
-  }).finally(() => _analyzeInFlight.delete(key));
+  })).finally(() => _analyzeInFlight.delete(key));
 
   _analyzeInFlight.set(key, promise);
   return promise;
