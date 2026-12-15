@@ -131,6 +131,13 @@ class EnvironmentVariables {
   @Min(1000)
   ORG_THROTTLE_TTL: number = 60000;
 
+  /** RFQ emails one organization may send per UTC day from the platform's shared sender (migration 1262); a send over it gets 429. */
+  @IsInt()
+  @IsOptional()
+  @Min(1)
+  @Max(100000)
+  RFQ_EMAILS_PER_ORG_PER_DAY: number = 200;
+
   /** Calls per minute one caller may make, across every endpoint that spends the AI key (common/throttling/throttlers.ts). */
   @IsNumber()
   @IsOptional()
