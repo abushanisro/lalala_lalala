@@ -19,6 +19,22 @@ export class RemarkService {
 
   constructor(private readonly databaseService: DatabaseService) {}
 
+  /**
+   * The caller must be able to see the lot through the user client, so the
+   * owner policy on production_lots decides. Foreign lots read as not found.
+   */
+  private async assertLotVisible(lotId: string, message = 'Production lot not found'): Promise<void> {
+    const database = this.databaseService.getUserClient();
+    const { data, error } = await database
+      .from('production_lots')
+      .select('id')
+      .eq('id', lotId)
+      .maybeSingle();
+    if (error || !data) {
+      throw new NotFoundException(message);
+    }
+  }
+
   async createRemark(createDto: CreateRemarkDto, createdBy: string): Promise<RemarkResponseDto> {
     const database = this.databaseService.getUserClient();
 
@@ -83,6 +99,7 @@ export class RemarkService {
     if (fetchError || !remark) {
       throw new NotFoundException('Remark not found');
     }
+    await this.assertLotVisible(remark.lot_id, 'Remark not found');
 
     // Business rule: Only creator or assignee can update
     if (remark.created_by !== userId && remark.assigned_to !== userId) {
@@ -137,13 +154,14 @@ export class RemarkService {
     // First, get the remark to check permissions
     const { data: remark, error: fetchError } = await database
       .from('remarks_and_issues')
-      .select('id, created_by')
+      .select('id, created_by, lot_id')
       .eq('id', id)
       .single();
 
     if (fetchError || !remark) {
       throw new NotFoundException('Remark not found');
     }
+    await this.assertLotVisible(remark.lot_id, 'Remark not found');
 
     // Business rule: Only creator can delete
     if (remark.created_by !== userId) {
@@ -173,6 +191,7 @@ export class RemarkService {
     if (error || !data) {
       throw new NotFoundException('Remark not found');
     }
+    await this.assertLotVisible(data.lot_id, 'Remark not found');
 
     return this.mapToResponseDto(data);
   }
@@ -184,9 +203,20 @@ export class RemarkService {
       .from('remarks_and_issues')
       .select('*', { count: 'exact' });
 
-    // Apply filters
+    // Apply filters. A named lot must be visible to the caller; without one,
+    // the list is limited to the lots the caller can see.
     if (filterDto.lotId) {
+      await this.assertLotVisible(filterDto.lotId);
       query = query.eq('lot_id', filterDto.lotId);
+    } else {
+      const { data: lots } = await database.from('production_lots').select('id');
+      const lotIds = (lots || []).map((l: any) => l.id);
+      if (lotIds.length === 0) {
+        const page = filterDto.page || 1;
+        const limit = filterDto.limit || 20;
+        return { data: [], pagination: { page, limit, total: 0, totalPages: 0 } };
+      }
+      query = query.in('lot_id', lotIds);
     }
 
     if (filterDto.remarkType) {
@@ -246,6 +276,7 @@ export class RemarkService {
   }
 
   async getRemarksByLot(lotId: string, filterDto?: Partial<RemarkFilterDto>): Promise<RemarkResponseDto[]> {
+    await this.assertLotVisible(lotId);
     const database = this.databaseService.getUserClient();
 
     let query = database
@@ -286,13 +317,14 @@ export class RemarkService {
     // Verify remark exists
     const { data: remark, error: remarkError } = await database
       .from('remarks_and_issues')
-      .select('id')
+      .select('id, lot_id')
       .eq('id', createDto.remarkId)
       .single();
 
     if (remarkError || !remark) {
       throw new NotFoundException('Remark not found');
     }
+    await this.assertLotVisible(remark.lot_id, 'Remark not found');
 
     // Calculate thread level if it's a reply
     let threadLevel = 0;
@@ -397,6 +429,16 @@ export class RemarkService {
 
   async getCommentsByRemark(remarkId: string): Promise<CommentResponseDto[]> {
     const database = this.databaseService.getUserClient();
+
+    const { data: remark } = await database
+      .from('remarks_and_issues')
+      .select('id, lot_id')
+      .eq('id', remarkId)
+      .maybeSingle();
+    if (!remark) {
+      throw new NotFoundException('Remark not found');
+    }
+    await this.assertLotVisible(remark.lot_id, 'Remark not found');
 
     const { data, error } = await database
       .from('remarks_comments')
