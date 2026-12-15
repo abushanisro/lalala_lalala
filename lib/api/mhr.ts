@@ -414,13 +414,6 @@ export const mhrApi = {
   },
 
   /**
-   * Get distinct currencies from MHR records
-   */
-  getCurrencies: async (): Promise<string[]> => {
-    return (await apiClient.get<string[]>('/machine-rates/currencies', { silent: true, retry: false })) ?? [];
-  },
-
-  /**
    * Get distinct manufacturer countries from MHR records
    */
   getManufacturerCountries: async (): Promise<string[]> => {

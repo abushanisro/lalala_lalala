@@ -141,8 +141,6 @@ export type CreateFormulaData = {
   resultGroup?: string;
 };
 
-export type UpdateFormulaData = Partial<CreateFormulaData>;
-
 export type ExecuteCalculatorData = {
   calculatorId: string;
   inputValues: Record<string, any>;
@@ -261,10 +259,6 @@ export const calculatorsApi = {
   },
 
   // Field operations
-  getFields: async (calculatorId: string): Promise<CalculatorField[]> => {
-    return apiClient.get<CalculatorField[]>(`/calculators/${calculatorId}/fields`) as Promise<CalculatorField[]>;
-  },
-
   createField: async (data: CreateFieldData): Promise<CalculatorField> => {
     const { calculatorId, ...fieldData } = data;
     return apiClient.post<CalculatorField>(`/calculators/${calculatorId}/fields`, fieldData) as Promise<CalculatorField>;
@@ -276,24 +270,6 @@ export const calculatorsApi = {
 
   deleteField: async (calculatorId: string, fieldId: string): Promise<void> => {
     return apiClient.delete<void>(`/calculators/${calculatorId}/fields/${fieldId}`) as Promise<void>;
-  },
-
-  // Formula operations
-  getFormulas: async (calculatorId: string): Promise<CalculatorFormula[]> => {
-    return apiClient.get<CalculatorFormula[]>(`/calculators/${calculatorId}/formulas`) as Promise<CalculatorFormula[]>;
-  },
-
-  createFormula: async (data: CreateFormulaData): Promise<CalculatorFormula> => {
-    const { calculatorId, ...formulaData } = data;
-    return apiClient.post<CalculatorFormula>(`/calculators/${calculatorId}/formulas`, formulaData) as Promise<CalculatorFormula>;
-  },
-
-  updateFormula: async (calculatorId: string, formulaId: string, data: UpdateFormulaData): Promise<CalculatorFormula> => {
-    return apiClient.put<CalculatorFormula>(`/calculators/${calculatorId}/formulas/${formulaId}`, data) as Promise<CalculatorFormula>;
-  },
-
-  deleteFormula: async (calculatorId: string, formulaId: string): Promise<void> => {
-    return apiClient.delete<void>(`/calculators/${calculatorId}/formulas/${formulaId}`) as Promise<void>;
   },
 
   // Execution

@@ -18,7 +18,6 @@ org:member      DELETE /api/v1/bom-items/:id/time-actuals/:actualId  TimeActuals
 org:member      DELETE /api/v1/boms/:id  BOMsController.remove
 org:admin       DELETE /api/v1/calculators/:id  CalculatorsController.remove
 org:admin       DELETE /api/v1/calculators/:id/fields/:fieldId  CalculatorsController.removeField
-org:admin       DELETE /api/v1/calculators/:id/formulas/:formulaId  CalculatorsController.removeFormula
 org:member      DELETE /api/v1/child-part-costs/:id  ChildPartCostController.remove
 org:member      DELETE /api/v1/copilot/memory  CopilotController.clearMemory
 org:member      DELETE /api/v1/copilot/memory/preferences  CopilotController.deleteMemoryItem
@@ -139,8 +138,6 @@ org:viewer      GET /api/v1/boms/:id/cost-report  BOMsController.getCostReport
 org:viewer      GET /api/v1/cad-uploads/:id  CadUploadsController.get
 org:viewer      GET /api/v1/calculators  CalculatorsController.findAll
 org:viewer      GET /api/v1/calculators/:id  CalculatorsController.findOne
-org:viewer      GET /api/v1/calculators/:id/fields  CalculatorsController.getFields
-org:viewer      GET /api/v1/calculators/:id/formulas  CalculatorsController.getFormulas
 org:viewer      GET /api/v1/casting-analyses  SandCastingController.list
 org:viewer      GET /api/v1/casting-analyses/:id  SandCastingController.get
 org:viewer      GET /api/v1/casting-analyses/:id/meshes  SandCastingController.mesh
@@ -165,7 +162,6 @@ org:viewer      GET /api/v1/intake-chats/:id  IntakeChatsController.get
 org:viewer      GET /api/v1/labour-rates  LHRController.findAll
 org:viewer      GET /api/v1/labour-rates/:id  LHRController.findOne
 org:viewer      GET /api/v1/labour-rates/benchmark  LHRController.getBenchmarkRates
-org:viewer      GET /api/v1/labour-rates/code/:labourCode  LHRController.findByLabourCode
 org:viewer      GET /api/v1/labour-rates/count  LHRController.count
 org:viewer      GET /api/v1/labour-rates/effective-rate  LHRController.getEffectiveRate
 org:viewer      GET /api/v1/machine-rates  MHRController.findAll
@@ -175,7 +171,6 @@ org:viewer      GET /api/v1/machine-rates/:id/reference-detail  MHRController.ge
 org:viewer      GET /api/v1/machine-rates/benchmark  MHRController.getBenchmarkRates
 org:viewer      GET /api/v1/machine-rates/categories  MHRController.getCategories
 org:viewer      GET /api/v1/machine-rates/categories-with-class  MHRController.getCategoriesWithClass
-org:viewer      GET /api/v1/machine-rates/currencies  MHRController.getCurrencies
 org:viewer      GET /api/v1/machine-rates/locations  MHRController.getLocations
 org:viewer      GET /api/v1/machine-rates/manufacturer-countries  MHRController.getManufacturerCountries
 org:viewer      GET /api/v1/machine-rates/picker  MHRController.findPickerRows
@@ -259,7 +254,6 @@ org:viewer      GET /api/v1/raw-materials/:id/stock-prices  RawMaterialsControll
 org:viewer      GET /api/v1/raw-materials/aliases  RawMaterialsController.getAliases
 org:viewer      GET /api/v1/raw-materials/enhanced  RawMaterialsController.getEnhancedMaterials
 org:viewer      GET /api/v1/raw-materials/filter-options  RawMaterialsController.getFilterOptions
-org:viewer      GET /api/v1/raw-materials/grouped  RawMaterialsController.getGrouped
 org:viewer      GET /api/v1/raw-materials/process-material-groups  RawMaterialsController.getProcessMaterialGroups
 org:viewer      GET /api/v1/raw-materials/stated-match  RawMaterialsController.matchStated
 org:viewer      GET /api/v1/raw-materials/stock-forms  RawMaterialsController.stockForms
@@ -360,7 +354,6 @@ org:member      POST /api/v1/cad-uploads/:id/drawing-readings  CadUploadsControl
 org:admin       POST /api/v1/calculators  CalculatorsController.create
 org:member      POST /api/v1/calculators/:id/execute  CalculatorsController.execute
 org:admin       POST /api/v1/calculators/:id/fields  CalculatorsController.createField
-org:admin       POST /api/v1/calculators/:id/formulas  CalculatorsController.createFormula
 org:member      POST /api/v1/calculators/sheet-metal/lookups  CalculatorsController.sheetMetalLookup
 org:member      POST /api/v1/casting-analyses  SandCastingController.request
 org:member      POST /api/v1/child-part-costs  ChildPartCostController.create
@@ -488,7 +481,6 @@ org:member      PUT /api/v1/bom-items/:id/tolerance-policy  BOMItemsController.s
 org:member      PUT /api/v1/boms/:id  BOMsController.update
 org:admin       PUT /api/v1/calculators/:id  CalculatorsController.update
 org:admin       PUT /api/v1/calculators/:id/fields/:fieldId  CalculatorsController.updateField
-org:admin       PUT /api/v1/calculators/:id/formulas/:formulaId  CalculatorsController.updateFormula
 org:member      PUT /api/v1/child-part-costs/:id  ChildPartCostController.update
 org:admin       PUT /api/v1/exchange-rates/:currency  FxController.setExchangeRate
 org:viewer      PUT /api/v1/intake-chats/:id  IntakeChatsController.keep
@@ -514,7 +506,6 @@ org:member      PUT /api/v1/projects/:id/team/:memberId  ProjectsController.upda
 org:member      PUT /api/v1/quality-inspections/:id  QualityControlController.updateInspection
 org:admin       PUT /api/v1/quote-rates/:location  QuoteRatesController.set
 org:member      PUT /api/v1/raw-material-costs/:id  RawMaterialCostController.update
-org:admin       PUT /api/v1/raw-materials/:id  RawMaterialsController.update
 org:admin       PUT /api/v1/raw-materials/:id/editor  RawMaterialsController.saveEditor
 org:member      PUT /api/v1/remarks/:id  RemarkController.updateRemark
 org:member      PUT /api/v1/remarks/comments/:commentId  RemarkController.updateComment

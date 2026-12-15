@@ -264,23 +264,6 @@ export class LHRService {
     return this.mapDatabaseToResponse(data);
   }
 
-  async findByLabourCode(labourCode: string, userId: string, accessToken: string) {
-    this.logger.log(`Fetching LHR record by code: ${labourCode}`, 'LHRService');
-
-    const { data, error } = await this.databaseService
-      .getClient(accessToken)
-      .from('lhr_records')
-      .select('*')
-      .eq('labour_code', labourCode)
-      .single();
-
-    if (error || !data) {
-      throw new NotFoundException(`Labour code ${labourCode} not found`);
-    }
-
-    return this.mapDatabaseToResponse(data);
-  }
-
   async update(id: string, UpdateLHRDto: UpdateLHRDto, userId: string, accessToken: string) {
     this.logger.log(`Updating LHR record: ${id}`, 'LHRService');
 

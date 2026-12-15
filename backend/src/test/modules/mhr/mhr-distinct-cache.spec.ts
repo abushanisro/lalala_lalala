@@ -1,4 +1,4 @@
-// The distinct-value lists (currencies, locations, ...) are one DISTINCT in the database (migration 986), not every machine-rate row downloaded and
+// The distinct-value lists (locations, process groups, ...) are one DISTINCT in the database (migration 986), not every machine-rate row downloaded and
 // deduplicated in JavaScript; and they are read once per user per few minutes, and forgotten when machine rates are written. This runs the real
 // service against a counted fake data API.
 import { InternalServerErrorException } from '@nestjs/common';
@@ -35,9 +35,9 @@ const values = (data: (string | null)[]): RpcAnswer => ({ data, error: null });
 
 describe('MHR distinct lists come from the database, once, and are cached', () => {
   it('asks the database for the named column and returns a clean, sorted list', async () => {
-    const { service, calls } = setup({ mhr_distinct_values: values(['USD', 'INR', null, '', 'USD']) });
-    expect(await service.getDistinctCurrencies(token('u1'))).toEqual(['INR', 'USD']);
-    expect(calls).toEqual([{ fn: 'mhr_distinct_values', args: { p_column: 'currency' } }]);
+    const { service, calls } = setup({ mhr_distinct_values: values(['USA', 'India', null, '', 'USA']) });
+    expect(await service.getDistinctLocations(token('u1'))).toEqual(['India', 'USA']);
+    expect(calls).toEqual([{ fn: 'mhr_distinct_values', args: { p_column: 'location' } }]);
   });
 
   it('each list asks for its own column', async () => {
@@ -50,16 +50,16 @@ describe('MHR distinct lists come from the database, once, and are cached', () =
   });
 
   it('the second request for the same user does not touch the database', async () => {
-    const { service, calls } = setup({ mhr_distinct_values: values(['USD']) });
-    await service.getDistinctCurrencies(token('u1'));
-    await service.getDistinctCurrencies(token('u1'));
+    const { service, calls } = setup({ mhr_distinct_values: values(['USA']) });
+    await service.getDistinctLocations(token('u1'));
+    await service.getDistinctLocations(token('u1'));
     expect(calls).toHaveLength(1);
   });
 
   it('a different user reads for themselves (row-level security decides each list)', async () => {
-    const { service, calls } = setup({ mhr_distinct_values: values(['USD']) });
-    await service.getDistinctCurrencies(token('u1'));
-    await service.getDistinctCurrencies(token('u2'));
+    const { service, calls } = setup({ mhr_distinct_values: values(['USA']) });
+    await service.getDistinctLocations(token('u1'));
+    await service.getDistinctLocations(token('u2'));
     expect(calls).toHaveLength(2);
   });
 
@@ -92,7 +92,7 @@ describe('MHR distinct lists come from the database, once, and are cached', () =
   it('keeps the old failure behaviour: a failed list is empty, except process groups which refuse to answer empty', async () => {
     const failure: RpcAnswer = { data: null, error: { message: 'db down' } };
     const { service } = setup({ mhr_distinct_values: failure });
-    expect(await service.getDistinctCurrencies(token('u1'))).toEqual([]);
+    expect(await service.getDistinctLocations(token('u1'))).toEqual([]);
     await expect(service.getDistinctProcessGroups(token('u1'))).rejects.toBeInstanceOf(InternalServerErrorException);
   });
 });
@@ -101,7 +101,6 @@ describe('a failed read is never remembered', () => {
   // Found live on 2026-11-12: right after migration 986 the data API did not know the new function yet, every list answered [] (as designed) and the cache
   // kept those empty answers for five minutes. A failure must answer [] now and read again next time.
   it.each([
-    ['currencies', 'getDistinctCurrencies' as const],
     ['locations', 'getDistinctLocations' as const],
     ['manufacturer countries', 'getDistinctManufacturerCountries' as const],
     ['wage grades', 'getDistinctWageGrades' as const],
