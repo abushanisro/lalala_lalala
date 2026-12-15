@@ -61,6 +61,15 @@ export interface CastingRequest {
 /** How long a mesh URL works: long enough to load a model, short enough that a copied link is useless. */
 const MESH_URL_SECONDS = 300;
 
+/** How long a failed analysis stays as it is before a new request puts it back in the queue. */
+export const REQUEUE_COOLDOWN_MS = 60_000;
+
+function failedRecently(row: CastingAnalysisRow, now: number = Date.now()): boolean {
+  if (!row.finished_at) return false;
+  const finished = Date.parse(row.finished_at);
+  return Number.isFinite(finished) && now - finished < REQUEUE_COOLDOWN_MS;
+}
+
 @Injectable()
 export class SandCastingService {
   constructor(
@@ -129,7 +138,10 @@ export class SandCastingService {
       }
       return { analysis: existing, reused: true, created: false };
     }
-    // A failed analysis asked for again is a request to retry it.
+    // A failed analysis asked for again is a request to retry it, once its cool-down is over: a failure that has just been recorded
+    // is returned as it is, so repeated requests cannot keep the worker running the same file.
+    if (existing && failedRecently(existing))
+      return { analysis: existing, reused: true, created: false };
     if (existing)
       return {
         analysis: await this.requeue(admin, existing.id),

@@ -251,6 +251,17 @@ describe("SandCastingService.request", () => {
     expect(runner.wake).toHaveBeenCalled();
   });
 
+  it("does not requeue an analysis that failed moments ago", async () => {
+    const { service, calls, runner } = setup({
+      own: row({ status: "failed", attempts: 3, error_code: "worker_failed", finished_at: new Date().toISOString() }),
+    });
+    const { analysis, reused } = await service.request(input);
+    expect(reused).toBe(true);
+    expect(analysis.status).toBe("failed");
+    expect(calls.updates).toHaveLength(0);
+    expect(runner.wake).not.toHaveBeenCalled();
+  });
+
   it("resolves a race with the same request to the existing row", async () => {
     const { service } = setup({ raceOnInsert: true });
     const { analysis, reused } = await service.request(input);

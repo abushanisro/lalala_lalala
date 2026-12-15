@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { HttpException, Injectable, Logger, PayloadTooLargeException } from '@nestjs/common';
 import { PDFDocument } from 'pdf-lib';
 import sharp from 'sharp';
 import pdf2pic from 'pdf2pic';
@@ -52,6 +52,9 @@ export interface PDFProcessingResult {
   errors: string[];
 }
 
+/** Most pages a drawing PDF may have; a longer file is refused before any page is rendered or read. */
+export const MAX_PDF_PAGES = 200;
+
 @Injectable()
 export class PDFProcessorService {
   private readonly logger = new Logger(PDFProcessorService.name);
@@ -64,6 +67,9 @@ export class PDFProcessorService {
       // Step 1: Load PDF document using pdf-lib (industry standard)
       const pdfDoc = await PDFDocument.load(pdfBuffer);
       const pageCount = pdfDoc.getPageCount();
+      if (pageCount > MAX_PDF_PAGES) {
+        throw new PayloadTooLargeException(`The PDF has ${pageCount} pages; at most ${MAX_PDF_PAGES} are accepted.`);
+      }
       
       // Step 2: Detect PDF type (vector vs raster)
       const isVectorBased = await this.detectPDFType(pdfDoc);
@@ -100,6 +106,7 @@ export class PDFProcessorService {
       };
 
     } catch (error) {
+      if (error instanceof HttpException) throw error;
       this.logger.error('PDF processing failed', error.stack);
       return {
         isVectorBased: false,
@@ -320,14 +327,19 @@ export class PDFProcessorService {
         tessedit_pageseg_mode: 6 as any
       });
       
-      // Add timeout to OCR processing
-      const ocrPromise = worker.recognize(imageBuffer);
-      const timeoutPromise = new Promise((_, reject) => 
-        setTimeout(() => reject(new Error('OCR processing timeout')), 30000)
-      );
-      
-      const { data } = await Promise.race([ocrPromise, timeoutPromise]) as any;
-      await worker.terminate();
+      // Add timeout to OCR processing. The worker is always ended, and the timer cleared, whatever the outcome.
+      let timer: NodeJS.Timeout | undefined;
+      let data: any;
+      try {
+        const ocrPromise = worker.recognize(imageBuffer);
+        const timeoutPromise = new Promise((_, reject) => {
+          timer = setTimeout(() => reject(new Error('OCR processing timeout')), 30000);
+        });
+        ({ data } = await Promise.race([ocrPromise, timeoutPromise]) as any);
+      } finally {
+        if (timer) clearTimeout(timer);
+        await worker.terminate().catch(() => undefined);
+      }
       
       // Convert Tesseract words to our format
       const words = (data as any).words || [];

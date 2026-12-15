@@ -195,6 +195,7 @@ export class BOMItemsController {
 
   // ── Measurement only (no process yet): Name, Part Number, volume, surface
   // area and bounding box of a dropped model. Stateless, no DB write.
+  @Throttle({ default: { limit: 20, ttl: 60_000 } }) // heavy: parses or analyses a file
   @Post('measure-for-autofill')
   @ApiOperation({ summary: 'Measure a 3D file (volume, surface, bounding box) before its process is known' })
   @ApiConsumes('multipart/form-data')
@@ -1320,6 +1321,7 @@ export class BOMItemsController {
   private readonly cadEngineUrl    = process.env.CAD_ENGINE_URL     || DEFAULT_CAD_ENGINE_URL;
   private readonly cadEngineApiKey = process.env.CAD_ENGINE_API_KEY || '';
 
+  @Throttle({ default: { limit: 20, ttl: 60_000 } }) // heavy: parses or analyses a file
   @Post('process-step-file')
   @ApiOperation({ summary: 'Process STEP file and create a single assembly BOM item' })
   @ApiConsumes('multipart/form-data')
