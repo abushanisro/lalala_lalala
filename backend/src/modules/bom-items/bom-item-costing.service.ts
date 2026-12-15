@@ -78,7 +78,7 @@ import { WORKBOOK_TABLES } from './costing/machining/lookup/workbook-cutting-dat
 import { machiningFeatureCounts } from './costing/machining/operation/machining-feature-counts';
 import { lineMembers, lineSetups } from './costing/machining/process/line-setups';
 import { featuresBySetups, partSetups, placeFaces, requiredMilledClassFromToolAxes, setupAngleToleranceDeg, setupsBeyondClass, type FaceDirection, type PartSetup, type SetupApproach } from './costing/machining/setup-axis-rule';
-import { drawingFaceDirections, higherMillClass, oneSetupRequirement, positionTolerancesOf, type PositionTolerance } from './costing/machining/one-setup-rule';
+import { drawingFaceDirections, higherMillClass, oneSetupRequirement, positionTolerancesOf, type PositionTolerance, drawingSetupApproaches } from './costing/machining/one-setup-rule';
 import { automationReadyRecords, resolvePmiRecords } from './costing/shared/tolerance/pmi-records';
 import { PlasticReferenceService } from './costing/plastic-molding/lookup/plastic-reference.service';
 import { PlasticRouteComparisonService, assignMoldingRouteBadges } from './costing/plastic-molding/plastic-route-comparison.service';
@@ -1733,21 +1733,34 @@ export class BomItemCostingService {
     return { required, reason: oneSetup.required && required === oneSetup.required && required !== axes.required ? oneSetup.reason : axes.reason };
   }
 
-  private async partSetupsFromToolAxes(fg: any): Promise<{ setups: number; approaches: SetupApproach[]; angleToleranceDeg: number } | null> {
+  /**
+   * The sides the part is cut from: its model's tool axes; or, for a part with none (only a drawing), the faces its drawing's holes and
+   * features are on. Each mill then needs the clampings its own axes take to reach them (clampingsOnMill). Null when neither is known:
+   * only then does a machine class's fixed setup count stand.
+   */
+  private async partSetupSides(fg: any, item: { id: string }, accessToken: string): Promise<{ setups: number; approaches: SetupApproach[]; angleToleranceDeg: number } | null> {
     const rule = (await this.machiningLookup.getSetupAxisRule()).rule;
+    if (!rule) return null;
     const features = (fg as { feature_graph_v2?: { features?: Parameters<typeof partSetups>[0] } } | null)?.feature_graph_v2?.features;
     const axes = requiredMilledClassFromToolAxes(features, rule);
     const setups = axes.principalSetups + axes.obliqueSetups;
-    if (!rule || axes.required == null || setups <= 0) return null;
-    const approaches = partSetups(features, rule).map(({ axis, principal }) => ({ axis, principal }));
-    return { setups, approaches, angleToleranceDeg: setupAngleToleranceDeg(rule) };
+    if (axes.required != null && setups > 0) {
+      const approaches = partSetups(features, rule).map(({ axis, principal }) => ({ axis, principal }));
+      return { setups, approaches, angleToleranceDeg: setupAngleToleranceDeg(rule) };
+    }
+    // No tool axes: a part costed from its drawing. A 5-axis mill was taken to make every such part in one clamping and a 3-axis mill
+    // in three, whatever faces the drawing puts its holes and features on (a housing cut from six sides read "1 setup").
+    const reading = await this.featureToleranceService.drawingReadingView(item.id, accessToken).catch(() => null);
+    const approaches = drawingSetupApproaches([...(reading?.holes ?? []).map((h) => h.face), ...(reading?.features ?? []).map((f) => f.face)]);
+    if (approaches.length === 0) return null;
+    return { setups: approaches.length, approaches, angleToleranceDeg: setupAngleToleranceDeg(rule) };
   }
 
   /**
    * The reference's individual part setup inputs (componentLoadTime, its two variables, and the machining centre's clamping, unclamping
    * and blow-down times), with the setups the part's tool axes need.
    */
-  private async partSetupInput(sides: Awaited<ReturnType<BomItemCostingService['partSetupsFromToolAxes']>>): Promise<NonNullable<MachiningCostInput['partSetup']>> {
+  private async partSetupInput(sides: Awaited<ReturnType<BomItemCostingService['partSetupSides']>>): Promise<NonNullable<MachiningCostInput['partSetup']>> {
     const [loadTable, variables] = await Promise.all([
       this.machiningLookup.getComponentLoadTime(),
       this.machiningLookup.getVariables(['partSetupTimeAdjustmentFactor', 'repetitionsOfIndividualPartSetup', 'clampingTime', 'unclampingTime', 'workHolderBlowDownTime']),
@@ -3015,7 +3028,7 @@ export class BomItemCostingService {
         machinabilityRating: machinabilityRating ?? undefined,
         millingRemovalRateMm3PerMin: await this.machiningLookup.getMillingRemovalRate(detectMaterialClass(grade)),
         rapidTransferDistanceFactor: await this.machiningRapidTransferFactor(),
-        partSetup: await this.partSetupInput(await this.partSetupsFromToolAxes(fg)),
+        partSetup: await this.partSetupInput(await this.partSetupSides(fg, item, accessToken)),
         featureOps: featureOps,
         latheMilling,
         processIdentityByMachineClass: cncProcessIdentities,
@@ -10047,7 +10060,7 @@ export class BomItemCostingService {
       machinabilityRating:  featurePlan.machinabilityRating ?? undefined,
         millingRemovalRateMm3PerMin: await this.machiningLookup.getMillingRemovalRate(detectMaterialClass(grade)),
         rapidTransferDistanceFactor: await this.machiningRapidTransferFactor(),
-        partSetup: await this.partSetupInput(await this.partSetupsFromToolAxes(fg)),
+        partSetup: await this.partSetupInput(await this.partSetupSides(fg, item, accessToken)),
       featureOps:           featurePlan.featureOps,
       gunDrillCandidates:   featurePlan.deepHoleSplit.gunDrillCandidates,
       deepBoreCandidates:   featurePlan.deepHoleSplit.deepBoreCandidates,

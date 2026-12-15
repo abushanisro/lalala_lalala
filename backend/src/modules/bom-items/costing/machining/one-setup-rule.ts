@@ -34,6 +34,14 @@ export function drawingFaceDirections(faces: readonly (string | null | undefined
   });
 }
 
+/**
+ * The sides a part costed from its drawing is cut from: the faces its drawing's holes and features are on, each a principal direction.
+ * A mill's clampings follow from them by its own axes (setup-axis-rule.ts clampingsOnMill), as they do from a model's tool axes.
+ */
+export function drawingSetupApproaches(faces: readonly (string | null | undefined)[]): { axis: Vec; principal: true }[] {
+  return drawingFaceDirections(faces).map((axis) => ({ axis, principal: true as const }));
+}
+
 /** The datum letters of a feature control frame as written ("⌖ 0.05 A B C (36X Ø6.2 ...)": A, B, C), before any note in brackets. */
 export function datumsOf(stated: string): string[] {
   const frame = stated.split('(')[0] ?? '';
