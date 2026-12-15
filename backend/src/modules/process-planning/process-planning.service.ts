@@ -1,6 +1,6 @@
-import { Injectable, Logger, NotFoundException, BadRequestException, ForbiddenException } from '@nestjs/common';
+import { Injectable, Logger, BadRequestException, ForbiddenException } from '@nestjs/common';
 import { DatabaseService } from '../../common/database/database.service';
-import { CreateProcessPlanningSpecDto, UpdateProcessPlanningSpecDto, ProcessPlanningSpecResponseDto } from './dto/process-planning.dto';
+import { CreateProcessPlanningSpecDto, ProcessPlanningSpecResponseDto } from './dto/process-planning.dto';
 
 @Injectable()
 export class ProcessPlanningService {
@@ -82,74 +82,6 @@ export class ProcessPlanningService {
     }
   }
 
-
-  /**
-   * Update existing process planning specifications
-   */
-  async updateSpecifications(bomItemId: string, dto: UpdateProcessPlanningSpecDto, userId: string): Promise<ProcessPlanningSpecResponseDto> {
-    try {
-      const client = this.databaseService.getUserClient();
-
-      const { data, error } = await client
-        .from('process_planning_specifications')
-        .update({
-          tolerance_grade: dto.toleranceGrade,
-          surface_finish: dto.surfaceFinish,
-          heat_treatment: dto.heatTreatment,
-          hardness: dto.hardness,
-          manufacturing_method: dto.manufacturingMethod,
-          tooling_required: dto.toolingRequired,
-          special_instructions: dto.specialInstructions,
-          coating_specification: dto.coatingSpecification,
-          updated_by: userId
-        })
-        .eq('bom_item_id', bomItemId)
-        .select()
-        .single();
-
-      if (error) {
-        if (error.code === 'PGRST116') {
-          throw new NotFoundException('Process planning specifications not found.');
-        }
-        throw error;
-      }
-
-      return this.mapToResponseDto(data);
-    } catch (error) {
-      this.logger.error(`Error updating process planning specs for BOM item ${bomItemId}:`, error);
-      if (error instanceof NotFoundException) {
-        throw error;
-      }
-      if (error.message?.includes('row-level security')) {
-        throw new ForbiddenException('You do not have permission to modify specifications for this project.');
-      }
-      throw new BadRequestException('Failed to update process planning specifications.');
-    }
-  }
-
-  /**
-   * Delete process planning specifications
-   */
-  async deleteSpecifications(bomItemId: string, userId: string): Promise<void> {
-    try {
-      const client = this.databaseService.getUserClient();
-
-      const { error } = await client
-        .from('process_planning_specifications')
-        .delete()
-        .eq('bom_item_id', bomItemId);
-
-      if (error) {
-        throw error;
-      }
-    } catch (error) {
-      this.logger.error(`Error deleting process planning specs for BOM item ${bomItemId}:`, error);
-      if (error.message?.includes('row-level security')) {
-        throw new ForbiddenException('You do not have permission to delete specifications for this project.');
-      }
-      throw new BadRequestException('Failed to delete process planning specifications.');
-    }
-  }
 
   /**
    * Map database row to response DTO

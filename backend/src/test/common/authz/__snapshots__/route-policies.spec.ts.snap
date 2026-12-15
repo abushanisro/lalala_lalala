@@ -2,10 +2,8 @@
 
 exports[`route authorization inventory matches the reviewed route-policy table 1`] = `
 "org:member      DELETE /api/v1/balloon-diagrams/:diagramId/annotations/:annotationId  ProjectReportsController.deleteAnnotation
-org:member      DELETE /api/v1/balloon-diagrams/:id  ProjectReportsController.deleteBalloonDiagram
 org:member      DELETE /api/v1/benchmark-sessions/:id  BenchmarkSessionsController.remove
 org:viewer      DELETE /api/v1/bom-item-stars/:bomItemId  BomItemStarsController.unstar
-org:member      DELETE /api/v1/bom-items/:bomItemId/process-specifications  ProcessPlanningController.deleteSpecifications
 org:member      DELETE /api/v1/bom-items/:id  BOMItemsController.remove
 org:member      DELETE /api/v1/bom-items/:id/blank-model  BOMItemsController.removeBlankModel
 org:member      DELETE /api/v1/bom-items/:id/calculator-field-overrides  CalculatorFieldOverridesController.clear
@@ -45,7 +43,6 @@ org:member      DELETE /api/v1/production-subtasks/:id  ProductionPlanningContro
 org:member      DELETE /api/v1/projects/:id  ProjectsController.remove
 org:member      DELETE /api/v1/projects/:id/team/:memberId  ProjectsController.removeTeamMember
 org:member      DELETE /api/v1/quality-inspections/:id  QualityControlController.deleteInspection
-org:member      DELETE /api/v1/quality-inspections/:id/detailed-report  QualityControlController.deleteDetailedInspectionReport
 org:admin       DELETE /api/v1/quote-rates/:location  QuoteRatesController.clear
 org:member      DELETE /api/v1/raw-material-costs/:id  RawMaterialCostController.delete
 org:admin       DELETE /api/v1/raw-materials  RawMaterialsController.removeAll
@@ -59,7 +56,6 @@ org:member      DELETE /api/v1/tooling-costs/:id  ToolingCostController.delete
 org:member      DELETE /api/v1/vave-projects/:id  VaveController.deleteProject
 org:member      DELETE /api/v1/vave-projects/:id/bom/:itemId  VaveController.deleteBomItem
 org:member      DELETE /api/v1/vave-projects/:id/ideas/:ideaId  VaveController.deleteIdea
-org:member      DELETE /api/v1/vave-projects/:id/should-costs/:costId  VaveController.deleteShouldCost
 org:admin       DELETE /api/v1/vendors  VendorsController.removeAll
 org:member      DELETE /api/v1/vendors/:id  VendorsController.remove
 org:member      DELETE /api/v1/vendors/contacts/:id  VendorsController.removeContact
@@ -77,7 +73,6 @@ org:viewer      GET /api/v1/ai-usage-totals  AiUsageController.summary
 org:admin       GET /api/v1/audit-events  AuditController.list
 authenticated   GET /api/v1/auth/me  AuthController.me
 authenticated   GET /api/v1/auth/session  SessionController.status
-org:viewer      GET /api/v1/balloon-diagrams/:id  ProjectReportsController.getBalloonDiagram
 org:viewer      GET /api/v1/benchmark-sessions  BenchmarkSessionsController.findAll
 org:viewer      GET /api/v1/benchmark-sessions/:id  BenchmarkSessionsController.findOne
 org:viewer      GET /api/v1/bom-item-stars  BomItemStarsController.list
@@ -445,9 +440,7 @@ org:member      POST /api/v1/vave-bom-analyses  VaveAiController.bomAnalysis
 org:member      POST /api/v1/vave-projects  VaveController.createProject
 org:member      POST /api/v1/vave-projects/:id/ai/cost-analysis  VaveAiController.costAnalysis
 org:member      POST /api/v1/vave-projects/:id/ai/ideation  VaveAiController.ideation
-org:member      POST /api/v1/vave-projects/:id/bom  VaveController.createBomItem
 org:member      POST /api/v1/vave-projects/:id/bom/batches  VaveController.bulkImportBom
-org:member      POST /api/v1/vave-projects/:id/ideas  VaveController.createIdea
 org:member      POST /api/v1/vave-projects/:id/ideas/batches  VaveController.bulkCreateIdeas
 org:member      POST /api/v1/vave-projects/:id/should-cost-estimates/:itemId  VaveAiController.shouldCost
 org:member      POST /api/v1/vave-projects/:id/should-costs  VaveController.upsertShouldCost
@@ -459,10 +452,8 @@ org:member      POST /api/v1/vendors/matches  VendorsController.matchForPart
 org:member      POST /api/v1/vendors/services  VendorsController.createService
 org:member      PUT /api/v1/ai-usage-chats/:chatId  AiUsageChatsController.link
 org:member      PUT /api/v1/balloon-diagrams/:diagramId/annotations/:annotationId  ProjectReportsController.updateAnnotation
-org:member      PUT /api/v1/balloon-diagrams/:id  ProjectReportsController.updateBalloonDiagram
 org:member      PUT /api/v1/benchmark-sessions/:id  BenchmarkSessionsController.update
 org:viewer      PUT /api/v1/bom-item-stars/:bomItemId  BomItemStarsController.star
-org:member      PUT /api/v1/bom-items/:bomItemId/process-specifications  ProcessPlanningController.updateSpecifications
 org:member      PUT /api/v1/bom-items/:id  BOMItemsController.update
 org:member      PUT /api/v1/bom-items/:id/blank-model  BOMItemsController.putBlankModel
 org:member      PUT /api/v1/bom-items/:id/calculator-field-overrides  CalculatorFieldOverridesController.set

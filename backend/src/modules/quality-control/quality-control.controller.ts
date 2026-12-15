@@ -304,24 +304,4 @@ export class QualityControlController {
     }
   }
 
-  @HttpCode(HttpStatus.NO_CONTENT)
-  @Delete(':id/detailed-report')
-  @ApiOperation({ summary: 'Delete detailed inspection report' })
-  @ApiResponse({ status: 200, description: 'Report deleted successfully' })
-  async deleteDetailedInspectionReport(
-    @Param('id', ParseUUIDPipe) inspectionId: string,
-    @CurrentUser() user: User,
-  ): Promise<CustomApiResponse<{ deleted: boolean }>> {
-    try {
-      this.logger.log(`Deleting detailed inspection report for inspection ${inspectionId}`);
-      const result = await this.qualityInspectionService.deleteDetailedInspectionReport(
-        inspectionId,
-        this.getUserId(user),
-      );
-      return createResponse(result);
-    } catch (error) {
-      this.logger.error(`Failed to delete detailed inspection report for ${inspectionId}: ${error.message}`, error.stack);
-      throw error;
-    }
-  }
 }

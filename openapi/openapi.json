@@ -10511,23 +10511,6 @@
         ],
         "type": "object"
       },
-      "UpdateBalloonDiagramDto": {
-        "properties": {
-          "cad_file_path": {
-            "description": "CAD file path",
-            "type": "string"
-          },
-          "diagram_data": {
-            "description": "Diagram data including annotations and dimensions",
-            "type": "object"
-          },
-          "name": {
-            "description": "Diagram name",
-            "type": "string"
-          }
-        },
-        "type": "object"
-      },
       "UpdateBenchmarkSessionDto": {
         "properties": {
           "bomCount": {
@@ -11477,49 +11460,6 @@
           "standardTimeMinutes": {
             "example": 120.5,
             "type": "number"
-          }
-        },
-        "type": "object"
-      },
-      "UpdateProcessPlanningSpecDto": {
-        "properties": {
-          "coatingSpecification": {
-            "description": "Coating specification",
-            "example": "Black Anodize Type II",
-            "type": "string"
-          },
-          "hardness": {
-            "description": "Hardness requirement",
-            "example": "45-50 HRC",
-            "type": "string"
-          },
-          "heatTreatment": {
-            "description": "Heat treatment specification",
-            "example": "As Required",
-            "type": "string"
-          },
-          "manufacturingMethod": {
-            "description": "Manufacturing method",
-            "example": "CNC Machining",
-            "type": "string"
-          },
-          "specialInstructions": {
-            "description": "Special manufacturing instructions",
-            "type": "string"
-          },
-          "surfaceFinish": {
-            "description": "Surface finish requirement",
-            "example": "Ra 3.2 μm",
-            "type": "string"
-          },
-          "toleranceGrade": {
-            "description": "Tolerance grade specification",
-            "example": "IT8",
-            "type": "string"
-          },
-          "toolingRequired": {
-            "description": "Required tooling",
-            "type": "string"
           }
         },
         "type": "object"
@@ -13897,99 +13837,6 @@
         ]
       }
     },
-    "/api/v1/balloon-diagrams/{id}": {
-      "delete": {
-        "operationId": "ProjectReportsController_deleteBalloonDiagram_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Balloon diagram deleted successfully"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Delete balloon diagram",
-        "tags": [
-          "Project Reports"
-        ]
-      },
-      "get": {
-        "operationId": "ProjectReportsController_getBalloonDiagram_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Balloon diagram retrieved successfully"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Get balloon diagram by ID",
-        "tags": [
-          "Project Reports"
-        ]
-      },
-      "put": {
-        "operationId": "ProjectReportsController_updateBalloonDiagram_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/UpdateBalloonDiagramDto"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Balloon diagram updated successfully"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Update balloon diagram",
-        "tags": [
-          "Project Reports"
-        ]
-      }
-    },
     "/api/v1/balloon-diagrams/{id}/annotations": {
       "post": {
         "operationId": "ProjectReportsController_addAnnotation_v1",
@@ -14632,34 +14479,6 @@
       }
     },
     "/api/v1/bom-items/{bomItemId}/process-specifications": {
-      "delete": {
-        "operationId": "ProcessPlanningController_deleteSpecifications_v1",
-        "parameters": [
-          {
-            "description": "BOM Item ID",
-            "in": "path",
-            "name": "bomItemId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": "Process planning specifications deleted successfully"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Delete process planning specifications for a BOM item",
-        "tags": [
-          "Process Planning"
-        ]
-      },
       "get": {
         "operationId": "ProcessPlanningController_getSpecificationsByBomItem_v1",
         "parameters": [
@@ -14694,54 +14513,6 @@
           }
         ],
         "summary": "Get process planning specifications for a BOM item",
-        "tags": [
-          "Process Planning"
-        ]
-      },
-      "put": {
-        "operationId": "ProcessPlanningController_updateSpecifications_v1",
-        "parameters": [
-          {
-            "description": "BOM Item ID",
-            "in": "path",
-            "name": "bomItemId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/UpdateProcessPlanningSpecDto"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProcessPlanningSpecResponseDto"
-                }
-              }
-            },
-            "description": "Process planning specifications updated successfully"
-          },
-          "404": {
-            "description": "Specifications not found"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Update process planning specifications for a BOM item",
         "tags": [
           "Process Planning"
         ]
@@ -26252,33 +26023,6 @@
       }
     },
     "/api/v1/quality-inspections/{id}/detailed-report": {
-      "delete": {
-        "operationId": "QualityControlController_deleteDetailedInspectionReport_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Report deleted successfully"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Delete detailed inspection report",
-        "tags": [
-          "Quality Control"
-        ]
-      },
       "get": {
         "operationId": "QualityControlController_getDetailedInspectionReport_v1",
         "parameters": [
@@ -30986,43 +30730,6 @@
         "tags": [
           "VAVE"
         ]
-      },
-      "post": {
-        "operationId": "VaveController_createBomItem_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/CreateVaveBomItemDto"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "description": ""
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Add a single BOM item to a VAVE project",
-        "tags": [
-          "VAVE"
-        ]
       }
     },
     "/api/v1/vave-projects/{id}/bom/batches": {
@@ -31125,43 +30832,6 @@
           }
         ],
         "summary": "List VAVE ideas for a project",
-        "tags": [
-          "VAVE"
-        ]
-      },
-      "post": {
-        "operationId": "VaveController_createIdea_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/CreateVaveIdeaDto"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "description": ""
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Create a single VAVE idea",
         "tags": [
           "VAVE"
         ]
@@ -31386,43 +31056,6 @@
           }
         ],
         "summary": "Upsert a should-cost record for a part",
-        "tags": [
-          "VAVE"
-        ]
-      }
-    },
-    "/api/v1/vave-projects/{id}/should-costs/{costId}": {
-      "delete": {
-        "operationId": "VaveController_deleteShouldCost_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "costId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": ""
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Delete a should-cost record",
         "tags": [
           "VAVE"
         ]

@@ -4,7 +4,6 @@ import type { DatabaseService } from '../../../common/database/database.service'
 import type {
   CreateBalloonDiagramDto,
   DiagramAnnotationDto,
-  UpdateBalloonDiagramDto,
 } from '../../../modules/project-reports/dto/project-reports.dto';
 
 type FakeClient = Record<string, unknown>;
@@ -27,7 +26,6 @@ function fakeClient(): FakeClient {
 const USER_ID = '11111111-1111-1111-1111-111111111111';
 const ID = '22222222-2222-2222-2222-222222222222';
 const createDto = { project_id: ID, name: 'd' } as unknown as CreateBalloonDiagramDto;
-const updateDto = { name: 'd' } as unknown as UpdateBalloonDiagramDto;
 const annotation = {} as unknown as DiagramAnnotationDto;
 
 describe('ProjectReportsService database client', () => {
@@ -36,9 +34,6 @@ describe('ProjectReportsService database client', () => {
   const calls: [string, (s: ProjectReportsService) => Promise<unknown>][] = [
     ['createBalloonDiagram', (s) => s.createBalloonDiagram(createDto, USER_ID)],
     ['getBalloonDiagrams', (s) => s.getBalloonDiagrams(ID, USER_ID)],
-    ['getBalloonDiagram', (s) => s.getBalloonDiagram(ID, USER_ID)],
-    ['updateBalloonDiagram', (s) => s.updateBalloonDiagram(ID, updateDto, USER_ID)],
-    ['deleteBalloonDiagram', (s) => s.deleteBalloonDiagram(ID, USER_ID)],
     ['addAnnotation', (s) => s.addAnnotation(ID, annotation, USER_ID)],
     ['updateAnnotation', (s) => s.updateAnnotation(ID, ID, annotation, USER_ID)],
     ['deleteAnnotation', (s) => s.deleteAnnotation(ID, ID, USER_ID)],
@@ -158,9 +153,6 @@ describe('ProjectReportsService project scoping', () => {
     const { service, writes } = foreignCaller();
     await expect(service.createBalloonDiagram(createDto, USER_ID)).rejects.toThrow('Project not found');
     await expect(service.getBalloonDiagrams(ID, USER_ID)).rejects.toThrow('Project not found');
-    await expect(service.getBalloonDiagram(ID, USER_ID)).rejects.toThrow('Balloon diagram not found');
-    await expect(service.updateBalloonDiagram(ID, updateDto, USER_ID)).rejects.toThrow('Balloon diagram not found');
-    await expect(service.deleteBalloonDiagram(ID, USER_ID)).rejects.toThrow('Balloon diagram not found');
     await expect(service.addAnnotation(ID, annotation, USER_ID)).rejects.toThrow('Balloon diagram not found');
     await expect(service.updateAnnotation(ID, ID, annotation, USER_ID)).rejects.toThrow('Balloon diagram not found');
     await expect(service.deleteAnnotation(ID, ID, USER_ID)).rejects.toThrow('Balloon diagram not found');

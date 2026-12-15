@@ -12,10 +12,6 @@ function serviceWith(status: string) {
       calls.push('upsert');
       return query;
     },
-    delete: () => {
-      calls.push('delete');
-      return query;
-    },
     then: (resolve: (v: unknown) => unknown) => resolve({ data: null, error: null }),
   };
   const database: any = { getUserClient: () => ({ from: () => query }) };
@@ -29,16 +25,9 @@ const report: any = {
 };
 
 describe('detailed report of a decided inspection', () => {
-  it.each(['approved', 'rejected'])('is not saved or deleted when the inspection is %s', async (status) => {
+  it.each(['approved', 'rejected'])('is not saved when the inspection is %s', async (status) => {
     const { service, calls } = serviceWith(status);
     await expect(service.saveDetailedInspectionReport('i1', report, 'u1')).rejects.toBeInstanceOf(ConflictException);
-    await expect(service.deleteDetailedInspectionReport('i1', 'u1')).rejects.toBeInstanceOf(ConflictException);
     expect(calls).toEqual([]);
-  });
-
-  it('is still deleted while the inspection is open', async () => {
-    const { service, calls } = serviceWith('in-progress');
-    await expect(service.deleteDetailedInspectionReport('i1', 'u1')).resolves.toEqual({ deleted: true });
-    expect(calls).toEqual(['delete']);
   });
 });
