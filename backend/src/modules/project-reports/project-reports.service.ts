@@ -15,10 +15,34 @@ export class ProjectReportsService {
 
   constructor(private readonly databaseService: DatabaseService) {}
 
+  /** The caller must be able to open the project through the user client (the projects policy decides); else it reads as not found. */
+  private async assertProjectVisible(projectId: string): Promise<void> {
+    const { data, error } = await this.databaseService
+      .getUserClient()
+      .from('projects')
+      .select('id')
+      .eq('id', projectId)
+      .maybeSingle();
+    if (error || !data) throw new NotFoundException('Project not found');
+  }
+
+  /** The diagram's project must be one the caller can open. */
+  private async assertDiagramVisible(diagramId: string): Promise<void> {
+    const { data, error } = await this.databaseService
+      .getUserClient()
+      .from('balloon_diagrams')
+      .select('project_id')
+      .eq('id', diagramId)
+      .maybeSingle();
+    if (error || !data) throw new NotFoundException('Balloon diagram not found');
+    await this.assertProjectVisible(data.project_id);
+  }
+
   async createBalloonDiagram(
     createDto: CreateBalloonDiagramDto,
     userId: string,
   ): Promise<BalloonDiagramResponseDto> {
+    await this.assertProjectVisible(createDto.project_id);
     try {
       const database = this.databaseService.getUserClient();
 
@@ -55,6 +79,7 @@ export class ProjectReportsService {
     projectId: string,
     userId: string,
   ): Promise<BalloonDiagramResponseDto[]> {
+    await this.assertProjectVisible(projectId);
     try {
       const database = this.databaseService.getUserClient();
 
@@ -88,6 +113,7 @@ export class ProjectReportsService {
     id: string,
     userId: string,
   ): Promise<BalloonDiagramResponseDto> {
+    await this.assertDiagramVisible(id);
     try {
       const database = this.databaseService.getUserClient();
 
@@ -124,6 +150,7 @@ export class ProjectReportsService {
     updateDto: UpdateBalloonDiagramDto,
     userId: string,
   ): Promise<BalloonDiagramResponseDto> {
+    await this.assertDiagramVisible(id);
     try {
       const database = this.databaseService.getUserClient();
 
@@ -160,6 +187,7 @@ export class ProjectReportsService {
   }
 
   async deleteBalloonDiagram(id: string, userId: string): Promise<void> {
+    await this.assertDiagramVisible(id);
     try {
       const database = this.databaseService.getUserClient();
 
@@ -180,6 +208,7 @@ export class ProjectReportsService {
     annotationDto: DiagramAnnotationDto,
     userId: string,
   ): Promise<any> {
+    await this.assertDiagramVisible(diagramId);
     try {
       const database = this.databaseService.getUserClient();
 
@@ -215,6 +244,7 @@ export class ProjectReportsService {
     annotationDto: DiagramAnnotationDto,
     userId: string,
   ): Promise<any> {
+    await this.assertDiagramVisible(diagramId);
     try {
       const database = this.databaseService.getUserClient();
 
@@ -250,6 +280,7 @@ export class ProjectReportsService {
     annotationId: string,
     userId: string,
   ): Promise<void> {
+    await this.assertDiagramVisible(diagramId);
     try {
       const database = this.databaseService.getUserClient();
 
