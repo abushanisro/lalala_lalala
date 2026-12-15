@@ -98,13 +98,6 @@ export const RemarksApi = {
   },
 
   /**
-   * Get remark by ID
-   */
-  getRemarkById: async (remarkId: string): Promise<Remark> => {
-    return apiClient.get(`/remarks/${remarkId}`);
-  },
-
-  /**
    * Assign remark to user
    */
   assignRemark: async (remarkId: string, userId: string): Promise<Remark> => {

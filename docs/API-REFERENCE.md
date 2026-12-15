@@ -417,10 +417,7 @@ Every route of the public API, grouped by resource. Generated from the reviewed 
 
 | Method | Path | Access | Handler |
 |---|---|---|---|
-| GET | `/api/v1/production-entries` | viewer | ProductionEntryController.findAll |
-| POST | `/api/v1/production-entries` | member | ProductionEntryController.create |
 | DELETE | `/api/v1/production-entries/:id` | member | ProductionEntryController.remove |
-| GET | `/api/v1/production-entries/:id` | viewer | ProductionEntryController.findOne |
 | PUT | `/api/v1/production-entries/:id` | member | ProductionPlanningController.updateDailyProductionEntry |
 | GET | `/api/v1/production-entries/weekly-summary/:lotId` | viewer | ProductionEntryController.getWeeklySummary |
 
@@ -434,15 +431,11 @@ Every route of the public API, grouped by resource. Generated from the reviewed 
 | GET | `/api/v1/production-lots/:id` | viewer | ProductionPlanningController.getProductionLotById |
 | PUT | `/api/v1/production-lots/:id` | member | ProductionPlanningController.updateProductionLot |
 | GET | `/api/v1/production-lots/:id/bom-items` | viewer | ProductionPlanningController.getProductionLotBomItems |
-| POST | `/api/v1/production-lots/:id/cleanup-materials` | member | ProductionPlanningController.cleanupLotMaterials |
-| POST | `/api/v1/production-lots/:id/status-updates` | member | ProductionPlanningController.updateLotStatusByProgress |
 | GET | `/api/v1/production-lots/:id/vendor-assignments` | viewer | ProductionPlanningController.getProductionLotVendorAssignments |
 | POST | `/api/v1/production-lots/:id/vendor-assignments` | member | ProductionPlanningController.createVendorAssignment |
 | DELETE | `/api/v1/production-lots/:id/vendor-assignments/:assignmentId` | member | ProductionPlanningController.deleteVendorAssignment |
 | PATCH | `/api/v1/production-lots/:id/vendor-assignments/:assignmentId` | member | ProductionPlanningController.updateVendorAssignment |
 | GET | `/api/v1/production-lots/:lotId/alerts` | viewer | ProductionPlanningController.getProductionAlerts |
-| POST | `/api/v1/production-lots/:lotId/alerts` | member | ProductionPlanningController.createManualAlert |
-| GET | `/api/v1/production-lots/:lotId/gantt` | viewer | ProductionPlanningController.getGanttData |
 | GET | `/api/v1/production-lots/:lotId/integrated-dashboard` | viewer | ProductionPlanningController.getIntegratedDashboard |
 | GET | `/api/v1/production-lots/:lotId/materials` | viewer | ProductionPlanningController.getLotMaterials |
 | POST | `/api/v1/production-lots/:lotId/materials` | member | ProductionPlanningController.initializeLotMaterials |
@@ -451,7 +444,6 @@ Every route of the public API, grouped by resource. Generated from the reviewed 
 | POST | `/api/v1/production-lots/:lotId/processes` | member | ProductionPlanningController.createProductionProcess |
 | GET | `/api/v1/production-lots/:lotId/production-entries` | viewer | ProductionPlanningController.getDailyProductionEntries |
 | POST | `/api/v1/production-lots/:lotId/production-entries` | member | ProductionPlanningController.createDailyProductionEntry |
-| GET | `/api/v1/production-lots/:lotId/summary` | viewer | ProductionPlanningController.getProductionSummary |
 | GET | `/api/v1/production-lots/dashboard` | viewer | ProductionPlanningController.getDashboardData |
 
 ## production-materials
@@ -464,22 +456,13 @@ Every route of the public API, grouped by resource. Generated from the reviewed 
 
 | Method | Path | Access | Handler |
 |---|---|---|---|
-| GET | `/api/v1/production-process-templates` | viewer | ProductionPlanningController.getDefaultProcessTemplates |
-| POST | `/api/v1/production-process-templates` | member | ProductionPlanningController.createProcessTemplate |
 
 ## production-processes
 
 | Method | Path | Access | Handler |
 |---|---|---|---|
-| DELETE | `/api/v1/production-processes/:id` | member | ProductionPlanningController.deleteProductionProcess |
-| GET | `/api/v1/production-processes/:id` | viewer | ProductionProcessController.getProductionProcess |
-| PUT | `/api/v1/production-processes/:id` | member | ProductionPlanningController.updateProductionProcess |
-| GET | `/api/v1/production-processes/:processId/subtasks` | viewer | ProductionPlanningController.getProcessSubtasks |
 | POST | `/api/v1/production-processes/:processId/subtasks` | member | ProductionPlanningController.createProcessSubtask |
-| GET | `/api/v1/production-processes/:processId/vendor-assignments` | viewer | ProductionProcessController.getProcessVendorAssignments |
-| POST | `/api/v1/production-processes/:processId/vendor-assignments` | member | ProductionProcessController.assignVendorToProcess |
 | GET | `/api/v1/production-processes/lot/:lotId` | viewer | ProductionProcessController.getProcessesByLot |
-| PUT | `/api/v1/production-processes/vendor-assignments/:assignmentId` | member | ProductionProcessController.updateVendorAssignment |
 
 ## production-subtasks
 
@@ -574,15 +557,12 @@ Every route of the public API, grouped by resource. Generated from the reviewed 
 
 | Method | Path | Access | Handler |
 |---|---|---|---|
-| GET | `/api/v1/remarks` | viewer | RemarkController.getRemarks |
 | POST | `/api/v1/remarks` | member | RemarkController.createRemark |
 | DELETE | `/api/v1/remarks/:id` | member | RemarkController.deleteRemark |
-| GET | `/api/v1/remarks/:id` | viewer | RemarkController.getRemarkById |
 | PUT | `/api/v1/remarks/:id` | member | RemarkController.updateRemark |
 | GET | `/api/v1/remarks/:remarkId/comments` | viewer | RemarkController.getCommentsByRemark |
 | POST | `/api/v1/remarks/:remarkId/comments` | member | RemarkController.createComment |
 | DELETE | `/api/v1/remarks/comments/:commentId` | member | RemarkController.deleteComment |
-| PUT | `/api/v1/remarks/comments/:commentId` | member | RemarkController.updateComment |
 | GET | `/api/v1/remarks/lot/:lotId` | viewer | RemarkController.getRemarksByLot |
 
 ## rfq-trackings

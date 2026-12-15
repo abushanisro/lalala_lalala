@@ -2102,10 +2102,6 @@
         "properties": {},
         "type": "object"
       },
-      "CreateLotVendorAssignmentDto": {
-        "properties": {},
-        "type": "object"
-      },
       "CreateMHRDto": {
         "properties": {
           "accessoriesCostPercentage": {
@@ -3050,77 +3046,6 @@
           "partName",
           "unitCost",
           "quantity"
-        ],
-        "type": "object"
-      },
-      "CreateProductionEntryDto": {
-        "properties": {
-          "downtimeMinutes": {
-            "description": "Downtime in minutes",
-            "type": "number"
-          },
-          "downtimeReason": {
-            "description": "Reason for downtime",
-            "type": "string"
-          },
-          "entryDate": {
-            "description": "Entry date in YYYY-MM-DD format",
-            "type": "string"
-          },
-          "lotId": {
-            "description": "Production lot ID",
-            "type": "string"
-          },
-          "operatorNotes": {
-            "description": "Operator notes",
-            "type": "string"
-          },
-          "processId": {
-            "description": "Process ID (optional)",
-            "type": "string"
-          },
-          "processName": {
-            "description": "Process name",
-            "type": "string"
-          },
-          "producedQuantity": {
-            "description": "Actual produced quantity",
-            "type": "number"
-          },
-          "qualityIssues": {
-            "description": "Quality issues description",
-            "type": "string"
-          },
-          "rejectedQuantity": {
-            "description": "Rejected quantity",
-            "type": "number"
-          },
-          "reworkQuantity": {
-            "description": "Rework quantity",
-            "type": "number"
-          },
-          "shift": {
-            "description": "Work shift",
-            "enum": [
-              "MORNING",
-              "AFTERNOON",
-              "NIGHT"
-            ],
-            "type": "string"
-          },
-          "targetQuantity": {
-            "description": "Target production quantity",
-            "type": "number"
-          }
-        },
-        "required": [
-          "lotId",
-          "processId",
-          "processName",
-          "entryDate",
-          "shift",
-          "targetQuantity",
-          "producedQuantity"
         ],
         "type": "object"
       },
@@ -5334,10 +5259,6 @@
         ],
         "type": "object"
       },
-      "LotVendorAssignmentResponseDto": {
-        "properties": {},
-        "type": "object"
-      },
       "MHRCalculationResult": {
         "properties": {
           "accessoriesCost": {
@@ -7253,103 +7174,6 @@
           "totalCost",
           "currency",
           "isActive",
-          "createdAt",
-          "updatedAt"
-        ],
-        "type": "object"
-      },
-      "ProductionEntryResponseDto": {
-        "properties": {
-          "createdAt": {
-            "description": "Creation timestamp",
-            "type": "string"
-          },
-          "downtimeMinutes": {
-            "description": "Downtime in minutes",
-            "type": "number"
-          },
-          "downtimeReason": {
-            "description": "Reason for downtime",
-            "type": "string"
-          },
-          "enteredBy": {
-            "description": "User who entered the data",
-            "type": "string"
-          },
-          "entryDate": {
-            "description": "Entry date",
-            "type": "string"
-          },
-          "id": {
-            "description": "Entry ID",
-            "type": "string"
-          },
-          "lotId": {
-            "description": "Production lot ID",
-            "type": "string"
-          },
-          "operatorNotes": {
-            "description": "Operator notes",
-            "type": "string"
-          },
-          "processId": {
-            "description": "Process ID",
-            "type": "string"
-          },
-          "processName": {
-            "description": "Process name",
-            "type": "string"
-          },
-          "producedQuantity": {
-            "description": "Actual produced quantity",
-            "type": "number"
-          },
-          "qualityIssues": {
-            "description": "Quality issues description",
-            "type": "string"
-          },
-          "rejectedQuantity": {
-            "description": "Rejected quantity",
-            "type": "number"
-          },
-          "reworkQuantity": {
-            "description": "Rework quantity",
-            "type": "number"
-          },
-          "shift": {
-            "description": "Work shift",
-            "enum": [
-              "MORNING",
-              "AFTERNOON",
-              "NIGHT"
-            ],
-            "type": "string"
-          },
-          "targetQuantity": {
-            "description": "Target production quantity",
-            "type": "number"
-          },
-          "updatedAt": {
-            "description": "Last update timestamp",
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "lotId",
-          "processId",
-          "processName",
-          "entryDate",
-          "shift",
-          "targetQuantity",
-          "producedQuantity",
-          "rejectedQuantity",
-          "reworkQuantity",
-          "downtimeMinutes",
-          "downtimeReason",
-          "qualityIssues",
-          "operatorNotes",
-          "enteredBy",
           "createdAt",
           "updatedAt"
         ],
@@ -10759,18 +10583,6 @@
         },
         "type": "object"
       },
-      "UpdateCommentDto": {
-        "properties": {
-          "commentText": {
-            "description": "Updated comment text",
-            "type": "string"
-          }
-        },
-        "required": [
-          "commentText"
-        ],
-        "type": "object"
-      },
       "UpdateCostValueDto": {
         "properties": {
           "basePaymentTerm": {
@@ -10941,10 +10753,6 @@
         "type": "object"
       },
       "UpdateLHRDto": {
-        "properties": {},
-        "type": "object"
-      },
-      "UpdateLotVendorAssignmentDto": {
         "properties": {},
         "type": "object"
       },
@@ -11698,10 +11506,6 @@
         "type": "object"
       },
       "UpdateProductionLotDto": {
-        "properties": {},
-        "type": "object"
-      },
-      "UpdateProductionProcessDto": {
         "properties": {},
         "type": "object"
       },
@@ -24706,134 +24510,6 @@
         ]
       }
     },
-    "/api/v1/production-entries": {
-      "get": {
-        "operationId": "ProductionEntryController_findAll_v1",
-        "parameters": [
-          {
-            "description": "Production lot ID",
-            "in": "query",
-            "name": "lotId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "description": "Filter by date (YYYY-MM-DD)",
-            "in": "query",
-            "name": "date",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "description": "Filter by process ID",
-            "in": "query",
-            "name": "processId",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "description": "Filter by shift",
-            "in": "query",
-            "name": "shift",
-            "required": false,
-            "schema": {
-              "enum": [
-                "MORNING",
-                "AFTERNOON",
-                "NIGHT"
-              ],
-              "type": "string"
-            }
-          },
-          {
-            "description": "Start date for range filter (YYYY-MM-DD)",
-            "in": "query",
-            "name": "startDate",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "description": "End date for range filter (YYYY-MM-DD)",
-            "in": "query",
-            "name": "endDate",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/ProductionEntryResponseDto"
-                  },
-                  "type": "array"
-                }
-              }
-            },
-            "description": "Production entries retrieved successfully"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Get production entries with optional filters",
-        "tags": [
-          "production-entries"
-        ]
-      },
-      "post": {
-        "operationId": "ProductionEntryController_create_v1",
-        "parameters": [],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/CreateProductionEntryDto"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProductionEntryResponseDto"
-                }
-              }
-            },
-            "description": "Production entry created successfully"
-          },
-          "409": {
-            "description": "Production entry already exists for this lot, process, date, and shift"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Create a new production entry",
-        "tags": [
-          "production-entries"
-        ]
-      }
-    },
     "/api/v1/production-entries/weekly-summary/{lotId}": {
       "get": {
         "operationId": "ProductionEntryController_getWeeklySummary_v1",
@@ -24900,43 +24576,6 @@
           }
         ],
         "summary": "Delete a production entry",
-        "tags": [
-          "production-entries"
-        ]
-      },
-      "get": {
-        "operationId": "ProductionEntryController_findOne_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProductionEntryResponseDto"
-                }
-              }
-            },
-            "description": "Production entry retrieved successfully"
-          },
-          "404": {
-            "description": "Production entry not found"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Get a specific production entry by ID",
         "tags": [
           "production-entries"
         ]
@@ -25171,52 +24810,6 @@
         ]
       }
     },
-    "/api/v1/production-lots/{id}/cleanup-materials": {
-      "post": {
-        "operationId": "ProductionPlanningController_cleanupLotMaterials_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "201": {
-            "description": ""
-          }
-        },
-        "tags": [
-          "ProductionPlanning"
-        ]
-      }
-    },
-    "/api/v1/production-lots/{id}/status-updates": {
-      "post": {
-        "operationId": "ProductionPlanningController_updateLotStatusByProgress_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "201": {
-            "description": ""
-          }
-        },
-        "tags": [
-          "ProductionPlanning"
-        ]
-      }
-    },
     "/api/v1/production-lots/{id}/vendor-assignments": {
       "get": {
         "operationId": "ProductionPlanningController_getProductionLotVendorAssignments_v1",
@@ -25324,50 +24917,6 @@
     "/api/v1/production-lots/{lotId}/alerts": {
       "get": {
         "operationId": "ProductionPlanningController_getProductionAlerts_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "lotId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        },
-        "tags": [
-          "ProductionPlanning"
-        ]
-      },
-      "post": {
-        "operationId": "ProductionPlanningController_createManualAlert_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "lotId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "201": {
-            "description": ""
-          }
-        },
-        "tags": [
-          "ProductionPlanning"
-        ]
-      }
-    },
-    "/api/v1/production-lots/{lotId}/gantt": {
-      "get": {
-        "operationId": "ProductionPlanningController_getGanttData_v1",
         "parameters": [
           {
             "in": "path",
@@ -25618,29 +25167,6 @@
         ]
       }
     },
-    "/api/v1/production-lots/{lotId}/summary": {
-      "get": {
-        "operationId": "ProductionPlanningController_getProductionSummary_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "lotId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        },
-        "tags": [
-          "ProductionPlanning"
-        ]
-      }
-    },
     "/api/v1/production-materials/{materialId}/status": {
       "put": {
         "operationId": "ProductionPlanningController_updateMaterialStatus_v1",
@@ -25656,32 +25182,6 @@
         ],
         "responses": {
           "200": {
-            "description": ""
-          }
-        },
-        "tags": [
-          "ProductionPlanning"
-        ]
-      }
-    },
-    "/api/v1/production-process-templates": {
-      "get": {
-        "operationId": "ProductionPlanningController_getDefaultProcessTemplates_v1",
-        "parameters": [],
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        },
-        "tags": [
-          "ProductionPlanning"
-        ]
-      },
-      "post": {
-        "operationId": "ProductionPlanningController_createProcessTemplate_v1",
-        "parameters": [],
-        "responses": {
-          "201": {
             "description": ""
           }
         },
@@ -25724,152 +25224,7 @@
         ]
       }
     },
-    "/api/v1/production-processes/vendor-assignments/{assignmentId}": {
-      "put": {
-        "operationId": "ProductionProcessController_updateVendorAssignment_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "assignmentId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/UpdateLotVendorAssignmentDto"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "default": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/LotVendorAssignmentResponseDto"
-                }
-              }
-            },
-            "description": ""
-          }
-        },
-        "summary": "Update vendor assignment",
-        "tags": [
-          "Production Processes"
-        ]
-      }
-    },
-    "/api/v1/production-processes/{id}": {
-      "delete": {
-        "operationId": "ProductionPlanningController_deleteProductionProcess_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": ""
-          }
-        },
-        "tags": [
-          "ProductionPlanning"
-        ]
-      },
-      "get": {
-        "operationId": "ProductionProcessController_getProductionProcess_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "default": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProductionProcessResponseDto"
-                }
-              }
-            },
-            "description": ""
-          }
-        },
-        "summary": "Get production process by ID",
-        "tags": [
-          "Production Processes"
-        ]
-      },
-      "put": {
-        "operationId": "ProductionPlanningController_updateProductionProcess_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/UpdateProductionProcessDto"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        },
-        "tags": [
-          "ProductionPlanning"
-        ]
-      }
-    },
     "/api/v1/production-processes/{processId}/subtasks": {
-      "get": {
-        "operationId": "ProductionPlanningController_getProcessSubtasks_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "processId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        },
-        "tags": [
-          "ProductionPlanning"
-        ]
-      },
       "post": {
         "operationId": "ProductionPlanningController_createProcessSubtask_v1",
         "parameters": [
@@ -25899,79 +25254,6 @@
         },
         "tags": [
           "ProductionPlanning"
-        ]
-      }
-    },
-    "/api/v1/production-processes/{processId}/vendor-assignments": {
-      "get": {
-        "operationId": "ProductionProcessController_getProcessVendorAssignments_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "processId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "default": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/LotVendorAssignmentResponseDto"
-                  },
-                  "type": "array"
-                }
-              }
-            },
-            "description": ""
-          }
-        },
-        "summary": "Get vendor assignments for process",
-        "tags": [
-          "Production Processes"
-        ]
-      },
-      "post": {
-        "operationId": "ProductionProcessController_assignVendorToProcess_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "processId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/CreateLotVendorAssignmentDto"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "default": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/LotVendorAssignmentResponseDto"
-                }
-              }
-            },
-            "description": ""
-          }
-        },
-        "summary": "Assign vendor to process materials",
-        "tags": [
-          "Production Processes"
         ]
       }
     },
@@ -28169,157 +27451,6 @@
       }
     },
     "/api/v1/remarks": {
-      "get": {
-        "description": "Retrieves remarks with pagination and filtering options",
-        "operationId": "RemarkController_getRemarks_v1",
-        "parameters": [
-          {
-            "description": "Filter by production lot ID",
-            "in": "query",
-            "name": "lotId",
-            "required": false,
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
-          },
-          {
-            "description": "Filter by remark type",
-            "in": "query",
-            "name": "remarkType",
-            "required": false,
-            "schema": {
-              "enum": [
-                "DELAY",
-                "QUALITY",
-                "SUGGESTION",
-                "SAFETY",
-                "PROCESS",
-                "MATERIAL",
-                "OTHER"
-              ],
-              "type": "string"
-            }
-          },
-          {
-            "description": "Filter by priority level",
-            "in": "query",
-            "name": "priority",
-            "required": false,
-            "schema": {
-              "enum": [
-                "LOW",
-                "MEDIUM",
-                "HIGH",
-                "CRITICAL"
-              ],
-              "type": "string"
-            }
-          },
-          {
-            "description": "Filter by status",
-            "in": "query",
-            "name": "status",
-            "required": false,
-            "schema": {
-              "enum": [
-                "OPEN",
-                "IN_PROGRESS",
-                "RESOLVED",
-                "CLOSED"
-              ],
-              "type": "string"
-            }
-          },
-          {
-            "description": "Filter by scope (LOT/PROCESS/SUBTASK)",
-            "in": "query",
-            "name": "appliesTo",
-            "required": false,
-            "schema": {
-              "enum": [
-                "LOT",
-                "PROCESS",
-                "SUBTASK",
-                "BOM_PART"
-              ],
-              "type": "string"
-            }
-          },
-          {
-            "description": "Filter by assigned user",
-            "in": "query",
-            "name": "assignedTo",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "description": "Created by user ID",
-            "in": "query",
-            "name": "createdBy",
-            "required": false,
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
-          },
-          {
-            "description": "Search in title and description",
-            "in": "query",
-            "name": "search",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "description": "Page number (default: 1)",
-            "in": "query",
-            "name": "page",
-            "required": false,
-            "schema": {
-              "default": 1,
-              "minimum": 1,
-              "type": "number"
-            }
-          },
-          {
-            "description": "Items per page (default: 20, max: 100)",
-            "in": "query",
-            "name": "limit",
-            "required": false,
-            "schema": {
-              "default": 20,
-              "maximum": 100,
-              "minimum": 1,
-              "type": "number"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object"
-                }
-              }
-            },
-            "description": "Remarks retrieved successfully"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Get filtered remarks",
-        "tags": [
-          "Remarks & Issues"
-        ]
-      },
       "post": {
         "description": "Creates a new remark or issue for a production lot",
         "operationId": "RemarkController_createRemark_v1",
@@ -28395,58 +27526,6 @@
           }
         ],
         "summary": "Delete a comment",
-        "tags": [
-          "Remarks & Issues"
-        ]
-      },
-      "put": {
-        "description": "Updates a comment. Only the author can update their own comments.",
-        "operationId": "RemarkController_updateComment_v1",
-        "parameters": [
-          {
-            "description": "Comment ID",
-            "in": "path",
-            "name": "commentId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/UpdateCommentDto"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object"
-                }
-              }
-            },
-            "description": "Comment updated successfully"
-          },
-          "403": {
-            "description": "Not authorized to update this comment"
-          },
-          "404": {
-            "description": "Comment not found"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Update a comment",
         "tags": [
           "Remarks & Issues"
         ]
@@ -28543,45 +27622,6 @@
           }
         ],
         "summary": "Delete a remark",
-        "tags": [
-          "Remarks & Issues"
-        ]
-      },
-      "get": {
-        "description": "Retrieves a specific remark with its details and comments",
-        "operationId": "RemarkController_getRemarkById_v1",
-        "parameters": [
-          {
-            "description": "Remark ID",
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object"
-                }
-              }
-            },
-            "description": "Remark retrieved successfully"
-          },
-          "404": {
-            "description": "Remark not found"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Get remark by ID",
         "tags": [
           "Remarks & Issues"
         ]

@@ -19,10 +19,6 @@ export interface CreateCommentRequest {
   remarkId: string;
 }
 
-export interface UpdateCommentRequest {
-  content: string;
-}
-
 export const CommentsApi = {
   /**
    * Get comments for a remark
@@ -36,13 +32,6 @@ export const CommentsApi = {
    */
   createComment: async (remarkId: string, data: CreateCommentRequest): Promise<Comment> => {
     return apiClient.post(`/remarks/${remarkId}/comments`, data);
-  },
-
-  /**
-   * Update a comment
-   */
-  updateComment: async (commentId: string, data: UpdateCommentRequest): Promise<Comment> => {
-    return apiClient.put(`/remarks/comments/${commentId}`, data);
   },
 
   /**
