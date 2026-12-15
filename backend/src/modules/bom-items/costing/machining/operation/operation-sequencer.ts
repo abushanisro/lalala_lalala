@@ -65,6 +65,8 @@
  */
 
 import { computeBoreCycle, computeDrillCycle, computeTapCycle, DRILL_DEPTH_TO_DIAMETER_RATIO, detectMaterialClass, workbookCycle, largestDrillMm, type MachiningWorkbookInput } from '../process/cost-machining-engine';
+import { cuttingGroupOf } from '../../cam/cutting-group';
+import { AP_MAX_MM, AP_SHARE, roughingDepthOfCutMm, widestRoughingEndMill } from '../../cam/planner-cutting-data';
 import { runMachiningCalculator, type CalcRun, type CalcSeed, type MachiningCalculators, type PlannedRun } from '../calculators/machining-calculator';
 import { calculationRef, graphFeatureRef, inputStep, MACHINING_REFERENCE_DOMAIN, resultStep, withSourceRef } from '../calculators/machining-source-refs';
 import type { CalculationTraceStep, FeatureOp, SourceRef } from '../../../dto/cost-breakdown.dto';
@@ -160,9 +162,16 @@ function pocketFinishGroups(occurrences: any[], standardToolMm: number): PocketF
   return [...groups.values()].sort((a, b) => b.toolMm - a.toolMm);
 }
 
-/** The end mill a cut takes: the material's own, or the cut's width when walls on both sides confine it to less (an open step does not). */
-function cutterFor(widthMm: number, confined: boolean, standardToolMm: number): number {
-  return confined ? Math.max(0.1, Math.min(standardToolMm, Math.floor(widthMm * 10) / 10)) : standardToolMm;
+/**
+ * The end mill a cut takes. Never less than before the planner's cutters were used: the material's own end mill, or the cut's width
+ * when walls on both sides confine it to less (an open step does not). Where a wider one of the planner's roughing end mills goes
+ * into the cut (planner-cutting-data.ts), the cut takes that, as the part's CAM programs would rough it: a slot a cutter up to its own
+ * width, a pocket or a flat cleared in passes (`inPasses`) one at most half as wide as it is, so it has a floor to step across and
+ * corners to turn in.
+ */
+function cutterFor(widthMm: number, confined: boolean, standardToolMm: number, inPasses: boolean): number {
+  const own = confined ? Math.max(0.1, Math.min(standardToolMm, Math.floor(widthMm * 10) / 10)) : standardToolMm;
+  return Math.max(own, widestRoughingEndMill(confined && inPasses ? widthMm / 2 : widthMm) ?? 0);
 }
 
 /** Cuts of one size, roughed or slotted alike by one cutter. */
@@ -177,12 +186,14 @@ function cutGroups(
   occurrences: any[],
   size: (o: any) => { lengthMm: number; widthMm: number; depthMm: number; depthSource: string; confined: boolean } | null,
   standardToolMm: number,
+  /** The cut is cleared in passes across its width (a pocket, a flat); false for a slot, cut by a cutter of its own width. */
+  inPasses: boolean,
 ): CutGroup[] | null {
   const groups = new Map<string, CutGroup>();
   for (const [i, o] of occurrences.entries()) {
     const z = size(o);
     if (!z || !(z.lengthMm > 0 && z.widthMm > 0 && z.depthMm > 0)) return null;
-    const toolMm = cutterFor(z.widthMm, z.confined, standardToolMm);
+    const toolMm = cutterFor(z.widthMm, z.confined, standardToolMm, inPasses);
     const key = `${z.lengthMm}|${z.widthMm}|${z.depthMm}|${toolMm}`;
     const g = groups.get(key) ?? { lengthMm: z.lengthMm, widthMm: z.widthMm, depthMm: z.depthMm, depthSource: z.depthSource, toolMm, cuts: 0, occ: [] };
     g.cuts += 1;
@@ -586,6 +597,7 @@ export function buildOperationSequence(fgv2Features: unknown[] | null | undefine
     workbook = null, calculators = null, removalRateMm3PerMin = null, finishing = null, stockAround = null, stockOps = [], facing = null,
   } = options;
   if (!Array.isArray(fgv2Features) || fgv2Features.length === 0) return [];
+  const cuttingGroup = cuttingGroupOf(materialGrade);
 
   const ops: OperationLine[] = [];
 
@@ -668,6 +680,16 @@ export function buildOperationSequence(fgv2Features: unknown[] | null | undefine
       'Cuts': withSourceRef({ value: g.cuts, source: `CAD: ${what}s of this size` }, ref),
       ...cutter,
       ...standardCutterSeed(),
+      // One pass takes what the planner's end mill of this diameter takes in the material, not the workbook's 2 mm for any cutter.
+      'Depth of Cut': {
+        value: roughingDepthOfCutMm(cuttingGroup, g.toolMm),
+        source: `CAM cutting data: a D${g.toolMm} end mill roughs ${AP_SHARE[cuttingGroup]} x its diameter deep in ${cuttingGroup}, at most ${AP_MAX_MM} mm (cam/generate.py)`,
+        ref: calculationRef('Depth of Cut', [
+          inputStep('Cutter Diameter', 'mm', g.toolMm, 'The widest roughing end mill that goes into the cut'),
+          inputStep('Depth of cut over the diameter', null, AP_SHARE[cuttingGroup], `CAM cutting data: ${cuttingGroup}`),
+          resultStep('Depth of Cut', 'mm', roughingDepthOfCutMm(cuttingGroup, g.toolMm), `min(${AP_MAX_MM}, Cutter Diameter x Depth of cut over the diameter)`),
+        ]),
+      },
     });
   };
   // A slot (the catalog's Slot Milling) cut by the workbook's Slot Milling sheet or by plunging (its Plunge Milling sheet, corrected),
@@ -902,7 +924,7 @@ export function buildOperationSequence(fgv2Features: unknown[] | null | undefine
         // "Rough Milling//PocketV2" is the real catalog op, roughed with an end mill (the workbook's End Milling sheet), one run per
         // pocket size; no PocketV2-specific finish row exists, so the real generic "Fine Finish Milling" is reused.
         {
-          const rough = cutGroups(occurrences, floorSize, standardToolMm);
+          const rough = cutGroups(occurrences, floorSize, standardToolMm, true);
           if (!rough) ops.push({ name: "Rough Milling", timeSec: 0, missing: 'the CAD length, width and depth of every pocket', source: "feature", cadFeatureType: ft });
           for (const g of rough ?? []) ops.push({ name: "Rough Milling", ...roughOp(g, 'pocket', refOf(`${g.cuts} pocket${g.cuts === 1 ? '' : 's'}`, g.occ)), source: "feature", cadFeatureType: ft, count: g.cuts });
         }
@@ -918,7 +940,7 @@ export function buildOperationSequence(fgv2Features: unknown[] | null | undefine
       case "Slot:radial": {
         // The whole slot is cut by its Slot Milling (or plunged, when that is quicker), one run per slot size: no separate roughing of
         // its volume. Walls on both sides confine the cutter to the slot's width.
-        const slots = cutGroups(occurrences, (o) => { const z = o.through_wall === true ? wallSlotSize(o) : floorSize(o); return z && { ...z, confined: true }; }, standardToolMm);
+        const slots = cutGroups(occurrences, (o) => { const z = o.through_wall === true ? wallSlotSize(o) : floorSize(o); return z && { ...z, confined: true }; }, standardToolMm, false);
         if (!slots) ops.push({ name: "Slot Milling", timeSec: 0, missing: 'the CAD length, width and depth of every slot', source: "feature", cadFeatureType: ft });
         for (const g of slots ?? []) ops.push({ name: "Slot Milling", ...slotOp(g, refOf(`${g.cuts} slot${g.cuts === 1 ? '' : 's'}`, g.occ)), source: "feature", cadFeatureType: ft, count: g.cuts, ...facesOf(g.occ) });
         break;
@@ -941,7 +963,7 @@ export function buildOperationSequence(fgv2Features: unknown[] | null | undefine
         // end mill as the workbook's End Milling sheet times it, over the flat's CAD length, chord width and depth below the diameter,
         // one run per flat size. A flat is open: nothing confines the cutter. The reference stores no calculator of the catalog's
         // "Surface Finishing//Flat", so no second pass is added. A flat with no CAD size is a named gap, never free.
-        const flats = cutGroups(occurrences, flatSize, standardToolMm);
+        const flats = cutGroups(occurrences, flatSize, standardToolMm, true);
         if (!flats) {
           ops.push({ name: "Rough Milling", timeSec: 0, missing: `the CAD length, width and depth of ${count > 1 ? `${count} flats` : 'the flat'}`, source: "feature", cadFeatureType: ft });
         }
