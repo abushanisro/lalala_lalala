@@ -8,12 +8,12 @@
     {
       "process": "3 Axis Mill",
       "setupCost": 0.14400000000000002,
-      "runCost": 18.400000000000002,
-      "totalCost": 18.544,
-      "machineCostPerPart": 18.400000000000002,
+      "runCost": 24.61829205588115,
+      "totalCost": 24.762292055881147,
+      "machineCostPerPart": 24.61829205588115,
       "laborCostPerPart": 0,
       "operators": null,
-      "cycleTimeMin": 23,
+      "cycleTimeMin": 30.772865000000003,
       "hourlyRate": 48,
       "rateSource": "mhr_database",
       "machineClass": "3_axis_mill",
@@ -437,12 +437,330 @@
           "groupField": "Cycle Time"
         },
         {
+          "fieldName": "Fine Finish Milling · Floor Area",
+          "displayLabel": "Fine Finish Milling · Floor Area (mm^2)",
+          "kind": "input",
+          "value": 56973.45,
+          "unit": "mm^2",
+          "source": "CAD: the part's surface area less the walls of its holes",
+          "ref": {
+            "kind": "calculation",
+            "name": "Surface to finish",
+            "evidence": null,
+            "steps": [
+              {
+                "fieldName": "Part surface area",
+                "displayLabel": "Part surface area (mm^2)",
+                "kind": "input",
+                "value": 62000,
+                "unit": "mm^2",
+                "source": "CAD: the part's surface area"
+              },
+              {
+                "fieldName": "Hole walls",
+                "displayLabel": "Hole walls (mm^2)",
+                "kind": "input",
+                "value": 5026.55,
+                "unit": "mm^2",
+                "source": "CAD: pi x diameter x depth of every hole with a depth, drilled or bored on its own line"
+              },
+              {
+                "fieldName": "Floor Area",
+                "displayLabel": "Floor Area (mm^2)",
+                "kind": "calculated",
+                "value": 56973.45,
+                "unit": "mm^2",
+                "formula": "Part surface area - Hole walls",
+                "stepType": "physics"
+              }
+            ]
+          },
+          "group": "Fine Finish Milling",
+          "groupField": "Floor Area"
+        },
+        {
+          "fieldName": "Fine Finish Milling · Wall Area",
+          "displayLabel": "Fine Finish Milling · Wall Area (mm^2)",
+          "kind": "input",
+          "value": 0,
+          "unit": "mm^2",
+          "source": "The walls are in the surface area: the whole surface is finished as one",
+          "ref": {
+            "kind": "calculation",
+            "name": "Surface to finish",
+            "evidence": null,
+            "steps": [
+              {
+                "fieldName": "Part surface area",
+                "displayLabel": "Part surface area (mm^2)",
+                "kind": "input",
+                "value": 62000,
+                "unit": "mm^2",
+                "source": "CAD: the part's surface area"
+              },
+              {
+                "fieldName": "Hole walls",
+                "displayLabel": "Hole walls (mm^2)",
+                "kind": "input",
+                "value": 5026.55,
+                "unit": "mm^2",
+                "source": "CAD: pi x diameter x depth of every hole with a depth, drilled or bored on its own line"
+              },
+              {
+                "fieldName": "Floor Area",
+                "displayLabel": "Floor Area (mm^2)",
+                "kind": "calculated",
+                "value": 56973.45,
+                "unit": "mm^2",
+                "formula": "Part surface area - Hole walls",
+                "stepType": "physics"
+              }
+            ]
+          },
+          "group": "Fine Finish Milling",
+          "groupField": "Wall Area"
+        },
+        {
+          "fieldName": "Fine Finish Milling · Faces",
+          "displayLabel": "Fine Finish Milling · Faces",
+          "kind": "input",
+          "value": 1,
+          "unit": null,
+          "source": "The part has no feature data: its surface is finished as one",
+          "ref": {
+            "kind": "calculation",
+            "name": "Surface to finish",
+            "evidence": null,
+            "steps": [
+              {
+                "fieldName": "Part surface area",
+                "displayLabel": "Part surface area (mm^2)",
+                "kind": "input",
+                "value": 62000,
+                "unit": "mm^2",
+                "source": "CAD: the part's surface area"
+              },
+              {
+                "fieldName": "Hole walls",
+                "displayLabel": "Hole walls (mm^2)",
+                "kind": "input",
+                "value": 5026.55,
+                "unit": "mm^2",
+                "source": "CAD: pi x diameter x depth of every hole with a depth, drilled or bored on its own line"
+              },
+              {
+                "fieldName": "Floor Area",
+                "displayLabel": "Floor Area (mm^2)",
+                "kind": "calculated",
+                "value": 56973.45,
+                "unit": "mm^2",
+                "formula": "Part surface area - Hole walls",
+                "stepType": "physics"
+              }
+            ]
+          },
+          "group": "Fine Finish Milling",
+          "groupField": "Faces"
+        },
+        {
+          "fieldName": "Fine Finish Milling · Tool Diameter",
+          "displayLabel": "Fine Finish Milling · Tool Diameter (mm)",
+          "kind": "input",
+          "value": 10,
+          "unit": "mm",
+          "source": "tblMillingFinishing: mild_steel ToolDiameterMm",
+          "stepType": "lookup",
+          "ref": {
+            "kind": "lookup",
+            "domain": "machining",
+            "table": "tblMillingFinishing",
+            "column": "ToolDiameterMm",
+            "row": {
+              "MaterialClass": "mild_steel"
+            }
+          },
+          "group": "Fine Finish Milling",
+          "groupField": "Tool Diameter"
+        },
+        {
+          "fieldName": "Fine Finish Milling · Teeth",
+          "displayLabel": "Fine Finish Milling · Teeth",
+          "kind": "input",
+          "value": 4,
+          "unit": null,
+          "source": "tblMillingFinishing: mild_steel Teeth",
+          "stepType": "lookup",
+          "ref": {
+            "kind": "lookup",
+            "domain": "machining",
+            "table": "tblMillingFinishing",
+            "column": "Teeth",
+            "row": {
+              "MaterialClass": "mild_steel"
+            }
+          },
+          "group": "Fine Finish Milling",
+          "groupField": "Teeth"
+        },
+        {
+          "fieldName": "Fine Finish Milling · Cutting Speed",
+          "displayLabel": "Fine Finish Milling · Cutting Speed (m/min)",
+          "kind": "input",
+          "value": 76,
+          "unit": "m/min",
+          "source": "tblMillingFinishing: mild_steel CuttingSpeedMPerMin 76 m/min x machinability factor 1",
+          "stepType": "lookup",
+          "ref": {
+            "kind": "lookup",
+            "domain": "machining",
+            "table": "tblMillingFinishing",
+            "column": "CuttingSpeedMPerMin",
+            "row": {
+              "MaterialClass": "mild_steel"
+            }
+          },
+          "group": "Fine Finish Milling",
+          "groupField": "Cutting Speed"
+        },
+        {
+          "fieldName": "Fine Finish Milling · Feed per Tooth per Diameter",
+          "displayLabel": "Fine Finish Milling · Feed per Tooth per Diameter",
+          "kind": "input",
+          "value": 0.008,
+          "unit": null,
+          "source": "tblMillingFinishing: mild_steel FeedPerToothPerDiameter",
+          "stepType": "lookup",
+          "ref": {
+            "kind": "lookup",
+            "domain": "machining",
+            "table": "tblMillingFinishing",
+            "column": "FeedPerToothPerDiameter",
+            "row": {
+              "MaterialClass": "mild_steel"
+            }
+          },
+          "group": "Fine Finish Milling",
+          "groupField": "Feed per Tooth per Diameter"
+        },
+        {
+          "fieldName": "Fine Finish Milling · Max Spindle Speed",
+          "displayLabel": "Fine Finish Milling · Max Spindle Speed (rpm)",
+          "kind": "input",
+          "value": 8000,
+          "unit": "rpm",
+          "source": "Machine: Reference VMC specs.spindle_speed_rpm (mhr_records)",
+          "group": "Fine Finish Milling",
+          "groupField": "Max Spindle Speed"
+        },
+        {
+          "fieldName": "Fine Finish Milling · Floor Stepover Ratio",
+          "displayLabel": "Fine Finish Milling · Floor Stepover Ratio",
+          "kind": "input",
+          "value": 0.95,
+          "unit": null,
+          "source": "Closest published basis: Autodesk Fusion CAM, Face toolpath, Passes tab (help.autodesk.com/cloudhelp/ENU/Fusion-CAM/files/GUID9CEA7D03-83C1-4ADD-B6B7-7FFF9DFC97A9.htm): stepover 'By default this value is 95% of the cutter diameter less the tool corner radius'. The finishing cutter is a flat end mill (tblMillingFinishing names no corner radius), so 0.95 of its diameter. No source states a floor-finishing stepover as such (MIT CBA feeds and speeds: 45 % standard, 50 % at most when rastering a pocket).",
+          "ref": {
+            "kind": "calculatorField",
+            "calculator": "Machining - Fine Finish Milling",
+            "field": "Floor Stepover Ratio",
+            "defaults": [
+              {
+                "field": "Floor Stepover Ratio",
+                "value": 0.95,
+                "unit": null,
+                "source": "Closest published basis: Autodesk Fusion CAM, Face toolpath, Passes tab (help.autodesk.com/cloudhelp/ENU/Fusion-CAM/files/GUID9CEA7D03-83C1-4ADD-B6B7-7FFF9DFC97A9.htm): stepover 'By default this value is 95% of the cutter diameter less the tool corner radius'. The finishing cutter is a flat end mill (tblMillingFinishing names no corner radius), so 0.95 of its diameter. No source states a floor-finishing stepover as such (MIT CBA feeds and speeds: 45 % standard, 50 % at most when rastering a pocket)."
+              },
+              {
+                "field": "Wall Step-down Ratio",
+                "value": 1.5,
+                "unit": null,
+                "source": "The Uddeholm Corrax end milling table pasted on the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx) Slot Milling and Plunge Milling sheets (memory/Slot Milling .png): 'Side milling, Axial depth of cut, ap = 1.5 x D'. Kennametal HARVI UKDV side milling gives the same 1.5 x D. A side-milling rule: no finishing step-down is published."
+              }
+            ]
+          },
+          "group": "Fine Finish Milling",
+          "groupField": "Floor Stepover Ratio"
+        },
+        {
+          "fieldName": "Fine Finish Milling · Wall Step-down Ratio",
+          "displayLabel": "Fine Finish Milling · Wall Step-down Ratio",
+          "kind": "input",
+          "value": 1.5,
+          "unit": null,
+          "source": "The Uddeholm Corrax end milling table pasted on the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx) Slot Milling and Plunge Milling sheets (memory/Slot Milling .png): 'Side milling, Axial depth of cut, ap = 1.5 x D'. Kennametal HARVI UKDV side milling gives the same 1.5 x D. A side-milling rule: no finishing step-down is published.",
+          "ref": {
+            "kind": "calculatorField",
+            "calculator": "Machining - Fine Finish Milling",
+            "field": "Wall Step-down Ratio",
+            "defaults": [
+              {
+                "field": "Floor Stepover Ratio",
+                "value": 0.95,
+                "unit": null,
+                "source": "Closest published basis: Autodesk Fusion CAM, Face toolpath, Passes tab (help.autodesk.com/cloudhelp/ENU/Fusion-CAM/files/GUID9CEA7D03-83C1-4ADD-B6B7-7FFF9DFC97A9.htm): stepover 'By default this value is 95% of the cutter diameter less the tool corner radius'. The finishing cutter is a flat end mill (tblMillingFinishing names no corner radius), so 0.95 of its diameter. No source states a floor-finishing stepover as such (MIT CBA feeds and speeds: 45 % standard, 50 % at most when rastering a pocket)."
+              },
+              {
+                "field": "Wall Step-down Ratio",
+                "value": 1.5,
+                "unit": null,
+                "source": "The Uddeholm Corrax end milling table pasted on the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx) Slot Milling and Plunge Milling sheets (memory/Slot Milling .png): 'Side milling, Axial depth of cut, ap = 1.5 x D'. Kennametal HARVI UKDV side milling gives the same 1.5 x D. A side-milling rule: no finishing step-down is published."
+              }
+            ]
+          },
+          "group": "Fine Finish Milling",
+          "groupField": "Wall Step-down Ratio"
+        },
+        {
+          "fieldName": "Fine Finish Milling · Spindle Speed",
+          "displayLabel": "Fine Finish Milling · Spindle Speed (rpm)",
+          "kind": "calculated",
+          "value": 2419.16,
+          "unit": "rpm",
+          "formula": "min({Max Spindle Speed}, {Cutting Speed} * 1000 / (pi * {Tool Diameter}))",
+          "stepType": "physics",
+          "group": "Fine Finish Milling",
+          "groupField": "Spindle Speed"
+        },
+        {
+          "fieldName": "Fine Finish Milling · Feed Rate",
+          "displayLabel": "Fine Finish Milling · Feed Rate (mm/min)",
+          "kind": "calculated",
+          "value": 774.13,
+          "unit": "mm/min",
+          "formula": "{Spindle Speed} * {Teeth} * {Feed per Tooth per Diameter} * {Tool Diameter}",
+          "stepType": "physics",
+          "group": "Fine Finish Milling",
+          "groupField": "Feed Rate"
+        },
+        {
+          "fieldName": "Fine Finish Milling · Path Length",
+          "displayLabel": "Fine Finish Milling · Path Length (mm)",
+          "kind": "calculated",
+          "value": 6017.21,
+          "unit": "mm",
+          "formula": "{Floor Area} / ({Tool Diameter} * {Floor Stepover Ratio}) + {Wall Area} / ({Tool Diameter} * {Wall Step-down Ratio}) + {Faces} * 2 * {Tool Diameter}",
+          "stepType": "physics",
+          "group": "Fine Finish Milling",
+          "groupField": "Path Length"
+        },
+        {
+          "fieldName": "Fine Finish Milling · Cycle Time",
+          "displayLabel": "Fine Finish Milling · Cycle Time (s)",
+          "kind": "calculated",
+          "value": 466.37,
+          "unit": "s",
+          "formula": "{Path Length} / {Feed Rate} * 60",
+          "stepType": "physics",
+          "group": "Fine Finish Milling",
+          "groupField": "Cycle Time"
+        },
+        {
           "fieldName": "3 Axis Mill cycle time",
           "displayLabel": "3 Axis Mill cycle time",
           "kind": "calculated",
-          "value": 1380,
+          "value": 1846.37,
           "unit": "s",
-          "formula": "Facing + Bulk Milling + Boring",
+          "formula": "Facing + Bulk Milling + Fine Finish Milling + Boring",
           "stepType": "physics"
         }
       ],
@@ -1464,14 +1782,14 @@
       "otherCostDetail": "tool wear ₹0.3500 per part"
     }
   ],
-  "totalProcessCost": 21.34932364066194,
-  "totalCost": 25.50512364066194,
+  "totalProcessCost": 27.567615696543086,
+  "totalCost": 31.723415696543086,
   "cycleTimes": {
-    "laserMin": 23,
+    "laserMin": 30.77,
     "pressBrakeMin": 0.18,
     "tappingMin": 0.27,
     "deburrMin": 2.35,
-    "totalMin": 27.64
+    "totalMin": 35.41
   },
   "batchSize": 250,
   "family": "milled",
@@ -1493,8 +1811,8 @@
       {
         "process": "3 Axis Mill",
         "machineClass": "3_axis_mill",
-        "energyKwh": 2.875,
-        "co2Kg": 2.059,
+        "energyKwh": 3.847,
+        "co2Kg": 2.754,
         "energySource": "lookup"
       },
       {
@@ -1526,30 +1844,30 @@
         "energySource": "lookup"
       }
     ],
-    "totalProcessEnergyKwh": 3.161,
-    "totalProcessCo2Kg": 2.264,
-    "totalCo2Kg": 9.82,
-    "co2PerKgPart": 2.976,
+    "totalProcessEnergyKwh": 4.133,
+    "totalProcessCo2Kg": 2.959,
+    "totalCo2Kg": 10.515,
+    "co2PerKgPart": 3.186,
     "co2Contributors": [
       {
         "label": "Material Production",
         "co2Kg": 7.556,
-        "pct": 76.95
+        "pct": 71.86
       },
       {
         "label": "3 Axis Mill",
-        "co2Kg": 2.059,
-        "pct": 20.97
+        "co2Kg": 2.754,
+        "pct": 26.19
       },
       {
         "label": "Drilling",
         "co2Kg": 0.179,
-        "pct": 1.82
+        "pct": 1.7
       },
       {
         "label": "Deburring",
         "co2Kg": 0.021,
-        "pct": 0.21
+        "pct": 0.2
       },
       {
         "label": "Tapping",
@@ -1563,17 +1881,17 @@
       }
     ],
     "recyclabilityPct": 85,
-    "sustainabilityScore": 72,
+    "sustainabilityScore": 67,
     "scoreBreakdown": {
       "materialEfficiency": 26.2,
-      "carbonIntensity": 21.1,
+      "carbonIntensity": 20.4,
       "recyclability": 17,
-      "processEnergy": 7.4
+      "processEnergy": 3.5
     },
     "opportunities": [
       "Improve nesting layout — 13% scrap overhead currently",
-      "Material production is 77% of total CO₂ — consider recycled-content steel",
-      "High process energy (3.16 kWh) — review process sequence for consolidation"
+      "Material production is 72% of total CO₂ — consider recycled-content steel",
+      "High process energy (4.13 kWh) — review process sequence for consolidation"
     ],
     "factorsSource": "Sustainability factors v1 (India 2026, CEA 2023)"
   },

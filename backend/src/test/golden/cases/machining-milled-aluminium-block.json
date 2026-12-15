@@ -77,6 +77,7 @@
       "surfaceTreatment": null,
       "location": "India",
       "millingRemovalRateMm3PerMin": 60000,
+      "millingFinishing": { "toolDiameterMm": 10, "teeth": 3, "cuttingSpeedMPerMin": 183, "feedPerToothPerDiameter": 0.008 },
       "rapidTransferDistanceFactor": 0.5,
       "blankResult": {
         "form": "billet",

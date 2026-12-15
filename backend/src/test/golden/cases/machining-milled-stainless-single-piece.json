@@ -72,6 +72,7 @@
       "surfaceTreatment": null,
       "location": "USA",
       "millingRemovalRateMm3PerMin": 5000,
+      "millingFinishing": { "toolDiameterMm": 10, "teeth": 4, "cuttingSpeedMPerMin": 61, "feedPerToothPerDiameter": 0.004 },
       "rapidTransferDistanceFactor": 0.5,
       "blankResult": {
         "form": "billet",
