@@ -1,3 +1,5 @@
+import { createHash } from 'crypto';
+
 import { Injectable, Logger } from '@nestjs/common';
 import FormData from 'form-data';
 
@@ -14,17 +16,30 @@ export const MAX_PART_FILES = 300;
 export const MAX_SENT_BYTES = 300 * 1024 * 1024;
 /** The engine bounds its own work at 90 s; this leaves room for reading the files. */
 const ENGINE_TIMEOUT_MS = 150_000;
+/**
+ * How long an engine answer is kept, and for how many inputs. The answer is a function of what is sent (the tree and the bytes of each
+ * part file), so the same input is not worked twice: an assembly's report is asked on every view of its Design tab and by the chat. An
+ * engine release within this time can leave an older answer standing until it runs out.
+ */
+export const KEEP_MS = 6 * 60 * 60 * 1000;
+export const KEEP_ENTRIES = 32;
 
 export type AssemblyInterference = { findings: Omit<DfmFinding, 'id'>[]; check: DfmCheck };
 
 /**
  * Interference between the placed parts of a BOM assembly: its lines read as the caller (RLS), each part's STEP file read from the store,
- * the tree sent to the CAD engine. Worked when asked; nothing stored. What it could not do is the check's outcome (not evaluated, with why),
- * never an error of the whole report.
+ * the tree sent to the CAD engine. Worked when asked; nothing stored in the database. What it could not do is the check's outcome (not
+ * evaluated, with why), never an error of the whole report.
+ *
+ * The engine's answer is kept in this process by the SHA-256 of exactly what is sent: the tree and each part file's bytes (a stored path
+ * is no proof of content: several writers put a STEP at a fixed path). Requests for the same input while the engine works share its one
+ * run. Only an answer is kept: a failure is asked again next time.
  */
 @Injectable()
 export class AssemblyInterferenceService {
   private readonly logger = new Logger(AssemblyInterferenceService.name);
+  private readonly kept = new Map<string, { at: number; result: AssemblyInterference }>();
+  private readonly running = new Map<string, Promise<AssemblyInterference>>();
 
   constructor(private readonly database: DatabaseService, private readonly files: FileStorageService) {}
 
@@ -43,9 +58,11 @@ export class AssemblyInterferenceService {
     if (built.files.size > MAX_PART_FILES) return notEvaluated(`The assembly has ${built.files.size} part files; more than ${MAX_PART_FILES} are not checked here.`);
 
     const form = new FormData();
+    const input = createHash('sha256').update(JSON.stringify(built.tree));
     let sent = 0;
     for (const [name, path] of built.files) {
       const bytes = await this.files.download(path).catch(() => null);
+      input.update(`\n${name}:${bytes ? createHash('sha256').update(bytes).digest('hex') : 'not stored'}`);
       if (!bytes) continue;                                    // not stored here: the engine lists the part as not checked (no file)
       sent += bytes.length;
       if (sent > MAX_SENT_BYTES) return notEvaluated(`The assembly's part files are larger than ${MAX_SENT_BYTES / 1024 / 1024} MB in all: not checked here.`);
@@ -53,16 +70,32 @@ export class AssemblyInterferenceService {
     }
     if (sent === 0) return notEvaluated('None of the assembly\'s part files is stored in this environment.');
     form.append('tree', JSON.stringify(built.tree));
+    const key = input.digest('hex');
+    const kept = this.kept.get(key);
+    if (kept && Date.now() - kept.at < KEEP_MS) return kept.result;
+    const running = this.running.get(key);
+    if (running) return running;
+    const run = this.ask(assemblyId, form, key).finally(() => this.running.delete(key));
+    this.running.set(key, run);
+    return run;
+  }
+
+  /** The engine's answer as findings, kept by `key`; a failure is the check not evaluated, and is not kept. */
+  private async ask(assemblyId: string, form: FormData, key: string): Promise<AssemblyInterference> {
     try {
-      const key = process.env.CAD_ENGINE_API_KEY || '';
+      const apiKey = process.env.CAD_ENGINE_API_KEY || '';
       const response = await cadEngineHttp.post<InterferenceResult>(`${process.env.CAD_ENGINE_URL || DEFAULT_CAD_ENGINE_URL}/assembly/interference/tree`, form, {
         timeout: ENGINE_TIMEOUT_MS, maxBodyLength: Infinity, maxContentLength: Infinity,
-        headers: { ...form.getHeaders(), ...(key && { 'X-API-Key': key }) },
+        headers: { ...form.getHeaders(), ...(apiKey && { 'X-API-Key': apiKey }) },
       });
-      return interferenceFindings(response.data);
+      const result = interferenceFindings(response.data);
+      this.kept.delete(key);
+      this.kept.set(key, { at: Date.now(), result });
+      while (this.kept.size > KEEP_ENTRIES) this.kept.delete(this.kept.keys().next().value as string);
+      return result;
     } catch (e) {
       this.logger.warn(`interference check of ${assemblyId} failed: ${e instanceof Error ? e.message : String(e)}`);
-      return notEvaluated('The CAD engine could not check the assembly now: try again later.');
+      return { findings: [], check: { check: 'Interference', name: 'Geometric interference', path: '3d', status: 'not_evaluated', detail: 'The CAD engine could not check the assembly now: try again later.' } };
     }
   }
 }
