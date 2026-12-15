@@ -39,12 +39,5 @@ export const CommentsApi = {
    */
   deleteComment: async (commentId: string): Promise<void> => {
     return apiClient.delete(`/remarks/comments/${commentId}`);
-  },
-
-  /**
-   * Get comment by ID
-   */
-  getCommentById: async (commentId: string): Promise<Comment> => {
-    return apiClient.get(`/remarks/comments/${commentId}`);
   }
 };

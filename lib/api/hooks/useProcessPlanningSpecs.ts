@@ -40,17 +40,6 @@ export interface CreateProcessPlanningSpecDto {
   coatingSpecification?: string;
 }
 
-export interface UpdateProcessPlanningSpecDto {
-  toleranceGrade?: string;
-  surfaceFinish?: string;
-  heatTreatment?: string;
-  hardness?: string;
-  manufacturingMethod?: string;
-  toolingRequired?: string;
-  specialInstructions?: string;
-  coatingSpecification?: string;
-}
-
 /**
  * Hook to get process planning specifications for a specific BOM item
  */

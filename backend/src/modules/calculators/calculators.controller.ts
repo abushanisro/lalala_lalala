@@ -13,8 +13,6 @@ import {
   ExecuteCalculatorDto,
   CreateFieldDto,
   UpdateFieldDto,
-  CreateFormulaDto,
-  UpdateFormulaDto,
   SheetMetalLookupDto,
 } from './dto/calculator.dto';
 import { OrgRole } from '../../common/authz/authz-policy';
@@ -123,17 +121,6 @@ export class CalculatorsController {
   // FIELD ENDPOINTS
   // ========================================
 
-  @OrgRole('viewer')
-  @Get(':id/fields')
-  @ApiOperation({ summary: 'Get all fields for a calculator' })
-  async getFields(
-    @Param('id') id: string,
-    @CurrentUser() user: User,
-    @AccessToken() token: string,
-  ) {
-    return this.calculatorsService.getFields(id, user.id, token);
-  }
-
   @OrgRole('admin')
   @Post(':id/fields')
   @ApiOperation({ summary: 'Add a new field to calculator' })
@@ -170,58 +157,5 @@ export class CalculatorsController {
     @AccessToken() token: string,
   ) {
     return this.calculatorsService.removeField(id, fieldId, user.id, token);
-  }
-
-  // ========================================
-  // FORMULA ENDPOINTS
-  // ========================================
-
-  @OrgRole('viewer')
-  @Get(':id/formulas')
-  @ApiOperation({ summary: 'Get all formulas for a calculator' })
-  async getFormulas(
-    @Param('id') id: string,
-    @CurrentUser() user: User,
-    @AccessToken() token: string,
-  ) {
-    return this.calculatorsService.getFormulas(id, user.id, token);
-  }
-
-  @OrgRole('admin')
-  @Post(':id/formulas')
-  @ApiOperation({ summary: 'Add a new formula to calculator' })
-  async createFormula(
-    @Param('id') id: string,
-    @Body() dto: CreateFormulaDto,
-    @CurrentUser() user: User,
-    @AccessToken() token: string,
-  ) {
-    return this.calculatorsService.createFormula(id, dto, user.id, token);
-  }
-
-  @OrgRole('admin')
-  @Put(':id/formulas/:formulaId')
-  @ApiOperation({ summary: 'Update a specific formula' })
-  async updateFormula(
-    @Param('id') id: string,
-    @Param('formulaId') formulaId: string,
-    @Body() dto: UpdateFormulaDto,
-    @CurrentUser() user: User,
-    @AccessToken() token: string,
-  ) {
-    return this.calculatorsService.updateFormula(id, formulaId, dto, user.id, token);
-  }
-
-  @OrgRole('admin')
-  @HttpCode(HttpStatus.NO_CONTENT)
-  @Delete(':id/formulas/:formulaId')
-  @ApiOperation({ summary: 'Remove a formula from calculator' })
-  async removeFormula(
-    @Param('id') id: string,
-    @Param('formulaId') formulaId: string,
-    @CurrentUser() user: User,
-    @AccessToken() token: string,
-  ) {
-    return this.calculatorsService.removeFormula(id, formulaId, user.id, token);
   }
 }

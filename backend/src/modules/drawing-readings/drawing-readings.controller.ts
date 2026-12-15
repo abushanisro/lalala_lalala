@@ -7,7 +7,7 @@ import { MAX_DRAWING_BYTES } from './drawing-reading';
 import type { DrawingModelView } from './drawing-model';
 import type { GeometryState } from './geometry-state';
 import { DrawingModelsService } from './drawing-models.service';
-import { DrawingReadingsService, type DrawingReadingResult, type DrawingSizesResult } from './drawing-readings.service';
+import { DrawingReadingsService, ReaderLeftError, type DrawingReadingResult, type DrawingSizesResult } from './drawing-readings.service';
 import { PartDrawingReadService } from './part-drawing-read.service';
 import { IntakeAnswersService, type IntakeAnswer } from './intake-answers.service';
 import { IntakeBriefsService, type IntakeBriefResult } from './intake-briefs.service';
@@ -228,17 +228,21 @@ export class DrawingReadingsController {
     @Res() res: Response,
   ): Promise<void> {
     if (!file) throw new BadRequestException({ code: 'no_file', message: 'Attach the drawing as "file".' });
-    const emit = (event: Record<string, unknown>) => { if (!res.writableEnded) res.write(eventLine(event)); };
-    const ping = setInterval(() => { if (!res.writableEnded) res.write(': ping\n\n'); }, 15_000);
+    const emit = (event: Record<string, unknown>) => { if (!res.writableEnded && !res.destroyed) res.write(eventLine(event)); };
+    const ping = setInterval(() => { if (!res.writableEnded && !res.destroyed) res.write(': ping\n\n'); }, 15_000);
+    // The stream closing before its answer was written is the reader leaving: the reading stops at its next sheet (ReaderLeftError).
+    const left = new AbortController();
+    res.on('close', () => { if (!res.writableEnded) left.abort(); });
     try {
       res.status(200).set({ 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-cache, no-transform', Connection: 'keep-alive', 'X-Accel-Buffering': 'no' });
       res.flushHeaders();
       const result = await this.readings.read(
         file, { userId: user.id, organizationId, accessToken: token, spentOn }, typeof body.note === 'string' ? body.note : undefined,
-        (text) => { emit({ type: 'thinking', text }); },
+        (text) => { emit({ type: 'thinking', text }); }, left.signal,
       );
       emit({ type: 'reading', result });
     } catch (failure) {
+      if (failure instanceof ReaderLeftError) return;   // nobody is there to tell
       // The answer has begun, so a failure is said as an event: its own words when it is one of ours, never an internal message.
       const known = failure instanceof HttpException ? failure.getResponse() : null;
       const message = typeof known === 'object' && known !== null && typeof (known as { message?: unknown }).message === 'string'

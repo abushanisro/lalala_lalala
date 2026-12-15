@@ -1,32 +1,10 @@
 /**
- * API functions for production planning date updates
- * Updates existing main processes with schedule dates
+ * API functions for production planning: lot dates and status, processes by lot, process templates
  */
 
 import { apiClient } from './client';
 
-export interface ProcessScheduleUpdate {
-  planned_start_date: string;
-  planned_end_date: string;
-  assigned_department?: string;
-  responsible_person?: string;
-}
-
 export const productionPlanningApi = {
-  /**
-   * Update schedule dates for an existing production process
-   * This updates the main process (Raw Material, Process Conversion, etc.)
-   */
-  updateProcessScheduleDates: async (
-    processId: string,
-    scheduleData: ProcessScheduleUpdate
-  ) => {
-    return apiClient.put(
-      `/production-processes/${processId}/schedule-dates`,
-      scheduleData
-    );
-  },
-
   /**
    * Update production lot dates - for main planned task dates
    */

@@ -135,13 +135,6 @@ export class MHRController {
   }
 
   @OrgRole('viewer')
-  @Get('currencies')
-  @ApiOperation({ summary: 'Get distinct currencies from MHR records' })
-  async getCurrencies(@AccessToken() token: string): Promise<string[]> {
-    return this.mhrService.getDistinctCurrencies(token);
-  }
-
-  @OrgRole('viewer')
   @Get('benchmark')
   @ApiOperation({ summary: 'Get global MHR benchmark rates (no user data required)' })
   @ApiResponse({ status: 200, description: 'Benchmark MHR rates from mhr_benchmark_rates table' })
