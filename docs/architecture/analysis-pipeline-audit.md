@@ -56,6 +56,27 @@ Inside the CAM planning (cProfile, the main thread only; shares hold under load,
 The longest the engine's event loop was held silent during the planning was 2.2 s (a heartbeat thread beside the planner):
 `/health` answers within seconds while the engine works.
 
+**Measured again on 2026-12-15, on today's planner and a housing of 1,900 faces (169 s of planning, 26 programs).** The
+table above no longer describes the planner: polygon offsets are 2 % of the time (27,000 calls, 4.5 s), not 66 %. Where
+the time goes now:
+
+| Inside the planning | Share |
+|---|---|
+| The solid classifier asked whether a point is in the material (4,021 questions, 17 ms each; nearly all from hole finding) | 35 % |
+| The height maps a holder is checked on (splatting triangles, sorting, look-ups) | 24 % |
+| Polygon unions (6,170 calls) | 12 % |
+| A cross product per sample point of a face, and per point of a pass being thinned (637,000 calls of a library function on three numbers) | 12 % |
+| Polygon offsets | 2 % |
+
+Done in planner version cam-gen-21, with the planner's whole answer byte for byte the same on four models: a point is
+asked of the solid once (a quarter of the questions repeated), and the two cross products are plain arithmetic. The
+housing: 169 s to 139 s. Tried and taken back: splatting the height map's triangles in larger batches (no gain; the work
+is per triangle, not per call).
+
+Still open, in order of size: the classifier's remaining 2,900 questions (50 s; hole finding samples a drill's way out
+of the part point by point where the line meets the surface: one intersection of the line could answer for the samples,
+if it can be shown to give the same answers), the unions (23 s), the height maps (27 s).
+
 Method: `python -m cProfile` around `cam.generate.generate` on the model in a container of the engine image capped at
 3 GB; stage times from the backend's and the engine's own log lines of one run.
 

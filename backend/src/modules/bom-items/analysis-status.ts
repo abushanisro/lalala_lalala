@@ -133,9 +133,12 @@ export function camRequired(family: string | null | undefined, processGroup: str
  * cam-gen-20: roughing plans no pass for the dust that two outlines of one edge leave between two setups (cam/generate.py _material);
  * on a plate with hundreds of bosses or holes the dust was thousands of pieces, each grown by the cutter's radius, and the planning
  * ran the engine out of memory (a tray of 437 bosses: over 4 GB, now 1.6 GB and under three minutes).
+ * cam-gen-21: the same plans, made sooner (a housing of 1,900 faces: 169 s to 139 s, its programs byte for byte the same): the planner
+ * asks the solid about a point once, and works a face's normals and a pass's thinning in plain arithmetic. The version steps because
+ * the planner's code changed; a part's programs are planned again once and come out as they were.
  * The engine's cam/planner.lock.json ties each planner's version to its code, and a test here keeps this one equal to the engine's.
  */
-export const CAM_PLANNING_VERSION = 'cam-gen-20';
+export const CAM_PLANNING_VERSION = 'cam-gen-21';
 
 /** What a part's CAM programs are generated from. Programs kept with another one are stale: the next run generates them again. */
 export function camFingerprint(item: {
