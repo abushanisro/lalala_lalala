@@ -16,12 +16,10 @@
  *
  * Pure: no model call, no engine call, no database.
  */
-import {
-  DRAWING_FACES, DrawingReadingError, GEOMETRIC_CHARACTERISTICS, MACHINED_FEATURE_KINDS, featuresFrom, list, object, text, tolerancesFrom, words,
-} from './drawing-reading';
+import { DRAWING_FACES, DrawingReadingError, GEOMETRIC_CHARACTERISTICS, MACHINED_FEATURE_KINDS, featuresFrom, list, object, text, tolerancesFrom, words } from './drawing-reading';
 
 import type { DrawingDocument } from './drawing-document';
-import type { DrawingFace, DrawingFeature, DrawingTolerance } from './drawing-reading';
+import type { DrawingFace, DrawingFeature, DrawingHole, DrawingTolerance } from './drawing-reading';
 
 /** Which sheet reading this is. It changes when the schema or the instructions change what a sheet's reading holds. */
 export const DRAWING_SHEET_VERSION = '2';   // 2: a hole called out by an item number takes its depth from the item's stated length
@@ -282,6 +280,24 @@ Join them into one reading of the part:
 - Give each hole the face it is drilled from on the part as a whole, from the views.${failed}
 
 ${JSON.stringify(sheets.map(compact))}`;
+}
+
+/**
+ * The joined reading's holes, each with the sheet and view its callout is on, taken from the sheets' own readings: the callout of
+ * that diameter that is not a reference to another view, when one sheet has it (the first view it is in on that sheet). A hole no
+ * sheet calls out by its diameter (one sized from an item list), or one called out on several sheets, is left without: a wrong sheet
+ * is worse than none. The joined reading's own form has no room for the two fields.
+ */
+export function holesWithSources(holes: readonly DrawingHole[], sheets: readonly SheetReading[]): DrawingHole[] {
+  return holes.map((hole) => {
+    const called = sheets.flatMap(sheet => sheet.holes
+      .filter(h => !h.reference && h.diameterMm != null && Math.abs(h.diameterMm - hole.diameterMm) < 0.01)
+      .map(h => ({ sheet: sheet.page, view: h.view })));
+    const pages = new Set(called.map(c => c.sheet));
+    const first = called[0];
+    if (!first || pages.size !== 1) return hole;
+    return { ...hole, sheet: first.sheet, ...(first.view ? { view: first.view } : {}) };
+  });
 }
 
 /** The machined features the sheets found, as the machining reading is given them, or null when they found none. */

@@ -195,6 +195,8 @@ export interface DrawingWorking {
   formula: string;
   value: number;
   unit: 'mm³' | 'mm²' | 'mm';
+  /** Where on the drawing the sizes in the formula are stated ("Sheet 3, SECTION F-F"), when the reading says. */
+  source?: string;
 }
 
 /** The volume, surface area and size of a part worked out from its 2D drawing's stated form and holes. No 3D model is made. */
