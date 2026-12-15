@@ -24,13 +24,11 @@ cad_analysis_cache	empty
 cad_analysis_history	tenant
 cad_upload_drawings	tenant
 cad_uploads	tenant
-calculator_executions	tenant
 calculator_field_overrides	tenant
 calculator_fields	reference
 calculator_formulas	reference
 calculators	reference
 capability_criteria	empty
-capability_vendor_scores	empty
 casting_analyses	tenant
 casting_draw_directions	tenant
 child_part_cost_records	tenant
@@ -79,7 +77,6 @@ machining_allowance_profiles	tenant
 machining_material_groups	reference
 machining_parameters	reference
 machining_reference_data	reference
-machining_rule_results	tenant
 material_aliases	reference
 material_categories	reference
 material_density_lookup	reference
@@ -129,7 +126,6 @@ process_taxonomy_backup_613	empty
 process_taxonomy_backup_615	empty
 process_taxonomy_backup_731	empty
 process_taxonomy_backup_736	empty
-process_taxonomy_lookup_tables	tenant
 process_taxonomy_operations	reference
 process_time_actuals	tenant
 processes	reference
@@ -217,7 +213,6 @@ vave_bom	empty
 vave_ideas	empty
 vave_projects	empty
 vave_should_costs	empty
-vendor_assessment_criteria	empty
 vendor_contacts	empty
 vendor_equipment	empty
 vendor_evaluation_scores	empty
