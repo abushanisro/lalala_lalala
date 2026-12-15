@@ -12,7 +12,7 @@ function database(tables: Record<string, () => Answer>) {
   const client = {
     from(table: string) {
       const answer = (): Promise<Answer> => { reads[table] = (reads[table] ?? 0) + 1; return Promise.resolve((tables[table] ?? (() => ({ data: [], error: null })))()); };
-      const query: Record<string, unknown> = { select: () => query, order: () => query, range: () => answer(), then: (resolve: (a: Answer) => unknown) => answer().then(resolve) };
+      const query: Record<string, unknown> = { select: () => query, or: () => query, order: () => query, range: () => answer(), then: (resolve: (a: Answer) => unknown) => answer().then(resolve) };
       return query;
     },
   };

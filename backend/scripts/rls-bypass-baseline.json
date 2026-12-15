@@ -45,5 +45,7 @@
   "src/modules/sand-casting/casting-analysis-runner.ts": 1,
   "src/modules/sand-casting/casting-retention.ts": 1,
   "src/modules/sand-casting/sand-casting.service.ts": 1,
-  "src/modules/material-prices/material-price.store.ts": 1
+  "src/modules/material-prices/material-price.store.ts": 1,
+  "src/modules/bom-items/costing/hydroforming/hydroforming-cost.service.ts": 1,
+  "src/modules/bom-items/costing/roll-forming/roll-forming-cost.service.ts": 1
 }

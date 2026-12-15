@@ -38,7 +38,8 @@ describe('an imported part gets the material its name states', () => {
     const { service, scopes } = setUp();
     await service.createForUpload(part('100-200300-001-a01_K_ AL ALY_6061-T6'), 'u', 'org-1');
     await service.createForUpload(part('100-200300-001-a01_K_ AL ALY_6061-T6'), 'u', null);
-    expect(scopes).toEqual(['organization_id.is.null,organization_id.eq.org-1', 'organization_id is null']);
+    // The organization's id is quoted in the filter, as every value put into an .or() is (postgrest-filter.ts).
+    expect(scopes).toEqual(['organization_id.is.null,organization_id.eq."org-1"', 'organization_id is null']);
   });
 
   it('leaves a part without a material when its name states none, or it has one already, or it is not a part', async () => {
