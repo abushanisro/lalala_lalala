@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 
 import { requireUserWithinLimit } from '@/lib/server/auth';
 import { refuseCrossOrigin } from '@/lib/server/bff/origin';
+import { boundDimensionText, MAX_ITEMS_PER_BALLOON } from '@/lib/server/dimension-text-bounds';
 import { readFormDataBody } from '@/lib/server/read-body';
 
 // The PDF arrives as a binary multipart file (field "pdf"), not a JSON number array, and the whole body is capped.
@@ -274,8 +275,8 @@ function findTextNearCoordinates(pdfData: any, targetX: number, targetY: number,
         // Extract text content
         const text = textObj.R?.map((run: any) => decodeURIComponent(run.T)).join('') || '';
         if (text.trim()) {
-          // Filter out non-dimensional text
-          const cleanText = text.trim();
+          // Filter out non-dimensional text (a callout is short: a longer run is cut before it is matched)
+          const cleanText = boundDimensionText(text);
           if (isDimensionalText(cleanText)) {
             nearbyText.push({
               text: cleanText,
@@ -296,7 +297,7 @@ function findTextNearCoordinates(pdfData: any, targetX: number, targetY: number,
     return a.distance - b.distance;
   });
   
-  const dimensionalTexts = nearbyText.map(item => item.text);
+  const dimensionalTexts = nearbyText.slice(0, MAX_ITEMS_PER_BALLOON).map(item => item.text);
   
   
   return dimensionalTexts.join(' ');

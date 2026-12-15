@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 /** How often one login may be refused in a minute before further attempts with it are answered 429 without being looked at. */
 export const DEFAULT_REFUSED_SIGN_IN_LIMIT = 30;
 const WINDOW_MS = 60_000;
-const MAX_LOGINS = 10_000;
+export const MAX_LOGINS = 10_000;
 
 /** AUTH_REFUSED_LIMIT_PER_MINUTE, when it is a whole number above zero; else the default (a mistyped value must not switch the limit off). */
 export function refusedSignInLimit(env: NodeJS.ProcessEnv = process.env): number {
@@ -47,7 +47,13 @@ export class RefusedSignIns {
     }
     if (this.windows.size >= MAX_LOGINS) {
       for (const [k, w] of this.windows) if (w.resetAt <= now) this.windows.delete(k);
-      if (this.windows.size >= MAX_LOGINS) this.windows.clear(); // a flood of different tokens: start over rather than grow without bound
+      // A flood of different tokens must not free the ones already held back: room is made from the oldest logins still under the
+      // limit, and when every one held is at it, the new login is not counted (the memory stays bounded either way).
+      if (this.windows.size >= MAX_LOGINS) {
+        const oldest = [...this.windows].find(([, w]) => w.count < this.limit);
+        if (oldest) this.windows.delete(oldest[0]);
+        else return;
+      }
     }
     this.windows.set(key, { count: 1, resetAt: now + WINDOW_MS });
   }

@@ -25,7 +25,7 @@ load_dotenv()
 
 from fastapi import FastAPI, File, UploadFile, HTTPException, BackgroundTasks, Request, Security, Form, Depends
 from fastapi.encoders import jsonable_encoder
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from fastapi.responses import FileResponse, JSONResponse
 from starlette.background import BackgroundTask
 from starlette.concurrency import run_in_threadpool
@@ -894,6 +894,12 @@ def _pull_axis_vector(axis: str) -> Optional[Tuple[float, float, float]]:
     return vectors[a]
 
 
+NEST_MAX_OUTLINE_POINTS = 20000
+NEST_MAX_HOLES = 5000
+NEST_MAX_ROTATIONS = 72
+NEST_MAX_QUANTITY = 1_000_000
+
+
 class NestHoleIn(BaseModel):
     cx_mm: float
     cy_mm: float
@@ -905,14 +911,15 @@ class NestRequest(BaseModel):
     # flat_pattern_outline_points_mm -- this endpoint does NOT re-parse a
     # CAD file; the caller already has the extracted geometry and is only
     # asking "how would this real shape pack onto this stock/quantity."
-    outline_points_mm: list[list[float]]
-    holes_mm: list[NestHoleIn] = []
+    # Bounded: the nesting work grows with the points, holes and rotations sent. The limits are far above a real flat pattern.
+    outline_points_mm: list[list[float]] = Field(max_length=NEST_MAX_OUTLINE_POINTS)
+    holes_mm: list[NestHoleIn] = Field(default=[], max_length=NEST_MAX_HOLES)
     sheet_width_mm: float
     sheet_length_mm: float
-    quantity: int
+    quantity: int = Field(le=NEST_MAX_QUANTITY)
     kerf_mm: float = 0.0
     edge_margin_mm: float = 2.0
-    allowed_rotations_deg: Optional[list[float]] = None
+    allowed_rotations_deg: Optional[list[float]] = Field(default=None, max_length=NEST_MAX_ROTATIONS)
 
 
 @app.post("/measure/geometry")
@@ -1661,10 +1668,11 @@ def export_assembly_parts(
 
 @app.post("/nest")
 @limiter.limit(f"{config.rate_limit_per_minute}/minute")
-async def nest_true_shape(
+def nest_true_shape(
     request: Request,
     body: NestRequest,
     _auth: None = Security(require_api_key),
+    _slot: None = Depends(analysis_slot),
 ) -> Dict[str, Any]:
     """
     True (real polygon) 2D nesting placement -- visualization only, NOT a
