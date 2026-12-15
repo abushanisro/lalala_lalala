@@ -38,6 +38,17 @@ describe('costGapsOf: only what a quote leaves uncosted', () => {
     ]);
   });
 
+  it('says why an operation the route leaves out is not costed, where the engine gives the reason', () => {
+    expect(costGapsOf({
+      ...priced, processLines: [], uncostedOperations: ['Material Drying', 'Side Action (Slide/Lifter)', 'Heat Treatment'],
+      uncostedReasons: { 'Material Drying': 'missing a dryer price for the 48 kg/h class', 'Side Action (Slide/Lifter)': 'the reference has the slide speed, not yet read by the model' },
+    })).toEqual([
+      'Material Drying not costed: missing a dryer price for the 48 kg/h class.',
+      'Side Action (Slide/Lifter) not costed: the reference has the slide speed, not yet read by the model.',
+      'Heat Treatment not costed.',
+    ]);
+  });
+
   it('a material with no price on file is a gap; a priced one, or an assembly\'s parts\' material, is not', () => {
     expect(costGapsOf({ materialGrade: 'SS416', materialCost: 0, materialSource: 'default', processLines: [line()] })).toEqual(['Material not costed: "SS416" has no price on file.']);
     expect(costGapsOf({ materialGrade: 'Unknown', materialCost: 0, materialSource: 'default' })).toEqual(['Material not costed: the part has no material grade.']);

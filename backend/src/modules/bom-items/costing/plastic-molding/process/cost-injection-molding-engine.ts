@@ -134,12 +134,14 @@ const UNREAD_REFERENCE_DATA: Partial<Record<keyof typeof UNCOSTED_OPERATION_LABE
 };
 const UNREAD_BY_LABEL = new Map(Object.entries(UNREAD_REFERENCE_DATA).map(([key, data]) => [UNCOSTED_OPERATION_LABELS[key], data]));
 
-function uncostedOpWarning(label: string, detail?: string): string {
+/** Why a routed operation is not costed: what the reference holds for it that the model does not read yet, or that it holds nothing. */
+function uncostedWhy(label: string): string {
   const unread = UNREAD_BY_LABEL.get(label);
-  const why = unread
-    ? `the reference has ${unread}, not yet read by the model`
-    : 'no sourced time/rate data exists';
-  return `${label} required${detail ? ` (${detail})` : ''}: not costed, ${why}.`;
+  return unread ? `the reference has ${unread}, not yet read by the model` : 'no sourced time/rate data exists';
+}
+
+function uncostedOpWarning(label: string, detail?: string): string {
+  return `${label} required${detail ? ` (${detail})` : ''}: not costed, ${uncostedWhy(label)}.`;
 }
 
 // Hot-tip and sub gates self-de-gate; no vestige trimming needed.
@@ -601,7 +603,14 @@ function computeAtCavities(input: InjectionMoldingCostInput, sizing: CavitySizin
   const warnings: string[] = [];
   // The routed operations this quote leaves out of the cost, by name: what a view says failed to cost (never found by reading the warnings' text).
   const uncosted: string[] = [];
-  const notCosted = (operation: string, warning: string) => { if (!uncosted.includes(operation)) uncosted.push(operation); warnings.push(warning); };
+  // Each with its reason, so the quote's gap line says why (cost-gaps.ts), not only that it is not costed.
+  const uncostedReasons: Record<string, string> = {};
+  // `why` is the reason as a clause ("missing the dryer hourly cost"); the warning is that sentence unless the site has a fuller one.
+  const notCosted = (operation: string, why: string, warning = `${operation} not costed: ${why}.`) => {
+    if (!uncosted.includes(operation)) uncosted.push(operation);
+    uncostedReasons[operation] = why;
+    warnings.push(warning);
+  };
   const processLines: ProcessLineCost[] = [];
   const moldingSubtype = resolveSubtype(input);
 
@@ -697,13 +706,13 @@ function computeAtCavities(input: InjectionMoldingCostInput, sizing: CavitySizin
   const inspectionMin = 0;
 
   if (routed.has('lsr_compound_dosing')) {
-    notCosted(UNCOSTED_OPERATION_LABELS.lsr_compound_dosing, uncostedOpWarning(UNCOSTED_OPERATION_LABELS.lsr_compound_dosing, 'LSR two-component A+B metering'));
+    notCosted(UNCOSTED_OPERATION_LABELS.lsr_compound_dosing, uncostedWhy(UNCOSTED_OPERATION_LABELS.lsr_compound_dosing), uncostedOpWarning(UNCOSTED_OPERATION_LABELS.lsr_compound_dosing, 'LSR two-component A+B metering'));
   }
   // The press's own setup time (mhr_records.setup_time_hr, from the machine data) is the sourced setup of this route; with none on file, setup stays
   // uncosted and the route says so rather than carrying an invented time.
   const pressSetupMin = mhrRate.setupTimeHr != null && mhrRate.setupTimeHr >= 0 ? mhrRate.setupTimeHr * 60 : null;
   if (routed.has('mold_setup') && pressSetupMin === null) {
-    notCosted(UNCOSTED_OPERATION_LABELS.mold_setup, uncostedOpWarning(UNCOSTED_OPERATION_LABELS.mold_setup));
+    notCosted(UNCOSTED_OPERATION_LABELS.mold_setup, uncostedWhy(UNCOSTED_OPERATION_LABELS.mold_setup), uncostedOpWarning(UNCOSTED_OPERATION_LABELS.mold_setup));
   }
 
   // Slide movement (F-32) is part of the shot: the hydraulic slides move in every cycle, so their time is the molding line's, at the press rate
@@ -720,11 +729,11 @@ function computeAtCavities(input: InjectionMoldingCostInput, sizing: CavitySizin
         cavitiesRef: cavityRef,
       }, withFieldOverrides(input.calculators, input.calculatorOverrides) ?? null);
       if (move.derivable) slideMove = { perPartSec: move.cycleSec, trace: grouped('Slide Movement', move.trace) };
-      else notCosted(UNCOSTED_OPERATION_LABELS.side_action, `${UNCOSTED_OPERATION_LABELS.side_action} not costed: missing ${move.missing.join('; ')}.`);
+      else notCosted(UNCOSTED_OPERATION_LABELS.side_action, `missing ${move.missing.join('; ')}`);
     } else if (signals.slideBundleCount === 0 && (signals.slideOrLifterBundleCount ?? 0) > 0) {
       warnings.push(`${UNCOSTED_OPERATION_LABELS.side_action}: the ${signals.slideOrLifterBundleCount} side-action bundle(s) are costed as lifters, which ride on the ejector stroke and add no cycle time; their blocks are in the tooling.`);
     } else {
-      notCosted(UNCOSTED_OPERATION_LABELS.side_action, uncostedOpWarning(
+      notCosted(UNCOSTED_OPERATION_LABELS.side_action, uncostedWhy(UNCOSTED_OPERATION_LABELS.side_action), uncostedOpWarning(
         UNCOSTED_OPERATION_LABELS.side_action,
         `${signals.undercutCount ?? '?'} undercut feature(s) — slide/lifter tooling required`,
       ));
@@ -792,7 +801,7 @@ function computeAtCavities(input: InjectionMoldingCostInput, sizing: CavitySizin
       if (trim.calculator.version != null) trimLine.calculatorVersion = trim.calculator.version;
       processLines.push(trimLine);
     } else {
-      notCosted(UNCOSTED_OPERATION_LABELS.gate_trimming, `Gate Trimming not costed: missing ${trim.missing.join('; ')}.`);
+      notCosted(UNCOSTED_OPERATION_LABELS.gate_trimming, `missing ${trim.missing.join('; ')}`);
     }
   }
   // Material drying (F-36): a machine-mounted desiccant dryer runs with the press, so its hour (ownership + rated energy) is charged with the press
@@ -820,7 +829,7 @@ function computeAtCavities(input: InjectionMoldingCostInput, sizing: CavitySizin
       if (line.calculationTrace) line.calculationTrace = [...line.calculationTrace, ...grouped(UNCOSTED_OPERATION_LABELS.material_drying, dry.trace)];
       dryingCosted = true;
     } else {
-      notCosted(UNCOSTED_OPERATION_LABELS.material_drying, `${UNCOSTED_OPERATION_LABELS.material_drying} not costed: missing ${dry.derivable ? 'the dryer hourly cost' : dry.missing.join('; ')}.`);
+      notCosted(UNCOSTED_OPERATION_LABELS.material_drying, `missing ${dry.derivable ? 'the dryer hourly cost' : dry.missing.join('; ')}`);
     }
   }
   // Deflashing: the parting line trimmed by hand, timed by its stored calculator (length / cmManualFlashTrimmingRate) and charged at the bench rate.
@@ -839,11 +848,11 @@ function computeAtCavities(input: InjectionMoldingCostInput, sizing: CavitySizin
       if (trim.calculator.version != null) deflashLine.calculatorVersion = trim.calculator.version;
       processLines.push(deflashLine);
     } else {
-      notCosted(UNCOSTED_OPERATION_LABELS.deflashing, `Deflashing not costed: missing ${trim.missing.join('; ')}.`);
+      notCosted(UNCOSTED_OPERATION_LABELS.deflashing, `missing ${trim.missing.join('; ')}`);
     }
   }
   if (routed.has('core_unscrewing')) {
-    notCosted(UNCOSTED_OPERATION_LABELS.core_unscrewing, uncostedOpWarning(
+    notCosted(UNCOSTED_OPERATION_LABELS.core_unscrewing, uncostedWhy(UNCOSTED_OPERATION_LABELS.core_unscrewing), uncostedOpWarning(
       UNCOSTED_OPERATION_LABELS.core_unscrewing,
       `${(signals as any).unscrewingCoreCount ?? '?'} unscrewing core(s) — hydraulic/servo rotation required`,
     ));
@@ -851,7 +860,7 @@ function computeAtCavities(input: InjectionMoldingCostInput, sizing: CavitySizin
   // On an insert press the loading is its own costed line (Insert Pick and Place), so these are not "not costed" operations there.
   const insertPress = mhrRate.machineClass === 'assembly_molding_insert_injection_molding';
   if (routed.has('insert_loading') && !insertPress) {
-    notCosted(UNCOSTED_OPERATION_LABELS.insert_loading, uncostedOpWarning(UNCOSTED_OPERATION_LABELS.insert_loading, `${signals.insertCount ?? '?'} insert(s)`));
+    notCosted(UNCOSTED_OPERATION_LABELS.insert_loading, uncostedWhy(UNCOSTED_OPERATION_LABELS.insert_loading), uncostedOpWarning(UNCOSTED_OPERATION_LABELS.insert_loading, `${signals.insertCount ?? '?'} insert(s)`));
   }
   // Insert pull test (F-40): a destructive sample of each batch, each insert pulled to failure on a pull-test station by the press operator; the
   // sampled parts are scrapped, charged as the line's other cost at what they had cost by then (material and the lines so far, USD).
@@ -884,15 +893,15 @@ function computeAtCavities(input: InjectionMoldingCostInput, sizing: CavitySizin
       processLines.push(pullLine);
     } else {
       const why = !pull.derivable ? pull.missing.join('; ') : `the operator labour rate of ${mhrRate.machineName ?? 'the press'}`;
-      notCosted(UNCOSTED_OPERATION_LABELS.insert_inspection, `${UNCOSTED_OPERATION_LABELS.insert_inspection} not costed: missing ${why}.`);
+      notCosted(UNCOSTED_OPERATION_LABELS.insert_inspection, `missing ${why}`);
     }
   }
   if (routed.has('insert_installation') && !insertPress) {
-    notCosted(UNCOSTED_OPERATION_LABELS.insert_installation, uncostedOpWarning(UNCOSTED_OPERATION_LABELS.insert_installation, `${signals.insertCount ?? '?'} insert candidate(s)`));
+    notCosted(UNCOSTED_OPERATION_LABELS.insert_installation, uncostedWhy(UNCOSTED_OPERATION_LABELS.insert_installation), uncostedOpWarning(UNCOSTED_OPERATION_LABELS.insert_installation, `${signals.insertCount ?? '?'} insert candidate(s)`));
   }
-  if (routed.has('secondary_cure_oven')) notCosted(UNCOSTED_OPERATION_LABELS.secondary_cure_oven, uncostedOpWarning(UNCOSTED_OPERATION_LABELS.secondary_cure_oven));
+  if (routed.has('secondary_cure_oven')) notCosted(UNCOSTED_OPERATION_LABELS.secondary_cure_oven, uncostedWhy(UNCOSTED_OPERATION_LABELS.secondary_cure_oven), uncostedOpWarning(UNCOSTED_OPERATION_LABELS.secondary_cure_oven));
   if (routed.has('ultrasonic_welding')) {
-    notCosted(UNCOSTED_OPERATION_LABELS.ultrasonic_welding, uncostedOpWarning(UNCOSTED_OPERATION_LABELS.ultrasonic_welding, `${signals.assemblyFeatureCount ?? '?'} assembly/weld feature(s)`));
+    notCosted(UNCOSTED_OPERATION_LABELS.ultrasonic_welding, uncostedWhy(UNCOSTED_OPERATION_LABELS.ultrasonic_welding), uncostedOpWarning(UNCOSTED_OPERATION_LABELS.ultrasonic_welding, `${signals.assemblyFeatureCount ?? '?'} assembly/weld feature(s)`));
   }
   // Visual inspection: the part surface at the secondary-process inspection rate (F-34), the operator's time at the press labour rate (no machine).
   if (routed.has('visual_inspection')) {
@@ -913,7 +922,7 @@ function computeAtCavities(input: InjectionMoldingCostInput, sizing: CavitySizin
       if (look.calculator.version != null) inspectLine.calculatorVersion = look.calculator.version;
       processLines.push(inspectLine);
     } else {
-      notCosted(UNCOSTED_OPERATION_LABELS.visual_inspection, `${UNCOSTED_OPERATION_LABELS.visual_inspection} not costed: missing ${look.derivable ? `the operator labour rate of ${mhrRate.machineName ?? 'the press'}` : look.missing.join('; ')}.`);
+      notCosted(UNCOSTED_OPERATION_LABELS.visual_inspection, `missing ${look.derivable ? `the operator labour rate of ${mhrRate.machineName ?? 'the press'}` : look.missing.join('; ')}`);
     }
   }
   // Dimensional inspection is the first article inspection (formula registry F-39): a one-off on the CMM, priced with the part number's NRE
@@ -934,7 +943,7 @@ function computeAtCavities(input: InjectionMoldingCostInput, sizing: CavitySizin
       processLines.push(weighLine);
     } else {
       const why = !weigh.derivable ? weigh.missing.join('; ') : `the operator labour rate of ${mhrRate.machineName ?? 'the press'}`;
-      notCosted(UNCOSTED_OPERATION_LABELS.weight_check, `${UNCOSTED_OPERATION_LABELS.weight_check} not costed: missing ${why}.`);
+      notCosted(UNCOSTED_OPERATION_LABELS.weight_check, `missing ${why}`);
     }
   }
 
@@ -1119,7 +1128,7 @@ function computeAtCavities(input: InjectionMoldingCostInput, sizing: CavitySizin
   if (validation && plasticRef) line.calculationSnapshot = buildCalculationSnapshot(validation, plasticRef, COST_ENGINE_CONTRACT_VERSION, PLASTIC_ENGINE_BUILD, { ...input, cavityCountOverride: cavityCount } as unknown as Record<string, unknown>, cycle.derivable ? [cycle.calculator] : []);
 
   return {
-    ...(uncosted.length ? { uncostedOperations: uncosted } : {}),
+    ...(uncosted.length ? { uncostedOperations: uncosted, uncostedReasons } : {}),
     materialCost,
     materialGrade: materialGrade ?? 'Unknown',
     grossWeightKg: r6(shotWeightKg),
