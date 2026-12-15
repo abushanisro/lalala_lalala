@@ -88,12 +88,5 @@ export const RemarksApi = {
    */
   deleteRemark: async (remarkId: string): Promise<void> => {
     return apiClient.delete(`/remarks/${remarkId}`);
-  },
-
-  /**
-   * Get remark by ID
-   */
-  getRemarkById: async (remarkId: string): Promise<Remark> => {
-    return apiClient.get(`/remarks/${remarkId}`);
   }
 };

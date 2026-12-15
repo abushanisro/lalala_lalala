@@ -34,7 +34,6 @@ import {
 
 import {
   CreateProductionProcessDto,
-  UpdateProductionProcessDto,
   CreateProcessSubtaskDto,
   UpdateProcessSubtaskDto,
 } from './dto/production-process.dto';
@@ -42,7 +41,6 @@ import {
   CreateDailyProductionEntryDto,
   UpdateDailyProductionEntryDto,
   DailyProductionEntryResponseDto,
-  ProductionSummaryDto,
 } from './dto/daily-production.dto';
 import { OrgRole } from '../../common/authz/authz-policy';
 
@@ -271,26 +269,6 @@ export class ProductionPlanningController {
     return createResponse(result);
   }
 
-  @Put('production-processes/:id')
-  async updateProductionProcess(
-    @Param('id', ParseUUIDPipe) id: string,
-    @Body() updateDto: UpdateProductionProcessDto,
-    @CurrentUser() user: User,
-  ): Promise<ApiResponse<any>> {
-    const result = await this.productionPlanningService.updateProductionProcess(id, updateDto, this.getUserId(user));
-    return createResponse(result);
-  }
-
-  @HttpCode(HttpStatus.NO_CONTENT)
-  @Delete('production-processes/:id')
-  async deleteProductionProcess(
-    @Param('id', ParseUUIDPipe) id: string,
-    @CurrentUser() user: User,
-  ): Promise<ApiResponse<void>> {
-    await this.productionPlanningService.deleteProductionProcess(id, this.getUserId(user));
-    return createResponse(undefined);
-  }
-
   // ============================================================================
   // PROCESS SUBTASKS ENDPOINTS
   // ============================================================================
@@ -309,17 +287,6 @@ export class ProductionPlanningController {
     }
     
     const result = await this.productionPlanningService.createProcessSubtask(createDto, userId);
-    return createResponse(result);
-  }
-
-  @OrgRole('viewer')
-  @Get('production-processes/:processId/subtasks')
-  async getProcessSubtasks(
-    @Param('processId', ParseUUIDPipe) processId: string,
-    @CurrentUser() user: User,
-  ): Promise<ApiResponse<any[]>> {
-    const userId = this.getUserId(user);
-    const result = await this.productionPlanningService.getProcessSubtasks(processId, userId);
     return createResponse(result);
   }
 
@@ -387,26 +354,6 @@ export class ProductionPlanningController {
   // ============================================================================
   // DASHBOARD & REPORTING ENDPOINTS
   // ============================================================================
-
-  @OrgRole('viewer')
-  @Get('production-lots/:lotId/summary')
-  async getProductionSummary(
-    @Param('lotId', ParseUUIDPipe) lotId: string,
-    @CurrentUser() user: User,
-  ): Promise<ApiResponse<ProductionSummaryDto>> {
-    const result = await this.productionPlanningService.getProductionSummary(lotId, this.getUserId(user));
-    return createResponse(result);
-  }
-
-  @OrgRole('viewer')
-  @Get('production-lots/:lotId/gantt')
-  async getGanttData(
-    @Param('lotId', ParseUUIDPipe) lotId: string,
-    @CurrentUser() user: User,
-  ): Promise<ApiResponse<any>> {
-    const result = await this.productionPlanningService.getGanttData(lotId, this.getUserId(user));
-    return createResponse(result);
-  }
 
 
   // ============================================================================
@@ -482,16 +429,6 @@ export class ProductionPlanningController {
     return createResponse(result);
   }
 
-  @Post('production-lots/:lotId/alerts')
-  async createManualAlert(
-    @Param('lotId', ParseUUIDPipe) lotId: string,
-    @Body() alertData: any,
-    @CurrentUser() user: User,
-  ): Promise<ApiResponse<any>> {
-    const result = await this.materialTrackingService.createManualAlert(lotId, alertData, this.getUserId(user));
-    return createResponse(result);
-  }
-
   @Put('production-alerts/:alertId/resolve')
   async resolveAlert(
     @Param('alertId', ParseUUIDPipe) alertId: string,
@@ -501,54 +438,4 @@ export class ProductionPlanningController {
     const result = await this.materialTrackingService.resolveAlert(alertId, resolutionData.notes, this.getUserId(user));
     return createResponse(result);
   }
-
-  // ============================================================================
-  // DIRECT SUBTASKS ENDPOINT
-  // ============================================================================
-
-
-  // ============================================================================
-  // PROCESS TEMPLATES ENDPOINTS
-  // ============================================================================
-
-  @OrgRole('viewer')
-  @Get('production-process-templates')
-  async getDefaultProcessTemplates(
-    @CurrentUser() user: User,
-  ): Promise<ApiResponse<any[]>> {
-    const result = await this.productionPlanningService.getDefaultProcessTemplates(this.getUserId(user));
-    return createResponse(result);
-  }
-
-  @Post('production-process-templates')
-  async createProcessTemplate(
-    @Body() templateData: {
-      name: string;
-      description?: string;
-      category?: string;
-    },
-    @CurrentUser() user: User,
-  ): Promise<ApiResponse<any>> {
-    const result = await this.productionPlanningService.createProcessTemplate(this.getUserId(user), templateData);
-    return createResponse(result);
-  }
-
-  @Post('production-lots/:id/status-updates')
-  async updateLotStatusByProgress(
-    @Param('id', ParseUUIDPipe) id: string,
-    @CurrentUser() user: User,
-  ): Promise<ApiResponse<void>> {
-    await this.productionPlanningService.updateLotStatusByProgress(id, this.getUserId(user));
-    return createResponse(undefined);
-  }
-
-  @Post('production-lots/:id/cleanup-materials')
-  async cleanupLotMaterials(
-    @Param('id', ParseUUIDPipe) id: string,
-    @CurrentUser() user: User,
-  ): Promise<ApiResponse<void>> {
-    await this.productionPlanningService.cleanupProductionLotMaterials(id, this.getUserId(user));
-    return createResponse(undefined);
-  }
-
 }

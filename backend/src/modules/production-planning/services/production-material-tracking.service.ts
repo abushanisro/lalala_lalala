@@ -357,45 +357,6 @@ export class ProductionMaterialTrackingService {
     return alerts || [];
   }
 
-  async createManualAlert(
-    lotId: string,
-    alertData: {
-      type: string;
-      severity: string;
-      title: string;
-      message: string;
-      materialId?: string;
-      processId?: string;
-    },
-    userId: string,
-  ): Promise<any> {
-    const database = this.databaseService.getUserClient();
-
-    await this.verifyLotAccess(lotId, userId);
-
-    const { data: alert, error } = await database
-      .from('production_material_alerts')
-      .insert({
-        production_lot_id: lotId,
-        production_lot_material_id: alertData.materialId,
-        production_process_id: alertData.processId,
-        alert_type: alertData.type,
-        severity: alertData.severity,
-        source: 'manual',
-        title: alertData.title,
-        message: alertData.message,
-        status: 'active',
-      })
-      .select('*')
-      .single();
-
-    if (error) {
-      throw new BadRequestException(`Failed to create alert: ${error.message}`);
-    }
-
-    return alert;
-  }
-
   async resolveAlert(alertId: string, resolutionNotes: string, userId: string): Promise<any> {
     const database = this.databaseService.getUserClient();
 

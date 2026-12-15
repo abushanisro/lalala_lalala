@@ -335,15 +335,6 @@ export class CreateCommentDto {
   parentCommentId?: string;
 }
 
-export class UpdateCommentDto {
-  @ApiProperty({ description: 'Updated comment text' })
-  @IsNotEmpty({ message: 'Comment text is required' })
-  @IsString({ message: 'Comment text must be a string' })
-  @MaxLength(5000, { message: 'Comment text must not exceed 5000 characters' })
-  @Transform(({ value }) => value?.trim())
-  commentText: string;
-}
-
 // Response DTOs (interfaces for clean separation)
 export interface RemarkResponseDto {
   id: string;
@@ -384,14 +375,4 @@ export interface CommentResponseDto {
   threadLevel: number;
   createdAt: string;
   updatedAt: string;
-}
-
-export interface PaginatedRemarksResponseDto {
-  data: RemarkResponseDto[];
-  pagination: {
-    page: number;
-    limit: number;
-    total: number;
-    totalPages: number;
-  };
 }

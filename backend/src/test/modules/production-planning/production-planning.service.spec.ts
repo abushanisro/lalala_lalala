@@ -18,41 +18,37 @@ const ownedProcess = (call: Call): Result => {
     const owner = call.filters.find(([column]) => column === 'boms.user_id')?.[1];
     return { data: owner === OWNER ? { id: 'lot-1' } : null, error: null };
   }
-  if (call.table === 'production_processes' && call.op === 'update') return { data: { id: 'proc-1' }, error: null };
   return { data: null, error: null };
 };
 
 describe('ProductionPlanningService process ownership', () => {
-  it('lets the BOM owner update a process', async () => {
-    const { client, calls } = fakeClient(ownedProcess);
-    await service(client).updateProductionProcess('proc-1', { status: 'in_progress' } as any, OWNER);
-    expect(calls.some(c => c.table === 'production_processes' && c.op === 'update')).toBe(true);
-  });
+  // Adding a subtask goes through the process ownership check before anything is written.
+  const subtask = { productionProcessId: 'proc-1', taskName: 'Deburr', taskSequence: 1 } as any;
+  const writes = (calls: Call[]) => calls.filter(c => c.op === 'insert' || c.op === 'update' || c.op === 'delete');
 
   it('refuses another user and changes nothing', async () => {
     const { client, calls } = fakeClient(ownedProcess);
-    await expect(service(client).updateProductionProcess('proc-1', { status: 'done' } as any, 'someone-else')).rejects.toThrow(NotFoundException);
-    await expect(service(client).deleteProductionProcess('proc-1', 'someone-else')).rejects.toThrow(NotFoundException);
-    expect(calls.filter(c => c.op === 'update' || c.op === 'delete')).toEqual([]);
+    await expect(service(client).createProcessSubtask(subtask, 'someone-else')).rejects.toThrow(NotFoundException);
+    expect(writes(calls)).toEqual([]);
   });
 
   it('fails closed without a user', async () => {
     const { client, calls } = fakeClient(ownedProcess);
-    await expect(service(client).deleteProductionProcess('proc-1', '')).rejects.toThrow(UnauthorizedException);
-    expect(calls.filter(c => c.op === 'delete')).toEqual([]);
+    await expect(service(client).createProcessSubtask(subtask, '')).rejects.toThrow(UnauthorizedException);
+    expect(writes(calls)).toEqual([]);
   });
 
   it('refuses a process whose lot has no BOM owned by the user', async () => {
     const { client } = fakeClient(call =>
       call.table === 'production_lots' ? { data: null, error: null } : ownedProcess(call));
-    await expect(service(client).updateProductionProcess('proc-1', {} as any, OWNER)).rejects.toThrow(NotFoundException);
+    await expect(service(client).createProcessSubtask(subtask, OWNER)).rejects.toThrow(NotFoundException);
   });
 
   it('surfaces a failed ownership query instead of allowing the change', async () => {
     const { client, calls } = fakeClient(call =>
       call.table === 'production_lots' ? { data: null, error: { message: 'boom' } } : ownedProcess(call));
-    await expect(service(client).deleteProductionProcess('proc-1', OWNER)).rejects.toThrow(InternalServerErrorException);
-    expect(calls.filter(c => c.op === 'delete')).toEqual([]);
+    await expect(service(client).createProcessSubtask(subtask, OWNER)).rejects.toThrow(InternalServerErrorException);
+    expect(writes(calls)).toEqual([]);
   });
 });
 

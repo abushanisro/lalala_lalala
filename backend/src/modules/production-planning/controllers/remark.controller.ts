@@ -31,10 +31,8 @@ import {
   UpdateRemarkDto,
   RemarkFilterDto,
   CreateCommentDto,
-  UpdateCommentDto,
   RemarkResponseDto,
   CommentResponseDto,
-  PaginatedRemarksResponseDto,
 } from '../dto/remark.dto';
 import { OrgRole } from '../../../common/authz/authz-policy';
 
@@ -69,32 +67,6 @@ export class RemarkController {
   }
 
   @OrgRole('viewer')
-  @Get()
-  @ApiOperation({ 
-    summary: 'Get filtered remarks',
-    description: 'Retrieves remarks with pagination and filtering options'
-  })
-  @ApiResponse({ 
-    status: HttpStatus.OK, 
-    description: 'Remarks retrieved successfully',
-    schema: { type: 'object' }
-  })
-  @ApiQuery({ name: 'lotId', required: false, description: 'Filter by production lot ID' })
-  @ApiQuery({ name: 'remarkType', required: false, description: 'Filter by remark type' })
-  @ApiQuery({ name: 'priority', required: false, description: 'Filter by priority level' })
-  @ApiQuery({ name: 'status', required: false, description: 'Filter by status' })
-  @ApiQuery({ name: 'appliesTo', required: false, description: 'Filter by scope (LOT/PROCESS/SUBTASK)' })
-  @ApiQuery({ name: 'assignedTo', required: false, description: 'Filter by assigned user' })
-  @ApiQuery({ name: 'search', required: false, description: 'Search in title and description' })
-  @ApiQuery({ name: 'page', required: false, description: 'Page number (default: 1)' })
-  @ApiQuery({ name: 'limit', required: false, description: 'Items per page (default: 20, max: 100)' })
-  async getRemarks(
-    @Query(ValidationPipe) filterDto: RemarkFilterDto,
-  ): Promise<PaginatedRemarksResponseDto> {
-    return this.remarkService.getRemarks(filterDto);
-  }
-
-  @OrgRole('viewer')
   @Get('lot/:lotId')
   @ApiOperation({ 
     summary: 'Get remarks for a specific lot',
@@ -116,25 +88,6 @@ export class RemarkController {
     return this.remarkService.getRemarksByLot(lotId, filterDto);
   }
 
-
-  @OrgRole('viewer')
-  @Get(':id')
-  @ApiOperation({ 
-    summary: 'Get remark by ID',
-    description: 'Retrieves a specific remark with its details and comments'
-  })
-  @ApiResponse({ 
-    status: HttpStatus.OK, 
-    description: 'Remark retrieved successfully',
-    schema: { type: 'object' }
-  })
-  @ApiResponse({ status: HttpStatus.NOT_FOUND, description: 'Remark not found' })
-  @ApiParam({ name: 'id', description: 'Remark ID' })
-  async getRemarkById(
-    @Param('id', ParseUUIDPipe) id: string,
-  ): Promise<RemarkResponseDto> {
-    return this.remarkService.getRemarkById(id);
-  }
 
   @Put(':id')
   @ApiOperation({ 
@@ -220,29 +173,6 @@ export class RemarkController {
     @Param('remarkId', ParseUUIDPipe) remarkId: string,
   ): Promise<CommentResponseDto[]> {
     return this.remarkService.getCommentsByRemark(remarkId);
-  }
-
-  @Put('comments/:commentId')
-  @ApiOperation({ 
-    summary: 'Update a comment',
-    description: 'Updates a comment. Only the author can update their own comments.'
-  })
-  @ApiResponse({ 
-    status: HttpStatus.OK, 
-    description: 'Comment updated successfully',
-    schema: { type: 'object' }
-  })
-  @ApiResponse({ status: HttpStatus.NOT_FOUND, description: 'Comment not found' })
-  @ApiResponse({ status: HttpStatus.FORBIDDEN, description: 'Not authorized to update this comment' })
-  @ApiParam({ name: 'commentId', description: 'Comment ID' })
-  @ApiBody({ type: UpdateCommentDto })
-  async updateComment(
-    @Param('commentId', ParseUUIDPipe) commentId: string,
-    @Body(ValidationPipe) updateCommentDto: UpdateCommentDto,
-    @Request() req: any,
-  ): Promise<CommentResponseDto> {
-    const userId = req.user?.id;
-    return this.remarkService.updateComment(commentId, updateCommentDto, userId);
   }
 
   @Delete('comments/:commentId')
