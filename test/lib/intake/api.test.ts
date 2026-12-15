@@ -12,7 +12,7 @@ vi.mock("@/lib/api/hooks/useBOMItems", () => ({ createBOMItem: vi.fn() }));
 vi.mock("@/lib/api/projects", () => ({ projectsApi: {} }));
 
 import { provideAiSubject } from "@/lib/ai/subject";
-import { analysed, intakeApi } from "@/lib/intake/api";
+import { analysed, intakeApi, madeStillThere } from "@/lib/intake/api";
 
 beforeEach(() => {
   create.mockReset().mockResolvedValue({ id: "B1" });
@@ -71,5 +71,31 @@ describe("a part's analysis, followed to its end", () => {
     post.mockResolvedValue({ ran: [], status: running });
     get.mockResolvedValue({ ...running, running: false, failure: "The model holds no solid." });
     expect((await analysed("i1", () => Promise.resolve())).status.failure).toBe("The model holds no solid.");
+  });
+});
+
+describe("the project and BOM a chat made before", () => {
+  const made = { projectId: "P1", bomId: "B 1" };
+  beforeEach(() => { get.mockReset(); });
+
+  it("are carried on with while the BOM is still there", async () => {
+    get.mockResolvedValue({ id: "B 1" });
+    await expect(madeStillThere(made)).resolves.toEqual(made);
+    expect(get).toHaveBeenCalledWith("/boms/B%201");
+  });
+
+  it("are dropped when the BOM is gone (its project was deleted), so the next part starts a new project", async () => {
+    get.mockRejectedValue(Object.assign(new Error("BOM not found"), { statusCode: 404 }));
+    await expect(madeStillThere(made)).resolves.toBeUndefined();
+  });
+
+  it("are not dropped on any other failure: a lost connection must not make a second project", async () => {
+    get.mockRejectedValue(Object.assign(new Error("offline"), { statusCode: 0 }));
+    await expect(madeStillThere(made)).rejects.toThrow("offline");
+  });
+
+  it("are none for a chat that has made nothing, without asking the server", async () => {
+    await expect(madeStillThere(undefined)).resolves.toBeUndefined();
+    expect(get).not.toHaveBeenCalled();
   });
 });
