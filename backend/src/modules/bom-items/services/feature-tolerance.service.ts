@@ -175,15 +175,20 @@ export class FeatureToleranceService {
    * is costed here: the tolerances are judged when the part's are read.
    */
   async keepDrawingReading(id: string, raw: unknown, accessToken: string): Promise<{ kept: number; leftOut: number }> {
-    await this.loadItem(id, accessToken);
+    const item = await this.loadItem(id, accessToken);
     const given = (typeof raw === 'object' && raw !== null ? raw : {}) as Record<string, unknown>;
     const { tolerances, dropped } = tolerancesFrom(given.tolerances);
     const { holes, dropped: holesDropped } = holesFrom(given.holes);
     const { features, dropped: featuresDropped } = featuresFrom(given.features);
     const text = (v: unknown, max: number) => (typeof v === 'string' && v.trim() !== '' ? v.trim().slice(0, max) : null);
+    // A reading that states no overall form does not erase the form the part already has: a drawing that dimensions none is given one
+    // by a person, and reading the drawing again (a newer reader, a retry) left the part with no size to be measured from.
+    const stated = shapeFrom(given.shape);
+    const had = stated ? null : shapeFrom((item.drawing_reading as { shape?: unknown } | null)?.shape);
     const kept: KeptDrawingReading = {
-      reader: DRAWING_READER_VERSION, tolerances, generalTolerance: text(given.generalTolerance, 120), holes, unsure: words(given.unsure),
-      material: text(given.material, 200), shape: shapeFrom(given.shape), features, questions: questionsFrom(given.questions),
+      reader: DRAWING_READER_VERSION, tolerances, generalTolerance: text(given.generalTolerance, 120), holes,
+      unsure: [...words(given.unsure), ...(had ? ['The overall size is the one the part already had: this reading of the drawing states none.'] : [])],
+      material: text(given.material, 200), shape: stated ?? had, features, questions: questionsFrom(given.questions),
       weightG: statedWeightG(given.weightG), keptAt: new Date().toISOString(),
     };
     const { error } = await this.database.getUserClient(accessToken).from('bom_items').update({ drawing_reading: kept }).eq('id', id);
