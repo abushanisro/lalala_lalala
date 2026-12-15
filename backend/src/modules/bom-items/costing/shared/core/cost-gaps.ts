@@ -11,6 +11,7 @@ import { isNoCostFeature, lineDataGap, unpricedReason, type RouteDataGapLine } f
 export interface CostGapSource {
   processLines?: readonly (RouteDataGapLine & { rateSource?: string | null; operation?: string | null })[] | undefined;
   uncostedOperations?: readonly string[] | undefined;
+  uncostedReasons?: Readonly<Record<string, string>> | undefined;
   materialGrade?: string | null | undefined;
   materialCost?: number | null | undefined;
   materialSource?: string | null | undefined;
@@ -56,7 +57,8 @@ export function costGapsOf(quote: CostGapSource): string[] {
 
   // An operation the route leaves out of the cost entirely (no line of its own).
   for (const op of quote.uncostedOperations ?? []) {
-    if (!named.has(op)) add(`${op} not costed.`, op);
+    const why = quote.uncostedReasons?.[op];
+    if (!named.has(op)) add(why ? `${op} not costed: ${why}.` : `${op} not costed.`, op);
   }
   return gaps.map((g) => g.replace(/\.\.$/, '.'));
 }
