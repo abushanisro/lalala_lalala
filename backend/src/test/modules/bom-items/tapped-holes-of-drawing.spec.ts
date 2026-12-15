@@ -4,7 +4,8 @@ import { nominalThreadDiameterMm, unifiedThreadSize } from '../../../modules/bom
 /** The holes of a drawing measurement (drawing-measure.ts), as the part's analysis keeps them. */
 const measured = [
   { diameterMm: 6.35, count: 13, depthMm: 12.7, through: false, thread: '1/4-20 insert' },
-  { diameterMm: 4.826, count: 38, depthMm: null, through: true, thread: '10-32 insert' },
+  // No depth on the drawing: the measurement takes the hole through the part and gives it the part's thickness.
+  { diameterMm: 4.826, count: 38, depthMm: 416.56, through: true, thread: '10-32 insert' },
   { diameterMm: 14.29, count: 2, depthMm: 32.2, through: false, thread: '9/16-18 UNF-2B' },
   { diameterMm: 7.87, count: 4, depthMm: 2.2, through: false, thread: null },
 ];
@@ -36,7 +37,7 @@ describe('a unified inch thread size, however it is written', () => {
 });
 
 describe('the tapped holes of a part measured from its drawing', () => {
-  it('are the measurement\'s threaded holes, each with its count and depth; a plain hole is none', () => {
+  it('are the measurement\'s threaded holes, each with its count and the depth the drawing states; a hole measured through the part carries no thread depth; a plain hole is none', () => {
     expect(tappedHolesOfDrawing(measured)).toEqual([
       { size: '1/4-20', count: 13, depthMm: 12.7, isThrough: false, occurrences: [], liveCount: 0 },
       { size: '10-32', count: 38, isThrough: true, occurrences: [], liveCount: 0 },

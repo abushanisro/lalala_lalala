@@ -228,8 +228,12 @@ export function tappedHolesOfDrawing(holes: unknown): ThreadEntry[] {
     const size = text(h?.thread).trim().split(/\s+/)[0] ?? '';
     const count = Number(h?.count);
     if (size === '' || !(count > 0)) return [];
+    // The thread's depth only where the drawing states one. A hole the drawing gives no depth for is measured through the part
+    // (drawing-measure.ts): that is the hole's length, not a thread's, and the tapping then takes the thread engagement its rule gives
+    // a thread with no depth on file (a thread through 400 mm of housing was a minute a hole).
+    const through = h?.through === true;
     const depth = Number(h?.depthMm);
-    return [{ size, count, ...(depth > 0 ? { depthMm: depth } : {}), isThrough: h?.through === true, occurrences: [], liveCount: 0 }];
+    return [{ size, count, ...(depth > 0 && !through ? { depthMm: depth } : {}), isThrough: through, occurrences: [], liveCount: 0 }];
   });
 }
 
