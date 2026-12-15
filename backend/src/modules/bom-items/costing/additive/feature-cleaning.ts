@@ -54,11 +54,14 @@ export const CLEANING_RULES: Readonly<Record<CleaningType, CleaningRule>> = {
 
 const num = (v: unknown): number | null => (v == null || v === '' || !Number.isFinite(Number(v)) ? null : Number(v));
 
+/** Most holes, and most voids, cleaned: far above any real build; one calculator runs per entry. */
+export const MAX_CLEANING_ENTRIES = 2000;
+
 /** The holes and voids of an additiveBuild as cleaning reads them; null when the analysis predates the voids. */
 export function cleaningFeatures(build: { holes?: unknown; voids?: unknown } | null | undefined): CleaningFeature[] | null {
   if (!build || !Array.isArray(build.voids) || !Array.isArray(build.holes)) return null;
   const out: CleaningFeature[] = [];
-  for (const h of build.holes as Array<Record<string, unknown>>) {
+  for (const h of (build.holes as Array<Record<string, unknown>>).slice(0, MAX_CLEANING_ENTRIES)) {
     const type = h.feature_type ?? h.featureType ?? 'SimpleHole';
     const size = num(h.diameter_mm ?? h.diameterMm);
     const depth = num(h.depth_mm ?? h.depthMm);
@@ -66,7 +69,7 @@ export function cleaningFeatures(build: { holes?: unknown; voids?: unknown } | n
       out.push({ id: String(h.id), type, size, depthMm: depth });
     }
   }
-  for (const v of build.voids as Array<Record<string, unknown>>) {
+  for (const v of (build.voids as Array<Record<string, unknown>>).slice(0, MAX_CLEANING_ENTRIES)) {
     const ftype = v.feature_type ?? v.featureType;
     const depth = num(v.depth_mm ?? v.depthMm);
     if (depth == null) continue;
