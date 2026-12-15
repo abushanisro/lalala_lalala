@@ -4478,38 +4478,6 @@
         ],
         "type": "object"
       },
-      "CreateVendorContactDto": {
-        "properties": {
-          "designation": {
-            "example": "Sales Manager",
-            "type": "string"
-          },
-          "email": {
-            "example": "john@example.com",
-            "type": "string"
-          },
-          "isPrimary": {
-            "example": true,
-            "type": "boolean"
-          },
-          "name": {
-            "example": "John Doe",
-            "type": "string"
-          },
-          "phone": {
-            "example": "+1-555-0123",
-            "type": "string"
-          },
-          "vendorId": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "vendorId",
-          "name"
-        ],
-        "type": "object"
-      },
       "CreateVendorDto": {
         "properties": {
           "addresses": {
@@ -4755,52 +4723,6 @@
         },
         "required": [
           "vendorId"
-        ],
-        "type": "object"
-      },
-      "CreateVendorServiceDto": {
-        "properties": {
-          "materialCapability": {
-            "example": [
-              "Aluminum",
-              "Steel"
-            ],
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          },
-          "maxPartSizeMm": {
-            "example": 1000,
-            "type": "number"
-          },
-          "maxTonnage": {
-            "example": 100,
-            "type": "number"
-          },
-          "minPartSizeMm": {
-            "example": 10,
-            "type": "number"
-          },
-          "minTonnage": {
-            "example": 10,
-            "type": "number"
-          },
-          "serviceCategory": {
-            "example": "CNC Machining",
-            "type": "string"
-          },
-          "serviceSubcategory": {
-            "example": "Vertical Machining Center",
-            "type": "string"
-          },
-          "vendorId": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "vendorId",
-          "serviceCategory"
         ],
         "type": "object"
       },
@@ -12162,34 +12084,6 @@
         },
         "type": "object"
       },
-      "UpdateVendorContactDto": {
-        "properties": {
-          "designation": {
-            "example": "Sales Manager",
-            "type": "string"
-          },
-          "email": {
-            "example": "john@example.com",
-            "type": "string"
-          },
-          "isPrimary": {
-            "example": true,
-            "type": "boolean"
-          },
-          "name": {
-            "example": "John Doe",
-            "type": "string"
-          },
-          "phone": {
-            "example": "+1-555-0123",
-            "type": "string"
-          },
-          "vendorId": {
-            "type": "string"
-          }
-        },
-        "type": "object"
-      },
       "UpdateVendorDto": {
         "properties": {
           "addresses": {
@@ -12479,48 +12373,6 @@
               "manufacturer",
               "hybrid"
             ],
-            "type": "string"
-          }
-        },
-        "type": "object"
-      },
-      "UpdateVendorServiceDto": {
-        "properties": {
-          "materialCapability": {
-            "example": [
-              "Aluminum",
-              "Steel"
-            ],
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          },
-          "maxPartSizeMm": {
-            "example": 1000,
-            "type": "number"
-          },
-          "maxTonnage": {
-            "example": 100,
-            "type": "number"
-          },
-          "minPartSizeMm": {
-            "example": 10,
-            "type": "number"
-          },
-          "minTonnage": {
-            "example": 10,
-            "type": "number"
-          },
-          "serviceCategory": {
-            "example": "CNC Machining",
-            "type": "string"
-          },
-          "serviceSubcategory": {
-            "example": "Vertical Machining Center",
-            "type": "string"
-          },
-          "vendorId": {
             "type": "string"
           }
         },
@@ -31033,108 +30885,6 @@
         ]
       }
     },
-    "/api/v1/vendors/contacts": {
-      "post": {
-        "operationId": "VendorsController_createContact_v1",
-        "parameters": [],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/CreateVendorContactDto"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "description": "Contact created successfully"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Add contact to vendor",
-        "tags": [
-          "Vendors"
-        ]
-      }
-    },
-    "/api/v1/vendors/contacts/{id}": {
-      "delete": {
-        "operationId": "VendorsController_removeContact_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Contact deleted successfully"
-          },
-          "404": {
-            "description": "Contact not found"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Delete contact",
-        "tags": [
-          "Vendors"
-        ]
-      },
-      "put": {
-        "operationId": "VendorsController_updateContact_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/UpdateVendorContactDto"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Contact updated successfully"
-          },
-          "404": {
-            "description": "Contact not found"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Update contact",
-        "tags": [
-          "Vendors"
-        ]
-      }
-    },
     "/api/v1/vendors/equipment": {
       "post": {
         "operationId": "VendorsController_createEquipment_v1",
@@ -31160,26 +30910,6 @@
           }
         ],
         "summary": "Add equipment to vendor",
-        "tags": [
-          "Vendors"
-        ]
-      }
-    },
-    "/api/v1/vendors/equipment-types": {
-      "get": {
-        "operationId": "VendorsController_getEquipmentTypes_v1",
-        "parameters": [],
-        "responses": {
-          "200": {
-            "description": "Equipment types retrieved successfully"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Get all unique equipment types",
         "tags": [
           "Vendors"
         ]
@@ -31302,108 +31032,6 @@
           }
         ],
         "summary": "Match vendors for a set of manufacturing processes",
-        "tags": [
-          "Vendors"
-        ]
-      }
-    },
-    "/api/v1/vendors/services": {
-      "post": {
-        "operationId": "VendorsController_createService_v1",
-        "parameters": [],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/CreateVendorServiceDto"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "description": "Service created successfully"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Add service to vendor",
-        "tags": [
-          "Vendors"
-        ]
-      }
-    },
-    "/api/v1/vendors/services/{id}": {
-      "delete": {
-        "operationId": "VendorsController_removeService_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Service deleted successfully"
-          },
-          "404": {
-            "description": "Service not found"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Delete service",
-        "tags": [
-          "Vendors"
-        ]
-      },
-      "put": {
-        "operationId": "VendorsController_updateService_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/UpdateVendorServiceDto"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Service updated successfully"
-          },
-          "404": {
-            "description": "Service not found"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Update service",
         "tags": [
           "Vendors"
         ]
@@ -31564,35 +31192,6 @@
           }
         ],
         "summary": "Get equipment for a vendor",
-        "tags": [
-          "Vendors"
-        ]
-      }
-    },
-    "/api/v1/vendors/{vendorId}/services": {
-      "get": {
-        "operationId": "VendorsController_findServices_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "vendorId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Services retrieved successfully"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Get services for a vendor",
         "tags": [
           "Vendors"
         ]

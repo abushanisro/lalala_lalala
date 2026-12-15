@@ -57,9 +57,7 @@ org:member      DELETE /api/v1/vave-projects/:id/bom/:itemId  VaveController.del
 org:member      DELETE /api/v1/vave-projects/:id/ideas/:ideaId  VaveController.deleteIdea
 org:admin       DELETE /api/v1/vendors  VendorsController.removeAll
 org:member      DELETE /api/v1/vendors/:id  VendorsController.remove
-org:member      DELETE /api/v1/vendors/contacts/:id  VendorsController.removeContact
 org:member      DELETE /api/v1/vendors/equipment/:id  VendorsController.removeEquipment
-org:member      DELETE /api/v1/vendors/services/:id  VendorsController.removeService
 public          GET /  AppController.healthCheck
 public          GET /api/health  HealthController.check
 platform_admin  GET /api/health/db  HealthController.checkDatabase
@@ -289,8 +287,6 @@ org:viewer      GET /api/v1/vendors  VendorsController.findAll
 org:viewer      GET /api/v1/vendors/:id  VendorsController.findOne
 org:viewer      GET /api/v1/vendors/:vendorId/contacts  VendorsController.findContacts
 org:viewer      GET /api/v1/vendors/:vendorId/equipment  VendorsController.findEquipment
-org:viewer      GET /api/v1/vendors/:vendorId/services  VendorsController.findServices
-org:viewer      GET /api/v1/vendors/equipment-types  VendorsController.getEquipmentTypes
 public          GET /ping  AppController.ping
 org:member      PATCH /api/v1/bom-items/:id/scenario-overrides  BOMItemsController.patchScenarioOverrides
 org:member      PATCH /api/v1/bom-items/:id/thumbnail  BOMItemsController.updateThumbnail
@@ -441,11 +437,9 @@ org:member      POST /api/v1/vave-projects/:id/ideas/batches  VaveController.bul
 org:member      POST /api/v1/vave-projects/:id/should-cost-estimates/:itemId  VaveAiController.shouldCost
 org:member      POST /api/v1/vave-projects/:id/should-costs  VaveController.upsertShouldCost
 org:member      POST /api/v1/vendors  VendorsController.create
-org:member      POST /api/v1/vendors/contacts  VendorsController.createContact
 org:member      POST /api/v1/vendors/equipment  VendorsController.createEquipment
 org:member      POST /api/v1/vendors/imports  VendorsController.uploadCsv
 org:member      POST /api/v1/vendors/matches  VendorsController.matchForPart
-org:member      POST /api/v1/vendors/services  VendorsController.createService
 org:member      PUT /api/v1/ai-usage-chats/:chatId  AiUsageChatsController.link
 org:member      PUT /api/v1/balloon-diagrams/:diagramId/annotations/:annotationId  ProjectReportsController.updateAnnotation
 org:member      PUT /api/v1/benchmark-sessions/:id  BenchmarkSessionsController.update
@@ -506,7 +500,5 @@ org:member      PUT /api/v1/tooling-costs/:id  ToolingCostController.update
 org:member      PUT /api/v1/vave-projects/:id  VaveController.updateProject
 org:member      PUT /api/v1/vave-projects/:id/ideas/:ideaId  VaveController.updateIdea
 org:member      PUT /api/v1/vendors/:id  VendorsController.update
-org:member      PUT /api/v1/vendors/contacts/:id  VendorsController.updateContact
-org:member      PUT /api/v1/vendors/equipment/:id  VendorsController.updateEquipment
-org:member      PUT /api/v1/vendors/services/:id  VendorsController.updateService"
+org:member      PUT /api/v1/vendors/equipment/:id  VendorsController.updateEquipment"
 `;
