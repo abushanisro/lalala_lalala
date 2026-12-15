@@ -45,11 +45,12 @@ describe('the interference check is worked once per input', () => {
     expect(post).toHaveBeenCalledTimes(1);
   });
 
-  it('requests of two organizations for the same input while the engine works share its one run', async () => {
+  it('an answer is kept for the organization that asked: another one with the same files is worked on its own', async () => {
     const s = plain();
-    const [a, b] = await Promise.all([asOrg(s, 'org-1').check('A', 'B', 't'), asOrg(s, 'org-2').check('A', 'B', 't')]);
-    expect(a).toEqual(b);
-    expect(post).toHaveBeenCalledTimes(1);
+    await asOrg(s, 'org-1').check('A', 'B', 't');
+    await asOrg(s, 'org-2').check('A', 'B', 't');
+    await asOrg(s, 'org-1').check('A', 'B', 't');
+    expect(post).toHaveBeenCalledTimes(2);
   });
 
   it('a part file whose bytes changed, at the same path, is worked again', async () => {

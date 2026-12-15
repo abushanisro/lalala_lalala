@@ -6,7 +6,7 @@ import FormData from 'form-data';
 import { assemblyTree, interferenceFindings, type AssemblyRow, type InterferenceResult } from './assembly-interference';
 import { DatabaseService } from '../../common/database/database.service';
 import { DEFAULT_CAD_ENGINE_URL } from '../../common/engine-urls';
-import { withHeavyWorkSlot } from '../../common/heavy-work/heavy-work';
+import { currentTenant, withHeavyWorkSlot } from '../../common/heavy-work/heavy-work';
 import { TryAgainLaterException } from '../../common/http/try-again-later.exception';
 import { cadEngineHttp } from '../../common/resilience/engine-http';
 import { FileStorageService } from '../bom-items/services/file-storage.service';
@@ -35,9 +35,10 @@ const notEvaluated = (detail: string): AssemblyInterference => ({ findings: [], 
  * the tree sent to the CAD engine. Worked when asked; nothing stored in the database. What it could not do is the check's outcome (not
  * evaluated, with why), never an error of the whole report.
  *
- * The engine's answer is kept in this process by the SHA-256 of exactly what is sent: the tree and each part file's bytes (a stored path
- * is no proof of content: several writers put a STEP at a fixed path). Requests for the same input while the engine works share its one
- * run. Only an answer is kept: a failure is asked again next time.
+ * The engine's answer is kept in this process by the caller's organization and the SHA-256 of exactly what is sent: the tree and each
+ * part file's bytes (a stored path is no proof of content: several writers put a STEP at a fixed path). An organization never gets an
+ * answer another one asked for, so how fast it comes says nothing about anyone else's files. Requests for the same input while the
+ * engine works share its one run. Only an answer is kept: a failure is asked again next time.
  *
  * Reading the part files (up to MAX_SENT_BYTES) and waiting on the engine hold a heavy-work slot (common/heavy-work): only so many run
  * in this process, and one organization gets one at a time. A request over either is the check not evaluated, never a queue.
@@ -73,7 +74,7 @@ export class AssemblyInterferenceService {
   /** The part files read and sent to the engine, or the kept answer for exactly these files and this tree. */
   private async measure(assemblyId: string, built: NonNullable<ReturnType<typeof assemblyTree>>): Promise<AssemblyInterference> {
     const form = new FormData();
-    const input = createHash('sha256').update(JSON.stringify(built.tree));
+    const input = createHash('sha256').update(`${currentTenant()}\n${JSON.stringify(built.tree)}`);
     let sent = 0;
     for (const [name, path] of built.files) {
       const bytes = await this.files.download(path).catch(() => null);
