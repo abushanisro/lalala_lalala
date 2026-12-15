@@ -111,7 +111,11 @@ export function holeGroupsOfFeatures(features: readonly MachiningFeatureLike[], 
     g.count += holesOf(f);
     if (depth > 0) g.depth_mm = Math.max(g.depth_mm ?? 0, depth);
     const occ = occurrencesOf(faceIdsOf(f));
-    if (occ.length > 0) g.occurrences = [...(g.occurrences ?? []), ...occ];
+    if (occ.length > 0) {
+      // Append in place: rebuilding the array per feature copied it again each time (quadratic in the features of one diameter).
+      const into = g.occurrences ?? (g.occurrences = []);
+      for (const o of occ) into.push(o);
+    }
     groups.set(key, g);
   }
   return [...groups.values()];
@@ -177,7 +181,7 @@ export function tappedHolesOfGraph(features: unknown): ThreadEntry[] {
       if (depth > 0) entry.depthMm = Math.max(entry.depthMm ?? 0, depth);
       const drill = Number(o?.diameter_mm ?? f.diameter_mm);
       if (drill > 0 && entry.drillMm == null) entry.drillMm = drill;
-      entry.occurrences = [...(entry.occurrences ?? []), { featureId: f.id, occurrenceIndex }];
+      (entry.occurrences ?? (entry.occurrences = [])).push({ featureId: f.id, occurrenceIndex });
       bySize.set(size, entry);
     });
     out.push(...bySize.values());

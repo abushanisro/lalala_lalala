@@ -482,6 +482,7 @@ function convertLineMoney(l: ProcessLineCost, conv: (n: number) => number) {
 }
 
 import { BOMItemsService } from './bom-items.service';
+import { boundedFeatureCount } from './feature-graph-bounds';
 import { MachineRateService } from './services/machine-rate.service';
 import { CostOverridesService } from './services/cost-overrides.service';
 import { GdtAnalysisService } from './services/gdt-analysis.service';
@@ -5021,10 +5022,10 @@ export class BomItemCostingService {
     const smBendRadiiForInspection = (fg?.summary?.bendRadii ?? []) as number[];
     const smInspectionHoles = smHoleDiameters.length > 0
       ? smHoleDiameters.map((d) => ({ diameterMm: d }))
-      : Array.from({ length: holeCount }, () => ({}));
+      : Array.from({ length: boundedFeatureCount(holeCount) }, () => ({}));
     const smInspectionBends = smRealBendLengths.length > 0
       ? smRealBendLengths.map((len, i) => ({ lengthMm: len, radiusMm: smBendRadiiForInspection[i] }))
-      : Array.from({ length: bendCount }, () => ({}));
+      : Array.from({ length: boundedFeatureCount(bendCount) }, () => ({}));
     const smDrawingIntel = (item.drawingIntelligence ?? null) as Record<string, any> | null;
     // GD&T: STEP-model PMI, else drawing callouts (resolveGdtCallouts).
     // Full GdtCallout[] (not just type/toleranceMm): the engine's own
@@ -7734,8 +7735,8 @@ export class BomItemCostingService {
       const rcCmmRate = await this.rates.resolveCmmSpecificRate(accessToken, location, rates, comparisonWarnings);
       const rcGenericInspectionRate = await this.rates.resolveGenericInspectionRate(accessToken, location, rates, comparisonWarnings);
       const rcInspectionInput: InspectionInput = {
-        holes: rcHoleDiameters.length > 0 ? rcHoleDiameters.map((d) => ({ diameterMm: d })) : Array.from({ length: holeCount }, () => ({})),
-        bends: rcBendLengths.length > 0 ? rcBendLengths.map((len, i) => ({ lengthMm: len, radiusMm: rcBendRadii[i] })) : Array.from({ length: bendCount }, () => ({})),
+        holes: rcHoleDiameters.length > 0 ? rcHoleDiameters.map((d) => ({ diameterMm: d })) : Array.from({ length: boundedFeatureCount(holeCount) }, () => ({})),
+        bends: rcBendLengths.length > 0 ? rcBendLengths.map((len, i) => ({ lengthMm: len, radiusMm: rcBendRadii[i] })) : Array.from({ length: boundedFeatureCount(bendCount) }, () => ({})),
         sheetThicknessMm,
         hasOverallDimensions: (flatPatternLengthMm ?? 0) > 0 && (flatPatternWidthMm ?? 0) > 0 && (((item as any).maxHeight ?? 0) as number) > 0,
         threads,
