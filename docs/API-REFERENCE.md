@@ -188,14 +188,9 @@ Every route of the public API, grouped by resource. Generated from the reviewed 
 | GET | `/api/v1/calculators/:id` | viewer | CalculatorsController.findOne |
 | PUT | `/api/v1/calculators/:id` | admin | CalculatorsController.update |
 | POST | `/api/v1/calculators/:id/execute` | member | CalculatorsController.execute |
-| GET | `/api/v1/calculators/:id/fields` | viewer | CalculatorsController.getFields |
 | POST | `/api/v1/calculators/:id/fields` | admin | CalculatorsController.createField |
 | DELETE | `/api/v1/calculators/:id/fields/:fieldId` | admin | CalculatorsController.removeField |
 | PUT | `/api/v1/calculators/:id/fields/:fieldId` | admin | CalculatorsController.updateField |
-| GET | `/api/v1/calculators/:id/formulas` | viewer | CalculatorsController.getFormulas |
-| POST | `/api/v1/calculators/:id/formulas` | admin | CalculatorsController.createFormula |
-| DELETE | `/api/v1/calculators/:id/formulas/:formulaId` | admin | CalculatorsController.removeFormula |
-| PUT | `/api/v1/calculators/:id/formulas/:formulaId` | admin | CalculatorsController.updateFormula |
 | POST | `/api/v1/calculators/sheet-metal/lookups` | member | CalculatorsController.sheetMetalLookup |
 
 ## casting-analyses
@@ -263,13 +258,6 @@ Every route of the public API, grouped by resource. Generated from the reviewed 
 |---|---|---|---|
 | GET | `/api/v1/factory-currencies` | viewer | FxController.getFactoryCurrency |
 
-## feature-process-mappings
-
-| Method | Path | Access | Handler |
-|---|---|---|---|
-| GET | `/api/v1/feature-process-mappings` | viewer | ManufacturingKnowledgeController.getFeatureProcessMapping |
-| POST | `/api/v1/feature-process-mappings` | member | ManufacturingKnowledgeController.createFeatureProcessMapping |
-
 ## labour-rates
 
 | Method | Path | Access | Handler |
@@ -282,17 +270,9 @@ Every route of the public API, grouped by resource. Generated from the reviewed 
 | PUT | `/api/v1/labour-rates/:id` | admin | LHRController.update |
 | POST | `/api/v1/labour-rates/batches` | admin | LHRController.bulkCreate |
 | GET | `/api/v1/labour-rates/benchmark` | viewer | LHRController.getBenchmarkRates |
-| GET | `/api/v1/labour-rates/code/:labourCode` | viewer | LHRController.findByLabourCode |
 | GET | `/api/v1/labour-rates/count` | viewer | LHRController.count |
 | GET | `/api/v1/labour-rates/effective-rate` | viewer | LHRController.getEffectiveRate |
 | POST | `/api/v1/labour-rates/imports` | admin | LHRController.importFromExcel |
-
-## machine-capabilities
-
-| Method | Path | Access | Handler |
-|---|---|---|---|
-| GET | `/api/v1/machine-capabilities` | viewer | ManufacturingKnowledgeController.getMachineCapabilities |
-| POST | `/api/v1/machine-capabilities` | member | ManufacturingKnowledgeController.createMachineCapability |
 
 ## machine-rates
 
@@ -308,7 +288,6 @@ Every route of the public API, grouped by resource. Generated from the reviewed 
 | GET | `/api/v1/machine-rates/benchmark` | viewer | MHRController.getBenchmarkRates |
 | GET | `/api/v1/machine-rates/categories` | viewer | MHRController.getCategories |
 | GET | `/api/v1/machine-rates/categories-with-class` | viewer | MHRController.getCategoriesWithClass |
-| GET | `/api/v1/machine-rates/currencies` | viewer | MHRController.getCurrencies |
 | POST | `/api/v1/machine-rates/imports` | admin | MHRController.importFromExcel |
 | GET | `/api/v1/machine-rates/locations` | viewer | MHRController.getLocations |
 | GET | `/api/v1/machine-rates/manufacturer-countries` | viewer | MHRController.getManufacturerCountries |
@@ -565,7 +544,6 @@ Every route of the public API, grouped by resource. Generated from the reviewed 
 | POST | `/api/v1/raw-materials` | admin | RawMaterialsController.create |
 | DELETE | `/api/v1/raw-materials/:id` | admin | RawMaterialsController.remove |
 | GET | `/api/v1/raw-materials/:id` | viewer | RawMaterialsController.findOne |
-| PUT | `/api/v1/raw-materials/:id` | admin | RawMaterialsController.update |
 | GET | `/api/v1/raw-materials/:id/editor` | viewer | RawMaterialsController.getEditor |
 | PUT | `/api/v1/raw-materials/:id/editor` | admin | RawMaterialsController.saveEditor |
 | GET | `/api/v1/raw-materials/:id/properties` | viewer | RawMaterialsController.getProperties |
@@ -574,7 +552,6 @@ Every route of the public API, grouped by resource. Generated from the reviewed 
 | POST | `/api/v1/raw-materials/classes` | member | RawMaterialsController.materialClasses |
 | GET | `/api/v1/raw-materials/enhanced` | viewer | RawMaterialsController.getEnhancedMaterials |
 | GET | `/api/v1/raw-materials/filter-options` | viewer | RawMaterialsController.getFilterOptions |
-| GET | `/api/v1/raw-materials/grouped` | viewer | RawMaterialsController.getGrouped |
 | POST | `/api/v1/raw-materials/imports` | admin | RawMaterialsController.uploadExcel |
 | GET | `/api/v1/raw-materials/process-material-groups` | viewer | RawMaterialsController.getProcessMaterialGroups |
 | GET | `/api/v1/raw-materials/stock-forms` | viewer | RawMaterialsController.stockForms |
@@ -615,19 +592,6 @@ Every route of the public API, grouped by resource. Generated from the reviewed 
 | GET | `/api/v1/rfqs/:id` | viewer | RfqController.findOne |
 | PATCH | `/api/v1/rfqs/:id/close` | member | RfqController.closeRfq |
 | PATCH | `/api/v1/rfqs/:id/send` | member | RfqController.sendRfq |
-
-## routing-rules
-
-| Method | Path | Access | Handler |
-|---|---|---|---|
-| GET | `/api/v1/routing-rules` | viewer | ManufacturingKnowledgeController.getRoutingRules |
-| POST | `/api/v1/routing-rules` | member | ManufacturingKnowledgeController.createRoutingRule |
-
-## routing-templates
-
-| Method | Path | Access | Handler |
-|---|---|---|---|
-| GET | `/api/v1/routing-templates` | viewer | ManufacturingKnowledgeController.getTemplates |
 
 ## sand-snapshots
 
@@ -769,4 +733,4 @@ Every route of the public API, grouped by resource. Generated from the reviewed 
 
 ---
 
-472 routes in 56 resources.
+465 routes in 52 resources.

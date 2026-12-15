@@ -92,19 +92,6 @@ export class LHRController {
   }
 
   @OrgRole('viewer')
-  @Get('code/:labourCode')
-  @ApiOperation({ summary: 'Get LHR record by labour code' })
-  @ApiResponse({ status: 200, description: 'LHR record retrieved successfully' })
-  @ApiResponse({ status: 404, description: 'Labour code not found' })
-  async findByLabourCode(
-    @Param('labourCode') labourCode: string,
-    @CurrentUser() user: User,
-    @AccessToken() token: string,
-  ) {
-    return this.LHRService.findByLabourCode(labourCode, user.id, token);
-  }
-
-  @OrgRole('viewer')
   @Get(':id')
   @ApiOperation({ summary: 'Get LHR record by ID' })
   @ApiResponse({ status: 200, description: 'LHR record retrieved successfully' })

@@ -478,6 +478,28 @@ describe("a build as a conversation", () => {
     expect(kinds()).toEqual(["user", "step", "step", "say"]);
   });
 
+  it("ends the reading requests in flight when it is stopped, so the server stops reading too", async () => {
+    const left: AbortSignal[] = [];
+    const { all } = deps({ read: (_file, _note, _onThought, signal) => new Promise<DrawingReading>((_resolve, reject) => {
+      if (!signal) return;
+      left.push(signal);
+      signal.addEventListener("abort", () => { reject(new DOMException("The request was ended.", "AbortError")); });
+    }) });
+    const building = startBuild("", [file("mirror.png"), file("b.png")], all);
+    expect(left.map(signal => signal.aborted)).toEqual([false, false]);
+    stopBuild();
+    expect(left.map(signal => signal.aborted)).toEqual([true, true]);
+    await building;
+    expect(thread().at(-1)).toMatchObject({ text: "Stopped. Nothing was created." });   // the ended requests are not told as failures
+  });
+
+  it("leaves the reading requests alone when the build is not stopped", async () => {
+    const left: AbortSignal[] = [];
+    const { all } = deps({ read: (_file, _note, _onThought, signal) => { if (signal) left.push(signal); return Promise.resolve(photo); } });
+    await startBuild("", [file("mirror.png")], all);
+    expect(left.map(signal => signal.aborted)).toEqual([false]);
+  });
+
   it("stops after the step in hand while parts are being created, keeps what was made, and says so", async () => {
     const making: { finish: (result: IntakeResult) => void; asksToStop: (() => boolean) | null } = { finish: () => undefined, asksToStop: null };
     const { all } = deps({

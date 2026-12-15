@@ -1,4 +1,4 @@
-import { ApiProperty, ApiPropertyOptional, PartialType } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { IsString, IsOptional, IsNumber, Min, Max, IsEnum, IsIn } from 'class-validator';
 import { MATERIAL_CLASSES, type MaterialClass } from '../constants/raw-material.constants';
 import { Type } from 'class-transformer';
@@ -274,8 +274,6 @@ export class CreateRawMaterialDto {
   @IsString()
   location?: string;
 }
-
-export class UpdateRawMaterialDto extends PartialType(CreateRawMaterialDto) {}
 
 export class QueryRawMaterialsDto {
   @ApiPropertyOptional({ default: 1 })

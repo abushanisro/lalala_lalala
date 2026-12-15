@@ -191,12 +191,13 @@ export const drawingReadingsApi = {
   /**
    * POST /drawing-readings/streams: the same reading, followed as it is made. `onThought` gets each piece of the model's summarized
    * reasoning as it is written (what it looked at, what it made of it); the promise ends with the reading. Spends the caller's AI budget.
+   * `left` ends the request: the server then stops the reading at its next sheet, so nothing more is spent on it.
    */
-  readFollowing: (file: File, note: string | undefined, onThought: (text: string) => void) => spendingAi((async () => {
+  readFollowing: (file: File, note: string | undefined, onThought: (text: string) => void, left?: AbortSignal) => spendingAi((async () => {
     const form = new FormData();
     form.append("file", file);
     if (note?.trim()) form.append("note", note.trim());
-    const response = await fetch(`${BFF_PATH}/drawing-readings/streams`, { method: "POST", headers: { Accept: "text/event-stream", ...aiSubjectHeaders() }, body: form, credentials: "same-origin" });
+    const response = await fetch(`${BFF_PATH}/drawing-readings/streams`, { method: "POST", headers: { Accept: "text/event-stream", ...aiSubjectHeaders() }, body: form, credentials: "same-origin", ...(left ? { signal: left } : {}) });
     if (!response.ok || !response.body) {
       const refused = (await response.json().catch(() => null)) as { error?: { message?: string }; message?: string } | null;
       throw new Error(refused?.error?.message ?? refused?.message ?? READ_REFUSALS[response.status] ?? "The drawing could not be read.");
