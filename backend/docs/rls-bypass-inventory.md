@@ -38,7 +38,7 @@ The deprecated `getAdminClient()` and `.client` accessors have been removed from
 | 2 | reference-data: `mhr/lhr` benchmark rates (no `user_id`) | `process-cost.service.ts` |
 | 1 + 2 | reference-data: `mhr_benchmark_rates`, `lhr_benchmark_rates` | `mhr.service.ts`, `lhr.service.ts` |
 | 2 | reference-data: `costing_settings` (global `sga_pct`/`profit_pct`) | `cost-aggregation.service.ts`, `location-comparison.service.ts` |
-| 1 each | reference-data: `sm_lookup_stroke_rate`, `process_cycle_time_library`, `material_density_lookup`, `machining_parameters`, `machining_material_groups`, `laser_cutting_parameters`, `injection_molding_materials` | calculators, cycle-time-library, bom-items.service (density lookup), manufacturing-rules |
+| 1 each | reference-data: `sm_lookup_stroke_rate`, `process_cycle_time_library`, `material_density_lookup`, `machining_parameters`, `machining_material_groups`, `laser_cutting_parameters`, `injection_molding_materials` | calculators, cycle-time-library, bom-items.service (density lookup) |
 | 1 | rfq-number: `rfq_number` is UNIQUE across all orgs, so the count must see every org | `rfq.service.ts` |
 | 1 | bom-item cascade delete: `production_lot_materials` rows RLS hides, bounded to an item already verified visible to the caller | `bom-items.service.ts` |
 | 2 | system-cache: `fx_rate_snapshots`, no user context | `fx-rate-cache.service.ts` |
