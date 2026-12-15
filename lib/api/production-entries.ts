@@ -76,13 +76,6 @@ export const productionEntriesApi = {
   },
 
   /**
-   * Get production entries for a process
-   */
-  getEntriesByProcess: async (processId: string): Promise<ProductionEntry[]> => {
-    return apiClient.get(`/production-processes/${processId}/production-entries`);
-  },
-
-  /**
    * Create a new production entry
    */
   createEntry: async (data: CreateProductionEntryRequest & { lot_id: string }): Promise<ProductionEntry> => {
