@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { DatabaseService } from '../../../../../common/database/database.service';
 import MANIFEST from '../../../../processes/memory-reference-domains.json';
 import { MACHINING_REFERENCE_SOURCE_VERSION } from '../../machining/lookup/machining-lookup-tables';
@@ -24,10 +24,13 @@ interface ToleranceReference {
  * and the company's own rule on top of the first (company_tolerance_capability, migration 1195): what the operations of a machining centre
  * and a lathe hold in mm, and the ultra-precision grinding tier, which applies only at the locations it is validated for. It is not one of
  * the three: without it the reference stands as it is.
- * The tables are cached per process; a read error or a missing table is not cached.
+ * The tables are cached per process; a read error or a missing table is not cached. A read error's own words go to the log, never into
+ * `missing`: callers show `missing` to the person, and the database's words name its tables and columns.
  */
 @Injectable()
 export class ToleranceReferenceService {
+  private readonly logger = new Logger(ToleranceReferenceService.name);
+
   constructor(private readonly database: DatabaseService) {}
 
   private staged: StagedReference | null = null;
@@ -53,7 +56,8 @@ export class ToleranceReferenceService {
       // the same two shapes MachiningLookupService.loadTable reads.
       const raw = (data as { raw?: unknown } | null)?.raw as { rows?: unknown } | unknown[] | undefined;
       const rows = Array.isArray(raw) ? raw : Array.isArray((raw as { rows?: unknown })?.rows) ? (raw as { rows: unknown[] }).rows : null;
-      const why = error?.message ?? (data ? 'staged, but not in a row-table shape' : null);
+      if (error) this.logger.warn(`${key} could not be read: ${error.message}`);
+      const why = error ? 'could not be read just now' : data ? 'staged, but not in a row-table shape' : null;
       return { rows: rows as Array<Record<string, unknown>> | null, error: why };
     };
     const [cap, links, iso, company] = await Promise.all([
