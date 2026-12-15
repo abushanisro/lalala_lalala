@@ -81,6 +81,12 @@ describe('required runtime settings', () => {
     expect(() => validate({ ...base, AUTH_DECISION_CACHE_SECONDS: '-1' })).toThrow(/AUTH_DECISION_CACHE_SECONDS/);
   });
 
+  it('limits the RFQ emails of one organization per day (default 200, 1 to 100000)', () => {
+    expect(validate(base).RFQ_EMAILS_PER_ORG_PER_DAY).toBe(200);
+    expect(validate({ ...base, RFQ_EMAILS_PER_ORG_PER_DAY: '50' }).RFQ_EMAILS_PER_ORG_PER_DAY).toBe(50);
+    expect(() => validate({ ...base, RFQ_EMAILS_PER_ORG_PER_DAY: '0' })).toThrow(/RFQ_EMAILS_PER_ORG_PER_DAY/);
+  });
+
   it('needs no Supabase settings', () => {
     expect(() => validate(base)).not.toThrow();
   });

@@ -143,6 +143,8 @@ services:
       # Requests one organization may make per ORG_THROTTLE_TTL ms, across all its users and routes.
       ORG_THROTTLE_LIMIT: ${ORG_THROTTLE_LIMIT:-3000}
       ORG_THROTTLE_TTL: ${ORG_THROTTLE_TTL:-60000}
+      # RFQ emails one organization may send per UTC day from the shared sender (429 beyond).
+      RFQ_EMAILS_PER_ORG_PER_DAY: ${RFQ_EMAILS_PER_ORG_PER_DAY:-200}
       # Parse limits (backend/src/common/resource-limits.ts): what a CAD or circuit board .zip may expand to, and how many workbook/archive
       # parses run at once per process and per organization. Raise only together with the memory limit below.
       ARCHIVE_MAX_EXPANDED_MB: ${ARCHIVE_MAX_EXPANDED_MB:-256}

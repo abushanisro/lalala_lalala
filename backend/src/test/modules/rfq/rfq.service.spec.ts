@@ -85,3 +85,65 @@ describe('RfqService.findOne', () => {
     expect(chain.eq).not.toHaveBeenCalledWith('user_id', expect.anything());
   });
 });
+
+describe('RfqService.sendRfq email quota (migration 1262)', () => {
+  const rfq = {
+    id: 'rfq-1', status: 'draft', projectId: 'p1', rfqNumber: 'RFQ-1', vendorIds: ['v1', 'v2', 'v3'], bomItemIds: ['b1'],
+    quoteDeadline: new Date(Date.now() + 86_400_000).toISOString(),
+  };
+
+  function setup(reserveResult: { data: any; error: any }) {
+    const rpc = jest.fn().mockImplementation((name: string) => {
+      if (name === 'reserve_rfq_emails') return Promise.resolve(reserveResult);
+      return Promise.resolve({ data: null, error: null });
+    });
+    const databaseService = { getUserClient: jest.fn().mockReturnValue({ rpc }) } as unknown as DatabaseService;
+    const emails = { sendRfqEmails: jest.fn().mockResolvedValue(undefined) };
+    const service = new RfqService(databaseService, emails as unknown as RfqEmailService, {} as unknown as RfqTrackingService);
+    jest.spyOn(service, 'findOne').mockResolvedValue(rfq as any);
+    return { service, rpc, emails };
+  }
+
+  afterEach(() => { delete process.env.RFQ_EMAILS_PER_ORG_PER_DAY; });
+
+  it('refuses with 429 over the limit, before the RFQ is marked sent and before any mail', async () => {
+    const { service, rpc, emails } = setup({ data: false, error: null });
+    await expect(service.sendRfq('rfq-1', 'u1', 'tok', 'org-1')).rejects.toMatchObject({ status: 429 });
+    expect(rpc).toHaveBeenCalledTimes(1);
+    expect(rpc).toHaveBeenCalledWith('reserve_rfq_emails', { p_organization_id: 'org-1', p_count: 3, p_limit: 200 });
+    expect(emails.sendRfqEmails).not.toHaveBeenCalled();
+  });
+
+  it('reserves one email per vendor with the configured limit, then sends', async () => {
+    process.env.RFQ_EMAILS_PER_ORG_PER_DAY = '25';
+    const { service, rpc, emails } = setup({ data: true, error: null });
+    await service.sendRfq('rfq-1', 'u1', undefined, 'org-1');
+    expect(rpc).toHaveBeenNthCalledWith(1, 'reserve_rfq_emails', { p_organization_id: 'org-1', p_count: 3, p_limit: 25 });
+    expect(rpc).toHaveBeenNthCalledWith(2, 'send_rfq', { p_rfq_id: 'rfq-1', p_user_id: 'u1' });
+    expect(emails.sendRfqEmails).toHaveBeenCalledTimes(1);
+  });
+
+  it('falls back to the default for a bad setting', async () => {
+    process.env.RFQ_EMAILS_PER_ORG_PER_DAY = 'abc';
+    const { service, rpc } = setup({ data: false, error: null });
+    await expect(service.sendRfq('rfq-1', 'u1', 'tok', 'org-1')).rejects.toMatchObject({ status: 429 });
+    expect(rpc).toHaveBeenCalledWith('reserve_rfq_emails', expect.objectContaining({ p_limit: 200 }));
+  });
+
+  it('fails closed when the count cannot be read, and without an organization', async () => {
+    const failing = setup({ data: null, error: { message: 'down' } });
+    await expect(failing.service.sendRfq('rfq-1', 'u1', 'tok', 'org-1')).rejects.toMatchObject({ status: 500 });
+    expect(failing.emails.sendRfqEmails).not.toHaveBeenCalled();
+    const none = setup({ data: true, error: null });
+    await expect(none.service.sendRfq('rfq-1', 'u1', 'tok', undefined)).rejects.toMatchObject({ status: 400 });
+    expect(none.rpc).not.toHaveBeenCalled();
+  });
+
+  it('gives the reservation back when the RFQ could not be marked sent', async () => {
+    const { service, rpc } = setup({ data: true, error: null });
+    rpc.mockImplementation((name: string) => Promise.resolve(
+      name === 'reserve_rfq_emails' ? { data: true, error: null } : name === 'send_rfq' ? { data: null, error: { message: 'boom' } } : { data: null, error: null }));
+    await expect(service.sendRfq('rfq-1', 'u1', 'tok', 'org-1')).rejects.toMatchObject({ status: 500 });
+    expect(rpc).toHaveBeenCalledWith('release_rfq_emails', { p_organization_id: 'org-1', p_count: 3 });
+  });
+});

@@ -1,9 +1,17 @@
-import { Injectable, NotFoundException, BadRequestException, Logger, InternalServerErrorException, ConflictException, ForbiddenException } from '@nestjs/common';
+import { Injectable, NotFoundException, BadRequestException, Logger, InternalServerErrorException, ConflictException, ForbiddenException, HttpException, HttpStatus } from '@nestjs/common';
 import { DatabaseService } from '../../common/database/database.service';
 import { CreateRfqDto } from './dto/create-rfq.dto';
 import { RfqRecord, RfqSummary, RfqStatus } from './dto/rfq-response.dto';
 import { RfqEmailService } from './services/rfq-email.service';
 import { RfqTrackingService } from './services/rfq-tracking.service';
+
+const DEFAULT_RFQ_EMAILS_PER_ORG_PER_DAY = 200;
+
+/** RFQ emails one organization may send per UTC day (RFQ_EMAILS_PER_ORG_PER_DAY, default 200): the platform's one sender is shared. */
+export function rfqEmailsPerOrgPerDay(): number {
+  const n = Number(process.env.RFQ_EMAILS_PER_ORG_PER_DAY);
+  return Number.isInteger(n) && n >= 1 ? n : DEFAULT_RFQ_EMAILS_PER_ORG_PER_DAY;
+}
 
 @Injectable()
 export class RfqService {
@@ -190,11 +198,34 @@ export class RfqService {
       throw new BadRequestException('Cannot send RFQ with a deadline that has already passed.');
     }
 
+    // One RFQ mails every vendor from the platform's own sender: count them against the organization's day before anything is sent
+    // or marked sent (migration 1262), so a refused RFQ stays a draft. Without an organization there is nothing to count against.
+    if (!organizationId) {
+      throw new BadRequestException('An organization is required to send an RFQ.');
+    }
+    const emails = rfq.vendorIds.length;
+    const { data: reserved, error: quotaError } = await this.databaseService.getUserClient(accessToken)
+      .rpc('reserve_rfq_emails', { p_organization_id: organizationId, p_count: emails, p_limit: rfqEmailsPerOrgPerDay() });
+    if (quotaError) {
+      this.logger.error(`Could not check the RFQ email quota for RFQ ${id}: ${quotaError.message}`);
+      throw new InternalServerErrorException('Failed to send RFQ. Please try again later.');
+    }
+    if (reserved !== true) {
+      throw new HttpException(
+        'Your organization has reached its daily limit of RFQ emails. Try again tomorrow, or send this RFQ to fewer vendors.',
+        HttpStatus.TOO_MANY_REQUESTS,
+      );
+    }
+
     // Use the database function to mark as sent
     const { error } = await this.databaseService.getUserClient(accessToken)
       .rpc('send_rfq', { p_rfq_id: id, p_user_id: userId });
 
     if (error) {
+      // The RFQ was not sent: give the reserved emails back.
+      await this.databaseService.getUserClient(accessToken)
+        .rpc('release_rfq_emails', { p_organization_id: organizationId, p_count: emails })
+        .then(undefined, (e: Error) => this.logger.warn(`Could not release ${emails} RFQ emails: ${e.message}`));
       this.logger.error(`Error sending RFQ ${id}: ${error.message}`);
       
       if (error.message.includes('not found')) {
