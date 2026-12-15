@@ -81,31 +81,23 @@ Every route of the public API, grouped by resource. Generated from the reviewed 
 | PUT | `/api/v1/bom-items/:id` | member | BOMItemsController.update |
 | POST | `/api/v1/bom-items/:id/analysis-runs` | member | BOMItemsController.runAnalysis |
 | GET | `/api/v1/bom-items/:id/analysis-status` | viewer | BOMItemsController.getAnalysisStatus |
-| POST | `/api/v1/bom-items/:id/cad-analyses` | member | BOMItemsController.analyzeBOMItemCAD |
 | GET | `/api/v1/bom-items/:id/cad-analysis` | viewer | BOMItemsController.getBOMItemCADAnalysis |
-| GET | `/api/v1/bom-items/:id/cad-analysis/history` | viewer | BOMItemsController.getBOMItemAnalysisHistory |
 | DELETE | `/api/v1/bom-items/:id/calculator-field-overrides` | member | CalculatorFieldOverridesController.clear |
 | GET | `/api/v1/bom-items/:id/calculator-field-overrides` | viewer | CalculatorFieldOverridesController.list |
 | PUT | `/api/v1/bom-items/:id/calculator-field-overrides` | member | CalculatorFieldOverridesController.set |
-| POST | `/api/v1/bom-items/:id/calculator-inputs` | member | BOMItemsController.resolveCalculatorInputs |
-| GET | `/api/v1/bom-items/:id/candidate-routes` | viewer | BOMItemsController.getCandidateRoutes |
 | POST | `/api/v1/bom-items/:id/cost-override` | member | BOMItemsController.setCostOverride |
 | GET | `/api/v1/bom-items/:id/cost-summary` | viewer | BOMItemsController.getCostSummary |
 | GET | `/api/v1/bom-items/:id/cost-table` | viewer | BOMItemsController.getCostTable |
-| POST | `/api/v1/bom-items/:id/custom-route-applications` | member | BOMItemsController.applyCustomRoute |
 | GET | `/api/v1/bom-items/:id/dependencies` | viewer | BOMItemsController.checkDeleteDependencies |
 | GET | `/api/v1/bom-items/:id/design-guidance` | viewer | BOMItemsController.getDesignGuidance |
 | GET | `/api/v1/bom-items/:id/dfm-scores` | viewer | BOMItemsController.getDFMScores |
 | DELETE | `/api/v1/bom-items/:id/draw-direction` | member | BomItemDrawDirectionController.clear |
 | GET | `/api/v1/bom-items/:id/draw-direction` | viewer | BomItemDrawDirectionController.get |
 | PUT | `/api/v1/bom-items/:id/draw-direction` | member | BomItemDrawDirectionController.set |
-| POST | `/api/v1/bom-items/:id/drawing-analyses` | member | BOMItemsController.analyzeDrawing |
-| GET | `/api/v1/bom-items/:id/dxf-content` | viewer | BOMItemsController.getDxfContent |
 | GET | `/api/v1/bom-items/:id/dxf-content-legacy` | viewer | BOMItemsController.getDxfContentLegacy |
 | GET | `/api/v1/bom-items/:id/feature-tolerances` | viewer | BOMItemsController.getFeatureTolerances |
 | PUT | `/api/v1/bom-items/:id/feature-tolerances/:featureKey` | member | BOMItemsController.setFeatureTolerances |
 | GET | `/api/v1/bom-items/:id/file-url/:fileType` | viewer | BOMItemsController.getFileUrl |
-| GET | `/api/v1/bom-items/:id/file-url/dxf` | viewer | BOMItemsController.getDxfFileUrl |
 | POST | `/api/v1/bom-items/:id/files` | member | BOMItemsController.uploadFiles |
 | DELETE | `/api/v1/bom-items/:id/force` | admin | BOMItemsController.forceRemove |
 | GET | `/api/v1/bom-items/:id/forging-dfm` | viewer | BOMItemsController.getForgingDfm |
@@ -115,8 +107,6 @@ Every route of the public API, grouped by resource. Generated from the reviewed 
 | POST | `/api/v1/bom-items/:id/machining-calculator-inputs` | member | BOMItemsController.resolveMachiningCalculatorInputs |
 | GET | `/api/v1/bom-items/:id/machining-dfm` | viewer | BOMItemsController.getMachiningDfm |
 | GET | `/api/v1/bom-items/:id/machining-need` | viewer | BOMItemsController.getMachiningNeed |
-| GET | `/api/v1/bom-items/:id/manufacturing-implications` | viewer | BOMItemsController.getManufacturingImplications |
-| GET | `/api/v1/bom-items/:id/material-intelligence` | viewer | BOMItemsController.getMaterialIntelligence |
 | GET | `/api/v1/bom-items/:id/material-strengths` | viewer | BOMItemsController.getMaterialStrengths |
 | GET | `/api/v1/bom-items/:id/material-usage` | viewer | BOMItemsController.getMaterialUsage |
 | GET | `/api/v1/bom-items/:id/nre` | viewer | BOMItemsController.getNre |
@@ -143,14 +133,10 @@ Every route of the public API, grouped by resource. Generated from the reviewed 
 | PATCH | `/api/v1/bom-items/:id/thumbnail` | member | BOMItemsController.updateThumbnail |
 | PUT | `/api/v1/bom-items/:id/tolerance-policy` | member | BOMItemsController.setTolerancePolicy |
 | GET | `/api/v1/bom-items/:id/true-nest` | viewer | BOMItemsController.getTrueNest |
-| GET | `/api/v1/bom-items/analysis-version` | viewer | BOMItemsController.getAnalysisVersion |
-| POST | `/api/v1/bom-items/autofill-analyses` | member | BOMItemsController.analyzeForAutoFill |
 | POST | `/api/v1/bom-items/autofill-analysis-jobs` | member | BOMItemsController.startAnalyzeForAutoFill |
 | GET | `/api/v1/bom-items/autofill-analysis-jobs/:jobId` | viewer | BOMItemsController.getAnalyzeForAutoFillStatus |
-| POST | `/api/v1/bom-items/cad-analysis-batches` | member | BOMItemsController.batchAnalyzeCAD |
 | GET | `/api/v1/bom-items/material-density` | viewer | BOMItemsController.getMaterialDensity |
 | POST | `/api/v1/bom-items/measure-for-autofill` | member | BOMItemsController.measureForAutoFill |
-| POST | `/api/v1/bom-items/process-step-file` | member | BOMItemsController.processStepFile |
 | PATCH | `/api/v1/bom-items/reorder` | member | BOMItemsController.updateSortOrder |
 
 ## boms
@@ -163,7 +149,6 @@ Every route of the public API, grouped by resource. Generated from the reviewed 
 | GET | `/api/v1/boms/:id` | viewer | BOMsController.findOne |
 | PUT | `/api/v1/boms/:id` | member | BOMsController.update |
 | POST | `/api/v1/boms/:id/cost-recalculations` | member | BOMsController.recalculateAllCosts |
-| GET | `/api/v1/boms/:id/cost-report` | viewer | BOMsController.getCostReport |
 | GET | `/api/v1/boms/:id/items` | viewer | BOMsController.getBomItems |
 
 ## cad-uploads

@@ -13,7 +13,7 @@ import { RollFormingCostService, type RollFormingCostResult } from './costing/ro
 import { ROLL_FORMING_ROUTES, type RollFormingRouteKey } from './costing/roll-forming/roll-forming-route';
 import { rollFormingRouteFor, rollFormingRouteId } from './costing/roll-forming/roll-forming-route-comparison';
 import { PERIMETER_MILLING, slottingRuleOf, type PerimeterCutter } from './costing/stock-machining/perimeter-cut';
-import { stockBlankResult, stockEngineInput, stockMachiningBreakdown, withStockMachining, type StockMachiningPlan } from './costing/stock-machining/stock-machining-cost-summary';
+import { stockEngineInput, stockMachiningBreakdown, withStockMachining, type StockMachiningPlan } from './costing/stock-machining/stock-machining-cost-summary';
 import { StockMachiningCostService, type StockMachiningChoice } from './costing/stock-machining/stock-machining-cost.service';
 import { stockCutOffOf, type StockCutOff } from './costing/stock-machining/stock-machining-route';
 import type { PlateCutPrice, PlateCutRequest } from './costing/stock-machining/plate-cutting';
@@ -103,8 +103,6 @@ import { resolveGearRoute } from './costing/machining/operation/gear-routing';
 import { polygonCallout, resolvePolygons, splitPolygonPockets } from './costing/machining/operation/polygon-routing';
 import { machiningLookupSeeds } from './costing/machining/calculators/machining-lookup-seeds';
 import type { MachiningCalculatorInputsDto } from './dto/machining-calculator-inputs.dto';
-import { engineRunsOf, inputsOfRun, type CalculatorInputsDto } from './costing/shared/calculators/calculator-inputs';
-import { BlankOptimizerService } from './costing/sheet-metal/machine/blank-optimizer.service';
 import { buildOperationSequence, injectDrawingIntelligence, toroidsWithoutArc } from './costing/machining/operation/operation-sequencer';
 import type { OperationLine } from './costing/machining/operation/operation-sequencer';
 import { BULK_CAVITY_MIN_WIDTH_MM, featureRemovedVolumeMm3, LARGEST_ROUGHING_CUTTER_MM, stockExcess, withoutBulkCavities } from './costing/machining/operation/stock-excess';
@@ -142,7 +140,6 @@ import { resolveEffectiveSheetThicknessMm, resolveScenarioStockForm, resolveScen
 import { resolveCostingInputs } from './costing/shared/physics/costing-inputs';
 import type { CostSummaryDto, CostSummaryResponseDto, ProcessLineCost, FeatureOp, CostStatus, RouteMachineSetups, SustainabilitySummaryDto } from './dto/cost-breakdown.dto';
 import type { BlankSpecDto } from './dto/blank-spec.dto';
-import type { CandidateRouteComparisonDto, CandidateRouteDto } from './dto/candidate-route.dto';
 import type { RouteComparisonDto, RouteComparisonResponseDto, RouteResultDto, RouteId, RouteCapability } from './dto/route-comparison.dto';
 import { VALID_ROUTE_IDS } from './dto/apply-route.dto';
 import { InspectionKnowledgeService } from '../manufacturing-knowledge/services/inspection-knowledge.service';
@@ -175,7 +172,7 @@ import { RateResolutionService } from './services/rate-resolution.service';
 import { CalculatorCatalogService } from './services/calculator-catalog.service';
 import { MaterialResolutionService } from './services/material-resolution.service';
 import { MachineDiscoveryService, type MachiningRouteRole } from './services/machine-discovery.service';
-import { billetFallback, type BlankResult } from './costing/sheet-metal/machine/blank-stock-candidates';
+import { type BlankResult } from './costing/sheet-metal/machine/blank-stock-candidates';
 import { CastingReferenceService } from './costing/casting/casting-reference.service';
 import { SandCatalogOperationsService } from './costing/casting/sand/sand-catalog-operations.service';
 import { MachiningAllowanceService } from './costing/casting/machining-allowance.service';
@@ -586,7 +583,6 @@ export class BomItemCostingService {
     private readonly nesting: NestingCostService,
     private readonly databaseService: DatabaseService,
     private readonly inspectionKnowledge: InspectionKnowledgeService,
-    private readonly blankOptimizer: BlankOptimizerService,
     private readonly smLookup: SheetMetalLookupService,
     private readonly machiningLookup: MachiningLookupService,
     private readonly exchangeRateService: ExchangeRateService,
@@ -8428,341 +8424,6 @@ export class BomItemCostingService {
     });
   }
 
-  async getCandidateRoutes(
-    id: string,
-    userId: string,
-    accessToken: string,
-    // Passed straight through to getRouteComparison, which resolves the
-    // canonical costing inputs. No default is applied here — that would be a
-    // second home for a value costing-inputs.ts already owns.
-    requestedBatchSize: number | undefined,
-    requestedLocation: string,
-    requestedProductionLifeYears?: number,
-  ): Promise<CandidateRouteComparisonDto> {
-    // Phase 1: primary routes from existing comparison + item geometry (parallel)
-    const [comparison, item] = await Promise.all([
-      this.getRouteComparison(id, userId, accessToken, requestedBatchSize, requestedLocation, requestedProductionLifeYears),
-      this.items.findOne(id, userId, accessToken),
-    ]);
-
-    // Same canonical resolution getRouteComparison just performed internally —
-    // recomputed here from the same inputs (pure, no I/O) so this method's own
-    // body reads the resolved values rather than the raw request.
-    const costingInputs = resolveCostingInputs({
-      requested: {
-        batchSize: requestedBatchSize,
-        location: requestedLocation,
-        productionLifeYears: requestedProductionLifeYears,
-      },
-      scenarioOverrides: item.scenarioOverrides,
-      item,
-    });
-    const { batchSize } = costingInputs;
-    const location = costingInputs.location ?? requestedLocation;
-
-    const fg      = item.featureGraph as any;
-    const summary = fg?.summary ?? {};
-    const locInfo = LOCATION_INFO[location] ?? LOCATION_INFO['Other'];
-
-    const sheetThicknessMm   = resolveEffectiveSheetThicknessMm(item.scenarioOverrides, summary.sheetThicknessMm, item.sheetThicknessMm ?? 0);
-    const flatPatternAreaMm2 = (summary.flatPatternAreaMm2 ?? item.flatPatternAreaMm2 ?? 0) as number;
-    const volume             = (item.volume ?? 0) as number;
-    const maxLength          = ((item as any).maxLength ?? 0) as number;
-    const maxWidth           = ((item as any).maxWidth  ?? 0) as number;
-    const maxHeight          = ((item as any).maxHeight ?? 0) as number;
-    const finishedWeightKg   = ((item as any).weight ?? 0) as number;
-    const surfaceArea        = (item.surfaceArea ?? 0) as number;
-
-    // Grade precedence: same rule as getCostSummary, by construction.
-    const grade = item.materialGrade ?? (item as any).material ?? null;
-    const { family } = this.resolveEffectiveFamily({ item, fg, grade, sheetThicknessMm });
-
-    const isCNC = isMachiningFamily(family);
-
-    // Phase 2: material density + MHR rates (parallel)
-    // One FX snapshot for this whole request — see getCostSummary's identical comment.
-    const rates = await this.exchangeRateService.getSnapshot(accessToken, await this.items.organizationOfItem(id, accessToken));
-
-    const [{ materialDensityKgM3 }, mhrRates] = await Promise.all([
-      this.resolveMaterialForFamily({
-        accessToken, grade, family,
-        materialCol: locInfo.materialCol,
-        rates,
-        locCurrencyCode: locInfo.code,
-        location,
-        stockForm: resolveScenarioStockForm(item.scenarioOverrides),
-        warnings: [],
-      }),
-      this.rates.resolveMHRRates(accessToken, location, undefined, rates),
-    ]);
-
-    // Phase 3: the stock of a machined part's primary routes, the stock model's sawn piece (none for a multi-spindle's part: its bar is
-    // on its own quote).
-    const stockChoice = isCNC && usesStockModel(item, family) ? (await this.stockMachiningChoice(item, fg, family as MachiningFamily, location)).choice : null;
-    const blankResult = stockChoice ? stockBlankResult(stockChoice, 'saw') : null;
-
-    // Blank spec shared by all primary routes (same stock across machine class variants)
-    const primaryBlankSpec = this.buildCandidateBlankSpec({
-      family, sheetThicknessMm, flatPatternAreaMm2,
-      grossWeightKg: comparison.grossWeightKg,
-      finishedWeightKg, maxLength, maxWidth,
-      blankResult, materialDensityKgM3,
-      materialCostPerKg: comparison.materialCostPerKg,
-    });
-
-    // Convert primary routes from route comparison
-    const candidates: CandidateRouteDto[] = comparison.routes.map((route) => ({
-      candidateId:      route.routeId,
-      blankSpec:        primaryBlankSpec,
-      routeLabel:       route.routeLabel,
-      routeId:          route.routeId,
-      processLines:     route.processLines,
-      totalCost:        route.totalCost ?? 0,
-      materialCost:     route.materialCost,
-      totalProcessCost: route.totalProcessCost,
-      cycleTimes:       { totalMin: route.cycleTimes.totalMin },
-      isFeasible:       route.isFeasible,
-      feasibilityNotes: route.capability.warnings,
-      isPrimary:        true,
-      badges:           { lowestCost: route.badges.lowestCost, fastest: route.badges.fastest, lowestWaste: false },
-    }));
-
-    const materialCostPerKg = comparison.materialCostPerKg;
-    const materialSource    = comparison.materialSource;
-
-    // Cross-family: SM primary → Milled alternative (always feasible, typically higher cost)
-    if (family === 'sheet_metal') {
-      const milledAllowance = await this.blankOptimizer.stockAllowanceFor({ length: maxLength, width: maxWidth, height: maxHeight });
-      const milledAlt = this.buildMilledAlternativeCandidate({
-        volume, surfaceArea, maxLength, maxWidth, maxHeight, finishedWeightKg,
-        holeCount: (summary.holeCount ?? item.holeCount ?? 0) as number,
-        materialCostPerKg, materialDensityKgM3, materialSource, batchSize, mhrRates, location,
-        stockAllowancePerSideMm: milledAllowance.allowancePerSideMm,
-        machiningCalculators: await this.resolveMachiningCalculators(accessToken, id),
-        // The alternative is costed with no grade: the engine's default material class.
-        millingRemovalRateMm3PerMin: await this.machiningLookup.getMillingRemovalRate(detectMaterialClass(null)),
-      });
-      if (milledAlt) candidates.push(milledAlt);
-    }
-
-    // Cross-family: Milled primary → SM alternative (only if flat pattern detected)
-    if (family === 'milled' && sheetThicknessMm > 0 && flatPatternAreaMm2 > 0) {
-      const smAlt = this.buildSMAlternativeCandidate({
-        flatPatternAreaMm2, sheetThicknessMm, finishedWeightKg,
-        cutLengthMm: (summary.cutLengthMm ?? item.cutLengthMm ?? 0) as number,
-        pierceCount:  (summary.pierceCount ?? item.pierceCount ?? 0) as number,
-        bendCount:    (summary.bendCount   ?? item.bendCount   ?? 0) as number,
-        holeCount:    (summary.holeCount   ?? item.holeCount   ?? 0) as number,
-        threads: this.resolveThreads(drawingThreadsOf(item.drawingIntelligence), item.featureGraph ?? null),
-        grade, materialCostPerKg, materialDensityKgM3, materialSource, batchSize, location, mhrRates,
-      });
-      if (smAlt) candidates.push(smAlt);
-    }
-
-    // lowestWaste badge — highest material utilization among feasible candidates
-    const feasible = candidates.filter((c) => c.isFeasible);
-    if (feasible.length > 0) {
-      feasible.reduce((m, c) =>
-        c.blankSpec.utilizationPct > m.blankSpec.utilizationPct ? c : m,
-      ).badges.lowestWaste = true;
-    }
-
-    return {
-      bomItemId: id, batchSize, location,
-      currency: locInfo.code, currencySymbol: locInfo.symbol,
-      candidates,
-    };
-  }
-
-  private buildCandidateBlankSpec(args: {
-    family: string;
-    sheetThicknessMm: number;
-    flatPatternAreaMm2: number;
-    grossWeightKg: number;
-    finishedWeightKg: number;
-    maxLength: number;
-    maxWidth: number;
-    blankResult: BlankResult | null;
-    materialDensityKgM3: number;
-    materialCostPerKg: number;
-  }): BlankSpecDto {
-    const { family, sheetThicknessMm, flatPatternAreaMm2, grossWeightKg, finishedWeightKg,
-            maxLength, maxWidth, blankResult, materialDensityKgM3, materialCostPerKg } = args;
-
-    if (family === 'sheet_metal' && flatPatternAreaMm2 > 0 && sheetThicknessMm > 0) {
-      const blankL  = maxLength > 0 ? maxLength : Math.sqrt(flatPatternAreaMm2);
-      const blankW  = blankL > 0 ? flatPatternAreaMm2 / blankL : Math.sqrt(flatPatternAreaMm2);
-      const wasteKg = Math.max(0, grossWeightKg - finishedWeightKg);
-      return {
-        form:           'sheet',
-        sizeLabel:      `${Math.round(blankL)}×${Math.round(blankW)}×${sheetThicknessMm}mm`,
-        grossWeightKg,
-        netWeightKg:    finishedWeightKg,
-        utilizationPct: grossWeightKg > 0 ? Math.min(100, (finishedWeightKg / grossWeightKg) * 100) : 0,
-        wasteKg,
-        wasteCost:      r2(wasteKg * materialCostPerKg),
-      };
-    }
-
-    if (blankResult && materialDensityKgM3 > 0 && blankResult.billetVolMm3 > 0) {
-      // The stock bought per part: the piece itself, or its share of a whole bar or plate when the stock model states one.
-      const blankGrossKg = (blankResult.purchasedVolMm3 ?? blankResult.billetVolMm3) / 1e9 * materialDensityKgM3;
-      const wasteKg      = Math.max(0, blankGrossKg - finishedWeightKg);
-      return {
-        form:           blankResult.form as BlankSpecDto['form'],
-        sizeLabel:      blankResult.sizeLabel,
-        grossWeightKg:  Math.round(blankGrossKg * 1000) / 1000,
-        netWeightKg:    finishedWeightKg,
-        utilizationPct: blankResult.utilizationPct ??
-          (blankGrossKg > 0 ? Math.min(100, (finishedWeightKg / blankGrossKg) * 100) : 0),
-        wasteKg:        Math.round(wasteKg * 1000) / 1000,
-        wasteCost:      r2(wasteKg * materialCostPerKg),
-        ...(blankResult.requestedFormUnavailable
-          ? { stockFormOverrideNote: blankResult.requestedFormUnavailable.reason }
-          : {}),
-      };
-    }
-
-    const wasteKg = Math.max(0, grossWeightKg - finishedWeightKg);
-    return {
-      form:           'billet',
-      sizeLabel:      'Stock blank',
-      grossWeightKg,
-      netWeightKg:    finishedWeightKg,
-      utilizationPct: grossWeightKg > 0 ? Math.min(100, (finishedWeightKg / grossWeightKg) * 100) : 0,
-      wasteKg,
-      wasteCost:      r2(wasteKg * materialCostPerKg),
-    };
-  }
-
-  private buildMilledAlternativeCandidate(args: {
-    volume: number; surfaceArea: number;
-    maxLength: number; maxWidth: number; maxHeight: number;
-    finishedWeightKg: number; holeCount: number;
-    materialCostPerKg: number; materialDensityKgM3: number;
-    materialSource: 'db' | 'default'; batchSize: number;
-    mhrRates: Awaited<ReturnType<typeof this.rates.resolveMHRRates>>;
-    location: string;
-    machiningCalculators: MachiningCalculators;
-    millingRemovalRateMm3PerMin: number | null;
-    /** Reference per-side stock allowance of the bounding-box billet (BlankOptimizerService.stockAllowanceFor); null = rule not staged. */
-    stockAllowancePerSideMm: number | null;
-  }): CandidateRouteDto | null {
-    const { volume, surfaceArea, maxLength, maxWidth, maxHeight, finishedWeightKg,
-            holeCount, materialCostPerKg, materialDensityKgM3, materialSource,
-            batchSize, mhrRates, location, stockAllowancePerSideMm } = args;
-
-    // The ONE bounding-box billet definition (blank-stock-candidates.ts),
-    // with the reference stock-allowance rule — not a copy of its formula.
-    const blankResult = billetFallback({ length: maxLength, width: maxWidth, height: maxHeight }, volume, stockAllowancePerSideMm);
-    const billetVol = blankResult.billetVolMm3;
-    const blankGrossKg = materialDensityKgM3 > 0 ? billetVol / 1e9 * materialDensityKgM3 : 0;
-    const wasteKg      = Math.max(0, blankGrossKg - finishedWeightKg);
-
-    const cncInput: MachiningCostInput = {
-      volume, surfaceArea, maxLength, maxWidth, maxHeight,
-      holeCount, holeGroups: [], pocketCount: 0,
-      materialGrade: null, materialCostPerKg, materialDensityKgM3, materialSource,
-      threads: [], tightestToleranceMm: null, gdtFeatureCount: 0,
-      batchSize, family: 'milled', finishedWeightKg,
-      deburrRate: preferRealRate(mhrRates.manualDeburr, mhrRates.deburring), inspectionRate: preferRealRate(mhrRates.machiningInspection, mhrRates.inspection), xrfRate: mhrRates.xrf,
-      surfaceTreatment: null, surfaceTreatmentDbRate: null,
-      inspectedFeatures: [],
-      location, blankResult,
-      machinabilityRating: undefined, featureOps: undefined,
-      // No feature graph on this path: the stock-to-part volume is one Bulk Milling operation, timed by its calculator.
-      machiningCalculators: args.machiningCalculators, millingRemovalRateMm3PerMin: args.millingRemovalRateMm3PerMin,
-      mhrRate: mhrRates.cnc3ax, tappingRate: mhrRates.tapping,
-    };
-
-    const cost = computeMillingCostSummary(cncInput, '3_axis_mill' as MachineClassId);
-    const blankSpec: BlankSpecDto = {
-      form:           'billet',
-      sizeLabel:      blankResult.sizeLabel,
-      grossWeightKg:  Math.round(blankGrossKg * 1000) / 1000,
-      netWeightKg:    finishedWeightKg,
-      utilizationPct: blankResult.utilizationPct ?? 0,
-      wasteKg:        Math.round(wasteKg * 1000) / 1000,
-      wasteCost:      r2(wasteKg * materialCostPerKg),
-    };
-
-    return {
-      candidateId:      'alt-3_axis_mill',
-      blankSpec,
-      routeLabel:       '3-Axis Milling (from billet)',
-      routeId:          '3_axis_mill',
-      processLines:     cost.processLines,
-      totalCost:        cost.totalCost,
-      materialCost:     cost.materialCost,
-      totalProcessCost: cost.totalProcessCost,
-      cycleTimes:       { totalMin: cost.cycleTimes.totalMin },
-      isFeasible:       true,
-      feasibilityNotes: ['Alternative: machine from solid billet — higher material waste, typically 1.5–3× more expensive'],
-      isPrimary:        false,
-      badges:           { lowestCost: false, fastest: false, lowestWaste: false },
-    };
-  }
-
-  private buildSMAlternativeCandidate(args: {
-    flatPatternAreaMm2: number; sheetThicknessMm: number; finishedWeightKg: number;
-    cutLengthMm: number; pierceCount: number; bendCount: number; holeCount: number;
-    threads: Array<{ size: string; count: number }>;
-    grade: string | null; materialCostPerKg: number; materialDensityKgM3: number;
-    materialSource: 'db' | 'default'; batchSize: number; location: string;
-    mhrRates: Awaited<ReturnType<typeof this.rates.resolveMHRRates>>;
-  }): CandidateRouteDto | null {
-    const { flatPatternAreaMm2, sheetThicknessMm, finishedWeightKg, cutLengthMm, pierceCount,
-            bendCount, holeCount, threads, grade, materialCostPerKg, materialDensityKgM3,
-            materialSource, batchSize, location, mhrRates } = args;
-
-    if (flatPatternAreaMm2 <= 0 || sheetThicknessMm <= 0) return null;
-
-    // NOTE: this synchronous helper builds a secondary/alternative route candidate
-    // ("machine from solid billet") and has no DB access, so it can't call
-    // resolveProcessIdentities() the way the primary cost-summary path does (see
-    // getCostSummary()). Its processLines are left without processGroup/processRoute/
-    // operation — consumers must fall back to deriving group from machineClass for
-    // this path rather than getting a fabricated value here.
-    const cost = computeCostSummary({
-      sheetThicknessMm, cutLengthMm, pierceCount, bendCount,
-      flatPatternAreaMm2, holeCount, threads,
-      materialGrade: grade,
-      materialCostPerKg, materialDensityKgM3, materialSource,
-      batchSize, family: 'sheet_metal', location,
-      mhrRates,
-      directLaborRatePerHr:  mhrRates.directLaborRate  ?? undefined,
-      qaInspectorRatePerHr:  mhrRates.qaInspectorRate  ?? undefined,
-    });
-
-    const grossKg = flatPatternAreaMm2 * sheetThicknessMm / 1e9 * materialDensityKgM3;
-    const wasteKg = Math.max(0, grossKg - finishedWeightKg);
-    const blankSpec: BlankSpecDto = {
-      form:           'sheet',
-      sizeLabel:      `${sheetThicknessMm}mm sheet blank`,
-      grossWeightKg:  Math.round(grossKg * 1000) / 1000,
-      netWeightKg:    finishedWeightKg,
-      utilizationPct: grossKg > 0 ? Math.min(100, (finishedWeightKg / grossKg) * 100) : 0,
-      wasteKg:        Math.round(wasteKg * 1000) / 1000,
-      wasteCost:      r2(wasteKg * materialCostPerKg),
-    };
-
-    return {
-      candidateId:      'alt-sm-laser',
-      blankSpec,
-      routeLabel:       'Laser Cut + Press Brake (from sheet)',
-      routeId:          'sm-laser',
-      processLines:     cost.processLines,
-      totalCost:        cost.totalCost,
-      materialCost:     cost.materialCost,
-      totalProcessCost: cost.totalProcessCost,
-      cycleTimes:       { totalMin: cost.cycleTimes.totalMin },
-      isFeasible:       true,
-      feasibilityNotes: ['Alternative: form from constant-thickness sheet stock — requires flat pattern geometry'],
-      isPrimary:        false,
-      badges:           { lowestCost: false, fastest: false, lowestWaste: false },
-    };
-  }
-
   /**
    * Drilled-hole groups for machining costing, taken from the part's CAD
    * machining features (cad-engine machining_feature_recognizer): the real
@@ -9175,101 +8836,6 @@ export class BomItemCostingService {
    * (machining-lookup-seeds.ts). Anything that cannot be resolved is named in
    * `missing` with the reason — never filled with a stand-in.
    */
-  async resolveCalculatorInputs(
-    id: string,
-    calculatorId: string,
-    keys: Record<string, number>,
-    userId: string,
-    accessToken: string,
-    location?: string,
-    batchSize?: number,
-    runKey?: string,
-    machine?: { id: string; liveTool: boolean },
-  ): Promise<CalculatorInputsDto> {
-    const machining = await this.resolveMachiningCalculators(accessToken);
-    if (Object.values(machining).some((c) => c.calculatorId === calculatorId)) {
-      return { ...(await this.resolveMachiningCalculatorInputs(id, calculatorId, keys, userId, accessToken, location, batchSize, machine)), processGroup: 'Machining' };
-    }
-    const heat = await this.calculatorCatalogService.loadHeatTreatmentCalculators(accessToken);
-    if (Object.values(heat).some((c) => c.calculatorId === calculatorId)) {
-      return this.resolveHeatTreatmentCalculatorInputs(id, calculatorId, heat, keys, userId, accessToken, location, batchSize, runKey);
-    }
-    const casting = await this.calculatorCatalogService.loadDieCastingCalculators(accessToken);
-    const operation = Object.keys(casting).find((k) => casting[k]!.calculatorId === calculatorId);
-    if (!operation) throw new BadRequestException(`Calculator ${calculatorId} is not a reference calculator of a costed process (Machining, Die Casting, Heat Treatment)`);
-    if (!location) throw new BadRequestException('location is required: die-casting inputs come from costing the part at a location');
-    const def = casting[operation]!;
-    const inputFields = new Set(def.fields.filter((f) => f.field_type !== 'calculated').map((f) => f.field_name));
-    const summary = await this.getCostSummary(id, userId, accessToken, batchSize, location);
-    const runs = engineRunsOf(calculatorId, ((summary as any).processLines ?? []) as ProcessLineCost[], (summary as any).calculatorRuns);
-    const run = runKey ? runs.find((r) => r.key === runKey) : runs[0];
-    const base = { calculatorId, operation, processGroup: 'Die Casting' };
-    if (!run) {
-      return {
-        ...base, inputs: {}, provenance: {}, lookupMatches: {},
-        missing: [runKey
-          ? `${def.name}: no run "${runKey}" in this part costing (runs: ${runs.map((r) => r.key).join(', ') || 'none'})`
-          : `${def.name} was not run for this part at ${location} (the process is not on its costed route)`],
-      };
-    }
-    const fromEngine = inputsOfRun(run, inputFields);
-    for (const [field, value] of Object.entries(keys)) {
-      if (!inputFields.has(field)) continue;
-      fromEngine.inputs[field] = value;
-      fromEngine.provenance[field] = 'Entered in the calculator';
-      delete fromEngine.lookupMatches[field];
-    }
-    return { ...base, ...fromEngine, run: run.key };
-  }
-
-  /**
-   * The inputs a heat-treatment line ran its calculator on. One calculator can
-   * serve several operations (Priced by Weight), so `runKey` names the process;
-   * without it the first costed process of this calculator answers.
-   */
-  private async resolveHeatTreatmentCalculatorInputs(
-    id: string,
-    calculatorId: string,
-    heat: ReferenceCalculators,
-    keys: Record<string, number>,
-    userId: string,
-    accessToken: string,
-    location?: string,
-    batchSize?: number,
-    runKey?: string,
-  ): Promise<CalculatorInputsDto> {
-    if (!location) throw new BadRequestException('location is required: heat-treatment inputs come from costing the part at a location');
-    const operations = Object.keys(heat).filter((k) => heat[k]!.calculatorId === calculatorId);
-    const operation = runKey && operations.includes(runKey) ? runKey : operations[0]!;
-    const def = heat[operation]!;
-    const inputFields = new Set(def.fields.filter((f) => f.field_type !== 'calculated').map((f) => f.field_name));
-    const item = await this.items.findOne(id, userId, accessToken);
-    const machineOverrides = await this.overrides.fetchMachineOverrides(item.id, accessToken, location);
-    const all = await this.secondaryProcessService.compute({ item: item as any, location, batchSize: batchSize ?? null, accessToken, organizationId: await this.items.organizationOfItem(id, accessToken), machineOverrides });
-    const lines = all.heatTreatmentLines.filter((l) => operations.includes(l.process));
-    const line = (runKey ? lines.find((l) => l.process === runKey) : undefined) ?? lines.find((l) => l.calculator) ?? lines[0];
-    const base = { calculatorId, operation: line?.process ?? operation, processGroup: 'Heat Treatment' };
-    if (!line?.calculator) {
-      return {
-        ...base, inputs: {}, provenance: {}, lookupMatches: {},
-        missing: [line ? `${line.process}: ${line.reason}` : `${def.name} has no heat-treatment line for this part at ${location}`],
-      };
-    }
-    const inputs: Record<string, number> = {};
-    const provenance: Record<string, string> = {};
-    for (const [field, value] of Object.entries(line.calculator.inputs)) {
-      if (!inputFields.has(field)) continue;
-      inputs[field] = value;
-      provenance[field] = line.calculator.provenance[field] ?? '';
-    }
-    for (const [field, value] of Object.entries(keys)) {
-      if (!inputFields.has(field)) continue;
-      inputs[field] = value;
-      provenance[field] = 'Entered in the calculator';
-    }
-    return { ...base, inputs, provenance, lookupMatches: {}, missing: [], run: line.process };
-  }
-
   async resolveMachiningCalculatorInputs(
     id: string,
     calculatorId: string,

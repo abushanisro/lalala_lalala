@@ -101,14 +101,6 @@ export class BOMsController {
   }
 
 
-  @OrgRole('viewer')
-  @Get(':id/cost-report')
-  @ApiOperation({ summary: 'Get comprehensive cost report for a BOM' })
-  @ApiResponse({ status: 200, description: 'Cost report generated successfully' })
-  async getCostReport(@Param('id') id: string, @CurrentUser() user: User, @AccessToken() token: string): Promise<any> {
-    return this.bomItemCostService.getBomCostReport(id, user.id, token);
-  }
-
   // ============================================================================
   // CAD ANALYSIS ENDPOINTS FOR BOMs
   // ============================================================================

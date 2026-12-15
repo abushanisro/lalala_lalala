@@ -10,7 +10,6 @@ const limitOf = (proto: object, method: string): number | undefined =>
 describe('routes that start heavy work are throttled', () => {
   it.each([
     [BOMItemsController.prototype, 'measureForAutoFill'],
-    [BOMItemsController.prototype, 'processStepFile'],
     [BomItemPullDirectionController.prototype, 'set'],
     [BomItemPullDirectionController.prototype, 'clear'],
     [PDFProcessingController.prototype, 'extractDimensionsFromPDF'],

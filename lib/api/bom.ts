@@ -63,23 +63,6 @@ export type BOMsResponse = {
   limit: number;
 };
 
-export type BOMCostBreakdown = {
-  bomId: string;
-  totalCost: number;
-  itemCount: number;
-  costByCategory: Record<string, number>;
-  costByLevel: Record<number, number>;
-  topCostDrivers: Array<{
-    materialId: string;
-    partNumber: string;
-    description: string;
-    quantity: number;
-    unitCost: number;
-    extendedCost: number;
-    percentageOfTotal: number;
-  }>;
-};
-
 export const bomApi = {
   /**
    * Get all BOMs
@@ -126,12 +109,5 @@ export const bomApi = {
    */
   delete: async (id: string): Promise<void> => {
     return apiClient.delete(`/boms/${id}`) as Promise<void>;
-  },
-
-  /**
-   * Get BOM cost breakdown
-   */
-  getCostBreakdown: async (bomId: string): Promise<BOMCostBreakdown> => {
-    return apiClient.get<BOMCostBreakdown>(`/boms/${bomId}/cost-report`);
   },
 };

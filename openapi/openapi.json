@@ -48,10 +48,6 @@
         ],
         "type": "object"
       },
-      "ApplyCustomRouteDto": {
-        "properties": {},
-        "type": "object"
-      },
       "ApplyCustomRouteStepDto": {
         "properties": {},
         "type": "object"
@@ -118,10 +114,6 @@
         "required": [
           "bomId"
         ],
-        "type": "object"
-      },
-      "AutoFillResponseDto": {
-        "properties": {},
         "type": "object"
       },
       "BOMItemListResponseDto": {
@@ -898,49 +890,6 @@
           "calculator",
           "field",
           "value"
-        ],
-        "type": "object"
-      },
-      "CalculatorInputsRequestDto": {
-        "properties": {
-          "batchSize": {
-            "description": "Batch size for that costing (the canonical resolver applies when absent)",
-            "type": "number"
-          },
-          "calculatorId": {
-            "description": "The machining calculator (calculators.id) to resolve inputs for",
-            "type": "string"
-          },
-          "keys": {
-            "additionalProperties": {
-              "type": "number"
-            },
-            "description": "Key inputs the engineer entered (e.g. {\"Hole Diameter\": 6}); they replace the part CAD values when choosing lookup rows",
-            "type": "object"
-          },
-          "liveTool": {
-            "description": "The calculator runs on a lathe's live tool (milling on the lathe), as the cost engine ran it: its spindle cap is the live tool's",
-            "type": "boolean"
-          },
-          "location": {
-            "description": "Digital factory location — when given, the part is costed and the calculator gets the inputs the engine used",
-            "type": "string"
-          },
-          "machineId": {
-            "description": "The machine chosen in the dialog (mhr_records.id): the inputs the calculator reads from its machine (top spindle speed) are read from it",
-            "type": "string"
-          },
-          "process": {
-            "description": "The process of the line being edited (\"Drilling\"), when several lines run the same calculator (a mill's Drilling line and its mill line): its inputs are that line's",
-            "type": "string"
-          },
-          "runKey": {
-            "description": "Which run of the calculator, when the part has several (\"Slide 2\"); the first otherwise",
-            "type": "string"
-          }
-        },
-        "required": [
-          "calculatorId"
         ],
         "type": "object"
       },
@@ -13944,62 +13893,6 @@
         ]
       }
     },
-    "/api/v1/bom-items/analysis-version": {
-      "get": {
-        "operationId": "BOMItemsController_getAnalysisVersion_v1",
-        "parameters": [],
-        "responses": {
-          "200": {
-            "description": "Current analysis version"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Return the current feature graph version the backend produces",
-        "tags": [
-          "BOM Items"
-        ]
-      }
-    },
-    "/api/v1/bom-items/autofill-analyses": {
-      "post": {
-        "operationId": "BOMItemsController_analyzeForAutoFill_v1",
-        "parameters": [
-          {
-            "in": "query",
-            "name": "location",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/AutoFillResponseDto"
-                }
-              }
-            },
-            "description": "Auto-fill suggestions returned"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Analyze a 3D file and return auto-fill suggestions (stateless, no DB write)",
-        "tags": [
-          "BOM Items"
-        ]
-      }
-    },
     "/api/v1/bom-items/autofill-analysis-jobs": {
       "post": {
         "operationId": "BOMItemsController_startAnalyzeForAutoFill_v1",
@@ -14058,26 +13951,6 @@
         ]
       }
     },
-    "/api/v1/bom-items/cad-analysis-batches": {
-      "post": {
-        "operationId": "BOMItemsController_batchAnalyzeCAD_v1",
-        "parameters": [],
-        "responses": {
-          "200": {
-            "description": "Batch CAD analysis completed"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Perform batch CAD analysis on multiple BOM items",
-        "tags": [
-          "BOM Items"
-        ]
-      }
-    },
     "/api/v1/bom-items/material-density": {
       "get": {
         "operationId": "BOMItemsController_getMaterialDensity_v1",
@@ -14122,29 +13995,6 @@
           }
         ],
         "summary": "Measure a 3D file (volume, surface, bounding box) before its process is known",
-        "tags": [
-          "BOM Items"
-        ]
-      }
-    },
-    "/api/v1/bom-items/process-step-file": {
-      "post": {
-        "operationId": "BOMItemsController_processStepFile_v1",
-        "parameters": [],
-        "responses": {
-          "201": {
-            "description": "Assembly BOM item created"
-          },
-          "400": {
-            "description": "Invalid file or CAD engine error"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Process STEP file and create a single assembly BOM item",
         "tags": [
           "BOM Items"
         ]
@@ -14541,41 +14391,6 @@
         ]
       }
     },
-    "/api/v1/bom-items/{id}/cad-analyses": {
-      "post": {
-        "operationId": "BOMItemsController_analyzeBOMItemCAD_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "CAD analysis completed successfully"
-          },
-          "400": {
-            "description": "No 3D file found or invalid request"
-          },
-          "500": {
-            "description": "CAD analysis failed"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Perform advanced CAD analysis on BOM item",
-        "tags": [
-          "BOM Items"
-        ]
-      }
-    },
     "/api/v1/bom-items/{id}/cad-analysis": {
       "get": {
         "operationId": "BOMItemsController_getBOMItemCADAnalysis_v1",
@@ -14603,43 +14418,6 @@
           }
         ],
         "summary": "Get CAD analysis results for BOM item",
-        "tags": [
-          "BOM Items"
-        ]
-      }
-    },
-    "/api/v1/bom-items/{id}/cad-analysis/history": {
-      "get": {
-        "operationId": "BOMItemsController_getBOMItemAnalysisHistory_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "limit",
-            "required": true,
-            "schema": {
-              "type": "number"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Analysis history retrieved successfully"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Get CAD analysis history for BOM item",
         "tags": [
           "BOM Items"
         ]
@@ -14760,98 +14538,6 @@
         ]
       }
     },
-    "/api/v1/bom-items/{id}/calculator-inputs": {
-      "post": {
-        "operationId": "BOMItemsController_resolveCalculatorInputs_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/CalculatorInputsRequestDto"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Inputs, their sources, lookup rows, and anything unresolved"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Resolve a reference calculator inputs for this part from the cost engine run",
-        "tags": [
-          "BOM Items"
-        ]
-      }
-    },
-    "/api/v1/bom-items/{id}/candidate-routes": {
-      "get": {
-        "operationId": "BOMItemsController_getCandidateRoutes_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "batchSize",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "location",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "productionLifeYears",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Candidate route comparison returned"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Compare feasible manufacturing routes across blank types (sheet, bar, billet)",
-        "tags": [
-          "BOM Items"
-        ]
-      }
-    },
     "/api/v1/bom-items/{id}/cost-override": {
       "post": {
         "operationId": "BOMItemsController_setCostOverride_v1",
@@ -14968,46 +14654,6 @@
           }
         ],
         "summary": "The part's applied cost as a table: cost objects (part, material, process groups, processes, logistics, procured parts, tooling) by column, in USD",
-        "tags": [
-          "BOM Items"
-        ]
-      }
-    },
-    "/api/v1/bom-items/{id}/custom-route-applications": {
-      "post": {
-        "description": "Takes a real, already-engine-computed route (by cutting method) and writes only the processLines the user selected, in their chosen order. Rejects any requested process not present in the real computed set — never fabricates a cost line.",
-        "operationId": "BOMItemsController_applyCustomRoute_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ApplyCustomRouteDto"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "description": "Process cost records written for the custom route"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Write process cost records from a dynamically-assembled Workflow Builder route",
         "tags": [
           "BOM Items"
         ]
@@ -15193,45 +14839,6 @@
         ]
       }
     },
-    "/api/v1/bom-items/{id}/drawing-analyses": {
-      "post": {
-        "operationId": "BOMItemsController_analyzeDrawing_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BOMItemResponseDto"
-                }
-              }
-            },
-            "description": "Drawing analysis complete"
-          },
-          "400": {
-            "description": "No 2D file found for this item, or it is not a PDF"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Re-run drawing intelligence extraction on the stored 2D file and update drawing_intelligence in DB",
-        "tags": [
-          "BOM Items"
-        ]
-      }
-    },
     "/api/v1/bom-items/{id}/drawing-reading": {
       "get": {
         "operationId": "BOMItemsController_getDrawingReading_v1",
@@ -15283,35 +14890,6 @@
           }
         ],
         "summary": "Keep what the reading of the part's drawing states with the part: { tolerances, generalTolerance, holes, unsure, material, shape }",
-        "tags": [
-          "BOM Items"
-        ]
-      }
-    },
-    "/api/v1/bom-items/{id}/dxf-content": {
-      "get": {
-        "operationId": "BOMItemsController_getDxfContent_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Raw DXF content"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Download decompressed DXF content for browser rendering",
         "tags": [
           "BOM Items"
         ]
@@ -15407,35 +14985,6 @@
           }
         ],
         "summary": "Set Manual tolerances of one feature instance: { values: { category: number | null } }, null returns the category to Auto",
-        "tags": [
-          "BOM Items"
-        ]
-      }
-    },
-    "/api/v1/bom-items/{id}/file-url/dxf": {
-      "get": {
-        "operationId": "BOMItemsController_getDxfFileUrl_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Signed URL generated successfully"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Get signed URL for BOM item DXF drawing",
         "tags": [
           "BOM Items"
         ]
@@ -15919,64 +15468,6 @@
           }
         ],
         "summary": "Features the primary process leaves short of their required tolerances (or cannot form), with the machining operations able to finish each",
-        "tags": [
-          "BOM Items"
-        ]
-      }
-    },
-    "/api/v1/bom-items/{id}/manufacturing-implications": {
-      "get": {
-        "operationId": "BOMItemsController_getManufacturingImplications_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Implications derived from drawing-confirmed data"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Get deterministic manufacturing implications from drawing intelligence",
-        "tags": [
-          "BOM Items"
-        ]
-      }
-    },
-    "/api/v1/bom-items/{id}/material-intelligence": {
-      "get": {
-        "operationId": "BOMItemsController_getMaterialIntelligence_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Material candidates returned"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Return top-3 material candidates scored against geometry and family",
         "tags": [
           "BOM Items"
         ]
@@ -17530,35 +17021,6 @@
           }
         ],
         "summary": "Recalculate all costs for a BOM (triggered on save)",
-        "tags": [
-          "BOMs"
-        ]
-      }
-    },
-    "/api/v1/boms/{id}/cost-report": {
-      "get": {
-        "operationId": "BOMsController_getCostReport_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Cost report generated successfully"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Get comprehensive cost report for a BOM",
         "tags": [
           "BOMs"
         ]

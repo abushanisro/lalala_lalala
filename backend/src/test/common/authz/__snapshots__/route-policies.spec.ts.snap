@@ -80,9 +80,7 @@ org:viewer      GET /api/v1/bom-items/:id/analysis-status  BOMItemsController.ge
 org:viewer      GET /api/v1/bom-items/:id/blank-model  BOMItemsController.getBlankModel
 org:viewer      GET /api/v1/bom-items/:id/blank-model/cost-comparison  BOMItemsController.getBlankCostComparison
 org:viewer      GET /api/v1/bom-items/:id/cad-analysis  BOMItemsController.getBOMItemCADAnalysis
-org:viewer      GET /api/v1/bom-items/:id/cad-analysis/history  BOMItemsController.getBOMItemAnalysisHistory
 org:viewer      GET /api/v1/bom-items/:id/calculator-field-overrides  CalculatorFieldOverridesController.list
-org:viewer      GET /api/v1/bom-items/:id/candidate-routes  BOMItemsController.getCandidateRoutes
 org:viewer      GET /api/v1/bom-items/:id/cost-summary  BOMItemsController.getCostSummary
 org:viewer      GET /api/v1/bom-items/:id/cost-table  BOMItemsController.getCostTable
 org:viewer      GET /api/v1/bom-items/:id/design-guidance  BOMItemsController.getDesignGuidance
@@ -90,11 +88,9 @@ org:member      GET /api/v1/bom-items/:id/dfm-reports  PartDfmReportsController.
 org:viewer      GET /api/v1/bom-items/:id/dfm-scores  BOMItemsController.getDFMScores
 org:viewer      GET /api/v1/bom-items/:id/draw-direction  BomItemDrawDirectionController.get
 org:viewer      GET /api/v1/bom-items/:id/drawing-reading  BOMItemsController.getDrawingReading
-org:viewer      GET /api/v1/bom-items/:id/dxf-content  BOMItemsController.getDxfContent
 org:viewer      GET /api/v1/bom-items/:id/dxf-content-legacy  BOMItemsController.getDxfContentLegacy
 org:viewer      GET /api/v1/bom-items/:id/feature-tolerances  BOMItemsController.getFeatureTolerances
 org:viewer      GET /api/v1/bom-items/:id/file-url/:fileType  BOMItemsController.getFileUrl
-org:viewer      GET /api/v1/bom-items/:id/file-url/dxf  BOMItemsController.getDxfFileUrl
 org:viewer      GET /api/v1/bom-items/:id/file-url/original  BOMItemsController.getOriginalFileUrl
 org:viewer      GET /api/v1/bom-items/:id/fill-simulation-inputs  BomItemFillSimulationController.inputs
 org:viewer      GET /api/v1/bom-items/:id/forging-dfm  BOMItemsController.getForgingDfm
@@ -102,8 +98,6 @@ org:viewer      GET /api/v1/bom-items/:id/gdt-analysis  BOMItemsController.getGd
 org:viewer      GET /api/v1/bom-items/:id/inspection-plan  InspectionPlanController.plan
 org:viewer      GET /api/v1/bom-items/:id/machining-dfm  BOMItemsController.getMachiningDfm
 org:viewer      GET /api/v1/bom-items/:id/machining-need  BOMItemsController.getMachiningNeed
-org:viewer      GET /api/v1/bom-items/:id/manufacturing-implications  BOMItemsController.getManufacturingImplications
-org:viewer      GET /api/v1/bom-items/:id/material-intelligence  BOMItemsController.getMaterialIntelligence
 org:viewer      GET /api/v1/bom-items/:id/material-strengths  BOMItemsController.getMaterialStrengths
 org:viewer      GET /api/v1/bom-items/:id/material-usage  BOMItemsController.getMaterialUsage
 org:viewer      GET /api/v1/bom-items/:id/model-preview  ModelPreviewsController.get
@@ -121,12 +115,10 @@ org:viewer      GET /api/v1/bom-items/:id/sand-variable-overrides  SandVariableO
 org:viewer      GET /api/v1/bom-items/:id/secondary-processes  BOMItemsController.getSecondaryProcesses
 org:viewer      GET /api/v1/bom-items/:id/time-actuals  TimeActualsController.list
 org:viewer      GET /api/v1/bom-items/:id/true-nest  BOMItemsController.getTrueNest
-org:viewer      GET /api/v1/bom-items/analysis-version  BOMItemsController.getAnalysisVersion
 org:viewer      GET /api/v1/bom-items/autofill-analysis-jobs/:jobId  BOMItemsController.getAnalyzeForAutoFillStatus
 org:viewer      GET /api/v1/bom-items/material-density  BOMItemsController.getMaterialDensity
 org:viewer      GET /api/v1/boms  BOMsController.findAll
 org:viewer      GET /api/v1/boms/:id  BOMsController.findOne
-org:viewer      GET /api/v1/boms/:id/cost-report  BOMsController.getCostReport
 org:viewer      GET /api/v1/cad-uploads/:id  CadUploadsController.get
 org:viewer      GET /api/v1/calculators  CalculatorsController.findAll
 org:viewer      GET /api/v1/calculators/:id  CalculatorsController.findOne
@@ -305,11 +297,7 @@ org:member      POST /api/v1/balloon-diagrams/:id/annotations  ProjectReportsCon
 org:member      POST /api/v1/benchmark-sessions  BenchmarkSessionsController.create
 org:member      POST /api/v1/bom-items  BOMItemsController.create
 org:member      POST /api/v1/bom-items/:id/analysis-runs  BOMItemsController.runAnalysis
-org:member      POST /api/v1/bom-items/:id/cad-analyses  BOMItemsController.analyzeBOMItemCAD
-org:member      POST /api/v1/bom-items/:id/calculator-inputs  BOMItemsController.resolveCalculatorInputs
 org:member      POST /api/v1/bom-items/:id/cost-override  BOMItemsController.setCostOverride
-org:member      POST /api/v1/bom-items/:id/custom-route-applications  BOMItemsController.applyCustomRoute
-org:member      POST /api/v1/bom-items/:id/drawing-analyses  BOMItemsController.analyzeDrawing
 org:member      POST /api/v1/bom-items/:id/files  BOMItemsController.uploadFiles
 org:member      POST /api/v1/bom-items/:id/fill-simulations  BomItemFillSimulationController.run
 org:member      POST /api/v1/bom-items/:id/generated-nc-programs  GeneratedNcProgramsController.create
@@ -324,11 +312,8 @@ org:member      POST /api/v1/bom-items/:id/route-applications  BOMItemsControlle
 org:member      POST /api/v1/bom-items/:id/sand-snapshots  SandSnapshotsController.create
 org:member      POST /api/v1/bom-items/:id/scenario-applications  BOMItemsController.applyScenario
 org:member      POST /api/v1/bom-items/:id/time-actuals  TimeActualsController.record
-org:member      POST /api/v1/bom-items/autofill-analyses  BOMItemsController.analyzeForAutoFill
 org:member      POST /api/v1/bom-items/autofill-analysis-jobs  BOMItemsController.startAnalyzeForAutoFill
-org:member      POST /api/v1/bom-items/cad-analysis-batches  BOMItemsController.batchAnalyzeCAD
 org:member      POST /api/v1/bom-items/measure-for-autofill  BOMItemsController.measureForAutoFill
-org:member      POST /api/v1/bom-items/process-step-file  BOMItemsController.processStepFile
 org:member      POST /api/v1/boms  BOMsController.create
 org:member      POST /api/v1/boms/:id/cost-recalculations  BOMsController.recalculateAllCosts
 org:member      POST /api/v1/cad-previews  CadPreviewsController.preview
