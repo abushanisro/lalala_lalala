@@ -731,19 +731,11 @@ Every route of the public API, grouped by resource. Generated from the reviewed 
 | PUT | `/api/v1/vendors/:id` | member | VendorsController.update |
 | GET | `/api/v1/vendors/:vendorId/contacts` | viewer | VendorsController.findContacts |
 | GET | `/api/v1/vendors/:vendorId/equipment` | viewer | VendorsController.findEquipment |
-| GET | `/api/v1/vendors/:vendorId/services` | viewer | VendorsController.findServices |
-| POST | `/api/v1/vendors/contacts` | member | VendorsController.createContact |
-| DELETE | `/api/v1/vendors/contacts/:id` | member | VendorsController.removeContact |
-| PUT | `/api/v1/vendors/contacts/:id` | member | VendorsController.updateContact |
 | POST | `/api/v1/vendors/equipment` | member | VendorsController.createEquipment |
-| GET | `/api/v1/vendors/equipment-types` | viewer | VendorsController.getEquipmentTypes |
 | DELETE | `/api/v1/vendors/equipment/:id` | member | VendorsController.removeEquipment |
 | PUT | `/api/v1/vendors/equipment/:id` | member | VendorsController.updateEquipment |
 | POST | `/api/v1/vendors/imports` | member | VendorsController.uploadCsv |
 | POST | `/api/v1/vendors/matches` | member | VendorsController.matchForPart |
-| POST | `/api/v1/vendors/services` | member | VendorsController.createService |
-| DELETE | `/api/v1/vendors/services/:id` | member | VendorsController.removeService |
-| PUT | `/api/v1/vendors/services/:id` | member | VendorsController.updateService" |
 
 ---
 

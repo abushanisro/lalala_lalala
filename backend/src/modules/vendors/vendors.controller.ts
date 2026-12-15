@@ -26,10 +26,6 @@ import {
   QueryVendorsDto,
   CreateVendorEquipmentDto,
   UpdateVendorEquipmentDto,
-  CreateVendorServiceDto,
-  UpdateVendorServiceDto,
-  CreateVendorContactDto,
-  UpdateVendorContactDto,
 } from './dto/vendor.dto';
 import { MatchVendorsDto } from './dto/match-vendors.dto';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
@@ -78,14 +74,6 @@ export class VendorsController {
     @CurrentOrganization() organizationId: string,
   ) {
     return this.vendorsService.importFromCsv(file, user.id, token, organizationId);
-  }
-
-  @OrgRole('viewer')
-  @Get('equipment-types')
-  @ApiOperation({ summary: 'Get all unique equipment types' })
-  @ApiResponse({ status: 200, description: 'Equipment types retrieved successfully' })
-  async getEquipmentTypes(@CurrentUser() user: User, @AccessToken() token: string) {
-    return this.vendorsService.getEquipmentTypes(user.id, token);
   }
 
   @Post('matches')
@@ -192,42 +180,6 @@ export class VendorsController {
   }
 
   // ============================================================================
-  // VENDOR SERVICES ENDPOINTS
-  // ============================================================================
-
-  @OrgRole('viewer')
-  @Get(':vendorId/services')
-  @ApiOperation({ summary: 'Get services for a vendor' })
-  @ApiResponse({ status: 200, description: 'Services retrieved successfully' })
-  async findServices(@Param('vendorId', ParseUUIDPipe) vendorId: string, @CurrentUser() user: User, @AccessToken() token: string) {
-    return this.vendorsService.findServices(vendorId, user.id, token);
-  }
-
-  @Post('services')
-  @ApiOperation({ summary: 'Add service to vendor' })
-  @ApiResponse({ status: 201, description: 'Service created successfully' })
-  async createService(@Body() createServiceDto: CreateVendorServiceDto, @CurrentUser() user: User, @AccessToken() token: string) {
-    return this.vendorsService.createService(createServiceDto, user.id, token);
-  }
-
-  @Put('services/:id')
-  @ApiOperation({ summary: 'Update service' })
-  @ApiResponse({ status: 200, description: 'Service updated successfully' })
-  @ApiResponse({ status: 404, description: 'Service not found' })
-  async updateService(@Param('id') id: string, @Body() updateServiceDto: UpdateVendorServiceDto, @CurrentUser() user: User, @AccessToken() token: string) {
-    return this.vendorsService.updateService(id, updateServiceDto, user.id, token);
-  }
-
-  @HttpCode(HttpStatus.NO_CONTENT)
-  @Delete('services/:id')
-  @ApiOperation({ summary: 'Delete service' })
-  @ApiResponse({ status: 200, description: 'Service deleted successfully' })
-  @ApiResponse({ status: 404, description: 'Service not found' })
-  async removeService(@Param('id') id: string, @CurrentUser() user: User, @AccessToken() token: string) {
-    return this.vendorsService.removeService(id, user.id, token);
-  }
-
-  // ============================================================================
   // VENDOR CONTACTS ENDPOINTS
   // ============================================================================
 
@@ -237,29 +189,5 @@ export class VendorsController {
   @ApiResponse({ status: 200, description: 'Contacts retrieved successfully' })
   async findContacts(@Param('vendorId', ParseUUIDPipe) vendorId: string, @CurrentUser() user: User, @AccessToken() token: string) {
     return this.vendorsService.findContacts(vendorId, user.id, token);
-  }
-
-  @Post('contacts')
-  @ApiOperation({ summary: 'Add contact to vendor' })
-  @ApiResponse({ status: 201, description: 'Contact created successfully' })
-  async createContact(@Body() createContactDto: CreateVendorContactDto, @CurrentUser() user: User, @AccessToken() token: string) {
-    return this.vendorsService.createContact(createContactDto, user.id, token);
-  }
-
-  @Put('contacts/:id')
-  @ApiOperation({ summary: 'Update contact' })
-  @ApiResponse({ status: 200, description: 'Contact updated successfully' })
-  @ApiResponse({ status: 404, description: 'Contact not found' })
-  async updateContact(@Param('id') id: string, @Body() updateContactDto: UpdateVendorContactDto, @CurrentUser() user: User, @AccessToken() token: string) {
-    return this.vendorsService.updateContact(id, updateContactDto, user.id, token);
-  }
-
-  @HttpCode(HttpStatus.NO_CONTENT)
-  @Delete('contacts/:id')
-  @ApiOperation({ summary: 'Delete contact' })
-  @ApiResponse({ status: 200, description: 'Contact deleted successfully' })
-  @ApiResponse({ status: 404, description: 'Contact not found' })
-  async removeContact(@Param('id') id: string, @CurrentUser() user: User, @AccessToken() token: string) {
-    return this.vendorsService.removeContact(id, user.id, token);
   }
 }
