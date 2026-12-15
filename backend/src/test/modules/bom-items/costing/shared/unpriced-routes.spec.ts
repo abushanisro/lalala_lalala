@@ -3,6 +3,7 @@
 // 2026-11-21) was applied with "Extrusion blow molding is not feasible for this part: the part could not be costed", and a sand or die-cast
 // part with no grade was a feasible route at $0.
 import { BomItemCostingService } from '../../../../../modules/bom-items/bom-item-costing.service';
+import { costGapsOf } from '../../../../../modules/bom-items/costing/shared/core/cost-gaps';
 import { ADDITIVE_DOMAINS } from '../../../../../modules/bom-items/costing/additive/additive-domain';
 import { additiveRouteFor } from '../../../../../modules/bom-items/costing/additive/additive-route-comparison';
 import { ASSEMBLY_ROUTES } from '../../../../../modules/bom-items/costing/assembly/assembly-route';
@@ -85,5 +86,10 @@ describe('unpricedReason', () => {
   it('another missing input gives the summary\'s own sentence (a part with no measured geometry)', () => {
     const why = 'The part has no measured volume or bounding box: press Apply Scenario (it extracts the CAD features first).';
     expect(unpricedReason({ scenarioReady: false, missingInputs: ['geometry'], warnings: [why] })).toBe(why);
+    // A sheet metal part before its scenario is applied: its warnings are withheld with its figures, and the reason is still named.
+    expect(unpricedReason({ scenarioReady: false, missingInputs: ['materialRecord'], warnings: [] }))
+      .toBe('its scenario has not been applied yet (press Apply Scenario: the material and the cost are then committed)');
+    expect(costGapsOf({ scenarioReady: false, missingInputs: ['materialRecord'], warnings: [], processLines: [] }))
+      .toEqual(['Not priced: its scenario has not been applied yet (press Apply Scenario: the material and the cost are then committed).']);
   });
 });

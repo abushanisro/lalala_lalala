@@ -435,6 +435,9 @@ export function isRouteDataComplete(lines: readonly RouteDataGapLine[]): boolean
 /** What each input the quote cannot be priced without says when the part lacks it (the unpriced summary's missingInputs). */
 const MISSING_INPUT_REASON: Readonly<Partial<Record<string, string>>> = {
   materialGrade: 'the part has no material grade (choose one in Material Grade, then Apply)',
+  // A sheet metal part's figures are withheld until its scenario is applied (bom-item-costing withholdCostsUntilScenarioApplied): the
+  // warnings that would say so are withheld with them, so the reason is named here.
+  materialRecord: 'its scenario has not been applied yet (press Apply Scenario: the material and the cost are then committed)',
 };
 
 /**
