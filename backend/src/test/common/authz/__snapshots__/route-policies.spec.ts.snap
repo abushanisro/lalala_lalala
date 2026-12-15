@@ -2,10 +2,8 @@
 
 exports[`route authorization inventory matches the reviewed route-policy table 1`] = `
 "org:member      DELETE /api/v1/balloon-diagrams/:diagramId/annotations/:annotationId  ProjectReportsController.deleteAnnotation
-org:member      DELETE /api/v1/balloon-diagrams/:id  ProjectReportsController.deleteBalloonDiagram
 org:member      DELETE /api/v1/benchmark-sessions/:id  BenchmarkSessionsController.remove
 org:viewer      DELETE /api/v1/bom-item-stars/:bomItemId  BomItemStarsController.unstar
-org:member      DELETE /api/v1/bom-items/:bomItemId/process-specifications  ProcessPlanningController.deleteSpecifications
 org:member      DELETE /api/v1/bom-items/:id  BOMItemsController.remove
 org:member      DELETE /api/v1/bom-items/:id/blank-model  BOMItemsController.removeBlankModel
 org:member      DELETE /api/v1/bom-items/:id/calculator-field-overrides  CalculatorFieldOverridesController.clear
@@ -18,7 +16,6 @@ org:member      DELETE /api/v1/bom-items/:id/time-actuals/:actualId  TimeActuals
 org:member      DELETE /api/v1/boms/:id  BOMsController.remove
 org:admin       DELETE /api/v1/calculators/:id  CalculatorsController.remove
 org:admin       DELETE /api/v1/calculators/:id/fields/:fieldId  CalculatorsController.removeField
-org:admin       DELETE /api/v1/calculators/:id/formulas/:formulaId  CalculatorsController.removeFormula
 org:member      DELETE /api/v1/child-part-costs/:id  ChildPartCostController.remove
 org:member      DELETE /api/v1/copilot/memory  CopilotController.clearMemory
 org:member      DELETE /api/v1/copilot/memory/preferences  CopilotController.deleteMemoryItem
@@ -46,7 +43,6 @@ org:member      DELETE /api/v1/production-subtasks/:id  ProductionPlanningContro
 org:member      DELETE /api/v1/projects/:id  ProjectsController.remove
 org:member      DELETE /api/v1/projects/:id/team/:memberId  ProjectsController.removeTeamMember
 org:member      DELETE /api/v1/quality-inspections/:id  QualityControlController.deleteInspection
-org:member      DELETE /api/v1/quality-inspections/:id/detailed-report  QualityControlController.deleteDetailedInspectionReport
 org:admin       DELETE /api/v1/quote-rates/:location  QuoteRatesController.clear
 org:member      DELETE /api/v1/raw-material-costs/:id  RawMaterialCostController.delete
 org:admin       DELETE /api/v1/raw-materials  RawMaterialsController.removeAll
@@ -60,7 +56,6 @@ org:member      DELETE /api/v1/tooling-costs/:id  ToolingCostController.delete
 org:member      DELETE /api/v1/vave-projects/:id  VaveController.deleteProject
 org:member      DELETE /api/v1/vave-projects/:id/bom/:itemId  VaveController.deleteBomItem
 org:member      DELETE /api/v1/vave-projects/:id/ideas/:ideaId  VaveController.deleteIdea
-org:member      DELETE /api/v1/vave-projects/:id/should-costs/:costId  VaveController.deleteShouldCost
 org:admin       DELETE /api/v1/vendors  VendorsController.removeAll
 org:member      DELETE /api/v1/vendors/:id  VendorsController.remove
 org:member      DELETE /api/v1/vendors/contacts/:id  VendorsController.removeContact
@@ -78,7 +73,6 @@ org:viewer      GET /api/v1/ai-usage-totals  AiUsageController.summary
 org:admin       GET /api/v1/audit-events  AuditController.list
 authenticated   GET /api/v1/auth/me  AuthController.me
 authenticated   GET /api/v1/auth/session  SessionController.status
-org:viewer      GET /api/v1/balloon-diagrams/:id  ProjectReportsController.getBalloonDiagram
 org:viewer      GET /api/v1/benchmark-sessions  BenchmarkSessionsController.findAll
 org:viewer      GET /api/v1/benchmark-sessions/:id  BenchmarkSessionsController.findOne
 org:viewer      GET /api/v1/bom-item-stars  BomItemStarsController.list
@@ -139,8 +133,6 @@ org:viewer      GET /api/v1/boms/:id/cost-report  BOMsController.getCostReport
 org:viewer      GET /api/v1/cad-uploads/:id  CadUploadsController.get
 org:viewer      GET /api/v1/calculators  CalculatorsController.findAll
 org:viewer      GET /api/v1/calculators/:id  CalculatorsController.findOne
-org:viewer      GET /api/v1/calculators/:id/fields  CalculatorsController.getFields
-org:viewer      GET /api/v1/calculators/:id/formulas  CalculatorsController.getFormulas
 org:viewer      GET /api/v1/casting-analyses  SandCastingController.list
 org:viewer      GET /api/v1/casting-analyses/:id  SandCastingController.get
 org:viewer      GET /api/v1/casting-analyses/:id/meshes  SandCastingController.mesh
@@ -165,7 +157,6 @@ org:viewer      GET /api/v1/intake-chats/:id  IntakeChatsController.get
 org:viewer      GET /api/v1/labour-rates  LHRController.findAll
 org:viewer      GET /api/v1/labour-rates/:id  LHRController.findOne
 org:viewer      GET /api/v1/labour-rates/benchmark  LHRController.getBenchmarkRates
-org:viewer      GET /api/v1/labour-rates/code/:labourCode  LHRController.findByLabourCode
 org:viewer      GET /api/v1/labour-rates/count  LHRController.count
 org:viewer      GET /api/v1/labour-rates/effective-rate  LHRController.getEffectiveRate
 org:viewer      GET /api/v1/machine-rates  MHRController.findAll
@@ -175,7 +166,6 @@ org:viewer      GET /api/v1/machine-rates/:id/reference-detail  MHRController.ge
 org:viewer      GET /api/v1/machine-rates/benchmark  MHRController.getBenchmarkRates
 org:viewer      GET /api/v1/machine-rates/categories  MHRController.getCategories
 org:viewer      GET /api/v1/machine-rates/categories-with-class  MHRController.getCategoriesWithClass
-org:viewer      GET /api/v1/machine-rates/currencies  MHRController.getCurrencies
 org:viewer      GET /api/v1/machine-rates/locations  MHRController.getLocations
 org:viewer      GET /api/v1/machine-rates/manufacturer-countries  MHRController.getManufacturerCountries
 org:viewer      GET /api/v1/machine-rates/picker  MHRController.findPickerRows
@@ -259,7 +249,6 @@ org:viewer      GET /api/v1/raw-materials/:id/stock-prices  RawMaterialsControll
 org:viewer      GET /api/v1/raw-materials/aliases  RawMaterialsController.getAliases
 org:viewer      GET /api/v1/raw-materials/enhanced  RawMaterialsController.getEnhancedMaterials
 org:viewer      GET /api/v1/raw-materials/filter-options  RawMaterialsController.getFilterOptions
-org:viewer      GET /api/v1/raw-materials/grouped  RawMaterialsController.getGrouped
 org:viewer      GET /api/v1/raw-materials/process-material-groups  RawMaterialsController.getProcessMaterialGroups
 org:viewer      GET /api/v1/raw-materials/stated-match  RawMaterialsController.matchStated
 org:viewer      GET /api/v1/raw-materials/stock-forms  RawMaterialsController.stockForms
@@ -357,7 +346,6 @@ org:member      POST /api/v1/cad-uploads/:id/drawing-readings  CadUploadsControl
 org:admin       POST /api/v1/calculators  CalculatorsController.create
 org:member      POST /api/v1/calculators/:id/execute  CalculatorsController.execute
 org:admin       POST /api/v1/calculators/:id/fields  CalculatorsController.createField
-org:admin       POST /api/v1/calculators/:id/formulas  CalculatorsController.createFormula
 org:member      POST /api/v1/calculators/sheet-metal/lookups  CalculatorsController.sheetMetalLookup
 org:member      POST /api/v1/casting-analyses  SandCastingController.request
 org:member      POST /api/v1/child-part-costs  ChildPartCostController.create
@@ -393,12 +381,10 @@ authenticated   POST /api/v1/organizations  OrganizationsController.create
 org:admin       POST /api/v1/organizations/:id/members  OrganizationsController.invite
 org:admin       POST /api/v1/organizations/:id/workspaces  OrganizationsController.createWorkspace
 org:member      POST /api/v1/packaging-logistics-costs  PackagingLogisticsCostController.create
-org:member      POST /api/v1/packaging-logistics-costs/totals  PackagingLogisticsCostController.getBulkTotalCosts
 org:member      POST /api/v1/pdf-documents/dimension-extractions  PDFProcessingController.extractDimensionsFromPDF
 org:member      POST /api/v1/pdf-documents/validations  PDFProcessingController.validatePDF
 org:member      POST /api/v1/process-costs  ProcessCostController.create
 org:member      POST /api/v1/process-costs/calculations  ProcessCostController.calculateOnly
-org:member      POST /api/v1/process-costs/totals  ProcessCostController.getBulkTotalCosts
 org:member      POST /api/v1/process-specifications  ProcessPlanningController.upsertSpecifications
 org:admin       POST /api/v1/processes  ProcessesController.create
 org:admin       POST /api/v1/processes/:processId/reference-tables  ProcessesController.createReferenceTable
@@ -407,7 +393,6 @@ org:admin       POST /api/v1/processes/calculator-mappings/imports  ProcessesCon
 org:admin       POST /api/v1/processes/reference-tables/:tableId/row-batches  ProcessesController.bulkUpdateTableRows
 org:admin       POST /api/v1/processes/reference-tables/:tableId/rows  ProcessesController.createTableRow
 org:member      POST /api/v1/procured-parts-costs  ProcuredPartsCostController.create
-org:member      POST /api/v1/procured-parts-costs/totals  ProcuredPartsCostController.getBulkTotalCosts
 org:member      POST /api/v1/production-entries  ProductionEntryController.create
 org:member      POST /api/v1/production-lots  ProductionPlanningController.createProductionLot
 org:member      POST /api/v1/production-lots/:id/cleanup-materials  ProductionPlanningController.cleanupLotMaterials
@@ -429,7 +414,6 @@ org:member      POST /api/v1/quality-inspections/:id/detailed-report  QualityCon
 org:member      POST /api/v1/quality-inspections/:id/reject  QualityControlController.rejectInspection
 org:member      POST /api/v1/quality-inspections/:id/reset  QualityControlController.resetInspectionStatus
 org:member      POST /api/v1/raw-material-costs  RawMaterialCostController.create
-org:member      POST /api/v1/raw-material-costs/totals  RawMaterialCostController.getBulkTotalCosts
 org:admin       POST /api/v1/raw-materials  RawMaterialsController.create
 org:member      POST /api/v1/raw-materials/classes  RawMaterialsController.materialClasses
 org:admin       POST /api/v1/raw-materials/imports  RawMaterialsController.uploadExcel
@@ -447,14 +431,11 @@ org:member      POST /api/v1/supplier-nominations/:id/vendors  SupplierNominatio
 org:member      POST /api/v1/supplier-nominations/:nominationId/part-cost-analyses/:bomItemId  SupplierNominationsController.initializePartWiseCostAnalysis
 org:member      POST /api/v1/supplier-nominations/:nominationId/vendor-ratings/:vendorId  SupplierNominationsController.initializeVendorRatingMatrix
 org:member      POST /api/v1/tooling-costs  ToolingCostController.create
-org:member      POST /api/v1/tooling-costs/totals  ToolingCostController.getBulkTotalCosts
 org:member      POST /api/v1/vave-bom-analyses  VaveAiController.bomAnalysis
 org:member      POST /api/v1/vave-projects  VaveController.createProject
 org:member      POST /api/v1/vave-projects/:id/ai/cost-analysis  VaveAiController.costAnalysis
 org:member      POST /api/v1/vave-projects/:id/ai/ideation  VaveAiController.ideation
-org:member      POST /api/v1/vave-projects/:id/bom  VaveController.createBomItem
 org:member      POST /api/v1/vave-projects/:id/bom/batches  VaveController.bulkImportBom
-org:member      POST /api/v1/vave-projects/:id/ideas  VaveController.createIdea
 org:member      POST /api/v1/vave-projects/:id/ideas/batches  VaveController.bulkCreateIdeas
 org:member      POST /api/v1/vave-projects/:id/should-cost-estimates/:itemId  VaveAiController.shouldCost
 org:member      POST /api/v1/vave-projects/:id/should-costs  VaveController.upsertShouldCost
@@ -466,10 +447,8 @@ org:member      POST /api/v1/vendors/matches  VendorsController.matchForPart
 org:member      POST /api/v1/vendors/services  VendorsController.createService
 org:member      PUT /api/v1/ai-usage-chats/:chatId  AiUsageChatsController.link
 org:member      PUT /api/v1/balloon-diagrams/:diagramId/annotations/:annotationId  ProjectReportsController.updateAnnotation
-org:member      PUT /api/v1/balloon-diagrams/:id  ProjectReportsController.updateBalloonDiagram
 org:member      PUT /api/v1/benchmark-sessions/:id  BenchmarkSessionsController.update
 org:viewer      PUT /api/v1/bom-item-stars/:bomItemId  BomItemStarsController.star
-org:member      PUT /api/v1/bom-items/:bomItemId/process-specifications  ProcessPlanningController.updateSpecifications
 org:member      PUT /api/v1/bom-items/:id  BOMItemsController.update
 org:member      PUT /api/v1/bom-items/:id/blank-model  BOMItemsController.putBlankModel
 org:member      PUT /api/v1/bom-items/:id/calculator-field-overrides  CalculatorFieldOverridesController.set
@@ -483,7 +462,6 @@ org:member      PUT /api/v1/bom-items/:id/tolerance-policy  BOMItemsController.s
 org:member      PUT /api/v1/boms/:id  BOMsController.update
 org:admin       PUT /api/v1/calculators/:id  CalculatorsController.update
 org:admin       PUT /api/v1/calculators/:id/fields/:fieldId  CalculatorsController.updateField
-org:admin       PUT /api/v1/calculators/:id/formulas/:formulaId  CalculatorsController.updateFormula
 org:member      PUT /api/v1/child-part-costs/:id  ChildPartCostController.update
 org:admin       PUT /api/v1/exchange-rates/:currency  FxController.setExchangeRate
 org:viewer      PUT /api/v1/intake-chats/:id  IntakeChatsController.keep
@@ -509,7 +487,6 @@ org:member      PUT /api/v1/projects/:id/team/:memberId  ProjectsController.upda
 org:member      PUT /api/v1/quality-inspections/:id  QualityControlController.updateInspection
 org:admin       PUT /api/v1/quote-rates/:location  QuoteRatesController.set
 org:member      PUT /api/v1/raw-material-costs/:id  RawMaterialCostController.update
-org:admin       PUT /api/v1/raw-materials/:id  RawMaterialsController.update
 org:admin       PUT /api/v1/raw-materials/:id/editor  RawMaterialsController.saveEditor
 org:member      PUT /api/v1/remarks/:id  RemarkController.updateRemark
 org:member      PUT /api/v1/remarks/comments/:commentId  RemarkController.updateComment

@@ -70,13 +70,6 @@ export const RemarksApi = {
   },
 
   /**
-   * Get remarks for a BOM part
-   */
-  getRemarksByBomPart: async (bomPartId: string): Promise<Remark[]> => {
-    return apiClient.get(`/remarks/bom-part/${bomPartId}`);
-  },
-
-  /**
    * Create a new remark
    */
   createRemark: async (data: CreateRemarkRequest): Promise<Remark> => {
@@ -102,39 +95,5 @@ export const RemarksApi = {
    */
   getRemarkById: async (remarkId: string): Promise<Remark> => {
     return apiClient.get(`/remarks/${remarkId}`);
-  },
-
-  /**
-   * Assign remark to user
-   */
-  assignRemark: async (remarkId: string, userId: string): Promise<Remark> => {
-    return apiClient.put(`/remarks/${remarkId}/assign`, {
-      assigned_to: userId
-    });
-  },
-
-  /**
-   * Resolve a remark
-   */
-  resolveRemark: async (remarkId: string, resolution: string): Promise<Remark> => {
-    return apiClient.put(`/remarks/${remarkId}/resolve`, {
-      resolution,
-      status: 'resolved'
-    });
-  },
-
-  /**
-   * Get remarks by status
-   */
-  getRemarksByStatus: async (status: string, lotId?: string): Promise<Remark[]> => {
-    const params = lotId ? { lot_id: lotId } : {};
-    return apiClient.get(`/remarks/status/${status}`, { params });
-  },
-
-  /**
-   * Get remarks assigned to user
-   */
-  getRemarksByAssignee: async (userId: string): Promise<Remark[]> => {
-    return apiClient.get(`/remarks/assigned/${userId}`);
   }
 };

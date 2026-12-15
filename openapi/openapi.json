@@ -726,18 +726,6 @@
         ],
         "type": "object"
       },
-      "BulkBomItemIdsDto": {
-        "properties": {
-          "bomItemIds": {
-            "items": {
-              "type": "string"
-            },
-            "maxItems": 500,
-            "type": "array"
-          }
-        },
-        "type": "object"
-      },
       "BulkCreateVaveIdeasDto": {
         "properties": {
           "ideas": {
@@ -10485,23 +10473,6 @@
         ],
         "type": "object"
       },
-      "UpdateBalloonDiagramDto": {
-        "properties": {
-          "cad_file_path": {
-            "description": "CAD file path",
-            "type": "string"
-          },
-          "diagram_data": {
-            "description": "Diagram data including annotations and dimensions",
-            "type": "object"
-          },
-          "name": {
-            "description": "Diagram name",
-            "type": "string"
-          }
-        },
-        "type": "object"
-      },
       "UpdateBenchmarkSessionDto": {
         "properties": {
           "bomCount": {
@@ -10798,77 +10769,6 @@
           "fieldName",
           "displayLabel",
           "fieldType"
-        ],
-        "type": "object"
-      },
-      "UpdateFormulaDto": {
-        "properties": {
-          "decimalPlaces": {
-            "type": "number"
-          },
-          "dependsOnFields": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          },
-          "dependsOnFormulas": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          },
-          "description": {
-            "type": "string"
-          },
-          "displayFormat": {
-            "enum": [
-              "number",
-              "currency",
-              "percentage"
-            ],
-            "type": "string"
-          },
-          "displayInResults": {
-            "type": "boolean"
-          },
-          "displayLabel": {
-            "type": "string"
-          },
-          "executionOrder": {
-            "type": "number"
-          },
-          "formulaExpression": {
-            "type": "string"
-          },
-          "formulaName": {
-            "type": "string"
-          },
-          "formulaType": {
-            "enum": [
-              "expression",
-              "multi_step",
-              "conditional"
-            ],
-            "type": "string"
-          },
-          "isPrimaryResult": {
-            "type": "boolean"
-          },
-          "outputUnit": {
-            "type": "string"
-          },
-          "resultGroup": {
-            "type": "string"
-          },
-          "visualFormula": {
-            "type": "object"
-          }
-        },
-        "required": [
-          "formulaName",
-          "displayLabel",
-          "formulaExpression"
         ],
         "type": "object"
       },
@@ -11496,49 +11396,6 @@
         },
         "type": "object"
       },
-      "UpdateProcessPlanningSpecDto": {
-        "properties": {
-          "coatingSpecification": {
-            "description": "Coating specification",
-            "example": "Black Anodize Type II",
-            "type": "string"
-          },
-          "hardness": {
-            "description": "Hardness requirement",
-            "example": "45-50 HRC",
-            "type": "string"
-          },
-          "heatTreatment": {
-            "description": "Heat treatment specification",
-            "example": "As Required",
-            "type": "string"
-          },
-          "manufacturingMethod": {
-            "description": "Manufacturing method",
-            "example": "CNC Machining",
-            "type": "string"
-          },
-          "specialInstructions": {
-            "description": "Special manufacturing instructions",
-            "type": "string"
-          },
-          "surfaceFinish": {
-            "description": "Surface finish requirement",
-            "example": "Ra 3.2 μm",
-            "type": "string"
-          },
-          "toleranceGrade": {
-            "description": "Tolerance grade specification",
-            "example": "IT8",
-            "type": "string"
-          },
-          "toolingRequired": {
-            "description": "Required tooling",
-            "type": "string"
-          }
-        },
-        "type": "object"
-      },
       "UpdateProcessSubtaskDto": {
         "properties": {},
         "type": "object"
@@ -11888,235 +11745,6 @@
           "uom": {
             "description": "Unit of measure",
             "type": "string"
-          }
-        },
-        "type": "object"
-      },
-      "UpdateRawMaterialDto": {
-        "properties": {
-          "application": {
-            "example": "Industrial",
-            "type": "string"
-          },
-          "astm_standard": {
-            "example": "ASTM A240",
-            "type": "string"
-          },
-          "clampingPressureMpa": {
-            "example": 49.4,
-            "type": "number"
-          },
-          "cost": {
-            "example": 1.53,
-            "type": "number"
-          },
-          "costChina": {
-            "example": 1.53,
-            "type": "number"
-          },
-          "costEEurope": {
-            "example": 2.03,
-            "type": "number"
-          },
-          "costFrance": {
-            "example": 2.03,
-            "type": "number"
-          },
-          "costGermany": {
-            "example": 2.03,
-            "type": "number"
-          },
-          "costIndia": {
-            "example": 1.53,
-            "type": "number"
-          },
-          "costMexico": {
-            "example": 1.2,
-            "type": "number"
-          },
-          "costUsa": {
-            "example": 3.05,
-            "type": "number"
-          },
-          "costWEurope": {
-            "example": 2.03,
-            "type": "number"
-          },
-          "country": {
-            "example": "India",
-            "type": "string"
-          },
-          "currency": {
-            "enum": [
-              "INR",
-              "USD",
-              "EUR",
-              "CNY",
-              "GBP"
-            ],
-            "example": "USD",
-            "type": "string"
-          },
-          "cutCode": {
-            "description": "Cutting parameter code from material library",
-            "example": 51.31,
-            "type": "number"
-          },
-          "density": {
-            "description": "Density in g/cm³",
-            "example": 7.85,
-            "type": "number"
-          },
-          "densityKgM3": {
-            "example": 1040,
-            "type": "number"
-          },
-          "din_standard": {
-            "example": "DIN 1.4301",
-            "type": "string"
-          },
-          "ejectDeflectionTempC": {
-            "example": 85,
-            "type": "number"
-          },
-          "en_standard": {
-            "example": "EN 10088-2",
-            "type": "string"
-          },
-          "hardness": {
-            "description": "Hardness value in the units of hardness_system",
-            "example": 30,
-            "type": "number"
-          },
-          "hardnessSystem": {
-            "description": "Brinell, Rockwell, Vickers, Shore",
-            "example": "Brinell",
-            "type": "string"
-          },
-          "jis_standard": {
-            "example": "JIS SUS304",
-            "type": "string"
-          },
-          "lankfordCoefficientR": {
-            "description": "Lankford (normal anisotropy) coefficient R",
-            "example": 0.71,
-            "type": "number"
-          },
-          "location": {
-            "example": "Warehouse A",
-            "type": "string"
-          },
-          "material": {
-            "example": "Acrylonitrile Butadiene Styrene",
-            "type": "string"
-          },
-          "materialDescription": {
-            "example": "High-grade stainless steel for industrial applications",
-            "type": "string"
-          },
-          "materialGrade": {
-            "example": "ABS",
-            "type": "string"
-          },
-          "materialGroup": {
-            "example": "Plastic & Rubber",
-            "type": "string"
-          },
-          "materialType": {
-            "example": "Stainless Steel",
-            "type": "string"
-          },
-          "matlState": {
-            "example": "Solid",
-            "type": "string"
-          },
-          "meltingTempC": {
-            "example": 240,
-            "type": "number"
-          },
-          "millingSpeedMMin": {
-            "description": "Recommended milling cutting speed (m/min), where sourced",
-            "example": 12.5,
-            "type": "number"
-          },
-          "moldTempC": {
-            "example": 70,
-            "type": "number"
-          },
-          "regrinding": {
-            "example": "Yes",
-            "type": "string"
-          },
-          "regrindingPercentage": {
-            "example": 10,
-            "type": "number"
-          },
-          "scrapFactor": {
-            "description": "Scrap/yield-loss fraction (0-1)",
-            "example": 0.09,
-            "type": "number"
-          },
-          "shape": {
-            "enum": [
-              "GRANULES",
-              "PELLETS",
-              "POWDER",
-              "FLAKES",
-              "SHEETS",
-              "RODS",
-              "TUBES",
-              "PROFILES",
-              "INGOTS",
-              "BARS",
-              "PLATES",
-              "COILS",
-              "WIRE",
-              "FOAM",
-              "LIQUID"
-            ],
-            "example": "GRANULES",
-            "type": "string"
-          },
-          "shearing_strength": {
-            "description": "Shearing Strength in MPa",
-            "example": 315,
-            "type": "number"
-          },
-          "specificHeatMelt": {
-            "example": 1.8,
-            "type": "number"
-          },
-          "stockForm": {
-            "example": "Sheet",
-            "type": "string"
-          },
-          "strainHardeningExponentN": {
-            "description": "Strain-hardening exponent n in sigma = K * epsilon^n",
-            "example": 0.21,
-            "type": "number"
-          },
-          "strengthCoeffKMpa": {
-            "description": "Strength coefficient K (MPa) in sigma = K * epsilon^n",
-            "example": 341.1,
-            "type": "number"
-          },
-          "thermalConductivityMelt": {
-            "example": 0.127,
-            "type": "number"
-          },
-          "ultimate_tensile_strength": {
-            "description": "Ultimate Tensile Strength in MPa",
-            "example": 520,
-            "type": "number"
-          },
-          "unitCost": {
-            "example": 1.53,
-            "type": "number"
-          },
-          "yield_tensile_strength": {
-            "description": "Yield Tensile Strength in MPa",
-            "example": 350,
-            "type": "number"
           }
         },
         "type": "object"
@@ -14124,99 +13752,6 @@
         ]
       }
     },
-    "/api/v1/balloon-diagrams/{id}": {
-      "delete": {
-        "operationId": "ProjectReportsController_deleteBalloonDiagram_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Balloon diagram deleted successfully"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Delete balloon diagram",
-        "tags": [
-          "Project Reports"
-        ]
-      },
-      "get": {
-        "operationId": "ProjectReportsController_getBalloonDiagram_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Balloon diagram retrieved successfully"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Get balloon diagram by ID",
-        "tags": [
-          "Project Reports"
-        ]
-      },
-      "put": {
-        "operationId": "ProjectReportsController_updateBalloonDiagram_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/UpdateBalloonDiagramDto"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Balloon diagram updated successfully"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Update balloon diagram",
-        "tags": [
-          "Project Reports"
-        ]
-      }
-    },
     "/api/v1/balloon-diagrams/{id}/annotations": {
       "post": {
         "operationId": "ProjectReportsController_addAnnotation_v1",
@@ -14859,34 +14394,6 @@
       }
     },
     "/api/v1/bom-items/{bomItemId}/process-specifications": {
-      "delete": {
-        "operationId": "ProcessPlanningController_deleteSpecifications_v1",
-        "parameters": [
-          {
-            "description": "BOM Item ID",
-            "in": "path",
-            "name": "bomItemId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": "Process planning specifications deleted successfully"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Delete process planning specifications for a BOM item",
-        "tags": [
-          "Process Planning"
-        ]
-      },
       "get": {
         "operationId": "ProcessPlanningController_getSpecificationsByBomItem_v1",
         "parameters": [
@@ -14921,54 +14428,6 @@
           }
         ],
         "summary": "Get process planning specifications for a BOM item",
-        "tags": [
-          "Process Planning"
-        ]
-      },
-      "put": {
-        "operationId": "ProcessPlanningController_updateSpecifications_v1",
-        "parameters": [
-          {
-            "description": "BOM Item ID",
-            "in": "path",
-            "name": "bomItemId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/UpdateProcessPlanningSpecDto"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProcessPlanningSpecResponseDto"
-                }
-              }
-            },
-            "description": "Process planning specifications updated successfully"
-          },
-          "404": {
-            "description": "Specifications not found"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Update process planning specifications for a BOM item",
         "tags": [
           "Process Planning"
         ]
@@ -18748,33 +18207,6 @@
       }
     },
     "/api/v1/calculators/{id}/fields": {
-      "get": {
-        "operationId": "CalculatorsController_getFields_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Get all fields for a calculator",
-        "tags": [
-          "Calculators"
-        ]
-      },
       "post": {
         "operationId": "CalculatorsController_createField_v1",
         "parameters": [
@@ -18890,154 +18322,6 @@
           }
         ],
         "summary": "Update a specific field",
-        "tags": [
-          "Calculators"
-        ]
-      }
-    },
-    "/api/v1/calculators/{id}/formulas": {
-      "get": {
-        "operationId": "CalculatorsController_getFormulas_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Get all formulas for a calculator",
-        "tags": [
-          "Calculators"
-        ]
-      },
-      "post": {
-        "operationId": "CalculatorsController_createFormula_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/CreateFormulaDto"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "description": ""
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Add a new formula to calculator",
-        "tags": [
-          "Calculators"
-        ]
-      }
-    },
-    "/api/v1/calculators/{id}/formulas/{formulaId}": {
-      "delete": {
-        "operationId": "CalculatorsController_removeFormula_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "formulaId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": ""
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Remove a formula from calculator",
-        "tags": [
-          "Calculators"
-        ]
-      },
-      "put": {
-        "operationId": "CalculatorsController_updateFormula_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "formulaId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/UpdateFormulaDto"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Update a specific formula",
         "tags": [
           "Calculators"
         ]
@@ -20875,38 +20159,6 @@
         ]
       }
     },
-    "/api/v1/labour-rates/code/{labourCode}": {
-      "get": {
-        "operationId": "LHRController_findByLabourCode_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "labourCode",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "LHR record retrieved successfully"
-          },
-          "404": {
-            "description": "Labour code not found"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Get LHR record by labour code",
-        "tags": [
-          "LHR"
-        ]
-      }
-    },
     "/api/v1/labour-rates/count": {
       "get": {
         "operationId": "LHRController_count_v1",
@@ -21339,26 +20591,6 @@
           }
         ],
         "summary": "Get distinct real machine categories paired with their real underlying machine_class, so a form choosing an existing category can reuse its real class instead of saving the display label as a new one",
-        "tags": [
-          "MHR"
-        ]
-      }
-    },
-    "/api/v1/machine-rates/currencies": {
-      "get": {
-        "operationId": "MHRController_getCurrencies_v1",
-        "parameters": [],
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Get distinct currencies from MHR records",
         "tags": [
           "MHR"
         ]
@@ -22310,36 +21542,6 @@
         ]
       }
     },
-    "/api/v1/packaging-logistics-costs/totals": {
-      "post": {
-        "operationId": "PackagingLogisticsCostController_getBulkTotalCosts_v1",
-        "parameters": [],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/BulkBomItemIdsDto"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "description": "Returns a map of bomItemId → totalCost"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Get total packaging/logistics costs for multiple BOM items",
-        "tags": [
-          "Packaging & Logistics Costs"
-        ]
-      }
-    },
     "/api/v1/packaging-logistics-costs/{id}": {
       "delete": {
         "operationId": "PackagingLogisticsCostController_delete_v1",
@@ -22831,36 +22033,6 @@
           }
         ],
         "summary": "Calculate process cost without saving",
-        "tags": [
-          "Process Costs"
-        ]
-      }
-    },
-    "/api/v1/process-costs/totals": {
-      "post": {
-        "operationId": "ProcessCostController_getBulkTotalCosts_v1",
-        "parameters": [],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/BulkBomItemIdsDto"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "description": "Returns a map of bomItemId → totalCost"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Get total process costs for multiple BOM items",
         "tags": [
           "Process Costs"
         ]
@@ -24457,26 +23629,6 @@
           }
         ],
         "summary": "Create new procured part cost",
-        "tags": [
-          "Procured Parts Costs"
-        ]
-      }
-    },
-    "/api/v1/procured-parts-costs/totals": {
-      "post": {
-        "operationId": "ProcuredPartsCostController_getBulkTotalCosts_v1",
-        "parameters": [],
-        "responses": {
-          "201": {
-            "description": "Returns a map of bomItemId → totalCost"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Get total procured parts costs for multiple BOM items",
         "tags": [
           "Procured Parts Costs"
         ]
@@ -26786,33 +25938,6 @@
       }
     },
     "/api/v1/quality-inspections/{id}/detailed-report": {
-      "delete": {
-        "operationId": "QualityControlController_deleteDetailedInspectionReport_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Report deleted successfully"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Delete detailed inspection report",
-        "tags": [
-          "Quality Control"
-        ]
-      },
       "get": {
         "operationId": "QualityControlController_getDetailedInspectionReport_v1",
         "parameters": [
@@ -27177,26 +26302,6 @@
           }
         ],
         "summary": "Create new raw material cost",
-        "tags": [
-          "Raw Material Costs"
-        ]
-      }
-    },
-    "/api/v1/raw-material-costs/totals": {
-      "post": {
-        "operationId": "RawMaterialCostController_getBulkTotalCosts_v1",
-        "parameters": [],
-        "responses": {
-          "201": {
-            "description": "Returns a map of bomItemId → totalCost"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Get total raw material costs for multiple BOM items",
         "tags": [
           "Raw Material Costs"
         ]
@@ -27700,26 +26805,6 @@
         ]
       }
     },
-    "/api/v1/raw-materials/grouped": {
-      "get": {
-        "operationId": "RawMaterialsController_getGrouped_v1",
-        "parameters": [],
-        "responses": {
-          "200": {
-            "description": "Grouped materials retrieved successfully"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Get raw materials grouped by material group",
-        "tags": [
-          "Raw Materials"
-        ]
-      }
-    },
     "/api/v1/raw-materials/imports": {
       "post": {
         "operationId": "RawMaterialsController_uploadExcel_v1",
@@ -27910,50 +26995,6 @@
           }
         ],
         "summary": "Get raw material by ID",
-        "tags": [
-          "Raw Materials"
-        ]
-      },
-      "put": {
-        "operationId": "RawMaterialsController_update_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/UpdateRawMaterialDto"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/RawMaterialResponseDto"
-                }
-              }
-            },
-            "description": "Raw material updated successfully"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Update raw material",
         "tags": [
           "Raw Materials"
         ]
@@ -30707,26 +29748,6 @@
         ]
       }
     },
-    "/api/v1/tooling-costs/totals": {
-      "post": {
-        "operationId": "ToolingCostController_getBulkTotalCosts_v1",
-        "parameters": [],
-        "responses": {
-          "201": {
-            "description": "Returns a map of bomItemId → totalCost"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Get total tooling costs for multiple BOM items",
-        "tags": [
-          "Tooling Costs"
-        ]
-      }
-    },
     "/api/v1/tooling-costs/{id}": {
       "delete": {
         "operationId": "ToolingCostController_delete_v1",
@@ -31099,43 +30120,6 @@
         "tags": [
           "VAVE"
         ]
-      },
-      "post": {
-        "operationId": "VaveController_createBomItem_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/CreateVaveBomItemDto"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "description": ""
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Add a single BOM item to a VAVE project",
-        "tags": [
-          "VAVE"
-        ]
       }
     },
     "/api/v1/vave-projects/{id}/bom/batches": {
@@ -31238,43 +30222,6 @@
           }
         ],
         "summary": "List VAVE ideas for a project",
-        "tags": [
-          "VAVE"
-        ]
-      },
-      "post": {
-        "operationId": "VaveController_createIdea_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/CreateVaveIdeaDto"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "description": ""
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Create a single VAVE idea",
         "tags": [
           "VAVE"
         ]
@@ -31499,43 +30446,6 @@
           }
         ],
         "summary": "Upsert a should-cost record for a part",
-        "tags": [
-          "VAVE"
-        ]
-      }
-    },
-    "/api/v1/vave-projects/{id}/should-costs/{costId}": {
-      "delete": {
-        "operationId": "VaveController_deleteShouldCost_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "costId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": ""
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Delete a should-cost record",
         "tags": [
           "VAVE"
         ]

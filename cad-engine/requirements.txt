@@ -18,7 +18,7 @@
 fastapi==0.167.0
 # FastAPI only says starlette>=0.46, so pin it: otherwise every rebuild could pick a different release.
 starlette==1.10.0
-uvicorn[standard]==0.55.0
+uvicorn[standard]==0.56.0
 pydantic==2.14.4
 
 # File handling — python-multipart is never imported directly but is required
@@ -62,4 +62,4 @@ openpyxl==3.1.5
 # Parasolid transmit files (.x_t, .x_b): the parser only (parasolid/convert.py builds the solids with the kernel above). The
 # kernel itself has no Parasolid reader. Pinned to the exact release the conversion was verified with; its wheels are for
 # x86-64 Linux, so on ARM the Dockerfile builds it from its source in a separate stage.
-parasolid-kit==0.4.0
+parasolid-kit==0.4.3

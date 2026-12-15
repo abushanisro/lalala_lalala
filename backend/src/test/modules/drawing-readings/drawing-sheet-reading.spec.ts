@@ -2,7 +2,7 @@ import { HttpException } from '@nestjs/common';
 
 import { cadEngineHttp } from '../../../common/resilience/engine-http';
 import { DRAWING_READING_SYSTEM } from '../../../modules/drawing-readings/drawing-reading';
-import { DrawingReadingsService } from '../../../modules/drawing-readings/drawing-readings.service';
+import { DrawingReadingsService, ReaderLeftError } from '../../../modules/drawing-readings/drawing-readings.service';
 import {
   DRAWING_SHEET_SCHEMA, DRAWING_SHEET_SYSTEM, MAX_SHEETS_READ, SHEET_PICTURE_LIMITS, WHOLE_PAGE_PX_PER_MM, sheetContent, sheetFeaturesGiven, sheetFromAi,
   sheetPicturesOf, sheetsGiven, sheetsToRead, wholePagePxPerMm,
@@ -228,6 +228,23 @@ describe('a drawing read sheet by sheet', () => {
     expect(result.sheets?.map(sheet => sheet.page)).toEqual([1, 2]);
     expect(said).toEqual(['Reading sheets 1, 2 of 2 at full sharpness.\n', 'Joining the 2 sheet readings into one reading of the part.\n']);
     expect(s.close).toHaveBeenCalledTimes(1);
+  });
+
+  it('stops at the next group of sheets once the reader has left: the sheets in hand finish, no other is read and nothing is joined', async () => {
+    const left = new AbortController();
+    const s = setup({ document: document(page(1), page(2), page(3), page(4), page(5), page(6), page(7)), sheet: n => { if (n === 2) left.abort(); return sheetAnswer(); } });
+    await expect(s.readings.read({ buffer: PDF, originalname: 'housing.pdf' }, caller, undefined, undefined, left.signal)).rejects.toBeInstanceOf(ReaderLeftError);
+    expect(s.stream).toHaveBeenCalledTimes(3);
+    expect(s.joined()).toBeUndefined();
+    expect(s.close).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not make the joining reading for a reader who left while the last sheets were read', async () => {
+    const left = new AbortController();
+    const s = setup({ document: document(page(1), page(2), page(3)), sheet: n => { if (n === 3) left.abort(); return sheetAnswer(); } });
+    await expect(s.readings.read({ buffer: PDF, originalname: 'housing.pdf' }, caller, undefined, undefined, left.signal)).rejects.toBeInstanceOf(ReaderLeftError);
+    expect(s.stream).toHaveBeenCalledTimes(3);
+    expect(s.joined()).toBeUndefined();
   });
 
   it('a sheet whose pictures or reading failed is named to the joining reading; the others are still read apart', async () => {

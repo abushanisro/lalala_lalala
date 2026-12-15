@@ -252,9 +252,6 @@ export const vaveApi = {
   getBomItems: (projectId: string) =>
     apiClient.get<VaveBomItem[]>(`/vave-projects/${projectId}/bom`),
 
-  createBomItem: (projectId: string, data: CreateVaveBomItem) =>
-    apiClient.post<VaveBomItem>(`/vave-projects/${projectId}/bom`, data),
-
   bulkImportBom: (projectId: string, items: CreateVaveBomItem[]) =>
     apiClient.post<VaveBomItem[]>(`/vave-projects/${projectId}/bom/batches`, { items }),
 
@@ -264,9 +261,6 @@ export const vaveApi = {
   // Ideas
   getIdeas: (projectId: string) =>
     apiClient.get<VaveIdea[]>(`/vave-projects/${projectId}/ideas`),
-
-  createIdea: (projectId: string, data: CreateVaveIdea) =>
-    apiClient.post<VaveIdea>(`/vave-projects/${projectId}/ideas`, data),
 
   bulkCreateIdeas: (projectId: string, ideas: CreateVaveIdea[]) =>
     apiClient.post<VaveIdea[]>(`/vave-projects/${projectId}/ideas/batches`, { ideas }),
@@ -283,9 +277,6 @@ export const vaveApi = {
 
   upsertShouldCost: (projectId: string, data: CreateVaveShouldCost) =>
     apiClient.post<VaveShouldCost>(`/vave-projects/${projectId}/should-costs`, data),
-
-  deleteShouldCost: (projectId: string, costId: string) =>
-    apiClient.delete(`/vave-projects/${projectId}/should-costs/${costId}`),
 
   // AI analyses: the backend builds every prompt from the project's own data and charges the caller's AI budget. Not retried: a
   // 429 means the daily allowance is used up (the error message says so), and a retry would only spend more.
