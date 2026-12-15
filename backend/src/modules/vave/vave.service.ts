@@ -4,7 +4,6 @@ import { DatabaseService } from '../../common/database/database.service';
 import {
   CreateVaveProjectDto,
   UpdateVaveProjectDto,
-  CreateVaveBomItemDto,
   BulkImportVaveBomDto,
   CreateVaveIdeaDto,
   UpdateVaveIdeaDto,
@@ -150,36 +149,6 @@ export class VaveService {
     return (data || []).map(row => VaveBomItemResponseDto.fromDatabase(row));
   }
 
-  async createBomItem(projectId: string, dto: CreateVaveBomItemDto, accessToken: string): Promise<VaveBomItemResponseDto> {
-    const { data, error } = await this.databaseService
-      .getClient(accessToken)
-      .from('vave_bom')
-      .insert({
-        project_id: projectId,
-        part_number: dto.partNumber,
-        description: dto.description ?? null,
-        level: dto.level ?? 1,
-        parent_pn: dto.parentPn ?? null,
-        quantity: dto.quantity ?? 1,
-        unit_cost: dto.unitCost ?? 0,
-        annual_volume: dto.annualVolume ?? 0,
-        material: dto.material ?? null,
-        process: dto.process ?? null,
-        supplier_name: dto.supplierName ?? null,
-        drawing_url: dto.drawingUrl ?? null,
-        model_url: dto.modelUrl ?? null,
-        drawing_analysis: dto.drawingAnalysis ?? null,
-      })
-      .select()
-      .single();
-
-    if (error) {
-      throw new InternalServerErrorException(`Failed to create BOM item: ${error.message}`);
-    }
-
-    return VaveBomItemResponseDto.fromDatabase(data);
-  }
-
   async bulkImportBom(projectId: string, dto: BulkImportVaveBomDto, accessToken: string): Promise<VaveBomItemResponseDto[]> {
     if (!dto.items?.length) return [];
 
@@ -241,21 +210,6 @@ export class VaveService {
     }
 
     return (data || []).map(row => VaveIdeaResponseDto.fromDatabase(row));
-  }
-
-  async createIdea(projectId: string, dto: CreateVaveIdeaDto, accessToken: string): Promise<VaveIdeaResponseDto> {
-    const { data, error } = await this.databaseService
-      .getClient(accessToken)
-      .from('vave_ideas')
-      .insert(this.ideaDtoToRow(projectId, dto))
-      .select()
-      .single();
-
-    if (error) {
-      throw new InternalServerErrorException(`Failed to create VAVE idea: ${error.message}`);
-    }
-
-    return VaveIdeaResponseDto.fromDatabase(data);
   }
 
   async bulkCreateIdeas(projectId: string, dto: BulkCreateVaveIdeasDto, accessToken: string): Promise<VaveIdeaResponseDto[]> {
@@ -370,19 +324,6 @@ export class VaveService {
     }
 
     return VaveShouldCostResponseDto.fromDatabase(data);
-  }
-
-  async deleteShouldCost(projectId: string, costId: string, accessToken: string): Promise<void> {
-    const { error } = await this.databaseService
-      .getClient(accessToken)
-      .from('vave_should_costs')
-      .delete()
-      .eq('id', costId)
-      .eq('project_id', projectId);
-
-    if (error) {
-      throw new InternalServerErrorException(`Failed to delete should cost: ${error.message}`);
-    }
   }
 
   // ─── Private helpers ──────────────────────────────────────────────────────

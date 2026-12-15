@@ -9,9 +9,7 @@ import { VaveService } from './vave.service';
 import {
   CreateVaveProjectDto,
   UpdateVaveProjectDto,
-  CreateVaveBomItemDto,
   BulkImportVaveBomDto,
-  CreateVaveIdeaDto,
   UpdateVaveIdeaDto,
   BulkCreateVaveIdeasDto,
   CreateVaveShouldCostDto,
@@ -107,16 +105,6 @@ export class VaveController {
     return this.vaveService.bulkImportBom(projectId, dto, token);
   }
 
-  @Post(':id/bom')
-  @ApiOperation({ summary: 'Add a single BOM item to a VAVE project' })
-  async createBomItem(
-    @Param('id') projectId: string,
-    @Body() dto: CreateVaveBomItemDto,
-    @AccessToken() token: string,
-  ) {
-    return this.vaveService.createBomItem(projectId, dto, token);
-  }
-
   @Delete(':id/bom/:itemId')
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiOperation({ summary: 'Delete a BOM item' })
@@ -148,16 +136,6 @@ export class VaveController {
     @AccessToken() token: string,
   ) {
     return this.vaveService.bulkCreateIdeas(projectId, dto, token);
-  }
-
-  @Post(':id/ideas')
-  @ApiOperation({ summary: 'Create a single VAVE idea' })
-  async createIdea(
-    @Param('id') projectId: string,
-    @Body() dto: CreateVaveIdeaDto,
-    @AccessToken() token: string,
-  ) {
-    return this.vaveService.createIdea(projectId, dto, token);
   }
 
   @Put(':id/ideas/:ideaId')
@@ -204,14 +182,4 @@ export class VaveController {
     return this.vaveService.upsertShouldCost(projectId, dto, token);
   }
 
-  @Delete(':id/should-costs/:costId')
-  @HttpCode(HttpStatus.NO_CONTENT)
-  @ApiOperation({ summary: 'Delete a should-cost record' })
-  async deleteShouldCost(
-    @Param('id') projectId: string,
-    @Param('costId') costId: string,
-    @AccessToken() token: string,
-  ) {
-    return this.vaveService.deleteShouldCost(projectId, costId, token);
-  }
 }

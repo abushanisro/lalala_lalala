@@ -22,7 +22,6 @@ import { createResponse, ApiResponse as CustomApiResponse } from '@/common/dto/a
 import { ProjectReportsService } from './project-reports.service';
 import {
   CreateBalloonDiagramDto,
-  UpdateBalloonDiagramDto,
   BalloonDiagramResponseDto,
   InspectionReportDto,
   DiagramAnnotationDto,
@@ -89,70 +88,6 @@ export class ProjectReportsController {
       return createResponse(result);
     } catch (error) {
       this.logger.error(`Failed to fetch balloon diagrams: ${error.message}`, error.stack);
-      throw error;
-    }
-  }
-
-  @OrgRole('viewer')
-  @Get('balloon-diagrams/:id')
-  @ApiOperation({ summary: 'Get balloon diagram by ID' })
-  @ApiResponse({ status: 200, description: 'Balloon diagram retrieved successfully' })
-  async getBalloonDiagram(
-    @Param('id', ParseUUIDPipe) id: string,
-    @CurrentUser() user: User,
-  ): Promise<CustomApiResponse<BalloonDiagramResponseDto>> {
-    try {
-      this.logger.log(`Fetching balloon diagram ${id}`);
-      const result = await this.projectReportsService.getBalloonDiagram(
-        id,
-        this.getUserId(user),
-      );
-      return createResponse(result);
-    } catch (error) {
-      this.logger.error(`Failed to fetch balloon diagram ${id}: ${error.message}`, error.stack);
-      throw error;
-    }
-  }
-
-  @Put('balloon-diagrams/:id')
-  @ApiOperation({ summary: 'Update balloon diagram' })
-  @ApiResponse({ status: 200, description: 'Balloon diagram updated successfully' })
-  async updateBalloonDiagram(
-    @Param('id', ParseUUIDPipe) id: string,
-    @Body() updateDto: UpdateBalloonDiagramDto,
-    @CurrentUser() user: User,
-  ): Promise<CustomApiResponse<BalloonDiagramResponseDto>> {
-    try {
-      this.logger.log(`Updating balloon diagram ${id}`);
-      const result = await this.projectReportsService.updateBalloonDiagram(
-        id,
-        updateDto,
-        this.getUserId(user),
-      );
-      return createResponse(result);
-    } catch (error) {
-      this.logger.error(`Failed to update balloon diagram ${id}: ${error.message}`, error.stack);
-      throw error;
-    }
-  }
-
-  @HttpCode(HttpStatus.NO_CONTENT)
-  @Delete('balloon-diagrams/:id')
-  @ApiOperation({ summary: 'Delete balloon diagram' })
-  @ApiResponse({ status: 200, description: 'Balloon diagram deleted successfully' })
-  async deleteBalloonDiagram(
-    @Param('id', ParseUUIDPipe) id: string,
-    @CurrentUser() user: User,
-  ): Promise<CustomApiResponse<void>> {
-    try {
-      this.logger.log(`Deleting balloon diagram ${id}`);
-      await this.projectReportsService.deleteBalloonDiagram(
-        id,
-        this.getUserId(user),
-      );
-      return createResponse(undefined);
-    } catch (error) {
-      this.logger.error(`Failed to delete balloon diagram ${id}: ${error.message}`, error.stack);
       throw error;
     }
   }

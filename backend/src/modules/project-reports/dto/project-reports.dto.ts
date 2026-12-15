@@ -29,23 +29,6 @@ export class CreateBalloonDiagramDto {
   diagram_data?: any;
 }
 
-export class UpdateBalloonDiagramDto {
-  @ApiPropertyOptional({ description: 'Diagram name' })
-  @IsString()
-  @IsOptional()
-  name?: string;
-
-  @ApiPropertyOptional({ description: 'CAD file path' })
-  @IsString()
-  @IsOptional()
-  cad_file_path?: string;
-
-  @ApiPropertyOptional({ description: 'Diagram data including annotations and dimensions' })
-  @IsObject()
-  @IsOptional()
-  diagram_data?: any;
-}
-
 export class DiagramAnnotationDto {
   @ApiProperty({ description: 'BOM item ID' })
   @IsUUID()
