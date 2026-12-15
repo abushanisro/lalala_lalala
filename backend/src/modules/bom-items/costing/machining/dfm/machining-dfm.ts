@@ -90,6 +90,9 @@ export function measuredWalls(features: readonly unknown[] | null | undefined): 
     }));
 }
 
+/** Most distinct tool lines compared with each other when the part's commonest one is looked for. */
+export const MAX_DISTINCT_TOOL_LINES = 400;
+
 /**
  * The instances reached along a direction that is neither the part's commonest tool line nor square to it: the ones
  * that make a setup oblique.
@@ -105,7 +108,18 @@ function obliqueInstances(features: Feature[], rule: SetupAxisRule): Instance[] 
     return (Math.acos(Math.min(1, d)) * 180) / Math.PI;
   };
   // The commonest line: the axis the most instances share (either way along it).
-  const main = withAxis.map((x) => ({ x, n: withAxis.filter((y) => angle(x.axis, y.axis) <= tol).length })).sort((a, b) => b.n - a.n)[0]?.x.axis;
+  // Instances on one and the same line are counted together, and only the most common lines are compared with each other, so the work
+  // does not grow with the square of the number of instances.
+  const lines = new Map<string, { axis: number[]; n: number }>();
+  for (const x of withAxis) {
+    const key = x.axis.map((v) => v.toFixed(4)).join(',');
+    const seen = lines.get(key);
+    if (seen) seen.n++; else lines.set(key, { axis: x.axis, n: 1 });
+  }
+  const candidates = [...lines.values()].sort((a, b) => b.n - a.n).slice(0, MAX_DISTINCT_TOOL_LINES);
+  const main = candidates
+    .map((c) => ({ axis: c.axis, n: candidates.reduce((sum, y) => sum + (angle(c.axis, y.axis) <= tol ? y.n : 0), 0) }))
+    .sort((a, b) => b.n - a.n)[0]?.axis;
   if (!main) return [];
   return withAxis.filter((x) => { const a = angle(x.axis, main); return a > tol && Math.abs(a - 90) > tol; }).map((x) => ({ featureId: x.featureId, occurrenceIndex: x.occurrenceIndex, faces: x.faces, value: 0 }));
 }

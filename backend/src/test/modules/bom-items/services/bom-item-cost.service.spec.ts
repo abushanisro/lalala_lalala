@@ -101,3 +101,25 @@ describe('BomItemCostService recalculateCost sibling-table lookups', () => {
     }
   });
 });
+
+describe('BomItemCostService on a parent loop in the stored BOM', () => {
+  it('recalculates each part above only once and stops', async () => {
+    const parents: Record<string, string> = { a: 'b', b: 'c', c: 'a' };
+    const from = jest.fn().mockImplementation(() => {
+      let id = '';
+      const chain: any = {};
+      chain.select = jest.fn().mockReturnValue(chain);
+      chain.eq = jest.fn().mockImplementation((_c: string, v: string) => { id = v; return chain; });
+      chain.single = jest.fn().mockImplementation(() => Promise.resolve({ data: { parent_item_id: parents[id] }, error: null }));
+      return chain;
+    });
+    const service = new BomItemCostService(
+      { getClient: jest.fn().mockReturnValue({ from }) } as unknown as DatabaseService,
+      { error: jest.fn(), log: jest.fn() } as unknown as Logger,
+      {} as unknown as ExchangeRateService,
+    );
+    const recalc = jest.spyOn(service, 'recalculateCost').mockResolvedValue(undefined as never);
+    await service.recalculateParentCosts('a', 'u', 't');
+    expect(recalc.mock.calls.map((c) => c[0])).toEqual(['b', 'c', 'a']);
+  });
+});
