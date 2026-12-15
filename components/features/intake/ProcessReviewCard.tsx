@@ -5,7 +5,7 @@ import { useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { CheckCircle2, Trash2, Undo2 } from '@/components/ui/icons'
 import { Input } from '@/components/ui/input'
-import type { ProcessReview, ProcessSuggestion } from '@/lib/api/drawing-readings'
+import type { OptionDfm, ProcessReview, ProcessSuggestion } from '@/lib/api/drawing-readings'
 import { preselection, processName } from '@/lib/intake/process-review'
 
 /** What the OK of a review does, in the words of its button. */
@@ -125,6 +125,17 @@ export function ProcessReviewCard({ review, from, approved, removed: leftOut, pa
   )
 }
 
+/**
+ * What the drawing says of making the part this way, worked by code from the capability tables: the critical and major findings counted,
+ * or that none was found. Never "fine": walls, tool access and undercuts are not judged from a drawing, and it says so on hover.
+ */
+function DfmCount({ dfm }: { dfm: OptionDfm }) {
+  const hover = `Checked against the drawing: ${dfm.critical} critical, ${dfm.major} major, ${dfm.minor} minor.${dfm.unavailable > 0 ? ` ${dfm.unavailable} checks need the 3D model (walls, tool access, undercuts) and are not judged from a drawing.` : ''}${dfm.missing > 0 ? ` The drawing leaves ${dfm.missing} point${dfm.missing === 1 ? '' : 's'} open.` : ''}`
+  if (dfm.critical > 0) return <span className="ml-2 text-xs font-medium text-destructive" title={hover}>{dfm.critical} critical</span>
+  if (dfm.major > 0) return <span className="ml-2 text-xs font-medium text-amber-700 dark:text-amber-400" title={hover}>{dfm.major} major</span>
+  return <span className="ml-2 text-xs text-muted-foreground" title={hover}>No drawing issue</span>
+}
+
 /** The longest process a person types (a name, or a few words of how the part is made). */
 const MOST_TYPED = 80
 
@@ -172,6 +183,16 @@ function PartProcesses({ index, suggestion, many, chosen, typed, disabled, onCho
                 <span className="font-medium text-foreground">{processName(option.processGroup)}</span>
                 {i === 0 && <span className="ml-2 text-xs font-medium text-primary">Recommended</span>}
                 {!option.available && <span className="ml-2 text-xs font-medium text-muted-foreground">Not available in this installation</span>}
+                {option.dfm && <DfmCount dfm={option.dfm} />}
+                {on && option.dfm && option.dfm.issues.length > 0 && (
+                  <span className="mt-1 block space-y-0.5">
+                    {option.dfm.issues.map((issue, k) => (
+                      <span key={k} className="block text-xs leading-snug text-muted-foreground">
+                        <span className={issue.severity === 'critical' ? 'font-medium text-destructive' : 'font-medium text-amber-700 dark:text-amber-400'}>{issue.title}.</span>{' '}{issue.recommendation}
+                      </span>
+                    ))}
+                  </span>
+                )}
               </span>
             </label>
           )

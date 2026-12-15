@@ -5,7 +5,7 @@
 // draft (lib/intake/draft.ts), so it carries on while the page is not on screen. What it calls is given as `deps`, so the order can
 // be tested without a server.
 import type { AssemblyReport, CadUploadDrawing } from "@/lib/api/cad-uploads";
-import { NO_BRIEF, type AskReport, type DrawingReading, type DrawingSizeEstimate, type IntakeBrief, type IntakePick, type IntakePickRequest, type ProcessReview } from "@/lib/api/drawing-readings";
+import { NO_BRIEF, type AskReport, type DrawingReading, type DrawingSizeEstimate, type IntakeBrief, type IntakePick, type IntakePickRequest, type PartReadingForReview, type ProcessReview } from "@/lib/api/drawing-readings";
 import type { StatedMaterialMatch } from "@/lib/api/hooks/useRawMaterials";
 import type { PickedWork } from "@/lib/api/intake-plans";
 
@@ -15,7 +15,7 @@ import { intakeChats, intakeDraft, newEntryId as newId } from "./draft";
 import { onePack, zipsToJoin } from "./one-pack";
 import { addsToDrawn, fromDrawing, hasOwnCad, intakeFileKind, keepsApart, matchEarlier, matchModelled, namedAfter, modelOnlyParts, pairWithModels, planBlockers, planPart, processGroupFor, shapeSummary, sized, type EarlierPart, type IntakePlan, type Job, type PlanPart } from "./plan";
 import { answerPlanner, approvePlanner, planTurn, plannerFits, tellPlanner, type PlannerDeps } from "./planner";
-import { approvedFrom, approvedInWords, fromFile, planWithout, processNamed, reviewFromReadings, withApproved, withProcess, withoutRemoved } from "./process-review";
+import { approvedFrom, approvedInWords, fromFile, planWithout, processName, processNamed, reviewFromReadings, withApproved, withProcess, withoutRemoved } from "./process-review";
 import { NOWHERE, placeSaid, type StartIn } from "./start-in";
 
 import type { BuildState } from "./draft";
@@ -66,7 +66,7 @@ export interface BuildDeps {
    * (`files`), with web research where a part's kind is not plain: what the build puts to the person to review before its questions.
    * Absent: the build asks about each part's process, as it did before.
    */
-  processOptions?(note: string, known: string, files: File[]): Promise<{ review: ProcessReview | null; lookups: string[]; notRead?: string[] }>;
+  processOptions?(note: string, known: string, files: File[], readings?: PartReadingForReview[]): Promise<{ review: ProcessReview | null; lookups: string[]; notRead?: string[] }>;
   /**
    * `stopped` says whether the person has asked to stop: what is being made then ends after the step in hand. `made` is what the
    * build made first (`begin`): it is carried on with, and nothing of it is created twice.
@@ -642,7 +642,7 @@ async function reviewProcesses(deps: BuildDeps, build: BuildState): Promise<bool
   const run = newId(), key = `review:${run}`, mine = stops;
   const names = new Set(parts.flatMap(part => [part.file, ...(part.model ? [part.model] : [])]));
   step(key, parts.length === 1 ? `Understanding ${parts[0]?.name ?? "the part"} and how it could be made` : `Understanding ${parts.length} parts and how they could be made`, "running",
-    "The drawings and the 3D models are read; the web is searched where a part's kind is not plain");
+    "The drawings and the 3D models are read, each process is checked against what the drawing asks (the capability tables), and the web is searched where a part's kind is not plain");
   const note = intakeDraft.get().thread.filter(e => e.kind === "user").at(-1)?.text ?? "";
   // What the drawing reader read of each part, by its files: the review names a part by them.
   const known = parts.map(part => [
@@ -651,9 +651,15 @@ async function reviewProcesses(deps: BuildDeps, build: BuildState): Promise<bool
     ...(part.shape ? [`Size the drawing states: ${shapeSummary(part.shape, part.holes)}.`] : []),
     ...(build.reads[part.file]?.reason ? [`The reader saw: ${build.reads[part.file]?.reason ?? ""}`] : []),
   ].join(" ")).join("\n");
+  // Each part's drawing reading, judged against every process by code before the AI suggests (backend process-dfm.ts).
+  const readings: PartReadingForReview[] = parts.filter(part => part.materialRead !== null || part.shape !== null || part.holes.length > 0 || (part.tolerances ?? []).length > 0).map(part => ({
+    ref: part.file,
+    reading: { material: part.materialRead, shape: part.shape, holes: part.holes, tolerances: part.tolerances ?? [], generalTolerance: part.generalTolerance ?? null, unsure: part.unsure },
+  }));
   try {
-    const got = await deps.processOptions(note, known, build.files.filter(file => names.has(file.name)));
+    const got = await deps.processOptions(note, known, build.files.filter(file => names.has(file.name)), readings);
     if (stops !== mine) return true;                                    // stopped: nothing more is done
+    if (got.review) dfmSteps(run, got.review);
     got.lookups.forEach((looked, i) => { step(`looked:${run}:${i}`, `Looked up ${looked}`, "done", ""); });
     (got.notRead ?? []).forEach((line, i) => { step(`notread:${run}:${i}`, `Could not read ${line}`, "failed", ""); });
     if (!got.review) return fromReadings("The AI gave no suggestion.");
@@ -675,6 +681,25 @@ async function reviewProcesses(deps: BuildDeps, build: BuildState): Promise<bool
     intakeDraft.setWorking(false);                                      // the person's turn
     return true;
   }
+}
+
+/**
+ * What the drawing said of each suggested process, as a step of the thought process: how many options a requirement of the drawing rules
+ * out or adds an operation to, and each part's issues on its recommended process. Worked by code from the capability tables, not by the AI.
+ */
+function dfmSteps(run: number, review: ProcessReview): void {
+  const options = review.suggestions.flatMap(s => s.options.flatMap(o => (o.dfm ? [{ part: s.part, first: s.options[0] === o, option: o, dfm: o.dfm }] : [])));
+  if (options.length === 0) return;
+  const critical = options.filter(o => o.dfm.critical > 0).length, major = options.filter(o => o.dfm.critical === 0 && o.dfm.major > 0).length;
+  const detail = critical + major === 0
+    ? `No process suggested falls short of what the drawing asks (${options.length} checked)`
+    : [critical > 0 ? `${critical} of ${options.length} process${options.length === 1 ? "" : "es"} cannot hold a requirement of the drawing` : "", major > 0 ? `${major} need${major === 1 ? "s" : ""} an operation more` : ""].filter(Boolean).join("; ");
+  const key = `dfm:${run}`;
+  step(key, "Checked each process against the drawing", "done", detail);
+  // The whole of it is known at once: written with the step, not streamed in pieces as a model's reasoning is (thinkStep).
+  const thought = options.filter(x => x.dfm.issues.length > 0)
+    .map(o => `${o.part}, ${processName(o.option.processGroup)}${o.first ? " (recommended)" : ""}: ${o.dfm.issues.map(issue => `${issue.severity}: ${issue.title}`).join("; ")}`).join("\n");
+  if (thought) intakeDraft.setThread(thread => thread.map(e => (e.kind === "step" && e.key === key ? { ...e, thought } : e)));
 }
 
 /**

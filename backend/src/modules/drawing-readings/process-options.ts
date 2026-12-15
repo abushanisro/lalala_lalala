@@ -14,6 +14,7 @@
  */
 import { MAX_REASON_CHARS, MONEY_FIGURE, groupsCard, sentences, sourceFrom, type PlanSource } from './intake-plan';
 
+import type { OptionDfm } from './process-dfm';
 import type Anthropic from '@anthropic-ai/sdk';
 
 export const SUGGEST_PROCESSES = 'suggest_processes';
@@ -25,7 +26,11 @@ export const MAX_UNDERSTOOD_CHARS = 400;
 const MAX_PART_CHARS = 120, MAX_REF_CHARS = 200, MAX_REFS = 80, MAX_SOURCES = 6;
 
 /** One process a part could be made by, and what in the part it rests on. `available`: this installation costs it, so it can be chosen. */
-export interface ProcessOption { processGroup: string; why: string; available: boolean }
+export interface ProcessOption {
+  processGroup: string; why: string; available: boolean;
+  /** What the part's drawing says of making it this way (process-dfm.ts), worked by code; absent when the part has no read drawing. */
+  dfm?: OptionDfm;
+}
 /**
  * One part, or several made alike, with the processes that could make it, the recommended one first. `refs` name the parts as they
  * were given (a CAD file's part keys, or file names); `understood` is what the part is, from its drawing and its 3D model.

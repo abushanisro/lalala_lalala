@@ -99,7 +99,23 @@ export interface IntakeAnswer {
  * One process a part could be made by, and what in the part it rests on (backend process-options.ts). `available` is false for a
  * process this installation does not cost: it is shown, and cannot be chosen.
  */
-export interface ProcessOption { processGroup: string; why: string; available: boolean }
+export interface ProcessOption {
+  processGroup: string; why: string; available: boolean;
+  /** What the part's drawing says of making it this way, worked by code from the capability tables (backend process-dfm.ts); absent with no read drawing. */
+  dfm?: OptionDfm;
+}
+/** An option's DFM: the counts, the most severe findings, the checks only the 3D model answers, and how much the drawing leaves open. */
+export interface OptionDfm {
+  critical: number; major: number; minor: number;
+  issues: { severity: "critical" | "major" | "minor"; title: string; recommendation: string }[];
+  unavailable: number;
+  missing: number;
+}
+/** A part's drawing reading as the page holds it, sent with the review so each process is judged against it (by the part's file). */
+export interface PartReadingForReview {
+  ref: string;
+  reading: { material: string | null; shape: DrawingShape | null; holes: DrawingHole[]; tolerances: DrawingTolerance[]; generalTolerance: string | null; unsure: string[] };
+}
 /**
  * One part, or several made alike, with up to four processes that could make it, the recommended one first. `refs` name the parts as
  * they were given (a CAD file's part keys, or file names); `understood` is what the part is, from its drawing and its 3D model.
@@ -214,10 +230,11 @@ export const drawingReadingsApi = {
    * POST /intake-process-options: for each part sent, up to four processes that could make it, the recommended one first, from the
    * drawings and 3D models (`files`), what the person wrote and what was read of the parts. Spends the caller's AI budget.
    */
-  processOptions: (note: string, known: string, files: readonly File[]) => {
+  processOptions: (note: string, known: string, files: readonly File[], readings: readonly PartReadingForReview[] = []) => {
     const form = new FormData();
     if (note.trim()) form.append("note", note.trim());
     if (known.trim()) form.append("known", known.trim());
+    if (readings.length > 0) form.append("readings", JSON.stringify(readings));
     for (const file of files) form.append("file", file);
     return spendingAi(apiClient.uploadFiles<IntakeProcessOptions>("/intake-process-options", form, { timeout: 400_000, headers: aiSubjectHeaders() }));   // the 3D model is measured, and the web may be searched, before the model answers
   },
