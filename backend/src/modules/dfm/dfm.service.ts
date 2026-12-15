@@ -2,6 +2,8 @@ import { Injectable, Logger } from '@nestjs/common';
 
 import { reportOf, type DfmCheck, type DfmFinding, type DfmReport, type MissingInfo } from './dfm-report';
 import { drawingDfm, type MaterialMatch } from './drawing-dfm';
+import { isAssemblyRow } from './assembly-interference';
+import { AssemblyInterferenceService } from './assembly-interference.service';
 import { modelDfm } from './model-dfm';
 import { isMachiningFamily } from '../../domain/part-family';
 import { BOMItemsService } from '../bom-items/bom-items.service';
@@ -37,6 +39,7 @@ export class DfmService {
     private readonly bomItems: BOMItemsService,
     private readonly featureTolerances: FeatureToleranceService,
     private readonly partDfm: PartDfmService,
+    private readonly interference: AssemblyInterferenceService,
   ) {}
 
   /**
@@ -59,9 +62,12 @@ export class DfmService {
     const modelFile = [item['fileStepPath'], item['file3dPath']].some((p) => typeof p === 'string' && p !== '');
     const hasModel = modelFile && !!graph && typeof graph === 'object' && Object.keys(graph).length > 0 && graph.classification?.source !== 'drawing';
 
-    const [view, model] = await Promise.all([
+    // An assembly's own check: interference between its placed parts, on their solids (assembly-interference.ts).
+    const assembly = isAssemblyRow(item['itemType']) && typeof item['bomId'] === 'string';
+    const [view, model, clash] = await Promise.all([
       this.featureTolerances.drawingReadingView(bomItemId, caller.token).catch(() => null),
       hasModel ? this.partDfm.forPart(bomItemId, { userId: caller.userId, accessToken: caller.token }) : Promise.resolve(null),
+      assembly ? this.interference.check(bomItemId, item['bomId'] as string, caller.token) : Promise.resolve(null),
     ]);
     const findings: Omit<DfmFinding, 'id'>[] = [];
     const checks: DfmCheck[] = [];
@@ -87,10 +93,17 @@ export class DfmService {
     if (three) {
       findings.push(...three.findings);
       checks.push(...three.checks);
-    } else if (!view) {
+    } else if (!view && !clash) {
       checks.push({ check: 'Inputs', name: 'A drawing or a 3D model to judge', path: '2d', status: 'not_evaluated', detail: 'The part has neither a read drawing nor a CAD analysis.' });
     }
-    return { report: reportOf({ process, inputs: { drawing: !!view, model: hasModel }, findings, checks, missing }), model };
+    if (clash) {
+      // The assembly's measured interference stands in place of what either path could say of it (unavailable, or "the assembly's").
+      const kept = checks.filter((c) => c.check !== 'Interference');
+      checks.splice(0, checks.length, ...kept, clash.check);
+      findings.push(...clash.findings);
+    }
+    const measuredParts = !!clash && clash.check.status !== 'not_evaluated';
+    return { report: reportOf({ process, inputs: { drawing: !!view, model: hasModel || measuredParts }, findings, checks, missing }), model };
   }
 
   /** The 2D report of a drawing reading for each process group (one per process the person is choosing among). */

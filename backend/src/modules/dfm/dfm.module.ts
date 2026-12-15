@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 
+import { AssemblyInterferenceService } from './assembly-interference.service';
 import { DfmController, PartDfmReportsController } from './dfm.controller';
 import { DfmService } from './dfm.service';
 import { DatabaseModule } from '../../common/database/database.module';
@@ -14,7 +15,7 @@ import { RawMaterialsModule } from '../raw-materials/raw-materials.module';
 @Module({
   imports: [DatabaseModule, BOMItemsModule, RawMaterialsModule],
   controllers: [DfmController, PartDfmReportsController],
-  providers: [DfmService, PartDfmService],
+  providers: [DfmService, PartDfmService, AssemblyInterferenceService],
   exports: [DfmService, PartDfmService],
 })
 export class DfmModule {}
