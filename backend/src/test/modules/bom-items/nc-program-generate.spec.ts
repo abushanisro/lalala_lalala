@@ -343,8 +343,11 @@ describe('NC programs generated from a part\'s 3D model', () => {
     expect(forms[0]).not.toMatch(/name="precision"/);
   });
 
-  it('refuses a part with no 3D model and no read drawing, and says what the engine could not do', async () => {
-    await expect(service({ item: { fileStepPath: undefined, file3dPath: undefined } }).svc.generate(input)).rejects.toThrow(/no 3D model and no read drawing/);
+  it('plans nothing for a part with only a drawing (its cycle time comes from the calculators), and says what the engine could not do', async () => {
+    const drawn = service({ item: { fileStepPath: undefined, file3dPath: undefined }, reading: { shape: { kind: 'block', lengthMm: 200, widthMm: 120, heightMm: 40 }, holes: [], features: [] } });
+    await expect(drawn.svc.generate(input)).rejects.toMatchObject({ status: 400, response: { code: 'no_model_to_program' } });
+    await expect(drawn.svc.generate(input)).rejects.toThrow('This part has only a drawing: its cycle time comes from the calculators. CAM programs are planned from a 3D model.');
+    expect(post).not.toHaveBeenCalled();
     post.mockRejectedValueOnce(Object.assign(new Error('x'), { response: { status: 422, data: { detail: 'the model has no volume' } } }));
     await expect(service({}).svc.generate(input)).rejects.toThrow('Toolpaths could not be generated from this model: the model has no volume');
   });
@@ -399,104 +402,11 @@ describe('a part\'s programs re-timed on each mill its routes are priced on (tim
   });
 });
 
-describe('NC programs planned from the 2D drawing of a part with no 3D model', () => {
-  const noModel = { fileStepPath: undefined, file3dPath: undefined };
-  const BLOCK = { kind: 'block' as const, lengthMm: 200, widthMm: 120, heightMm: 40 };
-  const DRAWN = { ...GENERATION, version: 'cam-draw-1', source: 'drawing', programs: [{ name: 'SETUP 1 - TOP', frame: 'drawing', gcode: '%\nO0001\n%\n' }] };
-
-  it('sends the kept form, holes and features to the engine, and keeps each setup timed as an estimate under its own name', async () => {
-    const bodies: unknown[] = [];
-    post.mockImplementation((url: string, body: unknown) => {
-      bodies.push(body);
-      return Promise.resolve(url.endsWith('/cam/generate-from-drawing') ? { data: DRAWN } : timesAnswer(body, { total_s: 90, complete: true }));
-    });
-    const reading = {
-      shape: BLOCK,
-      holes: [{ diameterMm: 6.8, depthMm: 15, count: 4, thread: 'M8', face: 'top' as const }],
-      features: [{ kind: 'pocket' as const, face: null, lengthMm: 60, widthMm: 40, depthMm: 10, through: false, cornerRadiusMm: 5, count: 1, stated: 'pocket 60 x 40 x 10', unsure: false }],
-      questions: [{ question: 'Is the pocket 10 mm deep?', options: [], recommended: 0 }],
-    };
-    const { svc, writes } = service({ item: noModel, reading });
-    await svc.generate(input);
-
-    expect(post.mock.calls.map((c) => (c[0] as string).replace(/^.*(\/cam\/)/, '$1'))).toEqual(['/cam/generate-from-drawing', '/cam/nc-times']);
-    expect(bodies[0]).toMatchObject({
-      form: { kind: 'block', length_mm: 200, width_mm: 120, height_mm: 40 }, material: 'aluminium', max_rpm: 8000,
-      features: [
-        { kind: 'hole', face: 'top', count: 4, diameter_mm: 6.8, depth_mm: 15, thread: { size: 'M8', nominal_mm: 8, pitch_mm: 1.25 } },
-        { kind: 'pocket', face: 'top', count: 1, length_mm: 60, width_mm: 40, depth_mm: 10, corner_radius_mm: 5 },
-      ],
-    });
-    const inserts = writes.filter((w) => w.op === 'insert').map((w) => w.value as { file_name: string; kind: string; result: { generated: { source: string; assumptions: string[] } } });
-    expect(inserts.map((r) => [r.file_name, r.kind])).toEqual([[`${DRAWING_PREFIX}1-top.nc`, 'mill']]);
-    expect(inserts[0]?.result.generated.source).toBe('drawing');
-    expect(inserts[0]?.result.generated.assumptions).toEqual(expect.arrayContaining([
-      '1 hole or feature specification show no face on the drawing: machined from the top',
-      '1 question on the drawing still open, planned from what the drawing states: Is the pocket 10 mm deep?',
-    ]));
-  });
-
-  it('replaces every earlier generated program, from the model or the drawing, and keeps the shop\'s own', async () => {
-    post.mockImplementation((url: string, body: unknown) => Promise.resolve(url.endsWith('/cam/generate-from-drawing') ? { data: DRAWN } : timesAnswer(body, { total_s: 90 })));
-    const earlier = [
-      { id: 'm-1', file_name: `${GENERATED_PREFIX}1-top.nc`, storage_path: 'a' },
-      { id: 'd-1', file_name: `${DRAWING_PREFIX}1-top.nc`, storage_path: 'b' },
-      { id: 'shop', file_name: 'O1000.nc', storage_path: 'c' },
-    ];
-    const { svc, writes } = service({ item: noModel, reading: { shape: BLOCK }, earlier });
-    const removed: string[] = [];
-    const remove = jest.spyOn(svc, 'remove').mockImplementation(async (_input, programId) => { removed.push(programId); });
-    await svc.generate(input);
-    expect(removed).toEqual(['m-1', 'd-1']);
-    expect(writes.some((w) => w.op === 'insert')).toBe(true);
-    remove.mockRestore();
-  });
-
-  it('refuses when the drawing gives no overall size, a sheet part, or a turned part on a mill, before asking the engine', async () => {
-    await expect(service({ item: noModel, reading: { shape: null } }).svc.generate(input)).rejects.toThrow(/does not give its overall size/);
-    await expect(service({ item: noModel, reading: { shape: { kind: 'sheet', lengthMm: 100, widthMm: 50, thicknessMm: 2 } } }).svc.generate(input)).rejects.toThrow(/sheet part/);
-    const turned = { kind: 'turned' as const, segments: [{ diameterMm: 40, lengthMm: 80 }], boreDiameterMm: null };
-    await expect(service({ item: noModel, reading: { shape: turned } }).svc.generate(input)).rejects.toThrow(/applied route has no CNC lathe/);
-    expect(post).not.toHaveBeenCalled();
-  });
-
-  it('times the drawing plan on the route\'s CNC mill, not on a longer line\'s saw that runs no NC program', async () => {
-    post.mockImplementation((url: string, body: unknown) => Promise.resolve(url.endsWith('/cam/generate-from-drawing') ? { data: DRAWN } : timesAnswer(body, { total_s: 90, complete: true })));
-    const saw = { machine_name: 'Test Saw', machine_class: 'band_saw', location: 'India', specs: {} };
-    const { svc, writes } = service({
-      item: noModel,
-      reading: { shape: BLOCK, holes: [{ diameterMm: 6.8, depthMm: 15, count: 4, thread: 'M8', face: 'top' as const }] },
-      lines: [
-        { mhr_id: 'saw', machine_name: 'Test Saw', machine_class: 'band_saw', cycle_time: 2000 },
-        { mhr_id: 'mill', machine_name: 'Test Mill', machine_class: '3_axis_mill', cycle_time: 300 },
-      ],
-      machines: { saw, mill: MILL },
-    });
-    await svc.generate(input);
-    const inserts = writes.filter((w) => w.op === 'insert').map((w) => w.value as { machine: { name: string } });
-    expect(inserts.length).toBeGreaterThan(0);
-    expect(inserts.every((r) => r.machine.name === 'Test Mill')).toBe(true);
-  });
-
+describe('the machine a part is programmed on', () => {
   it('refuses a chosen machine that runs no NC program', async () => {
     const saw = { machine_name: 'Test Saw', machine_class: 'band_saw', location: 'India', specs: { rapid_traverse_mm_per_min: 30000 } };
     const { svc } = service({ machines: { saw } });
     await expect(svc.generate(input, 'saw')).rejects.toThrow(/Test Saw \(band saw\) does not run an NC program: choose a CNC mill or lathe/);
-  });
-
-  it('plans a turned part on a lathe from its diameters, and says the features off its axis are not in the estimate', async () => {
-    const bodies: unknown[] = [];
-    post.mockImplementation((url: string, body: unknown) => {
-      bodies.push(body);
-      return Promise.resolve(url.endsWith('/cam/generate-from-drawing') ? { data: DRAWN } : timesAnswer(body, { total_s: 90 }));
-    });
-    const turned = { kind: 'turned' as const, segments: [{ diameterMm: 40, lengthMm: 80 }, { diameterMm: 30, lengthMm: 20 }], boreDiameterMm: 12, boreDepthMm: 30 };
-    const { svc, writes } = service({ item: noModel, machine: LATHE, reading: { shape: turned, holes: [{ diameterMm: 5, depthMm: null, count: 2, thread: null, face: 'front' }] } });
-    await svc.generate(input);
-    expect(bodies[0]).toMatchObject({ form: { kind: 'turned', segments: [{ diameter_mm: 40, length_mm: 80 }, { diameter_mm: 30, length_mm: 20 }], bore_diameter_mm: 12, bore_depth_mm: 30 }, features: [] });
-    const kept = writes.find((w) => w.op === 'insert')?.value as { kind: string; result: { generated: { assumptions: string[] } } };
-    expect(kept.kind).toBe('lathe');
-    expect(kept.result.generated.assumptions[0]).toMatch(/1 hole or feature specification across or off the axis of this turned part are not turned/);
   });
 });
 
