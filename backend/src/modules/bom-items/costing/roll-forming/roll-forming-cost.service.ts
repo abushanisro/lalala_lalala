@@ -6,6 +6,7 @@ import {
   buildRollFormingRoutes, chooseRollFormingRoute, rollFormingRule, ROLL_FORMING_KEYS, ROLL_FORMING_PROCESS_GROUP, ROLL_FORMING_ROUTE_CLASSES,
   ROLL_FORMING_ROUTES, WELDING_PROCESS, type RollFormingMaterial, type RollFormingRoute, type RollFormingRouteKey, type RollFormingRule, type WeldingKey,
 } from './roll-forming-route';
+import { readOperationCatalog, type SharedOperationCatalog } from '../shared/operation-catalog';
 import { DatabaseService } from '../../../../common/database/database.service';
 import { escapeLikePattern, quoteFilterValue } from '../../../../common/db/postgrest-filter';
 import { CalculatorCatalogService } from '../../services/calculator-catalog.service';
@@ -101,7 +102,7 @@ export class RollFormingCostService {
   ) {}
 
   private cached: SandReference | null = null;
-  private cachedOperations: string[] | null = null;
+  private readonly sharedOperations: SharedOperationCatalog = { shared: null };
 
   /** The staged memory/Sheet metal roll forming variables and lookup tables (read once; a read error is reported and not cached). */
   async reference(): Promise<{ reference: SandReference | null; missing: string[] }> {
@@ -113,19 +114,14 @@ export class RollFormingCostService {
 
   /**
    * Memory's catalog of the line's processes (process_taxonomy_operations, staged from memory/Sheet metal roll forming/Processes): the
-   * operation each step performs on each feature. Kept once read; a failed or empty read is not kept (the rows are then not shown, and
+   * operation each step performs on each feature. The shared rows are kept once read, the caller's organization's own are read each time; a failed or empty read is not kept (the rows are then not shown, and
    * costing is unchanged).
    */
   private async operationCatalog(client: DbClient): Promise<string[]> {
-    if (this.cachedOperations) return this.cachedOperations;
-    const { data, error } = await client.from('process_taxonomy')
-      .select('process_name, process_taxonomy_operations(raw_compound_string)')
-      .eq('process_group', ROLL_FORMING_PROCESS_GROUP);
-    if (error) return [];
-    const rows = data as { process_taxonomy_operations?: { raw_compound_string?: string | null }[] | null }[];
-    const raw = rows.flatMap((r) => (r.process_taxonomy_operations ?? []).map((o) => o.raw_compound_string ?? '').filter(Boolean));
-    if (raw.length) this.cachedOperations = raw;
-    return raw;
+    return readOperationCatalog({
+      shared: () => this.database.getPrivilegedClient('reference-data: process_taxonomy operations, shared rows'),
+      client, group: ROLL_FORMING_PROCESS_GROUP, keep: this.sharedOperations,
+    });
   }
 
   /**

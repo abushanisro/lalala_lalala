@@ -14,6 +14,12 @@ const NOTHING_KNOWN: CompatRules = { kinds: new Map(), classesOf: new Map() };
  * each process group can be given. Read as the person, so an organization sees its own materials; kept per organization, never
  * across them. A reading that fails knows nothing: then no process is ruled out, which is how things stood before this existed.
  */
+/**
+ * The filter that keeps a read to the shared rows and the caller's own organization's. Row-level security shows a user the rows of every
+ * organization they belong to; the rules are kept per organization, so another organization's rows must not shape them.
+ */
+export const ownOrShared = (organizationId: string): string => `organization_id.is.null,organization_id.eq.${organizationId}`;
+
 @Injectable()
 export class ProcessMaterialCompatService {
   private readonly kept = new Map<string, { until: number; rules: CompatRules }>();
@@ -26,7 +32,7 @@ export class ProcessMaterialCompatService {
     try {
       const client = this.database.getUserClient(caller.accessToken);
       const [materials, links] = await Promise.all([
-        readAllRows<MaterialRow>((from, to) => client.from('raw_materials').select('material_type, material_class, material_group').order('id', { ascending: true }).range(from, to)),
+        readAllRows<MaterialRow>((from, to) => client.from('raw_materials').select('material_type, material_class, material_group').or(ownOrShared(caller.organizationId)).order('id', { ascending: true }).range(from, to)),
         client.from('process_material_groups').select('process_group, material_group'),
       ]);
       const failed = materials.error ?? links.error;

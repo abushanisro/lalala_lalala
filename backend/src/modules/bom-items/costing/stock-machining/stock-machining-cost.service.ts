@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { evictOldestIfFull } from '../../../../common/cache/bounded-map';
 
 import { loadStockMachiningCalculatorSpec } from './calculators/stock-machining-calculator-spec';
 import { PERIMETER_MILLING, perimeterCutOperation, perimeterCutterMissing, type PerimeterCutter } from './perimeter-cut';
@@ -444,6 +445,9 @@ export interface StockMachiningCostResult {
  * (stock/stock-selection.ts) and prices it (stock-machining-route.ts) with the calculators (from the database), in the location's
  * currency; a Stock Machining part's sawing too, on the location's band saws. The machining of the part is the Machining route's.
  */
+/** Locations whose reference is kept: the location is the caller's text, so the kept set is bounded (the oldest goes first). */
+export const MAX_LOCATIONS_KEPT = 32;
+
 @Injectable()
 export class StockMachiningCostService {
   constructor(
@@ -466,6 +470,7 @@ export class StockMachiningCostService {
     const rules = stockReference(read.reference);
     if (!rules.reference) return { reference: null, missing: rules.missing };
     const reference = { ref: read.reference, stock: rules.reference };
+    evictOldestIfFull(this.cached, MAX_LOCATIONS_KEPT);
     this.cached.set(location, reference);
     return { reference, missing: [] };
   }
