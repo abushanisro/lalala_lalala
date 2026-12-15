@@ -1,5 +1,6 @@
 import { latheMillingLines, milledFeatureRows, type LatheMillingOp } from './lathe-milling';
 import { prefixTrace, sumRuns, traceCalc, traceHasAssumption, traceInput } from './machining-trace';
+import { measuredFromDrawing } from '../../shared/core/measured-from-drawing';
 import { clampingsOnMill, type MillClampings, type SetupApproach } from '../setup-axis-rule';
 import { nominalThreadDiameterMm, unifiedThreadSize } from '../thread-size';
 import { cylindersToTurn, cylindersToTurnFromBlank, ringLabel, type BlankTurningStock, type TurnedCylinder, type TurnedRing } from './turned-diameters';
@@ -277,6 +278,8 @@ export interface MachiningCostInput {
    * cut nothing of is no line. Unset: the calculators time what CAM does not (parts CAM is not asked for).
    */
   camOnly?: boolean;
+  /** The part has only its 2D drawing: its sizes are the drawing's reading, and the summary's source lines say so (measured-from-drawing.ts). */
+  fromDrawing?: boolean;
   /**
    * The sequenced operations on the features a lathe mills with a live tool: the part's keyways that are not broached, and its slots
    * (lathe-milling.ts). The turning engine prices each operation name as a line of the lathe; the milling engine does not read it
@@ -2807,7 +2810,12 @@ export const NO_STOCK_WARNING = 'No stock is chosen for the part: its material i
 
 // ── Milled cost summary ──────────────────────────────────────────────────
 
-export function computeMillingCostSummary(
+export function computeMillingCostSummary(given: MachiningCostInput, machineClass: MachineClassId): CostSummaryDto {
+  const summary = millingCostSummary(given, machineClass);
+  return given.fromDrawing ? measuredFromDrawing(summary) : summary;
+}
+
+function millingCostSummary(
   given: MachiningCostInput,
   machineClass: MachineClassId,
 ): CostSummaryDto {
@@ -3359,7 +3367,12 @@ export function computeMillingCostSummary(
 
 // ── Turned cost summary ──────────────────────────────────────────────────
 
-export function computeTurningCostSummary(
+export function computeTurningCostSummary(input: MachiningCostInput, machineClass: MachineClassId): CostSummaryDto {
+  const summary = turningCostSummary(input, machineClass);
+  return input.fromDrawing ? measuredFromDrawing(summary) : summary;
+}
+
+function turningCostSummary(
   input: MachiningCostInput,
   machineClass: MachineClassId,
 ): CostSummaryDto {
