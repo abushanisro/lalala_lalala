@@ -112,17 +112,6 @@ export interface BOMItem {
   } | null;
 }
 
-export interface MaterialCandidate {
-  material: string;
-  materialGrade: string | null;
-  confidence: number;
-  densityKgM3: number | null;
-  costPerKg: number | null;
-  reasons: string[];
-  scoreFactors: string[];
-  processCompatibility: Array<{ process: string; suitability: string }>;
-}
-
 // The backend's global TransformInterceptor rewrites every response key to
 // camelCase (and apiClient already unwraps the {success, data, metadata}
 // envelope) — this must match the REAL wire shape, never the controller's
@@ -216,7 +205,6 @@ const bomItemKeys = {
   list: (bomId?: string) => [...bomItemKeys.lists(), bomId] as const,
   details: () => [...bomItemKeys.all, 'detail'] as const,
   detail: (id: string) => [...bomItemKeys.details(), id] as const,
-  analysisVersion: () => [...bomItemKeys.all, 'analysis-version'] as const,
 };
 
 /**
@@ -2262,31 +2250,6 @@ export function useRouteComparison(itemId: string | undefined, batchSize: number
   // A failed refetch keeps the last good data in the cache. Those are the routes of the part as it was: after its Process changed to one the
   // server refuses (no cost model), the Workflow Builder listed the old Process's routes (Bar and Tube showing multi-shot presses).
   return comparisonRefused(query.error) ? { ...query, data: undefined } : query;
-}
-
-export interface CandidateRouteDto {
-  candidateId: string;
-  blankSpec: BlankSpecDto;
-  routeLabel: string;
-  routeId: string | null;
-  processLines: ProcessLineCost[];
-  totalCost: number;
-  materialCost: number;
-  totalProcessCost: number;
-  cycleTimes: { totalMin: number };
-  isFeasible: boolean;
-  feasibilityNotes: string[];
-  isPrimary: boolean;
-  badges: { lowestCost: boolean; fastest: boolean; lowestWaste: boolean };
-}
-
-export interface CandidateRouteComparisonDto {
-  bomItemId: string;
-  batchSize: number;
-  location: string;
-  currency?: string;
-  currencySymbol?: string;
-  candidates: CandidateRouteDto[];
 }
 
 /** Apply the route the server itself recommends (mirrors AUTO_ROUTE_ID in apply-route.dto.ts). */

@@ -26,7 +26,7 @@ fails the run only when the CAD analysis fails (nothing after it means anything 
 that refuses leaves the geometry analysis standing and the returned status says what is still missing. Both applies check the status with one rule
 (`RouteApplicationService.requireAnalysis`), so a client that does not wait is stopped there.
 
-`/reanalyze` and `/drawing-analyses` remain: a changed pull direction re-analyses the part, and both are used by the run.
+`/reanalyze` remains: a changed pull direction re-analyses the part. The drawing re-read has no route of its own; the run calls `BomItemReanalysisService.analyzeDrawing`.
 
 ## Decision 2026-11-13 (replaced on 2026-12-08): an explicit Refresh analysis, Apply never analyses
 

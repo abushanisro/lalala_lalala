@@ -45,8 +45,9 @@ describe('applying a route requires the part to be analysed', () => {
   const user = { id: 'u' } as never;
 
   it.each([
-    ['route-applications', (c: RouteApplicationService) => c.applyRoute('i', dto, user, 't')],
-    ['custom-route-applications', (c: RouteApplicationService) => c.applyCustomRoute('i', { location: 'USA' } as never, user, 't')],
+    ['applyRoute', (c: RouteApplicationService) => c.applyRoute('i', dto, user, 't')],
+    // Called by the scenario apply (scenario-application.service.ts), which has no route of its own.
+    ['applyCustomRoute', (c: RouteApplicationService) => c.applyCustomRoute('i', { location: 'USA' } as never, user, 't')],
   ])('%s is refused with analysis_not_ready, before the route is computed', async (_name, apply) => {
     const { c, getRouteComparison } = controller(notReady);
     const error = await apply(c).catch((e: unknown) => e);
