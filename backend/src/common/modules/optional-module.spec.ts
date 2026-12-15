@@ -89,13 +89,6 @@ describe('the controllers of the optional modules', () => {
     expect(readFileSync(join(MODULES, 'calculators/calculators.controller.ts'), 'utf8')).not.toContain('BelongsToModule');
   });
 
-  it('the vendor lookups on the processes controller go with the vendors module', () => {
-    const source = readFileSync(join(MODULES, 'processes/processes.controller.ts'), 'utf8');
-    for (const route of ['vendors-by-process/:processId', 'by-vendor/:vendorId']) {
-      expect(source).toMatch(new RegExp(`@BelongsToModule\\('vendors'\\)\\s+@OrgRole\\('viewer'\\)\\s+@Get\\('${route}'\\)`));
-    }
-  });
-
   it('knows every module the frontend can name, so one DISABLED_MODULES value is valid on both sides', () => {
     expect([...OPTIONAL_MODULES]).toEqual([
       'benchmarks', 'vave', 'vendors', 'supplier-evaluation', 'supplier-nomination', 'production-planning', 'quality-control',

@@ -22,9 +22,7 @@ import {
   UpdateProcessDto,
   QueryProcessesDto,
   CreateReferenceTableDto,
-  UpdateReferenceTableDto,
   CreateTableRowDto,
-  UpdateTableRowDto,
   BulkUpdateTableRowsDto,
 } from './dto/processes.dto';
 import { ProcessResponseDto, ProcessListResponseDto } from './dto/process-response.dto';
@@ -772,35 +770,6 @@ export class ProcessesService {
   }
 
   /**
-   * Update a reference table
-   */
-  async updateReferenceTable(tableId: string, dto: UpdateReferenceTableDto, accessToken: string): Promise<any> {
-    this.logger.log(`Updating reference table: ${tableId}`, 'ProcessesService');
-
-    const updateData: any = {};
-    if (dto.tableName !== undefined) updateData.table_name = dto.tableName;
-    if (dto.tableDescription !== undefined) updateData.table_description = dto.tableDescription;
-    if (dto.columnDefinitions !== undefined) updateData.column_definitions = dto.columnDefinitions;
-    if (dto.displayOrder !== undefined) updateData.display_order = dto.displayOrder;
-    if (dto.isEditable !== undefined) updateData.is_editable = dto.isEditable;
-
-    const { data, error } = await this.databaseService
-      .getClient(accessToken)
-      .from('process_reference_tables')
-      .update(updateData)
-      .eq('id', tableId)
-      .select()
-      .single();
-
-    if (error || !data) {
-      this.logger.error(`Error updating reference table: ${error?.message}`, 'ProcessesService');
-      throw new NotFoundException(`Failed to update reference table with ID ${tableId}`);
-    }
-
-    return data;
-  }
-
-  /**
    * Delete a reference table (cascade deletes rows)
    */
   async deleteReferenceTable(tableId: string, accessToken: string): Promise<{ message: string }> {
@@ -843,52 +812,6 @@ export class ProcessesService {
     }
 
     return data;
-  }
-
-  /**
-   * Update a table row
-   */
-  async updateTableRow(rowId: string, dto: UpdateTableRowDto, accessToken: string): Promise<any> {
-    this.logger.log(`Updating table row: ${rowId}`, 'ProcessesService');
-
-    const updateData: any = {};
-    if (dto.rowData !== undefined) updateData.row_data = dto.rowData;
-    if (dto.rowOrder !== undefined) updateData.row_order = dto.rowOrder;
-
-    const { data, error } = await this.databaseService
-      .getClient(accessToken)
-      .from('process_table_rows')
-      .update(updateData)
-      .eq('id', rowId)
-      .select()
-      .single();
-
-    if (error || !data) {
-      this.logger.error(`Error updating table row: ${error?.message}`, 'ProcessesService');
-      throw new NotFoundException(`Failed to update table row with ID ${rowId}`);
-    }
-
-    return data;
-  }
-
-  /**
-   * Delete a table row
-   */
-  async deleteTableRow(rowId: string, accessToken: string): Promise<{ message: string }> {
-    this.logger.log(`Deleting table row: ${rowId}`, 'ProcessesService');
-
-    const { error } = await this.databaseService
-      .getClient(accessToken)
-      .from('process_table_rows')
-      .delete()
-      .eq('id', rowId);
-
-    if (error) {
-      this.logger.error(`Error deleting table row: ${error.message}`, 'ProcessesService');
-      throw new InternalServerErrorException(`Failed to delete table row: ${error.message}`);
-    }
-
-    return { message: 'Table row deleted successfully' };
   }
 
   /**
@@ -1173,28 +1096,6 @@ export class ProcessesService {
   }
 
   /**
-   * Get a specific process calculator mapping by ID
-   */
-  async getProcessCalculatorMapping(id: string, accessToken: string): Promise<ProcessCalculatorMappingResponseDto> {
-    this.logger.log(`Fetching process calculator mapping: ${id}`, 'ProcessesService');
-    const client = this.databaseService.getClient(accessToken);
-
-    const { data, error } = await client
-      .from('process_calculator_mappings')
-      .select('*')
-      .eq('id', id)
-      .single();
-
-    if (error || !data) {
-      this.logger.error(`Process calculator mapping not found: ${id}`, 'ProcessesService');
-      throw new NotFoundException(`Process calculator mapping with ID ${id} not found`);
-    }
-
-    const taxonomy = await this.getTaxonomyForMappings(client, [data]);
-    return ProcessCalculatorMappingResponseDto.fromDatabase(data, taxonomy.get(data.canonical_process_id));
-  }
-
-  /**
    * Create a new process calculator mapping
    */
   async createProcessCalculatorMapping(
@@ -1430,50 +1331,6 @@ export class ProcessesService {
   // ============================================================================
   // VENDOR PROCESS CAPABILITIES
   // ============================================================================
-
-  /**
-   * Get vendors capable of performing a specific process
-   * Uses database function: get_vendors_by_process
-   */
-  async getVendorsByProcess(processId: string, userId: string, accessToken: string) {
-    this.logger.log(`Fetching vendors for process ${processId}`, 'ProcessesService');
-
-    const { data, error } = await this.databaseService
-      .getClient(accessToken)
-      .rpc('get_vendors_by_process', {
-        p_process_id: processId,
-        p_user_id: userId,
-      });
-
-    if (error) {
-      this.logger.error(`Error fetching vendors by process: ${error.message}`, 'ProcessesService');
-      throw new InternalServerErrorException(`Failed to fetch vendors: ${error.message}`);
-    }
-
-    return data || [];
-  }
-
-  /**
-   * Get processes that a vendor can perform
-   * Uses database function: get_processes_by_vendor
-   */
-  async getProcessesByVendor(vendorId: string, userId: string, accessToken: string) {
-    this.logger.log(`Fetching processes for vendor ${vendorId}`, 'ProcessesService');
-
-    const { data, error } = await this.databaseService
-      .getClient(accessToken)
-      .rpc('get_processes_by_vendor', {
-        p_vendor_id: vendorId,
-        p_user_id: userId,
-      });
-
-    if (error) {
-      this.logger.error(`Error fetching processes by vendor: ${error.message}`, 'ProcessesService');
-      throw new InternalServerErrorException(`Failed to fetch processes: ${error.message}`);
-    }
-
-    return data || [];
-  }
 
   // ============================================================================
   // EXCEL IMPORT / BULK OPERATIONS

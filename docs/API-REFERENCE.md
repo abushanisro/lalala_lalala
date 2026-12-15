@@ -352,12 +352,10 @@ Every route of the public API, grouped by resource. Generated from the reviewed 
 | PUT | `/api/v1/processes/:id` | admin | ProcessesController.update |
 | GET | `/api/v1/processes/:processId/reference-tables` | viewer | ProcessesController.getReferenceTables |
 | POST | `/api/v1/processes/:processId/reference-tables` | admin | ProcessesController.createReferenceTable |
-| GET | `/api/v1/processes/by-vendor/:vendorId` | viewer | ProcessesController.getProcessesByVendor |
 | DELETE | `/api/v1/processes/calculator-mappings` | admin | ProcessesController.clearAllCalculatorMappings |
 | GET | `/api/v1/processes/calculator-mappings` | viewer | ProcessesController.getProcessCalculatorMappings |
 | POST | `/api/v1/processes/calculator-mappings` | admin | ProcessesController.createProcessCalculatorMapping |
 | DELETE | `/api/v1/processes/calculator-mappings/:id` | admin | ProcessesController.deleteProcessCalculatorMapping |
-| GET | `/api/v1/processes/calculator-mappings/:id` | viewer | ProcessesController.getProcessCalculatorMapping |
 | PUT | `/api/v1/processes/calculator-mappings/:id` | admin | ProcessesController.updateProcessCalculatorMapping |
 | POST | `/api/v1/processes/calculator-mappings/imports` | admin | ProcessesController.importCalculatorMappings |
 | GET | `/api/v1/processes/deslag-allowance-table` | viewer | ProcessesController.getDeslagAllowanceTable |
@@ -366,11 +364,8 @@ Every route of the public API, grouped by resource. Generated from the reviewed 
 | GET | `/api/v1/processes/reference-lookup` | viewer | ProcessesController.getReferenceLookup |
 | DELETE | `/api/v1/processes/reference-tables/:tableId` | admin | ProcessesController.deleteReferenceTable |
 | GET | `/api/v1/processes/reference-tables/:tableId` | viewer | ProcessesController.getReferenceTable |
-| PUT | `/api/v1/processes/reference-tables/:tableId` | admin | ProcessesController.updateReferenceTable |
 | POST | `/api/v1/processes/reference-tables/:tableId/row-batches` | admin | ProcessesController.bulkUpdateTableRows |
 | POST | `/api/v1/processes/reference-tables/:tableId/rows` | admin | ProcessesController.createTableRow |
-| DELETE | `/api/v1/processes/reference-tables/rows/:rowId` | admin | ProcessesController.deleteTableRow |
-| PUT | `/api/v1/processes/reference-tables/rows/:rowId` | admin | ProcessesController.updateTableRow |
 | PUT | `/api/v1/processes/sm-lookup-table-rows/:table/:id` | admin | ProcessesController.updateSmLookupRow |
 | GET | `/api/v1/processes/sm-lookup-tables` | viewer | ProcessesController.getSmLookupTables |
 | GET | `/api/v1/processes/sm-lookup-tables/by-name/:table` | viewer | ProcessesController.getSmLookupTableByName |
@@ -379,7 +374,6 @@ Every route of the public API, grouped by resource. Generated from the reviewed 
 | GET | `/api/v1/processes/stroke-rate-factor-table` | viewer | ProcessesController.getStrokeRateFactorTable |
 | GET | `/api/v1/processes/turret-machines-table` | viewer | ProcessesController.getTurretMachinesTable |
 | GET | `/api/v1/processes/variables` | viewer | ProcessesController.getDomainVariables |
-| GET | `/api/v1/processes/vendors-by-process/:processId` | viewer | ProcessesController.getVendorsByProcess |
 | GET | `/api/v1/processes/waterjet-machines-table` | viewer | ProcessesController.getWaterjetMachinesTable |
 
 ## procured-parts-costs

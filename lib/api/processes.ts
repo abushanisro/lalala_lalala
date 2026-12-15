@@ -79,16 +79,9 @@ export type CreateReferenceTableData = {
   isEditable?: boolean;
 };
 
-export type UpdateReferenceTableData = Partial<Omit<CreateReferenceTableData, 'processId'>>;
-
 export type CreateTableRowData = {
   tableId: string;
   rowData: Record<string, any>;
-  rowOrder?: number;
-};
-
-export type UpdateTableRowData = {
-  rowData?: Record<string, any>;
   rowOrder?: number;
 };
 
@@ -222,10 +215,6 @@ export const processesApi = {
     return apiClient.post<ReferenceTable>(`/processes/${processId}/reference-tables`, tableData);
   },
 
-  updateReferenceTable: async (tableId: string, data: UpdateReferenceTableData): Promise<ReferenceTable> => {
-    return apiClient.put<ReferenceTable>(`/processes/reference-tables/${tableId}`, data);
-  },
-
   deleteReferenceTable: async (tableId: string): Promise<void> => {
     return apiClient.delete(`/processes/reference-tables/${tableId}`);
   },
@@ -234,14 +223,6 @@ export const processesApi = {
   createTableRow: async (data: CreateTableRowData): Promise<TableRow> => {
     const { tableId, ...rowData } = data;
     return apiClient.post<TableRow>(`/processes/reference-tables/${tableId}/rows`, rowData);
-  },
-
-  updateTableRow: async (rowId: string, data: UpdateTableRowData): Promise<TableRow> => {
-    return apiClient.put<TableRow>(`/processes/reference-tables/rows/${rowId}`, data);
-  },
-
-  deleteTableRow: async (rowId: string): Promise<void> => {
-    return apiClient.delete(`/processes/reference-tables/rows/${rowId}`);
   },
 
   bulkUpdateTableRows: async (data: BulkUpdateTableRowsData): Promise<TableRow[]> => {
