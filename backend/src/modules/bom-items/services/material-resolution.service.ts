@@ -120,6 +120,20 @@ interface MaterialGroupRow {
 /** The family of a part whose chosen Process has no cost model: no engine prices it. */
 export const UNCOSTED_PROCESS_FAMILY = 'unknown';
 
+/** A designation with what separates its parts taken out: "Ti 6Al 4V" and "Ti-6Al-4V" are both TI6AL4V (material_aliases' own rule). */
+const designationKey = (text: string): string => text.toUpperCase().replace(/[\s-]/g, '');
+
+/**
+ * Whether `grade` is the designation a material is named by, whatever separates its parts. A material's name is its kind and its
+ * designation, after a comma ("Titanium, Ti-6Al-4V"): the grade is that material's when it is the whole name or the designation, and
+ * not when it is only part of one ("Ti-6Al-4V" is not "Ti-6Al-4V ELI").
+ */
+export function isDesignationOf(grade: string, materialName: string | null | undefined): boolean {
+  const key = designationKey(grade);
+  if (!key || !materialName) return false;
+  return designationKey(materialName) === key || materialName.split(',').some((part) => designationKey(part) === key);
+}
+
 @Injectable()
 export class MaterialResolutionService {
   // Cached per-process, not per-request: migration 619 adds raw_materials.
@@ -498,6 +512,28 @@ export class MaterialResolutionService {
         return true;
       });
       if (data.length) stage = 'exact';
+    }
+    // The grade as a designation, whatever separates its parts: "Ti 6Al 4V" is the "Ti-6Al-4V" of "Titanium, Ti-6Al-4V", and
+    // "17 4PH" the "17-4PH" of "Stainless Steel, 17-4PH". The literal match above finds neither, and the word search below drops
+    // words under three letters, so a designation written with spaces matched nothing and the part had no material price.
+    // The rows holding the grade's words in order are fetched, and of them only those one of whose names is that designation.
+    if (!data?.length) {
+      const words = g.split(/[\s-]+/).filter(Boolean);
+      if (words.length > 1 && /\d/.test(g)) {
+        const inOrder = `%${words.map(escapeLikePattern).join('%')}%`;
+        const [byGrade, byName] = await Promise.all([
+          client.from('raw_materials').select(selectCols).ilike('grade', inOrder).order('id').limit(200),
+          client.from('raw_materials').select(selectCols).ilike('name', inOrder).order('id').limit(200),
+        ]);
+        const seen = new Set<string>();
+        data = [...(byGrade.data ?? []), ...(byName.data ?? [])].filter((r) => {
+          const row = r as unknown as { id: string; grade?: string | null; name?: string | null };
+          if (seen.has(row.id) || !(isDesignationOf(g, row.grade) || isDesignationOf(g, row.name))) return false;
+          seen.add(row.id);
+          return true;
+        });
+        if (data.length) stage = 'exact';
+      }
     }
     if (stage === 'exact' && data && data.length > 1) {
       const familyGroups = await this.materialGroupsForFamily(client, family);
