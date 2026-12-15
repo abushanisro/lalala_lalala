@@ -475,6 +475,16 @@ export class BOMItemsService {
     return paths;
   }
 
+  /** A part cannot sit below itself: the new parent must not be the part or one of its descendants (its ancestors never reach the part). */
+  private async assertNoParentLoop(client: ReturnType<DatabaseService['getUserClient']>, id: string, parentItemId: string): Promise<void> {
+    let current: string | null = parentItemId;
+    for (let depth = 0; current && depth < 200; depth++) {
+      if (current === id) throw new BadRequestException('A BOM item cannot be placed below itself or below one of its own sub-items.');
+      const result: { data: { parent_item_id?: string | null } | null } = await client.from('bom_items').select('parent_item_id').eq('id', current).maybeSingle();
+      current = result.data?.parent_item_id ?? null;
+    }
+  }
+
   async update(
     id: string,
     updateBOMItemDto: UpdateBOMItemDto,
@@ -487,6 +497,8 @@ export class BOMItemsService {
 
     // Transform camelCase DTO to snake_case database columns
     const dbData = this.transformDtoToDb(updateBOMItemDto);
+
+    if (updateBOMItemDto.parentItemId) await this.assertNoParentLoop(client, id, updateBOMItemDto.parentItemId);
 
     // Root cause (2026-09-19, confirmed live): a part's real net weight was
     // never computed anywhere once a material grade was chosen.

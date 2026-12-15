@@ -6,6 +6,8 @@
 import {
   clampingsOnMill,
   featuresBySetups,
+  MAX_SETUP_AXES,
+  MAX_SETUPS,
   partSetups,
   placeFaces,
   resolveSetupAxisRule,
@@ -281,3 +283,16 @@ describe('the clampings a mill needs for a part\'s sides', () => {
   });
 });
 
+describe('bounded work on a crafted feature graph', () => {
+  it('keeps at most MAX_SETUPS setups however many different directions are listed', () => {
+    const axes = Array.from({ length: MAX_SETUP_AXES + 500 }, (_, i) => { const t = i * 0.01; return [Math.cos(t), Math.sin(t), 0.5]; });
+    expect(partSetups([blind(...axes)], rule!).length).toBeLessThanOrEqual(MAX_SETUPS);
+  });
+
+  it('places every instance when thousands of them share a few directions', () => {
+    const many = (axis: number[]) => Array.from({ length: 4000 }, () => axis);
+    const setups = partSetups([blind(...many([0, 0, 1]), ...many([1, 0, 0]), ...many([0, 1, 0]))], rule!);
+    expect(setups).toHaveLength(3);
+    expect(setups.map((s) => s.members.length)).toEqual([4000, 4000, 4000]);
+  });
+});

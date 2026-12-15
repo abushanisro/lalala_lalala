@@ -3,7 +3,7 @@ import { compositePart } from '../../../../../modules/bom-items/costing/composit
 import { buildCompositesCostSummary } from '../../../../../modules/bom-items/costing/composites/composites-cost-summary';
 import { compositesRouteFor } from '../../../../../modules/bom-items/costing/composites/composites-route-comparison';
 import {
-  buildCompositesRoutes, chooseCompositesRoute, plyStack, type CompositePart, type CompositesRoute, type CompositesRouteInput,
+  MAX_PLIES, buildCompositesRoutes, chooseCompositesRoute, plyStack, type CompositePart, type CompositesRoute, type CompositesRouteInput,
 } from '../../../../../modules/bom-items/costing/composites/composites-route';
 import { allCompositesMachines, compositeMaterial, realCompositesReference } from './composites-test-data';
 
@@ -159,5 +159,13 @@ describe('the laminate as auto-fill promotes it', () => {
   it('the footprint is taken long side first', () => {
     const { part } = compositePart({ toolAreaMm2: 60000, trimLengthMm: 1000, outerAreaMm2: 60000, footprintMm: [200, 300], levels: [{ thicknessMm: 3, regionAreaMm2: 60000, regionPerimeterMm: 1000 }] });
     expect(part!.footprintMm).toEqual([300, 200]);
+  });
+});
+
+describe('the ply count limit', () => {
+  it('refuses a stack above the limit, from the Cost Guide or from the geometry', () => {
+    expect(plyStack(PLATE, 0.25, 12.7, { plyCount: 1e9 })).toHaveProperty('missing');
+    expect(plyStack(PLATE, 0.25, 12.7, { plyCount: MAX_PLIES })).not.toHaveProperty('missing');
+    expect(plyStack(PLATE, 1e-9, 12.7)).toHaveProperty('missing');
   });
 });

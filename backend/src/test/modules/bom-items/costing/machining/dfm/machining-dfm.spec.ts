@@ -150,3 +150,17 @@ describe('why tool access, corners and walls are not measured', () => {
     expect(unmeasuredReasonOf(undefined)).toMatch(/from before the measurement/);
   });
 });
+
+describe('tool access on a very large feature graph', () => {
+  const along = (axis: number[], n: number, id: string) => ({ id, feature_type: 'SimpleHole', variant: 'blind', diameter_mm: 4, occurrences: Array.from({ length: n }, (_, i) => ({ depth_mm: 8, tool_axis: axis, face_ids: [i] })) });
+
+  it('still finds the commonest line and the oblique instance when thousands of instances share a few lines', () => {
+    const r = run([along([0, 0, 1], 5000, 'top'), along([1, 0, 0], 3000, 'side'), along([0, 0.6428, 0.766], 1, 'angled')]);
+    expect(r.findings.find((f) => f.rule === 'ToolAccess')).toMatchObject({ featureIds: ['angled'] });
+  });
+
+  it('reads a graph of thousands of different directions without stalling', () => {
+    const many = { id: 'many', feature_type: 'SimpleHole', variant: 'blind', diameter_mm: 4, occurrences: Array.from({ length: 3000 }, (_, i) => ({ depth_mm: 8, tool_axis: [Math.cos(i * 0.001), Math.sin(i * 0.001), 0.3], face_ids: [i] })) };
+    expect(() => run([many])).not.toThrow();
+  }, 60000);
+});
