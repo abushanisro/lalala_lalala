@@ -1,5 +1,6 @@
 import { Throttle } from '@nestjs/throttler';
 import { AuditService } from '../../common/audit/audit.service';
+import { cappedMemoryStorage } from '../../common/http/capped-memory-storage';
 import { MAX_CAD_FILE_BYTES } from '../../common/upload-limits';
 import { breakerFor, CAD_ENGINE, isServiceUnavailable } from '../../common/resilience/circuit-breaker';
 import {
@@ -880,7 +881,7 @@ export class BOMItemsController {
         { name: 'fileDxf', maxCount: 1 },
       ],
       {
-        storage: memoryStorage(),
+        storage: cappedMemoryStorage(),
         limits: { fileSize: MAX_CAD_FILE_BYTES }, // 100 MB
       },
     ),

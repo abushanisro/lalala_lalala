@@ -19,6 +19,7 @@ import { SpentOn } from '../../common/ai/ai-subject.decorator';
 import { OrgRole } from '../../common/authz/authz-policy';
 import { AccessToken } from '../../common/decorators/access-token.decorator';
 import { CurrentOrganization } from '../../common/decorators/current-organization.decorator';
+import { cappedMemoryStorage } from '../../common/http/capped-memory-storage';
 import { MAX_CAD_FILE_BYTES } from '../../common/upload-limits';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { OrganizationContextGuard } from '../../common/guards/organization-context.guard';
@@ -270,7 +271,7 @@ export class IntakeAnswersController {
   @SpendsAi()
   @ApiConsumes('multipart/form-data')
   @ApiOperation({ summary: 'Answer one question about what is attached: drawings or pictures (PNG, JPEG, WebP, GIF, PDF), STEP or Parasolid files, or a zip of them. No cost figures; nothing is created.' })
-  @UseInterceptors(FilesInterceptor('file', MAX_ASK_FILES, { storage: memoryStorage(), limits: { fileSize: MAX_CAD_FILE_BYTES } }))
+  @UseInterceptors(FilesInterceptor('file', MAX_ASK_FILES, { storage: cappedMemoryStorage(), limits: { fileSize: MAX_CAD_FILE_BYTES } }))
   ask(
     @UploadedFiles() files: Express.Multer.File[] | undefined,
     @Body() body: { question?: unknown; picked?: unknown },
@@ -302,7 +303,7 @@ export class IntakeProcessOptionsController {
   @SpendsAi()
   @ApiConsumes('multipart/form-data')
   @ApiOperation({ summary: 'Suggest, for each part sent, up to four processes that could make it, the recommended one first, from the drawings and 3D models (`file`, repeated), what the person wrote (`note`) and what was read of the parts (`known`; `readings`: the drawing readings by part file, JSON, which are judged against each process by code and given to the model and to each option as its DFM). No cost figures; nothing is created.' })
-  @UseInterceptors(FilesInterceptor('file', MAX_ASK_FILES, { storage: memoryStorage(), limits: { fileSize: MAX_CAD_FILE_BYTES } }))
+  @UseInterceptors(FilesInterceptor('file', MAX_ASK_FILES, { storage: cappedMemoryStorage(), limits: { fileSize: MAX_CAD_FILE_BYTES } }))
   suggest(
     @UploadedFiles() files: Express.Multer.File[] | undefined,
     @Body() body: { note?: unknown; known?: unknown; readings?: unknown },
