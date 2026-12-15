@@ -330,9 +330,10 @@ describe('a Slot and a pocket are milled on the workbook\'s sheets, not by a key
   it('a pocket is roughed by the workbook\'s End Milling sheet, then its floor and walls finished', () => {
     const ops = onMachine([POCKET], 'mild_steel');
     expect(ops.map((o) => o.name)).toEqual(['Fine Finish Milling', 'Rough Milling', 'Deburr']);
-    // 60 x 40 x 12 with the 10 mm end mill: width passes ceil((40 - 5) / 8) = 5, depth passes ceil(12 / 2) = 6; 78 m/min, 0.101 mm/tooth
-    // (Range Position 0.3): n = 2482.82 rpm; (60 + 10 + 5) / (0.101 x 4 x 2482.82) x 30 = 2.24314 min = 134.59 s -> 135 s.
-    expect(named(ops, 'Rough Milling')[0]!.timeSec).toBe(135);
+    // 60 x 40 x 12 with the widest roughing end mill no wider than half the pocket, 20 mm, cutting its own diameter deep in steel
+    // (the CAM planner's data): width passes ceil((40 - 10) / 18) = 2, depth passes ceil(12 / 20) = 1; 78 m/min, 0.101 mm/tooth
+    // (Range Position 0.3): n = 1241.41 rpm; (60 + 10 + 10) / (0.101 x 4 x 1241.41) x 2 = 0.31902 min = 19.14 s -> 20 s.
+    expect(named(ops, 'Rough Milling')[0]!.timeSec).toBe(20);
     // Finishing: floor 60 x 40 / (10 x 0.95) + walls 2 x (60 + 40) x 12 / (10 x 1.5) + lead 2 x 10 = 252.63 + 160 + 20 = 432.63 mm at
     // 774.13 mm/min.
     expect(named(ops, 'Fine Finish Milling')[0]!.timeSec).toBeCloseTo((2400 / 9.5 + 160 + 20) / ((76000 / (Math.PI * 10)) * 4 * 0.008 * 10) * 60, 9);
