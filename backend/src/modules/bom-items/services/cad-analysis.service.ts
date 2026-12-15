@@ -1,6 +1,7 @@
 import { Injectable, Logger, InternalServerErrorException, BadRequestException } from '@nestjs/common';
 import { nesterEnabled, runNester, type NestBody } from '../../../common/nesting/nester';
 import { DatabaseService } from '../../../common/database/database.service';
+import { TryAgainLaterException } from '../../../common/http/try-again-later.exception';
 import { FileStorageService } from './file-storage.service';
 import axios from 'axios';
 import { cadEngineHttp } from '../../../common/resilience/engine-http';
@@ -1243,6 +1244,7 @@ export class CADAnalysisService {
         this.logger.warn(`True-nest could not be computed (rust nester): ${answer.reason}`);
         return { result: null, reason: `Could not compute a true nest: ${answer.reason}` };
       } catch (error) {
+        if (error instanceof TryAgainLaterException) throw error; // the nester line is full: tell the caller to retry, not move the load to the Python engine
         this.logger.warn(`Rust nester unavailable (${error instanceof Error ? error.message : String(error)}); using the Python engine`);
       }
     }

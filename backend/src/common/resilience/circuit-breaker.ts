@@ -4,7 +4,9 @@
 // success closes the breaker, failure opens it again.
 //
 // Only failures that mean "the service is unavailable" count (the caller decides, with `isFailure`): a network error,
-// a timeout, a 5xx. A 4xx is the service answering that the input is wrong; it is not a reason to stop calling it.
+// a timeout, a 502/503/504. A 4xx is the service answering that the input is wrong, and a plain 500 is the engine's own
+// answer to one input it could not handle (an unexpected exception on one model); neither is a reason to stop calling it for
+// everybody, and a user must not be able to open the breaker for all tenants with their own files.
 //
 // State is per process. With several backend instances each keeps its own breaker, which is what a breaker needs: it
 // protects this process's requests from this process's view of the service.
@@ -113,13 +115,15 @@ export function breakerFor(service: string): CircuitBreaker {
 
 
 /**
- * Whether an HTTP call's error means the service is unavailable: no response (refused, reset, DNS, timeout or abort) or
- * a 5xx. Works for axios errors (error.response.status) and fetch (a thrown TypeError/AbortError has no status).
+ * Whether an HTTP call's error means the service is unavailable: no response (refused, reset, DNS, timeout or abort) or a gateway
+ * answer that says it is down or not ready (502, 503, 504). A 4xx and a plain 500 are the service's answer to this one request (a
+ * file it cannot read, an unexpected error on it), so they do not count: otherwise one tenant's bad files could open the breaker
+ * shared by all. Works for axios errors (error.response.status) and fetch (a thrown TypeError/AbortError has no status).
  */
 export function isServiceUnavailable(error: unknown): boolean {
   if (error instanceof CircuitOpenError) return false;
   const status = (error as { response?: { status?: number } } | null)?.response?.status;
-  if (typeof status === 'number') return status >= 500;
+  if (typeof status === 'number') return status === 502 || status === 503 || status === 504;
   return true;
 }
 
