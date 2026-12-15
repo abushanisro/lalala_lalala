@@ -63,11 +63,11 @@ export class TransformInterceptor<T>
 
     if (typeof obj === 'object' && obj.constructor === Object) {
       const transformed: any = {};
-      for (const key in obj) {
-        if (obj.hasOwnProperty(key)) {
-          const camelKey = this.snakeToCamel(key);
-          transformed[camelKey] = this.transformKeys(obj[key]);
-        }
+      for (const key of Object.keys(obj)) {
+        const camelKey = this.snakeToCamel(key);
+        // A stored key named __proto__ would set the prototype instead of a property.
+        if (camelKey === '__proto__') continue;
+        transformed[camelKey] = this.transformKeys(obj[key]);
       }
       return transformed;
     }

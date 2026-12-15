@@ -73,13 +73,13 @@ describe('AnalysisRunService.ensureCurrent', () => {
   const needsCad = { cad: 'none', drawing: 'none', casting: 'not_required', ready: false, missing: ['cad_features'] };
   const needsCasting = { cad: 'ready', drawing: 'not_required', casting: 'none', ready: false, missing: ['casting_analysis'] };
 
-  function build(statuses: object[], item: object = { id: 'i1', file2dPath: null }) {
+  function build(statuses: object[], item: object = { id: 'i1', file2dPath: null }, findOne = jest.fn().mockResolvedValue(item)) {
     const queue = [...statuses];
     const reanalysis = { reanalyze: jest.fn().mockResolvedValue({}), analyzeDrawing: jest.fn().mockResolvedValue({}) };
     const casting = { request: jest.fn().mockResolvedValue({}) };
     const scenarios = { reapply: jest.fn().mockResolvedValue({}) };
     const svc = new AnalysisRunService(
-      { findOne: jest.fn().mockResolvedValue(item) } as never,
+      { findOne } as never,
       { forItem: jest.fn().mockImplementation(() => Promise.resolve(queue.length > 1 ? queue.shift() : queue[0])) } as never,
       reanalysis as never,
       casting as never,
@@ -94,6 +94,15 @@ describe('AnalysisRunService.ensureCurrent', () => {
     const { svc, reanalysis } = build([needsCad]);
     await expect(svc.ensureCurrent({ ...input, organizationId: '' })).rejects.toThrow(/No organization context/);
     expect(reanalysis.reanalyze).not.toHaveBeenCalled();
+  });
+
+  it('refuses a part the caller cannot read before it touches any run state', async () => {
+    const findOne = jest.fn().mockRejectedValue(new Error('not found'));
+    const { svc, reanalysis } = build([needsCad], undefined, findOne);
+    await expect(svc.ensureCurrent(input)).rejects.toThrow('not found');
+    expect(findOne).toHaveBeenCalledWith('i1', 'u', 't');
+    expect(reanalysis.reanalyze).not.toHaveBeenCalled();
+    expect(((svc as unknown) as { active: Map<string, unknown> }).active.size).toBe(0);
   });
 
   it('does nothing when every analysis is current', async () => {

@@ -454,13 +454,9 @@ def convert_step_to_stl(
         try:
             output_path, stl_tri_count = conversion_service.convert(step_path, stl_path)
             logger.info(f"Conversion successful: {file.filename} → STL ({stl_tri_count} triangles)")
-        except ConversionError as e:
+        except ConversionError:
             cleanup_files(step_path, stl_path)
-            logger.error(f"Conversion failed: {str(e)}")
-            raise HTTPException(
-                status_code=422,
-                detail=f"Conversion failed: {str(e)}"
-            )
+            raise _internal_error("Conversion", status_code=422)
 
         # Schedule cleanup after response is sent
         background_tasks.add_task(cleanup_files, step_path, stl_path)
@@ -688,9 +684,9 @@ def convert_step_to_stl_base64(
         # Convert
         try:
             output_path, stl_tri_count = conversion_service.convert(step_path, stl_path)
-        except ConversionError as e:
+        except ConversionError:
             cleanup_files(step_path, stl_path)
-            raise HTTPException(status_code=422, detail=f"Conversion failed: {str(e)}")
+            raise _internal_error("Conversion", status_code=422)
 
         # Read STL and encode to base64
         with open(output_path, 'rb') as f:

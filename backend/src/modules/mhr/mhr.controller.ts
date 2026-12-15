@@ -51,7 +51,7 @@ export class MHRController {
   @ApiResponse({ status: 200, description: 'MHR records retrieved successfully', type: MHRListResponseDto })
   async findAll(@Query() query: QueryMHRDto, @CurrentUser() user: User, @AccessToken() token: string): Promise<MHRListResponseDto> {
     try {
-      this.logger.log(`Fetching MHR records for user ${user.id}${query.search ? ` with search: ${query.search}` : ''}`);
+      this.logger.log(`Fetching MHR records for user ${user.id}${query.search ? ` with search: ${JSON.stringify(query.search)}` : ''}`);
       return await this.mhrService.findAll(query, user.id, token);
     } catch (error) {
       this.logger.error(`Failed to fetch MHR records: ${error.message}`, error.stack);
@@ -196,7 +196,7 @@ export class MHRController {
     @CurrentOrganization() organizationId: string,
   ): Promise<MHRResponseDto> {
     try {
-      this.logger.log(`Creating MHR record '${createMHRDto.machineName}' for user ${user.id}`);
+      this.logger.log(`Creating MHR record ${JSON.stringify(createMHRDto.machineName)} for user ${user.id}`);
       return await this.mhrService.create(createMHRDto, user.id, token, organizationId);
     } catch (error) {
       this.logger.error(`Failed to create MHR record: ${error.message}`, error.stack);

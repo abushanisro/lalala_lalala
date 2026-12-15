@@ -1,4 +1,4 @@
-import { HttpException } from '@nestjs/common';
+import { HttpException, Logger } from '@nestjs/common';
 import { plainToInstance } from 'class-transformer';
 import { validate, type ValidationError } from 'class-validator';
 
@@ -1296,6 +1296,12 @@ function reasonsOf(problems: readonly ValidationError[], path = ''): string[] {
 /** The message of a refused request, in the service's own words. */
 export function messageOf(error: HttpException): string {
   const response = error.getResponse();
+  // A server-side failure carries internal text (database or library errors): only one with an explicit code is meant for the reader.
+  const coded = typeof response === 'object' && response !== null && typeof (response as { code?: unknown }).code === 'string';
+  if (error.getStatus() >= 500 && !coded) {
+    new Logger('StudioTools').warn(`A tool call failed with ${error.getStatus()}: ${error.message}`);
+    return 'It did not answer.';
+  }
   if (typeof response === 'object' && response !== null) {
     const { message, code } = response as { message?: unknown; code?: unknown };
     const said = Array.isArray(message) ? message.join('; ') : typeof message === 'string' ? message : error.message;
