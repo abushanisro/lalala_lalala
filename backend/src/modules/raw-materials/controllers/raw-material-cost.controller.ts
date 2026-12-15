@@ -146,18 +146,4 @@ export class RawMaterialCostController {
     await this.rawMaterialCostService.remove(id, userId, accessToken);
   }
 
-  /**
-   * Get total raw material costs for multiple BOM items in a single request
-   */
-  @Post('totals')
-  @ApiOperation({ summary: 'Get total raw material costs for multiple BOM items' })
-  @ApiResponse({ status: 201, description: 'Returns a map of bomItemId → totalCost' })
-  async getBulkTotalCosts(
-    @Body('bomItemIds') bomItemIds: string[],
-    @AccessToken() accessToken: string,
-  ): Promise<Record<string, number>> {
-    if (!Array.isArray(bomItemIds) || bomItemIds.length === 0) return {};
-    return this.rawMaterialCostService.getBulkTotalCosts(bomItemIds, accessToken);
-  }
-
 }

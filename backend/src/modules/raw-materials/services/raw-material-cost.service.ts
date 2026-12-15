@@ -532,33 +532,6 @@ export class RawMaterialCostService {
     };
   }
 
-
-  async getBulkTotalCosts(
-    bomItemIds: string[],
-    accessToken?: string,
-  ): Promise<Record<string, number>> {
-    if (bomItemIds.length === 0) return {};
-
-    const { data, error } = await this.databaseService
-      .getUserClient(accessToken)
-      .from('raw_material_cost_records')
-      .select('bom_item_id, gross_usage, unit_cost, overhead')
-      .in('bom_item_id', bomItemIds)
-      .eq('is_active', true);
-
-    if (error) {
-      this.logger.error(`Error fetching bulk raw material costs: ${error.message}`, 'RawMaterialCostService');
-      throw new InternalServerErrorException(`Failed to fetch bulk raw material costs: ${error.message}`);
-    }
-
-    const totals: Record<string, number> = Object.fromEntries(bomItemIds.map(id => [id, 0]));
-    for (const row of data ?? []) {
-      const computed = (parseFloat(row.gross_usage) || 0) * (parseFloat(row.unit_cost) || 0) * (1 + (parseFloat(row.overhead) || 0) / 100);
-      totals[row.bom_item_id] = (totals[row.bom_item_id] ?? 0) + computed;
-    }
-    return totals;
-  }
-
   /**
    * Look up the location-specific unit cost (USD/kg, as raw_materials holds every location's price) for a material grade string.
    * Uses tokenized ILIKE search so compound grades like "IS2062 E250 CRCA" find

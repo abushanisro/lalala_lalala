@@ -48,17 +48,11 @@ export const config = {
 
     // Endpoint-specific timeout overrides (in milliseconds)
     endpointTimeouts: {
-      '/calculators/bom-cost': 45000,
-      '/calculators/process-cost': 45000,
       // Edit Process Cost reference lists (~1 MB each). They share the backend with the
       // cost summary and route comparison the page starts at the same time, which has
       // pushed them past 15 s in development.
       '/mhr/picker': 45000,
       '/processes/calculator-mappings': 45000,
-      '/reports': 60000,
-      '/export': 60000,
-      '/upload': 120000,
-      '/bom-items/analyze-for-autofill': 120000, // CAD OCCT geometry analysis takes 30–60s
     } as Record<string, number>,
 
     // Retry Configuration

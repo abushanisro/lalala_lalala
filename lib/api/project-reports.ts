@@ -78,12 +78,6 @@ export interface CreateBalloonDiagramRequest {
   diagram_data?: any;
 }
 
-export interface UpdateBalloonDiagramRequest {
-  name?: string;
-  cad_file_path?: string;
-  diagram_data?: any;
-}
-
 export interface DiagramAnnotationRequest {
   bom_item_id: string;
   balloon_number: number;
@@ -105,20 +99,6 @@ class ProjectReportsApi {
   async getBalloonDiagrams(projectId: string): Promise<BalloonDiagram[]> {
     const response = await this.client.get(`/project-reports/projects/${projectId}/balloon-diagrams`);
     return response.data;
-  }
-
-  async getBalloonDiagram(id: string): Promise<BalloonDiagram> {
-    const response = await this.client.get(`/balloon-diagrams/${id}`);
-    return response.data;
-  }
-
-  async updateBalloonDiagram(id: string, data: UpdateBalloonDiagramRequest): Promise<BalloonDiagram> {
-    const response = await this.client.put(`/balloon-diagrams/${id}`, data);
-    return response.data;
-  }
-
-  async deleteBalloonDiagram(id: string): Promise<void> {
-    await this.client.delete(`/balloon-diagrams/${id}`);
   }
 
   async addAnnotation(diagramId: string, data: DiagramAnnotationRequest): Promise<BalloonDiagramAnnotation> {

@@ -49,9 +49,6 @@ Every route of the public API, grouped by resource. Generated from the reviewed 
 | POST | `/api/v1/balloon-diagrams` | member | ProjectReportsController.createBalloonDiagram |
 | DELETE | `/api/v1/balloon-diagrams/:diagramId/annotations/:annotationId` | member | ProjectReportsController.deleteAnnotation |
 | PUT | `/api/v1/balloon-diagrams/:diagramId/annotations/:annotationId` | member | ProjectReportsController.updateAnnotation |
-| DELETE | `/api/v1/balloon-diagrams/:id` | member | ProjectReportsController.deleteBalloonDiagram |
-| GET | `/api/v1/balloon-diagrams/:id` | viewer | ProjectReportsController.getBalloonDiagram |
-| PUT | `/api/v1/balloon-diagrams/:id` | member | ProjectReportsController.updateBalloonDiagram |
 | POST | `/api/v1/balloon-diagrams/:id/annotations` | member | ProjectReportsController.addAnnotation |
 
 ## benchmark-sessions
@@ -78,9 +75,7 @@ Every route of the public API, grouped by resource. Generated from the reviewed 
 |---|---|---|---|
 | GET | `/api/v1/bom-items` | viewer | BOMItemsController.findAll |
 | POST | `/api/v1/bom-items` | member | BOMItemsController.create |
-| DELETE | `/api/v1/bom-items/:bomItemId/process-specifications` | member | ProcessPlanningController.deleteSpecifications |
 | GET | `/api/v1/bom-items/:bomItemId/process-specifications` | viewer | ProcessPlanningController.getSpecificationsByBomItem |
-| PUT | `/api/v1/bom-items/:bomItemId/process-specifications` | member | ProcessPlanningController.updateSpecifications |
 | DELETE | `/api/v1/bom-items/:id` | member | BOMItemsController.remove |
 | GET | `/api/v1/bom-items/:id` | viewer | BOMItemsController.findOne |
 | PUT | `/api/v1/bom-items/:id` | member | BOMItemsController.update |
@@ -321,7 +316,6 @@ Every route of the public API, grouped by resource. Generated from the reviewed 
 | GET | `/api/v1/packaging-logistics-costs/:id` | viewer | PackagingLogisticsCostController.findOne |
 | PUT | `/api/v1/packaging-logistics-costs/:id` | member | PackagingLogisticsCostController.update |
 | GET | `/api/v1/packaging-logistics-costs/freight-rate-benchmarks` | viewer | PackagingLogisticsCostController.getFreightRateBenchmarks |
-| POST | `/api/v1/packaging-logistics-costs/totals` | member | PackagingLogisticsCostController.getBulkTotalCosts |
 
 ## process-costs
 
@@ -333,7 +327,6 @@ Every route of the public API, grouped by resource. Generated from the reviewed 
 | GET | `/api/v1/process-costs/:id` | viewer | ProcessCostController.findOne |
 | PUT | `/api/v1/process-costs/:id` | member | ProcessCostController.update |
 | POST | `/api/v1/process-costs/calculations` | member | ProcessCostController.calculateOnly |
-| POST | `/api/v1/process-costs/totals` | member | ProcessCostController.getBulkTotalCosts |
 
 ## process-specifications
 
@@ -391,7 +384,6 @@ Every route of the public API, grouped by resource. Generated from the reviewed 
 | DELETE | `/api/v1/procured-parts-costs/:id` | member | ProcuredPartsCostController.delete |
 | GET | `/api/v1/procured-parts-costs/:id` | viewer | ProcuredPartsCostController.findOne |
 | PUT | `/api/v1/procured-parts-costs/:id` | member | ProcuredPartsCostController.update |
-| POST | `/api/v1/procured-parts-costs/totals` | member | ProcuredPartsCostController.getBulkTotalCosts |
 
 ## production-alerts
 
@@ -515,7 +507,6 @@ Every route of the public API, grouped by resource. Generated from the reviewed 
 | GET | `/api/v1/quality-inspections/:id` | viewer | QualityControlController.getInspectionById |
 | PUT | `/api/v1/quality-inspections/:id` | member | QualityControlController.updateInspection |
 | POST | `/api/v1/quality-inspections/:id/approve` | member | QualityControlController.approveInspection |
-| DELETE | `/api/v1/quality-inspections/:id/detailed-report` | member | QualityControlController.deleteDetailedInspectionReport |
 | GET | `/api/v1/quality-inspections/:id/detailed-report` | viewer | QualityControlController.getDetailedInspectionReport |
 | POST | `/api/v1/quality-inspections/:id/detailed-report` | member | QualityControlController.saveDetailedInspectionReport |
 | POST | `/api/v1/quality-inspections/:id/reject` | member | QualityControlController.rejectInspection |
@@ -530,7 +521,6 @@ Every route of the public API, grouped by resource. Generated from the reviewed 
 | DELETE | `/api/v1/raw-material-costs/:id` | member | RawMaterialCostController.delete |
 | GET | `/api/v1/raw-material-costs/:id` | viewer | RawMaterialCostController.findOne |
 | PUT | `/api/v1/raw-material-costs/:id` | member | RawMaterialCostController.update |
-| POST | `/api/v1/raw-material-costs/totals` | member | RawMaterialCostController.getBulkTotalCosts |
 
 ## raw-materials
 
@@ -670,7 +660,6 @@ Every route of the public API, grouped by resource. Generated from the reviewed 
 | DELETE | `/api/v1/tooling-costs/:id` | member | ToolingCostController.delete |
 | GET | `/api/v1/tooling-costs/:id` | viewer | ToolingCostController.findOne |
 | PUT | `/api/v1/tooling-costs/:id` | member | ToolingCostController.update |
-| POST | `/api/v1/tooling-costs/totals` | member | ToolingCostController.getBulkTotalCosts |
 
 ## vave-bom-analyses
 
@@ -690,18 +679,15 @@ Every route of the public API, grouped by resource. Generated from the reviewed 
 | POST | `/api/v1/vave-projects/:id/ai/cost-analysis` | member | VaveAiController.costAnalysis |
 | POST | `/api/v1/vave-projects/:id/ai/ideation` | member | VaveAiController.ideation |
 | GET | `/api/v1/vave-projects/:id/bom` | viewer | VaveController.listBomItems |
-| POST | `/api/v1/vave-projects/:id/bom` | member | VaveController.createBomItem |
 | DELETE | `/api/v1/vave-projects/:id/bom/:itemId` | member | VaveController.deleteBomItem |
 | POST | `/api/v1/vave-projects/:id/bom/batches` | member | VaveController.bulkImportBom |
 | GET | `/api/v1/vave-projects/:id/ideas` | viewer | VaveController.listIdeas |
-| POST | `/api/v1/vave-projects/:id/ideas` | member | VaveController.createIdea |
 | DELETE | `/api/v1/vave-projects/:id/ideas/:ideaId` | member | VaveController.deleteIdea |
 | PUT | `/api/v1/vave-projects/:id/ideas/:ideaId` | member | VaveController.updateIdea |
 | POST | `/api/v1/vave-projects/:id/ideas/batches` | member | VaveController.bulkCreateIdeas |
 | POST | `/api/v1/vave-projects/:id/should-cost-estimates/:itemId` | member | VaveAiController.shouldCost |
 | GET | `/api/v1/vave-projects/:id/should-costs` | viewer | VaveController.listShouldCosts |
 | POST | `/api/v1/vave-projects/:id/should-costs` | member | VaveController.upsertShouldCost |
-| DELETE | `/api/v1/vave-projects/:id/should-costs/:costId` | member | VaveController.deleteShouldCost |
 
 ## vendors
 
@@ -731,4 +717,4 @@ Every route of the public API, grouped by resource. Generated from the reviewed 
 
 ---
 
-468 routes in 51 resources.
+463 routes in 51 resources.

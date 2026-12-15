@@ -547,33 +547,6 @@ export class QualityInspectionService {
     }
   }
 
-  async deleteDetailedInspectionReport(
-    inspectionId: string,
-    userId: string,
-  ): Promise<{ deleted: boolean }> {
-    try {
-      this.logger.log(`Deleting detailed report for inspection ${inspectionId}`);
-
-      // The inspection must be one the caller can see (404 otherwise) and not yet decided (409).
-      await this.getEditableInspectionOrganization(inspectionId);
-
-      const { error } = await this.db()
-        .from('detailed_inspection_reports')
-        .delete()
-        .eq('inspection_id', inspectionId);
-
-      if (error) {
-        this.logger.error(`Failed to delete detailed report: ${error.message}`, error);
-        throw new BadRequestException('Failed to delete detailed inspection report');
-      }
-
-      return { deleted: true };
-    } catch (error) {
-      this.logger.error(`Error deleting detailed inspection report: ${error.message}`, error.stack);
-      throw error;
-    }
-  }
-
   private transformDetailedReportResponse(data: any): DetailedInspectionReportResponseDto {
     return {
       inspectionId: data.inspection_id,
