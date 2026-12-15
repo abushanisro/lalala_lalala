@@ -726,18 +726,6 @@
         ],
         "type": "object"
       },
-      "BulkBomItemIdsDto": {
-        "properties": {
-          "bomItemIds": {
-            "items": {
-              "type": "string"
-            },
-            "maxItems": 500,
-            "type": "array"
-          }
-        },
-        "type": "object"
-      },
       "BulkCreateVaveIdeasDto": {
         "properties": {
           "ideas": {
@@ -22465,36 +22453,6 @@
         ]
       }
     },
-    "/api/v1/packaging-logistics-costs/totals": {
-      "post": {
-        "operationId": "PackagingLogisticsCostController_getBulkTotalCosts_v1",
-        "parameters": [],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/BulkBomItemIdsDto"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "description": "Returns a map of bomItemId → totalCost"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Get total packaging/logistics costs for multiple BOM items",
-        "tags": [
-          "Packaging & Logistics Costs"
-        ]
-      }
-    },
     "/api/v1/packaging-logistics-costs/{id}": {
       "delete": {
         "operationId": "PackagingLogisticsCostController_delete_v1",
@@ -22986,36 +22944,6 @@
           }
         ],
         "summary": "Calculate process cost without saving",
-        "tags": [
-          "Process Costs"
-        ]
-      }
-    },
-    "/api/v1/process-costs/totals": {
-      "post": {
-        "operationId": "ProcessCostController_getBulkTotalCosts_v1",
-        "parameters": [],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/BulkBomItemIdsDto"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "description": "Returns a map of bomItemId → totalCost"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Get total process costs for multiple BOM items",
         "tags": [
           "Process Costs"
         ]
@@ -24612,26 +24540,6 @@
           }
         ],
         "summary": "Create new procured part cost",
-        "tags": [
-          "Procured Parts Costs"
-        ]
-      }
-    },
-    "/api/v1/procured-parts-costs/totals": {
-      "post": {
-        "operationId": "ProcuredPartsCostController_getBulkTotalCosts_v1",
-        "parameters": [],
-        "responses": {
-          "201": {
-            "description": "Returns a map of bomItemId → totalCost"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Get total procured parts costs for multiple BOM items",
         "tags": [
           "Procured Parts Costs"
         ]
@@ -27332,26 +27240,6 @@
           }
         ],
         "summary": "Create new raw material cost",
-        "tags": [
-          "Raw Material Costs"
-        ]
-      }
-    },
-    "/api/v1/raw-material-costs/totals": {
-      "post": {
-        "operationId": "RawMaterialCostController_getBulkTotalCosts_v1",
-        "parameters": [],
-        "responses": {
-          "201": {
-            "description": "Returns a map of bomItemId → totalCost"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Get total raw material costs for multiple BOM items",
         "tags": [
           "Raw Material Costs"
         ]
@@ -31448,26 +31336,6 @@
           }
         ],
         "summary": "Create new tooling cost",
-        "tags": [
-          "Tooling Costs"
-        ]
-      }
-    },
-    "/api/v1/tooling-costs/totals": {
-      "post": {
-        "operationId": "ToolingCostController_getBulkTotalCosts_v1",
-        "parameters": [],
-        "responses": {
-          "201": {
-            "description": "Returns a map of bomItemId → totalCost"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Get total tooling costs for multiple BOM items",
         "tags": [
           "Tooling Costs"
         ]

@@ -14,7 +14,7 @@ import { DatabaseService } from '../../../common/database/database.service';
 import { ExchangeRateService, organizationIdOf } from '../../../common/exchange-rate/exchange-rate.service';
 import { getCurrencyForLocation } from '../../mhr/constants/mhr-calculation.constants';
 import { calculatorColumnsFromClient, NO_CALCULATION } from '../../bom-items/costing/shared/calculator-run';
-import { PERSISTED_PROCESS_COST_COLUMNS, PROCESS_COST_MONEY_COLUMNS, processCostRowsInUsd, resolvePersistedProcessCost } from '../../bom-items/costing/shared/core/persisted-process-cost';
+import { PROCESS_COST_MONEY_COLUMNS, processCostRowsInUsd, resolvePersistedProcessCost } from '../../bom-items/costing/shared/core/persisted-process-cost';
 import {
   CreateProcessCostDto,
   UpdateProcessCostDto,
@@ -977,34 +977,5 @@ export class ProcessCostService {
    */
   private rowsInUsd<T extends { currency?: string | null }>(rows: T[], accessToken?: string): Promise<T[]> {
     return processCostRowsInUsd(rows, (org) => this.exchangeRateService.getSnapshot(accessToken ?? null, org));
-  }
-
-  async getBulkTotalCosts(
-    bomItemIds: string[],
-    accessToken?: string,
-  ): Promise<Record<string, number>> {
-    if (bomItemIds.length === 0) return {};
-
-    // Same preference as getTotalCostForBomItem: use the stored total where the
-    // shared engine already computed it, recompute from source fields only as a
-    // fallback for older rows saved before that engine existed.
-    const { data, error } = await this.databaseService
-      .getUserClient(accessToken)
-      .from('process_cost_records')
-      .select(`bom_item_id, organization_id, currency, ${PERSISTED_PROCESS_COST_COLUMNS}`)
-      .in('bom_item_id', bomItemIds)
-      .eq('is_active', true);
-
-    if (error) {
-      this.logger.error(`Error fetching bulk process costs: ${error.message}`, 'ProcessCostService');
-      throw new InternalServerErrorException(`Failed to fetch bulk process costs: ${error.message}`);
-    }
-
-    const totals: Record<string, number> = Object.fromEntries(bomItemIds.map(id => [id, 0]));
-    for (const row of await this.rowsInUsd(data ?? [], accessToken)) {
-      const { totalCostPerPart } = resolvePersistedProcessCost(row);
-      totals[row.bom_item_id] = (totals[row.bom_item_id] ?? 0) + totalCostPerPart;
-    }
-    return totals;
   }
 }

@@ -39,7 +39,6 @@ import {
   ProcessCostResponseDto,
   ProcessCostListResponseDto,
 } from '../dto/process-cost.dto';
-import { BulkBomItemIdsDto } from '../../../common/dto/bulk-bom-item-ids.dto';
 import { ProcessCostInput } from '../engines/process-cost-calculation.engine';
 import { OrgRole } from '../../../common/authz/authz-policy';
 
@@ -208,21 +207,6 @@ export class ProcessCostController {
       this.logger.error(`Failed to calculate process cost: ${error.message}`, error.stack);
       throw error;
     }
-  }
-
-  /**
-   * Get total process costs for multiple BOM items in a single request
-   */
-  @Post('totals')
-  @ApiOperation({ summary: 'Get total process costs for multiple BOM items' })
-  @ApiResponse({ status: 201, description: 'Returns a map of bomItemId → totalCost' })
-  async getBulkTotalCosts(
-    @Body() body: BulkBomItemIdsDto,
-    @AccessToken() accessToken: string,
-  ): Promise<Record<string, number>> {
-    const bomItemIds = body?.bomItemIds;
-    if (!Array.isArray(bomItemIds) || bomItemIds.length === 0) return {};
-    return this.processCostService.getBulkTotalCosts(bomItemIds, accessToken);
   }
 
 }

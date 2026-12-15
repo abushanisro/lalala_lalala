@@ -402,12 +402,10 @@ authenticated   POST /api/v1/organizations  OrganizationsController.create
 org:admin       POST /api/v1/organizations/:id/members  OrganizationsController.invite
 org:admin       POST /api/v1/organizations/:id/workspaces  OrganizationsController.createWorkspace
 org:member      POST /api/v1/packaging-logistics-costs  PackagingLogisticsCostController.create
-org:member      POST /api/v1/packaging-logistics-costs/totals  PackagingLogisticsCostController.getBulkTotalCosts
 org:member      POST /api/v1/pdf-documents/dimension-extractions  PDFProcessingController.extractDimensionsFromPDF
 org:member      POST /api/v1/pdf-documents/validations  PDFProcessingController.validatePDF
 org:member      POST /api/v1/process-costs  ProcessCostController.create
 org:member      POST /api/v1/process-costs/calculations  ProcessCostController.calculateOnly
-org:member      POST /api/v1/process-costs/totals  ProcessCostController.getBulkTotalCosts
 org:member      POST /api/v1/process-specifications  ProcessPlanningController.upsertSpecifications
 org:admin       POST /api/v1/processes  ProcessesController.create
 org:admin       POST /api/v1/processes/:processId/reference-tables  ProcessesController.createReferenceTable
@@ -416,7 +414,6 @@ org:admin       POST /api/v1/processes/calculator-mappings/imports  ProcessesCon
 org:admin       POST /api/v1/processes/reference-tables/:tableId/row-batches  ProcessesController.bulkUpdateTableRows
 org:admin       POST /api/v1/processes/reference-tables/:tableId/rows  ProcessesController.createTableRow
 org:member      POST /api/v1/procured-parts-costs  ProcuredPartsCostController.create
-org:member      POST /api/v1/procured-parts-costs/totals  ProcuredPartsCostController.getBulkTotalCosts
 org:member      POST /api/v1/production-entries  ProductionEntryController.create
 org:member      POST /api/v1/production-lots  ProductionPlanningController.createProductionLot
 org:member      POST /api/v1/production-lots/:id/cleanup-materials  ProductionPlanningController.cleanupLotMaterials
@@ -438,7 +435,6 @@ org:member      POST /api/v1/quality-inspections/:id/detailed-report  QualityCon
 org:member      POST /api/v1/quality-inspections/:id/reject  QualityControlController.rejectInspection
 org:member      POST /api/v1/quality-inspections/:id/reset  QualityControlController.resetInspectionStatus
 org:member      POST /api/v1/raw-material-costs  RawMaterialCostController.create
-org:member      POST /api/v1/raw-material-costs/totals  RawMaterialCostController.getBulkTotalCosts
 org:admin       POST /api/v1/raw-materials  RawMaterialsController.create
 org:member      POST /api/v1/raw-materials/classes  RawMaterialsController.materialClasses
 org:admin       POST /api/v1/raw-materials/imports  RawMaterialsController.uploadExcel
@@ -459,7 +455,6 @@ org:member      POST /api/v1/supplier-nominations/:nominationId/rankings  Suppli
 org:member      POST /api/v1/supplier-nominations/:nominationId/rankings/calculations  SupplierNominationsController.calculateSupplierRankings
 org:member      POST /api/v1/supplier-nominations/:nominationId/vendor-ratings/:vendorId  SupplierNominationsController.initializeVendorRatingMatrix
 org:member      POST /api/v1/tooling-costs  ToolingCostController.create
-org:member      POST /api/v1/tooling-costs/totals  ToolingCostController.getBulkTotalCosts
 org:member      POST /api/v1/vave-bom-analyses  VaveAiController.bomAnalysis
 org:member      POST /api/v1/vave-projects  VaveController.createProject
 org:member      POST /api/v1/vave-projects/:id/ai/cost-analysis  VaveAiController.costAnalysis
