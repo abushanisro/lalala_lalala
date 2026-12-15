@@ -754,20 +754,6 @@
         ],
         "type": "object"
       },
-      "BulkUpdateCostDataDto": {
-        "properties": {
-          "components": {
-            "items": {
-              "$ref": "#/components/schemas/CostComponentUpdateDto"
-            },
-            "type": "array"
-          }
-        },
-        "required": [
-          "components"
-        ],
-        "type": "object"
-      },
       "BulkUpdatePartWiseCostAnalysisDto": {
         "properties": {
           "baseData": {
@@ -1254,30 +1240,6 @@
           "costComponent",
           "isRanking",
           "sortOrder",
-          "vendorValues"
-        ],
-        "type": "object"
-      },
-      "CostComponentUpdateDto": {
-        "properties": {
-          "basePaymentTerm": {
-            "type": "string"
-          },
-          "baseValue": {
-            "type": "number"
-          },
-          "costComponent": {
-            "type": "string"
-          },
-          "vendorValues": {
-            "items": {
-              "$ref": "#/components/schemas/VendorValueUpdateDto"
-            },
-            "type": "array"
-          }
-        },
-        "required": [
-          "costComponent",
           "vendorValues"
         ],
         "type": "object"
@@ -4403,38 +4365,6 @@
         ],
         "type": "object"
       },
-      "CreateVendorContactDto": {
-        "properties": {
-          "designation": {
-            "example": "Sales Manager",
-            "type": "string"
-          },
-          "email": {
-            "example": "john@example.com",
-            "type": "string"
-          },
-          "isPrimary": {
-            "example": true,
-            "type": "boolean"
-          },
-          "name": {
-            "example": "John Doe",
-            "type": "string"
-          },
-          "phone": {
-            "example": "+1-555-0123",
-            "type": "string"
-          },
-          "vendorId": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "vendorId",
-          "name"
-        ],
-        "type": "object"
-      },
       "CreateVendorDto": {
         "properties": {
           "addresses": {
@@ -4680,52 +4610,6 @@
         },
         "required": [
           "vendorId"
-        ],
-        "type": "object"
-      },
-      "CreateVendorServiceDto": {
-        "properties": {
-          "materialCapability": {
-            "example": [
-              "Aluminum",
-              "Steel"
-            ],
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          },
-          "maxPartSizeMm": {
-            "example": 1000,
-            "type": "number"
-          },
-          "maxTonnage": {
-            "example": 100,
-            "type": "number"
-          },
-          "minPartSizeMm": {
-            "example": 10,
-            "type": "number"
-          },
-          "minTonnage": {
-            "example": 10,
-            "type": "number"
-          },
-          "serviceCategory": {
-            "example": "CNC Machining",
-            "type": "string"
-          },
-          "serviceSubcategory": {
-            "example": "Vertical Machining Center",
-            "type": "string"
-          },
-          "vendorId": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "vendorId",
-          "serviceCategory"
         ],
         "type": "object"
       },
@@ -10429,19 +10313,6 @@
         },
         "type": "object"
       },
-      "UpdateCapabilityCriteriaDto": {
-        "properties": {
-          "criteriaName": {
-            "description": "New criteria name",
-            "example": "Quality Management System",
-            "type": "string"
-          }
-        },
-        "required": [
-          "criteriaName"
-        ],
-        "type": "object"
-      },
       "UpdateChildPartCostDto": {
         "properties": {
           "bomItemId": {
@@ -10550,23 +10421,6 @@
             "description": "Unit cost for purchased parts (INR)",
             "example": 125.5,
             "type": "number"
-          }
-        },
-        "type": "object"
-      },
-      "UpdateCostValueDto": {
-        "properties": {
-          "basePaymentTerm": {
-            "type": "string"
-          },
-          "baseValue": {
-            "type": "number"
-          },
-          "numericValue": {
-            "type": "number"
-          },
-          "textValue": {
-            "type": "string"
           }
         },
         "type": "object"
@@ -11621,49 +11475,6 @@
         },
         "type": "object"
       },
-      "UpdateReferenceTableDto": {
-        "properties": {
-          "columnDefinitions": {
-            "example": [
-              {
-                "label": "Flow Path Ratio",
-                "name": "flow_path_ratio",
-                "type": "number"
-              },
-              {
-                "label": "Pressure (Bar)",
-                "name": "pressure",
-                "type": "number"
-              }
-            ],
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          },
-          "displayOrder": {
-            "example": 1,
-            "type": "number"
-          },
-          "isEditable": {
-            "example": true,
-            "type": "boolean"
-          },
-          "processId": {
-            "example": "uuid-here",
-            "type": "string"
-          },
-          "tableDescription": {
-            "example": "Flow path ratio vs cavity pressure relationship",
-            "type": "string"
-          },
-          "tableName": {
-            "example": "Cavity Pressure Table",
-            "type": "string"
-          }
-        },
-        "type": "object"
-      },
       "UpdateRemarkDto": {
         "properties": {
           "actualDelayHours": {
@@ -11768,22 +11579,6 @@
           },
           "status": {
             "type": "string"
-          }
-        },
-        "type": "object"
-      },
-      "UpdateTableRowDto": {
-        "properties": {
-          "rowData": {
-            "example": {
-              "flow_path_ratio": 50,
-              "pressure": 100
-            },
-            "type": "object"
-          },
-          "rowOrder": {
-            "example": 1,
-            "type": "number"
           }
         },
         "type": "object"
@@ -12020,34 +11815,6 @@
               "phase3",
               "complete"
             ],
-            "type": "string"
-          }
-        },
-        "type": "object"
-      },
-      "UpdateVendorContactDto": {
-        "properties": {
-          "designation": {
-            "example": "Sales Manager",
-            "type": "string"
-          },
-          "email": {
-            "example": "john@example.com",
-            "type": "string"
-          },
-          "isPrimary": {
-            "example": true,
-            "type": "boolean"
-          },
-          "name": {
-            "example": "John Doe",
-            "type": "string"
-          },
-          "phone": {
-            "example": "+1-555-0123",
-            "type": "string"
-          },
-          "vendorId": {
             "type": "string"
           }
         },
@@ -12347,48 +12114,6 @@
         },
         "type": "object"
       },
-      "UpdateVendorServiceDto": {
-        "properties": {
-          "materialCapability": {
-            "example": [
-              "Aluminum",
-              "Steel"
-            ],
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          },
-          "maxPartSizeMm": {
-            "example": 1000,
-            "type": "number"
-          },
-          "maxTonnage": {
-            "example": 100,
-            "type": "number"
-          },
-          "minPartSizeMm": {
-            "example": 10,
-            "type": "number"
-          },
-          "minTonnage": {
-            "example": 10,
-            "type": "number"
-          },
-          "serviceCategory": {
-            "example": "CNC Machining",
-            "type": "string"
-          },
-          "serviceSubcategory": {
-            "example": "Vertical Machining Center",
-            "type": "string"
-          },
-          "vendorId": {
-            "type": "string"
-          }
-        },
-        "type": "object"
-      },
       "VaveBomAnalysisDto": {
         "properties": {},
         "type": "object"
@@ -12612,23 +12337,6 @@
           "totalMinorNC",
           "totalMajorNC",
           "totalRecords"
-        ],
-        "type": "object"
-      },
-      "VendorValueUpdateDto": {
-        "properties": {
-          "numericValue": {
-            "type": "number"
-          },
-          "textValue": {
-            "type": "string"
-          },
-          "vendorId": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "vendorId"
         ],
         "type": "object"
       },
@@ -22190,36 +21898,6 @@
         ]
       }
     },
-    "/api/v1/processes/by-vendor/{vendorId}": {
-      "get": {
-        "description": "Returns process capabilities for a specific vendor",
-        "operationId": "ProcessesController_getProcessesByVendor_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "vendorId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "List of processes vendor can perform"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Get processes that a vendor can perform",
-        "tags": [
-          "Processes"
-        ]
-      }
-    },
     "/api/v1/processes/calculator-mappings": {
       "delete": {
         "operationId": "ProcessesController_clearAllCalculatorMappings_v1",
@@ -22432,43 +22110,6 @@
           "Processes"
         ]
       },
-      "get": {
-        "operationId": "ProcessesController_getProcessCalculatorMapping_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProcessCalculatorMappingResponseDto"
-                }
-              }
-            },
-            "description": "Process calculator mapping retrieved successfully"
-          },
-          "404": {
-            "description": "Process calculator mapping not found"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Get process calculator mapping by ID",
-        "tags": [
-          "Processes"
-        ]
-      },
       "put": {
         "operationId": "ProcessesController_updateProcessCalculatorMapping_v1",
         "parameters": [
@@ -22654,75 +22295,6 @@
         ]
       }
     },
-    "/api/v1/processes/reference-tables/rows/{rowId}": {
-      "delete": {
-        "operationId": "ProcessesController_deleteTableRow_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "rowId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Table row deleted successfully"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Delete a table row",
-        "tags": [
-          "Processes"
-        ]
-      },
-      "put": {
-        "operationId": "ProcessesController_updateTableRow_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "rowId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/UpdateTableRowDto"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Table row updated successfully"
-          },
-          "404": {
-            "description": "Table row not found"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Update a table row",
-        "tags": [
-          "Processes"
-        ]
-      }
-    },
     "/api/v1/processes/reference-tables/{tableId}": {
       "delete": {
         "operationId": "ProcessesController_deleteReferenceTable_v1",
@@ -22777,46 +22349,6 @@
           }
         ],
         "summary": "Get a specific reference table with rows",
-        "tags": [
-          "Processes"
-        ]
-      },
-      "put": {
-        "operationId": "ProcessesController_updateReferenceTable_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "tableId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/UpdateReferenceTableDto"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Reference table updated successfully"
-          },
-          "404": {
-            "description": "Reference table not found"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Update a reference table",
         "tags": [
           "Processes"
         ]
@@ -23166,36 +22698,6 @@
           }
         ],
         "summary": "Get domain reference-data variables (sm_reference_data / im_reference_data / machining_reference_data)",
-        "tags": [
-          "Processes"
-        ]
-      }
-    },
-    "/api/v1/processes/vendors-by-process/{processId}": {
-      "get": {
-        "description": "Industry-standard: Returns vendors filtered by process capability for supplier evaluation. Evaluation = BOM × Vendor × Process",
-        "operationId": "ProcessesController_getVendorsByProcess_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "processId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "List of capable vendors with their capability metadata"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Get vendors capable of performing a specific process",
         "tags": [
           "Processes"
         ]
@@ -27762,43 +27264,6 @@
         ]
       }
     },
-    "/api/v1/supplier-nominations/evaluation-sections/{evaluationId}/{section}": {
-      "put": {
-        "operationId": "SupplierNominationsController_updateEvaluationSection_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "evaluationId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "section",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Evaluation section updated successfully"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Update specific evaluation section (overview, cost_analysis, rating_engine, capability)",
-        "tags": [
-          "supplier-nominations"
-        ]
-      }
-    },
     "/api/v1/supplier-nominations/evaluations/{evaluationId}": {
       "put": {
         "operationId": "SupplierNominationsController_updateVendorEvaluation_v1",
@@ -27846,57 +27311,6 @@
       }
     },
     "/api/v1/supplier-nominations/evaluations/{evaluationId}/scores": {
-      "get": {
-        "operationId": "SupplierNominationsController_getEvaluationScores_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "evaluationId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "properties": {
-                    "capability_score": {
-                      "type": "number"
-                    },
-                    "cost_score": {
-                      "type": "number"
-                    },
-                    "overall_score": {
-                      "type": "number"
-                    },
-                    "overview_score": {
-                      "type": "number"
-                    },
-                    "rating_score": {
-                      "type": "number"
-                    }
-                  },
-                  "type": "object"
-                }
-              }
-            },
-            "description": "Evaluation scores retrieved successfully"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Get calculated evaluation scores for all sections",
-        "tags": [
-          "supplier-nominations"
-        ]
-      },
       "put": {
         "operationId": "SupplierNominationsController_updateEvaluationScores_v1",
         "parameters": [
@@ -28167,53 +27581,6 @@
         ]
       }
     },
-    "/api/v1/supplier-nominations/{id}/capability-scores/{criteriaId}": {
-      "put": {
-        "operationId": "SupplierNominationsController_updateCapabilityCriteria_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "criteriaId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/UpdateCapabilityCriteriaDto"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Capability criteria updated successfully"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Update capability criteria name",
-        "tags": [
-          "supplier-nominations"
-        ]
-      }
-    },
     "/api/v1/supplier-nominations/{id}/capability-scores/{criteriaId}/{vendorId}": {
       "put": {
         "operationId": "SupplierNominationsController_updateCapabilityScore_v1",
@@ -28332,142 +27699,6 @@
         "tags": [
           "supplier-nominations"
         ]
-      },
-      "put": {
-        "operationId": "SupplierNominationsController_updateCostAnalysis_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/BulkUpdateCostDataDto"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Cost analysis data updated successfully"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Bulk update cost competency analysis data",
-        "tags": [
-          "supplier-nominations"
-        ]
-      }
-    },
-    "/api/v1/supplier-nominations/{id}/cost-analysis/{component}": {
-      "put": {
-        "operationId": "SupplierNominationsController_updateCostComponent_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "component",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/UpdateCostValueDto"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Cost component updated successfully"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Update specific cost component",
-        "tags": [
-          "supplier-nominations"
-        ]
-      }
-    },
-    "/api/v1/supplier-nominations/{id}/criteria": {
-      "put": {
-        "operationId": "SupplierNominationsController_updateCriteria_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "items": {
-                  "type": "string"
-                },
-                "type": "array"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/NominationCriteriaDto"
-                  },
-                  "type": "array"
-                }
-              }
-            },
-            "description": "Criteria updated successfully"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Update nomination criteria",
-        "tags": [
-          "supplier-nominations"
-        ]
       }
     },
     "/api/v1/supplier-nominations/{id}/vendors": {
@@ -28554,33 +27785,6 @@
           }
         ],
         "summary": "Get ranking factor weights for a nomination",
-        "tags": [
-          "supplier-nominations"
-        ]
-      },
-      "put": {
-        "operationId": "SupplierNominationsController_updateFactorWeights_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "nominationId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Factor weights updated successfully"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Update ranking factor weights for a nomination",
         "tags": [
           "supplier-nominations"
         ]
@@ -28746,233 +27950,6 @@
           }
         ],
         "summary": "Bulk update part-wise cost analysis - ATOMIC ENTERPRISE OPERATION",
-        "tags": [
-          "supplier-nominations"
-        ]
-      }
-    },
-    "/api/v1/supplier-nominations/{nominationId}/part-wise-analysis-summary": {
-      "get": {
-        "description": "Retrieve summary statistics for all BOM parts in the nomination",
-        "operationId": "SupplierNominationsController_getPartWiseAnalysisSummary_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "nominationId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "items": {
-                    "properties": {
-                      "bomItemId": {
-                        "type": "string"
-                      },
-                      "bomItemName": {
-                        "type": "string"
-                      },
-                      "lowestDevelopmentCost": {
-                        "type": "number"
-                      },
-                      "lowestNetPrice": {
-                        "type": "number"
-                      },
-                      "partNumber": {
-                        "type": "string"
-                      },
-                      "shortestLeadTime": {
-                        "type": "number"
-                      },
-                      "topVendor": {
-                        "type": "object"
-                      },
-                      "vendorCount": {
-                        "type": "number"
-                      },
-                      "vendors": {
-                        "type": "array"
-                      }
-                    },
-                    "type": "object"
-                  },
-                  "type": "array"
-                }
-              }
-            },
-            "description": "Part-wise analysis summary retrieved successfully"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Get part-wise analysis summary for dashboard",
-        "tags": [
-          "supplier-nominations"
-        ]
-      }
-    },
-    "/api/v1/supplier-nominations/{nominationId}/rankings": {
-      "get": {
-        "operationId": "SupplierNominationsController_getStoredRankings_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "nominationId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "items": {
-                    "properties": {
-                      "calculatedAt": {
-                        "format": "date-time",
-                        "type": "string"
-                      },
-                      "costRank": {
-                        "type": "number"
-                      },
-                      "developmentCost": {
-                        "type": "number"
-                      },
-                      "developmentCostRank": {
-                        "type": "number"
-                      },
-                      "leadTimeDays": {
-                        "type": "number"
-                      },
-                      "leadTimeRank": {
-                        "type": "number"
-                      },
-                      "netPriceUnit": {
-                        "type": "number"
-                      },
-                      "overallRank": {
-                        "type": "number"
-                      },
-                      "totalScore": {
-                        "type": "number"
-                      },
-                      "vendorId": {
-                        "type": "string"
-                      }
-                    },
-                    "type": "object"
-                  },
-                  "type": "array"
-                }
-              }
-            },
-            "description": "Stored rankings retrieved successfully"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Get stored supplier rankings",
-        "tags": [
-          "supplier-nominations"
-        ]
-      },
-      "post": {
-        "operationId": "SupplierNominationsController_storeSupplierRankings_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "nominationId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Supplier rankings stored successfully"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Calculate and store supplier rankings in database",
-        "tags": [
-          "supplier-nominations"
-        ]
-      }
-    },
-    "/api/v1/supplier-nominations/{nominationId}/rankings/calculations": {
-      "post": {
-        "operationId": "SupplierNominationsController_calculateSupplierRankings_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "nominationId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "items": {
-                    "properties": {
-                      "costRank": {
-                        "type": "number"
-                      },
-                      "developmentCostRank": {
-                        "type": "number"
-                      },
-                      "leadTimeRank": {
-                        "type": "number"
-                      },
-                      "overallRank": {
-                        "type": "number"
-                      },
-                      "totalScore": {
-                        "type": "number"
-                      },
-                      "vendorId": {
-                        "type": "string"
-                      }
-                    },
-                    "type": "object"
-                  },
-                  "type": "array"
-                }
-              }
-            },
-            "description": "Supplier rankings calculated successfully"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Calculate supplier rankings based on current data and weights",
         "tags": [
           "supplier-nominations"
         ]
@@ -30338,108 +29315,6 @@
         ]
       }
     },
-    "/api/v1/vendors/contacts": {
-      "post": {
-        "operationId": "VendorsController_createContact_v1",
-        "parameters": [],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/CreateVendorContactDto"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "description": "Contact created successfully"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Add contact to vendor",
-        "tags": [
-          "Vendors"
-        ]
-      }
-    },
-    "/api/v1/vendors/contacts/{id}": {
-      "delete": {
-        "operationId": "VendorsController_removeContact_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Contact deleted successfully"
-          },
-          "404": {
-            "description": "Contact not found"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Delete contact",
-        "tags": [
-          "Vendors"
-        ]
-      },
-      "put": {
-        "operationId": "VendorsController_updateContact_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/UpdateVendorContactDto"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Contact updated successfully"
-          },
-          "404": {
-            "description": "Contact not found"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Update contact",
-        "tags": [
-          "Vendors"
-        ]
-      }
-    },
     "/api/v1/vendors/equipment": {
       "post": {
         "operationId": "VendorsController_createEquipment_v1",
@@ -30465,26 +29340,6 @@
           }
         ],
         "summary": "Add equipment to vendor",
-        "tags": [
-          "Vendors"
-        ]
-      }
-    },
-    "/api/v1/vendors/equipment-types": {
-      "get": {
-        "operationId": "VendorsController_getEquipmentTypes_v1",
-        "parameters": [],
-        "responses": {
-          "200": {
-            "description": "Equipment types retrieved successfully"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Get all unique equipment types",
         "tags": [
           "Vendors"
         ]
@@ -30607,108 +29462,6 @@
           }
         ],
         "summary": "Match vendors for a set of manufacturing processes",
-        "tags": [
-          "Vendors"
-        ]
-      }
-    },
-    "/api/v1/vendors/services": {
-      "post": {
-        "operationId": "VendorsController_createService_v1",
-        "parameters": [],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/CreateVendorServiceDto"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "description": "Service created successfully"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Add service to vendor",
-        "tags": [
-          "Vendors"
-        ]
-      }
-    },
-    "/api/v1/vendors/services/{id}": {
-      "delete": {
-        "operationId": "VendorsController_removeService_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Service deleted successfully"
-          },
-          "404": {
-            "description": "Service not found"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Delete service",
-        "tags": [
-          "Vendors"
-        ]
-      },
-      "put": {
-        "operationId": "VendorsController_updateService_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/UpdateVendorServiceDto"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Service updated successfully"
-          },
-          "404": {
-            "description": "Service not found"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Update service",
         "tags": [
           "Vendors"
         ]
@@ -30869,35 +29622,6 @@
           }
         ],
         "summary": "Get equipment for a vendor",
-        "tags": [
-          "Vendors"
-        ]
-      }
-    },
-    "/api/v1/vendors/{vendorId}/services": {
-      "get": {
-        "operationId": "VendorsController_findServices_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "vendorId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Services retrieved successfully"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Get services for a vendor",
         "tags": [
           "Vendors"
         ]

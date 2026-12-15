@@ -24,9 +24,7 @@ import {
   UpdateProcessDto,
   QueryProcessesDto,
   CreateReferenceTableDto,
-  UpdateReferenceTableDto,
   CreateTableRowDto,
-  UpdateTableRowDto,
   BulkUpdateTableRowsDto,
 } from './dto/processes.dto';
 import { ProcessResponseDto, ProcessListResponseDto } from './dto/process-response.dto';
@@ -47,7 +45,6 @@ import { AuditService } from '../../common/audit/audit.service';
 import { requireBulkDeleteConfirmation } from '../../common/http/bulk-delete';
 import { OrgRole } from '../../common/authz/authz-policy';
 import { MAX_XLSX_UPLOAD_BYTES } from '../../common/archive/xlsx-limits';
-import { BelongsToModule } from '../../common/modules/optional-module';
 
 @ApiTags('Processes')
 @ApiBearerAuth()
@@ -133,18 +130,6 @@ export class ProcessesController {
     @AccessToken() token: string,
   ): Promise<ProcessCalculatorMappingListResponseDto> {
     return this.processesService.getProcessCalculatorMappings(query, token);
-  }
-
-  @OrgRole('viewer')
-  @Get('calculator-mappings/:id')
-  @ApiOperation({ summary: 'Get process calculator mapping by ID' })
-  @ApiResponse({ status: 200, description: 'Process calculator mapping retrieved successfully', type: ProcessCalculatorMappingResponseDto })
-  @ApiResponse({ status: 404, description: 'Process calculator mapping not found' })
-  async getProcessCalculatorMapping(
-    @Param('id') id: string,
-    @AccessToken() token: string,
-  ): Promise<ProcessCalculatorMappingResponseDto> {
-    return this.processesService.getProcessCalculatorMapping(id, token);
   }
 
   @OrgRole('admin')
@@ -382,19 +367,6 @@ export class ProcessesController {
   }
 
   @OrgRole('admin')
-  @Put('reference-tables/:tableId')
-  @ApiOperation({ summary: 'Update a reference table' })
-  @ApiResponse({ status: 200, description: 'Reference table updated successfully' })
-  @ApiResponse({ status: 404, description: 'Reference table not found' })
-  async updateReferenceTable(
-    @Param('tableId') tableId: string,
-    @Body() updateDto: UpdateReferenceTableDto,
-    @AccessToken() token: string,
-  ) {
-    return this.processesService.updateReferenceTable(tableId, updateDto, token);
-  }
-
-  @OrgRole('admin')
   @HttpCode(HttpStatus.NO_CONTENT)
   @Delete('reference-tables/:tableId')
   @ApiOperation({ summary: 'Delete a reference table' })
@@ -418,28 +390,6 @@ export class ProcessesController {
   }
 
   @OrgRole('admin')
-  @Put('reference-tables/rows/:rowId')
-  @ApiOperation({ summary: 'Update a table row' })
-  @ApiResponse({ status: 200, description: 'Table row updated successfully' })
-  @ApiResponse({ status: 404, description: 'Table row not found' })
-  async updateTableRow(
-    @Param('rowId') rowId: string,
-    @Body() updateDto: UpdateTableRowDto,
-    @AccessToken() token: string,
-  ) {
-    return this.processesService.updateTableRow(rowId, updateDto, token);
-  }
-
-  @OrgRole('admin')
-  @HttpCode(HttpStatus.NO_CONTENT)
-  @Delete('reference-tables/rows/:rowId')
-  @ApiOperation({ summary: 'Delete a table row' })
-  @ApiResponse({ status: 200, description: 'Table row deleted successfully' })
-  async deleteTableRow(@Param('rowId') rowId: string, @AccessToken() token: string) {
-    return this.processesService.deleteTableRow(rowId, token);
-  }
-
-  @OrgRole('admin')
   @Post('reference-tables/:tableId/row-batches')
   @ApiOperation({ summary: 'Bulk update table rows (delete old, insert new)' })
   @ApiResponse({ status: 200, description: 'Table rows updated successfully' })
@@ -451,47 +401,5 @@ export class ProcessesController {
     // Ensure tableId from URL matches DTO
     bulkDto.tableId = tableId;
     return this.processesService.bulkUpdateTableRows(bulkDto, token);
-  }
-
-  // ============================================================================
-  // VENDOR PROCESS CAPABILITIES (Industry-standard for supplier evaluation)
-  // ============================================================================
-
-  @BelongsToModule('vendors')
-  @OrgRole('viewer')
-  @Get('vendors-by-process/:processId')
-  @ApiOperation({
-    summary: 'Get vendors capable of performing a specific process',
-    description: 'Industry-standard: Returns vendors filtered by process capability for supplier evaluation. Evaluation = BOM × Vendor × Process',
-  })
-  @ApiResponse({
-    status: 200,
-    description: 'List of capable vendors with their capability metadata',
-  })
-  async getVendorsByProcess(
-    @Param('processId') processId: string,
-    @CurrentUser('id') userId: string, // Extract only the user ID, not the entire user object
-    @AccessToken() token: string,
-  ) {
-    return this.processesService.getVendorsByProcess(processId, userId, token);
-  }
-
-  @BelongsToModule('vendors')
-  @OrgRole('viewer')
-  @Get('by-vendor/:vendorId')
-  @ApiOperation({
-    summary: 'Get processes that a vendor can perform',
-    description: 'Returns process capabilities for a specific vendor',
-  })
-  @ApiResponse({
-    status: 200,
-    description: 'List of processes vendor can perform',
-  })
-  async getProcessesByVendor(
-    @Param('vendorId') vendorId: string,
-    @CurrentUser('id') userId: string,
-    @AccessToken() token: string,
-  ) {
-    return this.processesService.getProcessesByVendor(vendorId, userId, token);
   }
 }

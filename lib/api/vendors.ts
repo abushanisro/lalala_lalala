@@ -91,20 +91,6 @@ export type VendorEquipment = {
   updatedAt?: string;
 };
 
-export type VendorService = {
-  id: string;
-  vendorId: string;
-  serviceCategory: string;
-  serviceSubcategory?: string;
-  materialCapability?: string[];
-  minTonnage?: number;
-  maxTonnage?: number;
-  minPartSizeMm?: number;
-  maxPartSizeMm?: number;
-  createdAt?: string;
-  updatedAt?: string;
-};
-
 export type VendorContact = {
   id: string;
   vendorId: string;
@@ -278,38 +264,6 @@ export const vendorsApi = {
   },
 
   // ============================================================================
-  // VENDOR SERVICES
-  // ============================================================================
-
-  /**
-   * Get services for a vendor
-   */
-  getServices: async (vendorId: string): Promise<VendorService[]> => {
-    return apiClient.get<VendorService[]>(`/vendors/${vendorId}/services`);
-  },
-
-  /**
-   * Add service to vendor
-   */
-  createService: async (data: Partial<VendorService>): Promise<VendorService> => {
-    return apiClient.post<VendorService>('/vendors/services', data);
-  },
-
-  /**
-   * Update service
-   */
-  updateService: async (id: string, data: Partial<VendorService>): Promise<VendorService> => {
-    return apiClient.put<VendorService>(`/vendors/services/${id}`, data);
-  },
-
-  /**
-   * Delete service
-   */
-  deleteService: async (id: string): Promise<void> => {
-    return apiClient.delete(`/vendors/services/${id}`);
-  },
-
-  // ============================================================================
   // VENDOR CONTACTS
   // ============================================================================
 
@@ -321,37 +275,9 @@ export const vendorsApi = {
   },
 
   /**
-   * Add contact to vendor
-   */
-  createContact: async (data: Partial<VendorContact>): Promise<VendorContact> => {
-    return apiClient.post<VendorContact>('/vendors/contacts', data);
-  },
-
-  /**
-   * Update contact
-   */
-  updateContact: async (id: string, data: Partial<VendorContact>): Promise<VendorContact> => {
-    return apiClient.put<VendorContact>(`/vendors/contacts/${id}`, data);
-  },
-
-  /**
-   * Delete contact
-   */
-  deleteContact: async (id: string): Promise<void> => {
-    return apiClient.delete(`/vendors/contacts/${id}`);
-  },
-
-  /**
    * Get vendor capabilities
    */
   getCapabilities: async (): Promise<string[]> => {
     return apiClient.get<string[]>('/vendors/capabilities');
-  },
-
-  /**
-   * Get all unique equipment types
-   */
-  getEquipmentTypes: async (): Promise<string[]> => {
-    return apiClient.get<string[]>('/vendors/equipment-types');
   },
 };

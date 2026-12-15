@@ -352,12 +352,10 @@ Every route of the public API, grouped by resource. Generated from the reviewed 
 | PUT | `/api/v1/processes/:id` | admin | ProcessesController.update |
 | GET | `/api/v1/processes/:processId/reference-tables` | viewer | ProcessesController.getReferenceTables |
 | POST | `/api/v1/processes/:processId/reference-tables` | admin | ProcessesController.createReferenceTable |
-| GET | `/api/v1/processes/by-vendor/:vendorId` | viewer | ProcessesController.getProcessesByVendor |
 | DELETE | `/api/v1/processes/calculator-mappings` | admin | ProcessesController.clearAllCalculatorMappings |
 | GET | `/api/v1/processes/calculator-mappings` | viewer | ProcessesController.getProcessCalculatorMappings |
 | POST | `/api/v1/processes/calculator-mappings` | admin | ProcessesController.createProcessCalculatorMapping |
 | DELETE | `/api/v1/processes/calculator-mappings/:id` | admin | ProcessesController.deleteProcessCalculatorMapping |
-| GET | `/api/v1/processes/calculator-mappings/:id` | viewer | ProcessesController.getProcessCalculatorMapping |
 | PUT | `/api/v1/processes/calculator-mappings/:id` | admin | ProcessesController.updateProcessCalculatorMapping |
 | POST | `/api/v1/processes/calculator-mappings/imports` | admin | ProcessesController.importCalculatorMappings |
 | GET | `/api/v1/processes/deslag-allowance-table` | viewer | ProcessesController.getDeslagAllowanceTable |
@@ -366,11 +364,8 @@ Every route of the public API, grouped by resource. Generated from the reviewed 
 | GET | `/api/v1/processes/reference-lookup` | viewer | ProcessesController.getReferenceLookup |
 | DELETE | `/api/v1/processes/reference-tables/:tableId` | admin | ProcessesController.deleteReferenceTable |
 | GET | `/api/v1/processes/reference-tables/:tableId` | viewer | ProcessesController.getReferenceTable |
-| PUT | `/api/v1/processes/reference-tables/:tableId` | admin | ProcessesController.updateReferenceTable |
 | POST | `/api/v1/processes/reference-tables/:tableId/row-batches` | admin | ProcessesController.bulkUpdateTableRows |
 | POST | `/api/v1/processes/reference-tables/:tableId/rows` | admin | ProcessesController.createTableRow |
-| DELETE | `/api/v1/processes/reference-tables/rows/:rowId` | admin | ProcessesController.deleteTableRow |
-| PUT | `/api/v1/processes/reference-tables/rows/:rowId` | admin | ProcessesController.updateTableRow |
 | PUT | `/api/v1/processes/sm-lookup-table-rows/:table/:id` | admin | ProcessesController.updateSmLookupRow |
 | GET | `/api/v1/processes/sm-lookup-tables` | viewer | ProcessesController.getSmLookupTables |
 | GET | `/api/v1/processes/sm-lookup-tables/by-name/:table` | viewer | ProcessesController.getSmLookupTableByName |
@@ -379,7 +374,6 @@ Every route of the public API, grouped by resource. Generated from the reviewed 
 | GET | `/api/v1/processes/stroke-rate-factor-table` | viewer | ProcessesController.getStrokeRateFactorTable |
 | GET | `/api/v1/processes/turret-machines-table` | viewer | ProcessesController.getTurretMachinesTable |
 | GET | `/api/v1/processes/variables` | viewer | ProcessesController.getDomainVariables |
-| GET | `/api/v1/processes/vendors-by-process/:processId` | viewer | ProcessesController.getVendorsByProcess |
 | GET | `/api/v1/processes/waterjet-machines-table` | viewer | ProcessesController.getWaterjetMachinesTable |
 
 ## procured-parts-costs
@@ -603,31 +597,20 @@ Every route of the public API, grouped by resource. Generated from the reviewed 
 | GET | `/api/v1/supplier-nominations/:id/capability-scores` | viewer | SupplierNominationsController.getCapabilityScores |
 | POST | `/api/v1/supplier-nominations/:id/capability-scores` | member | SupplierNominationsController.initializeCapabilityScores |
 | PUT | `/api/v1/supplier-nominations/:id/capability-scores` | member | SupplierNominationsController.batchUpdateCapabilityScores |
-| PUT | `/api/v1/supplier-nominations/:id/capability-scores/:criteriaId` | member | SupplierNominationsController.updateCapabilityCriteria |
 | PUT | `/api/v1/supplier-nominations/:id/capability-scores/:criteriaId/:vendorId` | member | SupplierNominationsController.updateCapabilityScore |
 | POST | `/api/v1/supplier-nominations/:id/complete` | member | SupplierNominationsController.complete |
 | GET | `/api/v1/supplier-nominations/:id/cost-analysis` | viewer | SupplierNominationsController.getCostAnalysis |
-| PUT | `/api/v1/supplier-nominations/:id/cost-analysis` | member | SupplierNominationsController.updateCostAnalysis |
-| PUT | `/api/v1/supplier-nominations/:id/cost-analysis/:component` | member | SupplierNominationsController.updateCostComponent |
-| PUT | `/api/v1/supplier-nominations/:id/criteria` | member | SupplierNominationsController.updateCriteria |
 | POST | `/api/v1/supplier-nominations/:id/vendors` | member | SupplierNominationsController.addVendors |
 | GET | `/api/v1/supplier-nominations/:nominationId/factor-weights` | viewer | SupplierNominationsController.getFactorWeights |
-| PUT | `/api/v1/supplier-nominations/:nominationId/factor-weights` | member | SupplierNominationsController.updateFactorWeights |
 | GET | `/api/v1/supplier-nominations/:nominationId/part-cost-analyses/:bomItemId` | viewer | SupplierNominationsController.getPartWiseCostAnalysis |
 | POST | `/api/v1/supplier-nominations/:nominationId/part-cost-analyses/:bomItemId` | member | SupplierNominationsController.initializePartWiseCostAnalysis |
 | PUT | `/api/v1/supplier-nominations/:nominationId/part-cost-analyses/:bomItemId` | member | SupplierNominationsController.bulkUpdatePartWiseCostAnalysis |
-| GET | `/api/v1/supplier-nominations/:nominationId/part-wise-analysis-summary` | viewer | SupplierNominationsController.getPartWiseAnalysisSummary |
-| GET | `/api/v1/supplier-nominations/:nominationId/rankings` | viewer | SupplierNominationsController.getStoredRankings |
-| POST | `/api/v1/supplier-nominations/:nominationId/rankings` | member | SupplierNominationsController.storeSupplierRankings |
-| POST | `/api/v1/supplier-nominations/:nominationId/rankings/calculations` | member | SupplierNominationsController.calculateSupplierRankings |
 | GET | `/api/v1/supplier-nominations/:nominationId/vendor-overall-scores/:vendorId` | viewer | SupplierNominationsController.getVendorRatingOverallScores |
 | GET | `/api/v1/supplier-nominations/:nominationId/vendor-ratings/:vendorId` | viewer | SupplierNominationsController.getVendorRatingMatrix |
 | POST | `/api/v1/supplier-nominations/:nominationId/vendor-ratings/:vendorId` | member | SupplierNominationsController.initializeVendorRatingMatrix |
 | PUT | `/api/v1/supplier-nominations/:nominationId/vendor-ratings/:vendorId` | member | SupplierNominationsController.batchUpdateVendorRatingMatrix |
 | GET | `/api/v1/supplier-nominations/approved-vendors/bom-part/:bomPartId` | viewer | SupplierNominationsController.getApprovedVendorsByBomPart |
-| PUT | `/api/v1/supplier-nominations/evaluation-sections/:evaluationId/:section` | member | SupplierNominationsController.updateEvaluationSection |
 | PUT | `/api/v1/supplier-nominations/evaluations/:evaluationId` | member | SupplierNominationsController.updateVendorEvaluation |
-| GET | `/api/v1/supplier-nominations/evaluations/:evaluationId/scores` | viewer | SupplierNominationsController.getEvaluationScores |
 | PUT | `/api/v1/supplier-nominations/evaluations/:evaluationId/scores` | member | SupplierNominationsController.updateEvaluationScores |
 | GET | `/api/v1/supplier-nominations/project/:projectId` | viewer | SupplierNominationsController.findByProject |
 
@@ -688,20 +671,12 @@ Every route of the public API, grouped by resource. Generated from the reviewed 
 | PUT | `/api/v1/vendors/:id` | member | VendorsController.update |
 | GET | `/api/v1/vendors/:vendorId/contacts` | viewer | VendorsController.findContacts |
 | GET | `/api/v1/vendors/:vendorId/equipment` | viewer | VendorsController.findEquipment |
-| GET | `/api/v1/vendors/:vendorId/services` | viewer | VendorsController.findServices |
-| POST | `/api/v1/vendors/contacts` | member | VendorsController.createContact |
-| DELETE | `/api/v1/vendors/contacts/:id` | member | VendorsController.removeContact |
-| PUT | `/api/v1/vendors/contacts/:id` | member | VendorsController.updateContact |
 | POST | `/api/v1/vendors/equipment` | member | VendorsController.createEquipment |
-| GET | `/api/v1/vendors/equipment-types` | viewer | VendorsController.getEquipmentTypes |
 | DELETE | `/api/v1/vendors/equipment/:id` | member | VendorsController.removeEquipment |
 | PUT | `/api/v1/vendors/equipment/:id` | member | VendorsController.updateEquipment |
 | POST | `/api/v1/vendors/imports` | member | VendorsController.uploadCsv |
 | POST | `/api/v1/vendors/matches` | member | VendorsController.matchForPart |
-| POST | `/api/v1/vendors/services` | member | VendorsController.createService |
-| DELETE | `/api/v1/vendors/services/:id` | member | VendorsController.removeService |
-| PUT | `/api/v1/vendors/services/:id` | member | VendorsController.updateService" |
 
 ---
 
-445 routes in 52 resources.
+434 routes in 52 resources.

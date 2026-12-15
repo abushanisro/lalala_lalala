@@ -1,4 +1,4 @@
-import { IsString, IsUUID, IsOptional, IsEnum, IsNumber, IsArray, IsBoolean, ValidateNested, Min, Max } from 'class-validator';
+import { IsString, IsUUID, IsOptional, IsEnum, IsNumber, IsArray, ValidateNested, Min, Max } from 'class-validator';
 import { Type } from 'class-transformer';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 
@@ -106,37 +106,6 @@ export class CreateSupplierNominationDto {
   @ValidateNested({ each: true })
   @Type(() => BomPartDto)
   bomParts?: BomPartDto[];
-}
-
-export class CreateCriteriaDto {
-  @ApiProperty()
-  @IsString()
-  criteriaName: string;
-
-  @ApiProperty()
-  @IsString()
-  criteriaCategory: string;
-
-  @ApiProperty()
-  @IsNumber()
-  @Min(0)
-  @Max(100)
-  weightPercentage: number;
-
-  @ApiPropertyOptional()
-  @IsOptional()
-  @IsNumber()
-  maxScore?: number;
-
-  @ApiPropertyOptional()
-  @IsOptional()
-  @IsNumber()
-  displayOrder?: number;
-
-  @ApiPropertyOptional()
-  @IsOptional()
-  @IsBoolean()
-  isMandatory?: boolean;
 }
 
 export class UpdateVendorEvaluationDto {
