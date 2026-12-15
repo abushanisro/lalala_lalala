@@ -1,4 +1,5 @@
 import type { DbClient } from '../../common/db/postgrest-client';
+import { assertFeatureGraphBounds } from './feature-graph-bounds';
 import { BadRequestException, Injectable, Logger, Optional, NotFoundException, InternalServerErrorException, ForbiddenException, ConflictException } from '@nestjs/common';
 import { DatabaseService } from '../../common/database/database.service';
 import { modelPreviewsChanged } from '../../common/model-preview-signal';
@@ -133,6 +134,8 @@ export class BOMItemsService {
     ) {
       transformed.thumbnail_url = null;
     }
+
+    assertFeatureGraphBounds(transformed.feature_graph);
 
     // Denormalise family classification from featureGraph so it is queryable
     // without jsonb extraction. Only writes if not already explicitly provided.

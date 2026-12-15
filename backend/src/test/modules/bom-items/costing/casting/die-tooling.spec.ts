@@ -3,7 +3,7 @@ import {
   COMPLEXITY_FEATURE_THRESHOLDS,
   DIE_TOOLING_LOOKUP_KEYS,
   complexityOfFeatureCount,
-  computeDieTooling,
+  computeDieTooling, MAX_DIE_SLIDE_BUNDLES,
   permanentMoldBorders,
   pressDieBorders,
   resolveDieToolingReference,
@@ -125,6 +125,14 @@ describe('die tooling cost (HPDC die)', () => {
     const field = (calc: string, f: string) => r.runs[calc]!.trace.find((t) => t.fieldName === f)!.value;
     expect(field('Die Build', 'Guide Pins')).toBe(variable('numGuidePins'));
     expect(Number(field('Die Cost', 'Heat Treat Cost'))).toBeCloseTo(heatUsd, 1); // trace values are shown to the cent
+  });
+
+  it('sizes at most MAX_DIE_SLIDE_BUNDLES slides, however many bundles a stored graph lists', () => {
+    const w = 60;
+    const capped = computeDieTooling({ ...input, slideWidthsMm: Array(MAX_DIE_SLIDE_BUNDLES).fill(w) });
+    const many = computeDieTooling({ ...input, slideWidthsMm: Array(5000).fill(w) });
+    expect(many.designHr).toBe(capped.designHr);
+    expect(many.machiningHr).toBe(capped.machiningHr);
   });
 
   it('a slide sized by its bundle width: steel, design, CNC, pocket, assembly, spotting and inspection', () => {

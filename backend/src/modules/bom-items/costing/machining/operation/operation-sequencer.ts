@@ -1108,10 +1108,15 @@ export function buildOperationSequence(fgv2Features: unknown[] | null | undefine
         // which mills no Edge feature (lathe-milling.ts), so it is cut only on a mill route, where nothing turns it. Every other round
         // (convex, or a concave cylindrical arc): one pass of the end mill along its edge (the Filleting calculator, the workbook's End
         // Milling sheet), over its arc when the CAD measured one.
-        const inside = occurrences.filter((o) => isConcaveToroidFillet(o, diamMm));
-        const edges = occurrences.filter((o) => !inside.includes(o));
+        // One pass, carrying each occurrence's own position (an indexOf per occurrence would be quadratic).
+        const inside: any[] = [], edges: any[] = [];
+        const position = new Map<any, number>();
+        occurrences.forEach((o, k) => {
+          if (!position.has(o)) position.set(o, k);
+          (isConcaveToroidFillet(o, diamMm) ? inside : edges).push(o);
+        });
         // The edges' and fillets' own positions among the feature's occurrences, for their refs.
-        const indexOf = (o: any) => occurrences.indexOf(o);
+        const indexOf = (o: any) => position.get(o) ?? -1;
         if (edges.length > 0 || occurrences.length === 0) {
           const edgeRefOf = (label: string, occ?: readonly number[]) => refOf(label, occ ? occ.map((k) => indexOf(edges[k])) : edges.map(indexOf));
           ops.push({

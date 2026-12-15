@@ -531,6 +531,14 @@ describe('chamfers, fillets and grooves: one pass of the end mill along each edg
     expect(chamfer.missing).toContain('the CAD length of 2 edges');
   });
 
+  it('thousands of rounds are partitioned in linear time: each keeps its own position among the occurrences', () => {
+    const f = toroidFeature('round', 2000, 30);
+    const start = Date.now();
+    const round = onMill([f]).find((o) => o.name === 'Filleting')!;
+    expect(Date.now() - start).toBeLessThan(5000);
+    expect(round.count).toBe(2000);
+  });
+
   it('a convex round is rounded along its measured arc (path_length_mm), not pi x its major diameter', () => {
     // Ø30, a quarter turn: 15 x pi / 2 = 23.562 mm (pi x 30 = 94.2 mm was the old length).
     const round = onMill([toroidFeature('round', 2, 30)]).find((o) => o.name === 'Filleting')!;

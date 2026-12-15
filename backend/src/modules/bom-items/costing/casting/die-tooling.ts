@@ -274,6 +274,9 @@ export function permanentMoldBorders(ref: DieToolingReference): { borders: DieBo
   };
 }
 
+/** Most slide bundles sized, one calculator run each: far above any real die. */
+export const MAX_DIE_SLIDE_BUNDLES = 50;
+
 export interface DieToolingInput {
   reference: DieToolingReference;
   /** The die-casting calculators (database), keyed by calculator key. */
@@ -390,7 +393,8 @@ export function computeDieTooling(input: DieToolingInput): DieToolingResult {
   // ── Slides, one per slide bundle, sized by the bundle width ─────────────
   const slideTotals = { kg: 0, design: 0, machining: 0, assembly: 0 };
   const unsized: number[] = [];
-  input.slideWidthsMm.forEach((w, i) => {
+  const slideWidthsMm = input.slideWidthsMm.slice(0, MAX_DIE_SLIDE_BUNDLES);
+  slideWidthsMm.forEach((w, i) => {
     if (w == null) { unsized.push(i + 1); return; }
     const sz = w <= v.smallSlideBundleWidthThreshold ? 'small' : w <= v.mediumSlideBundleWidthThreshold ? 'medium' : 'large';
     const volKey = `${sz}SlideVolume` as const;
@@ -416,10 +420,10 @@ export function computeDieTooling(input: DieToolingInput): DieToolingResult {
     trace.push({ label: `Slide ${i + 1}`, value: `${r2(w)} mm wide: ${sz}, ${r2(r.value)} kg H13 (Slide calculator)` });
   });
   if (unsized.length) warnings.push(`Die tooling: slide${unsized.length === 1 ? '' : 's'} ${unsized.join(', ')} not costed as steel: slide bundle width not measured (re-run analysis).`);
-  const sized = input.slideWidthsMm.length - unsized.length;
+  const sized = slideWidthsMm.length - unsized.length;
   const slideSum = (value: number, what: string) => castingSeed.engine(value, sized ? `sum over the ${sized} sized slide${sized === 1 ? '' : 's'} (Slide calculator): ${what}` : 'no sized slides',
     calculationRef(`Slides: ${what}`, [
-      inputStep('Slide bundles', null, input.slideWidthsMm.length, 'CAD: the slide bundles of the part'),
+      inputStep('Slide bundles', null, slideWidthsMm.length, 'CAD: the slide bundles of the part'),
       inputStep('Sized slides', null, sized, 'Slide bundles with a measured width, each sized by the Slide calculator'),
       resultStep(what, null, value, sized ? 'The sum over the sized slides (one Slide calculator run each)' : 'No sized slide: 0'),
     ]));
