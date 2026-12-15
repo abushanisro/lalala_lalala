@@ -321,7 +321,6 @@ Every route of the public API, grouped by resource. Generated from the reviewed 
 | GET | `/api/v1/packaging-logistics-costs/:id` | viewer | PackagingLogisticsCostController.findOne |
 | PUT | `/api/v1/packaging-logistics-costs/:id` | member | PackagingLogisticsCostController.update |
 | GET | `/api/v1/packaging-logistics-costs/freight-rate-benchmarks` | viewer | PackagingLogisticsCostController.getFreightRateBenchmarks |
-| POST | `/api/v1/packaging-logistics-costs/totals` | member | PackagingLogisticsCostController.getBulkTotalCosts |
 
 ## pdf-documents
 
@@ -340,7 +339,6 @@ Every route of the public API, grouped by resource. Generated from the reviewed 
 | GET | `/api/v1/process-costs/:id` | viewer | ProcessCostController.findOne |
 | PUT | `/api/v1/process-costs/:id` | member | ProcessCostController.update |
 | POST | `/api/v1/process-costs/calculations` | member | ProcessCostController.calculateOnly |
-| POST | `/api/v1/process-costs/totals` | member | ProcessCostController.getBulkTotalCosts |
 
 ## process-specifications
 
@@ -398,7 +396,6 @@ Every route of the public API, grouped by resource. Generated from the reviewed 
 | DELETE | `/api/v1/procured-parts-costs/:id` | member | ProcuredPartsCostController.delete |
 | GET | `/api/v1/procured-parts-costs/:id` | viewer | ProcuredPartsCostController.findOne |
 | PUT | `/api/v1/procured-parts-costs/:id` | member | ProcuredPartsCostController.update |
-| POST | `/api/v1/procured-parts-costs/totals` | member | ProcuredPartsCostController.getBulkTotalCosts |
 
 ## production-alerts
 
@@ -537,7 +534,6 @@ Every route of the public API, grouped by resource. Generated from the reviewed 
 | DELETE | `/api/v1/raw-material-costs/:id` | member | RawMaterialCostController.delete |
 | GET | `/api/v1/raw-material-costs/:id` | viewer | RawMaterialCostController.findOne |
 | PUT | `/api/v1/raw-material-costs/:id` | member | RawMaterialCostController.update |
-| POST | `/api/v1/raw-material-costs/totals` | member | RawMaterialCostController.getBulkTotalCosts |
 
 ## raw-materials
 
@@ -677,7 +673,6 @@ Every route of the public API, grouped by resource. Generated from the reviewed 
 | DELETE | `/api/v1/tooling-costs/:id` | member | ToolingCostController.delete |
 | GET | `/api/v1/tooling-costs/:id` | viewer | ToolingCostController.findOne |
 | PUT | `/api/v1/tooling-costs/:id` | member | ToolingCostController.update |
-| POST | `/api/v1/tooling-costs/totals` | member | ToolingCostController.getBulkTotalCosts |
 
 ## vave-bom-analyses
 
@@ -738,4 +733,4 @@ Every route of the public API, grouped by resource. Generated from the reviewed 
 
 ---
 
-470 routes in 52 resources.
+465 routes in 52 resources.

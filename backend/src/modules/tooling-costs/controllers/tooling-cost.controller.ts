@@ -146,18 +146,4 @@ export class ToolingCostController {
     await this.toolingCostService.remove(id, userId, accessToken);
   }
 
-  /**
-   * Get total tooling costs for multiple BOM items in a single request
-   */
-  @Post('totals')
-  @ApiOperation({ summary: 'Get total tooling costs for multiple BOM items' })
-  @ApiResponse({ status: 201, description: 'Returns a map of bomItemId → totalCost' })
-  async getBulkTotalCosts(
-    @Body('bomItemIds') bomItemIds: string[],
-    @AccessToken() accessToken: string,
-  ): Promise<Record<string, number>> {
-    if (!Array.isArray(bomItemIds) || bomItemIds.length === 0) return {};
-    return this.toolingCostService.getBulkTotalCosts(bomItemIds, accessToken);
-  }
-
 }

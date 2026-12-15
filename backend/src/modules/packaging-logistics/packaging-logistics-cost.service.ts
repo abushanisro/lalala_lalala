@@ -241,32 +241,6 @@ let queryBuilder = this.databaseService
     return { message: 'Packaging/logistics cost deleted successfully' };
   }
 
-
-  async getBulkTotalCosts(
-    bomItemIds: string[],
-    accessToken?: string,
-  ): Promise<Record<string, number>> {
-    if (bomItemIds.length === 0) return {};
-
-    const { data, error } = await this.databaseService
-      .getUserClient(accessToken)
-      .from('packaging_logistics_cost_records')
-      .select('bom_item_id, total_cost')
-      .in('bom_item_id', bomItemIds)
-      .eq('is_active', true);
-
-    if (error) {
-      this.logger.error(`Error fetching bulk packaging/logistics costs: ${error.message}`, 'PackagingLogisticsCostService');
-      throw new InternalServerErrorException(`Failed to fetch bulk packaging/logistics costs: ${error.message}`);
-    }
-
-    const totals: Record<string, number> = Object.fromEntries(bomItemIds.map(id => [id, 0]));
-    for (const row of data ?? []) {
-      totals[row.bom_item_id] = (totals[row.bom_item_id] ?? 0) + (row.total_cost || 0);
-    }
-    return totals;
-  }
-
   /**
    * Real region-pair freight reference rates (migration 487) — click-to-fill
    * suggestion source for the "Add Logistics Item" dialog. Never applied
