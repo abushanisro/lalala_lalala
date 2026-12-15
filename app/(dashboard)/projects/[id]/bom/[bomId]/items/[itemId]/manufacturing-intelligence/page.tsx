@@ -98,6 +98,7 @@ import { moldingRouteSelectability } from '@/lib/routing/molding-route-selectabi
 import { PartSummaryTab } from '@/components/features/manufacturing-intelligence/PartSummaryTab';
 import { PictureViewer } from '@/components/features/manufacturing-intelligence/PictureViewer';
 import { DesignGuidanceTab as PartDesignGuidance } from '@/components/features/manufacturing-intelligence/DesignGuidanceTab';
+import { DfmReportPanel } from '@/components/features/manufacturing-intelligence/DfmReportPanel';
 import { ExWorksQuoteHeadline, ExWorksQuoteSection } from '@/components/features/manufacturing-intelligence/ExWorksQuoteSection';
 import { FacesInNoFeatureHint, FacesInNoFeatureToggle } from '@/components/features/manufacturing-intelligence/FacesInNoFeatureToggle';
 import { InspectionPlanSection } from '@/components/features/manufacturing-intelligence/InspectionPlanSection';
@@ -8252,6 +8253,7 @@ function GeometricCostDriversPanel({
       {/* Design / DFM tab */}
       {tab === 'design' && (
         <div className="flex-1 overflow-y-auto min-h-0">
+          <DfmReportPanel itemId={item.id} />
           <DesignGuidanceTab fg={fg} plastic={isIM ? { itemId: item.id, onSelectHighlight } : undefined} machining={family === 'forged' ? { itemId: item.id, process: 'forging', onSelectHighlight } : machiningFeatures.length > 0 ? { itemId: item.id, process: 'machining', onSelectHighlight } : undefined} />
         </div>
       )}
