@@ -25,7 +25,7 @@ describe('optional modules', () => {
   })
 
   it('the app\'s own API routes that serve quality control only go with it', () => {
-    for (const route of ['/api/extract-inspection-table', '/api/extract-dimensions', '/api/pdf-to-image']) {
+    for (const route of ['/api/extract-inspection-table']) {
       expect(disabledModuleOfPath(route, off)).toBe('quality-control')
       expect(disabledModuleOfPath(route, parseDisabledModules('vave'))).toBeNull()
     }

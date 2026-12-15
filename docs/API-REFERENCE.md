@@ -323,13 +323,6 @@ Every route of the public API, grouped by resource. Generated from the reviewed 
 | GET | `/api/v1/packaging-logistics-costs/freight-rate-benchmarks` | viewer | PackagingLogisticsCostController.getFreightRateBenchmarks |
 | POST | `/api/v1/packaging-logistics-costs/totals` | member | PackagingLogisticsCostController.getBulkTotalCosts |
 
-## pdf-documents
-
-| Method | Path | Access | Handler |
-|---|---|---|---|
-| POST | `/api/v1/pdf-documents/dimension-extractions` | member | PDFProcessingController.extractDimensionsFromPDF |
-| POST | `/api/v1/pdf-documents/validations` | member | PDFProcessingController.validatePDF |
-
 ## process-costs
 
 | Method | Path | Access | Handler |
@@ -738,4 +731,4 @@ Every route of the public API, grouped by resource. Generated from the reviewed 
 
 ---
 
-470 routes in 52 resources.
+468 routes in 51 resources.

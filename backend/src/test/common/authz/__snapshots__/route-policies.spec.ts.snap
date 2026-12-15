@@ -390,8 +390,6 @@ org:admin       POST /api/v1/organizations/:id/members  OrganizationsController.
 org:admin       POST /api/v1/organizations/:id/workspaces  OrganizationsController.createWorkspace
 org:member      POST /api/v1/packaging-logistics-costs  PackagingLogisticsCostController.create
 org:member      POST /api/v1/packaging-logistics-costs/totals  PackagingLogisticsCostController.getBulkTotalCosts
-org:member      POST /api/v1/pdf-documents/dimension-extractions  PDFProcessingController.extractDimensionsFromPDF
-org:member      POST /api/v1/pdf-documents/validations  PDFProcessingController.validatePDF
 org:member      POST /api/v1/process-costs  ProcessCostController.create
 org:member      POST /api/v1/process-costs/calculations  ProcessCostController.calculateOnly
 org:member      POST /api/v1/process-costs/totals  ProcessCostController.getBulkTotalCosts
