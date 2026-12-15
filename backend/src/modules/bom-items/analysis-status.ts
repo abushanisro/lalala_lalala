@@ -406,9 +406,10 @@ export function deriveAnalysisStatus(
 
   const drawing: AnalysisKindStatusOrNotRequired = item.file2dPath ? (item.drawingIntelligence ? 'ready' : 'none') : 'not_required';
 
-  // A machined part's CAM programs, once there is something to plan them from (its model or its drawing's measurement).
+  // A machined part's CAM programs, once there is a model to plan them from. A part with only a drawing has none: its cutting is
+  // timed by the calculators, on what the drawing states (user decision 2026-12-15).
   const analysedFamily = item.featureGraph?.classification?.family ?? family;
-  const planFrom = hasModel || !!item.featureGraph?.summary?.['drawingMeasure'];
+  const planFrom = hasModel;
   // And once there is a machine to plan them for: the machine of the part's route where it is made (NcProgramService.machineRecord). A
   // part that has no place yet (it was never costed) has no such machine, so nothing is missing: its programs are planned when it is
   // given its place (Apply does), not asked for run after run with nothing to plan them on. Programs it has are judged as ever.

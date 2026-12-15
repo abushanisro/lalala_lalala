@@ -1,0 +1,11 @@
+-- ============================================================================
+-- Migration 1254: the CAM programs planned from a drawing are removed
+-- ============================================================================
+-- 2D-only parts are timed by the calculators (user decision 2026-12-15): the CAM estimate planned from a drawing is removed.
+--
+-- Its programs were kept in bom_item_nc_programs under the name prefix 'drawing-setup-' (cam-time.ts DRAWING_PREFIX). Nothing reads
+-- them any more: the costing no longer times a part with no model by CAM, and no code plans them again. They are derived data (made
+-- from the part's kept drawing reading by a planner that no longer runs), so they are deleted rather than left to be shown as a
+-- part's programs. Uploaded programs and programs generated from a 3D model ('model-setup-') are not touched.
+DELETE FROM public.bom_item_nc_programs WHERE file_name LIKE 'drawing-setup-%';
+-- Idempotent.

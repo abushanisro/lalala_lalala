@@ -398,10 +398,13 @@ const quotedMachiningRoute = <T extends MachiningRouteStanding>(routes: readonly
 type PlateCutClass = 'fiber_laser' | 'co2_laser' | 'plasma_cut' | 'oxyfuel_cut' | 'waterjet';
 /** The part's Process as the user chose it (scenarioOverrides.processGroup); null when none is chosen. */
 /**
- * A milled part made by machining has its cutting timed by its CAM programs and by nothing else (user decision 2026-12-09: no CAM = not
- * costed): the milling engine names its cutting lines as gaps when it has none. Other processes keep their calculators.
+ * A milled part made by machining, that has a 3D model, has its cutting timed by its CAM programs and by nothing else (user decision
+ * 2026-12-09: no CAM = not costed): the milling engine names its cutting lines as gaps when it has none. A part with only a drawing has
+ * no model to program from: it is timed by the calculators, on what its drawing states (user decision 2026-12-15). Other processes
+ * keep their calculators.
  */
-const millingTimedByCam = (processGroup: string | null): boolean => isStockMachiningProcess(processGroup);
+export const millingTimedByCam = (item: { scenarioOverrides?: Record<string, unknown> | null; file3dPath?: string | null; fileStepPath?: string | null }): boolean =>
+  isStockMachiningProcess(processGroupOf(item)) && !!(item.fileStepPath ?? item.file3dPath);
 
 const processGroupOf = (item: { scenarioOverrides?: Record<string, unknown> | null }): string | null => {
   const g = item.scenarioOverrides?.['processGroup'];
@@ -2976,7 +2979,7 @@ export class BomItemCostingService {
       const baseCncInput: Omit<MachiningCostInput, 'mhrRate' | 'tappingRate'> = {
         // Each mill's own CAM time is set per route below (camTimeFor).
         cam: null,
-        camOnly: millingTimedByCam(processGroupOf(item)),
+        camOnly: millingTimedByCam(item),
         volume: (item.volume ?? 0) as number,
         surfaceArea: (item.surfaceArea ?? 0) as number,
         maxLength: bbox.length,
@@ -3155,7 +3158,7 @@ export class BomItemCostingService {
           })
         : { splits: new Map<MachineClassId, MilledSetupSplit>(), unreachedFaces: 0 };
       const rateOfClass = (cls: MachineClassId) => candidateClasses.find((c) => c.cls === cls)!.rate;
-      const cams = family === 'milled' ? await this.camTimeFor(id, accessToken, candidateClasses.map((c) => c.rate)) : null;
+      const cams = family === 'milled' && millingTimedByCam(item) ? await this.camTimeFor(id, accessToken, candidateClasses.map((c) => c.rate)) : null;
       // A turned part's lathe programs time its lathe lines on every lathe that turns it (latheCamTimeFor).
       // The mills its work off the turning axis can go to, after a lathe with no live tool (turnedWithMill), are timed too.
       const millsAfter = family !== 'milled' && (liveTool.holes.length > 0 || liveTool.milled.length > 0)
@@ -10040,7 +10043,7 @@ export class BomItemCostingService {
     const baseInput: Omit<MachiningCostInput, 'mhrRate' | 'tappingRate'> = {
       // Each mill's own CAM time is set per route below (camTimeFor).
       cam: null,
-      camOnly: millingTimedByCam(processGroupOf(item)),
+      camOnly: millingTimedByCam(item),
       machinabilityRating:  featurePlan.machinabilityRating ?? undefined,
         millingRemovalRateMm3PerMin: await this.machiningLookup.getMillingRemovalRate(detectMaterialClass(grade)),
         rapidTransferDistanceFactor: await this.machiningRapidTransferFactor(),
@@ -10161,12 +10164,12 @@ export class BomItemCostingService {
     const finer = await this.finerOperations({ id: item.id, accessToken, family: 'milled', grade, mhrRates, batchSize, routeClasses: priceable.map((r) => r.cls), need: toleranceNeed });
     // What says of each route's lines how many of their machine's setups their features are reached in (attachLineSetups).
     const lineSetupsCtx = await this.lineSetupsContext(fg);
-    const cams = await this.camTimeFor(item.id, accessToken, priceable.filter((r) => !r.ruledOut).flatMap((r) => primaryRateByClass.get(r.cls) ?? []));
+    const cams = millingTimedByCam(item) ? await this.camTimeFor(item.id, accessToken, priceable.filter((r) => !r.ruledOut).flatMap((r) => primaryRateByClass.get(r.cls) ?? [])) : null;
     const routes: RouteResultDto[] = priceable.map(({ cls: mc, compatibility: verdict, ruledOut }) => {
       const routeRate = primaryRateByClass.get(mc)!;
       const makeable = ruledOut ? workTheMachineCanMake(ruledOut, operationCatalog, catalogProcess(mc), baseInput.featureOps, baseInput.threads) : null;
       // Programs generated from the model are setups any mill runs (cam/generate.py): the mill makes the whole part by them, never split.
-      const split = cams.base?.source === 'generated' ? null : setupSplits.get(mc) ?? null;
+      const split = cams?.base?.source === 'generated' ? null : setupSplits.get(mc) ?? null;
       const allSetups = baseInput.partSetup?.setups ?? null;
       const engineCost = computeMillingCostSummary(
         {
@@ -10174,7 +10177,7 @@ export class BomItemCostingService {
           ...(makeable ? { threads: makeable.threads, ...(makeable.operations ? { featureOps: makeable.operations } : {}) } : {}),
           ...(split ? { featureOps: split.stay, ...(baseInput.partSetup && allSetups !== null ? { partSetup: { ...baseInput.partSetup, setups: Math.max(1, allSetups - split.awaySetups), approaches: split.stayApproaches } } : {}) } : {}),
           // The programs time the whole part on one machine: a mill that makes only part of it (split, or ruled out) keeps its calculators.
-          cam: split || makeable ? null : cams.on(routeRate),
+          cam: split || makeable ? null : cams?.on(routeRate) ?? null,
           ...stock.input('saw'), mhrRate: routeRate, tappingRate: this.rates.inheritCncTappingRate(mhrRates.tapping, routeRate),
         },
         mc,
@@ -10826,7 +10829,7 @@ export class BomItemCostingService {
     const toleranceNeed = await this.featureToleranceService.getMachiningNeed(item.id, accessToken, undefined, family);
     const baseInput: Omit<MachiningCostInput, 'mhrRate' | 'tappingRate'> = {
       // The lathe programs time the cutting, on each route's own lathe (latheCamTimeFor below).
-      camOnly: millingTimedByCam(processGroupOf(item)),
+      camOnly: millingTimedByCam(item),
       volume:               (item.volume ?? 0) as number,
       surfaceArea:          (item.surfaceArea ?? 0) as number,
       maxLength, maxWidth, maxHeight,

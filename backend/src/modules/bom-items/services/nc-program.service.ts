@@ -9,11 +9,9 @@ import { cadEngineHttp, engineMayAnswerLater } from '../../../common/resilience/
 import type { BomItemCostingService } from '../bom-item-costing.service';
 import { BOMItemsService } from '../bom-items.service';
 import { camFingerprint } from '../analysis-status';
-import type { BOMItemResponseDto } from '../dto/bom-item-response.dto';
 import { camThreadsOf, type CamRouteWork, type CamThread } from '../costing/cam/cam-threads';
 import { camPrecisionOf, type CamPrecision } from '../costing/cam/cam-precision';
 import { DRAWING_PREFIX, GENERATED_PREFIX, isGeneratedProgram, type MachineTiming, type StoredNcProgram } from '../costing/cam/cam-time';
-import { drawingCamRequest, type DrawingCamFeature, type DrawingCamForm } from '../costing/cam/drawing-cam-request';
 import { cuttingGroupOf, maxSpindleRpm, spindlePowerKw } from '../costing/cam/cutting-group';
 import { NC_PROGRAM_EXTENSIONS, ncKindOf, ncMachineFingerprint, ncMachineOf, type NcKind, type NcMachine } from '../costing/cam/nc-machine';
 
@@ -151,8 +149,8 @@ export class NcProgramService {
    * NC programs generated from the part's 3D model (cad-engine POST /cam/generate): one per setup, each timed on the part's machine (or
    * `machineId`) and kept like an uploaded program, with what the generation assumed and did not do in its result (`generated`). A new
    * generation replaces the part's earlier generated programs; uploaded ones are kept. On a milling machine the part is milled in setups
-   * (cam/generate.py); on a lathe it is turned in two ops about its axis (cam/turning.py). A part with no 3D model is planned from its 2D
-   * drawing instead (generateFromDrawing): an estimate, kept under its own name prefix.
+   * (cam/generate.py); on a lathe it is turned in two ops about its axis (cam/turning.py). A part with no 3D model has no programs:
+   * its cutting is timed by the calculators (user decision 2026-12-15), and asking for a generation is refused.
    */
   async generate(input: { id: string; userId: string; organizationId: string; token: string }, machineId?: string): Promise<NcProgramView[]> {
     // One generation per part and machine at a time. Opening a part started up to three for it at once (the CAM panel, the analysis
@@ -179,7 +177,8 @@ export class NcProgramService {
     const { id, userId, organizationId, token } = input;
     const item = await this.bomItems.findOne(id, userId, token);
     const modelPath = item.fileStepPath ?? item.file3dPath;
-    if (!modelPath) return this.generateFromDrawing(input, item, machineId);
+    // A part with only a drawing has no model to program from: its cutting is timed by the calculators, on what the drawing states.
+    if (!modelPath) throw new BadRequestException({ code: 'no_model_to_program', message: 'This part has only a drawing: its cycle time comes from the calculators. CAM programs are planned from a 3D model.' });
 
     const record = await this.machineRecord(input, machineId);
     const machine = this.machineOf(record);
@@ -269,51 +268,6 @@ export class NcProgramService {
     const { MachiningLookupService } = await import('../costing/machining/lookup/machining-lookup.service');
     const lookup = this.moduleRef.get(MachiningLookupService, { strict: false });
     return (await lookup.getCapabilityRules()).rules?.jigBorePositionToleranceMm ?? null;
-  }
-
-  private async generateFromDrawing(
-    input: { id: string; userId: string; organizationId: string; token: string },
-    item: BOMItemResponseDto,
-    machineId?: string,
-  ): Promise<NcProgramView[]> {
-    const { id, userId, organizationId, token } = input;
-    const reading = await this.drawings.drawingReadingView(id, token);
-    if (!reading) throw new BadRequestException('This part has no 3D model and no read drawing. Upload its STEP file, or its drawing to be read.');
-    const request = drawingCamRequest(reading);
-    if (!request.ok) throw new BadRequestException(request.why);
-
-    const wanted: NcKind = request.form.kind === 'turned' ? 'lathe' : 'mill';
-    const record = await this.machineRecord(input, machineId, wanted);
-    const machine = this.machineOf(record);
-    const kind = wanted;
-    const group = cuttingGroupOf(item.materialGrade ?? null, item.material ?? null);
-    const statedRpm = maxSpindleRpm(record.specs);
-    const kw = kind === 'mill' ? spindlePowerKw(record.specs) : null;
-    const generation = await this.generateFromDrawingOnEngine(request.form, request.features, group, statedRpm ?? ASSUMED_MAX_RPM, machine.limits.max_feed_mm_min, kw);
-    const assumptions = [
-      ...request.assumptions,
-      ...generation.assumptions,
-      statedRpm == null
-        ? `${machine.name}'s record states no top spindle speed: ${ASSUMED_MAX_RPM.toLocaleString('en-US')} rpm assumed`
-        : `spindle held to ${machine.name}'s ${statedRpm.toLocaleString('en-US')} rpm (machine record: spindle_speed_rpm)`,
-    ];
-    const files = generation.programs.map((program, i) => this.programFile(program, i, DRAWING_PREFIX));
-    const times = await this.timeMany(files.map((f) => ({ name: f.originalname, bytes: f.buffer })), [{ key: 'own', machine }], kind);
-    const timed = generation.programs.map((program, i) => {
-      const file = files[i] as Express.Multer.File;
-      const result = times[i]?.own;
-      if (!result) throw new ServiceUnavailableException(`The CAD engine did not time ${file.originalname}.`);
-      result.generated = {
-        version: generation.version, setup: program.name, frame: program.frame, axis: program.axis ?? null, setupIndex: i + 1, setups: generation.programs.length,
-        materialGroup: generation.material_group, tools: generation.tools, stockMm: generation.stock_mm, volumesMm3: generation.volumes_mm3,
-        unreachedPct: generation.unreached_pct, holes: generation.holes, assumptions, warnings: generation.warnings, source: 'drawing',
-        notGenerated: generation.not_generated ?? [],
-        estimated: generation.estimated ?? [],
-        fingerprint: camFingerprint(item),
-      };
-      return { file, result };
-    });
-    return this.replaceGenerated({ id, userId, organizationId, token, bomId: item.bomId }, timed, machine, kind);
   }
 
   /** A generated program as a file to keep: the prefix, its setup's number and the setup's name ("model-setup-1-top.nc"). */
@@ -626,32 +580,6 @@ export class NcProgramService {
         throw new ServiceUnavailableException(`The CAD engine did not answer, so no toolpaths were generated (${detail}).`);
       }
       throw new UnprocessableEntityException(`Toolpaths could not be generated from this model: ${detail}`);
-    }
-  }
-
-  private async generateFromDrawingOnEngine(
-    form: DrawingCamForm, features: DrawingCamFeature[], group: string, maxRpm: number, maxFeed: number, spindleKw: number | null,
-  ): Promise<EngineGeneration> {
-    const body = {
-      form, features, material: group,
-      max_rpm: Math.min(100_000, Math.max(100, maxRpm)), max_feed_mm_min: Math.min(200_000, Math.max(100, maxFeed)),
-      ...(spindleKw != null ? { spindle_kw: spindleKw } : {}),
-    };
-    try {
-      const response = await cadEngineHttp.post<EngineGeneration>(`${this.cadEngineUrl}/cam/generate-from-drawing`, body, {
-        headers: { 'Content-Type': 'application/json', ...(this.cadEngineApiKey && { 'X-API-Key': this.cadEngineApiKey }) },
-        timeout: GENERATE_TIMEOUT_MS,
-        maxContentLength: 200 * 1024 * 1024,
-      });
-      return response.data;
-    } catch (e: unknown) {
-      const failure = e as { response?: { status?: number; data?: { detail?: unknown } }; message?: string };
-      const detail = typeof failure.response?.data?.detail === 'string' ? failure.response.data.detail : (failure.message ?? 'no answer');
-      if (engineMayAnswerLater(e)) {
-        this.logger.warn(`NC programs from the drawing: the engine did not answer: ${detail}`);
-        throw new ServiceUnavailableException(`The CAD engine did not answer, so no toolpaths were planned from the drawing (${detail}).`);
-      }
-      throw new UnprocessableEntityException(`Toolpaths could not be planned from this drawing: ${detail}`);
     }
   }
 

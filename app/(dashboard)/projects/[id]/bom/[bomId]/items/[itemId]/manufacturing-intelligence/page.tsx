@@ -7474,9 +7474,15 @@ function AnalysisTabsPanel({
         {/* CAM: the part's toolpaths generated from its own 3D model (and any uploaded NC program), each timed as the machine runs it,
             with the first setup played on the model. Changes no cost. */}
         {tab === 'cam' && (
-          ['milled', 'turned', 'mill_turn', 'forged'].includes(summaryForPartTab?.family ?? item.familyClassification ?? '') ? (
+          !item.file3dPath && !item.fileStepPath && !!item.file2dPath ? (
+            // A part with only a drawing has no model to program from: its cycle time is the calculators', on what the drawing states.
+            <p className="p-3 text-xs text-muted-foreground" data-testid="cam-drawing-only">
+              This part has only a drawing, so it has no CAM programs: its cycle time comes from the calculators, on the sizes, holes and
+              features the drawing states (open an operation on the Cost tab to see each input). CAM programs are planned from a 3D model.
+            </p>
+          ) : ['milled', 'turned', 'mill_turn', 'forged'].includes(summaryForPartTab?.family ?? item.familyClassification ?? '') ? (
             <div className="p-3">
-              <NcProgramsSection itemId={item.id} onToolpath={onToolpath} autoGenerate fromDrawing={!item.file3dPath && !item.fileStepPath && !!item.file2dPath}
+              <NcProgramsSection itemId={item.id} onToolpath={onToolpath} autoGenerate
                 routeSetups={fmtSetups(summaryForPartTab?.setupCount, summaryForPartTab?.setupsByMachine)}
                 routeMachines={summaryForPartTab?.setupsByMachine ?? null}
                 partSetupS={partSetupSeconds(summaryForPartTab?.processLines)} />

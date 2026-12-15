@@ -265,11 +265,13 @@ describe('a machined part\'s CAM programs (user decisions 2026-12-09: cutting ti
     expect(deriveAnalysisStatus(milled(), 'none', CURRENT)).toMatchObject({ cam: 'not_required', ready: true });
   });
 
-  it('a part with only its drawing has them planned from the drawing\'s measurement', () => {
+  it('a part with only its drawing has none and needs none: its cutting is timed by the calculators (user decision 2026-12-15)', () => {
     const drawing = part({ file3dPath: null, file2dPath: 'p.pdf', drawingIntelligence: {}, scenarioOverrides: { location: 'India' }, featureGraph: { classification: { family: 'milled' }, summary: { drawingMeasure: { extractionVersion: 'dm_v3', volumeMm3: 1000 } } } });
-    expect(deriveAnalysisStatus(drawing, 'none', CURRENT, true, []).cam).toBe('none');
-    const remeasured = { ...drawing, featureGraph: { ...drawing.featureGraph, summary: { drawingMeasure: { extractionVersion: 'dm_v3', volumeMm3: 900 } } } };
-    expect(camFingerprint(remeasured)).not.toBe(camFingerprint(drawing));
+    const status = deriveAnalysisStatus(drawing, 'none', CURRENT, true, []);
+    expect(status.cam).toBe('not_required');
+    expect(status.missing).not.toContain('cam_programs');
+    // The same part once it has a model is planned from the model, as ever.
+    expect(deriveAnalysisStatus({ ...drawing, file3dPath: 'p.step' }, 'ready', CURRENT, true, []).cam).toBe('none');
   });
 
   it('are planned again when the planning, the drawing\'s finish and tolerances, the part\'s threads or the bought piece change', () => {
