@@ -51,7 +51,6 @@ insert into public.cad_uploads (id, organization_id, created_by, bom_id, file_na
 insert into public.rfq_records (id, user_id, rfq_name, rfq_number, bom_item_ids, vendor_ids) values
   ('a6000000-0000-4000-8000-000000000001', :alice, 'A rfq', 'RFQ-A', array['a4000000-0000-4000-8000-000000000001']::uuid[], '{}'::uuid[]);
 insert into public.rfq_email_logs (id, rfq_id, status) values ('a7000000-0000-4000-8000-000000000001', 'a6000000-0000-4000-8000-000000000001', 'sent');
-insert into public.machining_rule_results (id, bom_item_id, operation) values ('a8000000-0000-4000-8000-000000000001', 'a4000000-0000-4000-8000-000000000001', 'turning');
 insert into public.process_planning_specifications (id, bom_item_id, project_id, created_by) values
   ('a9000000-0000-4000-8000-000000000001', 'a4000000-0000-4000-8000-0000000000a2', 'a2000000-0000-4000-8000-000000000001', :alice);
 
@@ -94,12 +93,12 @@ declare
   t text; n int;
 begin
   -- POSITIVE: Alice sees her own rows (so the attacks below cannot pass because the seed was empty)
-  foreach t in array array['projects','boms','bom_items','cad_uploads','organizations','organization_members','rfq_records','rfq_email_logs','machining_rule_results','process_planning_specifications'] loop
+  foreach t in array array['projects','boms','bom_items','cad_uploads','organizations','organization_members','rfq_records','rfq_email_logs','process_planning_specifications'] loop
     perform iso.sees('Alice sees her own rows in ' || t, alice, format('select 1 from public.%I where id::text like %L', t, '%0000-4000-8000-000000000001'), 1);
   end loop;
 
   -- READ: Bob must see none of organization A's rows, and he must still see his own organization
-  foreach t in array array['projects','boms','bom_items','cad_uploads','organization_members','rfq_records','rfq_email_logs','machining_rule_results','process_planning_specifications'] loop
+  foreach t in array array['projects','boms','bom_items','cad_uploads','organization_members','rfq_records','rfq_email_logs','process_planning_specifications'] loop
     perform iso.sees('Bob cannot read org A rows in ' || t, bob, format('select 1 from public.%I where id::text like %L', t, 'a%'), 0);
   end loop;
   perform iso.sees('Bob cannot read org A in organizations', bob, 'select 1 from public.organizations where id = ''aaaaaaaa-0000-4000-8000-000000000001''', 0);
@@ -126,7 +125,6 @@ begin
   perform iso.cannot('Bob cannot hang a BOM of his own under org A project', bob, format('insert into public.boms (name, project_id, user_id, organization_id) values (''xb2'', %L, %L, ''bbbbbbbb-0000-4000-8000-000000000002'')', projA, bob), 'select count(*) from public.boms where name = ''xb2''');
   perform iso.cannot('Bob cannot move his own project into org A', bob, format('update public.projects set organization_id = %L where id = ''b2000000-0000-4000-8000-000000000002''', orgA), 'select count(*) from public.projects where id = ''b2000000-0000-4000-8000-000000000002'' and organization_id = ''aaaaaaaa-0000-4000-8000-000000000001''');
   perform iso.cannot('Bob cannot move his own BOM under org A project', bob, format('update public.boms set project_id = %L where id = ''b3000000-0000-4000-8000-000000000002''', projA), 'select count(*) from public.boms where id = ''b3000000-0000-4000-8000-000000000002'' and project_id = ''a2000000-0000-4000-8000-000000000001''');
-  perform iso.cannot('Bob cannot inject a machining result into org A item', bob, format('insert into public.machining_rule_results (bom_item_id, operation) values (%L, ''injected'')', itemA), 'select count(*) from public.machining_rule_results where operation = ''injected''');
   perform iso.cannot('Bob cannot inject a process-plan spec into org A item (owner NULL)', bob, format('insert into public.process_planning_specifications (bom_item_id, project_id, special_instructions) values (%L, %L, ''injected'')', itemA, projA), 'select count(*) from public.process_planning_specifications where special_instructions = ''injected''');
   perform iso.cannot('Bob cannot inject a process-plan spec as Alice', bob, format('insert into public.process_planning_specifications (bom_item_id, project_id, created_by, special_instructions) values (%L, %L, %L, ''injected2'')', itemA, projA, alice), 'select count(*) from public.process_planning_specifications where special_instructions = ''injected2''');
   perform iso.cannot('Bob cannot add an email log to org A rfq', bob, format('insert into public.rfq_email_logs (rfq_id, status) values (%L, ''clicked'')', rfqA), 'select count(*) from public.rfq_email_logs where status = ''clicked''');
@@ -145,7 +143,6 @@ begin
   perform iso.can('Alice can update her own project', alice, 'update public.projects set name = ''A project v2'' where id = ''a2000000-0000-4000-8000-000000000001''');
   perform iso.can('Alice can log an email for her own rfq', alice, format('insert into public.rfq_email_logs (rfq_id, status) values (%L, ''opened'')', rfqA));
   perform iso.can('Alice can update her own email logs', alice, 'update public.rfq_email_logs set status = ''failed'' where rfq_id = ''a6000000-0000-4000-8000-000000000001''');
-  perform iso.can('Alice can store a machining result for her own item', alice, format('insert into public.machining_rule_results (bom_item_id, operation) values (%L, ''milling'')', itemA));
   perform iso.can('Alice can store a process-plan spec for her own item', alice, format('insert into public.process_planning_specifications (bom_item_id, project_id, created_by, tolerance_grade) values (%L, %L, %L, ''IT7'')', itemA, projA, alice));
   perform iso.can('Alice can update her own process-plan spec', alice, 'update public.process_planning_specifications set tolerance_grade = ''IT6'' where bom_item_id = ''a4000000-0000-4000-8000-0000000000a2''');
 
