@@ -15,6 +15,8 @@
 -- code would be taken from disagree.
 -- ===================================================================================
 
+BEGIN;
+
 DO $$
 DECLARE
   series_code numeric;
@@ -38,3 +40,5 @@ BEGIN
    WHERE short.material_group = 'Ferrous & Non-Ferrous' AND short.grade = 'SS304' AND short.cut_code IS NULL
      AND named.material_group = 'Ferrous & Non-Ferrous' AND named.grade = 'Generic Stainless Steel, AISI 304' AND named.cut_code IS NOT NULL;
 END $$;
+
+COMMIT;
