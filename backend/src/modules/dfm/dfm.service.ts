@@ -1,14 +1,20 @@
 import { Injectable, Logger } from '@nestjs/common';
 
+import { reportOf, type DfmCheck, type DfmFinding, type DfmReport, type MissingInfo } from './dfm-report';
 import { drawingDfm, type MaterialMatch } from './drawing-dfm';
+import { modelDfm } from './model-dfm';
 import { isMachiningFamily } from '../../domain/part-family';
+import { BOMItemsService } from '../bom-items/bom-items.service';
 import { MachiningDfmService } from '../bom-items/costing/machining/dfm/machining-dfm.service';
-import { familiesOfProcessGroup } from '../bom-items/costing/shared/core/part-family-process-group';
+import { processGroupOfFamily } from '../bom-items/costing/shared/core/offered-process-groups';
+import { MACHINING_ROUTE_GROUP, STOCK_MACHINING_PROCESS_GROUP, familiesOfProcessGroup } from '../bom-items/costing/shared/core/part-family-process-group';
 import { ToleranceReferenceService } from '../bom-items/costing/shared/tolerance/tolerance-reference.service';
+import { FeatureToleranceService } from '../bom-items/services/feature-tolerance.service';
+import { PartDfmService } from '../cost-studio/part-dfm.service';
 import { RawMaterialsService } from '../raw-materials/raw-materials.service';
 
-import type { DfmReport } from './dfm-report';
 import type { DrawingFactsInput } from './drawing-facts';
+import type { PartDfm } from '../cost-studio/part-dfm';
 
 export interface DfmCaller { userId: string; token: string }
 
@@ -28,7 +34,64 @@ export class DfmService {
     private readonly tolerances: ToleranceReferenceService,
     private readonly machining: MachiningDfmService,
     private readonly materials: RawMaterialsService,
+    private readonly bomItems: BOMItemsService,
+    private readonly featureTolerances: FeatureToleranceService,
+    private readonly partDfm: PartDfmService,
   ) {}
+
+  /**
+   * One report of a BOM item from everything it has: its drawing's reading (2D path) and its CAD analysis (3D path), each run on its own
+   * and both kept, each finding labelled with its path. Where the model answers a check the drawing path also ran (a hole's depth to
+   * diameter, a pocket's reach), the model's measured result stands and the drawing's is left out; the drawing's own checks (tolerances,
+   * finish, material, its missing and conflicting dimensions) stay. `model` is the engine result the 3D path read (the chat cites its ids).
+   */
+  async partReport(bomItemId: string, caller: DfmCaller): Promise<{ report: DfmReport; model: PartDfm | null }> {
+    const item = await this.bomItems.findOne(bomItemId, caller.userId, caller.token) as unknown as Record<string, unknown> & { scenarioOverrides?: Record<string, unknown> | null; featureGraph?: unknown };
+    const set = item.scenarioOverrides ?? {};
+    const family = typeof item['familyClassification'] === 'string' ? item['familyClassification'] : null;
+    const named = typeof set['processGroup'] === 'string' && set['processGroup'] !== '' ? set['processGroup'] : family ? processGroupOfFamily(family) : null;
+    // The machining route group is Stock Machining's route: its capability is Stock Machining's.
+    const process = named === MACHINING_ROUTE_GROUP ? STOCK_MACHINING_PROCESS_GROUP : named;
+    const location = typeof set['location'] === 'string' ? set['location'] : null;
+    // A 3D model: a stored model file and an analysis of it. A part with only a drawing also has a feature graph, measured from the drawing
+    // (drawing-measure.ts, classification.source 'drawing'): that is the 2D path's, never the solid's.
+    const graph = item.featureGraph as { classification?: { source?: unknown } } | null | undefined;
+    const modelFile = [item['fileStepPath'], item['file3dPath']].some((p) => typeof p === 'string' && p !== '');
+    const hasModel = modelFile && !!graph && typeof graph === 'object' && Object.keys(graph).length > 0 && graph.classification?.source !== 'drawing';
+
+    const [view, model] = await Promise.all([
+      this.featureTolerances.drawingReadingView(bomItemId, caller.token).catch(() => null),
+      hasModel ? this.partDfm.forPart(bomItemId, { userId: caller.userId, accessToken: caller.token }) : Promise.resolve(null),
+    ]);
+    const findings: Omit<DfmFinding, 'id'>[] = [];
+    const checks: DfmCheck[] = [];
+    const missing: MissingInfo[] = [];
+
+    const three = model ? modelDfm(model) : null;
+    if (view) {
+      const ra = (item['drawingIntelligence'] as { surface_finish_ra?: unknown } | null | undefined)?.surface_finish_ra;
+      const reading: DrawingFactsInput = {
+        material: view.material, shape: view.shape, holes: view.holes, features: view.features, tolerances: view.tolerances,
+        generalTolerance: view.generalTolerance, unsure: view.unsure, questions: view.questions,
+        // The kept reading has no finish value; the drawing analyzer's surface finish note is the same drawing's.
+        ...(typeof ra === 'number' && ra > 0 ? { surfaceFinishRaUm: ra } : {}),
+      };
+      const [two] = await this.drawingReports(reading, [process], caller, location);
+      // What the model judged by measurement, the drawing's reading of the same check gives way to.
+      const measured = new Set((three?.checks ?? []).filter((c) => c.status === 'passed' || c.status === 'failed').map((c) => c.check));
+      const keep = (check: string, status?: DfmCheck['status']) => !(hasModel && (measured.has(check) || status === 'unavailable'));
+      findings.push(...two!.findings.filter((f) => keep(f.check)).map(({ id: _id, ...f }) => f));
+      checks.push(...two!.checks.filter((c) => keep(c.check, c.status)));
+      missing.push(...two!.missing);
+    }
+    if (three) {
+      findings.push(...three.findings);
+      checks.push(...three.checks);
+    } else if (!view) {
+      checks.push({ check: 'Inputs', name: 'A drawing or a 3D model to judge', path: '2d', status: 'not_evaluated', detail: 'The part has neither a read drawing nor a CAD analysis.' });
+    }
+    return { report: reportOf({ process, inputs: { drawing: !!view, model: hasModel }, findings, checks, missing }), model };
+  }
 
   /** The 2D report of a drawing reading for each process group (one per process the person is choosing among). */
   async drawingReports(reading: DrawingFactsInput, processGroups: readonly (string | null)[], caller: DfmCaller, location?: string | null): Promise<DfmReport[]> {

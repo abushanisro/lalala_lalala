@@ -29,8 +29,9 @@ import { QueryMHRDto } from '../mhr/dto/mhr.dto';
 import { QueryRawMaterialsDto } from '../raw-materials/dto/raw-materials.dto';
 
 import type { CostChangeResult, CostChangeService } from './cost-change.service';
-import type { DfmIssue, PartDfm } from './part-dfm';
-import type { PartDfmService } from './part-dfm.service';
+import { MAX_DFM_ISSUES, type DfmIssue, type PartDfm } from './part-dfm';
+import type { DfmService } from '../dfm/dfm.service';
+import type { DfmReport } from '../dfm/dfm-report';
 import { partDrawingCheck, type DrawingCheckOutcome, type PartDrawingCheck } from './part-drawing-check';
 import { partTolerances, type PartTolerances, type ToleranceVerdict } from './part-tolerances';
 import type { DatabaseService } from '../../common/database/database.service';
@@ -270,7 +271,7 @@ export interface StudioToolServices {
   /** The staged reference data of every process family, as the Process page reads it. */
   processes: Pick<ProcessesService, 'getDomainVariables' | 'getReferenceLookup'>;
   /** The part's design-for-manufacturing findings, from the engine of its process. */
-  dfm: Pick<PartDfmService, 'forPart'>;
+  dfm: Pick<DfmService, 'partReport'>;
   /** What is required of the part's features, and what its process makes of it. */
   tolerances: Pick<FeatureToleranceService, 'getMachiningNeed' | 'get'>;
   /** The part's near-net blank as it is kept: its file, and the comparison with the part face by face. */
@@ -376,7 +377,7 @@ export class StudioToolRunner {
   /** The changes this turn made of this part. */
   private changes = 0;
   /** The part's design-for-manufacturing findings, read once in the turn: a card's entries name them by the ids this reading gave. */
-  private dfmRead: Promise<PartDfm> | null = null;
+  private dfmRead: Promise<{ report: DfmReport; model: PartDfm }> | null = null;
   /** The comparison of the part's drawing with its 3D model, read once in the turn, for the same reason. */
   private drawingCheckRead: Promise<PartDrawingCheck & { hasDrawing: boolean }> | null = null;
   /** The part's tolerances, read once in the turn, for the same reason. */
@@ -794,18 +795,40 @@ export class StudioToolRunner {
   }
 
   /** The part's design-for-manufacturing findings, read once in the turn. */
-  private dfm(): Promise<PartDfm> {
-    this.dfmRead ??= this.services.dfm.forPart(this.bomItemId, { userId: this.caller.userId, accessToken: this.caller.accessToken });
+  private async dfm(): Promise<PartDfm> {
+    return (await this.dfmReport()).model;
+  }
+
+  /**
+   * The part's unified DFM report (dfm/dfm.service.ts), read once in the turn: the 3D engine's result (`model`, whose ids d1.. light up
+   * places) and the drawing's findings and open points. A part with no 3D model has a model result that is not judged.
+   */
+  private dfmReport(): Promise<{ report: DfmReport; model: PartDfm }> {
+    this.dfmRead ??= this.services.dfm.partReport(this.bomItemId, { userId: this.caller.userId, token: this.caller.accessToken }).then(({ report, model }) => ({
+      report,
+      model: model ?? { engine: 'machining', judged: false, issues: [], passed: 0, notJudged: [], notes: ['The part has no 3D model: the checks that need the solid are not run.'], outcomes: [] },
+    }));
     return this.dfmRead;
   }
 
   /** The findings as the model reads them: each with its id, in the engine's own words, and how many places it has in the 3D model. */
   private async dfmFindings(title: string): Promise<StudioToolOutcome> {
-    const dfm = await this.dfm();
+    const { model: dfm, report } = await this.dfmReport();
+    // What the drawing says, worked by code from the reading and the memory/ capability tables: no place in the 3D model, so no id to light up.
+    const drawing = report.findings.filter(f => f.path === '2d').slice(0, MAX_DFM_ISSUES).map(f => ({
+      severity: f.severity, rule: f.check, issue: f.title, ...(f.limit ? { limit: f.limit } : {}), advice: f.recommendation, confidence: f.confidence,
+      evidence: f.evidence.map(e => e.says).slice(0, 3),
+    }));
+    const fromTheDrawing = report.inputs.drawing ? {
+      fromTheDrawing: { findings: drawing, ...(report.missing.length ? { missingOrUnsure: report.missing.slice(0, 12).map(m => ({ kind: m.kind, what: m.what, why: m.why })) } : {}) },
+    } : {};
     if (!dfm.judged) {
       return {
-        title, detail: 'Not judged',
-        content: fitToBudget({ checkedAs: dfm.engine, judged: false, why: dfm.notes.join(' ') || `The part has no analysis the ${dfm.engine} checks can judge.`, note: "There are no engine findings to state. What stands out of the part's own features (get_part_features) may be said as an observation, not as a finding." }),
+        title, detail: report.inputs.drawing ? `Not judged on a 3D model; ${drawing.length} from the drawing` : 'Not judged',
+        content: fitToBudget({
+          checkedAs: dfm.engine, judged: false, why: dfm.notes.join(' ') || `The part has no analysis the ${dfm.engine} checks can judge.`, ...fromTheDrawing,
+          note: "There are no 3D engine findings to state: walls, tool access, undercuts and draft are not judged without the solid, and must not be said to be fine. The drawing's findings may be listed (without `features`). What stands out of the part's own features (get_part_features) may be said as an observation, not as a finding.",
+        }),
       };
     }
     const count = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
@@ -818,7 +841,8 @@ export class StudioToolRunner {
           placesInThe3DModel: issue.places.length,
         })),
         checksMet: dfm.passed, ...(dfm.notJudged.length > 0 ? { couldNotBeJudged: dfm.notJudged } : {}), ...(dfm.notes.length > 0 ? { notes: dfm.notes } : {}),
-        note: "To show them, make a list in show_view with one entry for each finding and the finding's id in the entry's `features`: the person then presses an entry to light up that finding alone.",
+        ...fromTheDrawing,
+        note: "To show them, make a list in show_view with one entry for each finding and the finding's id in the entry's `features`: the person then presses an entry to light up that finding alone. The drawing's findings have no id and no place in the 3D model: list them without `features`.",
       }),
     };
   }
