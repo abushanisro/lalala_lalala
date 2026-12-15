@@ -21,6 +21,14 @@ export const DRAWING_READING_MODEL = 'claude-opus-5-5';
  */
 export interface DrawingReadingResult { fileName: string; model: string; reading: DrawingReading; sheets?: SheetReading[] }
 
+/**
+ * The person a reading was being made for has left (the page was closed, the chat started over): no further sheet is read for them.
+ * A reading takes minutes and several calls; each one not made is the caller's allowance kept.
+ */
+export class ReaderLeftError extends Error {
+  constructor() { super('The reader left before the drawing was read.'); }
+}
+
 export interface DrawingMachiningResult { features: DrawingFeature[]; questions: DrawingQuestion[]; dropped: number }
 
 export interface DrawingSizesResult { sizes: DrawingSizeEstimate[]; model: string }
@@ -58,7 +66,7 @@ export class DrawingReadingsService {
    * `onThinking`: each piece of the model's summarized reasoning as it is written (what it looked at, what it made of it), for the
    * person to follow while the drawing is read. The reading itself is the same with or without it.
    */
-  async read(file: { buffer: Buffer; originalname: string }, caller: AiCaller, note?: string, onThinking?: (delta: string) => void): Promise<DrawingReadingResult> {
+  async read(file: { buffer: Buffer; originalname: string }, caller: AiCaller, note?: string, onThinking?: (delta: string) => void, left?: AbortSignal): Promise<DrawingReadingResult> {
     // Reading a drawing is sending it. Where files stay on this server it is refused before anything is opened, with what to do instead.
     if (!this.ai.filesMaySend()) {
       throw new ForbiddenException({ code: 'AI_FILES_NOT_AUTHORIZED', message: `${AI_FILES_NOT_SENT} Enter the part's sizes and tolerances by hand, or upload its 3D model: a STEP file is measured here.` });
@@ -72,7 +80,9 @@ export class DrawingReadingsService {
     // One session for the whole reading, however many calls it makes: one of the caller's running AI requests, not one a sheet.
     const session = await this.ai.open(caller, pages ? 'drawing_sheets' : 'drawing_extraction');
     try {
-      const apart = pages ? await this.readSheets(session, file.buffer, pages, onThinking) : null;
+      const apart = pages ? await this.readSheets(session, file.buffer, pages, onThinking, left) : null;
+      // The joining reading is the longest call of all: it is not made for a reader who has left.
+      if (left?.aborted) throw new ReaderLeftError();
       // Streamed, so the reasoning reaches the person while the model reads; the model thinks either way (adaptive), this only shows it.
       const message = await session.stream({
         model: DRAWING_READING_MODEL,
@@ -104,11 +114,13 @@ export class DrawingReadingsService {
    * Each sheet read on its own from the engine's pictures of it, SHEETS_AT_ONCE at a time. A sheet whose pictures or reading failed is
    * named in `unread`, and the joining reading is told so; when no sheet could be read apart the answer is null and the drawing is
    * read as a whole, as before. A refusal that is the caller's own (no budget left, AI switched off) ends the reading: it is not a
-   * sheet's fault and the next sheet would meet it too.
+   * sheet's fault and the next sheet would meet it too. Once the reader has left (`left`), no further group of sheets is begun: the
+   * calls in hand finish and are counted, the rest are not made.
    */
-  private async readSheets(session: AiSession, pdf: Buffer, pages: number[], say?: (delta: string) => void): Promise<{ sheets: SheetReading[]; unread: number[] } | null> {
+  private async readSheets(session: AiSession, pdf: Buffer, pages: number[], say?: (delta: string) => void, left?: AbortSignal): Promise<{ sheets: SheetReading[]; unread: number[] } | null> {
     const sheets: SheetReading[] = [], unread: number[] = [];
     for (let at = 0; at < pages.length; at += SHEETS_AT_ONCE) {
+      if (left?.aborted) throw new ReaderLeftError();
       const group = pages.slice(at, at + SHEETS_AT_ONCE);
       say?.(`Reading sheet${group.length === 1 ? '' : 's'} ${group.join(', ')} of ${pages.length} at full sharpness.\n`);
       const read = await Promise.all(group.map(page => this.readSheet(session, pdf, page, pages.length).catch((failure: unknown) => {
