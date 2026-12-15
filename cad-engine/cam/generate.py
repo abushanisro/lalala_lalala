@@ -57,7 +57,7 @@ import numpy as np
 from cam.undercut_groove import CUT_EFFICIENCY, DOVETAIL_MILLS, cutter_paths, dovetail_cutter, feed_per_tooth, passes_a_side, tool_direction
 from machining.undercut_groove import ModelFaces, find_undercut_grooves, floor_directions
 
-VERSION = "cam-gen-20"  # 20: roughing plans no pass for the dust two outlines of one edge leave between setups (_material)
+VERSION = "cam-gen-21"  # 21: the same plans, made sooner: a point is asked of the solid once, a face's normals and a pass's thinning are plain arithmetic
 
 # Practical metric cutting data for solid carbide end mills, carbide drills, an indexable face mill and machine taps, by material group,
 # from tool makers' published speed and feed tables (Haas Tooling metric sheets by ISO / VDI 3323 material group; Helical HVTI-6 for
@@ -313,16 +313,36 @@ class _Outside:
     """Whether a point is out of the material: one classifier for the shape, asked many times (building one costs far more than asking)."""
 
     def __init__(self, shape: Any):
+        from OCC.Core.Bnd import Bnd_Box  # type: ignore
+        from OCC.Core.BRepBndLib import brepbndlib  # type: ignore
         from OCC.Core.BRepClass3d import BRepClass3d_SolidClassifier  # type: ignore
         self._classifier = BRepClass3d_SolidClassifier(shape)
         self._shape = shape
         self._lines: Any = None     # the part's surface as lines are intersected with it, built when a line is first asked about
+        # One answer costs milliseconds on a part of many faces (17 ms on a housing of 1,900), and a plan asks about the same point
+        # again from other setups (a quarter of a housing's questions). The answer is a fact of the point: it is kept. A point outside
+        # the part's box is out of the material without asking; the box is the kernel's own, which is never smaller than the part.
+        self._known: Dict[Tuple[float, float, float], bool] = {}
+        box = Bnd_Box()
+        brepbndlib.Add(shape, box)
+        self._box = None if box.IsVoid() else box.Get()
 
     def __call__(self, p: Sequence[float]) -> bool:
         from OCC.Core.TopAbs import TopAbs_OUT  # type: ignore
         from OCC.Core.gp import gp_Pnt  # type: ignore
-        self._classifier.Perform(gp_Pnt(float(p[0]), float(p[1]), float(p[2])), 1e-6)
-        return self._classifier.State() == TopAbs_OUT
+        key = (float(p[0]), float(p[1]), float(p[2]))
+        known = self._known.get(key)
+        if known is not None:
+            return known
+        if self._box is not None:
+            x0, y0, z0, x1, y1, z1 = self._box
+            if not (x0 - 1e-3 <= key[0] <= x1 + 1e-3 and y0 - 1e-3 <= key[1] <= y1 + 1e-3 and z0 - 1e-3 <= key[2] <= z1 + 1e-3):
+                self._known[key] = True
+                return True
+        self._classifier.Perform(gp_Pnt(*key), 1e-6)
+        out = self._classifier.State() == TopAbs_OUT
+        self._known[key] = out
+        return out
 
     def meets_surface(self, start: np.ndarray, end: np.ndarray) -> bool:
         """Whether the straight line from `start` to `end` meets the part's surface anywhere (true of a line too short to say)."""
@@ -3662,6 +3682,10 @@ def _face_grid(face: Any, step: float, max_points: int = 400_000) -> Optional[Di
     pos = np.zeros((n_pass, n_pt, 3))
     nor = np.zeros((n_pass, n_pt, 3))
     ok = np.zeros((n_pass, n_pt), dtype=bool)
+    # The surface's two tangents at every sample point on the face, then every normal in one cross product: a cross product a point
+    # was a sixth of a housing's planning, nearly all of it the call and none of it the arithmetic.
+    du = np.zeros((n_pass, n_pt, 3))
+    dv = np.zeros((n_pass, n_pt, 3))
     for i in range(n_pass):
         b = (i + 0.5) / n_pass
         for j, a in enumerate(np.linspace(0.0, 1.0, n_pt)):
@@ -3670,13 +3694,15 @@ def _face_grid(face: Any, step: float, max_points: int = 400_000) -> Optional[Di
             if cls.Perform(gp_Pnt2d(u, v)) == TopAbs_OUT:
                 continue
             surf.D1(u, v, P, Du, Dv)
-            n = np.cross([Du.X(), Du.Y(), Du.Z()], [Dv.X(), Dv.Y(), Dv.Z()])
-            ln = float(np.linalg.norm(n))
-            if ln < 1e-12:
-                continue
             pos[i, j] = (P.X(), P.Y(), P.Z())
-            nor[i, j] = sign * n / ln
+            du[i, j] = (Du.X(), Du.Y(), Du.Z())
+            dv[i, j] = (Dv.X(), Dv.Y(), Dv.Z())
             ok[i, j] = True
+    n = np.cross(du, dv)
+    ln = np.sqrt(n[..., 0] * n[..., 0] + n[..., 1] * n[..., 1] + n[..., 2] * n[..., 2])
+    ok &= ln >= 1e-12
+    pos[~ok] = 0.0
+    nor[ok] = sign * n[ok] / ln[ok][:, None]
     return {"pos": pos, "nor": nor, "ok": ok, "step": across / n_pass}
 
 
@@ -3756,12 +3782,29 @@ def _thin(p: np.ndarray, tol: float = CHORD_MM) -> np.ndarray:
     if len(p) <= 2:
         return p
     keep = [0]
-    for i in range(1, len(p) - 1):
-        a, b, c = p[keep[-1]], p[i], p[i + 1]
-        ab = c - a
-        ln = float(np.linalg.norm(ab))
-        if ln < 1e-9 or float(np.linalg.norm(np.cross(b - a, ab))) / ln > tol:
+    if p.shape[1] != 3:
+        for i in range(1, len(p) - 1):
+            a, b, c = p[keep[-1]], p[i], p[i + 1]
+            ab = c - a
+            ln = float(np.linalg.norm(ab))
+            if ln < 1e-9 or float(np.linalg.norm(np.cross(b - a, ab))) / ln > tol:
+                keep.append(i)
+        keep.append(len(p) - 1)
+        return p[keep]
+    # The same test in plain numbers: how far point b lies from the line a to c is |(b - a) x (c - a)| / |c - a|. A cross product
+    # and two norms a point, each a call into numpy on three numbers, were the time of this function.
+    q = p.tolist()
+    ax, ay, az = q[0]
+    for i in range(1, len(q) - 1):
+        bx, by, bz = q[i]
+        cx, cy, cz = q[i + 1]
+        ux, uy, uz = cx - ax, cy - ay, cz - az
+        ln = math.sqrt(ux * ux + uy * uy + uz * uz)
+        dx, dy, dz = bx - ax, by - ay, bz - az
+        nx, ny, nz = dy * uz - dz * uy, dz * ux - dx * uz, dx * uy - dy * ux
+        if ln < 1e-9 or math.sqrt(nx * nx + ny * ny + nz * nz) / ln > tol:
             keep.append(i)
+            ax, ay, az = bx, by, bz
     keep.append(len(p) - 1)
     return p[keep]
 
