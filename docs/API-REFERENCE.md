@@ -263,13 +263,6 @@ Every route of the public API, grouped by resource. Generated from the reviewed 
 |---|---|---|---|
 | GET | `/api/v1/factory-currencies` | viewer | FxController.getFactoryCurrency |
 
-## feature-process-mappings
-
-| Method | Path | Access | Handler |
-|---|---|---|---|
-| GET | `/api/v1/feature-process-mappings` | viewer | ManufacturingKnowledgeController.getFeatureProcessMapping |
-| POST | `/api/v1/feature-process-mappings` | member | ManufacturingKnowledgeController.createFeatureProcessMapping |
-
 ## labour-rates
 
 | Method | Path | Access | Handler |
@@ -286,13 +279,6 @@ Every route of the public API, grouped by resource. Generated from the reviewed 
 | GET | `/api/v1/labour-rates/count` | viewer | LHRController.count |
 | GET | `/api/v1/labour-rates/effective-rate` | viewer | LHRController.getEffectiveRate |
 | POST | `/api/v1/labour-rates/imports` | admin | LHRController.importFromExcel |
-
-## machine-capabilities
-
-| Method | Path | Access | Handler |
-|---|---|---|---|
-| GET | `/api/v1/machine-capabilities` | viewer | ManufacturingKnowledgeController.getMachineCapabilities |
-| POST | `/api/v1/machine-capabilities` | member | ManufacturingKnowledgeController.createMachineCapability |
 
 ## machine-rates
 
@@ -620,19 +606,6 @@ Every route of the public API, grouped by resource. Generated from the reviewed 
 | PATCH | `/api/v1/rfqs/:id/close` | member | RfqController.closeRfq |
 | PATCH | `/api/v1/rfqs/:id/send` | member | RfqController.sendRfq |
 
-## routing-rules
-
-| Method | Path | Access | Handler |
-|---|---|---|---|
-| GET | `/api/v1/routing-rules` | viewer | ManufacturingKnowledgeController.getRoutingRules |
-| POST | `/api/v1/routing-rules` | member | ManufacturingKnowledgeController.createRoutingRule |
-
-## routing-templates
-
-| Method | Path | Access | Handler |
-|---|---|---|---|
-| GET | `/api/v1/routing-templates` | viewer | ManufacturingKnowledgeController.getTemplates |
-
 ## sand-snapshots
 
 | Method | Path | Access | Handler |
@@ -774,4 +747,4 @@ Every route of the public API, grouped by resource. Generated from the reviewed 
 
 ---
 
-477 routes in 56 resources.
+470 routes in 52 resources.

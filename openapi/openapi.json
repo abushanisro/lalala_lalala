@@ -20541,41 +20541,6 @@
         ]
       }
     },
-    "/api/v1/feature-process-mappings": {
-      "get": {
-        "operationId": "ManufacturingKnowledgeController_getFeatureProcessMapping_v1",
-        "parameters": [
-          {
-            "in": "query",
-            "name": "featureType",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        },
-        "tags": [
-          "ManufacturingKnowledge"
-        ]
-      },
-      "post": {
-        "operationId": "ManufacturingKnowledgeController_createFeatureProcessMapping_v1",
-        "parameters": [],
-        "responses": {
-          "201": {
-            "description": ""
-          }
-        },
-        "tags": [
-          "ManufacturingKnowledge"
-        ]
-      }
-    },
     "/api/v1/intake-answers": {
       "post": {
         "operationId": "IntakeAnswersController_ask_v1",
@@ -21203,41 +21168,6 @@
         "summary": "Update LHR record",
         "tags": [
           "LHR"
-        ]
-      }
-    },
-    "/api/v1/machine-capabilities": {
-      "get": {
-        "operationId": "ManufacturingKnowledgeController_getMachineCapabilities_v1",
-        "parameters": [
-          {
-            "in": "query",
-            "name": "machineType",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        },
-        "tags": [
-          "ManufacturingKnowledge"
-        ]
-      },
-      "post": {
-        "operationId": "ManufacturingKnowledgeController_createMachineCapability_v1",
-        "parameters": [],
-        "responses": {
-          "201": {
-            "description": ""
-          }
-        },
-        "tags": [
-          "ManufacturingKnowledge"
         ]
       }
     },
@@ -29194,72 +29124,6 @@
         "summary": "Send RFQ to vendors",
         "tags": [
           "RFQ (Request for Quotation)"
-        ]
-      }
-    },
-    "/api/v1/routing-rules": {
-      "get": {
-        "operationId": "ManufacturingKnowledgeController_getRoutingRules_v1",
-        "parameters": [
-          {
-            "in": "query",
-            "name": "partFamily",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        },
-        "tags": [
-          "ManufacturingKnowledge"
-        ]
-      },
-      "post": {
-        "operationId": "ManufacturingKnowledgeController_createRoutingRule_v1",
-        "parameters": [],
-        "responses": {
-          "201": {
-            "description": ""
-          }
-        },
-        "tags": [
-          "ManufacturingKnowledge"
-        ]
-      }
-    },
-    "/api/v1/routing-templates": {
-      "get": {
-        "operationId": "ManufacturingKnowledgeController_getTemplates_v1",
-        "parameters": [
-          {
-            "in": "query",
-            "name": "partFamily",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "complexity",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        },
-        "tags": [
-          "ManufacturingKnowledge"
         ]
       }
     },
