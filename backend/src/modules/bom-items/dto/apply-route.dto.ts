@@ -5,7 +5,7 @@ import { ROLL_FORMING_ROUTE_IDS } from '../costing/roll-forming/roll-forming-rou
 import { POWDER_METAL_ROUTE_ID } from '../costing/powder-metal/powder-metal-route-comparison';
 import { TWO_MODEL_ROUTE_ID } from '../costing/two-model/two-model-route-comparison';
 import { OTHER_MOLDING_ROUTE_IDS } from '../costing/plastic-molding/molding-route-projection';
-import { IsString, IsOptional, IsInt, Min, IsIn, IsArray, ArrayMinSize, ValidateNested } from 'class-validator';
+import { IsString, IsOptional, IsInt, Min, IsIn, IsArray, ArrayMinSize, ArrayMaxSize, ValidateNested } from 'class-validator';
 import { Type } from 'class-transformer';
 import type { RouteId } from './route-comparison.dto';
 import { getCuttingRouteIds, getFormingRouteIds, getMachiningRouteIds } from '../costing/shared/core/manufacturing-process-registry';
@@ -148,6 +148,9 @@ export class ApplyCustomRouteStepDto {
   machineClass?: string;
 }
 
+/** Most steps a Workflow Builder route may have; each unlisted step costs a catalog lookup. */
+export const MAX_CUSTOM_ROUTE_STEPS = 50;
+
 export class ApplyCustomRouteDto {
   @IsString()
   @IsIn(VALID_BASE_CUTTING_ROUTE_IDS)
@@ -155,6 +158,7 @@ export class ApplyCustomRouteDto {
 
   @IsArray()
   @ArrayMinSize(1)
+  @ArrayMaxSize(MAX_CUSTOM_ROUTE_STEPS)
   @ValidateNested({ each: true })
   @Type(() => ApplyCustomRouteStepDto)
   steps!: ApplyCustomRouteStepDto[];

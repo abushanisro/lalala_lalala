@@ -6,12 +6,15 @@ import {
   BadRequestException, 
   Logger,
   HttpStatus,
-  HttpCode
+  HttpCode,
+  HttpException,
 } from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { PDFProcessorService, PDFProcessingResult } from '../services/pdf-processor.service';
 import { ApiTags, ApiOperation, ApiConsumes, ApiResponse } from '@nestjs/swagger';
 import { PDFDocument } from 'pdf-lib';
+import { withHeavyWorkSlot } from '../../../common/heavy-work/heavy-work';
 import { OrgRole } from '../../../common/authz/authz-policy';
 import { BelongsToModule } from '../../../common/modules/optional-module';
 
@@ -24,6 +27,7 @@ export class PDFProcessingController {
 
   constructor(private readonly pdfProcessor: PDFProcessorService) {}
 
+  @Throttle({ default: { limit: 10, ttl: 60_000 } }) // heavy: renders and reads a PDF
   @Post('dimension-extractions')
   @HttpCode(HttpStatus.OK)
   @UseInterceptors(FileInterceptor('pdf', {
@@ -177,7 +181,7 @@ export class PDFProcessingController {
     this.logger.log(`Processing PDF: ${file.originalname} (${file.size} bytes) with industry-standard libraries`);
 
     try {
-      const result = await this.pdfProcessor.processPDF(file.buffer);
+      const result = await withHeavyWorkSlot(() => this.pdfProcessor.processPDF(file.buffer));
       
       this.logger.log(`PDF processing completed: ${result.dimensions.length} dimensions, ${result.balloons.length} balloons, ${result.processingTime}ms`);
       
@@ -193,6 +197,7 @@ export class PDFProcessingController {
       };
 
     } catch (error) {
+      if (error instanceof HttpException) throw error;
       this.logger.error(`PDF processing failed for ${file.originalname}`, error.stack);
       
       return {
@@ -216,6 +221,7 @@ export class PDFProcessingController {
     }
   }
 
+  @Throttle({ default: { limit: 10, ttl: 60_000 } }) // heavy: loads a whole PDF
   @Post('validations')
   @HttpCode(HttpStatus.OK)
   @UseInterceptors(FileInterceptor('pdf', {

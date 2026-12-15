@@ -726,6 +726,18 @@
         ],
         "type": "object"
       },
+      "BulkBomItemIdsDto": {
+        "properties": {
+          "bomItemIds": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 500,
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
       "BulkCreateVaveIdeasDto": {
         "properties": {
           "ideas": {
@@ -22457,6 +22469,16 @@
       "post": {
         "operationId": "PackagingLogisticsCostController_getBulkTotalCosts_v1",
         "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BulkBomItemIdsDto"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "201": {
             "description": "Returns a map of bomItemId → totalCost"
@@ -22973,6 +22995,16 @@
       "post": {
         "operationId": "ProcessCostController_getBulkTotalCosts_v1",
         "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BulkBomItemIdsDto"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "201": {
             "description": "Returns a map of bomItemId → totalCost"

@@ -39,6 +39,7 @@ import {
   PackagingLogisticsCostResponseDto,
   PackagingLogisticsCostListResponseDto,
 } from './dto/packaging-logistics-cost.dto';
+import { BulkBomItemIdsDto } from '../../common/dto/bulk-bom-item-ids.dto';
 import { OrgRole } from '../../common/authz/authz-policy';
 
 @ApiTags('Packaging & Logistics Costs')
@@ -169,9 +170,10 @@ async findAll(
   @ApiOperation({ summary: 'Get total packaging/logistics costs for multiple BOM items' })
   @ApiResponse({ status: 201, description: 'Returns a map of bomItemId → totalCost' })
   async getBulkTotalCosts(
-    @Body('bomItemIds') bomItemIds: string[],
+    @Body() body: BulkBomItemIdsDto,
     @AccessToken() accessToken?: string,
   ): Promise<Record<string, number>> {
+    const bomItemIds = body?.bomItemIds;
     if (!Array.isArray(bomItemIds) || bomItemIds.length === 0) return {};
     return this.packagingLogisticsCostService.getBulkTotalCosts(bomItemIds, accessToken);
   }

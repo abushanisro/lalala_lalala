@@ -1,12 +1,12 @@
 import { ApiProperty, ApiPropertyOptional, PickType } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import {
-  ArrayMinSize, IsArray, IsIn, IsInt, IsNumber, IsObject, IsOptional, IsString, Max, MaxLength, Min, ValidateIf, ValidateNested,
+  ArrayMaxSize, ArrayMinSize, IsArray, IsIn, IsInt, IsNumber, IsObject, IsOptional, IsString, Max, MaxLength, Min, ValidateIf, ValidateNested,
 } from 'class-validator';
 
 import { LOCATION_INFO } from '../costing/shared/core/default-rates.constants';
 import type { CostTableQuote } from '../costing/shared/cost-table';
-import { ApplyCustomRouteStepDto, VALID_ROUTE_IDS } from './apply-route.dto';
+import { ApplyCustomRouteStepDto, MAX_CUSTOM_ROUTE_STEPS, VALID_ROUTE_IDS } from './apply-route.dto';
 import type { GeometryState } from '../../drawing-readings/geometry-state';
 
 const SUPPORTED_LOCATIONS = Object.keys(LOCATION_INFO);
@@ -39,6 +39,7 @@ export class ScenarioRouteDto {
   @ValidateIf((o: ScenarioRouteDto) => o.mode === 'custom')
   @IsArray()
   @ArrayMinSize(1)
+  @ArrayMaxSize(MAX_CUSTOM_ROUTE_STEPS)
   @ValidateNested({ each: true })
   @Type(() => ApplyCustomRouteStepDto)
   steps?: ApplyCustomRouteStepDto[];

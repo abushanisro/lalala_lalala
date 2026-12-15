@@ -41,7 +41,7 @@ export class PriceIndexReader {
 
   private async bls(series: readonly string[]): Promise<Map<string, Observation[]>> {
     const { url, body } = blsRequest(series, new Date().getUTCFullYear(), process.env.BLS_API_KEY?.trim() ? process.env.BLS_API_KEY.trim() : undefined);
-    const answer = await axios.post<unknown>(url, body, { timeout: TIMEOUT_MS, headers: { ...HEADERS, 'Content-Type': 'application/json' } });
+    const answer = await axios.post<unknown>(url, body, { timeout: TIMEOUT_MS, maxContentLength: LARGEST_PAGE_BYTES, maxRedirects: 0, headers: { ...HEADERS, 'Content-Type': 'application/json' } });
     return readBlsSeries(answer.data);
   }
 }

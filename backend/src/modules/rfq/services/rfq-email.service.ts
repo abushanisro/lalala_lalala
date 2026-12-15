@@ -9,6 +9,8 @@ import { RfqRecord } from '../dto/rfq-response.dto';
 const BOM_FILES_BUCKET = process.env.SUPABASE_BUCKET_BOM_FILES || 'bom-files';
 // Most mail servers refuse messages over ~25 MB.
 const MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024;
+/** All files of one RFQ together: the same set is held in memory and sent to every vendor. */
+export const MAX_TOTAL_ATTACHMENT_BYTES = 25 * 1024 * 1024;
 
 /** Text made safe for HTML element content and quoted attributes. */
 export function escapeHtml(value: unknown): string {
@@ -486,6 +488,7 @@ ${templateData.companyName}
    */
   private async prepareFileAttachments(bomItems: BomItemDetails[], accessToken?: string): Promise<NonNullable<SendMailOptions['attachments']>> {
     const attachments: NonNullable<SendMailOptions['attachments']> = [];
+    let totalBytes = 0;
 
     for (const item of bomItems) {
       for (const [storagePath, type] of [[item.file2dPath, '2D'], [item.file3dPath, '3D']] as const) {
@@ -504,6 +507,11 @@ ${templateData.companyName}
             this.logger.warn(`Skipped ${type} file of item ${item.id}: ${content.length} bytes exceeds the attachment limit`);
             continue;
           }
+          if (totalBytes + content.length > MAX_TOTAL_ATTACHMENT_BYTES) {
+            this.logger.warn(`Skipped ${type} file of item ${item.id}: the attachments of this RFQ would exceed the total limit`);
+            continue;
+          }
+          totalBytes += content.length;
           attachments.push({
             filename: this.extractFileName(storagePath, item.partNumber || item.name, type),
             content,
