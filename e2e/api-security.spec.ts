@@ -24,15 +24,6 @@ test.describe('anonymous caller', () => {
     });
   }
 
-  for (const route of ['/api/extract-dimensions', '/api/pdf-to-image']) {
-    test(`POST ${route} is refused`, async () => {
-      const anon = await pwRequest.newContext({ baseURL: BASE, extraHTTPHeaders: SAME_ORIGIN, storageState: { cookies: [], origins: [] } });
-      const res = await anon.post(route, { data: { pdfUrl: 'https://example.com/x.pdf' } });
-      expect(res.status()).toBe(401);
-      await anon.dispose();
-    });
-  }
-
   test('GET /api/file-proxy is refused', async () => {
     const anon = await pwRequest.newContext({ baseURL: BASE, extraHTTPHeaders: SAME_ORIGIN, storageState: { cookies: [], origins: [] } });
     const res = await anon.get('/api/file-proxy?url=https://example.com/x.pdf');
@@ -49,11 +40,6 @@ test.describe('signed-in caller', () => {
   const UNTRUSTED = ['http://169.254.169.254/latest/meta-data', 'http://127.0.0.1:4000/health', 'https://evil.example.com/x.pdf'];
 
   for (const url of UNTRUSTED) {
-    test(`extract-dimensions will not fetch ${url}`, async ({ request }) => {
-      const res = await request.post('/api/extract-dimensions', { data: { pdfUrl: url } });
-      expect(res.status()).toBe(400);
-    });
-
     test(`file-proxy will not fetch ${url}`, async ({ request }) => {
       const res = await request.get(`/api/file-proxy?url=${encodeURIComponent(url)}`);
       expect(res.status()).toBe(400);

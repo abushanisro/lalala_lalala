@@ -26,6 +26,36 @@ Every route of the public API, grouped by resource. Generated from the reviewed 
 | GET | `/api/health/ready` | public | HealthController.ready |
 | GET | `/ping` | public | AppController.ping |
 
+## ai-account-totals
+
+| Method | Path | Access | Handler |
+|---|---|---|---|
+| GET | `/api/v1/ai-account-totals` | authenticated | AiAccountController.totals |
+
+## ai-usage-calls
+
+| Method | Path | Access | Handler |
+|---|---|---|---|
+| GET | `/api/v1/ai-usage-calls` | viewer | AiUsageCallsController.calls |
+
+## ai-usage-chats
+
+| Method | Path | Access | Handler |
+|---|---|---|---|
+| PUT | `/api/v1/ai-usage-chats/:chatId` | member | AiUsageChatsController.link |
+
+## ai-usage-projects
+
+| Method | Path | Access | Handler |
+|---|---|---|---|
+| GET | `/api/v1/ai-usage-projects/:projectId` | viewer | AiUsageProjectsController.project |
+
+## ai-usage-totals
+
+| Method | Path | Access | Handler |
+|---|---|---|---|
+| GET | `/api/v1/ai-usage-totals` | viewer | AiUsageController.summary |
+
 ## audit-events
 
 | Method | Path | Access | Handler |
@@ -81,6 +111,10 @@ Every route of the public API, grouped by resource. Generated from the reviewed 
 | PUT | `/api/v1/bom-items/:id` | member | BOMItemsController.update |
 | POST | `/api/v1/bom-items/:id/analysis-runs` | member | BOMItemsController.runAnalysis |
 | GET | `/api/v1/bom-items/:id/analysis-status` | viewer | BOMItemsController.getAnalysisStatus |
+| DELETE | `/api/v1/bom-items/:id/blank-model` | member | BOMItemsController.removeBlankModel |
+| GET | `/api/v1/bom-items/:id/blank-model` | viewer | BOMItemsController.getBlankModel |
+| PUT | `/api/v1/bom-items/:id/blank-model` | member | BOMItemsController.putBlankModel |
+| GET | `/api/v1/bom-items/:id/blank-model/cost-comparison` | viewer | BOMItemsController.getBlankCostComparison |
 | GET | `/api/v1/bom-items/:id/cad-analysis` | viewer | BOMItemsController.getBOMItemCADAnalysis |
 | DELETE | `/api/v1/bom-items/:id/calculator-field-overrides` | member | CalculatorFieldOverridesController.clear |
 | GET | `/api/v1/bom-items/:id/calculator-field-overrides` | viewer | CalculatorFieldOverridesController.list |
@@ -88,20 +122,27 @@ Every route of the public API, grouped by resource. Generated from the reviewed 
 | POST | `/api/v1/bom-items/:id/cost-override` | member | BOMItemsController.setCostOverride |
 | GET | `/api/v1/bom-items/:id/cost-summary` | viewer | BOMItemsController.getCostSummary |
 | GET | `/api/v1/bom-items/:id/cost-table` | viewer | BOMItemsController.getCostTable |
-| GET | `/api/v1/bom-items/:id/dependencies` | viewer | BOMItemsController.checkDeleteDependencies |
 | GET | `/api/v1/bom-items/:id/design-guidance` | viewer | BOMItemsController.getDesignGuidance |
+| GET | `/api/v1/bom-items/:id/dfm-reports` | member | PartDfmReportsController.partReport |
 | GET | `/api/v1/bom-items/:id/dfm-scores` | viewer | BOMItemsController.getDFMScores |
 | DELETE | `/api/v1/bom-items/:id/draw-direction` | member | BomItemDrawDirectionController.clear |
 | GET | `/api/v1/bom-items/:id/draw-direction` | viewer | BomItemDrawDirectionController.get |
 | PUT | `/api/v1/bom-items/:id/draw-direction` | member | BomItemDrawDirectionController.set |
+| GET | `/api/v1/bom-items/:id/drawing-reading` | viewer | BOMItemsController.getDrawingReading |
+| PUT | `/api/v1/bom-items/:id/drawing-reading` | member | BOMItemsController.keepDrawingReading |
 | GET | `/api/v1/bom-items/:id/dxf-content-legacy` | viewer | BOMItemsController.getDxfContentLegacy |
 | GET | `/api/v1/bom-items/:id/feature-tolerances` | viewer | BOMItemsController.getFeatureTolerances |
 | PUT | `/api/v1/bom-items/:id/feature-tolerances/:featureKey` | member | BOMItemsController.setFeatureTolerances |
 | GET | `/api/v1/bom-items/:id/file-url/:fileType` | viewer | BOMItemsController.getFileUrl |
+| GET | `/api/v1/bom-items/:id/file-url/original` | viewer | BOMItemsController.getOriginalFileUrl |
 | POST | `/api/v1/bom-items/:id/files` | member | BOMItemsController.uploadFiles |
+| GET | `/api/v1/bom-items/:id/fill-simulation-inputs` | viewer | BomItemFillSimulationController.inputs |
+| POST | `/api/v1/bom-items/:id/fill-simulations` | member | BomItemFillSimulationController.run |
 | DELETE | `/api/v1/bom-items/:id/force` | admin | BOMItemsController.forceRemove |
 | GET | `/api/v1/bom-items/:id/forging-dfm` | viewer | BOMItemsController.getForgingDfm |
 | GET | `/api/v1/bom-items/:id/gdt-analysis` | viewer | BOMItemsController.getGdtAnalysis |
+| POST | `/api/v1/bom-items/:id/generated-nc-programs` | member | GeneratedNcProgramsController.create |
+| GET | `/api/v1/bom-items/:id/inspection-plan` | viewer | InspectionPlanController.plan |
 | POST | `/api/v1/bom-items/:id/machine-override` | member | BOMItemsController.setMachineOverride |
 | POST | `/api/v1/bom-items/:id/machining-allowances` | member | BOMItemsController.decideMachiningAllowance |
 | POST | `/api/v1/bom-items/:id/machining-calculator-inputs` | member | BOMItemsController.resolveMachiningCalculatorInputs |
@@ -109,6 +150,12 @@ Every route of the public API, grouped by resource. Generated from the reviewed 
 | GET | `/api/v1/bom-items/:id/machining-need` | viewer | BOMItemsController.getMachiningNeed |
 | GET | `/api/v1/bom-items/:id/material-strengths` | viewer | BOMItemsController.getMaterialStrengths |
 | GET | `/api/v1/bom-items/:id/material-usage` | viewer | BOMItemsController.getMaterialUsage |
+| GET | `/api/v1/bom-items/:id/model-preview` | viewer | ModelPreviewsController.get |
+| POST | `/api/v1/bom-items/:id/model-preview/retries` | member | ModelPreviewsController.retry |
+| GET | `/api/v1/bom-items/:id/nc-programs` | viewer | NcProgramsController.list |
+| POST | `/api/v1/bom-items/:id/nc-programs` | member | NcProgramsController.add |
+| DELETE | `/api/v1/bom-items/:id/nc-programs/:programId` | member | NcProgramsController.remove |
+| GET | `/api/v1/bom-items/:id/nc-toolpaths` | viewer | NcToolpathsController.list |
 | GET | `/api/v1/bom-items/:id/nre` | viewer | BOMItemsController.getNre |
 | GET | `/api/v1/bom-items/:id/part-summary` | viewer | BOMItemsController.getPartSummary |
 | GET | `/api/v1/bom-items/:id/plastic-dfm` | viewer | BOMItemsController.getPlasticDfm |
@@ -126,11 +173,14 @@ Every route of the public API, grouped by resource. Generated from the reviewed 
 | GET | `/api/v1/bom-items/:id/sand-variable-overrides` | viewer | SandVariableOverridesController.list |
 | DELETE | `/api/v1/bom-items/:id/sand-variable-overrides/:variable` | member | SandVariableOverridesController.clear |
 | PUT | `/api/v1/bom-items/:id/sand-variable-overrides/:variable` | member | SandVariableOverridesController.set |
+| PUT | `/api/v1/bom-items/:id/scenario` | member | BOMItemsController.keepScenario |
 | POST | `/api/v1/bom-items/:id/scenario-applications` | member | BOMItemsController.applyScenario |
 | PATCH | `/api/v1/bom-items/:id/scenario-overrides` | member | BOMItemsController.patchScenarioOverrides |
 | GET | `/api/v1/bom-items/:id/secondary-processes` | viewer | BOMItemsController.getSecondaryProcesses |
-| POST | `/api/v1/bom-items/:id/step-conversions` | member | BOMItemsController.convertStepFile |
 | PATCH | `/api/v1/bom-items/:id/thumbnail` | member | BOMItemsController.updateThumbnail |
+| GET | `/api/v1/bom-items/:id/time-actuals` | viewer | TimeActualsController.list |
+| POST | `/api/v1/bom-items/:id/time-actuals` | member | TimeActualsController.record |
+| DELETE | `/api/v1/bom-items/:id/time-actuals/:actualId` | member | TimeActualsController.remove |
 | PUT | `/api/v1/bom-items/:id/tolerance-policy` | member | BOMItemsController.setTolerancePolicy |
 | GET | `/api/v1/bom-items/:id/true-nest` | viewer | BOMItemsController.getTrueNest |
 | POST | `/api/v1/bom-items/autofill-analysis-jobs` | member | BOMItemsController.startAnalyzeForAutoFill |
@@ -149,7 +199,12 @@ Every route of the public API, grouped by resource. Generated from the reviewed 
 | GET | `/api/v1/boms/:id` | viewer | BOMsController.findOne |
 | PUT | `/api/v1/boms/:id` | member | BOMsController.update |
 | POST | `/api/v1/boms/:id/cost-recalculations` | member | BOMsController.recalculateAllCosts |
-| GET | `/api/v1/boms/:id/items` | viewer | BOMsController.getBomItems |
+
+## cad-previews
+
+| Method | Path | Access | Handler |
+|---|---|---|---|
+| POST | `/api/v1/cad-previews` | member | CadPreviewsController.preview |
 
 ## cad-uploads
 
@@ -157,6 +212,8 @@ Every route of the public API, grouped by resource. Generated from the reviewed 
 |---|---|---|---|
 | POST | `/api/v1/cad-uploads` | member | CadUploadsController.create |
 | GET | `/api/v1/cad-uploads/:id` | viewer | CadUploadsController.get |
+| POST | `/api/v1/cad-uploads/:id/approvals` | member | CadUploadsController.approve |
+| POST | `/api/v1/cad-uploads/:id/drawing-readings` | member | CadUploadsController.readDrawings |
 
 ## calculators
 
@@ -211,11 +268,64 @@ Every route of the public API, grouped by resource. Generated from the reviewed 
 | GET | `/api/v1/cost-analysis/bom-item/:bomItemId/excel` | viewer | CostAnalysisController.downloadBomItemExcel |
 | GET | `/api/v1/cost-analysis/bom-item/:bomItemId/location-comparison` | viewer | CostAnalysisController.getLocationComparison |
 
+## cost-analytics
+
+| Method | Path | Access | Handler |
+|---|---|---|---|
+| GET | `/api/v1/cost-analytics` | viewer | CostAnalyticsController.summary |
+
+## cost-studio-changes
+
+| Method | Path | Access | Handler |
+|---|---|---|---|
+| POST | `/api/v1/cost-studio-changes` | member | CostStudioChangesController.change |
+
+## cost-studio-checkpoints
+
+| Method | Path | Access | Handler |
+|---|---|---|---|
+| GET | `/api/v1/cost-studio-checkpoints` | viewer | CostStudioCheckpointsController.list |
+| POST | `/api/v1/cost-studio-checkpoints/:id/restorations` | member | CostStudioCheckpointsController.restore |
+
+## cost-studio-features
+
+| Method | Path | Access | Handler |
+|---|---|---|---|
+| GET | `/api/v1/cost-studio-features` | viewer | CostStudioFeaturesController.list |
+
+## cost-studio-turns
+
+| Method | Path | Access | Handler |
+|---|---|---|---|
+| POST | `/api/v1/cost-studio-turns` | member | CostStudioTurnsController.turn |
+
 ## currencies
 
 | Method | Path | Access | Handler |
 |---|---|---|---|
 | GET | `/api/v1/currencies` | viewer | FxController.listCurrencies |
+
+## drawing-dfm-reports
+
+| Method | Path | Access | Handler |
+|---|---|---|---|
+| POST | `/api/v1/drawing-dfm-reports` | member | DfmController.drawingReports |
+
+## drawing-readings
+
+| Method | Path | Access | Handler |
+|---|---|---|---|
+| POST | `/api/v1/drawing-readings` | member | DrawingReadingsController.read |
+| GET | `/api/v1/drawing-readings/parts/:id/geometry` | viewer | DrawingReadingsController.partGeometry |
+| POST | `/api/v1/drawing-readings/parts/:id/interpretation` | member | DrawingReadingsController.interpretPart |
+| POST | `/api/v1/drawing-readings/parts/:id/machining` | member | DrawingReadingsController.readPartMachining |
+| GET | `/api/v1/drawing-readings/parts/:id/model` | viewer | DrawingReadingsController.partModel |
+| POST | `/api/v1/drawing-readings/parts/:id/model` | member | DrawingReadingsController.buildPartModel |
+| POST | `/api/v1/drawing-readings/parts/:id/model-approvals` | member | DrawingReadingsController.approvePartModel |
+| POST | `/api/v1/drawing-readings/parts/:id/readings` | member | DrawingReadingsController.readPart |
+| POST | `/api/v1/drawing-readings/parts/:id/sizes` | member | DrawingReadingsController.sizePart |
+| POST | `/api/v1/drawing-readings/sizes` | member | DrawingReadingsController.size |
+| POST | `/api/v1/drawing-readings/streams` | member | DrawingReadingsController.readStreamed |
 
 ## exchange-rates
 
@@ -237,6 +347,52 @@ Every route of the public API, grouped by resource. Generated from the reviewed 
 | Method | Path | Access | Handler |
 |---|---|---|---|
 | GET | `/api/v1/factory-currencies` | viewer | FxController.getFactoryCurrency |
+
+## intake-answers
+
+| Method | Path | Access | Handler |
+|---|---|---|---|
+| POST | `/api/v1/intake-answers` | member | IntakeAnswersController.ask |
+
+## intake-briefs
+
+| Method | Path | Access | Handler |
+|---|---|---|---|
+| POST | `/api/v1/intake-briefs` | member | IntakeBriefsController.read |
+
+## intake-chats
+
+| Method | Path | Access | Handler |
+|---|---|---|---|
+| GET | `/api/v1/intake-chats` | viewer | IntakeChatsController.list |
+| DELETE | `/api/v1/intake-chats/:id` | viewer | IntakeChatsController.remove |
+| GET | `/api/v1/intake-chats/:id` | viewer | IntakeChatsController.get |
+| PATCH | `/api/v1/intake-chats/:id` | viewer | IntakeChatsController.label |
+| PUT | `/api/v1/intake-chats/:id` | viewer | IntakeChatsController.keep |
+
+## intake-picks
+
+| Method | Path | Access | Handler |
+|---|---|---|---|
+| POST | `/api/v1/intake-picks` | member | IntakePicksController.pick |
+
+## intake-plans
+
+| Method | Path | Access | Handler |
+|---|---|---|---|
+| POST | `/api/v1/intake-plans` | member | IntakePlansController.turn |
+
+## intake-process-options
+
+| Method | Path | Access | Handler |
+|---|---|---|---|
+| POST | `/api/v1/intake-process-options` | member | IntakeProcessOptionsController.suggest |
+
+## intake-titles
+
+| Method | Path | Access | Handler |
+|---|---|---|---|
+| POST | `/api/v1/intake-titles` | member | IntakeTitlesController.name |
 
 ## labour-rates
 
@@ -264,6 +420,7 @@ Every route of the public API, grouped by resource. Generated from the reviewed 
 | DELETE | `/api/v1/machine-rates/:id` | admin | MHRController.remove |
 | GET | `/api/v1/machine-rates/:id` | viewer | MHRController.findOne |
 | PUT | `/api/v1/machine-rates/:id` | admin | MHRController.update |
+| GET | `/api/v1/machine-rates/:id/rate-basis` | viewer | MHRController.getRateBasis |
 | GET | `/api/v1/machine-rates/:id/reference-detail` | viewer | MHRController.getReferenceDetail |
 | GET | `/api/v1/machine-rates/benchmark` | viewer | MHRController.getBenchmarkRates |
 | GET | `/api/v1/machine-rates/categories` | viewer | MHRController.getCategories |
@@ -273,7 +430,21 @@ Every route of the public API, grouped by resource. Generated from the reviewed 
 | GET | `/api/v1/machine-rates/manufacturer-countries` | viewer | MHRController.getManufacturerCountries |
 | GET | `/api/v1/machine-rates/picker` | viewer | MHRController.findPickerRows |
 | GET | `/api/v1/machine-rates/process-groups` | viewer | MHRController.getProcessGroups |
+| GET | `/api/v1/machine-rates/region-rates` | viewer | MHRController.getRegionRates |
+| GET | `/api/v1/machine-rates/regions` | viewer | MHRController.getRegions |
 | GET | `/api/v1/machine-rates/wage-grades` | viewer | MHRController.getWageGrades |
+
+## model-views
+
+| Method | Path | Access | Handler |
+|---|---|---|---|
+| GET | `/api/v1/model-views` | viewer | ModelViewsController.list |
+
+## nc-programs
+
+| Method | Path | Access | Handler |
+|---|---|---|---|
+| GET | `/api/v1/nc-programs/:programId/toolpath` | viewer | NcProgramToolpathController.toolpath |
 
 ## organizations
 
@@ -301,13 +472,6 @@ Every route of the public API, grouped by resource. Generated from the reviewed 
 | GET | `/api/v1/packaging-logistics-costs/:id` | viewer | PackagingLogisticsCostController.findOne |
 | PUT | `/api/v1/packaging-logistics-costs/:id` | member | PackagingLogisticsCostController.update |
 | GET | `/api/v1/packaging-logistics-costs/freight-rate-benchmarks` | viewer | PackagingLogisticsCostController.getFreightRateBenchmarks |
-
-## pdf-documents
-
-| Method | Path | Access | Handler |
-|---|---|---|---|
-| POST | `/api/v1/pdf-documents/dimension-extractions` | member | PDFProcessingController.extractDimensionsFromPDF |
-| POST | `/api/v1/pdf-documents/validations` | member | PDFProcessingController.validatePDF |
 
 ## process-costs
 
@@ -345,6 +509,7 @@ Every route of the public API, grouped by resource. Generated from the reviewed 
 | POST | `/api/v1/processes/calculator-mappings/imports` | admin | ProcessesController.importCalculatorMappings |
 | GET | `/api/v1/processes/deslag-allowance-table` | viewer | ProcessesController.getDeslagAllowanceTable |
 | GET | `/api/v1/processes/machining-lookup-tables/by-name/:table` | viewer | ProcessesController.getMachiningLookupTableByName |
+| GET | `/api/v1/processes/press-brake-machines-table` | viewer | ProcessesController.getPressBrakeMachinesTable |
 | GET | `/api/v1/processes/reference-domains` | viewer | ProcessesController.getReferenceDomains |
 | GET | `/api/v1/processes/reference-lookup` | viewer | ProcessesController.getReferenceLookup |
 | DELETE | `/api/v1/processes/reference-tables/:tableId` | admin | ProcessesController.deleteReferenceTable |
@@ -481,6 +646,14 @@ Every route of the public API, grouped by resource. Generated from the reviewed 
 | POST | `/api/v1/quality-inspections/:id/reject` | member | QualityControlController.rejectInspection |
 | POST | `/api/v1/quality-inspections/:id/reset` | member | QualityControlController.resetInspectionStatus |
 
+## quote-rates
+
+| Method | Path | Access | Handler |
+|---|---|---|---|
+| GET | `/api/v1/quote-rates` | viewer | QuoteRatesController.list |
+| DELETE | `/api/v1/quote-rates/:location` | admin | QuoteRatesController.clear |
+| PUT | `/api/v1/quote-rates/:location` | admin | QuoteRatesController.set |
+
 ## raw-material-costs
 
 | Method | Path | Access | Handler |
@@ -510,6 +683,7 @@ Every route of the public API, grouped by resource. Generated from the reviewed 
 | GET | `/api/v1/raw-materials/filter-options` | viewer | RawMaterialsController.getFilterOptions |
 | POST | `/api/v1/raw-materials/imports` | admin | RawMaterialsController.uploadExcel |
 | GET | `/api/v1/raw-materials/process-material-groups` | viewer | RawMaterialsController.getProcessMaterialGroups |
+| GET | `/api/v1/raw-materials/stated-match` | viewer | RawMaterialsController.matchStated |
 | GET | `/api/v1/raw-materials/stock-forms` | viewer | RawMaterialsController.stockForms |
 | GET | `/api/v1/raw-materials/stock-prices` | viewer | RawMaterialsController.getStockPrices |
 
@@ -599,6 +773,12 @@ Every route of the public API, grouped by resource. Generated from the reviewed 
 | PUT | `/api/v1/supplier-nominations/evaluations/:evaluationId/scores` | member | SupplierNominationsController.updateEvaluationScores |
 | GET | `/api/v1/supplier-nominations/project/:projectId` | viewer | SupplierNominationsController.findByProject |
 
+## time-actuals
+
+| Method | Path | Access | Handler |
+|---|---|---|---|
+| GET | `/api/v1/time-actuals/accuracy` | viewer | TimeAccuracyController.study |
+
 ## tooling-catalogs
 
 | Method | Path | Access | Handler |
@@ -658,10 +838,10 @@ Every route of the public API, grouped by resource. Generated from the reviewed 
 | GET | `/api/v1/vendors/:vendorId/equipment` | viewer | VendorsController.findEquipment |
 | POST | `/api/v1/vendors/equipment` | member | VendorsController.createEquipment |
 | DELETE | `/api/v1/vendors/equipment/:id` | member | VendorsController.removeEquipment |
-| PUT | `/api/v1/vendors/equipment/:id` | member | VendorsController.updateEquipment |
+| PUT | `/api/v1/vendors/equipment/:id` | member | VendorsController.updateEquipment" |
 | POST | `/api/v1/vendors/imports` | member | VendorsController.uploadCsv |
 | POST | `/api/v1/vendors/matches` | member | VendorsController.matchForPart |
 
 ---
 
-434 routes in 52 resources.
+432 routes in 51 resources.

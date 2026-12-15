@@ -46,8 +46,6 @@ const PROJECT_PAGES: Record<string, OptionalModule> = {
  */
 const OWN_API_ROUTES: Record<string, OptionalModule> = {
   'extract-inspection-table': 'quality-control',
-  'extract-dimensions': 'quality-control',
-  'pdf-to-image': 'quality-control',
 }
 
 /** The modules switched off by a comma-separated list. An unknown name throws, so a typo fails the build instead of leaving a module on. */
@@ -64,7 +62,7 @@ export function isModuleEnabled(module: OptionalModule, off: ReadonlySet<Optiona
   return !off.has(module)
 }
 
-/** The disabled module a page or Next API path belongs to (/vave, /projects/<id>/quality-control, /api/pdf-to-image), or null. */
+/** The disabled module a page or Next API path belongs to (/vave, /projects/<id>/quality-control, /api/extract-inspection-table), or null. */
 export function disabledModuleOfPath(pathname: string, off: ReadonlySet<OptionalModule> = disabled): OptionalModule | null {
   if (off.size === 0) return null
   const [first, second, third] = pathname.split('/').filter(Boolean)
