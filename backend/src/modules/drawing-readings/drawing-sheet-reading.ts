@@ -24,7 +24,7 @@ import type { DrawingDocument } from './drawing-document';
 import type { DrawingFace, DrawingFeature, DrawingTolerance } from './drawing-reading';
 
 /** Which sheet reading this is. It changes when the schema or the instructions change what a sheet's reading holds. */
-export const DRAWING_SHEET_VERSION = '1';
+export const DRAWING_SHEET_VERSION = '2';   // 2: a hole called out by an item number takes its depth from the item's stated length
 
 /**
  * The largest picture the vision model takes without shrinking it: 2576 pixels on its longest edge and 4784 patches of 28 x 28 pixels.
@@ -275,6 +275,7 @@ export function sheetsGiven(sheets: readonly SheetReading[], unread: readonly nu
 Join them into one reading of the part:
 - A hole called out in one view and shown again in a section, a detail, or marked "reference" is the same hole: count it once, where it is called out. Two callouts in different views of the same face with the same size and count are the same holes unless the drawing shows otherwise.
 - A hole called out by an item number (a threaded insert, a pin, a hole-table letter) takes its thread and size from that item's description in the item list. For a threaded insert the thread is the insert's own thread with the word "insert" after it ("1/4-20 UNC insert"); its diameter is the tapped hole's when the drawing gives it, otherwise the nominal diameter of the thread.
+- Such a hole is as deep as what goes into it, when its callout gives no depth: its depthMm is the length the item's description states for the insert or pin (".285 IN LG" is 7.239 mm), and it is not a through hole unless its callout says THRU. Say in unsure that the depth is the item's length. Only a hole with no depth anywhere, on its callout or in the item list, is left with depthMm null.
 - The quantity in the item list is the number of such holes on the part. When the callouts found for an item add up to fewer or more, use the item list's quantity and say so in unsure, naming the item and both numbers.
 - A hole whose depth one sheet gives and whose count another gives is one entry with both.
 - Every hole specification of every sheet is in your reading once: do not drop one because the list is long.

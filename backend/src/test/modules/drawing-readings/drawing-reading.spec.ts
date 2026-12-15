@@ -222,8 +222,8 @@ describe('the machined features, hole faces and open questions a drawing gives (
     kind: 'pocket', face: 'top', lengthMm: 40, widthMm: 30, depthMm: 8, through: false, cornerRadiusMm: 5, count: 2, stated: ' 40 x 30 x 8 DP ', unsure: false, ...over,
   });
 
-  it('is read again by reader 6, once: a drawing of several sheets is read sheet by sheet (reader 5: a geometric tolerance says what it is on, after its frame)', () => {
-    expect(DRAWING_READER_VERSION).toBe('6');
+  it('is read again by reader 7, once: an insert hole takes its depth from the item list (reader 6: several sheets are read sheet by sheet; reader 5: a geometric tolerance says what it is on, after its frame)', () => {
+    expect(DRAWING_READER_VERSION).toBe('7');
     expect(DRAWING_READING_SYSTEM).toContain('A geometric tolerance is its feature control frame, then in brackets what the frame is on');
     expect(DRAWING_READING_SYSTEM).toContain('"⊥ 0.5 A (side wall, 241 high)"');
   });
