@@ -2,7 +2,6 @@ import type { DbClient } from '../../common/db/postgrest-client';
 import { BadRequestException, Injectable, Logger, Optional, NotFoundException, InternalServerErrorException, ForbiddenException, ConflictException } from '@nestjs/common';
 import { DatabaseService } from '../../common/database/database.service';
 import { modelPreviewsChanged } from '../../common/model-preview-signal';
-import { quoteFilterValue } from '../../common/db/postgrest-filter';
 import { expandSearchTermSpellingVariants } from '../raw-materials/material-search-spelling';
 import { materialFromName, materialStatedInName } from '../raw-materials/material-in-name';
 import { rankableFromDbRow } from '../raw-materials/material-search-ranking';
@@ -12,7 +11,7 @@ import { BOM_ITEM_DTO_COLUMNS, BOMItemResponseDto, BOMItemListResponseDto } from
 import { ExchangeRateService, organizationIdOf } from '../../common/exchange-rate/exchange-rate.service';
 import { costDisplayOf } from './costing/shared/core/display-currency';
 import { MaterialResolutionService } from './services/material-resolution.service';
-import { orIlikeContains } from '../../common/db/postgrest-filter';
+import { orIlikeContains, quoteFilterValue } from '../../common/db/postgrest-filter';
 
 /** Refusal when a BOM item is still used by a production lot the caller does not own (BOMItemsService.remove). */
 /** What a search of the BOM items reads: a part is found by its name, its part number or its description. */
@@ -421,7 +420,7 @@ export class BOMItemsService {
     if (dto.materialGrade || dto.itemType !== BOMItemType.CHILD_PART || !materialStatedInName(dto.name)) return dto;
     // This client bypasses row-level security: read only the catalog rows every organization shares and the uploader's own.
     const byGroup = client.from('raw_materials').select(NAMED_MATERIAL_COLUMNS).eq('material_group', NAMED_MATERIAL_GROUP);
-    const { data, error } = await (organizationId ? byGroup.or(`organization_id.is.null,organization_id.eq.${organizationId}`) : byGroup.is('organization_id', null));
+    const { data, error } = await (organizationId ? byGroup.or(`organization_id.is.null,organization_id.eq.${quoteFilterValue(organizationId)}`) : byGroup.is('organization_id', null));
     if (error) {
       this.logger.warn(`The material stated in the name of "${dto.name}" was not looked up: ${error.message}`);
       return dto;
