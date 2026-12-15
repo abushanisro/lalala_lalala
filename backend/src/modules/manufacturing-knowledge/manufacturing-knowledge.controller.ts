@@ -1,6 +1,5 @@
 import { Controller, Get, Post, Body, Query, Request } from '@nestjs/common';
 import { ManufacturingKnowledgeService } from './manufacturing-knowledge.service';
-import { ProcessValidationService } from './services/process-validation.service';
 import type {
   CreateFeatureProcessMappingDto,
   CreateMachineCapabilityDto,
@@ -13,7 +12,6 @@ import { OrgRole } from '../../common/authz/authz-policy';
 export class ManufacturingKnowledgeController {
   constructor(
     private readonly kb: ManufacturingKnowledgeService,
-    private readonly validation: ProcessValidationService,
   ) {}
 
   @OrgRole('viewer')

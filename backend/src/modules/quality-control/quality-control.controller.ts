@@ -23,7 +23,6 @@ import { CurrentUser } from '@/common/decorators/current-user.decorator';
 import { CurrentOrganization } from '@/common/decorators/current-organization.decorator';
 import { OrganizationContextGuard } from '@/common/guards/organization-context.guard';
 import { createResponse, ApiResponse as CustomApiResponse } from '@/common/dto/api-response.dto';
-import { QualityControlService } from './quality-control.service';
 import { QualityInspectionService } from './services/quality-inspection.service';
 import {
   CreateQualityInspectionDto,
@@ -46,7 +45,6 @@ export class QualityControlController {
   private readonly logger = new Logger(QualityControlController.name);
 
   constructor(
-    private readonly qualityControlService: QualityControlService,
     private readonly qualityInspectionService: QualityInspectionService,
   ) {}
 
