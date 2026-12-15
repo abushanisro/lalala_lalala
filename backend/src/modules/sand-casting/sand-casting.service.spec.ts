@@ -55,7 +55,7 @@ function setup(
   options: {
     own?: CastingAnalysisRow | null;
     finished?: CastingAnalysisRow | null;
-    item?: { id: string; file_3d_path: string | null; file_step_path?: string | null } | null;
+    item?: { id: string; organization_id?: string | null; file_3d_path: string | null; file_step_path?: string | null } | null;
     bytes?: Buffer | null;
     raceOnInsert?: boolean;
     /** The item's draw-direction override as the user's client reads it (null: none, automatic). */
@@ -268,6 +268,24 @@ describe("SandCastingService.request", () => {
     await expect(setup({ bytes: null }).service.request(input)).rejects.toBeInstanceOf(
       ConflictException,
     );
+  });
+});
+
+describe("SandCastingService: the organization of an item", () => {
+  it("refuses an item of another organization than the request's, and stores nothing", async () => {
+    const foreign = { id: "item-1", organization_id: "org-2", file_3d_path: "path/part.step" };
+    const a = setup({ item: foreign });
+    await expect(a.service.request(input)).rejects.toBeInstanceOf(NotFoundException);
+    await expect(a.service.setDrawDirection(input, "z" as never, "because")).rejects.toBeInstanceOf(NotFoundException);
+    await expect(a.service.clearDrawDirection(input)).rejects.toBeInstanceOf(NotFoundException);
+    expect(a.calls.inserts).toEqual([]);
+    expect(a.calls.upserts).toEqual([]);
+    expect(a.calls.deletes).toBe(0);
+  });
+
+  it("serves an item of the request's organization", async () => {
+    const own = { id: "item-1", organization_id: "org-1", file_3d_path: "path/part.step" };
+    await expect(setup({ item: own }).service.request(input)).resolves.toBeDefined();
   });
 });
 

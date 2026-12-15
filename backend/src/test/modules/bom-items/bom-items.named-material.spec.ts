@@ -12,8 +12,9 @@ const METALS = [
 /** A privileged client: raw_materials answers with `metals` (or an error), bom_items records the row inserted. */
 function setUp(metals: { data: unknown[] | null; error: { message: string } | null } = { data: METALS, error: null }) {
   const inserted: Record<string, unknown>[] = [];
+  const scopes: string[] = [];
   const from = jest.fn((table: string) => {
-    if (table === 'raw_materials') return { select: () => ({ eq: () => Promise.resolve(metals) }) };
+    if (table === 'raw_materials') return { select: () => ({ eq: () => ({ or: (filter: string) => { scopes.push(filter); return Promise.resolve(metals); }, is: (column: string) => { scopes.push(`${column} is null`); return Promise.resolve(metals); } }) }) };
     const chain: Record<string, unknown> = {};
     chain.insert = (row: Record<string, unknown>) => { inserted.push(row); return chain; };
     chain.select = () => chain;
@@ -21,7 +22,7 @@ function setUp(metals: { data: unknown[] | null; error: { message: string } | nu
     return chain;
   });
   const database = { getPrivilegedClient: () => ({ from }) } as unknown as DatabaseService;
-  return { service: new BOMItemsService(database, {} as never), inserted, from };
+  return { service: new BOMItemsService(database, {} as never), inserted, from, scopes };
 }
 const part = (name: string, over: Partial<CreateBOMItemDto> = {}): CreateBOMItemDto =>
   Object.assign(new CreateBOMItemDto(), { bomId: 'b', name, partNumber: name, itemType: BOMItemType.CHILD_PART, quantity: 1, unitCost: 0, unit: 'pcs' }, over);
@@ -31,6 +32,13 @@ describe('an imported part gets the material its name states', () => {
     const { service, inserted } = setUp();
     await service.createForUpload(part('100-200300-001-a01_K_ AL ALY_6061-T6'), 'u', 'o');
     expect(inserted[0]).toMatchObject({ material_grade: 'Aluminum, ANSI 6061', material_source: 'cad' });
+  });
+
+  it('reads only the shared catalog and the uploader\'s own organization\'s materials', async () => {
+    const { service, scopes } = setUp();
+    await service.createForUpload(part('100-200300-001-a01_K_ AL ALY_6061-T6'), 'u', 'org-1');
+    await service.createForUpload(part('100-200300-001-a01_K_ AL ALY_6061-T6'), 'u', null);
+    expect(scopes).toEqual(['organization_id.is.null,organization_id.eq.org-1', 'organization_id is null']);
   });
 
   it('leaves a part without a material when its name states none, or it has one already, or it is not a part', async () => {

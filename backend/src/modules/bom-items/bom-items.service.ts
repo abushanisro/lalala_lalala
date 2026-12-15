@@ -409,7 +409,7 @@ export class BOMItemsService {
    */
   async createForUpload(dto: CreateBOMItemDto, userId: string, organizationId: string | null): Promise<BOMItemResponseDto> {
     const client = this.databaseService.getPrivilegedClient('cad-upload runner: create BOM items for a checked upload');
-    return this.insertItem(client, await this.withNamedMaterial(client, dto), userId, organizationId);
+    return this.insertItem(client, await this.withNamedMaterial(client, dto, organizationId), userId, organizationId);
   }
 
   /**
@@ -417,9 +417,11 @@ export class BOMItemsService {
    * metals of the material database, so it has a weight and a cost; a name that states none, or that the database does not settle,
    * leaves it without one, as before. A failed read never fails the import: the part is then made without a material.
    */
-  private async withNamedMaterial(client: DbClient, dto: CreateBOMItemDto): Promise<CreateBOMItemDto> {
+  private async withNamedMaterial(client: DbClient, dto: CreateBOMItemDto, organizationId: string | null): Promise<CreateBOMItemDto> {
     if (dto.materialGrade || dto.itemType !== BOMItemType.CHILD_PART || !materialStatedInName(dto.name)) return dto;
-    const { data, error } = await client.from('raw_materials').select(NAMED_MATERIAL_COLUMNS).eq('material_group', NAMED_MATERIAL_GROUP);
+    // This client bypasses row-level security: read only the catalog rows every organization shares and the uploader's own.
+    const byGroup = client.from('raw_materials').select(NAMED_MATERIAL_COLUMNS).eq('material_group', NAMED_MATERIAL_GROUP);
+    const { data, error } = await (organizationId ? byGroup.or(`organization_id.is.null,organization_id.eq.${organizationId}`) : byGroup.is('organization_id', null));
     if (error) {
       this.logger.warn(`The material stated in the name of "${dto.name}" was not looked up: ${error.message}`);
       return dto;
