@@ -852,32 +852,36 @@ export class VendorsService {
             continue;
           }
 
-          // Contact 1
-          const c1Name = row[27]?.trim();
-          if (c1Name && vendor?.id) {
-            await this.databaseService.getClient(accessToken).from('vendor_contacts').insert({
-              vendor_id: vendor.id,
-              organization_id: organizationId,
-              name: c1Name,
-              designation: row[28]?.trim() || null,
-              email: row[29]?.trim() || null,
-              phone: row[30]?.trim() || null,
-              is_primary: true,
-            });
-          }
-
-          // Contact 2
-          const c2Name = row[31]?.trim();
-          if (c2Name && vendor?.id) {
-            await this.databaseService.getClient(accessToken).from('vendor_contacts').insert({
-              vendor_id: vendor.id,
-              organization_id: organizationId,
-              name: c2Name,
-              designation: row[32]?.trim() || null,
-              email: row[33]?.trim() || null,
-              phone: row[34]?.trim() || null,
-              is_primary: false,
-            });
+          // The row's contacts go in one statement, so both are saved or neither. If they cannot be saved the vendor is taken out
+          // again (its contacts cascade), so a row is never reported as imported while part of it was lost.
+          const contacts = [
+            { name: row[27], designation: row[28], email: row[29], phone: row[30], is_primary: true },
+            { name: row[31], designation: row[32], email: row[33], phone: row[34], is_primary: false },
+          ].filter((c) => c.name?.trim()).map((c) => ({
+            vendor_id: vendor.id,
+            organization_id: organizationId,
+            name: c.name.trim(),
+            designation: c.designation?.trim() || null,
+            email: c.email?.trim() || null,
+            phone: c.phone?.trim() || null,
+            is_primary: c.is_primary,
+          }));
+          if (contacts.length > 0) {
+            const client = this.databaseService.getClient(accessToken);
+            const { error: contactError } = await client.from('vendor_contacts').insert(contacts);
+            if (contactError) {
+              this.logger.warn(`Vendor import row ${i + 2}: contacts not saved: ${contactError.message}`, 'VendorsService');
+              const { error: undoError } = await client.from('vendors').delete().eq('id', vendor.id);
+              if (undoError) {
+                this.logger.warn(`Vendor import row ${i + 2}: vendor ${vendor.id} not taken out again: ${undoError.message}`, 'VendorsService');
+                results.created++;
+                results.errors.push({ row: i + 2, name, error: `"${name}" was added, but its contacts could not be saved: add them on the vendor's page.` });
+                continue;
+              }
+              results.failed++;
+              results.errors.push({ row: i + 2, name, error: `The contacts of "${name}" could not be saved just now, so the vendor was not added.` });
+              continue;
+            }
           }
 
           results.created++;
