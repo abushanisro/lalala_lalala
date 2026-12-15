@@ -180,6 +180,18 @@ describe('measureDrawing', () => {
       expect(m.checks).toEqual(['The machined features read off the drawing take out nearly all of the part: none of them is in the volume.']);
     });
 
+    it('names where on the drawing each hole and feature is called out, when the reading says: the sheet, the view, or both', () => {
+      const m = measureDrawing(block, [{ diameterMm: 10, depthMm: 20, count: 2, thread: null, sheet: 3, view: 'SECTION F-F' }, { diameterMm: 6, depthMm: null, count: 1, thread: null }],
+        [{ ...pocket, sheet: 2 }, feature({ kind: 'slot', face: 'top', lengthMm: 30, widthMm: 8, depthMm: 5, view: 'DETAIL C' })])!;
+      const from = (label: string) => m.working.find(w => w.label === label && w.unit === 'mm³')?.source;
+      expect(from('2 × Ø10 holes')).toBe('Sheet 3, SECTION F-F');
+      expect(from('Ø6 hole')).toBeUndefined();
+      expect(from('pocket')).toBe('Sheet 2');
+      expect(from('slot')).toBe('DETAIL C');
+      // Only the line that takes the sizes off the drawing names it: the form's own lines and the walls do not.
+      expect(m.working.filter(w => w.source !== undefined)).toHaveLength(3);
+    });
+
     it("is a known weight's when one sets the volume: nothing is left open", () => {
       const noDepth = feature({ kind: 'pocket', face: 'top', lengthMm: 50, widthMm: 20, depthMm: null });
       const m = measureDrawing(block, [], [noDepth], { weightG: 2_500, source: 'person', densityKgM3: 2700, materialGrade: 'AL 6061' })!;

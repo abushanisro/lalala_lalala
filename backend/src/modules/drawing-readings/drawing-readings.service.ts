@@ -5,9 +5,7 @@ import {
   DRAWING_FILES, DRAWING_MACHINING_SCHEMA, DRAWING_MACHINING_SYSTEM, DRAWING_READING_SCHEMA, DRAWING_READING_SYSTEM, DrawingReadingError, drawingFileKind,
   machiningFromAi, readingFromAi, type DrawingFeature, type DrawingHole, type DrawingQuestion, type DrawingReading, type DrawingShape,
 } from './drawing-reading';
-import {
-  DRAWING_SHEET_SCHEMA, DRAWING_SHEET_SYSTEM, SHEETS_AT_ONCE, sheetContent, sheetFeaturesGiven, sheetFromAi, sheetsGiven, sheetsToRead, type SheetReading,
-} from './drawing-sheet-reading';
+import { DRAWING_SHEET_SCHEMA, DRAWING_SHEET_SYSTEM, SHEETS_AT_ONCE, sheetContent, sheetFeaturesGiven, sheetFromAi, sheetsGiven, sheetsToRead, type SheetReading, holesWithSources } from './drawing-sheet-reading';
 import { DRAWING_SIZE_SCHEMA, DRAWING_SIZE_SYSTEM, sizesFromAi, type DrawingSizeEstimate } from './drawing-size';
 import { AI_FILES_NOT_SENT, AiBudgetService, type AiCaller, type AiSession } from '../../common/ai/ai-budget.service';
 
@@ -94,6 +92,8 @@ export class DrawingReadingsService {
         if (error instanceof DrawingReadingError || error instanceof SyntaxError) throw new BadGatewayException('The AI service did not return a reading of this file.');
         throw error;
       }
+      // Where each hole is called out, from the sheets' own readings: the joined reading's form has no room for it.
+      if (apart) reading = { ...reading, holes: holesWithSources(reading.holes, apart.sheets) };
       return { fileName: file.originalname, model: DRAWING_READING_MODEL, reading, ...(apart ? { sheets: apart.sheets } : {}) };
     } finally {
       session.close();

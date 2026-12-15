@@ -104,6 +104,7 @@ export function DrawingMeasureCard({ measure, densityKgM3, materialName, itemId,
               <span className="text-muted-foreground">{w.label}: </span>
               <span className="font-mono">{w.formula}</span>
               <span className="tabular-nums"> = {grouped(w.value)} {w.unit}</span>
+              {w.source && <span data-testid="drawing-working-source" className="text-muted-foreground"> · {w.source}</span>}
             </div>
           ))}
           {massKg != null && densityKgM3 != null && (

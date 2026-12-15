@@ -8,7 +8,7 @@
 import { MACHINING_STOCK_EXTRACTION_VERSION } from '../bom-items/costing/stock/stock-envelope';
 import { throughWalls, type ThroughWall } from './drawing-cavities';
 
-import type { DrawingFeature, DrawingHole, DrawingShape } from './drawing-reading';
+import type { DrawingFeature, DrawingHole, DrawingShape, DrawingSource } from './drawing-reading';
 
 /**
  * The version of this measurement: a part measured by an earlier one is measured again (analysis-status.ts). dm_v2: machined features, a
@@ -36,6 +36,14 @@ export interface DrawingWorking {
   formula: string;
   value: number;
   unit: 'mm³' | 'mm²' | 'mm';
+  /** Where on the drawing the sizes in the formula are stated ("Sheet 3, SECTION F-F"), when the reading says. */
+  source?: string;
+}
+
+/** A callout's place on the drawing in words, or nothing when the reading does not say. */
+export function sourceText(from: DrawingSource): { source?: string } {
+  const said = [from.sheet != null ? `Sheet ${from.sheet}` : null, from.view ?? null].filter((part): part is string => part != null);
+  return said.length > 0 ? { source: said.join(', ') } : {};
 }
 
 export interface DrawingMeasure {
@@ -243,7 +251,7 @@ export function measureDrawing(
     // A through hole takes a disc out of both faces and adds its wall; a blind one takes a disc from the face and adds its wall and floor.
     const added = (Math.PI * hole.diameterMm * depth - (isThrough ? 2 : 0) * disc(hole.diameterMm)) * hole.count;
     const label = `${hole.count > 1 ? `${hole.count} × ` : ''}Ø${n(hole.diameterMm)} hole${hole.count > 1 ? 's' : ''}${hole.thread ? ` (${hole.thread})` : ''}`;
-    working.push({ label, formula: `− ${hole.count > 1 ? `${hole.count} × ` : ''}π/4 × ${n(hole.diameterMm)}² × ${n(depth)}`, value: round(-removed), unit: 'mm³' });
+    working.push({ label, formula: `− ${hole.count > 1 ? `${hole.count} × ` : ''}π/4 × ${n(hole.diameterMm)}² × ${n(depth)}`, value: round(-removed), unit: 'mm³', ...sourceText(hole) });
     // The wall a hole adds and the faces it opens are separate lines: a through hole shallower than half its diameter takes more
     // face away than it adds wall, and one line for both read as a wall of negative area.
     const times = hole.count > 1 ? `${hole.count} × ` : '';
@@ -277,7 +285,7 @@ export function measureDrawing(
       continue;
     }
     const label = `${feature.count > 1 ? `${feature.count} × ` : ''}${feature.kind}${feature.count > 1 ? 's' : ''}${feature.stated ? ` (${feature.stated})` : ''}`;
-    working.push({ label, formula: `− ${feature.count > 1 ? `${feature.count} × ` : ''}${taken.formula}`, value: round(-taken.volume * feature.count), unit: 'mm³' });
+    working.push({ label, formula: `− ${feature.count > 1 ? `${feature.count} × ` : ''}${taken.formula}`, value: round(-taken.volume * feature.count), unit: 'mm³', ...sourceText(feature) });
     const times = feature.count > 1 ? `${feature.count} × ` : '';
     if (taken.walls !== 0) working.push({ label: `${label} walls`, formula: `${times}${taken.wallsFormula}`, value: round(taken.walls * feature.count), unit: 'mm²' });
     if (taken.openings !== 0) working.push({ label: `${label} openings`, formula: `− ${times}${taken.openingsFormula}`, value: round(-taken.openings * feature.count), unit: 'mm²' });
