@@ -81,5 +81,3 @@ export function appliedIsOlder(processNow: number | null, processStored: number 
   return Math.abs(processNow - processStored) > Math.max(0.01, Math.abs(processStored) * 0.01);
 }
 
-/** A region's place name as the chat writes it beside a country: "Hosur (Tamil Nadu)". */
-export const regionLabel = (region: RegionChoice | null): string | null => (region ? region.name : null);

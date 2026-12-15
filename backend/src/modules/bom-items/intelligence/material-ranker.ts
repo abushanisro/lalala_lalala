@@ -1,5 +1,23 @@
-import type { PartFamily } from './engineering-brief.dto';
-import type { MaterialCandidate } from './candidate-set.dto';
+export type PartFamily =
+  | 'turned'
+  | 'milled'
+  | 'sheet_metal'
+  | 'plastic_molded'
+  | 'out_of_scope';
+
+export interface MaterialCandidate {
+  candidateId: string;        // 'rm-1', 'rm-2', ...
+  dbId: string;               // real raw_materials.id
+  materialGroup: string;
+  /** Ferrous | Non-Ferrous | Plastic & Rubber (raw_materials.material_class, migration 897). */
+  materialClass: string | null;
+  material: string;
+  grade: string | null;
+  densityKgPerM3: number | null;
+  unitCostInrPerKg: number;
+  location: string | null;
+  score: number;              // 0..1, higher = better fit for brief
+}
 
 /**
  * Scores raw_materials rows for fit against the brief.

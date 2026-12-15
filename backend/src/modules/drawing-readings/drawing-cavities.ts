@@ -71,17 +71,6 @@ function wallTo(shape: Extract<DrawingShape, { kind: 'block' }>, cavities: reado
   return undefined;
 }
 
-/**
- * How far a through hole (no depth stated) on `face` goes on a block: to the wall of the cavity it breaks into, as a through feature does,
- * else through the block. Null on a part that is not a block or a face the drawing does not show.
- */
-export function throughHoleDepth(shape: DrawingShape, features: readonly DrawingFeature[], face: DrawingFeature['face'], diameterMm: number): { depthMm: number; wall?: ThroughWall } | null {
-  if (shape.kind !== 'block' || !face || !AXIS_OF[face]) return null;
-  const thickness: Record<Axis, number> = { x: shape.lengthMm, y: shape.widthMm, z: shape.heightMm };
-  const wall = wallTo(shape, cavitiesOf(shape, features), face, diameterMm, diameterMm, undefined, true);
-  return wall ? { depthMm: wall.depthMm, wall } : { depthMm: thickness[AXIS_OF[face]!] };
-}
-
 /** The through features of a block that break into one of its cavities, by their index in `features`. */
 export function throughWalls(shape: DrawingShape, features: readonly DrawingFeature[]): Map<number, ThroughWall> {
   const out = new Map<number, ThroughWall>();
