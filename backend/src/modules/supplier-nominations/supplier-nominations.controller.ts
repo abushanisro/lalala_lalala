@@ -20,25 +20,20 @@ import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { AccessToken } from '../../common/decorators/access-token.decorator';
 import {
   CreateSupplierNominationDto,
-  CreateCriteriaDto,
   UpdateVendorEvaluationDto,
   CreateEvaluationScoreDto,
   SupplierNominationDto,
   SupplierNominationSummaryDto,
   VendorEvaluationDto,
-  NominationCriteriaDto,
   EvaluationScoreDto
 } from './dto/supplier-nomination.dto';
 import {
-  CostCompetencyAnalysisDto,
-  BulkUpdateCostDataDto,
-  UpdateCostValueDto
+  CostCompetencyAnalysisDto
 } from './dto/cost-competency.dto';
 import {
   VendorRatingMatrixDto,
   BatchVendorRatingUpdateDto,
-  VendorRatingOverallScoresDto,
-  UpdateCapabilityCriteriaDto
+  VendorRatingOverallScoresDto
 } from './dto/vendor-rating-matrix.dto';
 import {
   PartWiseCostAnalysisDto,
@@ -105,27 +100,6 @@ export class SupplierNominationsController {
   ): Promise<SupplierNominationDto> {
     // Secure logging - no sensitive data in production
     return this.supplierNominationsService.findOne(userId, id, token);
-  }
-
-  @Put(':id/criteria')
-  @ApiOperation({ summary: 'Update nomination criteria' })
-  @ApiResponse({
-    status: 200,
-    description: 'Criteria updated successfully',
-    type: [NominationCriteriaDto]
-  })
-  updateCriteria(
-    @CurrentUser('id') userId: string,
-    @AccessToken() token: string,
-    @Param('id') nominationId: string,
-    @Body() criteria: CreateCriteriaDto[]
-  ): Promise<NominationCriteriaDto[]> {
-    return this.supplierNominationsService.updateCriteria(
-      userId,
-      nominationId,
-      criteria,
-      token
-    );
   }
 
   @Put('evaluations/:evaluationId')
@@ -226,59 +200,6 @@ export class SupplierNominationsController {
     return this.supplierNominationsService.update(userId, id, updateDto, token);
   }
 
-
-
-  @Put('evaluation-sections/:evaluationId/:section')
-  @ApiOperation({ summary: 'Update specific evaluation section (overview, cost_analysis, rating_engine, capability)' })
-  @ApiResponse({
-    status: 200,
-    description: 'Evaluation section updated successfully'
-  })
-  updateEvaluationSection(
-    @CurrentUser('id') userId: string,
-    @AccessToken() token: string,
-    @Param('evaluationId') evaluationId: string,
-    @Param('section') section: string,
-    @Body() sectionData: any
-  ): Promise<any> {
-    return this.supplierNominationsService.updateEvaluationSection(
-      userId,
-      evaluationId,
-      section,
-      sectionData,
-      token
-    );
-  }
-
-  @OrgRole('viewer')
-  @Get('evaluations/:evaluationId/scores')
-  @ApiOperation({ summary: 'Get calculated evaluation scores for all sections' })
-  @ApiResponse({
-    status: 200,
-    description: 'Evaluation scores retrieved successfully',
-    schema: {
-      type: 'object',
-      properties: {
-        overall_score: { type: 'number' },
-        cost_score: { type: 'number' },
-        rating_score: { type: 'number' },
-        capability_score: { type: 'number' },
-        overview_score: { type: 'number' }
-      }
-    }
-  })
-  getEvaluationScores(
-    @CurrentUser('id') userId: string,
-    @AccessToken() token: string,
-    @Param('evaluationId') evaluationId: string
-  ): Promise<any> {
-    return this.supplierNominationsService.getEvaluationScores(
-      userId,
-      evaluationId,
-      token
-    );
-  }
-
   @HttpCode(HttpStatus.NO_CONTENT)
   @Delete(':id')
   @ApiOperation({ summary: 'Delete supplier nomination' })
@@ -316,119 +237,6 @@ export class SupplierNominationsController {
     @Param('nominationId') nominationId: string
   ): Promise<{ costFactor: number; developmentCostFactor: number; leadTimeFactor: number }> {
     return this.supplierNominationsService.getFactorWeights(userId, nominationId, token);
-  }
-
-  @Put(':nominationId/factor-weights')
-  @ApiOperation({ summary: 'Update ranking factor weights for a nomination' })
-  @ApiResponse({
-    status: 200,
-    description: 'Factor weights updated successfully'
-  })
-  updateFactorWeights(
-    @CurrentUser('id') userId: string,
-    @AccessToken() token: string,
-    @Param('nominationId') nominationId: string,
-    @Body() weights: {
-      costFactor: number;
-      developmentCostFactor: number;
-      leadTimeFactor: number;
-    }
-  ): Promise<boolean> {
-    return this.supplierNominationsService.updateFactorWeights(userId, nominationId, weights, token);
-  }
-
-  // Supplier Ranking Calculation Endpoints
-  @Post(':nominationId/rankings/calculations')
-  @ApiOperation({ summary: 'Calculate supplier rankings based on current data and weights' })
-  @ApiResponse({
-    status: 200,
-    description: 'Supplier rankings calculated successfully',
-    schema: {
-      type: 'array',
-      items: {
-        type: 'object',
-        properties: {
-          vendorId: { type: 'string' },
-          costRank: { type: 'number' },
-          developmentCostRank: { type: 'number' },
-          leadTimeRank: { type: 'number' },
-          totalScore: { type: 'number' },
-          overallRank: { type: 'number' }
-        }
-      }
-    }
-  })
-  calculateSupplierRankings(
-    @CurrentUser('id') userId: string,
-    @AccessToken() token: string,
-    @Param('nominationId') nominationId: string
-  ): Promise<Array<{
-    vendorId: string;
-    costRank: number;
-    developmentCostRank: number;
-    leadTimeRank: number;
-    totalScore: number;
-    overallRank: number;
-  }>> {
-    return this.supplierNominationsService.calculateSupplierRankings(userId, nominationId, token);
-  }
-
-  @Post(':nominationId/rankings')
-  @ApiOperation({ summary: 'Calculate and store supplier rankings in database' })
-  @ApiResponse({
-    status: 200,
-    description: 'Supplier rankings stored successfully'
-  })
-  storeSupplierRankings(
-    @CurrentUser('id') userId: string,
-    @AccessToken() token: string,
-    @Param('nominationId') nominationId: string
-  ): Promise<boolean> {
-    return this.supplierNominationsService.storeSupplierRankings(userId, nominationId, token);
-  }
-
-  @OrgRole('viewer')
-  @Get(':nominationId/rankings')
-  @ApiOperation({ summary: 'Get stored supplier rankings' })
-  @ApiResponse({
-    status: 200,
-    description: 'Stored rankings retrieved successfully',
-    schema: {
-      type: 'array',
-      items: {
-        type: 'object',
-        properties: {
-          vendorId: { type: 'string' },
-          netPriceUnit: { type: 'number' },
-          developmentCost: { type: 'number' },
-          leadTimeDays: { type: 'number' },
-          costRank: { type: 'number' },
-          developmentCostRank: { type: 'number' },
-          leadTimeRank: { type: 'number' },
-          totalScore: { type: 'number' },
-          overallRank: { type: 'number' },
-          calculatedAt: { type: 'string', format: 'date-time' }
-        }
-      }
-    }
-  })
-  getStoredRankings(
-    @CurrentUser('id') userId: string,
-    @AccessToken() token: string,
-    @Param('nominationId') nominationId: string
-  ): Promise<Array<{
-    vendorId: string;
-    netPriceUnit: number;
-    developmentCost: number;
-    leadTimeDays: number;
-    costRank: number;
-    developmentCostRank: number;
-    leadTimeRank: number;
-    totalScore: number;
-    overallRank: number;
-    calculatedAt: string;
-  }>> {
-    return this.supplierNominationsService.getStoredRankings(userId, nominationId, token);
   }
 
   @OrgRole('viewer')
@@ -487,39 +295,6 @@ export class SupplierNominationsController {
     @Param('id') nominationId: string
   ): Promise<CostCompetencyAnalysisDto[]> {
     return this.supplierNominationsService.getCostAnalysis(userId, nominationId, token);
-  }
-
-
-  @Put(':id/cost-analysis')
-  @ApiOperation({ summary: 'Bulk update cost competency analysis data' })
-  @ApiResponse({
-    status: 200,
-    description: 'Cost analysis data updated successfully'
-  })
-  updateCostAnalysis(
-    @CurrentUser('id') userId: string,
-    @AccessToken() token: string,
-    @Param('id') nominationId: string,
-    @Body() updateDto: BulkUpdateCostDataDto
-  ): Promise<CostCompetencyAnalysisDto[]> {
-    return this.supplierNominationsService.updateCostAnalysis(userId, nominationId, updateDto, token);
-  }
-
-
-  @Put(':id/cost-analysis/:component')
-  @ApiOperation({ summary: 'Update specific cost component' })
-  @ApiResponse({
-    status: 200,
-    description: 'Cost component updated successfully'
-  })
-  updateCostComponent(
-    @CurrentUser('id') userId: string,
-    @AccessToken() token: string,
-    @Param('id') nominationId: string,
-    @Param('component') costComponent: string,
-    @Body() updateDto: UpdateCostValueDto
-  ): Promise<void> {
-    return this.supplierNominationsService.updateCostComponent(userId, nominationId, costComponent, updateDto, token);
   }
 
 
@@ -589,22 +364,6 @@ export class SupplierNominationsController {
     }
   ): Promise<void> {
     return this.supplierNominationsService.batchUpdateCapabilityScores(userId, nominationId, updateDto.updates, token);
-  }
-
-  @Put(':id/capability-scores/:criteriaId')
-  @ApiOperation({ summary: 'Update capability criteria name' })
-  @ApiResponse({
-    status: 200,
-    description: 'Capability criteria updated successfully'
-  })
-  updateCapabilityCriteria(
-    @CurrentUser('id') userId: string,
-    @AccessToken() token: string,
-    @Param('id') nominationId: string,
-    @Param('criteriaId') criteriaId: string,
-    @Body() updateDto: UpdateCapabilityCriteriaDto
-  ): Promise<void> {
-    return this.supplierNominationsService.updateCapabilityCriteria(userId, nominationId, criteriaId, updateDto.criteriaName, token);
   }
 
 
@@ -852,45 +611,6 @@ export class SupplierNominationsController {
       nominationId,
       bomItemId,
       updateDto,
-      token
-    );
-  }
-
-  @OrgRole('viewer')
-  @Get(':nominationId/part-wise-analysis-summary')
-  @ApiOperation({ 
-    summary: 'Get part-wise analysis summary for dashboard',
-    description: 'Retrieve summary statistics for all BOM parts in the nomination'
-  })
-  @ApiResponse({
-    status: 200,
-    description: 'Part-wise analysis summary retrieved successfully',
-    schema: {
-      type: 'array',
-      items: {
-        type: 'object',
-        properties: {
-          bomItemId: { type: 'string' },
-          bomItemName: { type: 'string' },
-          partNumber: { type: 'string' },
-          vendorCount: { type: 'number' },
-          vendors: { type: 'array' },
-          lowestNetPrice: { type: 'number' },
-          lowestDevelopmentCost: { type: 'number' },
-          shortestLeadTime: { type: 'number' },
-          topVendor: { type: 'object' }
-        }
-      }
-    }
-  })
-  getPartWiseAnalysisSummary(
-    @CurrentUser('id') userId: string,
-    @AccessToken() token: string,
-    @Param('nominationId') nominationId: string
-  ): Promise<any[]> {
-    return this.supplierNominationsService.getPartWiseAnalysisSummary(
-      userId,
-      nominationId,
       token
     );
   }

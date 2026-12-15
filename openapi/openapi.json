@@ -766,20 +766,6 @@
         ],
         "type": "object"
       },
-      "BulkUpdateCostDataDto": {
-        "properties": {
-          "components": {
-            "items": {
-              "$ref": "#/components/schemas/CostComponentUpdateDto"
-            },
-            "type": "array"
-          }
-        },
-        "required": [
-          "components"
-        ],
-        "type": "object"
-      },
       "BulkUpdatePartWiseCostAnalysisDto": {
         "properties": {
           "baseData": {
@@ -1266,30 +1252,6 @@
           "costComponent",
           "isRanking",
           "sortOrder",
-          "vendorValues"
-        ],
-        "type": "object"
-      },
-      "CostComponentUpdateDto": {
-        "properties": {
-          "basePaymentTerm": {
-            "type": "string"
-          },
-          "baseValue": {
-            "type": "number"
-          },
-          "costComponent": {
-            "type": "string"
-          },
-          "vendorValues": {
-            "items": {
-              "$ref": "#/components/schemas/VendorValueUpdateDto"
-            },
-            "type": "array"
-          }
-        },
-        "required": [
-          "costComponent",
           "vendorValues"
         ],
         "type": "object"
@@ -10634,19 +10596,6 @@
         },
         "type": "object"
       },
-      "UpdateCapabilityCriteriaDto": {
-        "properties": {
-          "criteriaName": {
-            "description": "New criteria name",
-            "example": "Quality Management System",
-            "type": "string"
-          }
-        },
-        "required": [
-          "criteriaName"
-        ],
-        "type": "object"
-      },
       "UpdateChildPartCostDto": {
         "properties": {
           "bomItemId": {
@@ -10769,23 +10718,6 @@
         "required": [
           "commentText"
         ],
-        "type": "object"
-      },
-      "UpdateCostValueDto": {
-        "properties": {
-          "basePaymentTerm": {
-            "type": "string"
-          },
-          "baseValue": {
-            "type": "number"
-          },
-          "numericValue": {
-            "type": "number"
-          },
-          "textValue": {
-            "type": "string"
-          }
-        },
         "type": "object"
       },
       "UpdateDailyProductionEntryDto": {
@@ -13180,23 +13112,6 @@
           "totalMinorNC",
           "totalMajorNC",
           "totalRecords"
-        ],
-        "type": "object"
-      },
-      "VendorValueUpdateDto": {
-        "properties": {
-          "numericValue": {
-            "type": "number"
-          },
-          "textValue": {
-            "type": "string"
-          },
-          "vendorId": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "vendorId"
         ],
         "type": "object"
       },
@@ -29681,43 +29596,6 @@
         ]
       }
     },
-    "/api/v1/supplier-nominations/evaluation-sections/{evaluationId}/{section}": {
-      "put": {
-        "operationId": "SupplierNominationsController_updateEvaluationSection_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "evaluationId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "section",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Evaluation section updated successfully"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Update specific evaluation section (overview, cost_analysis, rating_engine, capability)",
-        "tags": [
-          "supplier-nominations"
-        ]
-      }
-    },
     "/api/v1/supplier-nominations/evaluations/{evaluationId}": {
       "put": {
         "operationId": "SupplierNominationsController_updateVendorEvaluation_v1",
@@ -29765,57 +29643,6 @@
       }
     },
     "/api/v1/supplier-nominations/evaluations/{evaluationId}/scores": {
-      "get": {
-        "operationId": "SupplierNominationsController_getEvaluationScores_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "evaluationId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "properties": {
-                    "capability_score": {
-                      "type": "number"
-                    },
-                    "cost_score": {
-                      "type": "number"
-                    },
-                    "overall_score": {
-                      "type": "number"
-                    },
-                    "overview_score": {
-                      "type": "number"
-                    },
-                    "rating_score": {
-                      "type": "number"
-                    }
-                  },
-                  "type": "object"
-                }
-              }
-            },
-            "description": "Evaluation scores retrieved successfully"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Get calculated evaluation scores for all sections",
-        "tags": [
-          "supplier-nominations"
-        ]
-      },
       "put": {
         "operationId": "SupplierNominationsController_updateEvaluationScores_v1",
         "parameters": [
@@ -30086,53 +29913,6 @@
         ]
       }
     },
-    "/api/v1/supplier-nominations/{id}/capability-scores/{criteriaId}": {
-      "put": {
-        "operationId": "SupplierNominationsController_updateCapabilityCriteria_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "criteriaId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/UpdateCapabilityCriteriaDto"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Capability criteria updated successfully"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Update capability criteria name",
-        "tags": [
-          "supplier-nominations"
-        ]
-      }
-    },
     "/api/v1/supplier-nominations/{id}/capability-scores/{criteriaId}/{vendorId}": {
       "put": {
         "operationId": "SupplierNominationsController_updateCapabilityScore_v1",
@@ -30251,142 +30031,6 @@
         "tags": [
           "supplier-nominations"
         ]
-      },
-      "put": {
-        "operationId": "SupplierNominationsController_updateCostAnalysis_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/BulkUpdateCostDataDto"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Cost analysis data updated successfully"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Bulk update cost competency analysis data",
-        "tags": [
-          "supplier-nominations"
-        ]
-      }
-    },
-    "/api/v1/supplier-nominations/{id}/cost-analysis/{component}": {
-      "put": {
-        "operationId": "SupplierNominationsController_updateCostComponent_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "component",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/UpdateCostValueDto"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Cost component updated successfully"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Update specific cost component",
-        "tags": [
-          "supplier-nominations"
-        ]
-      }
-    },
-    "/api/v1/supplier-nominations/{id}/criteria": {
-      "put": {
-        "operationId": "SupplierNominationsController_updateCriteria_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "items": {
-                  "type": "string"
-                },
-                "type": "array"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/NominationCriteriaDto"
-                  },
-                  "type": "array"
-                }
-              }
-            },
-            "description": "Criteria updated successfully"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Update nomination criteria",
-        "tags": [
-          "supplier-nominations"
-        ]
       }
     },
     "/api/v1/supplier-nominations/{id}/vendors": {
@@ -30473,33 +30117,6 @@
           }
         ],
         "summary": "Get ranking factor weights for a nomination",
-        "tags": [
-          "supplier-nominations"
-        ]
-      },
-      "put": {
-        "operationId": "SupplierNominationsController_updateFactorWeights_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "nominationId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Factor weights updated successfully"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Update ranking factor weights for a nomination",
         "tags": [
           "supplier-nominations"
         ]
@@ -30665,233 +30282,6 @@
           }
         ],
         "summary": "Bulk update part-wise cost analysis - ATOMIC ENTERPRISE OPERATION",
-        "tags": [
-          "supplier-nominations"
-        ]
-      }
-    },
-    "/api/v1/supplier-nominations/{nominationId}/part-wise-analysis-summary": {
-      "get": {
-        "description": "Retrieve summary statistics for all BOM parts in the nomination",
-        "operationId": "SupplierNominationsController_getPartWiseAnalysisSummary_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "nominationId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "items": {
-                    "properties": {
-                      "bomItemId": {
-                        "type": "string"
-                      },
-                      "bomItemName": {
-                        "type": "string"
-                      },
-                      "lowestDevelopmentCost": {
-                        "type": "number"
-                      },
-                      "lowestNetPrice": {
-                        "type": "number"
-                      },
-                      "partNumber": {
-                        "type": "string"
-                      },
-                      "shortestLeadTime": {
-                        "type": "number"
-                      },
-                      "topVendor": {
-                        "type": "object"
-                      },
-                      "vendorCount": {
-                        "type": "number"
-                      },
-                      "vendors": {
-                        "type": "array"
-                      }
-                    },
-                    "type": "object"
-                  },
-                  "type": "array"
-                }
-              }
-            },
-            "description": "Part-wise analysis summary retrieved successfully"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Get part-wise analysis summary for dashboard",
-        "tags": [
-          "supplier-nominations"
-        ]
-      }
-    },
-    "/api/v1/supplier-nominations/{nominationId}/rankings": {
-      "get": {
-        "operationId": "SupplierNominationsController_getStoredRankings_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "nominationId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "items": {
-                    "properties": {
-                      "calculatedAt": {
-                        "format": "date-time",
-                        "type": "string"
-                      },
-                      "costRank": {
-                        "type": "number"
-                      },
-                      "developmentCost": {
-                        "type": "number"
-                      },
-                      "developmentCostRank": {
-                        "type": "number"
-                      },
-                      "leadTimeDays": {
-                        "type": "number"
-                      },
-                      "leadTimeRank": {
-                        "type": "number"
-                      },
-                      "netPriceUnit": {
-                        "type": "number"
-                      },
-                      "overallRank": {
-                        "type": "number"
-                      },
-                      "totalScore": {
-                        "type": "number"
-                      },
-                      "vendorId": {
-                        "type": "string"
-                      }
-                    },
-                    "type": "object"
-                  },
-                  "type": "array"
-                }
-              }
-            },
-            "description": "Stored rankings retrieved successfully"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Get stored supplier rankings",
-        "tags": [
-          "supplier-nominations"
-        ]
-      },
-      "post": {
-        "operationId": "SupplierNominationsController_storeSupplierRankings_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "nominationId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Supplier rankings stored successfully"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Calculate and store supplier rankings in database",
-        "tags": [
-          "supplier-nominations"
-        ]
-      }
-    },
-    "/api/v1/supplier-nominations/{nominationId}/rankings/calculations": {
-      "post": {
-        "operationId": "SupplierNominationsController_calculateSupplierRankings_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "nominationId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "items": {
-                    "properties": {
-                      "costRank": {
-                        "type": "number"
-                      },
-                      "developmentCostRank": {
-                        "type": "number"
-                      },
-                      "leadTimeRank": {
-                        "type": "number"
-                      },
-                      "overallRank": {
-                        "type": "number"
-                      },
-                      "totalScore": {
-                        "type": "number"
-                      },
-                      "vendorId": {
-                        "type": "string"
-                      }
-                    },
-                    "type": "object"
-                  },
-                  "type": "array"
-                }
-              }
-            },
-            "description": "Supplier rankings calculated successfully"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Calculate supplier rankings based on current data and weights",
         "tags": [
           "supplier-nominations"
         ]
