@@ -229,8 +229,6 @@ export class CreateFormulaDto {
   resultGroup?: string;
 }
 
-export class UpdateFormulaDto extends CreateFormulaDto { }
-
 // ============================================================================
 // MAIN CALCULATOR DTOS
 // ============================================================================

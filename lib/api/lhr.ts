@@ -121,12 +121,6 @@ export const lhrApi = {
     return response;
   },
 
-  getByLabourCode: async (labourCode: string): Promise<LHREntry> => {
-    const response = await apiClient.get<LHREntry>(`/labour-rates/code/${labourCode}`);
-    if (!response) throw new Error('Labour code not found');
-    return response;
-  },
-
   create: async (data: CreateLHRDto): Promise<LHREntry> => {
     const response = await apiClient.post<LHREntry>('/labour-rates', data);
     if (!response) throw new Error('Failed to create LHR record');
