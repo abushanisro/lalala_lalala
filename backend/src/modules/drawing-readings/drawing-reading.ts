@@ -18,8 +18,10 @@
  * 5: a geometric tolerance says what it is on (the dimension or the feature its frame is attached to), after its frame.
  * 6: a drawing of several sheets, or of one large sheet, is read sheet by sheet from sharp pictures and joined (drawing-sheet-reading.ts):
  *    its holes include those marked with an item number, with the thread and quantity of the item list.
+ * 7: joining the sheets, a hole called out by an item number (a threaded insert, a pin) is as deep as the item's stated length when its
+ *    callout gives none: it was read as a through hole, and drilled through the whole part.
  */
-export const DRAWING_READER_VERSION = '6';
+export const DRAWING_READER_VERSION = '7';
 
 export const PROCESS_FAMILIES = ['machining', 'sheet_metal', 'casting', 'forging', 'plastic_molding', 'other'] as const;
 export type ProcessFamily = (typeof PROCESS_FAMILIES)[number];

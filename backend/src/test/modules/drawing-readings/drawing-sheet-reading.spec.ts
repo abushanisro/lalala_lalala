@@ -129,6 +129,8 @@ describe('what the reader of the whole drawing is given', () => {
     expect(given).toContain('count it once');
     expect(given).toContain("takes its thread and size from that item's description in the item list");
     expect(given).toContain("use the item list's quantity and say so in unsure");
+    expect(given).toContain("its depthMm is the length the item's description states for the insert or pin");
+    expect(given).toContain('it is not a through hole unless its callout says THRU');
     const sheets = JSON.parse(given.slice(given.lastIndexOf('\n') + 1)) as Record<string, unknown>[];
     expect(sheets[0]).toEqual({ sheet: 1, units: 'inch', views: ['TOP VIEW', 'SECTION A-A'], itemList: [{ item: '10', description: 'INSR,THD,1/4-20 X .500 LG', qty: 13 }], holes: [] });
     expect(sheets[1]).toEqual({ sheet: 2, units: 'inch', views: ['TOP VIEW', 'SECTION A-A'], holes: [{ stated: '13X item 10', item: '10', count: 13, face: 'top', view: 'TOP VIEW' }], notes: ['DO NOT BREAK THRU'] });
