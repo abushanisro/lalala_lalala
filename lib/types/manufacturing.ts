@@ -208,6 +208,21 @@ export interface DrawingMeasure {
   holes: { diameterMm: number; count: number; depthMm: number; through: boolean; thread: string | null }[];
   working: DrawingWorking[];
   assumptions: string[];
+  /**
+   * The machined features left out of the volume because the reading lacks a size of theirs, each with the most it could take out (null:
+   * not known). Absent on a part measured before these were kept.
+   */
+  unmeasured?: { feature: string; upToMm3: number | null }[];
+}
+
+/**
+ * How far the volume worked out from a drawing may be off: the most its unmeasured features could take out together, and that as a
+ * share of the volume. Null when nothing sized was left out. The volume shown is then the most the part can be.
+ */
+export function drawingVolumeLeftOut(measure: Pick<DrawingMeasure, 'volumeMm3' | 'unmeasured'>): { upToMm3: number; share: number; features: number } | null {
+  const sized = (measure.unmeasured ?? []).filter((u): u is { feature: string; upToMm3: number } => typeof u.upToMm3 === 'number' && u.upToMm3 > 0);
+  const upToMm3 = Math.min(measure.volumeMm3, sized.reduce((sum, u) => sum + u.upToMm3, 0));
+  return sized.length > 0 && measure.volumeMm3 > 0 ? { upToMm3, share: upToMm3 / measure.volumeMm3, features: sized.length } : null;
 }
 
 export interface FlatPatternBlank {

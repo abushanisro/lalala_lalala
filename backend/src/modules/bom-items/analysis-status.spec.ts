@@ -193,13 +193,13 @@ describe('deriveAnalysisStatus: a part with only its drawing', () => {
 
   it('is analysed once its drawing is measured at the current version; before, it is not, so it is never priced from no size', () => {
     expect(deriveAnalysisStatus({ file2dPath: drawing }, 'none', 4)).toMatchObject({ cad: 'none', ready: false, missing: ['cad_features'] });
-    expect(deriveAnalysisStatus({ file2dPath: drawing, featureGraph: measured('dm_v3') }, 'none', 4)).toMatchObject({ cad: 'ready', ready: true });
+    expect(deriveAnalysisStatus({ file2dPath: drawing, featureGraph: measured('dm_v4') }, 'none', 4)).toMatchObject({ cad: 'ready', ready: true });
     expect(deriveAnalysisStatus({ file2dPath: drawing, featureGraph: measured('dm_v0') }, 'none', 4).cad).toBe('stale');
   });
 
   it('is measured again when the chosen process is costed as another family', () => {
-    expect(deriveAnalysisStatus({ file2dPath: drawing, featureGraph: measured('dm_v3'), chosenFamilyHint: 'machined' }, 'none', 4).cad).toBe('ready');
-    expect(deriveAnalysisStatus({ file2dPath: drawing, featureGraph: measured('dm_v3'), chosenFamilyHint: 'forged' }, 'none', 4).cad).toBe('stale');
+    expect(deriveAnalysisStatus({ file2dPath: drawing, featureGraph: measured('dm_v4'), chosenFamilyHint: 'machined' }, 'none', 4).cad).toBe('ready');
+    expect(deriveAnalysisStatus({ file2dPath: drawing, featureGraph: measured('dm_v4'), chosenFamilyHint: 'forged' }, 'none', 4).cad).toBe('stale');
   });
 
   it('is costed from a volume entered by hand when its drawing was never measured', () => {
@@ -266,7 +266,7 @@ describe('a machined part\'s CAM programs (user decisions 2026-12-09: cutting ti
   });
 
   it('a part with only its drawing has none and needs none: its cutting is timed by the calculators (user decision 2026-12-15)', () => {
-    const drawing = part({ file3dPath: null, file2dPath: 'p.pdf', drawingIntelligence: {}, scenarioOverrides: { location: 'India' }, featureGraph: { classification: { family: 'milled' }, summary: { drawingMeasure: { extractionVersion: 'dm_v3', volumeMm3: 1000 } } } });
+    const drawing = part({ file3dPath: null, file2dPath: 'p.pdf', drawingIntelligence: {}, scenarioOverrides: { location: 'India' }, featureGraph: { classification: { family: 'milled' }, summary: { drawingMeasure: { extractionVersion: 'dm_v4', volumeMm3: 1000 } } } });
     const status = deriveAnalysisStatus(drawing, 'none', CURRENT, true, []);
     expect(status.cam).toBe('not_required');
     expect(status.missing).not.toContain('cam_programs');

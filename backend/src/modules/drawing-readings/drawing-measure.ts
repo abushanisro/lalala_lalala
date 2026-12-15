@@ -13,8 +13,10 @@ import type { DrawingFeature, DrawingHole, DrawingShape } from './drawing-readin
 /**
  * The version of this measurement: a part measured by an earlier one is measured again (analysis-status.ts). dm_v2: machined features, a
  * blind bore. dm_v3: a through feature that breaks into the part's cavity is cut through the wall to it, not through the whole block.
+ * dm_v4: a feature that could not be measured is kept with the most it could take out (`unmeasured`), so the volume says how far it
+ * may be off instead of leaving a bore of unread depth out without a figure.
  */
-export const DRAWING_MEASURE_VERSION = 'dm_v3';
+export const DRAWING_MEASURE_VERSION = 'dm_v4';
 
 export interface DrawingHoleMeasure {
   diameterMm: number;
@@ -48,7 +50,16 @@ export interface DrawingMeasure {
   working: DrawingWorking[];
   /** What was taken where the drawing does not say (a through hole's length). */
   assumptions: string[];
+  /**
+   * The machined features that are not in the volume because the reading lacks a size of theirs, each with the most it could take out:
+   * its outline cut through the part where only its depth is missing, null where its outline is not known either. The volume above is
+   * the most the part can be; it could be less by up to the sum of these.
+   */
+  unmeasured: DrawingUnmeasured[];
 }
+
+/** A machined feature left out of the measurement: what it is, as the reading states it, and the most material it could account for. */
+export interface DrawingUnmeasured { feature: string; upToMm3: number | null }
 
 const QUARTER_PI = Math.PI / 4;
 const round = (v: number, places = 1): number => Number(v.toFixed(places));
@@ -175,12 +186,14 @@ export function measureDrawing(shape: DrawingShape, holes: readonly DrawingHole[
     measured.push({ diameterMm: hole.diameterMm, count: hole.count, depthMm: depth, through: isThrough, thread: hole.thread });
   }
   const cut: DrawingFeature[] = [];
+  const unmeasured: DrawingUnmeasured[] = [];
   const before = { volume, area, edges, working: working.length, edgeTerms: edgeTerms.length, assumptions: assumptions.length };
   const walls = throughWalls(shape, features);
   for (const [index, feature] of features.entries()) {
     const taken = featureVolume(feature, shape, walls.get(index));
     if (typeof taken === 'string') {
       assumptions.push(taken);
+      unmeasured.push({ feature: featureName(feature), upToMm3: mostItTakes(feature, shape, walls.get(index)) });
       continue;
     }
     const label = `${feature.count > 1 ? `${feature.count} × ` : ''}${feature.kind}${feature.count > 1 ? 's' : ''}${feature.stated ? ` (${feature.stated})` : ''}`;
@@ -204,12 +217,13 @@ export function measureDrawing(shape: DrawingShape, holes: readonly DrawingHole[
     assumptions.splice(before.assumptions);
     assumptions.push(`The ${cut.length} machined features read off the drawing would take out ${before.volume > 0 ? 'nearly all' : 'more than all'} of the part: they overlap or are misread, so the part is measured without them. Check them on the drawing.`);
     cut.length = 0;
+    unmeasured.length = 0;
   }
   if (!(volume > 0)) return null;
   working.push({ label: 'Sharp edges', formula: edgeTerms.join(' + '), value: round(edges), unit: 'mm' });
   return {
     extractionVersion: DRAWING_MEASURE_VERSION, shape, volumeMm3: round(volume, 2), surfaceAreaMm2: round(area, 2), sharpEdgeLengthMm: round(edges, 2), box: form.box, holes: measured,
-    features: cut, working, assumptions,
+    features: cut, working, assumptions, unmeasured,
   };
 }
 
@@ -229,10 +243,22 @@ function thicknessAcross(shape: DrawingShape, face: DrawingFeature['face']): num
  * pocket, keyway: length x width x depth, less what its four inside corners of radius r keep ((4 − π) r² x depth); slot: its ends rounded to
  * its width; step: open on an edge, so it adds no wall area; flat: length x width x depth; groove: round the largest diameter.
  */
+const featureName = (f: DrawingFeature): string => `${f.count > 1 ? `${f.count} ` : 'A '}${f.kind}${f.count > 1 ? 's' : ''}${f.stated ? ` (${f.stated})` : ''}`;
+
+/**
+ * The most a feature the reading gives no depth for could take out: its outline cut through the part (through the wall to the cavity
+ * where it breaks into one). Null when its outline is not known either, or it is of a kind that is not measured at all.
+ */
+function mostItTakes(f: DrawingFeature, shape: DrawingShape, wall?: ThroughWall): number | null {
+  if (f.kind === 'other' || f.kind === 'groove' || f.lengthMm == null || f.widthMm == null || f.depthMm != null) return null;
+  const through = featureVolume({ ...f, through: true }, shape, wall);
+  return typeof through === 'string' ? null : round(through.volume * f.count);
+}
+
 function featureVolume(
   f: DrawingFeature, shape: DrawingShape, wall?: ThroughWall,
 ): { volume: number; formula: string; area: number; areaFormula: string; edges: number; depth: number; assumption: string | null } | string {
-  const what = `${f.count > 1 ? `${f.count} ` : 'A '}${f.kind}${f.count > 1 ? 's' : ''}${f.stated ? ` (${f.stated})` : ''}`;
+  const what = featureName(f);
   if (f.kind === 'other') return `${what}: not measured, it is not a pocket, bore, slot, step, keyway, flat or groove.`;
   let depth = f.depthMm;
   let assumption: string | null = null;
