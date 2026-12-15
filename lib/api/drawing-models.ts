@@ -180,3 +180,62 @@ export function useDrawingModelActions(itemId: string | undefined) {
   const approve = useMutation({ mutationFn: async () => drawingModelsApi.approve(await part()), onSuccess: settled });
   return { build, approve };
 }
+
+/**
+ * Where a part's geometry comes from (backend modules/drawing-readings/geometry-state.ts). It is not stored: it follows from the part's
+ * files and from the builds of its drawing that were made its model, so it is always what those records say.
+ *   native         the customer's own CAD model (or board files);
+ *   reconstructed  a solid built from the part's drawing: verified against it, or approved by an engineer (who, and when);
+ *   drawing_only   no solid: the part is read and costed from its drawing;
+ *   none           neither a model nor a drawing.
+ * No part is ever "estimated": nothing makes a shape from pixels or from a guess.
+ */
+export interface GeometryState {
+  state: 'native' | 'reconstructed' | 'drawing_only' | 'none';
+  /** One sentence, as the server words it. */
+  says: string;
+  reconstruction: {
+    buildId: string;
+    /** unsupported: the build's record shows neither a passed check nor an approval. */
+    validation: 'verified' | 'approved' | 'unsupported';
+    builder: string | null;
+    verifier: string | null;
+    unit: 'mm' | 'inch' | null;
+    unitConverted: boolean;
+    approvedBy: { id: string; name: string | null } | null;
+    approvedAt: string | null;
+    adoptedAt: string | null;
+    /** False: the part's drawing was replaced after this solid was built from the earlier one. */
+    fromCurrentDrawing: boolean;
+  } | null;
+}
+
+/** Under ['bom-items']: a new file, an approval or an adoption refreshes it with the part. */
+export const geometryStateKey = (itemId: string | undefined) => ['bom-items', itemId, 'geometry'] as const;
+
+export function useGeometryState(itemId: string | undefined) {
+  return useQuery({
+    queryKey: geometryStateKey(itemId),
+    queryFn: () => (itemId ? apiClient.get<GeometryState>(`/drawing-readings/parts/${itemId}/geometry`) : Promise.reject(new Error('No part to ask about.'))),
+    enabled: useAuthEnabledWith(!!itemId),
+    staleTime: 30_000,
+  });
+}
+
+/**
+ * The few words a part's page shows for its geometry, and the sentence behind them. `attention`: something a person should look at (a
+ * solid whose record does not support it, or one built from a drawing that was since replaced). Null: nothing to show.
+ */
+export function geometryChip(geometry: GeometryState | null | undefined): { label: string; detail: string; attention: boolean } | null {
+  if (!geometry || geometry.state === 'none') return null;
+  if (geometry.state === 'native') return { label: 'CAD model', detail: geometry.says, attention: false };
+  if (geometry.state === 'drawing_only') return { label: 'Drawing only', detail: geometry.says, attention: false };
+  const built = geometry.reconstruction;
+  const label = built?.validation === 'approved' ? 'Model from drawing: approved' : built?.validation === 'verified' ? 'Model from drawing: verified' : 'Model from drawing: not validated';
+  const extra = [
+    built?.unitConverted ? 'Its sizes were converted from inches.' : null,
+    built && !built.fromCurrentDrawing ? "The part's drawing was replaced since: this model is of the earlier drawing." : null,
+    built?.builder || built?.verifier ? `Builder ${built.builder ?? 'unknown'}, checker ${built.verifier ?? 'unknown'}.` : null,
+  ].filter((line): line is string => line !== null);
+  return { label, detail: [geometry.says, ...extra].join(' '), attention: built?.validation === 'unsupported' || built?.fromCurrentDrawing === false };
+}

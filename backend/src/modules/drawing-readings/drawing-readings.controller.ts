@@ -5,6 +5,7 @@ import { memoryStorage } from 'multer';
 
 import { MAX_DRAWING_BYTES } from './drawing-reading';
 import type { DrawingModelView } from './drawing-model';
+import type { GeometryState } from './geometry-state';
 import { DrawingModelsService } from './drawing-models.service';
 import { DrawingReadingsService, type DrawingReadingResult, type DrawingSizesResult } from './drawing-readings.service';
 import { PartDrawingReadService } from './part-drawing-read.service';
@@ -95,6 +96,18 @@ export class DrawingReadingsController {
     @SpentOn() spentOn: AiSubject,
   ) {
     return this.partReads.interpret(id, { userId: user.id, organizationId, accessToken: token, spentOn });
+  }
+
+  /** Where the part's geometry comes from: its own CAD model, a solid built from its drawing (verified, or approved by whom and when), or its drawing alone. */
+  @Get('parts/:id/geometry')
+  @OrgRole('viewer')
+  @ApiOperation({ summary: "Where a part's geometry comes from: native (its own CAD model), reconstructed (built from its drawing: verified or approved, with the build and the approver), or drawing_only." })
+  partGeometry(
+    @Param('id') id: string,
+    @CurrentUser() user: { id: string },
+    @AccessToken() token: string,
+  ): Promise<GeometryState> {
+    return this.models.geometryOf(id, { userId: user.id, accessToken: token });
   }
 
   /** The latest solid built from the part's PDF drawing: building, verified, waiting for an engineer, or why none was built. Null: none. */

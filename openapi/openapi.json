@@ -20063,6 +20063,35 @@
         ]
       }
     },
+    "/api/v1/drawing-readings/parts/{id}/geometry": {
+      "get": {
+        "operationId": "DrawingReadingsController_partGeometry_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Where a part's geometry comes from: native (its own CAD model), reconstructed (built from its drawing: verified or approved, with the build and the approver), or drawing_only.",
+        "tags": [
+          "Drawing readings"
+        ]
+      }
+    },
     "/api/v1/drawing-readings/parts/{id}/interpretation": {
       "post": {
         "operationId": "DrawingReadingsController_interpretPart_v1",
