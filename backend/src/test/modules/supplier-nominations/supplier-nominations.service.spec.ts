@@ -1,4 +1,4 @@
-import { BadRequestException, InternalServerErrorException, NotFoundException } from '@nestjs/common';
+import { InternalServerErrorException, NotFoundException } from '@nestjs/common';
 import { SupplierNominationsService } from '../../../modules/supplier-nominations/supplier-nominations.service';
 import { NominationType } from '../../../modules/supplier-nominations/dto/supplier-nomination.dto';
 import { fakeClient } from '../../support/fake-db-client';
@@ -62,18 +62,6 @@ describe('SupplierNominationsService.getFactorWeights', () => {
     );
     await expect(service(client).getFactorWeights('u1', 'n1', 'token'))
       .resolves.toEqual({ costFactor: 0, developmentCostFactor: 50, leadTimeFactor: 50 });
-  });
-});
-
-describe('SupplierNominationsService.updateCostAnalysis', () => {
-  const components = [{ costComponent: 'Net Price/unit', baseValue: 1, vendorValues: [{ vendorId: 'v1', numericValue: 2 }] }];
-
-  it('fails as a whole when the database rejects the batch', async () => {
-    const { client } = fakeClient(
-      () => ({ data: { id: 'n1' }, error: null }),
-      () => ({ data: null, error: { message: 'vendor v1 has no value for cost component "Net Price/unit"' } }),
-    );
-    await expect(service(client).updateCostAnalysis('u1', 'n1', { components } as any, 'token')).rejects.toThrow(BadRequestException);
   });
 });
 

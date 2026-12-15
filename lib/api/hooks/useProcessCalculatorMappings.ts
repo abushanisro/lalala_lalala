@@ -91,10 +91,6 @@ const processCalculatorMappingsApi = {
     return { ...first, mappings };
   },
 
-  getOne: async (id: string) => {
-    return apiClient.get<ProcessCalculatorMapping>(`/processes/calculator-mappings/${id}`);
-  },
-
   create: async (data: CreateProcessCalculatorMappingDto) => {
     return apiClient.post<ProcessCalculatorMapping>('/processes/calculator-mappings', data);
   },

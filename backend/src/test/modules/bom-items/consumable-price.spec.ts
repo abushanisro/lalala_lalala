@@ -74,7 +74,7 @@ describe('BomItemCostingService.waterjetNozzleRate', () => {
   function serviceWithNozzle(nozzle: { costPerHr: number; dataFound: boolean }) {
     const smLookup = { getWaterjetNozzleCostPerHr: async () => nozzle };
     const deps = Array.from({ length: 15 }, () => ({}));
-    return new (BomItemCostingService as any)({}, {}, {}, {}, {}, {}, {}, {}, smLookup, ...deps) as any;
+    return new (BomItemCostingService as any)({}, {}, {}, {}, {}, {}, {}, smLookup, ...deps) as any;
   }
 
   it("converts the nozzle's USD rate into the costing currency", async () => {

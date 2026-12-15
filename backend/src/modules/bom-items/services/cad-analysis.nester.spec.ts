@@ -35,7 +35,7 @@ const pythonAnswer = {
 };
 
 describe('CADAnalysisService.computeTrueNest with NESTING_ENGINE=rust', () => {
-  const service = new CADAnalysisService({} as never, {} as never);
+  const service = new CADAnalysisService({} as never);
 
   beforeEach(() => {
     process.env.NESTING_ENGINE = 'rust';

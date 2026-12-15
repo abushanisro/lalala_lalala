@@ -23,7 +23,7 @@ function idParams(): { method: string; path: string; checked: boolean }[] {
 
 describe('BOM item routes', () => {
   it('find the routes that take an id', () => {
-    expect(idParams().length).toBeGreaterThanOrEqual(57);
+    expect(idParams().length).toBeGreaterThanOrEqual(47);
   });
 
   it('check every BOM item id is a UUID before it reaches the database', () => {

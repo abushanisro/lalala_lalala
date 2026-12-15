@@ -12,7 +12,6 @@ import type { FeatureToleranceService } from '../../../modules/bom-items/service
 import type { SheetMetalCatalogOperationsService } from '../../../modules/bom-items/costing/sheet-metal/operation/catalog-operations.service';
 import { BOMItemsService } from '../../../modules/bom-items/bom-items.service';
 import { BomItemCostingService } from '../../../modules/bom-items/bom-item-costing.service';
-import { type BlankOptimizerService } from '../../../modules/bom-items/costing/sheet-metal/machine/blank-optimizer.service';
 import { type SheetMetalLookupService } from '../../../modules/bom-items/costing/sheet-metal/lookup/sheet-metal-lookup.service';
 import { type MachiningLookupService } from '../../../modules/bom-items/costing/machining/lookup/machining-lookup.service';
 import { type CADAnalysisService } from '../../../modules/bom-items/services/cad-analysis.service';
@@ -32,7 +31,6 @@ function buildService() {
     {} as never, // NestingCostService
     {} as unknown as DatabaseService,
     {} as unknown as InspectionKnowledgeService,
-    {} as unknown as BlankOptimizerService,
     {} as unknown as SheetMetalLookupService,
     {} as unknown as MachiningLookupService,
     {} as unknown as ExchangeRateService,
