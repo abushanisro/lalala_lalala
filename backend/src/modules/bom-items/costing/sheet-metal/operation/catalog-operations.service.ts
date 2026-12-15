@@ -23,6 +23,9 @@ import { resolveCatalogOperations, type SheetMetalFeature } from './catalog-oper
  * Display and trace only: no cost is changed. Missing data leaves a line
  * without catalogOperations and says why in the returned warnings.
  */
+/** Most occurrences built for one thread size; a stored callout can name any number, and a part has nowhere near this many tapped holes. */
+export const MAX_THREAD_OCCURRENCES = 5000;
+
 @Injectable()
 export class SheetMetalCatalogOperationsService {
   private readonly logger = new Logger(SheetMetalCatalogOperationsService.name);
@@ -52,7 +55,7 @@ export class SheetMetalCatalogOperationsService {
         id: `thread_${t.size}`,
         feature_type: 'SimpleHole',
         variant: 'tapped',
-        occurrences: Array.from({ length: t.count }, () => ({ face_ids: [] as number[] })),
+        occurrences: Array.from({ length: Math.min(Math.floor(t.count), MAX_THREAD_OCCURRENCES) }, () => ({ face_ids: [] as number[] })),
       })),
     ];
     if (features.length === 0 || lines.length === 0) return [];

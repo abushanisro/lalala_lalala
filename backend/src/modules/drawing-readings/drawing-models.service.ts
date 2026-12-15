@@ -8,7 +8,8 @@ import {
   BUILD_STALE_MS, DRAWING_MODEL_COLUMNS, buildRefusal, builtStatus, drawingModelView, stepFileName, unitsConfirmed,
   type DrawingModelRow, type DrawingModelStatus, type DrawingModelView, type EngineBuild,
 } from './drawing-model';
-import { geometryStateOf, type AdoptedBuild, type GeometryState } from './geometry-state';
+import type { GeometryState } from './geometry-state';
+import { readGeometryState } from './geometry-state.read';
 import type { AiCaller } from '../../common/ai/ai-budget.service';
 import { AuditService } from '../../common/audit/audit.service';
 import { DatabaseService } from '../../common/database/database.service';
@@ -82,21 +83,11 @@ export class DrawingModelsService {
    */
   async geometryOf(id: string, caller: Pick<Caller, 'userId' | 'accessToken'>): Promise<GeometryState> {
     const item = await this.items.findOne(id, caller.userId, caller.accessToken); // a part of another organization is "not found"
-    const { data, error } = await this.database.getUserClient(caller.accessToken).from('drawing_models')
-      .select('id, status, drawing_path, builder_version, verifier_version, verification, step_path, approved_by, approved_at, adopted_at')
-      .eq('bom_item_id', id).not('adopted_at', 'is', null);
-    if (error) throw new InternalServerErrorException('The part\'s solids from its drawing could not be read.');
-    const adopted = (data ?? []) as unknown as AdoptedBuild[];
-    return geometryStateOf(item, adopted, await this.approverNames(adopted, caller.accessToken));
-  }
-
-  /** The display names of the people who approved these builds. A name that cannot be read is left out: the state then says "an engineer". */
-  private async approverNames(adopted: readonly AdoptedBuild[], token: string): Promise<Map<string, string>> {
-    const ids = [...new Set(adopted.flatMap(row => (row.approved_by ? [row.approved_by] : [])))];
-    if (ids.length === 0) return new Map();
-    const { data, error } = await this.database.getUserClient(token).from('user_profiles').select('user_id, display_name').in('user_id', ids);
-    if (error) return new Map();
-    return new Map(((data ?? []) as Array<{ user_id: string; display_name: string | null }>).flatMap(p => (p.display_name ? [[p.user_id, p.display_name] as const] : [])));
+    try {
+      return await readGeometryState(this.database.getUserClient(caller.accessToken), item);
+    } catch {
+      throw new InternalServerErrorException('The part\'s solids from its drawing could not be read.');
+    }
   }
 
   /** Starts a build of the part's solid from its stored drawing; answers at once with the build `building`. */

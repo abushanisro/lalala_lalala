@@ -87,6 +87,12 @@ function angleDeg(a: Vec, b: Vec): number {
   return (Math.acos(d) * 180) / Math.PI;
 }
 
+/** Whether two directions are within `tolDeg` of each other: the same test as angleDeg(a, b) <= tolDeg, without the arc cosine. */
+function withinDeg(a: Vec, b: Vec, tolDeg: number): boolean {
+  const d = Math.min(1, Math.max(-1, a[0] * b[0] + a[1] * b[1] + a[2] * b[2]));
+  return d >= Math.cos((tolDeg * Math.PI) / 180);
+}
+
 const neg = (v: Vec): Vec => [-v[0], -v[1], -v[2]];
 const cross = (a: Vec, b: Vec): Vec => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 
@@ -96,11 +102,16 @@ const cross = (a: Vec, b: Vec): Vec => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] -
  * not to the axes the part happens to be modelled in: a part drawn tilted in its CAD file needs no oblique setup.
  */
 function principalDirections(axes: Vec[], tolDeg: number): Vec[] {
-  const sameLine = (a: Vec, b: Vec) => angleDeg(a, b) <= tolDeg || angleDeg(a, neg(b)) <= tolDeg;
+  const sameLine = (a: Vec, b: Vec) => withinDeg(a, b, tolDeg) || withinDeg(a, neg(b), tolDeg);
   const lines: Array<{ dir: Vec; count: number }> = [];
+  const exact = new Map<string, { dir: Vec; count: number }>();
   for (const v of axes) {
-    const line = lines.find((l) => sameLine(l.dir, v));
-    if (line) line.count += 1; else lines.push({ dir: v, count: 1 });
+    const key = v.map((c) => c.toFixed(4)).join(',');
+    const seen = exact.get(key);
+    if (seen) { seen.count += 1; continue; }
+    // Only the first MAX_SETUP_AXES different directions are compared with each other.
+    const line = exact.size < MAX_SETUP_AXES ? lines.find((l) => sameLine(l.dir, v)) : lines[0];
+    if (line) { line.count += 1; exact.set(key, line); } else { const fresh = { dir: v, count: 1 }; lines.push(fresh); exact.set(key, fresh); }
   }
   const byCount = [...lines].sort((a, b) => b.count - a.count);
   const first = byCount[0]?.dir;
@@ -109,6 +120,10 @@ function principalDirections(axes: Vec[], tolDeg: number): Vec[] {
   const frame = second ? [first, second, unit(cross(first, second))!] : [first];
   return frame.flatMap((d) => [d, neg(d)]);
 }
+
+/** Most tool directions read from one part, and most setups kept: far above any real part, and what keeps the work for a crafted feature graph small. */
+export const MAX_SETUP_AXES = 2000;
+export const MAX_SETUPS = 300;
 
 /** The engine rounds tool_axis components to this step (feature contract). */
 const ENGINE_AXIS_ROUNDING = 1e-4;
@@ -134,15 +149,23 @@ export function partSetups(features: ReadonlyArray<AxisFeatureLike> | null | und
     });
   }
   const tol = rule.allowedAngleDeviationDeg + ENGINE_ROUNDING_NOISE_DEG;
-  const same = (a: Vec, b: Vec) => angleDeg(a, b) <= tol;
+  const same = (a: Vec, b: Vec) => withinDeg(a, b, tol);
   const setups: Array<{ axis: Vec; members: PartSetup['members'] }> = [];
-  const join = (r: Ref, fits: (axis: Vec) => boolean) => {
-    const setup = setups.find((s) => fits(s.axis));
-    const member = { featureId: r.featureId, occurrenceIndex: r.occurrenceIndex };
-    if (setup) setup.members.push(member); else setups.push({ axis: r.v, members: [member] });
+  // Instances on one and the same line (to the engine's rounding) go to the same setup, found once: the work grows with the number of
+  // different directions, which is kept to MAX_SETUPS, and not with the number of instances.
+  const placed = new Map<string, { axis: Vec; members: PartSetup['members'] } | null>();
+  const join = (r: Ref, kind: 'one' | 'both', fits: (axis: Vec) => boolean) => {
+    const key = `${kind}:${r.v.map((c) => c.toFixed(4)).join(',')}`;
+    let setup = placed.get(key);
+    if (setup === undefined) {
+      setup = setups.find((s) => fits(s.axis)) ?? null;
+      if (!setup && setups.length < MAX_SETUPS) { setup = { axis: r.v, members: [] }; setups.push(setup); }
+      placed.set(key, setup);
+    }
+    setup?.members.push({ featureId: r.featureId, occurrenceIndex: r.occurrenceIndex });
   };
-  for (const r of one) join(r, (axis) => same(axis, r.v));
-  for (const r of both) join(r, (axis) => same(axis, r.v) || same(axis, neg(r.v)));
+  for (const r of one) join(r, 'one', (axis) => same(axis, r.v));
+  for (const r of both) join(r, 'both', (axis) => same(axis, r.v) || same(axis, neg(r.v)));
 
   const principal = principalDirections([...one, ...both].map((r) => r.v), tol);
   // With one principal line only, a setup square to it is perpendicular too (it would have defined the second line).
@@ -188,7 +211,7 @@ const sides = (n: number) => `${n} side${n === 1 ? '' : 's'}`;
  * Whether a fixture exists that holds the part so is not read here.
  */
 export function clampingsOnMill(approaches: readonly SetupApproach[], machineClass: string, toleranceDeg: number): MillClampings | null {
-  const axes = approaches.map((a) => unit(a.axis)).filter((v): v is Vec => v !== null);
+  const axes = approaches.slice(0, MAX_SETUPS).map((a) => unit(a.axis)).filter((v): v is Vec => v !== null);
   // The line square to two sides, once per pair that is not on one line.
   const squareLines = axes.flatMap((a, i) => axes.slice(i + 1).flatMap((b) => { const line = unit(cross(a, b)); return line ? [line] : []; }));
   const n = axes.length;

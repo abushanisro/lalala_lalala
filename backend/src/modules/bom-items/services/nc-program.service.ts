@@ -156,6 +156,9 @@ export class NcProgramService {
     // One generation per part and machine at a time. Opening a part started up to three for it at once (the CAM panel, the analysis
     // run, an Apply): the engine runs two heavy jobs at a time, so they queued behind each other and the analysis, and were refused
     // as busy (2026-12-10). A request for one already under way waits for that one and gets its programs.
+    // The caller must be able to open the part before it may join a generation already under way: the shared promise holds the
+    // programs of whoever started it.
+    await this.bomItems.findOne(input.id, input.userId, input.token);
     const key = `${input.id}:${machineId ?? ''}`;
     const under = this.generating.get(key);
     if (under) return under;

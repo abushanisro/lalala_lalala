@@ -139,6 +139,15 @@ export class FileStorageService {
   }
 
   /**
+   * The Content-Type the object is stored with. The client's claim is kept only when it is one this kind of file is allowed to have
+   * (so a PDF still opens as a PDF); anything else, such as text/html on a model or NC upload, is stored as plain bytes.
+   */
+  private storedContentType(claimed: string | undefined, fileType: StoredFileType): string {
+    const allowed = fileType === '2d' ? this.ALLOWED_2D_TYPES : fileType === '3d' || fileType === 'blank' ? this.ALLOWED_3D_TYPES : [];
+    return claimed && allowed.includes(claimed) ? claimed : 'application/octet-stream';
+  }
+
+  /**
    * Calculate SHA-256 checksum for file integrity
    */
   private calculateChecksum(buffer: Buffer): string {
@@ -205,7 +214,7 @@ export class FileStorageService {
 
     try {
       await this.store.put(this.BUCKET_NAME, storagePath, uploadBuffer, {
-        contentType: shouldCompress ? 'application/octet-stream' : file.mimetype,
+        contentType: shouldCompress ? 'application/octet-stream' : this.storedContentType(file.mimetype, fileType),
         upsert: false,
       });
 

@@ -168,16 +168,23 @@ export class QualityInspectionService {
 
     this.logger.log(`Updating inspection ${id} (user ${userId})`);
 
-    const { data, error } = await this.db()
+    // A decided inspection is changed only by resetInspectionStatus (which also removes its approved items). The status is part of the
+    // update's condition, so a decision made after the read above cannot be overwritten either.
+    const { data: rows, error } = await this.db()
       .from('quality_inspections')
       .update(updateData)
       .eq('id', id)
-      .select('*')
-      .single();
+      .in('status', [InspectionStatus.PLANNED, InspectionStatus.IN_PROGRESS, InspectionStatus.COMPLETED])
+      .select('*');
 
     if (error) {
       this.logger.error(`Failed to update inspection ${id}: ${error.code} ${error.message}`);
       throw qualityDbError(error, 'update the inspection');
+    }
+    const data = rows?.[0];
+    if (!data) {
+      await this.getInspectionById(id, userId); // not found or not visible: the usual error
+      throw new ConflictException('A decided inspection is not edited: reset it first.');
     }
 
     return this.mapToResponseDto(data);

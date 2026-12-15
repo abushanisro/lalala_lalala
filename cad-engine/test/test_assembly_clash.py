@@ -47,13 +47,13 @@ def _assembly(tmp_path, placements, name="top.step", extra=None) -> str:
     return _write(doc, str(tmp_path / name))
 
 
-def _report(path):
-    return check_interference(read_assembly(path))
+def _report(path, contacts=False):
+    return check_interference(read_assembly(path), contacts_wanted=contacts)
 
 
 def test_two_overlapping_parts_interfere_by_the_volume_they_share(tmp_path):
     r = _report(_assembly(tmp_path, [_loc(0), _loc(5)]))
-    assert r["status"] == "complete" and r["version"] == "clash_1"
+    assert r["status"] == "complete" and r["version"] == "clash_2"
     (hit,) = r["interferences"]
     assert hit["volume_mm3"] == pytest.approx(5 * 20 * 30, rel=1e-6)
     assert hit["centre_mm"] == pytest.approx([7.5, 10, 15])
@@ -62,14 +62,20 @@ def test_two_overlapping_parts_interfere_by_the_volume_they_share(tmp_path):
 
 
 def test_parts_that_share_a_face_touch_and_do_not_interfere(tmp_path):
+    r = _report(_assembly(tmp_path, [_loc(0), _loc(10)]), contacts=True)
+    assert r["interferences"] == [] and r["contacts_measured"] is True
+    assert r["pairs"]["contact"] == 1 and len(r["contacts"]) == 1 and r["pairs"]["no_shared_volume"] == 1
+
+
+def test_without_contacts_asked_a_pair_sharing_no_volume_is_counted_as_that_and_contact_is_not_measured(tmp_path):
     r = _report(_assembly(tmp_path, [_loc(0), _loc(10)]))
-    assert r["interferences"] == []
-    assert r["pairs"]["contact"] == 1 and len(r["contacts"]) == 1
+    assert r["contacts_measured"] is False and r["contacts"] == []
+    assert r["pairs"] == {"apart_by_box": 0, "compared": 1, "no_shared_volume": 1, "contact": None, "clear": None, "failed": 0}
 
 
 def test_parts_apart_are_ruled_out_by_their_boxes(tmp_path):
     r = _report(_assembly(tmp_path, [_loc(0), _loc(50)]))
-    assert r["interferences"] == [] and r["pairs"] == {"apart_by_box": 1, "compared": 0, "contact": 0, "clear": 0, "failed": 0}
+    assert r["interferences"] == [] and r["pairs"] == {"apart_by_box": 1, "compared": 0, "no_shared_volume": 0, "contact": None, "clear": None, "failed": 0}
 
 
 def test_a_turned_placement_is_applied_before_its_move(tmp_path):
@@ -155,3 +161,69 @@ def test_a_pair_the_kernel_cannot_compare_is_reported_by_an_id_and_the_rest_stil
     (failed,) = r["failed_pairs"]
     assert failed["detail"].startswith("Comparing two parts for interference failed (error ") and "secret" not in failed["detail"]
     assert r["status"] == "partial" and r["pairs"]["failed"] == 1
+
+
+# ── An assembly described as a tree of part files (a BOM whose assembly file is not kept) ─────────────────────────────────────────
+
+def _part_file(tmp_path, name="box.step", size=BOX) -> str:
+    from OCC.Core.IFSelect import IFSelect_RetDone
+    from OCC.Core.STEPControl import STEPControl_AsIs, STEPControl_Writer
+    writer = STEPControl_Writer()
+    writer.Transfer(BRepPrimAPI_MakeBox(*size).Shape(), STEPControl_AsIs)
+    path = str(tmp_path / name)
+    assert writer.Write(path) == IFSelect_RetDone
+    return path
+
+
+def _at_x(x):
+    return [1, 0, 0, 0, 1, 0, 0, 0, 1, x, 0, 0]
+
+
+def test_a_tree_of_part_files_places_them_and_finds_the_overlap(tmp_path):
+    from shared.assembly_clash import tree_interference_report
+    files = {"box.step": _part_file(tmp_path)}
+    tree = {"name": "Top", "kind": "assembly", "children": [
+        {"name": "Sub", "kind": "assembly", "placements": [_at_x(0), _at_x(5)], "children": [{"name": "Box", "kind": "part", "file": "box.step"}]},
+    ]}
+    r = tree_interference_report(tree, files)
+    (hit,) = r["interferences"]
+    assert hit["volume_mm3"] == pytest.approx(3000, rel=1e-6)
+    assert {hit["a"]["path"], hit["b"]["path"]} == {"Top > Sub #1 > Box", "Top > Sub #2 > Box"}
+    assert r["status"] == "complete"
+
+
+def test_a_part_whose_file_was_not_sent_is_listed_and_nothing_stands_in_for_it(tmp_path):
+    from shared.assembly_clash import tree_interference_report
+    tree = {"name": "Top", "kind": "assembly", "children": [
+        {"name": "Box", "kind": "part", "file": "box.step", "placements": [_at_x(0), _at_x(50)]},
+        {"name": "Bracket", "kind": "part", "file": "bracket.step"},
+    ]}
+    r = tree_interference_report(tree, {"box.step": _part_file(tmp_path)})
+    assert r["status"] == "partial"
+    assert [(p["name"], p["reason"]) for p in r["skipped_parts"]] == [("Bracket", "no_file")]
+    assert r["instances"] == 2 and r["interferences"] == []
+
+
+@pytest.mark.parametrize("tree, says", [
+    ({"name": "Top", "kind": "thing"}, "kind must be"),
+    ({"name": "Top", "kind": "part", "file": "x.step", "placements": [[1, 2, 3]]}, "12 finite numbers"),
+    ([1, 2], "must be an object"),
+])
+def test_a_tree_that_cannot_be_read_is_refused_with_why(tree, says):
+    from shared.assembly_clash import TreeError, tree_interference_report
+    with pytest.raises(TreeError, match=says):
+        tree_interference_report(tree, {})
+
+
+def test_tree_endpoint(tmp_path):
+    path = _part_file(tmp_path)
+    tree = {"name": "Top", "kind": "assembly", "children": [{"name": "Box", "kind": "part", "file": "box.step", "placements": [_at_x(0), _at_x(5)]}]}
+    headers = {"X-API-Key": main._CAD_API_KEY}
+    with TestClient(main.app) as client:
+        with open(path, "rb") as f:
+            body = f.read()
+        ok = client.post("/assembly/interference/tree", files=[("files", ("box.step", body, "application/step"))], data={"tree": json.dumps(tree)}, headers=headers)
+        bad = client.post("/assembly/interference/tree", files=[("files", ("box.step", body, "application/step"))], data={"tree": "{"}, headers=headers)
+        wrong = client.post("/assembly/interference/tree", files=[("files", ("box.step", body, "application/step"))], data={"tree": json.dumps({"kind": "x"})}, headers=headers)
+    assert ok.status_code == 200 and len(ok.json()["interferences"]) == 1
+    assert bad.status_code == 400 and wrong.status_code == 400

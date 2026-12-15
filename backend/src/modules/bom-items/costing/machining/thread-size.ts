@@ -8,7 +8,12 @@ const INCH_MM = 25.4;
 const r3 = (n: number) => Math.round(n * 1000) / 1000;
 
 const FRACTION = /^(\d{1,2})\/(\d{1,2})-(\d{1,3})\b/;
-const NUMBERED = /^#(\d{1,2})-(\d{1,3})\b/;
+// A number size is written with or without its sign ("#10-32", "10-32"); the series ends at #12 (ASME B1.1), so "14-20" is no thread size.
+const NUMBER_SIZE = /^#?(\d{1,2})-(\d{1,3})\b/;
+const numberSize = (s: string): RegExpExecArray | null => {
+  const read = NUMBER_SIZE.exec(s);
+  return read && Number(read[1]) <= 12 ? read : null;
+};
 
 /**
  * A thread size's nominal (major) diameter in mm: a metric M size's number; a UN fraction's inches (1/4-20: 6.35 mm); a UN number size's
@@ -20,7 +25,7 @@ export function nominalThreadDiameterMm(size: string): number | null {
   if (metric) return Number(metric[1]);
   const fraction = FRACTION.exec(s);
   if (fraction && Number(fraction[2]) > 0 && Number(fraction[1]) > 0) return r3((Number(fraction[1]) / Number(fraction[2])) * INCH_MM);
-  const numbered = NUMBERED.exec(s);
+  const numbered = numberSize(s);
   if (numbered) return r3((0.06 + 0.013 * Number(numbered[1])) * INCH_MM);
   return null;
 }
@@ -38,7 +43,7 @@ export interface UnifiedThreadSize {
 export function unifiedThreadSize(size: string): UnifiedThreadSize | null {
   const s = size.trim().toUpperCase();
   const fraction = FRACTION.exec(s);
-  const numbered = fraction ? null : NUMBERED.exec(s);
+  const numbered = fraction ? null : numberSize(s);
   const read = fraction ?? numbered;
   if (!read) return null;
   const tpi = Number(fraction ? fraction[3] : read[2]);

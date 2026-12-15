@@ -12,6 +12,9 @@ import { BomItemCostDto, BomItemCostSummaryDto, UpdateBomItemCostDto } from '../
 import { snakeCase } from 'snake-case';
 import { camelCase } from 'camel-case';
 
+/** Deepest BOM nesting the cost walks follow; a parent loop in stored data ends there instead of running on. */
+export const MAX_BOM_TREE_DEPTH = 100;
+
 @Injectable()
 export class BomItemCostService {
   constructor(
@@ -353,7 +356,9 @@ export class BomItemCostService {
   /**
    * Recursively recalculate costs for all parents up the tree
    */
-  async recalculateParentCosts(bomItemId: string, userId: string, accessToken: string, organizationId?: string): Promise<void> {
+  async recalculateParentCosts(bomItemId: string, userId: string, accessToken: string, organizationId?: string, seen: ReadonlySet<string> = new Set()): Promise<void> {
+    // A parent loop in the stored BOM ends the walk instead of repeating it forever.
+    if (seen.has(bomItemId) || seen.size >= MAX_BOM_TREE_DEPTH) return;
     // Get parent item
     const { data: item, error } = await this.databaseService
       .getClient(accessToken)
@@ -372,7 +377,7 @@ export class BomItemCostService {
     await this.recalculateCost(parentItemId, userId, accessToken, organizationId);
 
     // Recursively recalculate grandparents
-    await this.recalculateParentCosts(parentItemId, userId, accessToken, organizationId);
+    await this.recalculateParentCosts(parentItemId, userId, accessToken, organizationId, new Set([...seen, bomItemId]));
   }
 
   /**
@@ -442,7 +447,7 @@ export class BomItemCostService {
   /**
    * Get cost hierarchy for a BOM item
    */
-  async getCostHierarchy(bomItemId: string, userId: string, accessToken: string): Promise<BomItemCostSummaryDto> {
+  async getCostHierarchy(bomItemId: string, userId: string, accessToken: string, above: ReadonlySet<string> = new Set()): Promise<BomItemCostSummaryDto> {
     // Get item details
     const { data: item, error: itemError } = await this.databaseService
       .getClient(accessToken)
@@ -486,10 +491,11 @@ export class BomItemCostService {
       childrenCount: children?.length || 0,
     };
 
-    // Get children recursively
-    if (children && children.length > 0) {
+    // Get children recursively (not below a part already on this path, nor deeper than the limit)
+    if (children && children.length > 0 && !above.has(bomItemId) && above.size < MAX_BOM_TREE_DEPTH) {
+      const path = new Set([...above, bomItemId]);
       summary.children = await Promise.all(
-        children.map(child => this.getCostHierarchy(child.id, userId, accessToken))
+        children.map(child => this.getCostHierarchy(child.id, userId, accessToken, path))
       );
     }
 
@@ -521,7 +527,10 @@ export class BomItemCostService {
     parentItemId: string,
     userId: string,
     accessToken: string,
+    above: ReadonlySet<string> = new Set(),
   ): Promise<BomItemCostSummaryDto[]> {
+    if (above.has(parentItemId) || above.size >= MAX_BOM_TREE_DEPTH) return [];
+    const path = new Set([...above, parentItemId]);
     // Get children with cost data
     const { data: childCosts, error } = await this.databaseService
       .getClient(accessToken)
@@ -553,7 +562,7 @@ export class BomItemCostService {
       if (!item) continue;
 
       // Recursively get grandchildren
-      const grandchildren = await this.getChildrenCostSummary(item.id, userId, accessToken);
+      const grandchildren = await this.getChildrenCostSummary(item.id, userId, accessToken, path);
 
       children.push({
         bomItemId: item.id,

@@ -15875,6 +15875,35 @@
         ]
       }
     },
+    "/api/v1/bom-items/{id}/dfm-reports": {
+      "get": {
+        "operationId": "PartDfmReportsController_partReport_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The part's DFM report from everything it has: the 2D path on its drawing's reading and the 3D path on its CAD analysis, each finding labelled with its path, evidence and confidence; checks a missing input cannot answer are \"unavailable\" or \"not evaluated\", never passed.",
+        "tags": [
+          "DFM"
+        ]
+      }
+    },
     "/api/v1/bom-items/{id}/dfm-scores": {
       "get": {
         "operationId": "BOMItemsController_getDFMScores_v1",

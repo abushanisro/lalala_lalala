@@ -35,7 +35,11 @@ export interface PartDfm {
   notJudged: { check: string; why: string }[];
   /** What limits the result. */
   notes: string[];
+  /** Every check the engine ran, by its rule, with its outcome: what the unified DFM report (dfm/model-dfm.ts) reads. Empty when not judged. */
+  outcomes: DfmOutcome[];
 }
+
+export interface DfmOutcome { rule: string; name: string; status: 'passed' | 'failed' | 'not_evaluated'; detail: string }
 
 /** A longer list is one nobody reads; what is beyond it is said as a count. */
 export const MAX_DFM_ISSUES = 24;
@@ -78,7 +82,7 @@ function numbered(issues: Omit<DfmIssue, 'id'>[]): DfmIssue[] {
 const notJudgedOf = (rows: { check: string; why: string }[]): { check: string; why: string }[] => rows.filter(r => r.check !== '').slice(0, MAX_NOT_JUDGED);
 
 interface CheckFinding { rule: string; severity: string; label: string; limit: string; recommendation: string; occurrences: readonly { featureId: string; occurrenceIndex: number }[]; faces: readonly number[] }
-interface CheckResult { findings: readonly CheckFinding[]; checks: readonly { name: string; status: string; detail: string }[] }
+interface CheckResult { findings: readonly CheckFinding[]; checks: readonly { rule?: string; name: string; status: string; detail: string }[] }
 
 /**
  * The findings of the machining or the forging checks. A finding's places are the occurrences of the features it names, each with
@@ -86,7 +90,7 @@ interface CheckResult { findings: readonly CheckFinding[]; checks: readonly { na
  * those faces. Only faces the 3D model draws count.
  */
 export function dfmOfChecks(engine: DfmEngine, view: { status: string; result: CheckResult | null; reasons: readonly string[] }, featureGraph: unknown): PartDfm {
-  if (view.status !== 'ok' || !view.result) return { engine, judged: false, issues: [], passed: 0, notJudged: [], notes: view.reasons.map(reason => text(reason)).filter(Boolean) };
+  if (view.status !== 'ok' || !view.result) return { engine, judged: false, issues: [], passed: 0, notJudged: [], notes: view.reasons.map(reason => text(reason)).filter(Boolean), outcomes: [] };
   const drawn = drawnFaces(featureGraph);
   const byId = new Map(list(row(row(featureGraph)['feature_graph_v2'])['features']).map(row).map(feature => [feature['id'], list(feature['occurrences']).map(row)] as const));
   const seen = (faces: unknown): number[] => list(faces).filter((face): face is number => typeof face === 'number' && drawn.has(face));
@@ -103,6 +107,10 @@ export function dfmOfChecks(engine: DfmEngine, view: { status: string; result: C
     engine, judged: true, issues: numbered(issues), passed: checks.filter(check => check.status === 'passed').length,
     notJudged: notJudgedOf(checks.filter(check => check.status === 'not_evaluated').map(check => ({ check: text(check.name, 120), why: text(check.detail, 240) }))),
     notes: view.result.findings.length > MAX_DFM_ISSUES ? [`${view.result.findings.length - MAX_DFM_ISSUES} more findings of lower severity are not listed.`] : [],
+    outcomes: checks.map((check): DfmOutcome => ({
+      rule: text(check.rule ?? check.name, 80), name: text(check.name, 120),
+      status: check.status === 'passed' || check.status === 'failed' ? check.status : 'not_evaluated', detail: text(check.detail, 240),
+    })),
   };
 }
 
@@ -116,7 +124,7 @@ interface RuleResult { findings: readonly RuleFinding[]; passed: readonly string
  */
 export function dfmOfRules(engine: DfmEngine, view: { status: string; result: RuleResult | null; reasons: readonly string[] }, featureGraph: unknown, facesAreTheModels: boolean): PartDfm {
   const reasons = view.reasons.map(reason => text(reason)).filter(Boolean);
-  if (view.status !== 'ok' || !view.result) return { engine, judged: false, issues: [], passed: 0, notJudged: [], notes: reasons };
+  if (view.status !== 'ok' || !view.result) return { engine, judged: false, issues: [], passed: 0, notJudged: [], notes: reasons, outcomes: [] };
   const drawn = facesAreTheModels ? drawnFaces(featureGraph) : new Set<number>();
   const issues = view.result.findings.map((finding): Omit<DfmIssue, 'id'> => {
     const unit = finding.unit ? ` ${finding.unit}` : '', side = finding.comparison === '<' ? 'below' : 'above', severity = severityOf(finding.severity);
@@ -135,6 +143,11 @@ export function dfmOfRules(engine: DfmEngine, view: { status: string; result: Ru
       ...reasons, ...(view.result.notes ?? []).map(note => text(note)).filter(Boolean),
       ...(facesAreTheModels ? [] : ["The casting analysis numbers the part's faces its own way, so these findings cannot be lit up in the 3D model here: the part's own page shows them."]),
       ...(view.result.findings.length > MAX_DFM_ISSUES ? [`${view.result.findings.length - MAX_DFM_ISSUES} more findings of lower severity are not listed.`] : []),
+    ],
+    outcomes: [
+      ...[...new Set(view.result.findings.map(f => text(f.rule, 80)))].map((rule): DfmOutcome => ({ rule, name: rule, status: 'failed', detail: '' })),
+      ...view.result.passed.map((rule): DfmOutcome => ({ rule: text(rule, 80), name: text(rule, 80), status: 'passed', detail: '' })),
+      ...view.result.notEvaluated.map((r): DfmOutcome => ({ rule: text(r.rule, 80), name: text(r.rule, 80), status: 'not_evaluated', detail: text(r.reason, 240) })),
     ],
   };
 }

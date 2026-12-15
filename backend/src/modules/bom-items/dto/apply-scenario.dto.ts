@@ -7,6 +7,7 @@ import {
 import { LOCATION_INFO } from '../costing/shared/core/default-rates.constants';
 import type { CostTableQuote } from '../costing/shared/cost-table';
 import { ApplyCustomRouteStepDto, MAX_CUSTOM_ROUTE_STEPS, VALID_ROUTE_IDS } from './apply-route.dto';
+import type { GeometryState } from '../../drawing-readings/geometry-state';
 
 const SUPPORTED_LOCATIONS = Object.keys(LOCATION_INFO);
 
@@ -162,6 +163,12 @@ export interface AppliedScenarioState {
    * differ, the applied cost is out of date and the analysis run applies the scenario again (AnalysisRunService).
    */
   costedFrom?: string;
+  /**
+   * Where the part's geometry came from when this cost was made (drawing-readings/geometry-state.ts): its own CAD model, a solid built
+   * from its drawing (verified, or approved by whom and when), or its drawing alone. A cost keeps what it was made from, whatever the
+   * part's files become afterwards. Absent on a cost applied before this was recorded.
+   */
+  geometry?: GeometryState;
 }
 
 export interface ScenarioApplicationResult {

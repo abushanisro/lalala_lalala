@@ -8,6 +8,7 @@
 import { OFF_AXIS_MM } from './capability/live-tooling';
 
 import type { FeatureOccurrenceRef } from './feature-occurrences';
+import { unifiedThreadSize } from './thread-size';
 
 /** A feature of machining_features.features. */
 export interface MachiningFeatureLike {
@@ -188,25 +189,52 @@ export function tappedHolesOfGraph(features: unknown): ThreadEntry[] {
  * Threads by size: "M4×0.7" / "M4x0.7 - 6H" -> "M4", so the tapping lookups hit the size key instead of silently falling back to a default.
  * Merges duplicate sizes: the count and the live-tool count add up, the depth is averaged, and through only when every merged hole is.
  */
-/** A thread's size key and the pitch its size writes: "M4×0.7 - 6H" -> { key: "M4", pitchMm: 0.7 }; any other size is itself, upper case. */
+/** A thread's size key and the pitch its size writes: "M4×0.7 - 6H" -> { key: "M4", pitchMm: 0.7 }; "#10-32 UNF-2B" -> { key: "10-32" }; any other size is itself, upper case. */
 export function threadSizeKey(size: string): { key: string; pitchMm?: number } {
   const raw = size.trim().toUpperCase();
   // "M2×0.4": the pitch the CAD engine or the drawing wrote into the size itself.
   const metric = /^M\s*(\d+(?:\.\d+)?)(?:\s*[×X*]\s*(\d+(?:\.\d+)?))?/.exec(raw);
-  return { key: metric ? `M${metric[1]}` : (raw || 'size not given'), ...(metric?.[2] ? { pitchMm: Number(metric[2]) } : {}) };
+  if (metric) return { key: `M${metric[1]}`, ...(metric[2] ? { pitchMm: Number(metric[2]) } : {}) };
+  // A unified inch size is its diameter and threads per inch, whatever follows ("1/4-20 UNC-2B", "1/4-20 UNC insert" and "1/4-20" are
+  // one size): the same thread read by two readers of one drawing is then merged, not counted twice.
+  const inch = unifiedThreadSize(raw) ? /^#?\d{1,2}(?:\/\d{1,2})?-\d{1,3}/.exec(raw) : null;
+  return { key: inch ? inch[0].replace(/^#/, '') : (raw || 'size not given') };
 }
 
 /**
  * The tapped holes of a part's model: its machining features' (tappedHolesOfFeatures), else, for a part with none (a casting, a forging,
- * a sheet-metal part), its own analysis' (feature_graph_v2, tappedHolesOfGraph). The costing taps these and the CAM programs are planned
- * with them, so both read this one.
+ * a sheet-metal part), its own analysis' (feature_graph_v2, tappedHolesOfGraph), else, for a part measured from its drawing, the threaded
+ * holes of that measurement (tappedHolesOfDrawing). The costing taps these and the CAM programs are planned with them, so both read this one.
  */
 export function tappedHolesOfModel(featureGraph: unknown, occurrencesOf: OccurrencesOf = () => []): ThreadEntry[] {
-  const fg = featureGraph as { machining_features?: { features?: unknown }; feature_graph_v2?: { features?: unknown } } | null | undefined;
+  const fg = featureGraph as {
+    machining_features?: { features?: unknown }; feature_graph_v2?: { features?: unknown }; summary?: { drawingMeasure?: { holes?: unknown } };
+  } | null | undefined;
   const machiningFeatures = fg?.machining_features?.features;
-  return Array.isArray(machiningFeatures)
-    ? tappedHolesOfFeatures(machiningFeatures as MachiningFeatureLike[], occurrencesOf)
-    : tappedHolesOfGraph(fg?.feature_graph_v2?.features);
+  if (Array.isArray(machiningFeatures)) return tappedHolesOfFeatures(machiningFeatures as MachiningFeatureLike[], occurrencesOf);
+  const ofGraph = tappedHolesOfGraph(fg?.feature_graph_v2?.features);
+  return ofGraph.length > 0 ? ofGraph : tappedHolesOfDrawing(fg?.summary?.drawingMeasure?.holes);
+}
+
+/**
+ * The tapped holes of a part measured from its drawing (drawing-measure.ts: the reading's holes, each with the thread its callout or the
+ * drawing's item list gives). Such a part has no model, so these are its own tapped holes: without them a scanned drawing, whose text
+ * the drawing analysis cannot read, was costed with no tapping at all. The size is the thread as written before any word after it
+ * ("1/4-20 UNC insert" is tapped as 1/4-20: the insert is a bought part, the thread it goes into is cut).
+ */
+export function tappedHolesOfDrawing(holes: unknown): ThreadEntry[] {
+  if (!Array.isArray(holes)) return [];
+  return (holes as Array<Record<string, unknown>>).flatMap((h): ThreadEntry[] => {
+    const size = text(h?.thread).trim().split(/\s+/)[0] ?? '';
+    const count = Number(h?.count);
+    if (size === '' || !(count > 0)) return [];
+    // The thread's depth only where the drawing states one. A hole the drawing gives no depth for is measured through the part
+    // (drawing-measure.ts): that is the hole's length, not a thread's, and the tapping then takes the thread engagement its rule gives
+    // a thread with no depth on file (a thread through 400 mm of housing was a minute a hole).
+    const through = h?.through === true;
+    const depth = Number(h?.depthMm);
+    return [{ size, count, ...(depth > 0 && !through ? { depthMm: depth } : {}), isThrough: through, occurrences: [], liveCount: 0 }];
+  });
 }
 
 export function normalizeThreadSpecs(threads: readonly ThreadInput[]): ThreadEntry[] {

@@ -409,7 +409,7 @@ export class BOMItemsService {
    */
   async createForUpload(dto: CreateBOMItemDto, userId: string, organizationId: string | null): Promise<BOMItemResponseDto> {
     const client = this.databaseService.getPrivilegedClient('cad-upload runner: create BOM items for a checked upload');
-    return this.insertItem(client, await this.withNamedMaterial(client, dto), userId, organizationId);
+    return this.insertItem(client, await this.withNamedMaterial(client, dto, organizationId), userId, organizationId);
   }
 
   /**
@@ -417,9 +417,11 @@ export class BOMItemsService {
    * metals of the material database, so it has a weight and a cost; a name that states none, or that the database does not settle,
    * leaves it without one, as before. A failed read never fails the import: the part is then made without a material.
    */
-  private async withNamedMaterial(client: DbClient, dto: CreateBOMItemDto): Promise<CreateBOMItemDto> {
+  private async withNamedMaterial(client: DbClient, dto: CreateBOMItemDto, organizationId: string | null): Promise<CreateBOMItemDto> {
     if (dto.materialGrade || dto.itemType !== BOMItemType.CHILD_PART || !materialStatedInName(dto.name)) return dto;
-    const { data, error } = await client.from('raw_materials').select(NAMED_MATERIAL_COLUMNS).eq('material_group', NAMED_MATERIAL_GROUP);
+    // This client bypasses row-level security: read only the catalog rows every organization shares and the uploader's own.
+    const byGroup = client.from('raw_materials').select(NAMED_MATERIAL_COLUMNS).eq('material_group', NAMED_MATERIAL_GROUP);
+    const { data, error } = await (organizationId ? byGroup.or(`organization_id.is.null,organization_id.eq.${organizationId}`) : byGroup.is('organization_id', null));
     if (error) {
       this.logger.warn(`The material stated in the name of "${dto.name}" was not looked up: ${error.message}`);
       return dto;
@@ -473,6 +475,16 @@ export class BOMItemsService {
     return paths;
   }
 
+  /** A part cannot sit below itself: the new parent must not be the part or one of its descendants (its ancestors never reach the part). */
+  private async assertNoParentLoop(client: ReturnType<DatabaseService['getUserClient']>, id: string, parentItemId: string): Promise<void> {
+    let current: string | null = parentItemId;
+    for (let depth = 0; current && depth < 200; depth++) {
+      if (current === id) throw new BadRequestException('A BOM item cannot be placed below itself or below one of its own sub-items.');
+      const result: { data: { parent_item_id?: string | null } | null } = await client.from('bom_items').select('parent_item_id').eq('id', current).maybeSingle();
+      current = result.data?.parent_item_id ?? null;
+    }
+  }
+
   async update(
     id: string,
     updateBOMItemDto: UpdateBOMItemDto,
@@ -485,6 +497,8 @@ export class BOMItemsService {
 
     // Transform camelCase DTO to snake_case database columns
     const dbData = this.transformDtoToDb(updateBOMItemDto);
+
+    if (updateBOMItemDto.parentItemId) await this.assertNoParentLoop(client, id, updateBOMItemDto.parentItemId);
 
     // Root cause (2026-09-19, confirmed live): a part's real net weight was
     // never computed anywhere once a material grade was chosen.

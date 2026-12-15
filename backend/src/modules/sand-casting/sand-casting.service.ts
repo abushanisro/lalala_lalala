@@ -83,7 +83,7 @@ export class SandCastingService {
   async request(
     input: CastingRequest,
   ): Promise<{ analysis: CastingAnalysisRow; reused: boolean }> {
-    const item = await this.readItem(input.bomItemId, input.token);
+    const item = await this.readItem(input.bomItemId, input.token, input.organizationId);
     const sourcePath = castingSourcePath(item);
     if (!sourcePath)
       throw new UnprocessableEntityException({
@@ -328,7 +328,7 @@ export class SandCastingService {
     axis: DrawAxis,
     reason: string,
   ): Promise<{ drawDirection: DrawDirectionView; analysis: CastingAnalysisRow; reused: boolean }> {
-    const item = await this.readItem(input.bomItemId, input.token); // not found for another organization's item
+    const item = await this.readItem(input.bomItemId, input.token, input.organizationId); // not found for another organization's item
     const sourcePath = castingSourcePath(item);
     const previous = await this.drawDirection(input.bomItemId, input.token, sourcePath);
     // Bound to this file and to its geometry as measured so far (none yet: then a later replacement can only be confirmed, never carried over).
@@ -362,7 +362,7 @@ export class SandCastingService {
 
   /** Returns the part to the automatic draw direction. Audited. */
   async clearDrawDirection(input: CastingRequest): Promise<{ drawDirection: DrawDirectionView; analysis: CastingAnalysisRow; reused: boolean }> {
-    const sourcePath = castingSourcePath(await this.readItem(input.bomItemId, input.token));
+    const sourcePath = castingSourcePath(await this.readItem(input.bomItemId, input.token, input.organizationId));
     const previous = await this.drawDirection(input.bomItemId, input.token, sourcePath);
     const { error } = await this.admin().from("casting_draw_directions").delete().eq("bom_item_id", input.bomItemId);
     if (error) throw new Error(`Could not remove the draw direction: ${error.message}`);
@@ -391,18 +391,24 @@ export class SandCastingService {
     return (data ?? []) as CastingAnalysisRow[];
   }
 
+  /**
+   * Reads the item as the user. A write passes `organizationId` (the request header's): rows are stored under it, so an item of another
+   * organization that the user can also open is refused rather than analysed under the wrong one.
+   */
   private async readItem(
     bomItemId: string,
     token: string,
+    organizationId?: string,
   ): Promise<{ id: string; file_3d_path: string | null; file_step_path: string | null }> {
     const { data, error } = await this.database
       .getUserClient(token)
       .from("bom_items")
-      .select(`id, ${CASTING_SOURCE_COLUMNS}`)
+      .select(`id, organization_id, ${CASTING_SOURCE_COLUMNS}`)
       .eq("id", bomItemId)
       .maybeSingle();
     if (error) throw new Error(`Could not read the BOM item: ${error.message}`);
-    if (!data) throw new NotFoundException(`BOM item ${bomItemId} not found`);
+    const owner = (data as { organization_id?: string | null } | null)?.organization_id;
+    if (!data || (organizationId && owner && owner !== organizationId)) throw new NotFoundException(`BOM item ${bomItemId} not found`);
     return data as { id: string; file_3d_path: string | null; file_step_path: string | null };
   }
 

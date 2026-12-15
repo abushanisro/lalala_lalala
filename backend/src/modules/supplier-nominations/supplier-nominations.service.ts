@@ -1399,6 +1399,31 @@ export class SupplierNominationsService {
     }
   }
 
+  /**
+   * The score function takes a criteria id on its own, so every id must be one of this nomination's criteria: the ownership check
+   * above covers the nomination named in the URL, not a criteria id from another nomination.
+   */
+  private async verifyCriteriaBelongToNomination(
+    nominationId: string,
+    criteriaIds: string[],
+    accessToken: string
+  ): Promise<void> {
+    const wanted = Array.from(new Set(criteriaIds));
+    if (wanted.length === 0) return;
+    const { data, error } = await this.databaseService
+      .getClient(accessToken)
+      .from('capability_criteria')
+      .select('id')
+      .eq('nomination_evaluation_id', nominationId)
+      .in('id', wanted);
+    if (error) {
+      throw new InternalServerErrorException('Failed to verify the capability criteria');
+    }
+    if ((data ?? []).length !== wanted.length) {
+      throw new NotFoundException('Capability criteria not found for this nomination');
+    }
+  }
+
   async updateCapabilityScore(
     userId: string,
     nominationId: string,
@@ -1411,6 +1436,7 @@ export class SupplierNominationsService {
 
     try {
       await this.verifyNominationOwnership(userId, nominationId, accessToken);
+      await this.verifyCriteriaBelongToNomination(nominationId, [criteriaId], accessToken);
 
       // Update the score using the database function
       const { error } = await client
@@ -1446,6 +1472,7 @@ export class SupplierNominationsService {
 
     try {
       await this.verifyNominationOwnership(userId, nominationId, accessToken);
+      await this.verifyCriteriaBelongToNomination(nominationId, updates.map(u => u.criteriaId), accessToken);
 
       // Process updates in a single transaction for atomicity
       for (const update of updates) {

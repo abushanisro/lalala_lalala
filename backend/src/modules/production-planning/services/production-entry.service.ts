@@ -11,10 +11,28 @@ import {
 export class ProductionEntryService {
   constructor(private readonly databaseService: DatabaseService) {}
 
+  /**
+   * The caller must be able to see the lot through the user client, so the
+   * owner policy on production_lots decides. Unknown or foreign lots read as
+   * not found, the same answer for both.
+   */
+  private async assertLotVisible(lotId: string): Promise<void> {
+    const database = this.databaseService.getUserClient();
+    const { data, error } = await database
+      .from('production_lots')
+      .select('id')
+      .eq('id', lotId)
+      .maybeSingle();
+    if (error || !data) {
+      throw new NotFoundException(`Production lot with ID ${lotId} not found`);
+    }
+  }
+
   async createProductionEntry(
     createDto: CreateProductionEntryDto,
     userId: string
   ): Promise<ProductionEntryResponseDto> {
+    await this.assertLotVisible(createDto.lotId);
     const database = this.databaseService.getUserClient();
 
     // Check if entry already exists for this lot, process, date, and shift
@@ -64,6 +82,7 @@ export class ProductionEntryService {
   }
 
   async getProductionEntries(queryDto: ProductionEntriesQueryDto): Promise<ProductionEntryResponseDto[]> {
+    await this.assertLotVisible(queryDto.lotId);
     const database = this.databaseService.getUserClient();
     
     let query = database
@@ -117,6 +136,9 @@ export class ProductionEntryService {
     if (error || !data) {
       throw new NotFoundException(`Production entry with ID ${id} not found`);
     }
+    await this.assertLotVisible(data.lot_id).catch(() => {
+      throw new NotFoundException(`Production entry with ID ${id} not found`);
+    });
 
     return this.mapToResponseDto(data);
   }
@@ -138,6 +160,7 @@ export class ProductionEntryService {
   }
 
   async getWeeklySummary(lotId: string): Promise<WeeklySummaryDto[]> {
+    await this.assertLotVisible(lotId);
     const database = this.databaseService.getUserClient();
 
     // Get production entries for the lot and group them manually

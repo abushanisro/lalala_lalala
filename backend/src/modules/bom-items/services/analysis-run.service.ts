@@ -135,7 +135,14 @@ export class AnalysisRunService {
   ) {}
 
   /** Runs what is missing and answers when it is done. */
-  ensureCurrent(input: AnalysisRunInput): Promise<AnalysisRunResult> {
+  async ensureCurrent(input: AnalysisRunInput): Promise<AnalysisRunResult> {
+    if (!input.organizationId) throw new BadRequestException('No organization context: the analysis cannot be started for the part.');
+    // Read first: a part the caller may not see is refused here, before the shared per-item run state is touched.
+    await this.bomItems.findOne(input.bomItemId, input.userId, input.token);
+    return this.launch(input);
+  }
+
+  private launch(input: AnalysisRunInput): Promise<AnalysisRunResult> {
     // Resolved by OrganizationContextGuard on the route: the casting analysis the run may start is stored under it.
     if (!input.organizationId) return Promise.reject(new BadRequestException('No organization context: the analysis cannot be started for the part.'));
     const running = this.inFlight.get(input.bomItemId);
@@ -173,7 +180,7 @@ export class AnalysisRunService {
     const item = await this.bomItems.findOne(input.bomItemId, input.userId, input.token);
     const status = await this.statuses.forItem(item, input.token);
     // The run's failure is kept for liveStatus (see run), so nothing is lost by not waiting for it.
-    if (!status.ready) void this.ensureCurrent(input).catch(() => undefined);
+    if (!status.ready) void this.launch(input).catch(() => undefined);
     return { ran: [], status: await this.live(item, status) };
   }
 

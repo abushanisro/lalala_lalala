@@ -36,7 +36,7 @@ export class MhrRegionRatesService {
     ]);
     const error = regions.error ?? inputs.error;
     if (error) {
-      this.logger.error(`Error reading cost regions of ${location}: ${error.message}`);
+      this.logger.error(`Error reading cost regions of ${JSON.stringify(location)}: ${error.message}`);
       throw new InternalServerErrorException('Unable to retrieve the regions. Please try again later.');
     }
     return toCostRegions(regions.data ?? [], inputs.data ?? []);
@@ -54,7 +54,7 @@ export class MhrRegionRatesService {
       .range(from, to)
       .overrideTypes<MachineRegionRateRow[], { merge: false }>());
     if (error) {
-      this.logger.error(`Error reading machine rates of ${region}, ${location}: ${error.message}`);
+      this.logger.error(`Error reading machine rates of ${JSON.stringify(region)}, ${JSON.stringify(location)}: ${error.message}`);
       throw new InternalServerErrorException('Unable to retrieve the machine rates of the region. Please try again later.');
     }
     return data.map(toMachineRegionRate).filter((rate): rate is MachineRegionRateDto => rate !== null);
@@ -103,7 +103,7 @@ export class MhrRegionRatesService {
 
     const regions = await client.from('cost_regions').select('location, region, name, state, cluster, is_default').eq('location', machine.location);
     if (regions.error) {
-      this.logger.error(`Error reading the regions of ${machine.location}: ${regions.error.message}`);
+      this.logger.error(`Error reading the regions of ${JSON.stringify(machine.location)}: ${regions.error.message}`);
       throw new InternalServerErrorException('Unable to retrieve how this rate is worked out. Please try again later.');
     }
     const regionRow = ((regions.data ?? []) as Row[]).find((r) => (region ? r['region'] === region : r['is_default'] === true));

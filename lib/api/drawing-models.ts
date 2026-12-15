@@ -239,3 +239,18 @@ export function geometryChip(geometry: GeometryState | null | undefined): { labe
   ].filter((line): line is string => line !== null);
   return { label, detail: [geometry.says, ...extra].join(' '), attention: built?.validation === 'unsupported' || built?.fromCurrentDrawing === false };
 }
+
+/**
+ * What a saved cost says of the geometry it was made from (the state kept with the applied scenario, not the part's state now), and
+ * the sentence behind it. Null for a cost applied before the state was recorded, or for a part with neither a model nor a drawing.
+ */
+export function costGeometryText(geometry: GeometryState | null | undefined): { text: string; detail: string; attention: boolean } | null {
+  const chip = geometryChip(geometry);
+  if (!chip || !geometry) return null;
+  const validation = geometry.reconstruction?.validation;
+  const text = geometry.state === 'native' ? 'Costed from the CAD model'
+    : geometry.state === 'drawing_only' ? 'Costed from the drawing (no 3D model)'
+      : `Costed from a model built from the drawing: ${validation === 'approved' ? 'approved' : validation === 'verified' ? 'verified' : 'not validated'}`;
+  return { text, detail: chip.detail, attention: chip.attention };
+}
+

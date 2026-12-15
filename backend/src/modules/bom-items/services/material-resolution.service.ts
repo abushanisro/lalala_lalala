@@ -1,6 +1,7 @@
 import { closestStockPrice, machiningStockPriceForm, REFERENCE_STOCK_PRICE_LOCATION, STOCK_PRICE_FORMS, stockPriceOfForm, type StockPrice, type StockPriceForm, type StockPriceRow } from '../costing/machining/stock-price';
 import { isFamilyOffered, isProcessGroupOffered, offeredCostedProcessGroups, parseOfferedProcessGroups, processGroupOfFamily, type OfferedProcessGroups } from '../costing/shared/core/offered-process-groups';
 import type { MaterialClampProperties } from '../costing/plastic-molding/clamp-force';
+import { CallerTtlCache } from '../../../common/cache/caller-ttl-cache';
 import { Injectable } from '@nestjs/common';
 import { DatabaseService } from '../../../common/database/database.service';
 import type { RateSnapshot } from '../../../common/exchange-rate/exchange-rate.service';
@@ -204,29 +205,36 @@ export class MaterialResolutionService {
   }
 
   // The material type and density of the materials a location prices as stock, by their stock price name (raw_materials.grade): what
-  // the closest-material rule compares (closestStockPrice). Reference data, cached per location; none for the reference's own location.
-  private stockPriceMaterials = new Map<string, Map<string, { materialType: string | null; densityKgM3: number | null }>>();
-  private async loadStockPriceMaterials(client: ReturnType<DatabaseService['getClient']>, location: string, rows: readonly StockPriceRow[]) {
-    const hit = this.stockPriceMaterials.get(location);
-    if (hit) return hit;
+  // the closest-material rule compares (closestStockPrice). Read through the caller's row-level security, so an organization's own
+  // materials are part of what comes back: kept per caller (a signed-in user's token names them), never one result for everyone, and
+  // bounded. None for the reference's own location.
+  private readonly stockPriceMaterials = new CallerTtlCache(10 * 60_000, 200);
+  private async loadStockPriceMaterials(
+    accessToken: string, client: ReturnType<DatabaseService['getClient']>, location: string, rows: readonly StockPriceRow[],
+  ): Promise<Map<string, { materialType: string | null; densityKgM3: number | null }>> {
     const names = [...new Set(rows.map((r) => r.raw_material_name).filter((n): n is string => !!n))];
-    const out = new Map<string, { materialType: string | null; densityKgM3: number | null }>();
-    if (location === REFERENCE_STOCK_PRICE_LOCATION || names.length === 0) return out;
-    // A grade has a row in several process groups; the one read is the general catalog's (the row that prices India, cost_india), then
-    // the first group by name, so the same inputs always compare the same values.
-    const { data, error } = await client.from('raw_materials').select('grade, material_type, density_kg_m3, density, cost_india, material_group')
-      .in('grade', names).order('material_group').order('id');
-    if (error) return out;
-    type Row = { grade: string | null; material_type: string | null; density_kg_m3: unknown; density: unknown; cost_india: unknown };
-    const general = (r: Row) => Number(r.cost_india) > 0;
-    for (const r of ((data ?? []) as Row[]).sort((a, b) => Number(general(b)) - Number(general(a)))) {
-      const key = r.grade?.toLowerCase();
-      const density = Number(r.density_kg_m3) > 0 ? Number(r.density_kg_m3) : Number(r.density) > 0 ? Number(r.density) * 1000 : null;
-      if (!key || out.has(key) || density == null) continue;
-      out.set(key, { materialType: r.material_type ?? null, densityKgM3: density });
+    if (location === REFERENCE_STOCK_PRICE_LOCATION || names.length === 0) return new Map();
+    try {
+      return await this.stockPriceMaterials.get(accessToken, location, async () => {
+        const out = new Map<string, { materialType: string | null; densityKgM3: number | null }>();
+        // A grade has a row in several process groups; the one read is the general catalog's (the row that prices India, cost_india), then
+        // the first group by name, so the same inputs always compare the same values.
+        const { data, error } = await client.from('raw_materials').select('grade, material_type, density_kg_m3, density, cost_india, material_group')
+          .in('grade', names).order('material_group').order('id');
+        if (error) throw new Error(error.message); // a failed read is not kept
+        type Row = { grade: string | null; material_type: string | null; density_kg_m3: unknown; density: unknown; cost_india: unknown };
+        const general = (r: Row) => Number(r.cost_india) > 0;
+        for (const r of ((data ?? []) as Row[]).sort((a, b) => Number(general(b)) - Number(general(a)))) {
+          const key = r.grade?.toLowerCase();
+          const density = Number(r.density_kg_m3) > 0 ? Number(r.density_kg_m3) : Number(r.density) > 0 ? Number(r.density) * 1000 : null;
+          if (!key || out.has(key) || density == null) continue;
+          out.set(key, { materialType: r.material_type ?? null, densityKgM3: density });
+        }
+        return out;
+      });
+    } catch {
+      return new Map();
     }
-    this.stockPriceMaterials.set(location, out);
-    return out;
   }
 
   private async checkMaterialCureTimeColumnAvailable(client: ReturnType<DatabaseService['getClient']>): Promise<boolean> {
@@ -897,7 +905,7 @@ export class MaterialResolutionService {
           // A material the location's stock prices do not hold, where they are a partial copy of the reference's (India): its closest
           // material's price in the same form, named (closestStockPrice).
           const own = { name: best.materialGrade, grade: best.material, materialGroup: best.materialGroup, materialType: best.materialType, densityKgM3: best.densityKgM3 };
-          const properties = await this.loadStockPriceMaterials(client, location, locationStockPrices);
+          const properties = await this.loadStockPriceMaterials(accessToken, client, location, locationStockPrices);
           // The material's own price at the location (its raw_materials row) is its own: a closest material's stock price is borrowed
           // only where the material has none (user decision 2026-12-04, "India accurate cost": 6061 was priced as 7020).
           const hasOwnLocationPrice = rawMaterialPricePerKg(best.locCost, locCurrencyCode, rates) != null

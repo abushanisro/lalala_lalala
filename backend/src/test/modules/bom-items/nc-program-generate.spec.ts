@@ -1,4 +1,4 @@
-import { UnprocessableEntityException } from '@nestjs/common';
+import { NotFoundException, UnprocessableEntityException } from '@nestjs/common';
 
 import { cadEngineHttp } from '../../../common/resilience/engine-http';
 import type { DrawingReadingView } from '../../../modules/bom-items/services/feature-tolerance.service';
@@ -116,6 +116,18 @@ describe('NC programs generated from a part\'s 3D model', () => {
     expect(post.mock.calls.filter((c) => (c[0] as string).endsWith('/cam/generate'))).toHaveLength(1);
     await svc.generate(input);                                                                     // the first is over: a new one runs
     expect(post.mock.calls.filter((c) => (c[0] as string).endsWith('/cam/generate'))).toHaveLength(2);
+  });
+
+  it('does not hand a generation under way to a caller who cannot open the part', async () => {
+    post.mockImplementation((url: string, form: unknown) => Promise.resolve(url.endsWith('/cam/generate') ? { data: GENERATION } : timesAnswer(form, { total_s: 10 })));
+    const { svc, bomItems } = service({});
+    const owner = svc.generate(input);
+    (bomItems.findOne as jest.Mock).mockImplementation(async (_id: string, userId: string) => {
+      if (userId === 'intruder') throw new NotFoundException('not found');
+      return { bomId: 'bom-1', fileStepPath: 'org/project/bom-items/item-1/3d/part.step', familyClassification: 'milled', materialGrade: 'Aluminium 6061' };
+    });
+    await expect(svc.generate({ ...input, userId: 'intruder' })).rejects.toThrow(NotFoundException);
+    await expect(owner).resolves.toBeDefined();
   });
 
   it('replaces the part\'s earlier generated programs, after the new ones are timed', async () => {

@@ -179,7 +179,8 @@ import { costedGrade, partProcessGroup, appliedRouteIsStale, lastApplyError, der
 import { IM_MACHINE_CLASSES, cuttingMachineClassesFromRoutes, cuttingMachineClassToRouteId, orderingWarnings } from '@/lib/features/route-machine-classes';
 import { type FeatureMetadata, severityClass, buildFeatureMetadata } from '@/lib/features/feature-metadata';
 import { Mark } from '@/components/ui/status-mark';
-import { useApplyScenario, type ScenarioApplicationResult } from '@/lib/api/hooks/useApplyScenario';
+import { costGeometryText } from '@/lib/api/drawing-models';
+import { useApplyScenario, type AppliedScenarioState, type ScenarioApplicationResult } from '@/lib/api/hooks/useApplyScenario';
 import { useMachiningNeed } from '@/lib/api/hooks/useFeatureTolerances';
 import { useMHRPickerRows, useMHRRecord, useMHRRegions } from '@/lib/api/hooks/useMHR';
 import { partSetupSeconds } from '@/lib/cam/nc-programs';
@@ -681,6 +682,7 @@ function CostSummaryTab({
   // meantime, which put an operation list and a total cycle time on screen for a
   // scenario that had never been applied.
   const isScenarioReady = cost.scenarioReady !== false;
+  const costedFrom = costGeometryText((item.scenarioOverrides?.['appliedScenario'] as AppliedScenarioState | undefined)?.geometry);
 
   const sym = cost.currencySymbol ?? '$';
   const showUsd = (cost.currency ?? 'INR') !== 'USD';
@@ -833,6 +835,12 @@ function CostSummaryTab({
             )}
           </div>
           <p className="text-xs text-muted-foreground mt-0.5">1 pc · batch {cost.batchSize}</p>
+          {/* Where the geometry behind this saved cost came from, as recorded when it was applied */}
+          {isScenarioReady && costedFrom && (
+            <p data-testid="cost-geometry" title={costedFrom.detail} className={cn('text-xs mt-0.5', costedFrom.attention ? 'text-amber-700 dark:text-amber-400' : 'text-muted-foreground')}>
+              {costedFrom.text}
+            </p>
+          )}
           {isScenarioReady && <QuoteValidationNote validation={cost.validation} />}
           {isScenarioReady && cost.costStatus === 'incomplete' && !!cost.incompleteProcesses?.length && (
             <p className="text-[10px] text-destructive mt-0.5 max-w-[220px]">

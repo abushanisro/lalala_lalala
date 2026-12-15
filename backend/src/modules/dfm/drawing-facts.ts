@@ -2,9 +2,10 @@
 // the drawing leaves open and where its own dimensions disagree. Pure.
 //
 // Every value is the reader's, as written on the drawing (converted to mm): `drawing_reading`, inferred, since the reading is not traced
-// to sheet tokens. One kind of value is worked out here, never guessed: a through hole's depth is the part's thickness at the face the
-// hole is drilled from, when the reading names that face and the overall form gives that thickness (`drawing_derived`). A size the
-// drawing does not give stays absent and is listed as missing.
+// to sheet tokens. Two values are worked out here, and only where they are certain (`drawing_derived`): a through hole's depth in a
+// sheet is the sheet's thickness, and a turned part's bore through it is its length. A block's or a turned part's overall size is not the
+// material at a hole (a box section, a hollow frame, a flange): a through hole there has no depth the drawing gives, and it is listed as
+// missing rather than taken as the whole part. A size the drawing does not give stays absent and is listed as missing.
 
 import { PMI_CATEGORY } from '../bom-items/costing/shared/tolerance/feature-tolerances';
 
@@ -22,7 +23,8 @@ export interface DrawingFactsInput {
   shape?: DrawingShape | null;
   holes?: readonly DrawingHole[];
   features?: readonly DrawingFeature[];
-  tolerances?: readonly DrawingTolerance[];
+  /** As the reader returns them, or as the part keeps them (a kept reading's characteristic is plain text). */
+  tolerances?: readonly (Omit<DrawingTolerance, 'characteristic'> & { characteristic: string | null })[];
   generalTolerance?: string | null;
   surfaceFinishRaUm?: number | null;
   weightG?: number | null;
@@ -122,10 +124,10 @@ export function drawingFacts(reading: DrawingFactsInput, bandOfGrade?: (grade: n
       if (at && h.depthMm > at.thicknessMm + 1e-6) {
         open('conflict', `${says}: deeper than the part`, `The hole is ${fmt(h.depthMm)} mm deep from the ${h.face} face, and ${at.says} is less.`, ['HoleDepthToDiameter']);
       }
-    } else if (at) {
+    } else if (at && shape?.kind === 'sheet') {
       f.depth = { valueMm: at.thicknessMm, evidence: { source: 'drawing_derived', ref: id, says: `through: ${at.says}`, knowledge: 'inferred' } };
     } else {
-      open('missing', `The depth of ${says}`, h.face ? `It is through from the ${h.face} face, and the overall form does not give the part's thickness there.` : 'It is through, and the drawing reader did not say which face it is drilled from.', ['HoleDepthToDiameter']);
+      open('missing', `The depth of ${says}`, 'It is through, and the drawing gives no material thickness where it is drilled (the overall size is not the wall it goes through).', ['HoleDepthToDiameter']);
     }
     if (at && h.diameterMm >= Math.min(...at.planeMm) - 1e-6) {
       open('conflict', `${says}: wider than the face`, `Its diameter is not less than the ${fmt(Math.min(...at.planeMm))} mm of the ${h.face} face it is drilled into.`, ['HoleDepthToDiameter']);
@@ -167,7 +169,7 @@ export function drawingFacts(reading: DrawingFactsInput, bandOfGrade?: (grade: n
   });
 
   // ── Tolerances and finish ──
-  const holeDiameters = features.filter((f) => f.kind === 'hole' || f.kind === 'threaded_hole' || f.kind === 'bore').map((f) => f.diameter!.valueMm);
+  const holeDiameters = features.filter((f) => f.kind === 'hole' || f.kind === 'threaded_hole' || f.kind === 'bore').flatMap((f) => (f.diameter ? [f.diameter.valueMm] : []));
   const outsideDiameters = shape?.kind === 'turned' ? shape.segments.map((s) => s.diameterMm) : [];
   const tolerances: EngTolerance[] = [];
   (reading.tolerances ?? []).forEach((t, i) => {

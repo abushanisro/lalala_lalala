@@ -1,5 +1,6 @@
 import { ConflictException } from '@nestjs/common';
 
+import { AUDIT_ACTIONS, type AuditAction } from '../../../common/audit/audit-actions';
 import { drawingMaterial, ScenarioApplicationService } from '../../../modules/bom-items/services/scenario-application.service';
 
 const READY = { cad: 'ready', drawing: 'not_required', casting: 'not_required', ready: true, missing: [] };
@@ -9,6 +10,8 @@ const QUOTE = { location: 'USA', source: 'default', total: 130, partCost: 100 };
 
 function build(over: {
   analysis?: object;
+  /** The part's files: a 3D model of its own unless a test says otherwise. */
+  files?: { file2dPath?: string; file3dPath?: string; fileStepPath?: string };
   begin?: { data?: unknown; error?: { message: string } };
   routeError?: Error;
   notes?: Array<{ notes: string | null }>;
@@ -31,13 +34,14 @@ function build(over: {
   const bomItems = {
     update: jest.fn().mockImplementation(() => { calls.push('item.update'); return Promise.resolve({}); }),
     patchScenarioOverrides: jest.fn().mockImplementation((_id: string, patch: Record<string, unknown>) => { calls.push('overrides'); patches.push(patch); return Promise.resolve({}); }),
-    findOne: jest.fn().mockResolvedValue({ id: 'i1', name: 'Frame', volume: 10, weight: 1 }),
+    findOne: jest.fn().mockResolvedValue({ id: 'i1', name: 'Frame', volume: 10, weight: 1, ...(over.files ?? { file3dPath: 'u/p/frame.step', fileStepPath: 'u/p/frame.step' }) }),
     findChildren: jest.fn().mockResolvedValue(over.children ?? []),
     getCostSummary: jest.fn().mockImplementation(() => { calls.push('cost-summary'); return Promise.resolve({ grossWeightKg: 1, materialGrade: over.pricedGrade ?? '', ...(over.materialOfParts ? { materialOfParts: true } : {}) }); }),
     setMachineOverride: over.machine ?? jest.fn().mockResolvedValue({}),
   };
   let routeRan = false;
-  const chain = { select: () => chain, eq: () => chain, then: (r: (v: unknown) => void) => r({ data: (routeRan ? over.notesAfterRoute ?? over.notes : over.notes) ?? [], error: null }) };
+  // The same chain answers every table asked: the part's notes, and (not, in) the builds of its drawing that were made its model.
+  const chain = { select: () => chain, eq: () => chain, not: () => chain, in: () => chain, then: (r: (v: unknown) => void) => r({ data: (routeRan ? over.notesAfterRoute ?? over.notes : over.notes) ?? [], error: null }) };
   const database = {
     getUserClient: () => ({
       rpc: jest.fn().mockImplementation(() => { calls.push('begin'); return Promise.resolve(over.begin ?? { data: 3, error: null }); }),
@@ -67,7 +71,13 @@ function build(over: {
     }),
     applyCustomRoute: jest.fn().mockImplementation(() => { calls.push('custom-route'); return Promise.resolve({ created: 2, operations: ['x'], routeLabel: 'Custom', needsManualCycleTime: [] }); }),
   };
-  const audit = { recordBestEffort: jest.fn().mockResolvedValue(undefined) };
+  // The audit trail keeps only the metadata keys listed for an action and drops the rest without a word: a key the apply writes and
+  // the list does not name fails here instead.
+  const audit = { recordBestEffort: jest.fn(async (event: { action: string; meta?: Record<string, unknown> }) => {
+    const allowed: readonly string[] = AUDIT_ACTIONS[event.action as AuditAction];
+    const dropped = Object.keys(event.meta ?? {}).filter(key => !allowed.includes(key));
+    if (dropped.length > 0) throw new Error(`${event.action} would lose ${dropped.join(', ')}: not in AUDIT_ACTIONS`);
+  }) };
   const shownCosts = { refreshUpward: jest.fn().mockImplementation(() => { calls.push('shown-cost'); return Promise.resolve(); }) };
   // The stored cost table of the part, read last for the ex-works quote of what was applied.
   const costTables = { forItem: jest.fn().mockImplementation(() => { calls.push('quote'); return Promise.resolve({ quote: QUOTE }); }) };
@@ -129,6 +139,17 @@ describe('ScenarioApplicationService.keep: what was decided is kept with the par
 });
 
 describe('ScenarioApplicationService: the applied cost against what it was worked out from', () => {
+  it('keeps with the applied cost where the part\'s geometry came from: its own model, or its drawing alone', async () => {
+    const modelled = build();
+    await modelled.svc.apply(input({ materialGrade: 'ABS' }));
+    expect(stateWritten(modelled.patches).at(-1)).toMatchObject({ status: 'applied', geometry: { state: 'native', says: "The customer's own CAD model.", reconstruction: null } });
+
+    const drawn = build({ files: { file2dPath: 'u/p/frame.pdf' } });
+    await drawn.svc.apply(input({ materialGrade: 'ABS' }));
+    expect(stateWritten(drawn.patches).at(-1)).toMatchObject({ geometry: { state: 'drawing_only', says: 'No 3D model: read and costed from the drawing.' } });
+    expect(drawn.audit.recordBestEffort.mock.calls.at(-1)?.[0].meta).toMatchObject({ geometry: 'drawing_only' });
+  });
+
   it('records on the applied scenario what the cost was worked out from (the analysis and CAM programs as they are after the apply)', async () => {
     const { svc, patches } = build();
     await svc.apply(input({ materialGrade: 'ABS' }));
@@ -435,7 +456,7 @@ describe('ScenarioApplicationService.apply', () => {
   it('audits an applied scenario', async () => {
     const { svc, audit } = build();
     await svc.apply(input({ materialGrade: 'ABS' }));
-    expect(audit.recordBestEffort).toHaveBeenCalledWith(expect.objectContaining({ action: 'scenario_application.applied', meta: { revision: 4, route: 'im-standard-200t', material: 'ABS', trigger: 'person' } }));
+    expect(audit.recordBestEffort).toHaveBeenCalledWith(expect.objectContaining({ action: 'scenario_application.applied', meta: { revision: 4, route: 'im-standard-200t', material: 'ABS', trigger: 'person', geometry: 'native' } }));
   });
 
   describe('a machined part\'s CAM programs (user decisions 2026-12-09: cutting timed from CAM only)', () => {

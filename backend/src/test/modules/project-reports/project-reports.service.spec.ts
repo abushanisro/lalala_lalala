@@ -135,3 +135,35 @@ describe('ProjectReportsService.generateInspectionReport', () => {
     expect(complete.balloon_drawing.section).toBe('');
   });
 });
+
+describe('ProjectReportsService project scoping', () => {
+  // The user client sees no project and no diagram: a caller outside the owner's scope. Writes are recorded.
+  function foreignCaller() {
+    const writes: string[] = [];
+    const from = (table: string): FakeClient => {
+      const b: FakeClient = new Proxy({}, {
+        get: (_t, prop): unknown => {
+          if (prop === 'then') return (resolve: (v: unknown) => unknown) => resolve({ data: null, error: null });
+          if (prop === 'insert' || prop === 'update' || prop === 'delete') return () => { writes.push(`${table}.${String(prop)}`); return b; };
+          return () => b;
+        },
+      });
+      return b;
+    };
+    const service = new ProjectReportsService({ getUserClient: () => ({ from }) } as unknown as DatabaseService);
+    return { service, writes };
+  }
+
+  it('answers not found and writes nothing for a project or diagram the caller cannot open', async () => {
+    const { service, writes } = foreignCaller();
+    await expect(service.createBalloonDiagram(createDto, USER_ID)).rejects.toThrow('Project not found');
+    await expect(service.getBalloonDiagrams(ID, USER_ID)).rejects.toThrow('Project not found');
+    await expect(service.getBalloonDiagram(ID, USER_ID)).rejects.toThrow('Balloon diagram not found');
+    await expect(service.updateBalloonDiagram(ID, updateDto, USER_ID)).rejects.toThrow('Balloon diagram not found');
+    await expect(service.deleteBalloonDiagram(ID, USER_ID)).rejects.toThrow('Balloon diagram not found');
+    await expect(service.addAnnotation(ID, annotation, USER_ID)).rejects.toThrow('Balloon diagram not found');
+    await expect(service.updateAnnotation(ID, ID, annotation, USER_ID)).rejects.toThrow('Balloon diagram not found');
+    await expect(service.deleteAnnotation(ID, ID, USER_ID)).rejects.toThrow('Balloon diagram not found');
+    expect(writes).toEqual([]);
+  });
+});

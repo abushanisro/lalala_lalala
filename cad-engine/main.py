@@ -25,7 +25,7 @@ load_dotenv()
 
 from fastapi import FastAPI, File, UploadFile, HTTPException, BackgroundTasks, Request, Security, Form, Depends
 from fastapi.encoders import jsonable_encoder
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from fastapi.responses import FileResponse, JSONResponse
 from starlette.background import BackgroundTask
 from starlette.concurrency import run_in_threadpool
@@ -41,7 +41,7 @@ from shared.services import StepReader, ShapeMesher, StlWriter, ConversionServic
 from shared.validators import CONVERTIBLE_EXTENSIONS, FileValidator
 from shared.analysis_gate import AnalysisGate
 from shared.assembly_report import build_report, export_parts
-from shared.assembly_clash import interference_report
+from shared.assembly_clash import TreeError, interference_report, tree_interference_report
 from shared.analysis_progress import AnalysisProgress
 from shared.kept_results import KeptResults, analysis_key
 from shared.part_analysis import ComponentFeatureCache, analyze_part
@@ -454,13 +454,9 @@ def convert_step_to_stl(
         try:
             output_path, stl_tri_count = conversion_service.convert(step_path, stl_path)
             logger.info(f"Conversion successful: {file.filename} → STL ({stl_tri_count} triangles)")
-        except ConversionError as e:
+        except ConversionError:
             cleanup_files(step_path, stl_path)
-            logger.error(f"Conversion failed: {str(e)}")
-            raise HTTPException(
-                status_code=422,
-                detail=f"Conversion failed: {str(e)}"
-            )
+            raise _internal_error("Conversion", status_code=422)
 
         # Schedule cleanup after response is sent
         background_tasks.add_task(cleanup_files, step_path, stl_path)
@@ -688,9 +684,9 @@ def convert_step_to_stl_base64(
         # Convert
         try:
             output_path, stl_tri_count = conversion_service.convert(step_path, stl_path)
-        except ConversionError as e:
+        except ConversionError:
             cleanup_files(step_path, stl_path)
-            raise HTTPException(status_code=422, detail=f"Conversion failed: {str(e)}")
+            raise _internal_error("Conversion", status_code=422)
 
         # Read STL and encode to base64
         with open(output_path, 'rb') as f:
@@ -894,6 +890,12 @@ def _pull_axis_vector(axis: str) -> Optional[Tuple[float, float, float]]:
     return vectors[a]
 
 
+NEST_MAX_OUTLINE_POINTS = 20000
+NEST_MAX_HOLES = 5000
+NEST_MAX_ROTATIONS = 72
+NEST_MAX_QUANTITY = 1_000_000
+
+
 class NestHoleIn(BaseModel):
     cx_mm: float
     cy_mm: float
@@ -905,14 +907,15 @@ class NestRequest(BaseModel):
     # flat_pattern_outline_points_mm -- this endpoint does NOT re-parse a
     # CAD file; the caller already has the extracted geometry and is only
     # asking "how would this real shape pack onto this stock/quantity."
-    outline_points_mm: list[list[float]]
-    holes_mm: list[NestHoleIn] = []
+    # Bounded: the nesting work grows with the points, holes and rotations sent. The limits are far above a real flat pattern.
+    outline_points_mm: list[list[float]] = Field(max_length=NEST_MAX_OUTLINE_POINTS)
+    holes_mm: list[NestHoleIn] = Field(default=[], max_length=NEST_MAX_HOLES)
     sheet_width_mm: float
     sheet_length_mm: float
-    quantity: int
+    quantity: int = Field(le=NEST_MAX_QUANTITY)
     kerf_mm: float = 0.0
     edge_margin_mm: float = 2.0
-    allowed_rotations_deg: Optional[list[float]] = None
+    allowed_rotations_deg: Optional[list[float]] = Field(default=None, max_length=NEST_MAX_ROTATIONS)
 
 
 @app.post("/measure/geometry")
@@ -1605,6 +1608,7 @@ def analyze_assembly(
 def assembly_interference(
     request: Request,
     files: List[UploadFile] = File(...),
+    contacts: bool = Form(False, description="Also tell, for each pair sharing no volume, whether it touches or stands clear (slower)"),
     _auth: None = Security(require_api_key),
     _slot: None = Depends(analysis_slot),
 ) -> Dict[str, Any]:
@@ -1617,7 +1621,36 @@ def assembly_interference(
     try:
         named = _stage_step_uploads(request, files, paths)
         with telemetry.stage("assembly_interference"):
-            return interference_report(named)
+            return interference_report(named, contacts_wanted=contacts)
+    finally:
+        cleanup_files(*paths)
+
+
+@app.post("/assembly/interference/tree")
+@limiter.limit(f"{config.rate_limit_per_minute}/minute")
+def assembly_interference_tree(
+    request: Request,
+    files: List[UploadFile] = File(...),
+    tree: str = Form(..., description="JSON: the assembly as a tree of nodes {name, kind, placements, children, file}"),
+    contacts: bool = Form(False, description="Also tell, for each pair sharing no volume, whether it touches or stands clear (slower)"),
+    _auth: None = Security(require_api_key),
+    _slot: None = Depends(analysis_slot),
+) -> Dict[str, Any]:
+    """
+    Interference of an assembly whose own file is not kept: one STEP file per distinct part (`files`), and the tree that places them
+    (`tree`; shared/assembly_clash.tree_assembly). The same check and result as /assembly/interference.
+    """
+    try:
+        described = json.loads(tree)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="tree must be JSON")
+    paths: List[str] = []
+    try:
+        named = _stage_step_uploads(request, files, paths)
+        with telemetry.stage("assembly_interference"):
+            return tree_interference_report(described, {name: path for name, path in named}, contacts_wanted=contacts)
+    except TreeError as e:
+        raise HTTPException(status_code=400, detail=str(e))
     finally:
         cleanup_files(*paths)
 
@@ -1661,10 +1694,11 @@ def export_assembly_parts(
 
 @app.post("/nest")
 @limiter.limit(f"{config.rate_limit_per_minute}/minute")
-async def nest_true_shape(
+def nest_true_shape(
     request: Request,
     body: NestRequest,
     _auth: None = Security(require_api_key),
+    _slot: None = Depends(analysis_slot),
 ) -> Dict[str, Any]:
     """
     True (real polygon) 2D nesting placement -- visualization only, NOT a
