@@ -11889,49 +11889,6 @@
         },
         "type": "object"
       },
-      "UpdateReferenceTableDto": {
-        "properties": {
-          "columnDefinitions": {
-            "example": [
-              {
-                "label": "Flow Path Ratio",
-                "name": "flow_path_ratio",
-                "type": "number"
-              },
-              {
-                "label": "Pressure (Bar)",
-                "name": "pressure",
-                "type": "number"
-              }
-            ],
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          },
-          "displayOrder": {
-            "example": 1,
-            "type": "number"
-          },
-          "isEditable": {
-            "example": true,
-            "type": "boolean"
-          },
-          "processId": {
-            "example": "uuid-here",
-            "type": "string"
-          },
-          "tableDescription": {
-            "example": "Flow path ratio vs cavity pressure relationship",
-            "type": "string"
-          },
-          "tableName": {
-            "example": "Cavity Pressure Table",
-            "type": "string"
-          }
-        },
-        "type": "object"
-      },
       "UpdateRemarkDto": {
         "properties": {
           "actualDelayHours": {
@@ -12036,22 +11993,6 @@
           },
           "status": {
             "type": "string"
-          }
-        },
-        "type": "object"
-      },
-      "UpdateTableRowDto": {
-        "properties": {
-          "rowData": {
-            "example": {
-              "flow_path_ratio": 50,
-              "pressure": 100
-            },
-            "type": "object"
-          },
-          "rowOrder": {
-            "example": 1,
-            "type": "number"
           }
         },
         "type": "object"
@@ -22687,36 +22628,6 @@
         ]
       }
     },
-    "/api/v1/processes/by-vendor/{vendorId}": {
-      "get": {
-        "description": "Returns process capabilities for a specific vendor",
-        "operationId": "ProcessesController_getProcessesByVendor_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "vendorId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "List of processes vendor can perform"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Get processes that a vendor can perform",
-        "tags": [
-          "Processes"
-        ]
-      }
-    },
     "/api/v1/processes/calculator-mappings": {
       "delete": {
         "operationId": "ProcessesController_clearAllCalculatorMappings_v1",
@@ -22929,43 +22840,6 @@
           "Processes"
         ]
       },
-      "get": {
-        "operationId": "ProcessesController_getProcessCalculatorMapping_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProcessCalculatorMappingResponseDto"
-                }
-              }
-            },
-            "description": "Process calculator mapping retrieved successfully"
-          },
-          "404": {
-            "description": "Process calculator mapping not found"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Get process calculator mapping by ID",
-        "tags": [
-          "Processes"
-        ]
-      },
       "put": {
         "operationId": "ProcessesController_updateProcessCalculatorMapping_v1",
         "parameters": [
@@ -23151,75 +23025,6 @@
         ]
       }
     },
-    "/api/v1/processes/reference-tables/rows/{rowId}": {
-      "delete": {
-        "operationId": "ProcessesController_deleteTableRow_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "rowId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Table row deleted successfully"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Delete a table row",
-        "tags": [
-          "Processes"
-        ]
-      },
-      "put": {
-        "operationId": "ProcessesController_updateTableRow_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "rowId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/UpdateTableRowDto"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Table row updated successfully"
-          },
-          "404": {
-            "description": "Table row not found"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Update a table row",
-        "tags": [
-          "Processes"
-        ]
-      }
-    },
     "/api/v1/processes/reference-tables/{tableId}": {
       "delete": {
         "operationId": "ProcessesController_deleteReferenceTable_v1",
@@ -23274,46 +23079,6 @@
           }
         ],
         "summary": "Get a specific reference table with rows",
-        "tags": [
-          "Processes"
-        ]
-      },
-      "put": {
-        "operationId": "ProcessesController_updateReferenceTable_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "tableId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/UpdateReferenceTableDto"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Reference table updated successfully"
-          },
-          "404": {
-            "description": "Reference table not found"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Update a reference table",
         "tags": [
           "Processes"
         ]
@@ -23663,36 +23428,6 @@
           }
         ],
         "summary": "Get domain reference-data variables (sm_reference_data / im_reference_data / machining_reference_data)",
-        "tags": [
-          "Processes"
-        ]
-      }
-    },
-    "/api/v1/processes/vendors-by-process/{processId}": {
-      "get": {
-        "description": "Industry-standard: Returns vendors filtered by process capability for supplier evaluation. Evaluation = BOM × Vendor × Process",
-        "operationId": "ProcessesController_getVendorsByProcess_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "processId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "List of capable vendors with their capability metadata"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Get vendors capable of performing a specific process",
         "tags": [
           "Processes"
         ]

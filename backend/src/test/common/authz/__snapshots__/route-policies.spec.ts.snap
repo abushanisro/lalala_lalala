@@ -35,7 +35,6 @@ org:admin       DELETE /api/v1/processes/:id  ProcessesController.remove
 org:admin       DELETE /api/v1/processes/calculator-mappings  ProcessesController.clearAllCalculatorMappings
 org:admin       DELETE /api/v1/processes/calculator-mappings/:id  ProcessesController.deleteProcessCalculatorMapping
 org:admin       DELETE /api/v1/processes/reference-tables/:tableId  ProcessesController.deleteReferenceTable
-org:admin       DELETE /api/v1/processes/reference-tables/rows/:rowId  ProcessesController.deleteTableRow
 org:member      DELETE /api/v1/procured-parts-costs/:id  ProcuredPartsCostController.delete
 org:member      DELETE /api/v1/production-entries/:id  ProductionEntryController.remove
 org:member      DELETE /api/v1/production-lots/:id  ProductionPlanningController.deleteProductionLot
@@ -191,9 +190,7 @@ org:viewer      GET /api/v1/process-costs/:id  ProcessCostController.findOne
 org:viewer      GET /api/v1/processes  ProcessesController.findAll
 org:viewer      GET /api/v1/processes/:id  ProcessesController.findOne
 org:viewer      GET /api/v1/processes/:processId/reference-tables  ProcessesController.getReferenceTables
-org:viewer      GET /api/v1/processes/by-vendor/:vendorId  ProcessesController.getProcessesByVendor
 org:viewer      GET /api/v1/processes/calculator-mappings  ProcessesController.getProcessCalculatorMappings
-org:viewer      GET /api/v1/processes/calculator-mappings/:id  ProcessesController.getProcessCalculatorMapping
 org:viewer      GET /api/v1/processes/deslag-allowance-table  ProcessesController.getDeslagAllowanceTable
 org:viewer      GET /api/v1/processes/machining-lookup-tables/by-name/:table  ProcessesController.getMachiningLookupTableByName
 org:viewer      GET /api/v1/processes/press-brake-machines-table  ProcessesController.getPressBrakeMachinesTable
@@ -207,7 +204,6 @@ org:viewer      GET /api/v1/processes/source-tables/material/:id  ProcessesContr
 org:viewer      GET /api/v1/processes/stroke-rate-factor-table  ProcessesController.getStrokeRateFactorTable
 org:viewer      GET /api/v1/processes/turret-machines-table  ProcessesController.getTurretMachinesTable
 org:viewer      GET /api/v1/processes/variables  ProcessesController.getDomainVariables
-org:viewer      GET /api/v1/processes/vendors-by-process/:processId  ProcessesController.getVendorsByProcess
 org:viewer      GET /api/v1/processes/waterjet-machines-table  ProcessesController.getWaterjetMachinesTable
 org:viewer      GET /api/v1/procured-parts-costs  ProcuredPartsCostController.findAll
 org:viewer      GET /api/v1/procured-parts-costs/:id  ProcuredPartsCostController.findOne
@@ -490,8 +486,6 @@ org:member      PUT /api/v1/packaging-logistics-costs/:id  PackagingLogisticsCos
 org:member      PUT /api/v1/process-costs/:id  ProcessCostController.update
 org:admin       PUT /api/v1/processes/:id  ProcessesController.update
 org:admin       PUT /api/v1/processes/calculator-mappings/:id  ProcessesController.updateProcessCalculatorMapping
-org:admin       PUT /api/v1/processes/reference-tables/:tableId  ProcessesController.updateReferenceTable
-org:admin       PUT /api/v1/processes/reference-tables/rows/:rowId  ProcessesController.updateTableRow
 org:admin       PUT /api/v1/processes/sm-lookup-table-rows/:table/:id  ProcessesController.updateSmLookupRow
 org:member      PUT /api/v1/procured-parts-costs/:id  ProcuredPartsCostController.update
 org:member      PUT /api/v1/production-alerts/:alertId/resolve  ProductionPlanningController.resolveAlert

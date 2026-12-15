@@ -145,8 +145,6 @@ export class CreateReferenceTableDto {
   isEditable?: boolean;
 }
 
-export class UpdateReferenceTableDto extends PartialType(CreateReferenceTableDto) {}
-
 export class CreateTableRowDto {
   @ApiProperty({ example: 'uuid-here' })
   @IsString()
@@ -155,18 +153,6 @@ export class CreateTableRowDto {
   @ApiProperty({ example: { flow_path_ratio: 50, pressure: 100 } })
   @IsObject()
   rowData: Record<string, any>;
-
-  @ApiPropertyOptional({ example: 1 })
-  @IsOptional()
-  @IsNumber()
-  rowOrder?: number;
-}
-
-export class UpdateTableRowDto {
-  @ApiPropertyOptional({ example: { flow_path_ratio: 50, pressure: 100 } })
-  @IsOptional()
-  @IsObject()
-  rowData?: Record<string, any>;
 
   @ApiPropertyOptional({ example: 1 })
   @IsOptional()
