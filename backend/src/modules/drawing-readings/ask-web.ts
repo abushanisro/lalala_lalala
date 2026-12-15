@@ -51,6 +51,20 @@ export class AskWeb {
     if (this.off) return refused('Web search is not switched on for this AI account, so nothing was searched.');
     if (this.count >= this.most) return refused(`This question has made its ${this.most} searches. Answer from what was found, and say what is still unknown.`);
 
+    // The slot is taken before the first await: searches run side by side in one round, and a count made after them lets all pass.
+    this.count++;
+    let kept = false;
+    try {
+      const outcome = await this.search(query, wanted, refused);
+      kept = !outcome.isError;
+      return outcome;
+    } finally {
+      if (!kept) this.count--;
+    }
+  }
+
+  /** One search, once its slot is held: the caller gives the slot back unless this returns a report. */
+  private async search(query: string, wanted: string, refused: (why: string) => IntakeToolOutcome): Promise<IntakeToolOutcome> {
     const asked: Anthropic.MessageParam = { role: 'user', content: searchPrompt(query, wanted) };
     const content: Anthropic.ContentBlock[] = [];
     try {
@@ -72,7 +86,6 @@ export class AskWeb {
     }
     const result = searchResultFrom(content);
     if (!result.ok) return refused(`The search did not work: ${result.why}.`);
-    this.count++;
     for (const page of result.pages) if (!this.found.some(known => known.url === page.url)) this.found.push(page);
     const outcome: IntakeToolOutcome = {
       content: JSON.stringify({ report: result.found, pages: result.pages.slice(0, 6) }),
