@@ -6,7 +6,7 @@ import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { usePatchScenarioOverrides } from '@/lib/api/hooks/useBOMItems';
-import { FINISHED_WEIGHT_KEY, drawingVolumeBasisText, drawingVolumeLeftOut, type DrawingMeasure } from '@/lib/types/manufacturing';
+import { FINISHED_WEIGHT_KEY, drawingMeasureStatusText, drawingVolumeBasisText, drawingVolumeLeftOut, type DrawingMeasure } from '@/lib/types/manufacturing';
 
 const grouped = (v: number, places = 0): string => v.toLocaleString('en-IN', { minimumFractionDigits: places, maximumFractionDigits: places });
 
@@ -33,6 +33,10 @@ export function DrawingMeasureCard({ measure, densityKgM3, materialName, itemId,
   // What the reading could not size is not in the volume: said beside it, with how much it could be, so a bore of unread depth is seen.
   const leftOut = drawingVolumeLeftOut(measure);
   const basisText = drawingVolumeBasisText(measure);
+  // The least and the most the volume can be, when they differ from it: the mass goes with them.
+  const range = measure.volumeRangeMm3 && (measure.volumeRangeMm3.minMm3 !== measure.volumeMm3 || measure.volumeRangeMm3.maxMm3 !== measure.volumeMm3) ? measure.volumeRangeMm3 : null;
+  const kgOf = (mm3: number): string => (densityKgM3 && densityKgM3 > 0 ? `${grouped((mm3 / 1e9) * densityKgM3, 3)} kg` : '');
+  const checks = measure.checks ?? [];
   // A finished weight the person knows pins the volume whatever the reading left out: saved with the part, which is then measured again.
   const patch = usePatchScenarioOverrides();
   const [typed, setTyped] = useState('');
@@ -45,16 +49,28 @@ export function DrawingMeasureCard({ measure, densityKgM3, materialName, itemId,
         <span className="text-xs font-semibold">Measured from the drawing</span>
       </div>
       <p className="text-[10px] text-muted-foreground leading-snug">No 3D model: worked out from the sizes the drawing states. The part is costed from these figures.</p>
+      <p data-testid="drawing-measure-status" className={`text-[10px] font-medium leading-snug ${measure.status === 'incomplete' ? 'text-amber-600 dark:text-amber-400' : 'text-muted-foreground'}`}>
+        {drawingMeasureStatusText(measure)}
+      </p>
       <Line label="Volume" value={`${grouped(measure.volumeMm3)} mm³`} />
+      {range && (
+        <p data-testid="drawing-volume-range" className="text-[10px] leading-snug text-muted-foreground">
+          Between {range.minMm3 != null ? `${grouped(range.minMm3)} mm³` : 'a least that is not known'} and {grouped(range.maxMm3)} mm³
+          {densityKgM3 && densityKgM3 > 0 ? ` (${range.minMm3 != null ? kgOf(range.minMm3) : 'not known'} to ${kgOf(range.maxMm3)})` : ''}.
+        </p>
+      )}
       {basisText && <p data-testid="drawing-volume-basis" className="text-[10px] leading-snug text-muted-foreground">{basisText}</p>}
       {leftOut && (
         <p data-testid="drawing-volume-left-out" className="text-[10px] leading-snug text-amber-600 dark:text-amber-400">
-          At most: {leftOut.features === 1 ? 'one feature is' : `${leftOut.features.toString()} features are`} not in it, for want of a depth on the
-          reading, and could take out up to {grouped(leftOut.upToMm3)} mm³ ({Math.round(leftOut.share * 100).toString()}% of it). The mass and the
-          material cost follow this volume.
+          At most: {leftOut.features === 1 ? 'one feature is' : `${leftOut.features.toString()} features are`} not in it, for want of a size on the
+          reading.{' '}
+          {leftOut.bounded > 0
+            ? `${leftOut.bounded === leftOut.features ? (leftOut.features === 1 ? 'It' : 'They') : `${leftOut.bounded.toString()} of them`} could take out up to ${grouped(leftOut.upToMm3)} mm³ (${Math.round(leftOut.share * 100).toString()}% of it)${leftOut.bounded < leftOut.features ? `; ${(leftOut.features - leftOut.bounded).toString()} cannot be bounded` : ''}.`
+            : 'None of them can be bounded.'}{' '}
+          The mass and the material cost follow this volume.
         </p>
       )}
-      <Line label="Surface area" value={`${grouped(measure.surfaceAreaMm2)} mm²`} />
+      <Line label="Surface area" value={`${grouped(measure.surfaceAreaMm2)} mm²`} {...(measure.status === 'incomplete' ? { title: 'Without the features that are not measured' } : {})} />
       <Line label="Size" value={measure.shape.kind === 'turned' ? `Ø${grouped(box.widthMm, 1)} × ${grouped(box.lengthMm, 1)} mm` : `${grouped(box.lengthMm, 1)} × ${grouped(box.widthMm, 1)} × ${grouped(box.heightMm, 1)} mm`} />
       <Line label="Density" value={densityKgM3 ? `${grouped(densityKgM3)} kg/m³` : 'set the material grade'} {...(materialName ? { title: materialName } : {})} />
       <Line label="Mass (volume × density)" value={massKg != null ? `${grouped(massKg, 3)} kg` : '—'} />
@@ -74,6 +90,11 @@ export function DrawingMeasureCard({ measure, densityKgM3, materialName, itemId,
             <Button type="button" size="sm" variant="ghost" className="h-6 px-2 text-[11px]" disabled={patch.isPending} onClick={() => { save(null); }}>Clear</Button>
           )}
         </form>
+      )}
+      {checks.length > 0 && (
+        <ul data-testid="drawing-measure-checks" className="list-disc space-y-0.5 pl-3.5 text-[10px] leading-snug text-amber-600 dark:text-amber-400">
+          {checks.map((check) => <li key={check}>{check}</li>)}
+        </ul>
       )}
       <details className="pt-0.5">
         <summary className="cursor-pointer select-none text-[10px] font-medium text-primary hover:underline">How it is worked out</summary>

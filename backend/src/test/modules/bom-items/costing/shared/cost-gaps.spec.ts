@@ -59,11 +59,20 @@ describe("what a part costed from its drawing leaves out for want of a depth", (
 
   it('counts several and names the largest', () => {
     expect(unmeasuredFeaturesGap({ unmeasured: [{ feature: '2 steps (corner recess)', upToMm3: 5_000 }, bore, { feature: 'A other (lay pattern)', upToMm3: null }] }))
+      .toBe("Not in the cost: 3 features the drawing's reading does not fully size; the largest of the 2 that can be bounded is the bore (Main bore Ø500) (up to 78,540 cm³).");
+    // Every one bounded: the count is still of them all.
+    expect(unmeasuredFeaturesGap({ unmeasured: [{ feature: '2 steps (corner recess)', upToMm3: 5_000 }, bore] }))
       .toBe("Not in the cost: 2 features the drawing's reading gives no depth for; the largest is the bore (Main bore Ø500) (up to 78,540 cm³).");
   });
 
-  it('is nothing when no sized feature was left out, and for a part that is not measured from a drawing', () => {
-    expect(unmeasuredFeaturesGap({ unmeasured: [{ feature: 'A other (lay pattern)', upToMm3: null }] })).toBeNull();
+  it('counts a feature that cannot be bounded: the line and the measurement\'s own list give the same number', () => {
+    expect(unmeasuredFeaturesGap({ unmeasured: [{ feature: 'A other (lay pattern)', upToMm3: null }] }))
+      .toBe("Not in the cost: the other (lay pattern), which the drawing's reading does not size.");
+    expect(unmeasuredFeaturesGap({ unmeasured: [{ feature: 'A other (lay pattern)', upToMm3: null }, { feature: 'A pocket (relief)', upToMm3: null }] }))
+      .toBe("Not in the cost: 2 features the drawing's reading does not size.");
+  });
+
+  it('is nothing when no feature was left out, and for a part that is not measured from a drawing', () => {
     expect(unmeasuredFeaturesGap({ unmeasured: [] })).toBeNull();
     expect(unmeasuredFeaturesGap({})).toBeNull();
     expect(unmeasuredFeaturesGap(undefined)).toBeNull();
