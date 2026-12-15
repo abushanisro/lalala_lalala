@@ -117,7 +117,7 @@ describe('SessionActivityService', () => {
     const svc = new SessionActivityService(db.service);
     await svc.assertActive('s1', 'u1', T0);
     db.reads.mockClear();
-    await svc.assertActive('s1', 'u1', T0 + 10 * MIN);
+    await svc.assertActive('s1', 'u1', T0 + SESSION_CACHE_TTL_MS / 2);
     expect(db.reads).not.toHaveBeenCalled();
   });
 
