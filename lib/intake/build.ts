@@ -33,7 +33,8 @@ export interface HeldCad {
 
 export interface BuildDeps {
   /** `onThought`: each piece of the reader's summarized reasoning as it is written, shown under the drawing's step while it is read. */
-  read(file: File, note: string, onThought?: (text: string) => void): Promise<DrawingReading>;
+  /** `left` ends the request when the person stops the build: a reading left running goes on spending their AI allowance on the server. */
+  read(file: File, note: string, onThought?: (text: string) => void, left?: AbortSignal): Promise<DrawingReading>;
   /** The process groups of the catalog, and the places parts can be made, as the page has them. */
   groups: readonly string[];
   locations: readonly string[];
@@ -164,6 +165,8 @@ const dropStep = (key: string): void => { intakeDraft.setThread(thread => thread
 
 /** Rises each time the person stops. Work that was in flight then finds its own number old when it comes back, and leaves the conversation alone. */
 let stops = 0;
+/** Ends the drawing readings a build has in flight (their requests), when it is stopped. */
+let endReads: (() => void) | null = null;
 /** Parts are being created on the server: a stop then waits for the step in hand, so nothing is left half made. */
 let creating = false;
 
@@ -177,6 +180,7 @@ export function stopBuild(): void {
   if (!working || stopping) return;
   if (creating) { intakeDraft.setStopping(true); return; }
   stops++;
+  endReads?.();
   intakeDraft.setThread(thread => thread.map(e => (e.kind === "step" && e.state === "running" ? { ...e, state: "failed", detail: "Stopped" } : e)));
   leaveMade("Stopped. Nothing was created.");
   intakeDraft.setBuild(null);
@@ -237,6 +241,8 @@ export async function startBuild(note: string, sent: File[], deps: BuildDeps, mo
   // is refused), each reading a slow AI call of its own; what they say is told in the order of the files.
   const drawingFiles = files.filter(f => intakeFileKind(f.name) === "drawing");
   const readings: (Promise<DrawingReading> | undefined)[] = [];
+  const left = new AbortController();
+  endReads = () => { left.abort(); };
   let nextRead = 0;
   const startRead = (): void => {
     if (stops !== mine) return;                                                       // stopped: no more AI is asked for
@@ -246,7 +252,7 @@ export async function startBuild(note: string, sent: File[], deps: BuildDeps, mo
     const key = `read:${run}:${file.name}`;
     step(key, `Reading ${file.name}`, "running", "About a quarter of a minute");
     thinkStep(key, "");                                                              // followed: its thinking box shows at once
-    const reading = deps.read(file, note, text => { if (stops === mine) thinkStep(key, text); });
+    const reading = deps.read(file, note, text => { if (stops === mine) thinkStep(key, text); }, left.signal);
     readings[at] = reading;
     void reading.then(startRead, startRead);                                         // its slot goes to the next drawing
   };

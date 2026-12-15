@@ -286,7 +286,7 @@ export function IntakeBox({ title = 'What do you want to cost?' }: { title?: Rea
   };
   /** What a build calls: the page's own catalogs and the app's existing endpoints. */
   const buildDeps = (): BuildDeps => ({
-    read: async (file, said, onThought) => (onThought ? await drawingReadingsApi.readFollowing(file, said, onThought) : await drawingReadingsApi.read(file, said)).reading,
+    read: async (file, said, onThought, left) => (onThought ? await drawingReadingsApi.readFollowing(file, said, onThought, left) : await drawingReadingsApi.read(file, said)).reading,
     groups,
     locations: (factories ?? []).map(f => f.location),
     grades: async processGroup => {
