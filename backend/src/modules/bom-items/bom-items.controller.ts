@@ -710,6 +710,7 @@ export class BOMItemsController {
     return this.bomItemsService.update(id, withoutClientFilePaths(updateBOMItemDto), user.id, token);
   }
 
+  @Throttle({ default: { limit: 10, ttl: 60_000 } }) // heavy: sends the stored file to the CAD engine
   @Post(':id/reanalyze')
   @ApiOperation({ summary: 'Re-run CAD analysis on the stored 3D file and update featureGraph in DB' })
   @ApiResponse({ status: 200, description: 'Re-analysis complete', type: BOMItemResponseDto })
@@ -726,6 +727,7 @@ export class BOMItemsController {
   // items whose 2D drawing was already uploaded before drawing-intelligence
   // extraction existed (upload-files only calls this automatically for NEW
   // uploads going forward), or to re-run after the parser itself improves.
+  @Throttle({ default: { limit: 10, ttl: 60_000 } }) // heavy: sends the stored file to the CAD engine
   @Post(':id/drawing-analyses')
   @ApiOperation({ summary: 'Re-run drawing intelligence extraction on the stored 2D file and update drawing_intelligence in DB' })
   @ApiResponse({ status: 200, description: 'Drawing analysis complete', type: BOMItemResponseDto })

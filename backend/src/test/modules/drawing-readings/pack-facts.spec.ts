@@ -1,6 +1,12 @@
 import JSZip from 'jszip';
 
+import { expandArchiveInWorker, withHeavyWorkSlot } from '../../../common/heavy-work/heavy-work';
 import { attachedFiles, MAX_DRAWINGS_SHOWN, MAX_PARASOLID_CONVERTED, NOT_SHOWN, PackReader, shownToModel } from '../../../modules/drawing-readings/pack-facts';
+
+jest.mock('../../../common/heavy-work/heavy-work', () => {
+  const actual = jest.requireActual<typeof import('../../../common/heavy-work/heavy-work')>('../../../common/heavy-work/heavy-work');
+  return { ...actual, withHeavyWorkSlot: jest.fn(<T>(fn: () => Promise<T>) => fn()), expandArchiveInWorker: jest.fn(actual.expandArchiveInWorker) };
+});
 
 import type { AssemblyReport } from '../../../modules/cad-uploads/assembly-report';
 
@@ -17,6 +23,20 @@ async function pack(files: Record<string, Buffer | string>): Promise<Buffer> {
 }
 
 describe('PackReader', () => {
+  it('unpacks each zip under a heavy-work slot, with one expansion budget for the whole question', async () => {
+    const reader = new PackReader(() => Promise.resolve(report()), () => Promise.resolve({ ok: false, why: 'x' }));
+    const zip = await pack({ 'a.png': PNG });
+    const expand = jest.mocked(expandArchiveInWorker);
+    expand.mockClear();
+    const heavy = jest.mocked(withHeavyWorkSlot);
+    heavy.mockClear();
+    const facts = await reader.read([{ buffer: zip, originalname: 'one.zip' }, { buffer: zip, originalname: 'two.zip' }]);
+    expect(heavy).toHaveBeenCalledTimes(2);
+    expect(facts.card).toContain('Attached: 2 files');
+    const [first, second] = expand.mock.calls.map(call => call[2].maxTotalBytes);
+    expect(second).toBe(first - PNG.length);
+  });
+
   it('converts a Parasolid file to STEP and measures it like any STEP file', async () => {
     const measured: string[][] = [];
     const reader = new PackReader(

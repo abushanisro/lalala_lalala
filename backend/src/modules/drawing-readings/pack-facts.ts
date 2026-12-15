@@ -4,7 +4,7 @@ import { drawingBlock } from './drawing-readings.service';
 import { drawingFileKind } from './drawing-reading';
 import { isZipName, type ArchiveLimits } from '../../common/archive/expand-archive';
 import { DEFAULT_CAD_ENGINE_URL } from '../../common/engine-urls';
-import { expandArchiveInWorker } from '../../common/heavy-work/heavy-work';
+import { expandArchiveInWorker, withHeavyWorkSlot } from '../../common/heavy-work/heavy-work';
 import { cadEngineHttp } from '../../common/resilience/engine-http';
 import { RESOURCE_LIMITS } from '../../common/resource-limits';
 import { MAX_CAD_FILE_BYTES } from '../../common/upload-limits';
@@ -63,10 +63,14 @@ export class PackReader {
     const notRead: string[] = [];
     const miss = (line: string): void => { notRead.push(line); lines.push(`Not read: ${line}`); };
     const entries: Entry[] = [];
+    // One budget for the whole question: what its archives unpacked to so far is taken off what the next may unpack to.
+    let expanded = 0;
     for (const file of files) {
       if (!isZipName(file.originalname)) { entries.push({ path: file.originalname, bytes: file.buffer }); continue; }
-      const archive = await expandArchiveInWorker(file.originalname, file.buffer, LIMITS);
+      const limits: ArchiveLimits = { ...LIMITS, maxTotalBytes: Math.max(0, LIMITS.maxTotalBytes - expanded) };
+      const archive = await withHeavyWorkSlot(() => expandArchiveInWorker(file.originalname, file.buffer, limits));
       if (!archive.ok) { miss(`${file.originalname} could not be opened (${archive.message})`); continue; }
+      expanded += archive.entries.reduce((sum, e) => sum + e.bytes.length, 0);
       entries.push(...archive.entries.map(e => ({ path: e.path, bytes: e.bytes })));
       for (const skipped of archive.skipped) miss(`${skipped.path} (${skipped.reason})`);
       for (const unread of archive.unread) miss(`${unread.path} (${unread.why === 'size' ? 'too large' : 'not a drawing or STEP file'})`);

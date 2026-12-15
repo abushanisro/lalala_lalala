@@ -59,6 +59,9 @@ export class ScenarioMachineOverrideDto {
  * The scenario the engineer staged, to be applied as one operation: the analysis is made current, the scenario fields are written, the material cost
  * record and the route are computed from the engine's own results and written, and the outcome is stored on the item (scenario_overrides.appliedScenario).
  */
+/** Machines one apply may set: a route has at most MAX_CUSTOM_ROUTE_STEPS steps, and each step has one machine. */
+export const MAX_MACHINE_OVERRIDES = 100;
+
 export class ApplyScenarioDto {
   @ApiProperty({ description: 'The Digital Factory. Required: an apply prices and persists against it.' })
   @IsString()
@@ -115,6 +118,7 @@ export class ApplyScenarioDto {
   @ApiPropertyOptional({ type: [ScenarioMachineOverrideDto], description: 'Machines picked in the Workflow Builder, saved after the route is written.' })
   @IsOptional()
   @IsArray()
+  @ArrayMaxSize(MAX_MACHINE_OVERRIDES)
   @ValidateNested({ each: true })
   @Type(() => ScenarioMachineOverrideDto)
   machineOverrides?: ScenarioMachineOverrideDto[];
