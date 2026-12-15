@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 
 import { buildHydroformingCostSummary } from './costing/hydroforming/hydroforming-cost-summary';
+import { measuredFromDrawing } from './costing/shared/core/measured-from-drawing';
 import { HydroformingCostService } from './costing/hydroforming/hydroforming-cost.service';
 import { HYDROFORMING_KEYS, HYDROFORMING_ROUTES, type HydroformingRouteKey } from './costing/hydroforming/hydroforming-route';
 import { hydroformingRouteFor, hydroformingRouteId } from './costing/hydroforming/hydroforming-route-comparison';
@@ -397,6 +398,13 @@ const quotedMachiningRoute = <T extends MachiningRouteStanding>(routes: readonly
 /** The Sheet Metal machine classes that cut a plate part's blank out of its plate (Plate Cutting with Drop-off). */
 type PlateCutClass = 'fiber_laser' | 'co2_laser' | 'plasma_cut' | 'oxyfuel_cut' | 'waterjet';
 /** The part's Process as the user chose it (scenarioOverrides.processGroup); null when none is chosen. */
+/**
+ * Whether the part is costed from its 2D drawing: it has no 3D model, and its sizes were worked out from the drawing's reading
+ * (feature_graph.summary.drawingMeasure). Its cost then names the drawing, not CAD, as where each size was read.
+ */
+export const costedFromDrawing = (item: { file3dPath?: string | null; fileStepPath?: string | null; featureGraph?: unknown }): boolean =>
+  !(item.fileStepPath ?? item.file3dPath) && (item.featureGraph as { summary?: { drawingMeasure?: unknown } } | null | undefined)?.summary?.drawingMeasure != null;
+
 /**
  * A milled part made by machining, that has a 3D model, has its cutting timed by its CAM programs and by nothing else (user decision
  * 2026-12-09: no CAM = not costed): the milling engine names its cutting lines as gaps when it has none. A part with only a drawing has
@@ -2994,6 +3002,7 @@ export class BomItemCostingService {
         // Each mill's own CAM time is set per route below (camTimeFor).
         cam: null,
         camOnly: millingTimedByCam(item),
+        fromDrawing: costedFromDrawing(item),
         volume: (item.volume ?? 0) as number,
         surfaceArea: (item.surfaceArea ?? 0) as number,
         maxLength: bbox.length,
@@ -10058,6 +10067,7 @@ export class BomItemCostingService {
       // Each mill's own CAM time is set per route below (camTimeFor).
       cam: null,
       camOnly: millingTimedByCam(item),
+      fromDrawing: costedFromDrawing(item),
       machinabilityRating:  featurePlan.machinabilityRating ?? undefined,
         millingRemovalRateMm3PerMin: await this.machiningLookup.getMillingRemovalRate(detectMaterialClass(grade)),
         rapidTransferDistanceFactor: await this.machiningRapidTransferFactor(),
@@ -10527,7 +10537,8 @@ export class BomItemCostingService {
       plan,
       asSuppliedFaceIds: [...supplied.curvedWall, ...supplied.planarFace],
       input: (cutOff) => stockEngineInput(choice, cutOff, ctx.material.pricesPerKg, plan.priced),
-      apply: (cost, cutOff) => withStockMachining(cost, plan, cutOff),
+      // The stock's own lines are written for a model too: on a part with only its drawing they name the drawing (measured-from-drawing.ts).
+      apply: (cost, cutOff) => (costedFromDrawing(item as Parameters<typeof costedFromDrawing>[0]) ? measuredFromDrawing(withStockMachining(cost, plan, cutOff)) : withStockMachining(cost, plan, cutOff)),
       millOps: plan.priced?.saw.roughing?.millOps ?? [],
     };
   }
