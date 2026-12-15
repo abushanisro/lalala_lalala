@@ -19,7 +19,7 @@ export class ManufacturingKnowledgeController {
   @OrgRole('viewer')
   @Get('feature-process-mappings')
   getFeatureProcessMapping(@Request() req: any, @Query('featureType') featureType?: string) {
-    return this.kb.getFeatureProcessMapping(req.token, featureType);
+    return this.kb.getFeatureProcessMapping(req.token, featureType, req.user?.id);
   }
 
   @Post('feature-process-mappings')
@@ -41,7 +41,7 @@ export class ManufacturingKnowledgeController {
   @OrgRole('viewer')
   @Get('routing-rules')
   getRoutingRules(@Request() req: any, @Query('partFamily') partFamily?: string) {
-    return this.kb.getRoutingRules(req.token, partFamily);
+    return this.kb.getRoutingRules(req.token, partFamily, req.user?.id);
   }
 
   @Post('routing-rules')

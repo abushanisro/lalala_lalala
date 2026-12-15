@@ -16,8 +16,16 @@ export class ManufacturingKnowledgeService {
 
   constructor(private readonly database: DatabaseService) {}
 
-  async getFeatureProcessMapping(token: string, featureType?: string): Promise<FeatureProcessMapping[]> {
+  // Rows a caller may read: the system rows plus the ones they wrote. The tables carry no organization column and no repository migration
+  // defines their row-level security, so the filter is stated here instead of relying on the deployed policy alone.
+  private visibleTo(userId: string | undefined): string | null {
+    return userId && /^[0-9a-fA-F-]{36}$/.test(userId) ? `is_system.eq.true,owner_id.eq.${userId}` : null;
+  }
+
+  async getFeatureProcessMapping(token: string, featureType?: string, userId?: string): Promise<FeatureProcessMapping[]> {
     let q = this.database.getClient(token).from('feature_process_mapping').select('*').order('feature_type');
+    const visible = this.visibleTo(userId);
+    if (visible) q = q.or(visible);
     if (featureType) q = q.eq('feature_type', featureType);
     const { data, error } = await q;
     if (error) throw new InternalServerErrorException(`feature_process_mapping: ${error.message}`);
@@ -32,8 +40,11 @@ export class ManufacturingKnowledgeService {
     return data ?? [];
   }
 
-  async getRoutingRules(token: string, partFamily?: string): Promise<ProcessRoutingRule[]> {
-    const { data, error } = await this.database.getClient(token).from('process_routing_rules').select('*').order('severity').order('rule_name');
+  async getRoutingRules(token: string, partFamily?: string, userId?: string): Promise<ProcessRoutingRule[]> {
+    let q = this.database.getClient(token).from('process_routing_rules').select('*').order('severity').order('rule_name');
+    const visible = this.visibleTo(userId);
+    if (visible) q = q.or(visible);
+    const { data, error } = await q;
     if (error) throw new InternalServerErrorException(`process_routing_rules: ${error.message}`);
     const rows = (data ?? []) as ProcessRoutingRule[];
     if (!partFamily) return rows;
