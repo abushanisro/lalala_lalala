@@ -780,7 +780,8 @@ export class VendorsService {
 
           if (checkError && checkError.code !== 'PGRST116') {
             results.failed++;
-            results.errors.push({ row: i + 2, name, error: `Database error: ${checkError.message}` });
+            this.logger.warn(`Vendor import row ${i + 2}: duplicate check failed: ${checkError.message}`, 'VendorsService');
+            results.errors.push({ row: i + 2, name, error: 'Could not check for an existing vendor just now.' });
             continue;
           }
 
@@ -842,9 +843,11 @@ export class VendorsService {
 
           if (vendorError) {
             results.failed++;
-            let errorMsg = vendorError.message;
+            // The row's error says what happened in plain words; the database's own words go to the log only.
+            let errorMsg = `Could not save "${name}" just now.`;
             if (vendorError.message.includes('duplicate key')) errorMsg = `Vendor "${name}" already exists.`;
             else if (vendorError.message.includes('violates row-level security')) errorMsg = `Access denied for "${name}".`;
+            else this.logger.warn(`Vendor import row ${i + 2}: insert failed: ${vendorError.message}`, 'VendorsService');
             results.errors.push({ row: i + 2, name, error: errorMsg });
             continue;
           }
@@ -880,7 +883,8 @@ export class VendorsService {
           results.created++;
         } catch (error: any) {
           results.failed++;
-          results.errors.push({ row: i + 2, name: dataRows[i]?.[1] || 'Unknown', error: error.message });
+          this.logger.warn(`Vendor import row ${i + 2} failed: ${error?.message ?? String(error)}`, 'VendorsService');
+          results.errors.push({ row: i + 2, name: dataRows[i]?.[1] || 'Unknown', error: 'This row could not be imported just now.' });
         }
       }
 

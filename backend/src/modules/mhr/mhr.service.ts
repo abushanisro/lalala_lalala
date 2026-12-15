@@ -1819,7 +1819,7 @@ export class MHRService {
     results.forEach(({ data, error }, i) => {
       if (error) {
         this.logger.error(`MHR import chunk ${i} error: ${error.message}`, 'MHRService');
-        errors.push(`Batch ${i} failed: ${error.message}`);
+        errors.push(`Batch ${i + 1} of ${results.length} could not be saved just now.`);
       } else {
         imported += (data ?? []).length;
       }
