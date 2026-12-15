@@ -153,7 +153,7 @@ import {
 } from './costing/shared/capability/machine-selection/physics';
 import { sandCastingRoute } from './costing/casting/sand/sand-route-comparison';
 import { ncKindOf, type NcKind } from './costing/cam/nc-machine';
-import { costGapsOf } from './costing/shared/core/cost-gaps';
+import { costGapsOf, unmeasuredFeaturesGap } from './costing/shared/core/cost-gaps';
 import { findRouteDataGaps, noCostFeatureLine, recommendableRoutes, selectAppliableRoute, selectRecommendedRoute, selectQuotedRoute, shouldAddSeparatePressBrakeLine, rollBendingGeometryCapability, rolledFormNeedsRollBender,
   drawnShellNeedsDrawing, drawnShellFromFeatures, routeProducesBlank, cuttingFeatureCoverage, requiredCutFeatures, CUT_FEATURE_TYPES, preferRealRate,
   hardToolingVolumeCapability, isAutoRoutable, routesTakingSecondary, unpricedReason, r2 } from './costing/shared/core/engine-kernel';
@@ -2483,7 +2483,8 @@ export class BomItemCostingService {
       : {};
     return {
       ...summary, ...fai, ...(await this.realSustainability(summary, location, accessToken)), secondaryOperations: sec.dto,
-      costGaps: costGapsOf(summary),
+      // A part costed from its drawing also says what its measurement left out: machining that is not in the cost.
+      costGaps: [...costGapsOf(summary), ...[unmeasuredFeaturesGap((item.featureGraph as { summary?: Record<string, unknown> } | null | undefined)?.summary?.['drawingMeasure'])].filter((gap): gap is string => gap !== null)],
     };
   }
 
