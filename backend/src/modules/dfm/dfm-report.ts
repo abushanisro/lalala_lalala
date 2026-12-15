@@ -27,7 +27,8 @@ export type DfmSeverity = 'critical' | 'major' | 'minor';
  *   drawing_derived  worked by code from other drawing facts (a through hole's depth from the part's thickness): inferred.
  *   drawing_sheet    a token of the vector sheet (sheet_v3) in a trusted unit: verified.
  *   cad_geometry     measured on the 3D model by the CAD engine: verified.
- *   cad_pmi          the model's native AP242 PMI: verified.
+ *   cad_pmi          the model's native AP242 PMI, or a value decoded from its drawn text that an engineer approved for this content and
+ *                    this file (pmi-records.ts): verified.
  */
 export type EvidenceSource = 'drawing_reading' | 'drawing_derived' | 'drawing_sheet' | 'cad_geometry' | 'cad_pmi';
 

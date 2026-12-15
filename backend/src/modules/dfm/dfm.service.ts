@@ -5,6 +5,7 @@ import { drawingDfm, type MaterialMatch } from './drawing-dfm';
 import { isAssemblyRow } from './assembly-interference';
 import { AssemblyInterferenceService } from './assembly-interference.service';
 import { modelDfm } from './model-dfm';
+import { modelToleranceChecks, modelTolerances, type ModelTolerances } from './model-tolerances';
 import { isMachiningFamily } from '../../domain/part-family';
 import { BOMItemsService } from '../bom-items/bom-items.service';
 import { MachiningDfmService } from '../bom-items/costing/machining/dfm/machining-dfm.service';
@@ -46,7 +47,9 @@ export class DfmService {
    * One report of a BOM item from everything it has: its drawing's reading (2D path) and its CAD analysis (3D path), each run on its own
    * and both kept, each finding labelled with its path. Where the model answers a check the drawing path also ran (a hole's depth to
    * diameter, a pocket's reach), the model's measured result stands and the drawing's is left out; the drawing's own checks (tolerances,
-   * finish, material, its missing and conflicting dimensions) stay. `model` is the engine result the 3D path read (the chat cites its ids).
+   * finish, material, its missing and conflicting dimensions) stay. The model's own PMI tolerances are judged on the 3D path
+   * (model-tolerances.ts); a drawing tolerance stating the same requirement on the same features is judged there once, as the model's
+   * verified value. `model` is the engine result the 3D path read (the chat cites its ids).
    */
   async partReport(bomItemId: string, caller: DfmCaller): Promise<{ report: DfmReport; model: PartDfm | null }> {
     const item = await this.bomItems.findOne(bomItemId, caller.userId, caller.token) as unknown as Record<string, unknown> & { scenarioOverrides?: Record<string, unknown> | null; featureGraph?: unknown };
@@ -64,10 +67,11 @@ export class DfmService {
 
     // An assembly's own check: interference between its placed parts, on their solids (assembly-interference.ts).
     const assembly = isAssemblyRow(item['itemType']) && typeof item['bomId'] === 'string';
-    const [view, model, clash] = await Promise.all([
+    const [view, model, clash, pmi] = await Promise.all([
       this.featureTolerances.drawingReadingView(bomItemId, caller.token).catch(() => null),
       hasModel ? this.partDfm.forPart(bomItemId, { userId: caller.userId, accessToken: caller.token }) : Promise.resolve(null),
       assembly ? this.interference.check(bomItemId, item['bomId'] as string, caller.token) : Promise.resolve(null),
+      hasModel ? this.modelTolerances(bomItemId, caller) : Promise.resolve(null),
     ]);
     const findings: Omit<DfmFinding, 'id'>[] = [];
     const checks: DfmCheck[] = [];
@@ -77,7 +81,8 @@ export class DfmService {
     if (view) {
       const ra = (item['drawingIntelligence'] as { surface_finish_ra?: unknown } | null | undefined)?.surface_finish_ra;
       const reading: DrawingFactsInput = {
-        material: view.material, shape: view.shape, holes: view.holes, features: view.features, tolerances: view.tolerances,
+        material: view.material, shape: view.shape, holes: view.holes, features: view.features,
+        tolerances: pmi && 'tolerances' in pmi ? view.tolerances.filter((_, n) => !pmi.coveredReadings.has(n)) : view.tolerances,
         generalTolerance: view.generalTolerance, unsure: view.unsure, questions: view.questions,
         // The kept reading has no finish value; the drawing analyzer's surface finish note is the same drawing's.
         ...(typeof ra === 'number' && ra > 0 ? { surfaceFinishRaUm: ra } : {}),
@@ -93,7 +98,14 @@ export class DfmService {
     if (three) {
       findings.push(...three.findings);
       checks.push(...three.checks);
-    } else if (!view && !clash) {
+    }
+    if (pmi) {
+      const judged = 'tolerances' in pmi ? await this.pmiChecks(pmi, process, location) : { findings: [], missing: [], checks: [pmi.unread] };
+      findings.push(...judged.findings);
+      checks.push(...judged.checks);
+      missing.push(...judged.missing, ...('tolerances' in pmi ? pmi.missing : []));
+    }
+    if (!three && !view && !clash) {
       checks.push({ check: 'Inputs', name: 'A drawing or a 3D model to judge', path: '2d', status: 'not_evaluated', detail: 'The part has neither a read drawing nor a CAD analysis.' });
     }
     if (clash) {
@@ -104,6 +116,26 @@ export class DfmService {
     }
     const measuredParts = !!clash && clash.check.status !== 'not_evaluated';
     return { report: reportOf({ process, inputs: { drawing: !!view, model: hasModel || measuredParts }, findings, checks, missing }), model };
+  }
+
+  /**
+   * The model's PMI as tolerances to judge (model-tolerances.ts), from the part's tolerance detection: the Tolerance Editor's reading of the
+   * same records with the engineers' current decisions. When it cannot be read, the check says so; nothing is judged without it.
+   */
+  private async modelTolerances(bomItemId: string, caller: DfmCaller): Promise<ModelTolerances | { unread: DfmCheck }> {
+    try {
+      const view = await this.featureTolerances.get(bomItemId, caller.token);
+      return modelTolerances(view.detection, view.instances.map((i) => i.instance));
+    } catch (e) {
+      this.logger.warn(`PMI tolerances for DFM failed: ${e instanceof Error ? e.message : String(e)}`);
+      return { unread: { check: 'ToleranceCapability', name: 'Tolerances the process holds', path: '3d', status: 'not_evaluated', detail: "The model's PMI could not be read." } };
+    }
+  }
+
+  /** The model's tolerances against the process, on the staged capability tables. */
+  private async pmiChecks(pmi: ModelTolerances, process: string | null, location: string | null) {
+    const capability = await this.tolerances.get(location).catch((e: unknown) => ({ reference: null, missing: [e instanceof Error ? e.message : String(e)] }));
+    return modelToleranceChecks(pmi, process, capability.reference, isMachinedProcess(process), capability.missing);
   }
 
   /** The 2D report of a drawing reading for each process group (one per process the person is choosing among). */

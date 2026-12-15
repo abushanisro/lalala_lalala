@@ -66,12 +66,13 @@ describe('a part\'s report from its drawing and its model', () => {
     check: { check: 'Interference', name: 'Geometric interference', path: '3d' as const, status: 'failed' as const, detail: '1 interference' },
   };
   const interference = { check: jest.fn(async () => CLASH) };
-  const service = (item: Record<string, unknown>, view: unknown, model: PartDfm | null) => new DfmService(
+  const NO_PMI = { detection: { detected: [], general: null, conflicts: [] }, instances: [] };
+  const service = (item: Record<string, unknown>, view: unknown, model: PartDfm | null, tolerances: unknown = NO_PMI) => new DfmService(
     { get: async () => ({ reference: REFERENCE, missing: [] }) } as never,
     { reference: async () => MACHINING_REF } as never,
     { matchStated: async () => ({ found: 'in_process', reason: 'held', options: [] }) } as never,
     { findOne: async () => item } as never,
-    { drawingReadingView: async () => view } as never,
+    { drawingReadingView: async () => view, get: async () => tolerances } as never,
     { forPart: async () => model } as never,
     interference as never,
   );
@@ -103,6 +104,24 @@ describe('a part\'s report from its drawing and its model', () => {
     const { report } = await service({ fileStepPath: 'p/part.step', featureGraph: { feature_graph_v2: {} }, scenarioOverrides: { processGroup: 'Stock Machining' } }, null, MODEL).partReport('I1', caller);
     expect(report.inputs).toEqual({ drawing: false, model: true });
     expect(report.findings.every((f) => f.path === '3d' && f.confidence === 'verified')).toBe(true);
+  });
+
+  it('a model with no PMI says its tolerances were not judged, and why', async () => {
+    const { report } = await service({ fileStepPath: 'p/part.step', featureGraph: { feature_graph_v2: {} }, scenarioOverrides: { processGroup: 'Stock Machining' } }, null, MODEL).partReport('I1', caller);
+    expect(report.checks.find((c) => c.check === 'ToleranceCapability' && c.path === '3d')).toMatchObject({ status: 'not_evaluated', detail: 'The 3D model carries no PMI tolerances.' });
+  });
+
+  it('a model whose PMI cannot be read: the 3D tolerance check says so, the rest of the report stands', async () => {
+    const broken = new DfmService(
+      { get: async () => ({ reference: REFERENCE, missing: [] }) } as never, { reference: async () => MACHINING_REF } as never,
+      { matchStated: async () => ({ found: 'in_process', reason: 'held', options: [] }) } as never,
+      { findOne: async () => ({ fileStepPath: 'p/part.step', featureGraph: { feature_graph_v2: {} } }) } as never,
+      { drawingReadingView: async () => null, get: async () => { throw new Error('db down'); } } as never,
+      { forPart: async () => MODEL } as never, interference as never,
+    );
+    const { report } = await broken.partReport('I1', caller);
+    expect(report.checks.find((c) => c.check === 'ToleranceCapability')).toMatchObject({ path: '3d', status: 'not_evaluated', detail: "The model's PMI could not be read." });
+    expect(report.findings.some((f) => f.check === 'ThinWall')).toBe(true);
   });
 
   it('an assembly is checked for interference between its placed parts: the measured check stands, and its findings are the solids\'', async () => {
