@@ -4,6 +4,7 @@ import type { ApplyScenarioRequest } from '@/lib/scenario/build-apply-request';
 
 import { apiClient } from '../client';
 import { analysisStatusKey } from './useAnalysisStatus';
+import type { GeometryState } from '@/lib/api/drawing-models';
 
 /** The state the backend stores on the item and returns from an apply (backend AppliedScenarioState). */
 export interface AppliedScenarioState {
@@ -13,6 +14,8 @@ export interface AppliedScenarioState {
   appliedAt?: string;
   failedAt?: string;
   error?: string;
+  /** Where the part's geometry came from when this cost was made; absent on a cost applied before this was recorded. */
+  geometry?: GeometryState;
 }
 
 /** What one apply did (backend ScenarioApplicationResult). */

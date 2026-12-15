@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { geometryChip, type GeometryState } from '@/lib/api/drawing-models';
+import { costGeometryText, geometryChip, type GeometryState } from '@/lib/api/drawing-models';
 
 const built = (over: Partial<NonNullable<GeometryState['reconstruction']>> = {}): GeometryState => ({
   state: 'reconstructed', says: 'Built from the drawing and verified against it.',
@@ -38,5 +38,20 @@ describe("the words a part's page shows for its geometry", () => {
     const stale = geometryChip(built({ fromCurrentDrawing: false }));
     expect(stale?.attention).toBe(true);
     expect(stale?.detail).toContain("The part's drawing was replaced since");
+  });
+});
+
+describe('what a saved cost says of the geometry it was made from', () => {
+  it('names the state kept with the cost', () => {
+    expect(costGeometryText({ state: 'native', says: "The customer's own CAD model.", reconstruction: null })).toEqual({ text: 'Costed from the CAD model', detail: "The customer's own CAD model.", attention: false });
+    expect(costGeometryText({ state: 'drawing_only', says: 'No 3D model: read and costed from the drawing.', reconstruction: null })?.text).toBe('Costed from the drawing (no 3D model)');
+    expect(costGeometryText(built())?.text).toBe('Costed from a model built from the drawing: verified');
+    expect(costGeometryText(built({ validation: 'approved' }))?.text).toBe('Costed from a model built from the drawing: approved');
+    expect(costGeometryText(built({ validation: 'unsupported' }))).toMatchObject({ text: 'Costed from a model built from the drawing: not validated', attention: true });
+  });
+
+  it('says nothing for a cost applied before the state was recorded, or for a part with neither a model nor a drawing', () => {
+    expect(costGeometryText(undefined)).toBeNull();
+    expect(costGeometryText({ state: 'none', says: 'No 3D model and no drawing.', reconstruction: null })).toBeNull();
   });
 });
