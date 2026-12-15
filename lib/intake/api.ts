@@ -13,7 +13,7 @@ import { BOM_ITEMS_PAGE_MAX, createBOMItem, type BOMItem } from "@/lib/api/hooks
 import { projectsApi } from "@/lib/api/projects";
 
 import type { EarlierPart } from "./plan";
-import type { IntakeApi } from "./run";
+import type { IntakeApi, Made } from "./run";
 
 /** How often a run in progress is asked where it is. */
 const FOLLOW_MS = 3000;
@@ -84,6 +84,22 @@ export const intakeApi: IntakeApi = {
   recalculateBom: bomId => apiClient.post(`/boms/${bomId}/cost-recalculations`, {}, { timeout: 240_000, retry: false }),
   setProjectVolume: (projectId, annualVolume) => projectsApi.update(projectId, { estimatedAnnualVolume: annualVolume }),
 };
+
+/**
+ * The project and BOM a chat made before, when that BOM is still there. A chat outlives what it made: the person may have deleted the
+ * project since, and a part made next must then start a new project, not be put in a BOM that is gone. Only "not found" means gone:
+ * any other failure is thrown, so a lost connection never makes a second project.
+ */
+export async function madeStillThere(made: Made | undefined): Promise<Made | undefined> {
+  if (!made) return undefined;
+  try {
+    await apiClient.get(`/boms/${encodeURIComponent(made.bomId)}`);
+    return made;
+  } catch (error) {
+    if ((error as { statusCode?: unknown } | null)?.statusCode === 404) return undefined;
+    throw error;
+  }
+}
 
 /** The parts a chat made before, as their BOM holds them, with what each was costed with: 3D models sent later are matched to them. */
 export async function earlierPartsOf(bomId: string): Promise<EarlierPart[]> {
