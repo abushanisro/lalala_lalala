@@ -28,7 +28,7 @@ import { MACHINING_REFERENCE_DOMAIN, variableSeed } from '../calculators/machini
 import type { StockFacing } from '../../stock/stock-facing';
 import { featuresRef, type FeatureOccurrenceRef } from '../feature-occurrences';
 import type { GearRoute } from '../operation/gear-routing';
-import { meanStockDepthSeed, removalRateSeed, stockFacingSeeds, type OperationLine } from '../operation/operation-sequencer';
+import { cutterRunSeeds, finishingTableSeed, meanStockDepthSeed, removalRateSeed, stockFacingSeeds, type MillingFinishingRow, type OperationLine } from '../operation/operation-sequencer';
 import type { TurnedGroove } from '../operation/turned-grooves';
 import { timeOperations } from '../operation/time-operations';
 import { runMachiningCalculator, runPlanned, type CalcRun, type CalcSeed, type MachiningCalculators, type PlannedRun } from '../calculators/machining-calculator';
@@ -246,6 +246,8 @@ export interface MachiningCostInput {
   } | null;
   /** The material's milling removal rate (tblMillingRemovalRate, mm^3/min); null or unset = not on file. */
   millingRemovalRateMm3PerMin?: number | null;
+  /** The material's finishing end mill and how it runs (tblMillingFinishing): what finishes the surfaces of a part with no feature data. */
+  millingFinishing?: MillingFinishingRow | null;
   /**
    * The machining variables' rapidTransferDistanceFactor (memory/machining/variables.csv, migration 639): x the part's box length, the
    * typical distance of a rapid move between the features the mill cuts. Null = not on file: the milling line's rapids are a named gap.
@@ -2974,6 +2976,27 @@ export function computeMillingCostSummary(
     if (bulkMissing.length > 0) warnings.push(`Bulk Milling not priced — missing real input: ${bulkMissing.join('; ')}.`);
     const roughingMin = materialRemovalMm3 > 0 ? (bulk.sec ?? 0) / 60 : 0;
 
+    // Bulk Milling leaves the part's surfaces rough: each is finished once, by the finishing end mill of the material (the pass a part
+    // with feature data gets face by face). The wall of a hole is not: it is drilled, or bored to size, on its own line.
+    const holeWallMm2 = holeGroups.reduce((sum, g) => sum + (g.depth_mm != null && g.depth_mm > 0 ? Math.PI * g.diameter_mm * g.depth_mm * g.count : 0), 0);
+    const finishAreaMm2 = Math.max(0, Math.round((surfaceArea - holeWallMm2) * 100) / 100);
+    const cutter = input.millingFinishing ?? null;
+    const surfaceRef = calculationRef('Surface to finish', [
+      inputStep('Part surface area', 'mm^2', surfaceArea, 'CAD: the part\'s surface area'),
+      inputStep('Hole walls', 'mm^2', Math.round(holeWallMm2 * 100) / 100, 'CAD: pi x diameter x depth of every hole with a depth, drilled or bored on its own line'),
+      resultStep('Floor Area', 'mm^2', finishAreaMm2, 'Part surface area - Hole walls'),
+    ]);
+    const finish = materialRemovalMm3 > 0 && finishAreaMm2 > 0 ? runMachiningCalculator(input.machiningCalculators, 'Fine Finish Milling', {
+      'Floor Area': { value: finishAreaMm2, source: "CAD: the part's surface area less the walls of its holes", ref: surfaceRef },
+      'Wall Area': { value: 0, source: 'The walls are in the surface area: the whole surface is finished as one', ref: surfaceRef },
+      'Faces': { value: 1, source: 'The part has no feature data: its surface is finished as one', ref: surfaceRef },
+      ...(cutter ? { 'Tool Diameter': finishingTableSeed(matClass, cutter.toolDiameterMm, 'ToolDiameterMm'), ...cutterRunSeeds(cutter, matClass, machinabilityFactor) } : {}),
+      ...machine,
+    }) : null;
+    const finishMissing = finish && finish.sec == null ? finish.missing : [];
+    if (finishMissing.length > 0) warnings.push(`Fine Finish Milling not priced — missing real input: ${finishMissing.join('; ')}.`);
+    const finishMin = (finish?.sec ?? 0) / 60;
+
     const drilling = drillHoleGroups(holeGroups, holeCount, materialGrade, input.workbook, input.machiningCalculators, machine);
     const drillingMin = drilling.min;
     if (drilling.missing.length > 0) warnings.push(`Drilling not priced for: ${drilling.missing.join('; ')}.`);
@@ -2986,17 +3009,19 @@ export function computeMillingCostSummary(
     if (boringMissing.length > 0) warnings.push(`Boring not priced for: ${boringMissing.join('; ')}.`);
 
     // The holes are drilled on the Drilling line (as with feature data); the milling line faces, mills in bulk and bores.
-    cncMillingMin = facingMin + roughingMin + boringMin;
-    unpricedWithoutFeatures.push(...facingMissing, ...bulkMissing, ...boringMissing);
+    cncMillingMin = facingMin + roughingMin + finishMin + boringMin;
+    unpricedWithoutFeatures.push(...facingMissing, ...bulkMissing, ...finishMissing, ...boringMissing);
     fallbackSteps = [
       ...(faced ? prefixTrace('Facing ·', faced.trace) : []),
       ...(materialRemovalMm3 > 0 ? prefixTrace('Bulk Milling ·', bulk.trace) : []),
+      ...(finish ? prefixTrace('Fine Finish Milling ·', finish.trace) : []),
       ...(bores ? prefixTrace('Boring ·', bores.run.trace) : []),
-      traceCalc(`${realProcessName(machineClass)} cycle time`, cncMillingMin * 60, 's', 'Facing + Bulk Milling + Boring'),
+      traceCalc(`${realProcessName(machineClass)} cycle time`, cncMillingMin * 60, 's', 'Facing + Bulk Milling + Fine Finish Milling + Boring'),
     ];
     fallbackJobs = [
       ...(faced?.toolJobs ?? []),
       ...(materialRemovalMm3 > 0 ? toolJobsOf(input.machiningCalculators, 'Bulk Milling', bulk) : []),
+      ...(finish && finish.sec != null ? toolJobsOf(input.machiningCalculators, 'Fine Finish Milling', finish) : []),
       ...(bores?.toolJobs ?? []),
     ];
     drillingLineMin = drillingMin;
