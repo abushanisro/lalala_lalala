@@ -290,10 +290,12 @@ export const CLASSIFICATION_VERSION = 'v7';
  * walls and 18 faces in no feature), and every face of the model is in a feature or named as in none.
  * mf_v3, 2026-12-12: the stock is measured along a bore only where a tube round it is no more stock than the block (stock_envelope
  * stk_v3: a plate with a hole through its middle was measured along the hole and sawn from a bar of the plate's own face).
+ * mf_v4, 2026-12-15: a recessed floor narrower than 0.02 mm is a sliver left by the export, not a pocket (a housing had two "pockets"
+ * 0.006 mm wide and 25 mm deep, each three critical DFM findings on faces no cutter makes).
  * It is the engine's own machining.VERSION (cad-engine/machining/__init__.py), which its lock ties to the package's code
  * (cam/planner_lock.py): a spec keeps the two equal.
  */
-export const MACHINING_FEATURES_VERSION = 'mf_v3';
+export const MACHINING_FEATURES_VERSION = 'mf_v4';
 
 /** The feature-graph version the CAD engine currently writes. */
 export function currentFeatureGraphVersion(): number {
