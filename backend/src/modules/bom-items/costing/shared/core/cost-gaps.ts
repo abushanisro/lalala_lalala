@@ -60,3 +60,23 @@ export function costGapsOf(quote: CostGapSource): string[] {
   }
   return gaps.map((g) => g.replace(/\.\.$/, '.'));
 }
+
+/**
+ * The gap of a part costed from its drawing whose measurement left machined features out for want of a depth on the reading
+ * (drawing-measure.ts `unmeasured`): their machining is not in the cost and their material is still in the part's mass. One line,
+ * naming the largest and how much it could take out. Null when nothing sized was left out, or the part is not measured from a drawing.
+ */
+export function unmeasuredFeaturesGap(drawingMeasure: unknown): string | null {
+  const listed = (drawingMeasure as { unmeasured?: unknown } | null | undefined)?.unmeasured;
+  const sized = (Array.isArray(listed) ? listed : [])
+    .filter((u): u is { feature: string; upToMm3: number } => typeof u?.feature === 'string' && typeof u?.upToMm3 === 'number' && u.upToMm3 > 0)
+    .sort((a, b) => b.upToMm3 - a.upToMm3);
+  const largest = sized[0];
+  if (!largest) return null;
+  const cm3 = Math.round(largest.upToMm3 / 1000).toLocaleString('en-US');
+  const name = largest.feature.replace(/^(A|An|\d+) /, '').trim();
+  return sized.length === 1
+    ? `Not in the cost: the ${name}, which the drawing's reading gives no depth for (up to ${cm3} cm³).`
+    : `Not in the cost: ${sized.length} features the drawing's reading gives no depth for; the largest is the ${name} (up to ${cm3} cm³).`;
+}
+

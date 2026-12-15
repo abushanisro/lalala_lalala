@@ -1,4 +1,4 @@
-import { costGapsOf } from '../../../../../modules/bom-items/costing/shared/core/cost-gaps';
+import { costGapsOf, unmeasuredFeaturesGap } from '../../../../../modules/bom-items/costing/shared/core/cost-gaps';
 import { noCostFeatureLine } from '../../../../../modules/bom-items/costing/shared/core/engine-kernel';
 
 const line = (over: Record<string, unknown> = {}) => ({ process: 'Turning', machineClass: '2_axis_lathe', cycleTimeMin: 2.5, setupTimeMin: 30, totalCost: 120, rateSource: 'mhr_database', ...over });
@@ -49,3 +49,24 @@ describe('costGapsOf: only what a quote leaves uncosted', () => {
       .toEqual(['Not priced: the part has no material grade (choose one in Material Grade, then Apply).']);
   });
 });
+
+describe("what a part costed from its drawing leaves out for want of a depth", () => {
+  const bore = { feature: 'A bore (Main bore Ø500)', upToMm3: 78_539_816.3 };
+
+  it('names the one feature, and how much it could take out', () => {
+    expect(unmeasuredFeaturesGap({ unmeasured: [bore] })).toBe("Not in the cost: the bore (Main bore Ø500), which the drawing's reading gives no depth for (up to 78,540 cm³).");
+  });
+
+  it('counts several and names the largest', () => {
+    expect(unmeasuredFeaturesGap({ unmeasured: [{ feature: '2 steps (corner recess)', upToMm3: 5_000 }, bore, { feature: 'A other (lay pattern)', upToMm3: null }] }))
+      .toBe("Not in the cost: 2 features the drawing's reading gives no depth for; the largest is the bore (Main bore Ø500) (up to 78,540 cm³).");
+  });
+
+  it('is nothing when no sized feature was left out, and for a part that is not measured from a drawing', () => {
+    expect(unmeasuredFeaturesGap({ unmeasured: [{ feature: 'A other (lay pattern)', upToMm3: null }] })).toBeNull();
+    expect(unmeasuredFeaturesGap({ unmeasured: [] })).toBeNull();
+    expect(unmeasuredFeaturesGap({})).toBeNull();
+    expect(unmeasuredFeaturesGap(undefined)).toBeNull();
+  });
+});
+
