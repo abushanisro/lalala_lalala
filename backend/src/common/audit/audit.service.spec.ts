@@ -3,15 +3,20 @@ import { ServiceUnavailableException } from '@nestjs/common';
 import { runWithRequestAuth } from '../request-context/request-auth-context';
 import { AuditService } from './audit.service';
 
-function setup(rpcError: { message: string } | null = null, selectRow: unknown = { organization_id: 'org-7', name: 'Bracket' }) {
-  const rpc = jest.fn(async () => ({ data: 1, error: rpcError }));
+function setup(rpcError: { message: string } | null = null, selectRow: unknown = { organization_id: 'org-7', name: 'Bracket' }, administered: string[] = []) {
+  const rpc = jest.fn(async (..._args: unknown[]) => ({ data: 1, error: rpcError }));
+  const memberships: any = { eq: () => memberships, in: async () => ({ data: administered.map((organization_id) => ({ organization_id })), error: null }) };
   const client = {
     rpc,
-    from: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: selectRow, error: null }) }) }) }),
+    from: (table: string) => ({
+      select: () => (table === 'organization_members' ? memberships : { eq: () => ({ maybeSingle: async () => ({ data: selectRow, error: null }) }) }),
+    }),
   };
-  return { service: new AuditService({ getPrivilegedClient: () => client } as never), rpc };
+  return { service: new AuditService({ getPrivilegedClient: () => client, getUserClient: () => client } as never), rpc };
 }
 const asUser = <T>(fn: () => T) => runWithRequestAuth({ accessToken: 't', userId: 'user-1', organizationId: 'org-1', ip: '203.0.113.9', requestId: 'req-1' }, fn);
+
+const asUserWithoutOrganization = <T>(fn: () => T) => runWithRequestAuth({ accessToken: 't', userId: 'user-1', ip: '203.0.113.9', requestId: 'req-1' }, fn);
 
 describe('AuditService', () => {
   it('writes through record_audit_event with the request\'s actor, organization, address and request id', async () => {
@@ -67,6 +72,41 @@ describe('AuditService', () => {
     await service.recordDenied('no_membership', 'user-2', {});
     expect(rpc).toHaveBeenCalledTimes(3);
     expect(rpc.mock.calls[0]).toEqual(['record_audit_event', expect.objectContaining({ p_action: 'auth.forbidden', p_outcome: 'denied', p_meta: { reason: 'no_membership' } })]);
+  });
+
+  it('keys a denial by organization, so one organization\'s denial does not hide another\'s', async () => {
+    const { service, rpc } = setup();
+    await service.recordDenied('not_a_member', 'user-1', { organizationId: 'org-a' });
+    await service.recordDenied('not_a_member', 'user-1', { organizationId: 'org-b' });
+    await service.recordDenied('not_a_member', 'user-1', { organizationId: 'org-a' });
+    expect(rpc).toHaveBeenCalledTimes(2);
+  });
+
+  it('marks a denial only after it was written: a failed write is tried again by the next request', async () => {
+    const { service, rpc } = setup({ message: 'db down' });
+    await service.recordDenied('no_membership', 'user-1', {});
+    await service.recordDenied('no_membership', 'user-1', {});
+    expect(rpc).toHaveBeenCalledTimes(2);
+    rpc.mockResolvedValue({ data: 1, error: null as never });
+    await service.recordDenied('no_membership', 'user-1', {});
+    await service.recordDenied('no_membership', 'user-1', {});
+    expect(rpc).toHaveBeenCalledTimes(3);
+  });
+
+  it('records a bulk purge in the organizations the caller administers when the route resolved none', async () => {
+    const { service, rpc } = setup(null, undefined, ['org-a', 'org-b']);
+    await asUserWithoutOrganization(() => service.purged('mhr', async () => ({ deleted: 4 })));
+    expect(rpc.mock.calls.map((c: any[]) => c[1].p_org)).toEqual(['org-a', 'org-b']);
+    expect(rpc.mock.calls[0][1]).toMatchObject({ p_action: 'reference_data.purged', p_outcome: 'ok', p_meta: { dataset: 'mhr', deleted: 4 } });
+  });
+
+  it('records a bulk purge in the request\'s organization when there is one, and without one when the caller administers none', async () => {
+    const withOrg = setup(null, undefined, ['org-a']);
+    await asUser(() => withOrg.service.purged('mhr', async () => ({ deleted: 1 })));
+    expect(withOrg.rpc.mock.calls.map((c: any[]) => c[1].p_org)).toEqual(['org-1']);
+    const none = setup();
+    await asUserWithoutOrganization(() => none.service.purged('mhr', async () => ({ deleted: 1 })));
+    expect(none.rpc.mock.calls.map((c: any[]) => c[1].p_org)).toEqual([null]);
   });
 
   it('describes a row (its organization and name), and is empty rather than throwing when it cannot', async () => {

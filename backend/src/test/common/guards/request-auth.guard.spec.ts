@@ -182,11 +182,22 @@ describe('RequestAuthGuard: a login that keeps being refused', () => {
     for (let i = 0; i < 40; i++) expect(await statusOf(fine.run(bearer('member')))).toBe(200);
   });
 
-  it('does not count an idle session against the login: that refusal comes after the sign-in itself succeeded', async () => {
+  it('counts an ended or idle session like any other refusal, so it is answered 429 before the session row is read again', async () => {
     const assertActive = jest.fn().mockRejectedValue(new UnauthorizedException('Session timed out'));
-    const { run, authenticate } = setup({ assertActive });
-    for (let i = 0; i < 40; i++) expect(await statusOf(run(bearer('idle')))).toBe(401);
-    expect(authenticate).toHaveBeenCalledTimes(40);
+    const { run } = setup({ assertActive });
+    for (let i = 0; i < 30; i++) expect(await statusOf(run(bearer('idle')))).toBe(401);
+    expect(assertActive).toHaveBeenCalledTimes(30);
+    expect(await statusOf(run(bearer('idle')))).toBe(429);
+    expect(assertActive).toHaveBeenCalledTimes(30);
+    // only that token is held back: a fresh sign-in of the same person (a new token) is looked at as usual
+    assertActive.mockResolvedValue({ lastActivityAt: 0, lastJobAt: null });
+    expect(await statusOf(run(bearer('new-sign-in')))).toBe(200);
+  });
+
+  it('does not count a session check that fails for an outage (503)', async () => {
+    const assertActive = jest.fn().mockRejectedValue(new ServiceUnavailableException('down'));
+    const { run } = setup({ assertActive });
+    for (let i = 0; i < 40; i++) expect(await statusOf(run(bearer('someone')))).toBe(503);
+    expect(assertActive).toHaveBeenCalledTimes(40);
   });
 });
-

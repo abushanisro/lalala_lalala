@@ -26,11 +26,11 @@ class ForgottenController {
   @Get() list() {}
 }
 
-function database(roles: string[], platformAdmin = false): DatabaseService {
+function database(roles: string[], platformAdmin = false, organizations: string[] = []): DatabaseService {
   const query: any = {
     select: () => query,
     eq: () => query,
-    then: (resolve: (v: unknown) => unknown) => resolve({ data: roles.map((role) => ({ role })), error: null }),
+    then: (resolve: (v: unknown) => unknown) => resolve({ data: roles.map((role, i) => ({ role, organization_id: organizations[i] })), error: null }),
   };
   return { getUserClient: () => ({ from: () => query, rpc: async () => ({ data: platformAdmin, error: null }) }) } as unknown as DatabaseService;
 }
@@ -80,6 +80,12 @@ describe('AuthzGuard', () => {
     await expect(guard(['admin', 'viewer']).canActivate(context(ThingsController, 'create'))).rejects.toThrow(ForbiddenException);
     await expect(guard([]).canActivate(context(ThingsController, 'list'))).rejects.toThrow(ForbiddenException);
     await expect(guard(['superuser']).canActivate(context(ThingsController, 'list'))).rejects.toThrow(ForbiddenException);
+  });
+
+  it('records the denial in the organization whose role is too low', async () => {
+    const g = new AuthzGuard(new Reflector(), new AccessService(database(['admin', 'viewer'], false, ['org-a', 'org-b'])), audit);
+    await expect(g.canActivate(context(ThingsController, 'create'))).rejects.toThrow(ForbiddenException);
+    expect(recordDenied).toHaveBeenCalledWith('org_role_member_required', 'u1', { actor: { kind: 'user', userId: 'u1' }, organizationId: 'org-b' });
   });
 
   it('lets only platform admins through @PlatformAdmin, whatever their organization role', async () => {
