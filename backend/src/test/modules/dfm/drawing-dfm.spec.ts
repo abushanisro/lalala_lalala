@@ -87,6 +87,11 @@ describe('2D DFM: a drawing alone', () => {
     expect(r.missing).toContainEqual(expect.objectContaining({ what: 'The size of the surface ⏥ 0.01 (top face) is on', holds: ['ToleranceCapability'] }));
   });
 
+  it('a machined bore the reading gives no diameter for does not stop the report', () => {
+    const r = run({ ...BLOCK, features: [{ kind: 'bore', face: 'top', lengthMm: null, widthMm: 20, depthMm: 10, through: false, cornerRadiusMm: null, count: 1, stated: 'bore 20 x 10 deep', unsure: false }] });
+    expect(r.findings.find((x) => x.check === 'ToleranceCapability')).toBeDefined();
+  });
+
   it('a tolerance the process holds passes', () => {
     const r = run({ ...BLOCK, tolerances: [tol({ stated: 'Ø10 ±0.2', bandMm: 0.4, fit: null })] });
     expect(r.findings.filter((x) => x.check === 'ToleranceCapability')).toEqual([]);
@@ -108,11 +113,18 @@ describe('2D DFM: a drawing alone', () => {
     expect(check(r, 'HoleDepthToDiameter')).toBeUndefined();
   });
 
-  it('a through hole is as deep as the part is thick at its face: worked out, not assumed, and graded by the drilling rules', () => {
-    const r = run({ ...BLOCK, shape: { kind: 'block', lengthMm: 80, widthMm: 60, heightMm: 60 }, holes: [{ diameterMm: 4, depthMm: null, count: 2, thread: null, face: 'top' }], tolerances: [] });
+  it('a through hole in a sheet is as deep as the sheet is thick: worked out, not assumed, and graded by the drilling rules', () => {
+    const r = run({ ...BLOCK, shape: { kind: 'sheet', lengthMm: 200, widthMm: 100, thicknessMm: 60 }, holes: [{ diameterMm: 4, depthMm: null, count: 2, thread: null, face: 'top' }], tolerances: [] });
     const f = r.findings.find((x) => x.check === 'HoleDepthToDiameter')!;
     expect(f.severity).toBe('major'); // 60 / 4 = 15 : 1, past gun drilling's 10
-    expect(f.evidence.find((e) => e.source === 'drawing_derived')!.says).toBe("through: the block's height 60 mm");
+    expect(f.evidence.find((e) => e.source === 'drawing_derived')!.says).toBe("through: the sheet's thickness 60 mm");
+  });
+
+  it('a through hole in a block has no depth: the overall size is not the wall it goes through (a hollow part), so it is listed missing', () => {
+    const r = run({ ...BLOCK, shape: { kind: 'block', lengthMm: 584, widthMm: 584, heightMm: 416 }, holes: [{ diameterMm: 4, depthMm: null, count: 6, thread: '8-32 insert', face: 'top' }], tolerances: [] });
+    expect(r.findings.filter((x) => x.check === 'HoleDepthToDiameter')).toEqual([]);
+    expect(check(r, 'HoleDepthToDiameter')!.status).toBe('not_evaluated');
+    expect(r.missing.find((m) => m.what === 'The depth of 6X 8-32 insert through')).toMatchObject({ kind: 'missing', holds: ['HoleDepthToDiameter'] });
   });
 
   it('a through hole whose face is not given has no depth: the check is not evaluated and the depth is listed missing', () => {

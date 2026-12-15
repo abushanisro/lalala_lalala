@@ -95,6 +95,7 @@ org:viewer      GET /api/v1/bom-items/:id/candidate-routes  BOMItemsController.g
 org:viewer      GET /api/v1/bom-items/:id/cost-summary  BOMItemsController.getCostSummary
 org:viewer      GET /api/v1/bom-items/:id/cost-table  BOMItemsController.getCostTable
 org:viewer      GET /api/v1/bom-items/:id/design-guidance  BOMItemsController.getDesignGuidance
+org:member      GET /api/v1/bom-items/:id/dfm-reports  PartDfmReportsController.partReport
 org:viewer      GET /api/v1/bom-items/:id/dfm-scores  BOMItemsController.getDFMScores
 org:viewer      GET /api/v1/bom-items/:id/draw-direction  BomItemDrawDirectionController.get
 org:viewer      GET /api/v1/bom-items/:id/drawing-reading  BOMItemsController.getDrawingReading
