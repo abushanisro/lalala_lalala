@@ -27,16 +27,19 @@ export class HeavyWorkSlots {
   private running = 0;
   private readonly perTenant = new Map<string, number>();
 
-  constructor(private readonly limits: Pick<HeavyWorkLimits, 'maxConcurrent' | 'maxPerTenant' | 'retryAfterSeconds'>) {}
+  constructor(
+    private readonly limits: Pick<HeavyWorkLimits, 'maxConcurrent' | 'maxPerTenant' | 'retryAfterSeconds'>,
+    private readonly messages = { tenant: 'Another file of yours is still being read. Try again shortly.', server: 'The server is reading other files. Try again shortly.' },
+  ) {}
 
   /** Takes a slot for the tenant, or throws TryAgainLaterException. The returned function gives it back (once). */
   acquire(tenant: string): () => void {
     const mine = this.perTenant.get(tenant) ?? 0;
     if (mine >= this.limits.maxPerTenant) {
-      throw new TryAgainLaterException(HttpStatus.TOO_MANY_REQUESTS, 'Another file of yours is still being read. Try again shortly.', this.limits.retryAfterSeconds);
+      throw new TryAgainLaterException(HttpStatus.TOO_MANY_REQUESTS, this.messages.tenant, this.limits.retryAfterSeconds);
     }
     if (this.running >= this.limits.maxConcurrent) {
-      throw new TryAgainLaterException(HttpStatus.SERVICE_UNAVAILABLE, 'The server is reading other files. Try again shortly.', this.limits.retryAfterSeconds);
+      throw new TryAgainLaterException(HttpStatus.SERVICE_UNAVAILABLE, this.messages.server, this.limits.retryAfterSeconds);
     }
     this.running++;
     this.perTenant.set(tenant, mine + 1);
@@ -55,7 +58,7 @@ export class HeavyWorkSlots {
 const slots = new HeavyWorkSlots(RESOURCE_LIMITS.heavyWork);
 
 /** Whose share a parse counts against: the request's organization, or its user when the route resolves none. */
-function currentTenant(): string {
+export function currentTenant(): string {
   const auth = currentRequestAuth();
   if (auth?.organizationId) return `org:${auth.organizationId}`;
   if (auth?.userId) return `user:${auth.userId}`;
