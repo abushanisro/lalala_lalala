@@ -2,8 +2,7 @@
 #
 # Why a container: pythonocc-core (the OpenCASCADE binding) comes from conda-forge, not pip, and on Windows 11 Smart App Control
 # blocks its unsigned .pyd binaries at load time (CodeIntegrity event 3077, policy {0283AC0F-FFF1-49AE-ADA1-8A933130CAD6}), so
-# `python main.py` cannot work natively there. The container is the one runtime every host shares, and it is the image Railway
-# builds from, so dev and prod cannot drift.
+# `python main.py` cannot work natively there. The container is the one runtime every host shares, and it is the production image, so dev and prod cannot drift.
 #
 # No platform pin: conda-forge publishes pythonocc-core 7.8.1 for linux-64 and linux-aarch64, so the image builds natively on x86 hosts
 # (Windows, Linux, Intel Mac) and on ARM ones (Apple Silicon, ARM servers), without emulation.

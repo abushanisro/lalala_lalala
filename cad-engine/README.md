@@ -166,7 +166,7 @@ why, and first-time setup per host.
 
 pythonocc-core, the OpenCASCADE binding, is installed from conda-forge (it is not
 on pip), and conda-forge publishes version 7.7.2 for linux-64 only. The container
-gives every host the same runtime, and it is the image Railway deploys.
+gives every host the same runtime, and it is the production image.
 
 On Windows there is a second reason:
 
@@ -183,7 +183,7 @@ That is an operating-system policy block (CodeIntegrity event 3077, SAC policy
 Control exposes no allowlist or exclusion mechanism, and locally trusted or
 self-signed certificates do not satisfy it, so reinstalling the conda package or
 re-signing the binaries cannot fix it. The container is the supported path, and
-it also makes local runs match the image Railway deploys.
+it also makes local runs match the production image.
 
 ### One-time host setup
 
@@ -225,7 +225,7 @@ on the host take effect without a rebuild.
 
 `pytest` is intentionally absent from the production image. `Dockerfile.dev`
 layers it (and `requirements-dev.txt`) on top of that image, so tests run
-against the exact production runtime without shipping test tooling to Railway.
+against the exact production runtime without shipping test tooling to production.
 Build the base first, since the test image is `FROM mithran-cad-engine:dev`:
 
 ```bash
@@ -237,7 +237,7 @@ docker compose -f docker-compose.dev.yml run --rm tests
 ## Docker Deployment
 
 Production images are built from `Dockerfile` (miniconda3 + pythonocc-core
-7.7.2). Railway builds it directly via `railway.json`; the root
+7.7.2). The root
 `../docker-compose.yml` wires the same image into the full platform stack
 alongside postgres, redis, rabbitmq, minio, backend and frontend.
 

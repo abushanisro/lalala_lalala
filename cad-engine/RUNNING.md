@@ -80,7 +80,7 @@ docker compose -f docker-compose.dev.yml --profile test run --rm tests
 ```
 
 Expected: `75 passed`. The test image is separate from the production image so
-pytest never ships to Railway - see `Dockerfile.dev`.
+pytest never ships to production - see `Dockerfile.dev`.
 
 ### Shell inside the running container
 
