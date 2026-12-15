@@ -1,4 +1,4 @@
-import { DRAWING_MEASURE_VERSION, drawingAnalysis, familyOfForm, measureDrawing } from '../../../modules/drawing-readings/drawing-measure';
+import { DRAWING_MEASURE_VERSION, drawingAnalysis, familyOfForm, measureDrawing, knownWeightChanged, knownWeightOf } from '../../../modules/drawing-readings/drawing-measure';
 
 import type { DrawingFeature } from '../../../modules/drawing-readings/drawing-reading';
 
@@ -52,7 +52,7 @@ describe('measureDrawing', () => {
 
   it('takes a pocket out of a block: its volume, and its four walls added to the area (its floor replaces what it opens)', () => {
     const m = measureDrawing({ kind: 'block', lengthMm: 100, widthMm: 80, heightMm: 30 }, [], [feature({ count: 2 })])!;
-    expect(m.extractionVersion).toBe('dm_v4');
+    expect(m.extractionVersion).toBe('dm_v5');
     expect(m.volumeMm3).toBeCloseTo(100 * 80 * 30 - 2 * 40 * 30 * 10, 1);
     expect(m.surfaceAreaMm2).toBeCloseTo(2 * (8000 + 3000 + 2400) + 2 * 140 * 10, 1);
     expect(m.features).toEqual([feature({ count: 2 })]);
@@ -87,6 +87,59 @@ describe('measureDrawing', () => {
     ]);
     // What was measured is not in the list.
     expect(measureDrawing(block, [], [feature()])!.unmeasured).toEqual([]);
+  });
+
+  describe('a finished weight known for the part', () => {
+    const block = { kind: 'block' as const, lengthMm: 600, widthMm: 600, heightMm: 400 };   // 144,000,000 mm3: 388.8 kg in aluminium
+    const bore = feature({ kind: 'bore', lengthMm: 500, widthMm: 500, depthMm: null, stated: 'Main bore Ø500' });
+    const known = (over: Record<string, unknown> = {}) => ({ weightG: 135_000, source: 'person' as const, densityKgM3: 2700, materialGrade: 'AL 6061', ...over });
+
+    it('sets the volume, over the density of the material: what the reading left out is in the weight', () => {
+      const m = measureDrawing(block, [], [bore], known())!;
+      expect(m.volumeMm3).toBeCloseTo(50_000_000, 0);   // 135 kg / 2700 kg/m3
+      expect(m.volumeBasis).toEqual({ from: 'weight', known: { weightG: 135_000, source: 'person', materialGrade: 'AL 6061' }, formAndFeaturesMm3: 144_000_000 });
+      expect(m.unmeasured).toEqual([]);
+      expect(m.working.find(w => w.label === 'Volume from the finished weight entered for the part')).toMatchObject({ formula: '135 kg ÷ 2700 kg/m³ × 10⁹', unit: 'mm³' });
+      expect(m.assumptions.at(-1)).toBe('One feature is not measured one by one: what it takes out is in the weight.');
+    });
+
+    it('is not used when it is more than the form could weigh, or the part has no material yet; the form and features then stand, and it is said', () => {
+      const heavy = measureDrawing(block, [], [bore], known({ weightG: 500_000, source: 'drawing' }))!;
+      expect(heavy.volumeMm3).toBeCloseTo(144_000_000, 0);
+      expect(heavy.volumeBasis).toMatchObject({ from: 'features', known: { weightG: 500_000, source: 'drawing' } });
+      expect(heavy.unmeasured).toHaveLength(1);
+      expect(heavy.assumptions.at(-1)).toBe("The weight the drawing states (500 kg) is not used: at 2700 kg/m³ it is more than the part's overall form can weigh (388.8 kg).");
+
+      const noMaterial = measureDrawing(block, [], [], known({ densityKgM3: null, materialGrade: null }))!;
+      expect(noMaterial.volumeBasis).toEqual({ from: 'features', known: { weightG: 135_000, source: 'person', materialGrade: null }, formAndFeaturesMm3: 144_000_000 });
+      expect(noMaterial.assumptions.at(-1)).toMatch(/is not used yet: the part has no material with a density/);
+    });
+
+    it('with none known, the volume is the form less what was measured, as before', () => {
+      expect(measureDrawing(block, [], [])!.volumeBasis).toEqual({ from: 'features', known: null, formAndFeaturesMm3: 144_000_000 });
+    });
+
+    it("a person's entry stands over the drawing's; what is no weight is none", () => {
+      expect(knownWeightOf({ finishedWeightKg: 133 }, 150_000)).toEqual({ weightG: 133_000, source: 'person' });
+      expect(knownWeightOf({ finishedWeightKg: 0 }, 150_000)).toEqual({ weightG: 150_000, source: 'drawing' });
+      expect(knownWeightOf(null, null)).toBeNull();
+      expect(knownWeightOf({ finishedWeightKg: 'heavy' }, 0)).toBeNull();
+    });
+
+    it('the part is measured again when the entry or the material changes, and not otherwise', () => {
+      const measured = measureDrawing(block, [], [], known())!;
+      expect(knownWeightChanged(measured, { finishedWeightKg: 135 }, 'AL 6061')).toBe(false);
+      expect(knownWeightChanged(measured, { finishedWeightKg: 140 }, 'AL 6061')).toBe(true);    // another weight
+      expect(knownWeightChanged(measured, { finishedWeightKg: 135 }, 'AISI 304')).toBe(true);   // another density
+      expect(knownWeightChanged(measured, {}, 'AL 6061')).toBe(true);                           // the entry was cleared
+      const plain = measureDrawing(block, [], [])!;
+      expect(knownWeightChanged(plain, {}, 'AL 6061')).toBe(false);
+      expect(knownWeightChanged(plain, { finishedWeightKg: 135 }, 'AL 6061')).toBe(true);       // one was entered
+      const stated = measureDrawing(block, [], [], known({ source: 'drawing' }))!;
+      expect(knownWeightChanged(stated, {}, 'AL 6061')).toBe(false);
+      expect(knownWeightChanged(stated, {}, 'AISI 304')).toBe(true);
+      expect(knownWeightChanged(null, {}, 'AL 6061')).toBe(false);
+    });
   });
 
   it('leaves out a feature the drawing does not size, and says which size is missing', () => {
