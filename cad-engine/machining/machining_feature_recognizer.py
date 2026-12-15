@@ -125,6 +125,7 @@ from shared.machining_geometry import (
     HELICOIL_DRILL_RANGES as _HELICOIL_DRILL_RANGES,
     MAX_COAXIAL_DIST_MM as _MAX_COAXIAL_DIST_MM,
     HOLE_MIN_SWEEP_RAD,
+    SLIVER_MM,
     classify_hole as _classify_hole,
     annotate_hole_depth as _annotate_hole_depth,
     classify_cone as _classify_cone,
@@ -167,10 +168,6 @@ _TURNED_FLAT_TOL_MM = 0.02
 # A flat spans the round it is cut into: it is as wide as the round's chord at its plane, to within this.
 _TURNED_FLAT_CHORD_TOL_MM = 0.05
 
-# A recessed floor whose narrow side is below this is no floor: a sliver left between blends by the export, under the height at
-# which a neighbour counts as rising above a floor at all (recessed_floor._RISE_TOL_MM). The smallest standard milling cutter is
-# 0.25 mm; a pocket that is really narrow is kept, and the DFM rules say it is too narrow for a cutter.
-_SLIVER_FLOOR_MM = 0.02
 
 
 def _is_bore(f: MachiningFeature) -> bool:
@@ -1297,7 +1294,7 @@ class MachiningFeatureRecognizer:
                             # The flat's width is its side across the axis; its other side runs the hole's length.
                             width = min(sides[:2], key=lambda side: abs(side[1][0] * ax + side[1][1] * ay + side[1][2] * az))[0]
                             hole_flats.append({"width_mm": width, "across_mm": floor["depth_mm"], "wall_faces": floor["wall_faces"]})
-                    elif sides and sides[1][0] < _SLIVER_FLOOR_MM:
+                    elif sides and sides[1][0] < SLIVER_MM:
                         pass  # a sliver, not a floor: face classification names its face as the plane it is
                     elif sides:
                         (length, long_direction), (width, _across) = sides[0], sides[1]

@@ -195,7 +195,8 @@ class AdvancedCADMemoryOptimizer:
     """
     
     VERSION = "2.2.0"
-    CACHE_VERSION = "geo_v100"  # bumped 2026-12-15: (84) a recessed floor narrower than 0.02 mm (a sliver between blends left by the export) is no pocket (machining_feature_recognizer._SLIVER_FLOOR_MM: a real housing had two 0.006 mm "pockets" 25 mm deep, three critical DFM findings on faces no cutter makes).
+    CACHE_VERSION = "geo_v101"  # bumped 2026-12-15: (85) a cylinder face shorter than 0.02 mm along its axis is a sliver, not a hole, bore or diameter (shared/machining_geometry.SLIVER_MM: a liner had "blind holes" 654 mm across and 0.0025 mm tall, and a 0.03 mm "wall" behind one).
+    # Previous: geo_v100, 2026-12-15: (84) a recessed floor narrower than 0.02 mm (a sliver between blends left by the export) is no pocket (machining_feature_recognizer._SLIVER_FLOOR_MM: a real housing had two 0.006 mm "pockets" 25 mm deep, three critical DFM findings on faces no cutter makes).
     # Previous: geo_v99, 2026-12-12: (83) the stock of a machined part is measured along a bore only where a tube round that bore is no more stock than the block (stk_v3: a plate with a hole through its middle was measured along the hole, and sawn from a bar of the plate's own face).
     # Previous: geo_v98, 2026-12-12: (82) an undercut (dovetail) groove is one Slot of variant dovetail with its walls, foot fillets and floor (machining/undercut_groove.py: its faces were a pocket's, curved walls and faces in no feature), and a sphere, a swept or an offset face is a CurvedSurface, not a face in no feature.
     # Previous: geo_v97, 2026-12-11: (81) a cut through a step inside a bore that gives onto the bore (a gap between lugs, a lug cut back) states open_to_bore: the cutter is not held to its width_mm, which is how far it cuts out from the step, so it is milled and not sent to wire EDM for being "narrow" (machining/internal_step_cuts.py; a lugged ring had 6 such cuts wire-cut for 77 min).

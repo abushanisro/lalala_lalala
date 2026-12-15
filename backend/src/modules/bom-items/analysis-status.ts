@@ -292,10 +292,12 @@ export const CLASSIFICATION_VERSION = 'v7';
  * stk_v3: a plate with a hole through its middle was measured along the hole and sawn from a bar of the plate's own face).
  * mf_v4, 2026-12-15: a recessed floor narrower than 0.02 mm is a sliver left by the export, not a pocket (a housing had two "pockets"
  * 0.006 mm wide and 25 mm deep, each three critical DFM findings on faces no cutter makes).
+ * mf_v5, 2026-12-15: a cylinder face shorter than 0.02 mm along its axis is a sliver, not a hole (a liner had "blind holes" 654 mm
+ * across and 0.0025 mm tall, read as 0.1 mm deep, and a 0.03 mm "wall" behind one on a 13 mm wall).
  * It is the engine's own machining.VERSION (cad-engine/machining/__init__.py), which its lock ties to the package's code
  * (cam/planner_lock.py): a spec keeps the two equal.
  */
-export const MACHINING_FEATURES_VERSION = 'mf_v4';
+export const MACHINING_FEATURES_VERSION = 'mf_v5';
 
 /** The feature-graph version the CAD engine currently writes. */
 export function currentFeatureGraphVersion(): number {
