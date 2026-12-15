@@ -40,7 +40,7 @@ import { GdtAnalysisService } from './services/gdt-analysis.service';
 import { CostOverridesService } from './services/cost-overrides.service';
 import { FeatureToleranceService } from './services/feature-tolerance.service';
 import { currentFeatureGraphVersion, type LiveAnalysisStatus } from './analysis-status';
-import { CreateBOMItemDto, UpdateBOMItemDto, QueryBOMItemsDto, BOMItemType, ReorderBOMItemsDto, UpdateBOMItemThumbnailDto } from './dto/bom-items.dto';
+import { CreateBOMItemDto, UpdateBOMItemDto, QueryBOMItemsDto, BOMItemType, ReorderBOMItemsDto, UpdateBOMItemThumbnailDto, withoutClientFilePaths } from './dto/bom-items.dto';
 import { BOMItemResponseDto, BOMItemListResponseDto } from './dto/bom-item-response.dto';
 import { AutoFillResponseDto } from './dto/auto-fill.dto';
 import { MachineOverrideDto } from './dto/machine-selection.dto';
@@ -694,7 +694,7 @@ export class BOMItemsController {
       if (!user?.id) {
         throw new BadRequestException('User authentication required');
       }
-      return await this.bomItemsService.create(createBOMItemDto, user.id, token, organizationId);
+      return await this.bomItemsService.create(withoutClientFilePaths(createBOMItemDto), user.id, token, organizationId);
     } catch (error) {
       this.logger.error(`Failed to create BOM item: ${error.message}`, error.stack);
       throw error;
@@ -705,7 +705,7 @@ export class BOMItemsController {
   @ApiOperation({ summary: 'Update BOM item' })
   @ApiResponse({ status: 200, description: 'BOM item updated successfully', type: BOMItemResponseDto })
   async update(@Param('id', ParseUUIDPipe) id: string, @Body() updateBOMItemDto: UpdateBOMItemDto, @CurrentUser() user: User, @AccessToken() token: string): Promise<BOMItemResponseDto> {
-    return this.bomItemsService.update(id, updateBOMItemDto, user.id, token);
+    return this.bomItemsService.update(id, withoutClientFilePaths(updateBOMItemDto), user.id, token);
   }
 
   @Post(':id/reanalyze')

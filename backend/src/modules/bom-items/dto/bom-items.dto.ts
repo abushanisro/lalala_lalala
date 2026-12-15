@@ -378,3 +378,16 @@ export class UpdateBOMItemThumbnailDto {
   @Matches(/^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/, { message: 'thumbnailUrl must be a PNG, JPEG or WebP picture as a base64 data URL' })
   thumbnailUrl!: string;
 }
+
+/**
+ * Where a part's files sit in the store is decided by the server, by the upload handlers that write them. A client that could
+ * name a path would get the server to sign or read any object of the store with its own credentials, in any tenant's folder.
+ * So the HTTP layer drops these fields from what a client sends; the service still takes them from the server's own callers.
+ */
+export const SERVER_ONLY_FILE_PATH_FIELDS = ['file3dPath', 'fileStepPath', 'file2dPath', 'fileDxfPath', 'fileBoardPath'] as const;
+
+export function withoutClientFilePaths<T extends object>(dto: T): T {
+  const copy = { ...dto } as Record<string, unknown>;
+  for (const field of SERVER_ONLY_FILE_PATH_FIELDS) delete copy[field];
+  return copy as T;
+}
