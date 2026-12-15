@@ -13,7 +13,6 @@ import {
 } from './dto/vendor-assignment.dto';
 import {
   CreateProductionProcessDto,
-  UpdateProductionProcessDto,
   CreateProcessSubtaskDto,
   UpdateProcessSubtaskDto,
 } from './dto/production-process.dto';
@@ -21,16 +20,7 @@ import {
   CreateDailyProductionEntryDto,
   UpdateDailyProductionEntryDto,
   DailyProductionEntryResponseDto,
-  ProductionSummaryDto,
 } from './dto/daily-production.dto';
-
-interface ProcessTemplate {
-  id: string;
-  name: string;
-  description: string;
-  estimatedDuration: number;
-  category: string;
-}
 
 @Injectable()
 export class ProductionPlanningService {
@@ -1127,70 +1117,6 @@ export class ProductionPlanningService {
     return data;
   }
 
-  async updateProductionProcess(
-    id: string,
-    updateDto: UpdateProductionProcessDto,
-    userId: string,
-  ): Promise<any> {
-    const database = this.databaseService.getUserClient();
-
-    await this.verifyProcessOwnership(id, userId);
-
-    let updateData: any = { ...updateDto };
-    if (updateDto.machineAllocation) {
-      updateData.machine_allocation = JSON.stringify(updateDto.machineAllocation);
-    }
-
-    // Map camelCase DTO fields to snake_case database columns
-    if ('plannedStartDate' in updateDto) {
-      updateData.planned_start_date = updateDto.plannedStartDate;
-      delete updateData.plannedStartDate;
-    }
-    if ('plannedEndDate' in updateDto) {
-      updateData.planned_end_date = updateDto.plannedEndDate;
-      delete updateData.plannedEndDate;
-    }
-    if ('actualStartDate' in updateDto) {
-      updateData.actual_start_date = updateDto.actualStartDate;
-      delete updateData.actualStartDate;
-    }
-    if ('actualEndDate' in updateDto) {
-      updateData.actual_end_date = updateDto.actualEndDate;
-      delete updateData.actualEndDate;
-    }
-
-    const { data, error } = await database
-      .from('production_processes')
-      .update(updateData)
-      .eq('id', id)
-      .select('*')
-      .single();
-
-    if (error) {
-      throw new BadRequestException(`Failed to update production process: ${error.message}`);
-    }
-
-    return data;
-  }
-
-  async deleteProductionProcess(
-    id: string,
-    userId: string,
-  ): Promise<void> {
-    const database = this.databaseService.getUserClient();
-
-    await this.verifyProcessOwnership(id, userId);
-
-    const { error } = await database
-      .from('production_processes')
-      .delete()
-      .eq('id', id);
-
-    if (error) {
-      throw new BadRequestException(`Failed to delete production process: ${error.message}`);
-    }
-  }
-
   // ============================================================================
   // PROCESS SUBTASK METHODS
   // ============================================================================
@@ -1265,25 +1191,6 @@ export class ProductionPlanningService {
     }
 
     return subtask;
-  }
-
-  async getProcessSubtasks(processId: string, userId: string): Promise<any[]> {
-    const database = this.databaseService.getUserClient();
-
-    // Verify process ownership
-    await this.verifyProcessOwnership(processId, userId);
-
-    const { data, error } = await database
-      .from('process_subtasks')
-      .select('*')
-      .eq('production_process_id', processId)
-      .order('task_sequence', { ascending: true });
-
-    if (error) {
-      throw new BadRequestException(`Failed to get process subtasks: ${error.message}`);
-    }
-
-    return data;
   }
 
   async updateProcessSubtask(
@@ -1508,73 +1415,6 @@ export class ProductionPlanningService {
   // DASHBOARD & REPORTING METHODS
   // ============================================================================
 
-  async getProductionSummary(lotId: string, userId: string): Promise<ProductionSummaryDto> {
-    const database = this.databaseService.getUserClient();
-
-    // Verify lot ownership
-    await this.verifyLotOwnership(lotId, userId);
-
-    // Get production entries data
-    const { data: entries } = await database
-      .from('daily_production_entries')
-      .select('*')
-      .eq('production_lot_id', lotId);
-
-    // Get process data
-    const { data: processes } = await database
-      .from('production_processes')
-      .select('status')
-      .eq('production_lot_id', lotId);
-
-    // Calculate summary metrics
-    const totalPlannedQuantity = entries?.reduce((sum, entry) => sum + entry.planned_quantity, 0) || 0;
-    const totalActualQuantity = entries?.reduce((sum, entry) => sum + entry.actual_quantity, 0) || 0;
-    const totalRejectedQuantity = entries?.reduce((sum, entry) => sum + entry.rejected_quantity, 0) || 0;
-    const totalReworkQuantity = entries?.reduce((sum, entry) => sum + entry.rework_quantity, 0) || 0;
-
-    const overallEfficiency = totalPlannedQuantity
-      ? Math.round((totalActualQuantity / totalPlannedQuantity) * 100)
-      : 0;
-
-    const totalDowntime = entries?.reduce((sum, entry) => sum + entry.downtime_hours, 0) || 0;
-
-    const activeProcesses = processes?.filter(p => p.status === 'in_progress').length || 0;
-    const completedProcesses = processes?.filter(p => p.status === 'completed').length || 0;
-
-    // Daily production trend
-    const dailyProduction = entries?.map(entry => ({
-      date: entry.entry_date,
-      plannedQuantity: entry.planned_quantity,
-      actualQuantity: entry.actual_quantity,
-      efficiency: entry.efficiency_percentage,
-    })) || [];
-
-    // Quality metrics
-    const totalProduced = totalActualQuantity + totalRejectedQuantity + totalReworkQuantity;
-    const acceptanceRate = totalProduced ? Math.round((totalActualQuantity / totalProduced) * 100) : 0;
-    const rejectionRate = totalProduced ? Math.round((totalRejectedQuantity / totalProduced) * 100) : 0;
-    const reworkRate = totalProduced ? Math.round((totalReworkQuantity / totalProduced) * 100) : 0;
-    const firstPassYield = totalProduced ? Math.round(((totalActualQuantity + totalReworkQuantity) / totalProduced) * 100) : 0;
-
-    return {
-      totalPlannedQuantity,
-      totalActualQuantity,
-      totalRejectedQuantity,
-      totalReworkQuantity,
-      overallEfficiency,
-      totalDowntime,
-      activeProcesses,
-      completedProcesses,
-      dailyProduction,
-      qualityMetrics: {
-        acceptanceRate,
-        rejectionRate,
-        reworkRate,
-        firstPassYield,
-      },
-    };
-  }
-
   async getDashboardData(
     userId: string,
     filters: { startDate?: string; endDate?: string },
@@ -1638,48 +1478,6 @@ export class ProductionPlanningService {
         averageEfficiency,
       },
       lots: lots?.slice(0, 10) || [], // Recent 10 lots
-    };
-  }
-
-  async getGanttData(lotId: string, userId: string): Promise<any> {
-    const database = this.databaseService.getUserClient();
-
-    // Verify lot ownership
-    await this.verifyLotOwnership(lotId, userId);
-
-    const { data: processes } = await database
-      .from('production_processes')
-      .select(`
-        *,
-        subtasks:process_subtasks(*)
-      `)
-      .eq('production_lot_id', lotId)
-      .order('process_sequence', { ascending: true });
-
-    // Transform data for Gantt chart
-    const ganttData = processes?.map(process => ({
-      id: process.id,
-      name: process.process_name,
-      start: process.planned_start_date,
-      end: process.planned_end_date,
-      progress: process.completion_percentage,
-      status: process.status,
-      dependencies: process.depends_on_process_id ? [process.depends_on_process_id] : [],
-      subtasks: process.subtasks?.map((subtask: any) => ({
-        id: subtask.id,
-        name: subtask.task_name,
-        duration: subtask.estimated_duration_hours,
-        status: subtask.status,
-        assignedOperator: subtask.assigned_operator,
-      })) || [],
-    })) || [];
-
-    return {
-      processes: ganttData,
-      timeline: {
-        start: processes?.[0]?.planned_start_date,
-        end: processes?.[processes.length - 1]?.planned_end_date,
-      },
     };
   }
 
@@ -1998,98 +1796,6 @@ export class ProductionPlanningService {
     this.logger.log(`Created ${standardProcesses.length} default processes for lot ${lotId}`);
   }
 
-  async getDefaultProcessTemplates(userId: string): Promise<ProcessTemplate[]> {
-    const database = this.databaseService.getUserClient();
-
-    // Try to get user's custom templates first
-    const { data: userTemplates, error: userError } = await database
-      .from('process_templates')
-      .select('id, name, description, category, created_at')
-      .eq('user_id', userId)
-      .order('created_at', { ascending: true });
-
-    if (userError) {
-      this.logger.warn('Failed to fetch user process templates', userError);
-    }
-
-    // If user has custom templates, return those
-    if (userTemplates && userTemplates.length > 0) {
-      return userTemplates.map(template => ({
-        id: template.id,
-        name: template.name,
-        description: template.description || '',
-        category: template.category || 'Production',
-        estimatedDuration: 8 // Default duration, could be calculated from template steps
-      }));
-    }
-
-    // Otherwise return system default templates
-    return [
-      {
-        id: 'default-raw-material',
-        name: 'Raw Material Preparation',
-        description: 'Raw material procurement, inspection, and preparation for production',
-        estimatedDuration: 8,
-        category: 'Material'
-      },
-      {
-        id: 'default-process-conversion',
-        name: 'Manufacturing Process',
-        description: 'Core manufacturing and processing operations',
-        estimatedDuration: 16,
-        category: 'Production'
-      },
-      {
-        id: 'default-inspection',
-        name: 'Quality Control',
-        description: 'Quality inspection, testing, and validation processes',
-        estimatedDuration: 4,
-        category: 'Quality'
-      },
-      {
-        id: 'default-packing',
-        name: 'Packaging & Finishing',
-        description: 'Final packaging, labeling, and preparation for delivery',
-        estimatedDuration: 6,
-        category: 'Finishing'
-      }
-    ];
-  }
-
-  /**
-   * Create a custom process template
-   */
-  async createProcessTemplate(userId: string, templateData: {
-    name: string;
-    description?: string;
-    category?: string;
-  }): Promise<ProcessTemplate> {
-    const database = this.databaseService.getUserClient();
-
-    const { data, error } = await database
-      .from('process_templates')
-      .insert({
-        name: templateData.name,
-        description: templateData.description,
-        category: templateData.category || 'Custom',
-        user_id: userId
-      })
-      .select('id, name, description, category')
-      .single();
-
-    if (error) {
-      throw new BadRequestException(`Failed to create process template: ${error.message}`);
-    }
-
-    return {
-      id: data.id,
-      name: data.name,
-      description: data.description || '',
-      category: data.category || 'Custom',
-      estimatedDuration: 8 // Default
-    };
-  }
-
   /**
    * Validate if a status transition is allowed
    */
@@ -2113,77 +1819,4 @@ export class ProductionPlanningService {
     }
   }
 
-  /**
-   * Auto-update lot status based on progress
-   */
-  async updateLotStatusByProgress(lotId: string, userId: string): Promise<void> {
-    const database = this.databaseService.getUserClient();
-
-    // Get current lot status and processes
-    const { data: lot } = await database
-      .from('production_lots')
-      .select('id, status')
-      .eq('id', lotId)
-      .eq('created_by', userId)
-      .single();
-
-    if (!lot) return;
-
-    // Get processes and their completion status
-    const { data: processes } = await database
-      .from('production_processes')
-      .select('id, status')
-      .eq('production_lot_id', lotId);
-
-    if (!processes || processes.length === 0) return;
-
-    const completedProcesses = processes.filter(p => p.status === 'COMPLETED').length;
-    const totalProcesses = processes.length;
-    const completionPercentage = (completedProcesses / totalProcesses) * 100;
-
-    // Auto-transition status based on progress
-    let newStatus = lot.status;
-
-    if (lot.status === 'PLANNED' && completionPercentage > 0) {
-      newStatus = 'IN_PRODUCTION';
-    } else if (lot.status === 'IN_PRODUCTION' && completionPercentage === 100) {
-      newStatus = 'COMPLETED';
-    }
-
-    // Update if status should change
-    if (newStatus !== lot.status) {
-      await this.updateProductionLot(lotId, { status: newStatus }, userId);
-      this.logger.log(`Auto-updated lot ${lotId} status from ${lot.status} to ${newStatus} based on ${completionPercentage}% completion`);
-    }
-  }
-
-  /**
-   * Clean up production lot materials to only include selected BOM items
-   */
-  async cleanupProductionLotMaterials(lotId: string, userId: string): Promise<void> {
-    const database = this.databaseService.getUserClient();
-
-    // Get the selected BOM items for this lot
-    const { data: selectedBomItems } = await database
-      .from('production_lot_bom_items')
-      .select('bom_item_id')
-      .eq('production_lot_id', lotId);
-
-    if (selectedBomItems && selectedBomItems.length > 0) {
-      const selectedBomItemIds = selectedBomItems.map(item => item.bom_item_id);
-      
-      // Delete materials that are not in the selected BOM items
-      const { error } = await database
-        .from('production_lot_materials')
-        .delete()
-        .eq('production_lot_id', lotId)
-        .not('bom_item_id', 'in', `(${selectedBomItemIds.join(',')})`);
-
-      if (error) {
-        this.logger.error('Failed to cleanup production lot materials', error);
-      } else {
-        this.logger.log(`Cleaned up production lot ${lotId} materials to only include selected BOM items`);
-      }
-    }
-  }
 }

@@ -127,13 +127,7 @@ const productionPlanningApi = {
   createProductionProcess: (lotId: string, data: any) =>
     apiClient.post(`/production-lots/${lotId}/processes`, data),
 
-  updateProductionProcess: (id: string, data: any) =>
-    apiClient.put(`/production-processes/${id}`, data),
-
   // Process Subtasks
-  getProcessSubtasks: (processId: string) =>
-    apiClient.get(`/production-processes/${processId}/subtasks`),
-
   createProcessSubtask: (processId: string, data: any) =>
     apiClient.post(`/production-processes/${processId}/subtasks`, data),
 
@@ -154,14 +148,8 @@ const productionPlanningApi = {
     apiClient.put(`/production-entries/${id}`, data),
 
   // Dashboard & Reporting
-  getProductionSummary: (lotId: string) =>
-    apiClient.get(`/production-lots/${lotId}/summary`),
-
   getDashboardData: (filters?: { startDate?: string; endDate?: string }) =>
     apiClient.get('/production-lots/dashboard', { ...(filters !== undefined ? { params: filters } : {}) }),
-
-  getGanttData: (lotId: string) =>
-    apiClient.get(`/production-lots/${lotId}/gantt`),
 };
 
 // Query keys

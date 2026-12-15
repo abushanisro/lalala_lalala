@@ -5,13 +5,10 @@ import {
   UpdateRemarkDto, 
   RemarkFilterDto, 
   CreateCommentDto, 
-  UpdateCommentDto,
   RemarkResponseDto,
   CommentResponseDto,
-  PaginatedRemarksResponseDto,
   RemarkScope
 } from '../dto/remark.dto';
-import { orIlikeContains } from '../../../common/db/postgrest-filter';
 
 @Injectable()
 export class RemarkService {
@@ -179,102 +176,6 @@ export class RemarkService {
     }
   }
 
-  async getRemarkById(id: string): Promise<RemarkResponseDto> {
-    const database = this.databaseService.getUserClient();
-
-    const { data, error } = await database
-      .from('remarks_and_issues')
-      .select('*')
-      .eq('id', id)
-      .single();
-
-    if (error || !data) {
-      throw new NotFoundException('Remark not found');
-    }
-    await this.assertLotVisible(data.lot_id, 'Remark not found');
-
-    return this.mapToResponseDto(data);
-  }
-
-  async getRemarks(filterDto: RemarkFilterDto): Promise<PaginatedRemarksResponseDto> {
-    const database = this.databaseService.getUserClient();
-
-    let query = database
-      .from('remarks_and_issues')
-      .select('*', { count: 'exact' });
-
-    // Apply filters. A named lot must be visible to the caller; without one,
-    // the list is limited to the lots the caller can see.
-    if (filterDto.lotId) {
-      await this.assertLotVisible(filterDto.lotId);
-      query = query.eq('lot_id', filterDto.lotId);
-    } else {
-      const { data: lots } = await database.from('production_lots').select('id');
-      const lotIds = (lots || []).map((l: any) => l.id);
-      if (lotIds.length === 0) {
-        const page = filterDto.page || 1;
-        const limit = filterDto.limit || 20;
-        return { data: [], pagination: { page, limit, total: 0, totalPages: 0 } };
-      }
-      query = query.in('lot_id', lotIds);
-    }
-
-    if (filterDto.remarkType) {
-      query = query.eq('remark_type', filterDto.remarkType);
-    }
-
-    if (filterDto.priority) {
-      query = query.eq('priority', filterDto.priority);
-    }
-
-    if (filterDto.status) {
-      query = query.eq('status', filterDto.status);
-    }
-
-    if (filterDto.appliesTo) {
-      query = query.eq('applies_to', filterDto.appliesTo);
-    }
-
-    if (filterDto.assignedTo) {
-      query = query.eq('assigned_to', filterDto.assignedTo);
-    }
-
-    if (filterDto.createdBy) {
-      query = query.eq('created_by', filterDto.createdBy);
-    }
-
-    if (filterDto.search) {
-      query = query.or(orIlikeContains(['title', 'description'], filterDto.search));
-    }
-
-    // Add pagination
-    const page = filterDto.page || 1;
-    const limit = filterDto.limit || 20;
-    const offset = (page - 1) * limit;
-
-    query = query
-      .order('reported_date', { ascending: false })
-      .order('priority', { ascending: false })
-      .range(offset, offset + limit - 1);
-
-    const { data, error, count } = await query;
-
-    if (error) {
-      this.logger.error('Database error fetching remarks:', error);
-      throw new BadRequestException('Failed to fetch remarks');
-    }
-
-    return {
-      data: (data || []).map(remark => this.mapToResponseDto(remark)),
-      pagination: {
-        page,
-        limit,
-        total: count || 0,
-        totalPages: Math.ceil((count || 0) / limit),
-      },
-    };
-  }
-
   async getRemarksByLot(lotId: string, filterDto?: Partial<RemarkFilterDto>): Promise<RemarkResponseDto[]> {
     await this.assertLotVisible(lotId);
     const database = this.databaseService.getUserClient();
@@ -360,39 +261,6 @@ export class RemarkService {
     if (error) {
       this.logger.error('Database error creating comment:', error);
       throw new BadRequestException('Failed to create comment');
-    }
-
-    return this.mapCommentToResponseDto(data);
-  }
-
-  async updateComment(id: string, updateDto: UpdateCommentDto, userId: string): Promise<CommentResponseDto> {
-    const database = this.databaseService.getUserClient();
-
-    // Check permissions
-    const { data: comment, error: fetchError } = await database
-      .from('remarks_comments')
-      .select('*')
-      .eq('id', id)
-      .single();
-
-    if (fetchError || !comment) {
-      throw new NotFoundException('Comment not found');
-    }
-
-    if (comment.author_id !== userId) {
-      throw new BadRequestException('You can only update your own comments');
-    }
-
-    const { data, error } = await database
-      .from('remarks_comments')
-      .update({ comment_text: updateDto.commentText })
-      .eq('id', id)
-      .select()
-      .single();
-
-    if (error) {
-      this.logger.error('Database error updating comment:', error);
-      throw new BadRequestException('Failed to update comment');
     }
 
     return this.mapCommentToResponseDto(data);

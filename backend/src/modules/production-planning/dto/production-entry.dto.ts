@@ -1,76 +1,9 @@
-import { IsString, IsNumber, IsEnum, IsOptional, IsUUID, IsDateString, Min } from 'class-validator';
 import { ApiProperty } from '@nestjs/swagger';
 
 enum ProductionShift {
   MORNING = 'MORNING',
   AFTERNOON = 'AFTERNOON',
   NIGHT = 'NIGHT'
-}
-
-export class CreateProductionEntryDto {
-  @ApiProperty({ description: 'Production lot ID' })
-  @IsUUID()
-  lotId: string;
-
-  @ApiProperty({ description: 'Process ID (optional)' })
-  @IsOptional()
-  @IsUUID()
-  processId?: string;
-
-  @ApiProperty({ description: 'Process name' })
-  @IsString()
-  processName: string;
-
-  @ApiProperty({ description: 'Entry date in YYYY-MM-DD format' })
-  @IsDateString()
-  entryDate: string;
-
-  @ApiProperty({ enum: ProductionShift, description: 'Work shift' })
-  @IsEnum(ProductionShift)
-  shift: ProductionShift;
-
-  @ApiProperty({ description: 'Target production quantity' })
-  @IsNumber()
-  @Min(0)
-  targetQuantity: number;
-
-  @ApiProperty({ description: 'Actual produced quantity' })
-  @IsNumber()
-  @Min(0)
-  producedQuantity: number;
-
-  @ApiProperty({ description: 'Rejected quantity', required: false })
-  @IsOptional()
-  @IsNumber()
-  @Min(0)
-  rejectedQuantity?: number;
-
-  @ApiProperty({ description: 'Rework quantity', required: false })
-  @IsOptional()
-  @IsNumber()
-  @Min(0)
-  reworkQuantity?: number;
-
-  @ApiProperty({ description: 'Downtime in minutes', required: false })
-  @IsOptional()
-  @IsNumber()
-  @Min(0)
-  downtimeMinutes?: number;
-
-  @ApiProperty({ description: 'Reason for downtime', required: false })
-  @IsOptional()
-  @IsString()
-  downtimeReason?: string;
-
-  @ApiProperty({ description: 'Quality issues description', required: false })
-  @IsOptional()
-  @IsString()
-  qualityIssues?: string;
-
-  @ApiProperty({ description: 'Operator notes', required: false })
-  @IsOptional()
-  @IsString()
-  operatorNotes?: string;
 }
 
 export class ProductionEntryResponseDto {
@@ -153,35 +86,4 @@ export class WeeklySummaryDto {
 
   @ApiProperty({ description: 'Production efficiency percentage' })
   efficiency: number;
-}
-
-export class ProductionEntriesQueryDto {
-  @ApiProperty({ description: 'Production lot ID' })
-  @IsUUID()
-  lotId: string;
-
-  @ApiProperty({ description: 'Filter by date (YYYY-MM-DD)', required: false })
-  @IsOptional()
-  @IsDateString()
-  date?: string;
-
-  @ApiProperty({ description: 'Filter by process ID', required: false })
-  @IsOptional()
-  @IsUUID()
-  processId?: string;
-
-  @ApiProperty({ enum: ProductionShift, description: 'Filter by shift', required: false })
-  @IsOptional()
-  @IsEnum(ProductionShift)
-  shift?: ProductionShift;
-
-  @ApiProperty({ description: 'Start date for range filter (YYYY-MM-DD)', required: false })
-  @IsOptional()
-  @IsDateString()
-  startDate?: string;
-
-  @ApiProperty({ description: 'End date for range filter (YYYY-MM-DD)', required: false })
-  @IsOptional()
-  @IsDateString()
-  endDate?: string;
 }

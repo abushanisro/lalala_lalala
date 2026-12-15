@@ -104,55 +104,12 @@ getProcessesByLot: async (lotId: string, _useCache: boolean = true) => {
   },
 
   /**
-   * Get process templates for production planning
-   */
-  getProcessTemplates: async (_useCache: boolean = true) => {
-    return apiClient.get(
-      `/production-process-templates`
-    );
-  },
-
-  /**
-   * Create a custom process template
-   */
-  createProcessTemplate: async (templateData: {
-    name: string;
-    description?: string;
-    category?: string;
-  }) => {
-    return apiClient.post(
-      `/production-process-templates`,
-      templateData
-    );
-  },
-
-  /**
    * Update production lot status
    */
   updateLotStatus: async (lotId: string, status: string) => {
     return apiClient.put(
       `/production-lots/${lotId}`,
       { status }
-    );
-  },
-
-  /**
-   * Auto-update lot status based on progress
-   */
-  updateLotStatusByProgress: async (lotId: string) => {
-    return apiClient.post(
-      `/production-lots/${lotId}/status-updates`,
-      {}
-    );
-  },
-
-  /**
-   * Clean up production lot materials to only show selected BOM items
-   */
-  cleanupLotMaterials: async (lotId: string) => {
-    return apiClient.post(
-      `/production-lots/${lotId}/cleanup-materials`,
-      {}
     );
   },
 };

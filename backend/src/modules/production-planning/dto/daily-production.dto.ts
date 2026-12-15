@@ -165,30 +165,3 @@ export class DailyProductionEntryResponseDto {
     status: string;
   };
 }
-
-export class ProductionSummaryDto {
-  totalPlannedQuantity: number;
-  totalActualQuantity: number;
-  totalRejectedQuantity: number;
-  totalReworkQuantity: number;
-  overallEfficiency: number;
-  totalDowntime: number;
-  activeProcesses: number;
-  completedProcesses: number;
-  
-  // Trend data
-  dailyProduction: {
-    date: string;
-    plannedQuantity: number;
-    actualQuantity: number;
-    efficiency: number;
-  }[];
-  
-  // Quality metrics
-  qualityMetrics: {
-    acceptanceRate: number;
-    rejectionRate: number;
-    reworkRate: number;
-    firstPassYield: number;
-  };
-}

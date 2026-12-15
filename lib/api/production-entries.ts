@@ -98,13 +98,6 @@ export const productionEntriesApi = {
   },
 
   /**
-   * Get entry by ID
-   */
-  getEntryById: async (entryId: string): Promise<ProductionEntry> => {
-    return apiClient.get(`/production-entries/${entryId}`);
-  },
-
-  /**
    * Get weekly production summary
    */
   getWeeklySummary: async (lotId: string): Promise<{
