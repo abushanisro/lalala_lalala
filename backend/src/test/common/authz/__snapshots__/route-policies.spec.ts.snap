@@ -160,7 +160,6 @@ org:viewer      GET /api/v1/exchange-rates  FxController.listExchangeRates
 org:viewer      GET /api/v1/exchange-rates/effective  FxController.getRate
 org:viewer      GET /api/v1/factories  FxController.listFactories
 org:viewer      GET /api/v1/factory-currencies  FxController.getFactoryCurrency
-org:viewer      GET /api/v1/feature-process-mappings  ManufacturingKnowledgeController.getFeatureProcessMapping
 org:viewer      GET /api/v1/intake-chats  IntakeChatsController.list
 org:viewer      GET /api/v1/intake-chats/:id  IntakeChatsController.get
 org:viewer      GET /api/v1/labour-rates  LHRController.findAll
@@ -169,7 +168,6 @@ org:viewer      GET /api/v1/labour-rates/benchmark  LHRController.getBenchmarkRa
 org:viewer      GET /api/v1/labour-rates/code/:labourCode  LHRController.findByLabourCode
 org:viewer      GET /api/v1/labour-rates/count  LHRController.count
 org:viewer      GET /api/v1/labour-rates/effective-rate  LHRController.getEffectiveRate
-org:viewer      GET /api/v1/machine-capabilities  ManufacturingKnowledgeController.getMachineCapabilities
 org:viewer      GET /api/v1/machine-rates  MHRController.findAll
 org:viewer      GET /api/v1/machine-rates/:id  MHRController.findOne
 org:viewer      GET /api/v1/machine-rates/:id/rate-basis  MHRController.getRateBasis
@@ -275,8 +273,6 @@ org:viewer      GET /api/v1/rfq-trackings/:id  RfqTrackingController.getTracking
 org:viewer      GET /api/v1/rfq-trackings/stats  RfqTrackingController.getTrackingStats
 org:viewer      GET /api/v1/rfqs  RfqController.findAll
 org:viewer      GET /api/v1/rfqs/:id  RfqController.findOne
-org:viewer      GET /api/v1/routing-rules  ManufacturingKnowledgeController.getRoutingRules
-org:viewer      GET /api/v1/routing-templates  ManufacturingKnowledgeController.getTemplates
 org:viewer      GET /api/v1/supplier-evaluation-groups  SupplierEvaluationGroupsController.findAll
 org:viewer      GET /api/v1/supplier-evaluation-groups/:id  SupplierEvaluationGroupsController.findOne
 org:viewer      GET /api/v1/supplier-evaluation-groups/:id/deletion-check  SupplierEvaluationGroupsController.validateDeletion
@@ -385,7 +381,6 @@ org:member      POST /api/v1/drawing-readings/parts/:id/sizes  DrawingReadingsCo
 org:member      POST /api/v1/drawing-readings/sizes  DrawingReadingsController.size
 org:member      POST /api/v1/drawing-readings/streams  DrawingReadingsController.readStreamed
 platform_admin  POST /api/v1/exchange-rates/refresh  FxController.refresh
-org:member      POST /api/v1/feature-process-mappings  ManufacturingKnowledgeController.createFeatureProcessMapping
 org:member      POST /api/v1/intake-answers  IntakeAnswersController.ask
 org:member      POST /api/v1/intake-briefs  IntakeBriefsController.read
 org:member      POST /api/v1/intake-picks  IntakePicksController.pick
@@ -395,7 +390,6 @@ org:member      POST /api/v1/intake-titles  IntakeTitlesController.name
 org:admin       POST /api/v1/labour-rates  LHRController.create
 org:admin       POST /api/v1/labour-rates/batches  LHRController.bulkCreate
 org:admin       POST /api/v1/labour-rates/imports  LHRController.importFromExcel
-org:member      POST /api/v1/machine-capabilities  ManufacturingKnowledgeController.createMachineCapability
 org:admin       POST /api/v1/machine-rates  MHRController.create
 org:admin       POST /api/v1/machine-rates/imports  MHRController.importFromExcel
 authenticated   POST /api/v1/organizations  OrganizationsController.create
@@ -446,7 +440,6 @@ org:member      POST /api/v1/remarks  RemarkController.createRemark
 org:member      POST /api/v1/remarks/:remarkId/comments  RemarkController.createComment
 org:member      POST /api/v1/rfq-trackings  RfqTrackingController.createTracking
 org:member      POST /api/v1/rfqs  RfqController.create
-org:member      POST /api/v1/routing-rules  ManufacturingKnowledgeController.createRoutingRule
 org:member      POST /api/v1/sand-snapshots/:snapshotId/review  SandSnapshotReviewController.review
 org:member      POST /api/v1/supplier-evaluation-groups  SupplierEvaluationGroupsController.create
 org:member      POST /api/v1/supplier-evaluations  SupplierEvaluationController.create
