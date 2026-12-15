@@ -921,51 +921,6 @@ export class CADAnalysisService {
 
 
   
-  private analyzeSTLTriangles(buffer: Buffer): number {
-    try {
-      // Check if it's ASCII STL (first 5 chars should be "solid")
-      const header = buffer.toString('ascii', 0, 5).toLowerCase();
-      if (header === 'solid') {
-        // ASCII STL - count 'facet normal' occurrences
-        const content = buffer.toString('ascii').toLowerCase();
-        const matches = content.match(/facet\s+normal/g);
-        const count = matches ? matches.length : 0;
-        // Reasonable bounds check for ASCII STL
-        return Math.min(count, 10000000); // Max 10M triangles
-      } else {
-        // Binary STL - read triangle count from bytes 80-83
-        if (buffer.length > 84) {
-          const triangleCount = buffer.readUInt32LE(80);
-          const expectedSize = 80 + 4 + (triangleCount * 50); // Header + count + triangles
-          
-          // Strict validation for triangle count
-          if (triangleCount > 10000000) { // More than 10M triangles is suspicious
-            this.logger.warn(`Binary STL triangle count too large (${triangleCount}), capping at 100,000`);
-            return 100000; // Reasonable fallback
-          }
-          
-          // Validate the triangle count makes sense with file size
-          if (Math.abs(buffer.length - expectedSize) < 100) {
-            return triangleCount;
-          } else {
-            this.logger.warn(`Binary STL triangle count (${triangleCount}) doesn't match file size. Expected: ${expectedSize}, Actual: ${buffer.length}`);
-            // Estimate based on file size
-            const estimatedTriangles = Math.max(1, Math.floor((buffer.length - 84) / 50));
-            this.logger.log(`Using estimated triangle count: ${estimatedTriangles}`);
-            return Math.min(estimatedTriangles, 1000000); // Cap at 1M
-          }
-        }
-      }
-    } catch (error) {
-      this.logger.warn(`Failed to analyze STL triangles: ${error.message}`);
-    }
-    
-    // Fallback estimation: (file_size - 84_byte_header) / 50_bytes_per_triangle
-    const fallbackCount = Math.max(0, Math.floor((buffer.length - 84) / 50));
-    this.logger.warn(`Using fallback triangle count estimation: ${fallbackCount}`);
-    return fallbackCount;
-  }
-
   private sanitizeNumericData(data: any): any {
     if (data === null || data === undefined) {
       return data;

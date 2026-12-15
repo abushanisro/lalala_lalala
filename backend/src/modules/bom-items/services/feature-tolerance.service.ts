@@ -409,7 +409,6 @@ export class FeatureToleranceService {
   private async assessNeed(
     item: Awaited<ReturnType<FeatureToleranceService['loadItem']>>, tolerances: FeatureTolerancesView, family: string, accessToken: string, primaryProcessOverride?: string,
   ): Promise<Omit<MachiningNeedView, 'profile' | 'decisions'>> {
-    const id = item.id;
     const casting = castingProcessOfFamily(family);
     if (isMachiningFamily(family)) {
       // A machined part has no forming process to fall short: each feature is made by its own operation, and a tolerance finer than that operation holds calls for

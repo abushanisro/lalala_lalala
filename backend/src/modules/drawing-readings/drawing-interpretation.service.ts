@@ -1,4 +1,4 @@
-import { BadGatewayException, ForbiddenException, Injectable, Logger } from '@nestjs/common';
+import { BadGatewayException, ForbiddenException, Injectable } from '@nestjs/common';
 
 import type { DrawingDocument } from './drawing-document';
 import {
@@ -26,7 +26,6 @@ const SHEET_TIMEOUT_MS = 60_000;
  */
 @Injectable()
 export class DrawingInterpretationService {
-  private readonly logger = new Logger(DrawingInterpretationService.name);
 
   constructor(private readonly ai: AiBudgetService) {}
 

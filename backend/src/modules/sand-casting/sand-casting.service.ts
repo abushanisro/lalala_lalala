@@ -22,7 +22,6 @@ import {
   CASTING_WORKER_VERSION,
   configForAxis,
   configHash,
-  type CastingAnalysisConfig,
   type CastingAnalysisRow,
   type DrawAxis,
   isDrawAxis,

@@ -29,7 +29,7 @@ import { turnedRings, type TurnedRing } from './costing/machining/process/turned
 import { inspectedOccurrences } from './costing/machining/inspection-reference';
 import { calculationRef, inputStep, resultStep } from './costing/machining/calculators/machining-source-refs';
 import { featuresRef, occurrenceByFace, occurrencesOfFaces, type FeatureOccurrenceRef } from './costing/machining/feature-occurrences';
-import { drawingThreadsOf, holeGroupsOfFeatures, normalizeThreadSpecs, tappedHolesOfModel, threadedHolesToCompare, mergeThreads, type ThreadEntry } from './costing/machining/feature-holes';
+import { drawingThreadsOf, holeGroupsOfFeatures, tappedHolesOfModel, threadedHolesToCompare, mergeThreads, type ThreadEntry } from './costing/machining/feature-holes';
 import { knurlsOnRings, nominalThreadDiameterMm, splitExternalThreads, unifiedThreadSize, type ExternalThread, type KnurlOp } from './costing/machining/external-threads';
 import {
   ASSEMBLY_FAMILY, CASTING_PROCESS_GROUP, HYDROFORMING_PROCESS_GROUP, PART_ASSEMBLY_FAMILY, PCB_FAMILY, INSERT_MOLDING_PROCESS_GROUP, MULTI_SHOT_PROCESS_GROUP,

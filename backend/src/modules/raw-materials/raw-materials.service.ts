@@ -752,7 +752,6 @@ export class RawMaterialsService {
       // Ensure we have valid material name
       const materialName = item.grade || 'Unknown Material';
       const materialGrade = item.name || '';
-      const materialGroup = item.material_group || 'Unknown';
       
       return {
         id: item.id,

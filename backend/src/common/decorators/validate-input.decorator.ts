@@ -1,6 +1,6 @@
 import { applyDecorators } from '@nestjs/common';
 import { Transform } from 'class-transformer';
-import { IsNotEmpty, IsString, IsDateString, IsUUID, IsOptional, MaxLength, Matches } from 'class-validator';
+import { IsNotEmpty, IsString, IsDateString, IsOptional, MaxLength, Matches } from 'class-validator';
 
 // Validate and sanitize date strings
 export const SanitizedDate = (options?: { required?: boolean }) => {

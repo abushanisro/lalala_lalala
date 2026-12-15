@@ -11,9 +11,8 @@ import {
   type DieToolingRows,
 } from '../../../../../modules/bom-items/costing/casting/die-tooling';
 import { toolShopRowsFor } from '../../../../../modules/bom-items/costing/casting/tool-shop';
-import { castingTableQuery, castingVariablesAsTable } from '../../../../../modules/bom-items/costing/casting/casting-lookup-tables';
 import { engineRunsOf, inputsOfRun } from '../../../../../modules/bom-items/costing/shared/calculators/calculator-inputs';
-import { dieCastingSpecAsCalculators } from '../../../../../modules/bom-items/costing/casting/calculators/die-casting-calculator-spec';
+import { CASTING_VARIABLES_TABLE, dieCastingSpecAsCalculators } from '../../../../../modules/bom-items/costing/casting/calculators/die-casting-calculator-spec';
 
 // Real data only: memory/Die Casting and the Digital Factory USA Default tool
 // shop (memory/Plastic Modeling/process), read with the staging CSV reader.
@@ -247,10 +246,11 @@ describe('die tooling runs feed the calculator dialog', () => {
 
   // The rows the viewer serves for a table (as staged from memory by 846 / 823).
   const served = (table: string): Array<Record<string, unknown>> => {
-    const q = castingTableQuery(table);
-    if (q.category === 'variable') {
-      return castingVariablesAsTable(csv('Die Casting/Die casting_variables.csv')
-        .map((v) => ({ key: String(v['Variable Name']), value: v['String Value'], unit_type: v['Unit Type Name'], notes: v['Notes'] }))).rows;
+    if (table === CASTING_VARIABLES_TABLE) {
+      return csv('Die Casting/Die casting_variables.csv').map((v) => {
+        const value = v['String Value'];
+        return { 'Variable Name': String(v['Variable Name']), 'String Value': value !== null && value !== '' && Number.isFinite(Number(value)) ? Number(value) : value };
+      });
     }
     return (table.startsWith('digital_factory_') ? rows.toolShop[table] : rows.lookups[table] ?? csv(`Die Casting/Lookup/${table}.csv`)) as Array<Record<string, unknown>>;
   };

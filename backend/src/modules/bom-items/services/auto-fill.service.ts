@@ -971,13 +971,6 @@ export class AutoFillService {
     return dfmScore;
   }
 
-  private mapSeverity(raw: any): 'critical' | 'warning' | 'info' {
-    const s = String(raw ?? '').toLowerCase();
-    if (s === 'critical' || s === 'error' || s === 'high') return 'critical';
-    if (s === 'warning' || s === 'medium' || s === 'warn') return 'warning';
-    return 'info';
-  }
-
   private buildDFMWarnings(geo: RawGeometry, cadResult?: any): object[] {
     const warnings: object[] = [];
     let id = 0;

@@ -14,18 +14,6 @@ interface MaterialStatusUpdate {
   notes?: string;
 }
 
-interface MaterialTrackingHistoryEntry {
-  id: string;
-  action: string;
-  quantity: number;
-  previousQuantity: number;
-  newQuantity: number;
-  batchNumber?: string;
-  notes?: string;
-  performedByName: string;
-  performedAt: string;
-}
-
 interface ProductionAlert {
   id: string;
   type: string;
@@ -38,21 +26,6 @@ interface ProductionAlert {
   source: string;
   relatedItems?: string[];
   affectedProcesses?: string[];
-}
-
-interface MonitoringMetrics {
-  lotId: string;
-  processId?: string;
-  date: string;
-  plannedOutput: number;
-  actualOutput: number;
-  acceptedOutput: number;
-  rejectedOutput: number;
-  reworkOutput: number;
-  qualityRate: number;
-  efficiencyPercentage: number;
-  downtimeHours: number;
-  downtimeReason?: string;
 }
 
 @Injectable()

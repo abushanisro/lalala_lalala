@@ -28,12 +28,6 @@ interface CreateRfqTrackingData {
 }
 
 
-interface UpdateVendorResponseData {
-  responded: boolean;
-  quoteAmount?: number;
-  leadTimeDays?: number;
-}
-
 @Injectable()
 export class RfqTrackingService {
   private readonly logger = new Logger(RfqTrackingService.name);
@@ -327,42 +321,6 @@ export class RfqTrackingService {
       avgResponseTime: Math.round(avgResponseTime * 10) / 10, // Round to 1 decimal
       recentActivity
     };
-  }
-
-  /**
-   * Private helper to update tracking statistics
-   */
-  private async updateTrackingStats(trackingId: string, accessToken: string): Promise<void> {
-    const client = this.databaseService.getClient(accessToken);
-
-    // Get response statistics
-    const { data: responseStats } = await client
-      .from('rfq_tracking_vendors')
-      .select('responded, response_received_at')
-      .eq('rfq_tracking_id', trackingId);
-
-    if (!responseStats) return;
-
-    const responseCount = responseStats.filter(r => r.responded).length;
-    const responseDates = responseStats
-      .filter(r => r.response_received_at)
-      .map(r => new Date(r.response_received_at))
-      .sort();
-
-    const updateData: any = {
-      response_count: responseCount,
-      updated_at: new Date().toISOString()
-    };
-
-    if (responseDates.length > 0) {
-      updateData.first_response_at = responseDates[0].toISOString();
-      updateData.last_response_at = responseDates[responseDates.length - 1].toISOString();
-    }
-
-    await client
-      .from('rfq_tracking')
-      .update(updateData)
-      .eq('id', trackingId);
   }
 
   /**

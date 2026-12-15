@@ -5,11 +5,8 @@ import {
   variablesAsTable,
   MACHINING_REFERENCE_SOURCE_VERSION,
 } from '../bom-items/costing/machining/lookup/machining-lookup-tables';
-import { dieCastingLookupTableNames } from '../bom-items/costing/casting/calculators/die-casting-calculator-spec';
 import { plasticLookupTableNames } from '../bom-items/costing/plastic-molding/calculators/plastic-molding-calculator-spec';
 import { PLASTIC_REFERENCE_SOURCE_VERSION } from '../bom-items/costing/plastic-molding/plastic-reference';
-import { castingMaterialsAsTable, castingTableQuery, castingVariablesAsTable, type CastingFlatTable } from '../bom-items/costing/casting/casting-lookup-tables';
-import * as ExcelJS from 'exceljs';
 import { readWorkbook } from '../../common/heavy-work/heavy-work';
 import { REFERENCE_DOMAINS, REFERENCE_GROUP_DOMAIN, type ReferenceDomain } from './reference-domains';
 import {

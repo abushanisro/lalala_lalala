@@ -5,8 +5,8 @@ import { OBJECT_STORE, type ObjectStore } from '../../../common/storage/object-s
 import { createTransport, Transporter, SendMailOptions } from 'nodemailer';
 import * as path from 'path';
 import { RfqRecord } from '../dto/rfq-response.dto';
+import { CAD_BUCKET } from '../../cad-uploads/cad-upload.types';
 
-const BOM_FILES_BUCKET = process.env.SUPABASE_BUCKET_BOM_FILES || 'bom-files';
 // Most mail servers refuse messages over ~25 MB.
 const MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024;
 /** All files of one RFQ together: the same set is held in memory and sent to every vendor. */
@@ -498,7 +498,7 @@ ${templateData.companyName}
             this.logger.warn(`Skipped ${type} file of item ${item.id}: not readable by the sender`);
             continue;
           }
-          const content = await this.objects.get(BOM_FILES_BUCKET, storagePath);
+          const content = await this.objects.get(CAD_BUCKET, storagePath);
           if (!content) {
             this.logger.warn(`Skipped ${type} file of item ${item.id}: not found`);
             continue;

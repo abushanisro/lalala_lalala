@@ -2,7 +2,7 @@ import { BadRequestException, ConflictException, Injectable, Logger } from '@nes
 
 import { AuditService } from '../../../common/audit/audit.service';
 import { DatabaseService } from '../../../common/database/database.service';
-import { currentFeatureGraphVersion, MISSING_ANALYSIS_TEXT } from '../analysis-status';
+import { currentFeatureGraphVersion } from '../analysis-status';
 import { BOMItemsService } from '../bom-items.service';
 import { BomItemCostingService } from '../bom-item-costing.service';
 import { COST_REGION_KEY, loadCostRegions } from '../costing/shared/region/cost-region';

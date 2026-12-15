@@ -3,12 +3,9 @@ import {
   IsString,
   IsEnum,
   IsOptional,
-  Min,
-  Max,
   MinLength,
   MaxLength,
   IsBoolean,
-  IsNumber,
   IsNotEmpty,
   Matches,
 } from 'class-validator';
