@@ -116,7 +116,7 @@ import { BoardExtractionClient } from './costing/pcb/board-graph/board-extractio
     // The chat beside a part (modules/cost-studio) reads the part's design-for-manufacturing findings from the engines the part's own page asks.
     MachiningDfmService, ForgingDfmService, PlasticDfmService,
     // It reads what is required of a part's features, and what its process makes of it, from the service the part's own page asks.
-    FeatureToleranceService,
+    FeatureToleranceService, ToleranceReferenceService,
     BlankModelService,
     // The chats read a part's measured cycle times against their estimates from the service the part's own page asks.
     TimeActualsService,

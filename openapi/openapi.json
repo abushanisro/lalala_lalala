@@ -20023,6 +20023,26 @@
         ]
       }
     },
+    "/api/v1/drawing-dfm-reports": {
+      "post": {
+        "operationId": "DfmController_drawingReports_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The 2D DFM report of a drawing reading (`reading`, as the drawing reader returns it) for each process group in `processGroups`: findings with severity, evidence, confidence and a recommendation, every check with its outcome (checks that need the 3D model are \"unavailable\"), and what the drawing leaves missing or in conflict. Nothing is created.",
+        "tags": [
+          "DFM"
+        ]
+      }
+    },
     "/api/v1/drawing-readings": {
       "post": {
         "operationId": "DrawingReadingsController_read_v1",

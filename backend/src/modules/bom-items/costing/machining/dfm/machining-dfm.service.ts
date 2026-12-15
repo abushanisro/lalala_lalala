@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { MachiningLookupService } from '../lookup/machining-lookup.service';
 import { detectMaterialClass } from '../process/cost-machining-engine';
-import { evaluateMachiningDfm, type MachiningDfmPart, type MachiningDfmResult } from './machining-dfm';
+import { evaluateMachiningDfm, type MachiningDfmPart, type MachiningDfmReference, type MachiningDfmResult } from './machining-dfm';
 
 export interface MachiningDfmView {
   status: 'ok' | 'no_analysis';
@@ -44,11 +44,16 @@ export class MachiningDfmService {
     if (!Array.isArray(features) || features.length === 0) {
       return { status: 'no_analysis', result: null, reasons: ['The part has no machining features: run the CAD analysis first.'] };
     }
+    const part = { ...req.part, accessMeasured: graph?.metadata?.feature_access === true, unmeasuredReason: unmeasuredReasonOf(fg?.classification?.family) };
+    return { status: 'ok', result: evaluateMachiningDfm(features, part, await this.reference(req.grade)), reasons: [] };
+  }
+
+  /** The staged limits the checks read, for a material grade (its minimum wall): also what the drawing's DFM path (dfm/drawing-dfm.ts) judges by. */
+  async reference(grade: string | null): Promise<MachiningDfmReference> {
     const [sizeRanges, variables, drillSizesMm, setup, minWall] = await Promise.all([
       this.lookup.getOperationSizeRanges(), this.lookup.getVariables(DFM_VARIABLES), this.lookup.getDrillSizesMm(),
-      this.lookup.getSetupAxisRule(), this.lookup.getMachiningMinWall(detectMaterialClass(req.grade)),
+      this.lookup.getSetupAxisRule(), this.lookup.getMachiningMinWall(detectMaterialClass(grade)),
     ]);
-    const part = { ...req.part, accessMeasured: graph?.metadata?.feature_access === true, unmeasuredReason: unmeasuredReasonOf(fg?.classification?.family) };
-    return { status: 'ok', result: evaluateMachiningDfm(features, part, { sizeRanges, variables, drillSizesMm, setupRule: setup.rule, minWall }), reasons: [] };
+    return { sizeRanges, variables, drillSizesMm, setupRule: setup.rule, minWall };
   }
 }

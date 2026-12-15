@@ -372,6 +372,7 @@ org:member      POST /api/v1/copilot/memory-proposals/:id/confirm  CopilotContro
 org:member      POST /api/v1/cost-studio-changes  CostStudioChangesController.change
 org:member      POST /api/v1/cost-studio-checkpoints/:id/restorations  CostStudioCheckpointsController.restore
 org:member      POST /api/v1/cost-studio-turns  CostStudioTurnsController.turn
+org:member      POST /api/v1/drawing-dfm-reports  DfmController.drawingReports
 org:member      POST /api/v1/drawing-readings  DrawingReadingsController.read
 org:member      POST /api/v1/drawing-readings/parts/:id/interpretation  DrawingReadingsController.interpretPart
 org:member      POST /api/v1/drawing-readings/parts/:id/machining  DrawingReadingsController.readPartMachining
