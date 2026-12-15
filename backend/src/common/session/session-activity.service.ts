@@ -16,6 +16,8 @@ const MISSING_TABLE_CODES = new Set(['PGRST205', '42P01']);
 // The only environments where a missing table may be passed over; everything else (production, staging, unset) fails closed.
 const LOCAL_ENVS = new Set(['development', 'test']);
 const MAX_CACHED_SESSIONS = 10_000;
+/** How long a cached "not ended" answer is trusted before the row is read again: bounds how long a logout made on another instance can go unseen. */
+export const SESSION_CACHE_TTL_MS = 60_000;
 
 export const SESSION_IDLE_TIMEOUT_CODE = 'SESSION_IDLE_TIMEOUT';
 export const SESSION_ENDED_CODE = 'SESSION_ENDED';
@@ -38,7 +40,7 @@ type StoredTimes = SessionActivityTimes & { ended: boolean };
 @Injectable()
 export class SessionActivityService {
   private readonly logger = new Logger(SessionActivityService.name);
-  private readonly cache = new Map<string, StoredTimes>();
+  private readonly cache = new Map<string, StoredTimes & { checkedAt: number }>();
 
   constructor(private readonly databaseService: DatabaseService) {}
 
@@ -49,7 +51,7 @@ export class SessionActivityService {
   async assertActive(sessionId: string, userId: string, now = Date.now()): Promise<SessionActivityTimes> {
     const idle = idleTimeoutEnabled();
     const cached = this.cache.get(sessionId);
-    if (cached && !cached.ended && (!idle || sessionDeadline(cached) > now)) return times(cached);
+    if (cached && !cached.ended && now - cached.checkedAt < SESSION_CACHE_TTL_MS && (!idle || sessionDeadline(cached) > now)) return times(cached);
 
     let stored: StoredTimes | null;
     try {
@@ -67,18 +69,19 @@ export class SessionActivityService {
         code: SESSION_IDLE_TIMEOUT_CODE,
       });
     }
-    this.remember(sessionId, stored);
+    this.remember(sessionId, stored, now);
     return times(stored);
   }
 
   /**
    * Ends the session at logout: from now on every request carrying it is refused, even from a copied cookie whose access token has not
    * expired yet. The row is kept (a deleted row would give the session a fresh idle clock). This instance forgets its cached times at
-   * once; another backend instance would keep its cached deadline (at most 30 minutes). Production runs one backend instance.
+   * once; another backend instance would keep its cached answer for at most SESSION_CACHE_TTL_MS (a cached entry is re-read after that, with
+   * the idle sign-out on or off). Production runs one backend instance, so no cross-instance invalidation is built.
    */
   async end(sessionId: string, userId: string, now = Date.now()): Promise<void> {
     try {
-      this.remember(sessionId, await this.write(sessionId, userId, { ended_at: new Date(now).toISOString() }));
+      this.remember(sessionId, await this.write(sessionId, userId, { ended_at: new Date(now).toISOString() }), now);
     } catch (error) {
       this.unenforcedOrThrow(error, now);
     }
@@ -102,7 +105,7 @@ export class SessionActivityService {
       return this.unenforcedOrThrow(error, now);
     }
     this.cache.delete(sessionId);
-    this.remember(sessionId, stored);
+    this.remember(sessionId, stored, now);
     return times(stored);
   }
 
@@ -116,7 +119,7 @@ export class SessionActivityService {
       return this.unenforcedOrThrow(error, now);
     }
     if (stored.ended) throw this.ended(sessionId);
-    this.remember(sessionId, stored);
+    this.remember(sessionId, stored, now);
     return times(stored);
   }
 
@@ -151,9 +154,9 @@ export class SessionActivityService {
     return toTimes(data);
   }
 
-  private remember(sessionId: string, times: StoredTimes): void {
+  private remember(sessionId: string, times: StoredTimes, now: number): void {
     evictOldestIfFull(this.cache, MAX_CACHED_SESSIONS);
-    this.cache.set(sessionId, times);
+    this.cache.set(sessionId, { ...times, checkedAt: now });
   }
 
   /**

@@ -154,20 +154,23 @@ export class MaterialResolutionService {
     return this.materialImColumnsAvailable;
   }
 
-  // Stock-form prices for one location (material_stock_prices, migration 833).
-  // Reference data, cached per location; a read error (e.g. before 833 runs)
-  // is not cached and leaves no stock price.
-  private stockPrices = new Map<string, StockPriceRow[]>();
-  private async loadStockPrices(client: ReturnType<DatabaseService['getClient']>, location: string): Promise<StockPriceRow[]> {
-    const hit = this.stockPrices.get(location);
-    if (hit) return hit;
-    const { data, error } = await client.from('material_stock_prices')
-      .select('raw_material_name, stock_form, location, price_per_kg, currency_code, source')
-      .eq('location', location).not('raw_material_name', 'is', null);
-    if (error) return [];
-    const rows = (data ?? []) as StockPriceRow[];
-    this.stockPrices.set(location, rows);
-    return rows;
+  // Stock-form prices for one location (material_stock_prices, migration 833). Read through the caller's row-level security, so kept per
+  // caller (the token's `sub`), never one result for everyone; short-lived and bounded, because the location is a string the request
+  // names (an unbounded map keyed by it would grow with every new spelling). A read error (e.g. before 833 runs) is not kept and leaves no
+  // stock price.
+  private readonly stockPrices = new CallerTtlCache(10 * 60_000, 200);
+  private async loadStockPrices(accessToken: string, client: ReturnType<DatabaseService['getClient']>, location: string): Promise<StockPriceRow[]> {
+    try {
+      return await this.stockPrices.get(accessToken, location, async () => {
+        const { data, error } = await client.from('material_stock_prices')
+          .select('raw_material_name, stock_form, location, price_per_kg, currency_code, source')
+          .eq('location', location).not('raw_material_name', 'is', null);
+        if (error) throw new Error(error.message);
+        return (data ?? []) as StockPriceRow[];
+      });
+    } catch {
+      return [];
+    }
   }
 
   /**
@@ -179,7 +182,7 @@ export class MaterialResolutionService {
     accessToken: string, location: string, form: StockPriceForm, materialType: string,
   ): Promise<{ material: string; densityKgM3: number; pricePerKgUsd: number; source: string } | null> {
     const client = this.databaseService.getClient(accessToken);
-    const rows = (await this.loadStockPrices(client, location)).filter((r) => r.stock_form === form && r.currency_code === 'USD' && Number(r.price_per_kg) > 0);
+    const rows = (await this.loadStockPrices(accessToken, client, location)).filter((r) => r.stock_form === form && r.currency_code === 'USD' && Number(r.price_per_kg) > 0);
     const names = [...new Set(rows.map((r) => r.raw_material_name).filter((n): n is string => !!n))];
     if (names.length === 0) return null;
     const { data, error } = await client.from('raw_materials').select('grade, material_type, density_kg_m3, density').in('grade', names).order('material_group').order('id');
@@ -901,7 +904,7 @@ export class MaterialResolutionService {
           // A machined part is priced on the stock it is cut from: the stock-form
           // price at this location when one is on file (stock-price.ts), converted
           // at today's FX snapshot; else the material's raw_materials price.
-          const locationStockPrices = await this.loadStockPrices(client, location);
+          const locationStockPrices = await this.loadStockPrices(accessToken, client, location);
           // A material the location's stock prices do not hold, where they are a partial copy of the reference's (India): its closest
           // material's price in the same form, named (closestStockPrice).
           const own = { name: best.materialGrade, grade: best.material, materialGroup: best.materialGroup, materialType: best.materialType, densityKgM3: best.densityKgM3 };

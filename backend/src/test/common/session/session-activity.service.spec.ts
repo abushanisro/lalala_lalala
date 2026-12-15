@@ -4,7 +4,7 @@ import {
   sessionDeadline,
   sessionIdFromAccessToken,
 } from '../../../common/session/session-idle-policy';
-import { SessionActivityService, SESSION_ENDED_CODE, SESSION_IDLE_TIMEOUT_CODE } from '../../../common/session/session-activity.service';
+import { SessionActivityService, SESSION_CACHE_TTL_MS, SESSION_ENDED_CODE, SESSION_IDLE_TIMEOUT_CODE } from '../../../common/session/session-activity.service';
 import { type DatabaseService } from '../../../common/database/database.service';
 
 const MIN = 60_000;
@@ -117,7 +117,7 @@ describe('SessionActivityService', () => {
     const svc = new SessionActivityService(db.service);
     await svc.assertActive('s1', 'u1', T0);
     db.reads.mockClear();
-    await svc.assertActive('s1', 'u1', T0 + 10 * MIN);
+    await svc.assertActive('s1', 'u1', T0 + SESSION_CACHE_TTL_MS / 2);
     expect(db.reads).not.toHaveBeenCalled();
   });
 
@@ -225,13 +225,30 @@ describe('SessionActivityService with the inactivity timeout switched off', () =
     if (previous === undefined) delete process.env.SESSION_IDLE_TIMEOUT_ENABLED; else process.env.SESSION_IDLE_TIMEOUT_ENABLED = previous;
   });
 
-  it('never ends a session for being idle, however long, and reads it from the database only once', async () => {
+  it('never ends a session for being idle, however long, and reads it again only after the cache lifetime', async () => {
     const db = fakeDatabase();
     db.rows.set('s1', { last_activity_at: iso(T0 - 24 * 60 * MIN), last_job_at: null });
     const svc = new SessionActivityService(db.service);
     await expect(svc.assertActive('s1', 'u1', T0)).resolves.toBeDefined();
     await expect(svc.assertActive('s1', 'u1', T0 + 300 * MIN)).resolves.toBeDefined();
+    expect(db.reads).toHaveBeenCalledTimes(2); // the second call is past the cache lifetime
+  });
+
+  it('serves a cached session inside the cache lifetime without a read', async () => {
+    const db = fakeDatabase();
+    const svc = new SessionActivityService(db.service);
+    await svc.assertActive('s1', 'u1', T0);
+    await svc.assertActive('s1', 'u1', T0 + SESSION_CACHE_TTL_MS - 1);
     expect(db.reads).toHaveBeenCalledTimes(1);
+  });
+
+  it('refuses a session ended on another instance once the cache lifetime has passed', async () => {
+    const db = fakeDatabase();
+    const svc = new SessionActivityService(db.service);
+    await svc.assertActive('s1', 'u1', T0);
+    // another instance writes the logout; this instance still holds a "not ended" entry
+    await new SessionActivityService(db.service).end('s1', 'u1', T0 + 1000);
+    await expect(svc.assertActive('s1', 'u1', T0 + SESSION_CACHE_TTL_MS + 1)).rejects.toThrow(UnauthorizedException);
   });
 
   // Production runs with the idle sign-out off; logout must still end the session there (and on another instance with no cache).
