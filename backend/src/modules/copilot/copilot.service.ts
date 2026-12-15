@@ -20,6 +20,8 @@ import { QuoteRatesService } from '../../common/quote-rates/quote-rates.service'
 
 const DEFAULT_MODEL = 'claude-sonnet-5-5';
 const MAX_TOOL_ITERATIONS = 5;
+/** Tool calls run from one model reply; each call still gets its result, the ones past this are answered with an error to be asked again. */
+export const MAX_TOOL_CALLS_PER_TURN = 4;
 const REQUEST_TIMEOUT_MS = 90_000;
 
 export type CopilotEvent =
@@ -157,7 +159,15 @@ export class CopilotService {
         messages.push({ role: 'assistant', content: message.content });
         const calls = message.content.filter((b): b is Anthropic.ToolUseBlock => b.type === 'tool_use');
         const results = await Promise.all(
-          calls.map(async (call) => {
+          calls.map(async (call, index) => {
+            if (index >= MAX_TOOL_CALLS_PER_TURN) {
+              return {
+                type: 'tool_result' as const,
+                tool_use_id: call.id,
+                content: `Not run: at most ${MAX_TOOL_CALLS_PER_TURN} tool calls are run in one step. Ask for it again in the next step.`,
+                is_error: true as const,
+              };
+            }
             const toolStart = Date.now();
             const outcome = await tools.run(call.name, call.input);
             this.logger.log(`copilot tool user=${userId} item=${dto.bomItemId} name=${call.name} ms=${Date.now() - toolStart}${outcome.isError ? ' error=true' : ''}`);

@@ -8,6 +8,7 @@ import {
   type HydroformingRule,
 } from './hydroforming-route';
 
+import { readOperationCatalog, type SharedOperationCatalog } from '../shared/operation-catalog';
 import { DatabaseService } from '../../../../common/database/database.service';
 import { CalculatorCatalogService } from '../../services/calculator-catalog.service';
 import { NestingCostService } from '../../services/nesting-cost.service';
@@ -103,23 +104,18 @@ export class HydroformingCostService {
   ) {}
 
   private cached: SandReference | null = null;
-  private cachedOperations: string[] | null = null;
+  private readonly sharedOperations: SharedOperationCatalog = { shared: null };
 
   /**
    * Memory's catalog of the Offline Blank and the Hydroform (process_taxonomy_operations, staged from memory/Sheetmetal Hydroforming/
-   * operations): the operation each step performs on each feature. Kept once read; a failed or empty read is not kept (the rows are then
+   * operations): the operation each step performs on each feature. The shared rows are kept once read, the caller's organization's own are read each time; a failed or empty read is not kept (the rows are then
    * not shown, and costing is unchanged).
    */
   private async operationCatalog(client: DbClient): Promise<string[]> {
-    if (this.cachedOperations) return this.cachedOperations;
-    const { data, error } = await client.from('process_taxonomy')
-      .select('process_name, process_taxonomy_operations(raw_compound_string)')
-      .eq('process_group', HYDROFORMING_PROCESS_GROUP).in('process_name', ['Offline Blank', 'Hydroform']);
-    if (error) return [];
-    const rows = data as { process_taxonomy_operations?: { raw_compound_string?: string | null }[] | null }[];
-    const raw = rows.flatMap((r) => (r.process_taxonomy_operations ?? []).map((o) => o.raw_compound_string ?? '').filter(Boolean));
-    if (raw.length) this.cachedOperations = raw;
-    return raw;
+    return readOperationCatalog({
+      shared: () => this.database.getPrivilegedClient('reference-data: process_taxonomy operations, shared rows'),
+      client, group: HYDROFORMING_PROCESS_GROUP, processNames: ['Offline Blank', 'Hydroform'], keep: this.sharedOperations,
+    });
   }
 
   /** The staged memory/Sheetmetal Hydroforming variables and lookup tables (read once; a read error is reported and not cached). */

@@ -30,7 +30,8 @@ import { CORE_LOOKUP_KEYS, CORE_TEXT_VARIABLE_KEYS, CORE_VARIABLE_KEYS, resolveC
 import type { FinishingMachine } from './casting-finishing';
 import { escapeLikePattern, quoteFilterValue } from '../../../../common/db/postgrest-filter';
 import { regionRateOverlay, rowAtRegionRates } from '../shared/region/cost-region';
-import { REFERENCE_TOOL_SHOP_LOCATION, resolveToolShop, toolShopKeysOf, toolShopRowsFor, type StagedToolShopRow, type ToolShop } from './tool-shop';
+import { evictOldestIfFull } from '../../../../common/cache/bounded-map';
+import { REFERENCE_TOOL_SHOP_LOCATION, resolveToolShop, toolShopKeysOf, toolShopLocationSlug, toolShopRowsFor, type StagedToolShopRow, type ToolShop } from './tool-shop';
 
 /** HR Rates machine class of the High Pressure Die Casting machines (migration 845). */
 const HPDC_MACHINE_CLASS = 'die_casting_high_pressure_die_casting';
@@ -46,6 +47,14 @@ export type CastabilityProcess = keyof typeof CASTING_MATERIAL_GROUP;
  * cached, so staging it later takes effect without a restart); alloys and
  * machines are editable rows and are read on every call.
  */
+/** Tool shops kept: the location is the caller's text, so the kept set is bounded (the oldest goes first). */
+export const MAX_TOOL_SHOP_ENTRIES = 32;
+
+/** The key a location's tool shop is kept under: its staged-key slug (the same shop whatever the letter case or spacing), not the raw text. */
+export function toolShopCacheKey(location: string | null | undefined): string {
+  return toolShopLocationSlug(location ?? '') || toolShopLocationSlug(REFERENCE_TOOL_SHOP_LOCATION);
+}
+
 @Injectable()
 export class CastingReferenceService {
   constructor(private readonly database: DatabaseService) {}
@@ -133,7 +142,7 @@ export class CastingReferenceService {
    * die-casting tool shop (staged with source_version 2026-Plastic, migration 823).
    */
   async getDieToolingReference(location?: string | null): Promise<{ reference: DieToolingReference | null; missing: string[] }> {
-    const cacheKey = location ?? REFERENCE_TOOL_SHOP_LOCATION;
+    const cacheKey = toolShopCacheKey(location);
     const held = this.cachedTooling.get(cacheKey);
     if (held) return held;
     const db = this.referenceDb;
@@ -160,7 +169,7 @@ export class CastingReferenceService {
       toolShop: toolShop.rows,
       toolShopLocation: toolShop.location,
     });
-    if (resolved.reference) this.cachedTooling.set(cacheKey, resolved);
+    if (resolved.reference) { evictOldestIfFull(this.cachedTooling, MAX_TOOL_SHOP_ENTRIES); this.cachedTooling.set(cacheKey, resolved); }
     return resolved;
   }
 
@@ -176,7 +185,7 @@ export class CastingReferenceService {
    * (USA). Read once per location; a read error or a missing value is reported, not cached.
    */
   async getToolShop(location?: string | null): Promise<{ shop: ToolShop | null; missing: string[] }> {
-    const cacheKey = location ?? REFERENCE_TOOL_SHOP_LOCATION;
+    const cacheKey = toolShopCacheKey(location);
     const held = this.cachedToolShop.get(cacheKey);
     if (held) return held;
     const { data, error } = await this.referenceDb.from('machining_reference_data').select('key, raw')
@@ -184,7 +193,7 @@ export class CastingReferenceService {
     if (error) return { shop: null, missing: [`the tool shop (${error.message})`] };
     const own = toolShopRowsFor(data as StagedToolShopRow[], location);
     const resolved = resolveToolShop(own.rows, 'Default', own.location);
-    if (resolved.shop) this.cachedToolShop.set(cacheKey, resolved);
+    if (resolved.shop) { evictOldestIfFull(this.cachedToolShop, MAX_TOOL_SHOP_ENTRIES); this.cachedToolShop.set(cacheKey, resolved); }
     return resolved;
   }
 
