@@ -5,14 +5,14 @@
 #   docker build --build-context core=core -t backend backend      (docker-compose.prod.yml passes it as additional_contexts)
 
 # The true-shape nester: a small static binary the backend runs as a bounded child process (docs/ASSEMBLY_CORE.md).
-FROM rust:1.100-alpine@sha256:18f976945a72e7862f00f6aa3b3c96e4abb0db4316dbb098498b0eb1b936c915 AS nester
+FROM rust:1.100-alpine@sha256:2f8c15e04967a212aa08ed42123f793030e0db65b3d5da840b54cc48ef4bd51b AS nester
 RUN apk add --no-cache musl-dev
 WORKDIR /src
 COPY --from=core Cargo.toml Cargo.lock ./
 COPY --from=core crates ./crates
 RUN cargo build --release --locked -p nesting --bin nester
 
-FROM node:24-alpine@sha256:da569d43a16b0fb87cfd57abdbf55e8bf7175a19683ebca4328bbddb68061a4c AS build
+FROM node:24-alpine@sha256:0b019592717d952c939500c73f855a8441f7b6d0b9ad4b4cdcaf086c7de477c4 AS build
 # No native module here needs a compiler (sharp ships prebuilt binaries for x86 and ARM, glibc and musl).
 WORKDIR /app
 COPY package.json package-lock.json ./
@@ -34,7 +34,7 @@ COPY --from=sourcemaps-build /maps /
 
 # The runtime stage stays last, so a plain `docker build` produces it.
 
-FROM node:24-alpine@sha256:da569d43a16b0fb87cfd57abdbf55e8bf7175a19683ebca4328bbddb68061a4c AS runtime
+FROM node:24-alpine@sha256:0b019592717d952c939500c73f855a8441f7b6d0b9ad4b4cdcaf086c7de477c4 AS runtime
 # A runtime image runs `node` and nothing else: no npm or corepack (a package manager is attack surface, and ships its own
 # vulnerable copies of libraries). Patched OS packages are applied at build time.
 RUN apk upgrade --no-cache && rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack
