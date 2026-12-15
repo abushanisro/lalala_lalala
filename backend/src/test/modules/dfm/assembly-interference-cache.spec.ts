@@ -1,3 +1,4 @@
+import { runWithRequestAuth } from '../../../common/request-context/request-auth-context';
 import { cadEngineHttp } from '../../../common/resilience/engine-http';
 import { AssemblyInterferenceService, KEEP_MS } from '../../../modules/dfm/assembly-interference.service';
 
@@ -22,7 +23,12 @@ describe('the interference check is worked once per input', () => {
   let post: jest.SpyInstance;
   let bytes: Record<string, Buffer>;
   const database = { getUserClient: () => ({ from: () => ({ select: () => ({ eq: async () => ({ data: ROWS, error: null }) }) }) }) };
-  const service = () => new AssemblyInterferenceService(database as never, { download: async (p: string) => bytes[p] ?? null } as never);
+  const plain = () => new AssemblyInterferenceService(database as never, { download: async (p: string) => bytes[p] ?? null } as never);
+  /** The service as a request of organization `org` calls it (the heavy-work slot is counted per organization). */
+  const asOrg = (s: AssemblyInterferenceService, org: string) => ({
+    check: (id: string, bom: string, token: string) => runWithRequestAuth({ accessToken: token, userId: 'u', organizationId: org }, () => s.check(id, bom, token)),
+  });
+  const service = () => asOrg(plain(), 'org-1');
 
   beforeEach(() => {
     bytes = { 'o/housing.step': Buffer.from('ISO-10303-21; housing'), 'o/insert.step': Buffer.from('ISO-10303-21; insert') };
@@ -39,9 +45,9 @@ describe('the interference check is worked once per input', () => {
     expect(post).toHaveBeenCalledTimes(1);
   });
 
-  it('requests while the engine works share its one run', async () => {
-    const s = service();
-    const [a, b] = await Promise.all([s.check('A', 'B', 't'), s.check('A', 'B', 't')]);
+  it('requests of two organizations for the same input while the engine works share its one run', async () => {
+    const s = plain();
+    const [a, b] = await Promise.all([asOrg(s, 'org-1').check('A', 'B', 't'), asOrg(s, 'org-2').check('A', 'B', 't')]);
     expect(a).toEqual(b);
     expect(post).toHaveBeenCalledTimes(1);
   });
@@ -68,6 +74,38 @@ describe('the interference check is worked once per input', () => {
     await s.check('A', 'B', 't');
     now.mockReturnValue(1_000 + KEEP_MS + 1);
     await s.check('A', 'B', 't');
+    expect(post).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('the interference check holds a heavy-work slot', () => {
+  const bytes: Record<string, Buffer> = { 'o/housing.step': Buffer.from('ISO-10303-21; housing'), 'o/insert.step': Buffer.from('ISO-10303-21; insert') };
+  const database = { getUserClient: () => ({ from: () => ({ select: () => ({ eq: async () => ({ data: ROWS, error: null }) }) }) }) };
+  const asOrg = (s: AssemblyInterferenceService, org: string) =>
+    (id: string) => runWithRequestAuth({ accessToken: 't', userId: 'u', organizationId: org }, () => s.check(id, 'B', 't'));
+  afterEach(() => jest.restoreAllMocks());
+
+  it('a second check of the same organization while one runs is not evaluated, and the engine is not asked twice', async () => {
+    let answer: (v: unknown) => void = () => undefined;
+    const post = jest.spyOn(cadEngineHttp, 'post').mockImplementation(() => new Promise((resolve) => { answer = resolve; }));
+    const s = new AssemblyInterferenceService(database as never, { download: async (p: string) => bytes[p] ?? null } as never);
+    const check = asOrg(s, 'org-busy');
+    const first = check('A');
+    await new Promise((r) => setImmediate(r));                 // the first holds the slot and waits on the engine
+    const second = await check('A');
+    expect(second.check).toMatchObject({ status: 'not_evaluated', detail: 'The server is busy with other large files: try again shortly.' });
+    answer({ data: ANSWER });
+    expect((await first).check.status).toBe('failed');
+    expect(post).toHaveBeenCalledTimes(1);
+  });
+
+  it('the slot is given back after an answer and after an engine failure', async () => {
+    const post = jest.spyOn(cadEngineHttp, 'post').mockRejectedValueOnce(new Error('engine down')).mockResolvedValue({ data: ANSWER });
+    const s = new AssemblyInterferenceService(database as never, { download: async (p: string) => bytes[p] ?? null } as never);
+    const check = asOrg(s, 'org-freed');
+    expect((await check('A')).check.status).toBe('not_evaluated');   // the engine failed
+    expect((await check('A')).check.status).toBe('failed');          // the slot was free again, and the engine answered
+    expect((await check('A')).check.status).toBe('failed');          // the kept answer, still through a free slot
     expect(post).toHaveBeenCalledTimes(2);
   });
 });

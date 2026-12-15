@@ -6,6 +6,8 @@ import FormData from 'form-data';
 import { assemblyTree, interferenceFindings, type AssemblyRow, type InterferenceResult } from './assembly-interference';
 import { DatabaseService } from '../../common/database/database.service';
 import { DEFAULT_CAD_ENGINE_URL } from '../../common/engine-urls';
+import { withHeavyWorkSlot } from '../../common/heavy-work/heavy-work';
+import { TryAgainLaterException } from '../../common/http/try-again-later.exception';
 import { cadEngineHttp } from '../../common/resilience/engine-http';
 import { FileStorageService } from '../bom-items/services/file-storage.service';
 
@@ -26,6 +28,8 @@ export const KEEP_ENTRIES = 32;
 
 export type AssemblyInterference = { findings: Omit<DfmFinding, 'id'>[]; check: DfmCheck };
 
+const notEvaluated = (detail: string): AssemblyInterference => ({ findings: [], check: { check: 'Interference', name: 'Geometric interference', path: '3d', status: 'not_evaluated', detail } });
+
 /**
  * Interference between the placed parts of a BOM assembly: its lines read as the caller (RLS), each part's STEP file read from the store,
  * the tree sent to the CAD engine. Worked when asked; nothing stored in the database. What it could not do is the check's outcome (not
@@ -34,6 +38,9 @@ export type AssemblyInterference = { findings: Omit<DfmFinding, 'id'>[]; check: 
  * The engine's answer is kept in this process by the SHA-256 of exactly what is sent: the tree and each part file's bytes (a stored path
  * is no proof of content: several writers put a STEP at a fixed path). Requests for the same input while the engine works share its one
  * run. Only an answer is kept: a failure is asked again next time.
+ *
+ * Reading the part files (up to MAX_SENT_BYTES) and waiting on the engine hold a heavy-work slot (common/heavy-work): only so many run
+ * in this process, and one organization gets one at a time. A request over either is the check not evaluated, never a queue.
  */
 @Injectable()
 export class AssemblyInterferenceService {
@@ -44,7 +51,6 @@ export class AssemblyInterferenceService {
   constructor(private readonly database: DatabaseService, private readonly files: FileStorageService) {}
 
   async check(assemblyId: string, bomId: string, token: string): Promise<AssemblyInterference> {
-    const notEvaluated = (detail: string): AssemblyInterference => ({ findings: [], check: { check: 'Interference', name: 'Geometric interference', path: '3d', status: 'not_evaluated', detail } });
     const { data, error } = await this.database.getUserClient(token).from('bom_items')
       .select('id, parent_item_id, name, item_type, instance_placements, file_step_path, file_3d_path').eq('bom_id', bomId);
     if (error) return notEvaluated('The assembly\'s lines could not be read.');
@@ -56,7 +62,16 @@ export class AssemblyInterferenceService {
     if (!built) return notEvaluated('The assembly is not among its BOM\'s lines.');
     if (built.files.size === 0) return notEvaluated('None of the assembly\'s parts has a STEP file: there is no solid to check.');
     if (built.files.size > MAX_PART_FILES) return notEvaluated(`The assembly has ${built.files.size} part files; more than ${MAX_PART_FILES} are not checked here.`);
+    try {
+      return await withHeavyWorkSlot(() => this.measure(assemblyId, built));
+    } catch (e) {
+      if (e instanceof TryAgainLaterException) return notEvaluated('The server is busy with other large files: try again shortly.');
+      throw e;
+    }
+  }
 
+  /** The part files read and sent to the engine, or the kept answer for exactly these files and this tree. */
+  private async measure(assemblyId: string, built: NonNullable<ReturnType<typeof assemblyTree>>): Promise<AssemblyInterference> {
     const form = new FormData();
     const input = createHash('sha256').update(JSON.stringify(built.tree));
     let sent = 0;
@@ -95,7 +110,7 @@ export class AssemblyInterferenceService {
       return result;
     } catch (e) {
       this.logger.warn(`interference check of ${assemblyId} failed: ${e instanceof Error ? e.message : String(e)}`);
-      return { findings: [], check: { check: 'Interference', name: 'Geometric interference', path: '3d', status: 'not_evaluated', detail: 'The CAD engine could not check the assembly now: try again later.' } };
+      return notEvaluated('The CAD engine could not check the assembly now: try again later.');
     }
   }
 }
