@@ -124,6 +124,19 @@ describe('a part\'s report from its drawing and its model', () => {
     expect(report.findings.some((f) => f.check === 'ThinWall')).toBe(true);
   });
 
+  it('capability tables that cannot be read: the checks say so, and the database\'s own words stay out of the report', async () => {
+    const failing = new DfmService(
+      { get: async () => { throw new Error('relation "machining_reference_data" does not exist'); } } as never, { reference: async () => MACHINING_REF } as never,
+      { matchStated: async () => ({ found: 'in_process', reason: 'held', options: [] }) } as never,
+      { findOne: async () => ({ fileStepPath: 'p/part.step', featureGraph: { feature_graph_v2: {} }, scenarioOverrides: { processGroup: 'Stock Machining' } }) } as never,
+      { drawingReadingView: async () => VIEW, get: async () => NO_PMI } as never,
+      { forPart: async () => MODEL } as never, interference as never,
+    );
+    const { report } = await failing.partReport('I1', caller);
+    expect(report.checks.find((c) => c.check === 'ToleranceCapability' && c.path === '2d')).toMatchObject({ status: 'not_evaluated', detail: expect.stringContaining('could not be read just now') });
+    expect(JSON.stringify(report)).not.toMatch(/relation|does not exist/);
+  });
+
   it('an assembly is checked for interference between its placed parts: the measured check stands, and its findings are the solids\'', async () => {
     interference.check.mockClear();
     const { report } = await service({ itemType: 'assembly', bomId: 'B1', featureGraph: null }, null, null).partReport('A1', caller);

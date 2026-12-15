@@ -134,15 +134,23 @@ export class DfmService {
 
   /** The model's tolerances against the process, on the staged capability tables. */
   private async pmiChecks(pmi: ModelTolerances, process: string | null, location: string | null) {
-    const capability = await this.tolerances.get(location).catch((e: unknown) => ({ reference: null, missing: [e instanceof Error ? e.message : String(e)] }));
+    const capability = await this.capability(location);
     return modelToleranceChecks(pmi, process, capability.reference, isMachinedProcess(process), capability.missing);
+  }
+
+  /** The staged capability tables; a failed read is logged and the checks say only that the tables could not be read. */
+  private capability(location: string | null | undefined) {
+    return this.tolerances.get(location).catch((e: unknown) => {
+      this.logger.warn(`capability tables for DFM failed: ${e instanceof Error ? e.message : String(e)}`);
+      return { reference: null, missing: ['the capability tables could not be read just now'] };
+    });
   }
 
   /** The 2D report of a drawing reading for each process group (one per process the person is choosing among). */
   /** `options.material` false: the material is not matched against each process's materials (a quick screen of many processes; the check then says so). */
   async drawingReports(reading: DrawingFactsInput, processGroups: readonly (string | null)[], caller: DfmCaller, location?: string | null, options: { material?: boolean } = {}): Promise<DfmReport[]> {
     const [capability, machining] = await Promise.all([
-      this.tolerances.get(location).catch((e: unknown) => ({ reference: null, missing: [e instanceof Error ? e.message : String(e)] })),
+      this.capability(location),
       processGroups.some(isMachinedProcess) ? this.machining.reference(reading.material ?? null).catch(() => null) : Promise.resolve(null),
     ]);
     return Promise.all(processGroups.map(async (process) => drawingDfm({

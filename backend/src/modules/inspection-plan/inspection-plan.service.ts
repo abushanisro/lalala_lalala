@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 
 import { DatabaseService } from '../../common/database/database.service';
 import { MACHINING_REFERENCE_SOURCE_VERSION } from '../bom-items/costing/machining/lookup/machining-lookup-tables';
@@ -54,6 +54,8 @@ const unitOf = (category: GtolCategory): PlannedCheck['unit'] => (category === '
  */
 @Injectable()
 export class InspectionPlanService {
+  private readonly logger = new Logger(InspectionPlanService.name);
+
   constructor(private readonly tolerances: FeatureToleranceService, private readonly database: DatabaseService) {}
 
   private catalogue: { instruments: Instrument[]; rule: GaugeRule } | null = null;
@@ -96,17 +98,19 @@ export class InspectionPlanService {
   private async reference(accessToken: string): Promise<{ instruments: Instrument[]; rule: GaugeRule } | { missing: string }> {
     if (this.catalogue) return this.catalogue;
     const client = this.database.getUserClient(accessToken);
-    const table = async (key: string): Promise<{ rows: Record<string, unknown>[] | null; why: string | null }> => {
+    const table = async (key: string): Promise<{ rows: Record<string, unknown>[] | null; failed: boolean }> => {
       const { data, error } = await client.from('machining_reference_data').select('raw')
         .eq('category', 'lookup_table').eq('source_version', MACHINING_REFERENCE_SOURCE_VERSION).eq('key', key).maybeSingle();
       const rows = (data as { raw?: { rows?: unknown } } | null)?.raw?.rows;
-      return { rows: Array.isArray(rows) ? rows as Record<string, unknown>[] : null, why: error?.message ?? null };
+      // The database's own words go to the log: `missing` is shown to the person, and those words name tables and columns.
+      if (error) this.logger.warn(`${key} could not be read: ${error.message}`);
+      return { rows: Array.isArray(rows) ? rows as Record<string, unknown>[] : null, failed: error != null };
     };
     const [staged, ratios] = await Promise.all([table('inspection_instruments'), table('inspection_gauge_rule')]);
     const instruments = resolveInstruments(staged.rows);
     const rule = resolveGaugeRule(ratios.rows);
-    if (instruments.length === 0) return { missing: `The instrument catalogue is not on file (inspection_instruments, migration 1204${staged.why ? `: ${staged.why}` : ''}).` };
-    if (!rule) return { missing: `The gauge selection rule is not on file (inspection_gauge_rule, migration 1204${ratios.why ? `: ${ratios.why}` : ''}).` };
+    if (instruments.length === 0) return { missing: `The instrument catalogue ${staged.failed ? 'could not be read just now' : 'is not on file'} (inspection_instruments, migration 1204).` };
+    if (!rule) return { missing: `The gauge selection rule ${ratios.failed ? 'could not be read just now' : 'is not on file'} (inspection_gauge_rule, migration 1204).` };
     this.catalogue = { instruments, rule };
     return this.catalogue;
   }
