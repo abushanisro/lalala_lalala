@@ -61,6 +61,11 @@ describe('a part\'s report from its drawing and its model', () => {
     holes: [{ diameterMm: 4, depthMm: 16, count: 4, thread: null, face: 'top' }],
     tolerances: [{ kind: 'size', stated: '4X Ø4 H7', characteristic: null, nominalMm: 4, diameter: true, bandMm: null, fit: 'H7', count: 4, unsure: false }],
   };
+  const CLASH = {
+    findings: [{ check: 'Interference', path: '3d' as const, severity: 'major' as const, title: 'Bolt and Plate share volume: 12 mm³', limit: null, reference: 'engine', recommendation: 'r', confidence: 'verified' as const, evidence: [], faces: [] }],
+    check: { check: 'Interference', name: 'Geometric interference', path: '3d' as const, status: 'failed' as const, detail: '1 interference' },
+  };
+  const interference = { check: jest.fn(async () => CLASH) };
   const service = (item: Record<string, unknown>, view: unknown, model: PartDfm | null) => new DfmService(
     { get: async () => ({ reference: REFERENCE, missing: [] }) } as never,
     { reference: async () => MACHINING_REF } as never,
@@ -68,6 +73,7 @@ describe('a part\'s report from its drawing and its model', () => {
     { findOne: async () => item } as never,
     { drawingReadingView: async () => view } as never,
     { forPart: async () => model } as never,
+    interference as never,
   );
   const caller = { userId: 'u', token: 't' };
 
@@ -97,5 +103,21 @@ describe('a part\'s report from its drawing and its model', () => {
     const { report } = await service({ fileStepPath: 'p/part.step', featureGraph: { feature_graph_v2: {} }, scenarioOverrides: { processGroup: 'Stock Machining' } }, null, MODEL).partReport('I1', caller);
     expect(report.inputs).toEqual({ drawing: false, model: true });
     expect(report.findings.every((f) => f.path === '3d' && f.confidence === 'verified')).toBe(true);
+  });
+
+  it('an assembly is checked for interference between its placed parts: the measured check stands, and its findings are the solids\'', async () => {
+    interference.check.mockClear();
+    const { report } = await service({ itemType: 'assembly', bomId: 'B1', featureGraph: null }, null, null).partReport('A1', caller);
+    expect(interference.check).toHaveBeenCalledWith('A1', 'B1', 't');
+    expect(report.checks.filter((c) => c.check === 'Interference')).toEqual([CLASH.check]);
+    expect(report.findings.map((f) => [f.check, f.confidence])).toEqual([['Interference', 'verified']]);
+    expect(report.inputs).toEqual({ drawing: false, model: true });
+    expect(report.checks.some((c) => c.check === 'Inputs')).toBe(false);
+  });
+
+  it('a part is not checked for interference on its own', async () => {
+    interference.check.mockClear();
+    await service({ itemType: 'child_part', bomId: 'B1', featureGraph: null }, VIEW, null).partReport('I1', caller);
+    expect(interference.check).not.toHaveBeenCalled();
   });
 });
