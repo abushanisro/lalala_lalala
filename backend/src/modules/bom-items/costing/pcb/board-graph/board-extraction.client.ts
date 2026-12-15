@@ -59,7 +59,12 @@ export class ExtractionRejected extends Error {
 }
 
 /** The engine could not be reached or is not usable (down, misconfigured, wrong key). No result is invented. */
-export class ExtractionUnavailable extends Error {}
+export class ExtractionUnavailable extends Error {
+  /** False when the engine answered this request with an error of its own (a 4xx, a plain 500): not an outage, so it must not open the shared breaker. */
+  constructor(message: string, readonly outage = true) {
+    super(message);
+  }
+}
 
 const TIMEOUT_MS = 120_000;
 
@@ -86,7 +91,7 @@ export class BoardExtractionClient {
   // the files.
   private async post<T>(path: string, files: EngineFile[], extra: { supplied?: SuppliedFacts; inputTier?: string }): Promise<T> {
     try {
-      return await breakerFor(CAD_ENGINE).exec(() => this.send<T>(path, files, extra), (error) => error instanceof ExtractionUnavailable);
+      return await breakerFor(CAD_ENGINE).exec(() => this.send<T>(path, files, extra), (error) => error instanceof ExtractionUnavailable && error.outage);
     } catch (error) {
       if (error instanceof CircuitOpenError) throw new ExtractionUnavailable(error.message);
       throw error;
@@ -132,6 +137,6 @@ export class BoardExtractionClient {
       throw new ExtractionRejected(body.code ?? 'extraction_failed', body.message ?? 'The extraction engine rejected the files.');
     }
     this.logger.warn(`extraction engine answered ${response.status}`);
-    throw new ExtractionUnavailable(`The extraction engine answered ${response.status}${body.detail ? `: ${body.detail}` : ''}.`);
+    throw new ExtractionUnavailable(`The extraction engine answered ${response.status}${body.detail ? `: ${body.detail}` : ''}.`, [502, 503, 504].includes(response.status));
   }
 }
