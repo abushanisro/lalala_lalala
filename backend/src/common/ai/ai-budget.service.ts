@@ -338,6 +338,19 @@ export class AiBudgetService {
   }
 }
 
+/** Characters of generated text per token, taken low so the estimate errs on the side of counting more. */
+const CHARS_PER_TOKEN = 3;
+
+/**
+ * Usage of a stream that ended without its final message. The running snapshot carries the input tokens but only a token or so of
+ * output (the real count arrives in the closing event), so a client that closes the connection early would leave the output it had
+ * generated uncounted. The output is taken as the larger of the snapshot and an estimate from the text streamed, never above max_tokens.
+ */
+export function withEstimatedOutput(partial: Anthropic.Usage, streamedChars: number, maxTokens: number): Anthropic.Usage {
+  const estimate = Math.min(maxTokens, Math.ceil(streamedChars / CHARS_PER_TOKEN));
+  return { ...partial, output_tokens: Math.max(partial.output_tokens ?? 0, estimate) };
+}
+
 /** One AI request (one HTTP request of a feature), possibly several model calls. Each call is checked before and recorded after. */
 export class AiSession {
   private closed = false;
@@ -377,14 +390,18 @@ export class AiSession {
     this.budget.assertFilesMaySend(params.messages);
     await this.beforeCall();
     const stream = this.client.messages.stream({ ...params, max_tokens: this.maxTokens }, options);
-    stream.on('text', onText);
-    if (onThinking) stream.on('thinking', (delta) => { onThinking(delta); });
+    let streamedChars = 0;
+    stream.on('text', (delta) => { streamedChars += delta.length; onText(delta); });
+    stream.on('thinking', (delta) => { streamedChars += delta.length; onThinking?.(delta); });
     let message: Anthropic.Message;
     try {
       message = await stream.finalMessage();
     } catch (error) {
       const partial = stream.currentMessage?.usage;
-      if (partial) await this.budget.record(this.caller, this.useCase, params.model, partial, this.subject).catch(() => undefined); // already logged; the call's own error wins
+      if (partial) {
+        const usage = withEstimatedOutput(partial, streamedChars, this.maxTokens);
+        await this.budget.record(this.caller, this.useCase, params.model, usage, this.subject).catch(() => undefined); // already logged; the call's own error wins
+      }
       throw aiServiceRefusal(error) ?? error;
     }
     await this.budget.record(this.caller, this.useCase, params.model, message.usage, this.subject);

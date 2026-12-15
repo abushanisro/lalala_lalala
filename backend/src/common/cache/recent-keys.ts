@@ -22,4 +22,19 @@ export class RecentKeys {
     }
     return true;
   }
+
+  /** True when `key` was marked within the window. Marks nothing. */
+  has(key: string, now: number = Date.now()): boolean {
+    const last = this.seen.get(key);
+    return last !== undefined && now - last < this.ttlMs;
+  }
+
+  /** Marks `key` as seen now. */
+  mark(key: string, now: number = Date.now()): void {
+    this.seen.delete(key);
+    this.seen.set(key, now);
+    while (this.seen.size > this.maxEntries) {
+      this.seen.delete(this.seen.keys().next().value as string);
+    }
+  }
 }

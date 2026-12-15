@@ -8,6 +8,8 @@ import {
 import { AuditService } from '../audit/audit.service';
 import { DatabaseService } from '../database/database.service';
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 /**
  * Resolves which organization the current request is acting on behalf of,
  * given the user already attached to the request by RequestAuthGuard.
@@ -64,7 +66,8 @@ export class OrganizationContextGuard implements CanActivate {
         throw new BadRequestException('X-Organization-Id must be a non-empty string.');
       }
       if (!orgIds.includes(requestedOrgId)) {
-        await this.denied('not_a_member', userId, requestedOrgId);
+        // Only a well-formed id names an organization: anything else cannot be an audit row's organization (it would fail the uuid cast).
+        await this.denied('not_a_member', userId, UUID.test(requestedOrgId) ? requestedOrgId.toLowerCase() : undefined);
         throw new ForbiddenException('You are not a member of the requested organization.');
       }
       request.organizationId = requestedOrgId;

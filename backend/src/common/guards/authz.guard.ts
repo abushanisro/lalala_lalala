@@ -47,15 +47,15 @@ export class AuthzGuard implements CanActivate {
       return this.refuse('platform_admin_required', userId, route, 'This action is for platform administrators.');
     }
 
-    const role = await this.access.organizationRole(userId, token);
+    const { role, organizationId } = await this.access.organizationAccess(userId, token);
     if (satisfiesOrgRole(role, policy.role)) return true;
-    return this.refuse(`org_role_${policy.role}_required`, userId, route, `This action needs the ${policy.role} role in your organization.`);
+    return this.refuse(`org_role_${policy.role}_required`, userId, route, `This action needs the ${policy.role} role in your organization.`, organizationId);
   }
 
-  private async refuse(reason: string, userId: string, route: string, message: string): Promise<never> {
+  private async refuse(reason: string, userId: string, route: string, message: string, organizationId?: string): Promise<never> {
     this.logger.warn(`${route} refused for ${userId}: ${reason}`);
     // The request interceptor has not run yet, so the actor is named here.
-    await this.audit.recordDenied(reason, userId, { actor: { kind: 'user', userId } });
+    await this.audit.recordDenied(reason, userId, { actor: { kind: 'user', userId }, ...(organizationId ? { organizationId } : {}) });
     throw new ForbiddenException(message);
   }
 }

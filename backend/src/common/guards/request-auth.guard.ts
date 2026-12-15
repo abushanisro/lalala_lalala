@@ -136,7 +136,12 @@ export class RequestAuthGuard implements CanActivate {
       if (error instanceof UnauthorizedException || error instanceof ForbiddenException) this.refused.record(token);
       throw error;
     });
-    await this.sessionActivity.assertActive(who.sessionId, who.user.id);
+    // An ended or idle-timed-out session is a refusal of this login like any other: counted per token, so a client that keeps sending
+    // it is answered 429 before the session row is read again. Only 401 counts (an outage, 503, is not held against anyone).
+    await this.sessionActivity.assertActive(who.sessionId, who.user.id).catch((error: unknown) => {
+      if (error instanceof UnauthorizedException) this.refused.record(token);
+      throw error;
+    });
     request.user = who.user;
     request.accessToken = who.dbToken;
     request.sessionId = who.sessionId;

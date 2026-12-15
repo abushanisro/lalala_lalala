@@ -15,6 +15,7 @@ import { buildAuditRow, type AuditEventInput } from './audit-row';
 export class AuditService {
   private readonly logger = new Logger(AuditService.name);
   private readonly recentDenials = new RecentKeys(60_000, 500);
+  private readonly denialsInFlight = new Set<string>();
 
   constructor(private readonly database: DatabaseService) {}
 
@@ -39,12 +40,24 @@ export class AuditService {
   }
 
   /**
-   * A denied request, recorded once per actor and reason a minute: a client hammering a forbidden route must not fill the table.
+   * A denied request, recorded once per actor, reason and target organization a minute: a client hammering a forbidden route must
+   * not fill the table, and a denial in one organization must not hide one in another. The key is marked only once the row is
+   * written, so a failed write is tried again by the next request; a denial being written is not written twice at the same time.
    * Best effort.
    */
   async recordDenied(reason: string, actorKey: string, event: Omit<AuditEventInput, 'action' | 'outcome'>): Promise<void> {
-    if (!this.recentDenials.firstSeen(`${actorKey}:${reason}`)) return;
-    await this.recordBestEffort({ ...event, action: 'auth.forbidden', outcome: 'denied', meta: { ...event.meta, reason } });
+    const key = `${actorKey}:${reason}:${event.organizationId ?? '-'}`;
+    if (this.recentDenials.has(key) || this.denialsInFlight.has(key)) return;
+    this.denialsInFlight.add(key);
+    try {
+      await this.record({ ...event, action: 'auth.forbidden', outcome: 'denied', meta: { ...event.meta, reason } });
+      this.recentDenials.mark(key);
+    } catch (error) {
+      // record() already logged a failed write; this is the unexpected kind (bad event, no client)
+      if (!(error instanceof ServiceUnavailableException)) this.logger.warn(`audit denial ${reason} not recorded: ${error instanceof Error ? error.message : String(error)}`);
+    } finally {
+      this.denialsInFlight.delete(key);
+    }
   }
 
   /**
@@ -68,15 +81,41 @@ export class AuditService {
    * is awaited like audited(): a purge that could not be recorded fails the request.
    */
   async purged(dataset: string, run: () => Promise<{ deleted: number }>): Promise<{ deleted: number }> {
+    // The bulk-delete routes do not resolve an organization (they act on the caller's own rows), so the organizations the caller
+    // administers are read here: the purge is written to each one's trail, where its administrators can read it.
+    const organizations = await this.administeredOrganizations();
     let result: { deleted: number };
     try {
       result = await run();
     } catch (error) {
-      await this.recordBestEffort({ action: 'reference_data.purged', targetType: dataset, outcome: 'error', meta: { dataset } });
+      await this.recordPurge(organizations, { action: 'reference_data.purged', targetType: dataset, outcome: 'error', meta: { dataset } }, false);
       throw error;
     }
-    await this.record({ action: 'reference_data.purged', targetType: dataset, outcome: 'ok', meta: { dataset, deleted: result.deleted } });
+    await this.recordPurge(organizations, { action: 'reference_data.purged', targetType: dataset, outcome: 'ok', meta: { dataset, deleted: result.deleted } }, true);
     return result;
+  }
+
+  private async recordPurge(organizations: string[], event: AuditEventInput, awaited: boolean): Promise<void> {
+    const write = awaited ? (e: AuditEventInput) => this.record(e) : (e: AuditEventInput) => this.recordBestEffort(e);
+    if (event.organizationId || currentRequestAuth()?.organizationId || organizations.length === 0) return write(event);
+    for (const organizationId of organizations) await write({ ...event, organizationId });
+  }
+
+  /** The organizations the signed-in caller is an administrator or owner of. Empty when none or unreadable (the purge is still recorded, without one). */
+  private async administeredOrganizations(): Promise<string[]> {
+    const auth = currentRequestAuth();
+    if (!auth?.userId || !auth.accessToken || auth.organizationId) return [];
+    const userId = auth.userId;
+    // Read as the caller: a person reads their own memberships (AccessService does the same).
+    const { data, error } = await this.database
+      .getUserClient(auth.accessToken)
+      .from('organization_members')
+      .select('organization_id')
+      .eq('user_id', userId)
+      .eq('status', 'active')
+      .in('role', ['admin', 'owner']);
+    if (error) return [];
+    return [...new Set(((data ?? []) as Array<{ organization_id: string | null }>).flatMap((m) => (m.organization_id ? [m.organization_id] : [])))];
   }
 
   /**
