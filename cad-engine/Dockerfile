@@ -16,12 +16,10 @@ RUN if [ "$(uname -m)" != "x86_64" ]; then \
 FROM continuumio/miniconda3:26.7.1-1@sha256:eca594d684f495c1a02beff33a9fab53aec8c5830eaf431bb149912dc6c9e4c1
 
 # Install system dependencies
-# libmagic1 provides the native shared library required by python-magic
 # This container parses untrusted uploaded CAD files, so OS packages are brought to their patched versions at build time.
 RUN apt-get update && apt-get upgrade -y --no-install-recommends && apt-get install -y --no-install-recommends \
     curl \
     libgomp1 \
-    libmagic1 \
     && rm -rf /var/lib/apt/lists/*
 
 # Set working directory
@@ -47,7 +45,7 @@ COPY requirements.txt ./
 # exactly the versions that are declared and patched. It used to conda-install
 # its own older pins here (python-multipart 0.0.6, fastapi 0.109) and copy
 # requirements.txt without using it.
-# python-magic-bin / pywin32 carry Windows-only markers; libmagic1 is installed above.
+# pywin32 carries a Windows-only marker.
 # The wheel built (or downloaded) above is what pip installs for parasolid-kit: the version is the one pinned in requirements.txt.
 COPY --from=parasolid-wheel /wheels /tmp/wheels
 RUN conda run -n cad-env pip install --no-cache-dir --find-links /tmp/wheels -r requirements.txt && rm -rf /tmp/wheels
