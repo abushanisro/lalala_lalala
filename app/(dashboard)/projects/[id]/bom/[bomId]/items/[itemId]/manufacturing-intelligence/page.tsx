@@ -110,6 +110,7 @@ import { isSupersededPlasticCheck, isSupersededPlasticWarning } from '@/lib/dfm/
 import { isPlasticGraph } from '@/lib/plastic/recognised-features';
 import { PullDirectionControl } from '@/components/features/manufacturing-intelligence/PullDirectionControl';
 import { QuoteValidationNote } from '@/components/features/manufacturing-intelligence/QuoteValidationNote';
+import { RightTabs } from '@/components/features/manufacturing-intelligence/RightTabs';
 import { SCENARIO_FIELD_CLASS } from '@/components/features/manufacturing-intelligence/scenario-field';
 import { ScenarioFactoryField } from '@/components/features/manufacturing-intelligence/ScenarioFactoryField';
 import { SelectedFacesList } from '@/components/features/manufacturing-intelligence/SelectedFacesList';
@@ -7425,7 +7426,7 @@ function AnalysisTabsPanel({
   // 'USA' (useCostSummary's own fallback), running a second, wasted full
   // cost computation on every load/Apply regardless of the real Digital
   // Factory. `factory` is already a real prop on this component.
-  const { data: summaryForPartTab } = useCostSummary(item.id, batchSize, factory);
+  const { data: summaryForPartTab, isPending: summaryPending } = useCostSummary(item.id, batchSize, factory);
   // What this part is actually being priced at, read back from the engine.
   // Panels below that need a definite quantity (an RFQ volume) get this rather
   // than a number this component chose.
@@ -7448,18 +7449,8 @@ function AnalysisTabsPanel({
   );
 
   return (
-    <div className="flex flex-col h-full">
-      {/* Tab bar — wraps to 2 rows so all tabs stay visible at any panel width */}
-      <div className="flex flex-wrap border-b shrink-0 bg-muted/20">
-        {rightTabsOfPart(SHOWN_RIGHT_TABS, drawingOnly).map((shown) => { const { key } = shown; return (
-          <button key={key} onClick={() => { setTab(key); }}
-            className={`px-2.5 py-1.5 text-[11px] font-medium border-b-2 whitespace-nowrap transition-colors ${
-              tab === key ? 'border-primary/40 text-primary dark:text-primary bg-background' : 'border-transparent text-muted-foreground hover:text-foreground hover:bg-muted/40'
-            }`}>{rightTabLabel(shown, drawingOnly)}</button>
-        ); })}
-      </div>
-
-      <div className="flex-1 overflow-y-auto min-h-0">
+    <RightTabs value={tab} onChange={setTab}
+      tabs={rightTabsOfPart(SHOWN_RIGHT_TABS, drawingOnly).map((shown) => ({ key: shown.key, label: rightTabLabel(shown, drawingOnly) }))}>
         {tab === 'part_summary' && (
           <PartSummaryTab itemId={item.id} uncostedOperations={summaryForPartTab?.uncostedOperations ?? []} />
         )}
@@ -7490,7 +7481,7 @@ function AnalysisTabsPanel({
         {tab === 'cam' && (
           drawingOnly ? (
             <>
-              <DrawingPartPanel itemId={item.id} lines={summaryForPartTab?.processLines ?? []}
+              <DrawingPartPanel itemId={item.id} lines={summaryForPartTab?.processLines ?? []} timing={summaryPending}
                 measure={item.itemType === 'child_part' ? item.featureGraph?.summary?.drawingMeasure : undefined}
                 densityKgM3={summaryForPartTab?.blankSpec?.densityKgM3 ?? null} materialName={item.materialGrade ?? item.material ?? null}
                 enteredWeightKg={Number(item.scenarioOverrides?.['finishedWeightKg']) > 0 ? Number(item.scenarioOverrides?.['finishedWeightKg']) : null} />
@@ -7530,8 +7521,7 @@ function AnalysisTabsPanel({
           />
         )}
 
-      </div>
-    </div>
+    </RightTabs>
   );
 }
 

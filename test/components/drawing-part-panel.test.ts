@@ -92,4 +92,22 @@ describe('the Drawing tab of a part that has only a drawing', () => {
     expect(markup).not.toContain('data-testid="drawing-features"');
     expect(markup).toContain('data-testid="drawing-cycle-time"');
   });
+
+  it('does not say "not timed" while the cost is still being worked out', () => {
+    const cycle = html({ lines: [], timing: true });
+    expect(cycle).toContain('aria-busy="true"');
+    expect(cycle).not.toContain('Not timed yet.');
+  });
+
+  it('names the columns of each table for a screen reader, and each block as a region', () => {
+    const markup = html();
+    expect(markup).toContain('<caption class="sr-only">Cycle time by operation</caption>');
+    expect(markup).toContain('<th scope="col">Operation</th><th scope="col">Machine</th><th scope="col">Time</th>');
+    expect(markup).toContain('<th scope="col">Feature</th><th scope="col">Volume</th>');
+    expect(markup).toContain('aria-label="Cycle time"');
+  });
+
+  it('does not use the low-contrast amber for small text', () => {
+    expect(html()).not.toContain('text-amber-600');
+  });
 });

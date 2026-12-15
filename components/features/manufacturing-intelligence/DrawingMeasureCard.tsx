@@ -23,8 +23,8 @@ function Folded({ title, count, testId, children }: { title: string; count: numb
   if (count === 0) return null;
   return (
     <details data-testid={testId}>
-      <summary className="cursor-pointer select-none text-[10px] font-medium text-primary hover:underline">{title} ({count})</summary>
-      <div className="mt-1 space-y-0.5 text-[10px] leading-snug">{children}</div>
+      <summary className="cursor-pointer select-none py-1.5 text-[10px] font-medium text-foreground/80 hover:text-foreground hover:underline">{title} ({count})</summary>
+      <div className="space-y-0.5 pb-1 text-[10px] leading-snug">{children}</div>
     </details>
   );
 }
@@ -55,7 +55,7 @@ export function DrawingMeasureCard({ measure, densityKgM3, materialName, itemId,
   const save = (value: number | null) => { if (itemId) patch.mutate({ id: itemId, patch: { [FINISHED_WEIGHT_KEY]: value } }, { onSuccess: () => { setTyped(''); } }); };
   return (
     <div className="space-y-1">
-      <p data-testid="drawing-measure-status" className={`text-[10px] font-medium leading-snug ${measure.status === 'incomplete' ? 'text-amber-600 dark:text-amber-400' : 'text-muted-foreground'}`}>
+      <p data-testid="drawing-measure-status" className={`text-[10px] font-medium leading-snug ${measure.status === 'incomplete' ? 'text-amber-700 dark:text-amber-400' : 'text-muted-foreground'}`}>
         {drawingMeasureStatusText(measure)}
       </p>
       <Line label="Volume" value={`${grouped(measure.volumeMm3)} mm³`} />
@@ -68,7 +68,7 @@ export function DrawingMeasureCard({ measure, densityKgM3, materialName, itemId,
       )}
       {basisText && <p data-testid="drawing-volume-basis" className="text-[10px] leading-snug text-muted-foreground">{basisText}</p>}
       {leftOut && (
-        <p data-testid="drawing-volume-left-out" className="text-[10px] leading-snug text-amber-600 dark:text-amber-400">
+        <p data-testid="drawing-volume-left-out" className="text-[10px] leading-snug text-amber-700 dark:text-amber-400">
           {leftOut.features} not measured
           {leftOut.bounded > 0 && ` · ${leftOut.bounded.toString()} could remove up to ${grouped(leftOut.upToMm3)} mm³ (${Math.round(leftOut.share * 100).toString()}%)`}
           {leftOut.bounded < leftOut.features && ` · ${(leftOut.features - leftOut.bounded).toString()} unbounded`}
@@ -96,12 +96,12 @@ export function DrawingMeasureCard({ measure, densityKgM3, materialName, itemId,
         </form>
       )}
       <Folded title="Checks" count={checks.length} testId="drawing-measure-checks">
-        {checks.map((check) => <p key={check} className="text-amber-600 dark:text-amber-400">{check}</p>)}
+        {checks.map((check) => <p key={check} className="text-amber-700 dark:text-amber-400">{check}</p>)}
       </Folded>
       <Folded title="Notes" count={measure.assumptions.length + bounds.length}>
-        {measure.assumptions.map((a, i) => <p key={`a${i.toString()}`} className="text-amber-600 dark:text-amber-400">{a}</p>)}
+        {measure.assumptions.map((a, i) => <p key={`a${i.toString()}`} className="text-amber-700 dark:text-amber-400">{a}</p>)}
         {bounds.map((u, i) => (
-          <p key={`u${i.toString()}`} className="text-amber-600 dark:text-amber-400">{u.feature}: up to {grouped(u.upToMm3 ?? 0)} mm³ if it ran through the part.</p>
+          <p key={`u${i.toString()}`} className="text-amber-700 dark:text-amber-400">{u.feature}: up to {grouped(u.upToMm3 ?? 0)} mm³ if it ran through the part.</p>
         ))}
       </Folded>
       <Folded title="Working" count={measure.working.length}>
