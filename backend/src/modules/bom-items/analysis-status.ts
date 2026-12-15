@@ -1,5 +1,5 @@
 import { castingProcessOfFamily } from './costing/casting/casting-cost-summary';
-import { DRAWING_MEASURE_VERSION } from '../drawing-readings/drawing-measure';
+import { DRAWING_MEASURE_VERSION, knownWeightChanged } from '../drawing-readings/drawing-measure';
 import { HYDROFORM_EXTRACTION_VERSION } from './costing/hydroforming/hydroforming-part';
 import { PCB_GEOMETRY_VERSION } from './costing/pcb/board-graph/pcb-geometry';
 import { ROLL_FORM_EXTRACTION_VERSION } from './costing/roll-forming/roll-forming-part';
@@ -399,6 +399,8 @@ export function deriveAnalysisStatus(
       cad = measured.extractionVersion === DRAWING_MEASURE_VERSION ? 'ready' : 'stale';
       const analysedFamily = item.featureGraph?.classification?.family;
       if (cad === 'ready' && item.chosenFamilyHint && analysedFamily && !familiesAnalysedForHint(item.chosenFamilyHint).includes(analysedFamily)) cad = 'stale';
+      // Measured with a finished weight that no longer stands (another was entered, or the material it was turned into a volume with changed).
+      if (cad === 'ready' && knownWeightChanged(measured as Parameters<typeof knownWeightChanged>[0], item.scenarioOverrides, item.materialGrade)) cad = 'stale';
     } else if (!((item.volume ?? 0) > 0)) {
       cad = 'none';
     }

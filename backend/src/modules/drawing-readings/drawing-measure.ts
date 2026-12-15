@@ -14,9 +14,10 @@ import type { DrawingFeature, DrawingHole, DrawingShape } from './drawing-readin
  * The version of this measurement: a part measured by an earlier one is measured again (analysis-status.ts). dm_v2: machined features, a
  * blind bore. dm_v3: a through feature that breaks into the part's cavity is cut through the wall to it, not through the whole block.
  * dm_v4: a feature that could not be measured is kept with the most it could take out (`unmeasured`), so the volume says how far it
- * may be off instead of leaving a bore of unread depth out without a figure.
+ * may be off instead of leaving a bore of unread depth out without a figure. dm_v5: a finished weight known for the part (entered by a
+ * person, or stated on the drawing) sets the volume, over the material's density (`volumeBasis`).
  */
-export const DRAWING_MEASURE_VERSION = 'dm_v4';
+export const DRAWING_MEASURE_VERSION = 'dm_v5';
 
 export interface DrawingHoleMeasure {
   diameterMm: number;
@@ -56,6 +57,53 @@ export interface DrawingMeasure {
    * the most the part can be; it could be less by up to the sum of these.
    */
   unmeasured: DrawingUnmeasured[];
+  /** What the volume is taken from, and the finished weight that was known when it was measured (used or not). */
+  volumeBasis: DrawingVolumeBasis;
+}
+
+/**
+ * A finished weight known for the part: entered for it by a person, or stated on its drawing. `densityKgM3` is the density of the
+ * part's material; null while the part has none, and the weight then waits for it.
+ */
+export interface KnownWeight { weightG: number; source: 'person' | 'drawing'; densityKgM3: number | null; materialGrade: string | null }
+
+/** The key of the finished weight a person enters for a part, in kilograms, among its manual overrides (scenario_overrides). */
+export const FINISHED_WEIGHT_KEY = 'finishedWeightKg';
+
+/**
+ * The finished weight known for a part, before its material is looked at: what a person entered for it (FINISHED_WEIGHT_KEY), which
+ * stands over what the drawing states (`statedG`, grams). Null when neither is a weight.
+ */
+export function knownWeightOf(overrides: unknown, statedG: number | null | undefined): Pick<KnownWeight, 'weightG' | 'source'> | null {
+  const entered = Number((overrides as Record<string, unknown> | null | undefined)?.[FINISHED_WEIGHT_KEY]);
+  if (Number.isFinite(entered) && entered > 0) return { weightG: entered * 1000, source: 'person' };
+  return typeof statedG === 'number' && Number.isFinite(statedG) && statedG > 0 ? { weightG: statedG, source: 'drawing' } : null;
+}
+
+/**
+ * Whether the finished weight a measurement was made with no longer stands: the person entered another, entered one where there was
+ * none, or cleared theirs; or the part's material is not the one the weight was looked at with (its density turns the weight into the
+ * volume). The part is then measured again (analysis-status.ts). A weight the drawing states changes only with a new reading of the
+ * drawing, which measures the part anyway.
+ */
+export function knownWeightChanged(measure: { volumeBasis?: DrawingVolumeBasis | null } | null | undefined, overrides: unknown, materialGrade: string | null | undefined): boolean {
+  const basis = measure?.volumeBasis?.known ?? null;
+  const entered = knownWeightOf(overrides, null);
+  const grade = (materialGrade ?? '').trim() || null;
+  if (entered) return !(basis?.source === 'person' && Math.abs(basis.weightG - entered.weightG) < 1e-6 && basis.materialGrade === grade);
+  if (basis?.source === 'person') return true;
+  return basis != null && basis.materialGrade !== grade;
+}
+
+/**
+ * `from`: 'weight' when the known weight over the density is the volume, 'features' when the volume is the form less what was measured
+ * off it. `known`: the weight that was looked at and the material it was looked at with, so a change of either measures the part again
+ * (analysis-status.ts). `formAndFeaturesMm3`: the form less the measured holes and features, the most the part can be.
+ */
+export interface DrawingVolumeBasis {
+  from: 'weight' | 'features';
+  known: Pick<KnownWeight, 'weightG' | 'source' | 'materialGrade'> | null;
+  formAndFeaturesMm3: number;
 }
 
 /** A machined feature left out of the measurement: what it is, as the reading states it, and the most material it could account for. */
@@ -154,7 +202,9 @@ function formOf(shape: DrawingShape): { volume: number; area: number; edges: num
  * The part's volume, surface area and size, worked from the drawing's overall form and holes. Null when the form leaves nothing (a
  * bore as large as the part).
  */
-export function measureDrawing(shape: DrawingShape, holes: readonly DrawingHole[], features: readonly DrawingFeature[] = []): DrawingMeasure | null {
+export function measureDrawing(
+  shape: DrawingShape, holes: readonly DrawingHole[], features: readonly DrawingFeature[] = [], known: KnownWeight | null = null,
+): DrawingMeasure | null {
   const form = formOf(shape);
   if (!(form.volume > 0)) return null;
   const working = [...form.working];
@@ -219,11 +269,37 @@ export function measureDrawing(shape: DrawingShape, holes: readonly DrawingHole[
     cut.length = 0;
     unmeasured.length = 0;
   }
+  // A known finished weight is a fact of the whole part: over the material's density it is the volume, whatever the reading left out
+  // (a housing's main bore of unread depth made its volume twice the real one). It is not used when it is more than the part's
+  // overall form could weigh, which says the weight or the material is not this part's.
+  const formAndFeatures = volume;
+  let from: DrawingVolumeBasis['from'] = 'features';
+  if (known) {
+    const kg = known.weightG / 1000;
+    const whose = known.source === 'person' ? 'finished weight entered for the part' : 'weight the drawing states';
+    if (known.densityKgM3 == null || !(known.densityKgM3 > 0)) {
+      assumptions.push(`The ${whose} (${n(kg)} kg) is not used yet: the part has no material with a density. Set its material and the weight sets the volume.`);
+    } else {
+      const byWeight = (kg / known.densityKgM3) * 1e9;
+      if (byWeight > form.volume) {
+        assumptions.push(`The ${whose} (${n(kg)} kg) is not used: at ${n(known.densityKgM3)} kg/m³ it is more than the part's overall form can weigh (${n(round((form.volume * known.densityKgM3) / 1e9, 3))} kg).`);
+      } else {
+        volume = byWeight;
+        from = 'weight';
+        working.push({ label: `Volume from the ${whose}`, formula: `${n(kg)} kg ÷ ${n(known.densityKgM3)} kg/m³ × 10⁹`, value: round(byWeight), unit: 'mm³' });
+        if (unmeasured.length > 0) {
+          assumptions.push(`${unmeasured.length === 1 ? 'One feature is' : `${unmeasured.length} features are`} not measured one by one: what ${unmeasured.length === 1 ? 'it takes' : 'they take'} out is in the weight.`);
+          unmeasured.length = 0;
+        }
+      }
+    }
+  }
   if (!(volume > 0)) return null;
   working.push({ label: 'Sharp edges', formula: edgeTerms.join(' + '), value: round(edges), unit: 'mm' });
   return {
     extractionVersion: DRAWING_MEASURE_VERSION, shape, volumeMm3: round(volume, 2), surfaceAreaMm2: round(area, 2), sharpEdgeLengthMm: round(edges, 2), box: form.box, holes: measured,
     features: cut, working, assumptions, unmeasured,
+    volumeBasis: { from, known: known ? { weightG: known.weightG, source: known.source, materialGrade: known.materialGrade } : null, formAndFeaturesMm3: round(formAndFeatures, 2) },
   };
 }
 

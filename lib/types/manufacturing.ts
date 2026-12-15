@@ -213,6 +213,30 @@ export interface DrawingMeasure {
    * not known). Absent on a part measured before these were kept.
    */
   unmeasured?: { feature: string; upToMm3: number | null }[];
+  /**
+   * What the volume is taken from: a finished weight known for the part (entered by a person, or stated on the drawing) over the
+   * material's density, or the form less what was measured off it. `known` is the weight that was looked at, used or not. Absent on a
+   * part measured before this was kept.
+   */
+  volumeBasis?: {
+    from: 'weight' | 'features';
+    known: { weightG: number; source: 'person' | 'drawing'; materialGrade: string | null } | null;
+    formAndFeaturesMm3: number;
+  };
+}
+
+/** The key of the finished weight a person enters for a part, in kilograms, among its manual overrides (backend FINISHED_WEIGHT_KEY). */
+export const FINISHED_WEIGHT_KEY = 'finishedWeightKg';
+
+/** What the measurement card says of where the volume comes from; null when it is the form less the measured features and no weight is known. */
+export function drawingVolumeBasisText(measure: Pick<DrawingMeasure, 'volumeBasis'>): string | null {
+  const basis = measure.volumeBasis;
+  if (!basis?.known) return null;
+  const kg = (basis.known.weightG / 1000).toLocaleString('en-IN', { maximumFractionDigits: 3 });
+  const whose = basis.known.source === 'person' ? 'the finished weight entered for the part' : 'the weight the drawing states';
+  return basis.from === 'weight'
+    ? `From ${whose} (${kg} kg) over the material's density.`
+    : `A weight is known (${kg} kg, ${whose}) but is not used: see how it is worked out.`;
 }
 
 /**

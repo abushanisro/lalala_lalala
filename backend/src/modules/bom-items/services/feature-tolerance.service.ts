@@ -47,6 +47,9 @@ const locationOf = (item: { scenario_overrides: Record<string, unknown> | null }
 };
 
 /** What is kept in bom_items.drawing_reading. A reading kept before holes, unsure, material and shape were has none of them. */
+/** A weight a drawing can state: more than nothing, at most five tonnes (the reader's own bound). Anything else is no weight. */
+const statedWeightG = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) && v > 0 && v <= 5_000_000 ? v : null);
+
 interface KeptDrawingReading {
   reader: string; tolerances: ReadTolerance[]; generalTolerance: string | null; holes: DrawingHole[]; unsure: string[]; material: string | null;
   /** The part's overall form as the drawing dimensions it: what a part with no 3D model is measured from (drawing-measure.ts). */
@@ -56,6 +59,8 @@ interface KeptDrawingReading {
   questions: DrawingQuestion[];
   /** The machining reading's version (DRAWING_MACHINING_VERSION), null when the part has none. */
   machining?: string | null;
+  /** The part's weight as the drawing states it, in grams (never worked out); absent or null when it states none. */
+  weightG?: number | null;
   keptAt: string;
 }
 
@@ -83,6 +88,8 @@ export interface DrawingReadingView {
   material: string | null;
   finish: string | null;
   readAt: string | null;
+  /** The part's weight as the drawing states it, in grams; null when it states none, or the reading was kept before weights were. */
+  weightG: number | null;
 }
 
 @Injectable()
@@ -176,7 +183,8 @@ export class FeatureToleranceService {
     const text = (v: unknown, max: number) => (typeof v === 'string' && v.trim() !== '' ? v.trim().slice(0, max) : null);
     const kept: KeptDrawingReading = {
       reader: DRAWING_READER_VERSION, tolerances, generalTolerance: text(given.generalTolerance, 120), holes, unsure: words(given.unsure),
-      material: text(given.material, 200), shape: shapeFrom(given.shape), features, questions: questionsFrom(given.questions), keptAt: new Date().toISOString(),
+      material: text(given.material, 200), shape: shapeFrom(given.shape), features, questions: questionsFrom(given.questions),
+      weightG: statedWeightG(given.weightG), keptAt: new Date().toISOString(),
     };
     const { error } = await this.database.getUserClient(accessToken).from('bom_items').update({ drawing_reading: kept }).eq('id', id);
     if (error) throw new InternalServerErrorException(`Failed to keep the drawing's reading: ${error.message}`);
@@ -195,7 +203,8 @@ export class FeatureToleranceService {
     const questions = questionsFrom(raw.questions);
     const kept: KeptDrawingReading = {
       reader: view.reader ?? DRAWING_READER_VERSION, tolerances: view.tolerances, generalTolerance: view.generalTolerance, holes: view.holes, unsure: view.unsure,
-      material: view.material, shape: view.shape, features, questions, machining: DRAWING_MACHINING_VERSION, keptAt: new Date().toISOString(),
+      material: view.material, shape: view.shape, features, questions, machining: DRAWING_MACHINING_VERSION, weightG: view.weightG,
+      keptAt: new Date().toISOString(),
     };
     const { error } = await this.database.getUserClient(accessToken).from('bom_items').update({ drawing_reading: kept }).eq('id', id);
     if (error) throw new InternalServerErrorException(`Failed to keep the drawing's machining reading: ${error.message}`);
@@ -234,6 +243,7 @@ export class FeatureToleranceService {
         material: typeof own.material === 'string' ? own.material : null,
         finish: null,
         readAt: typeof own.keptAt === 'string' ? own.keptAt : null,
+        weightG: statedWeightG(own.weightG),
       };
     }
     const { data, error } = await this.database.getUserClient(accessToken).from('cad_upload_drawings')
@@ -246,7 +256,7 @@ export class FeatureToleranceService {
       return {
         source: 'drawing', tolerances: reading.tolerances, generalTolerance: reading.generalTolerance, holes: reading.holes, shape: reading.shape,
         features: reading.features, questions: reading.questions, reader: row.reader?.split(':').pop() ?? null, machining: null, unsure: reading.unsure,
-        notes: reading.notes, material: reading.material, finish: reading.finish ?? null, readAt: row.read_at,
+        notes: reading.notes, material: reading.material, finish: reading.finish ?? null, readAt: row.read_at, weightG: statedWeightG(reading.weightG),
       };
     } catch (failure) {
       if (failure instanceof DrawingReadingError) return null;                    // what was kept is not a reading: it states nothing

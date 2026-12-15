@@ -24,7 +24,7 @@ describe("what the reading of a part's drawing states of its tolerances, kept wi
     expect(update).toMatchObject({ table: 'bom_items', filters: [['id', 'item-1']] });
     expect(update.payload).toEqual({ drawing_reading: {
       reader: '7', tolerances: [hole], generalTolerance: 'ISO 2768-mK', holes: [], unsure: [], material: null, shape: null, features: [], questions: [],
-      keptAt: expect.any(String) as string,
+      weightG: null, keptAt: expect.any(String) as string,
     } });
   });
 
@@ -49,7 +49,7 @@ describe("what the reading of a part's drawing states of its tolerances, kept wi
       .resolves.toEqual({ features: 1, questions: 1, leftOut: 1 });
     expect(db.calls.find((call) => call.op === 'update')!.payload).toEqual({ drawing_reading: {
       reader: '4', tolerances: [hole], generalTolerance: null, holes: [], unsure: ['x'], material: 'AL 6061', shape: kept.shape,
-      features: [{ ...pocket, cornerRadiusMm: null }], questions: [question], machining: '1', keptAt: expect.any(String) as string,
+      features: [{ ...pocket, cornerRadiusMm: null }], questions: [question], machining: '1', weightG: null, keptAt: expect.any(String) as string,
     } });
   });
 
@@ -61,11 +61,18 @@ describe("what the reading of a part's drawing states of its tolerances, kept wi
     expect(db.calls.some((call) => call.op === 'update')).toBe(false);
   });
 
+  it("keeps the weight the drawing states, and reads it back; what is no weight is none", async () => {
+    const stated = service({ id: 'item-1', organization_id: 'org-1', drawing_reading: { reader: '7', tolerances: [], keptAt: '2026-12-15T00:00:00Z', weightG: 133_000 } });
+    await expect(stated.tolerances.drawingReadingView('item-1', 'their-token')).resolves.toMatchObject({ weightG: 133_000 });
+    const none = service({ id: 'item-1', organization_id: 'org-1', drawing_reading: { reader: '7', tolerances: [], keptAt: '2026-12-15T00:00:00Z', weightG: -4 } });
+    await expect(none.tolerances.drawingReadingView('item-1', 'their-token')).resolves.toMatchObject({ weightG: null });
+  });
+
   it("is read back for the part's Drawing tab, a reading kept before holes were read stating none", async () => {
     const { tolerances } = service({ id: 'item-1', organization_id: 'org-1', drawing_reading: { reader: '3', tolerances: [hole], generalTolerance: 'ISO 2768-mK', keptAt: '2026-12-06T00:00:00Z' } });
     await expect(tolerances.drawingReadingView('item-1', 'their-token')).resolves.toEqual({
       source: 'part', tolerances: [hole], generalTolerance: 'ISO 2768-mK', holes: [], shape: null, features: [], questions: [], reader: '3', machining: null, unsure: [], notes: [],
-      material: null, finish: null, readAt: '2026-12-06T00:00:00Z',
+      material: null, finish: null, readAt: '2026-12-06T00:00:00Z', weightG: null,
     });
   });
 

@@ -9596,7 +9596,8 @@ export default function ManufacturingIntelligencePage() {
                     <div className="relative flex-1 overflow-hidden min-h-0 bg-muted/10 [&>div]:min-h-0">
                       {drawingMeasure && file2dUrl && viewerTab === '2d' && (
                         <div className="absolute bottom-3 right-3 top-3 z-10 flex items-end">
-                          <DrawingMeasureCard measure={drawingMeasure} densityKgM3={partCost?.blankSpec?.densityKgM3 ?? null} materialName={item.materialGrade ?? item.material ?? null} />
+                          <DrawingMeasureCard measure={drawingMeasure} densityKgM3={partCost?.blankSpec?.densityKgM3 ?? null} materialName={item.materialGrade ?? item.material ?? null}
+                            itemId={item.id} enteredWeightKg={Number(item.scenarioOverrides?.['finishedWeightKg']) > 0 ? Number(item.scenarioOverrides?.['finishedWeightKg']) : null} />
                         </div>
                       )}
                       {viewerTab === '3d' ? (
