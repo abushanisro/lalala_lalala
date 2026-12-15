@@ -148,6 +148,19 @@ begin
   perform iso.can('Alice can store a machining result for her own item', alice, format('insert into public.machining_rule_results (bom_item_id, operation) values (%L, ''milling'')', itemA));
   perform iso.can('Alice can store a process-plan spec for her own item', alice, format('insert into public.process_planning_specifications (bom_item_id, project_id, created_by, tolerance_grade) values (%L, %L, %L, ''IT7'')', itemA, projA, alice));
   perform iso.can('Alice can update her own process-plan spec', alice, 'update public.process_planning_specifications set tolerance_grade = ''IT6'' where bom_item_id = ''a4000000-0000-4000-8000-0000000000a2''');
+
+  -- REMOVED MEMBER: Carol created a project in org A, was removed, and now owns an organization of her own (the way a removed person stays signed in)
+  insert into auth.users (id, email) values ('33333333-3333-4333-8333-333333333333', 'carol@org-c.test') on conflict (id) do nothing;
+  insert into public.authorized_users (email) values ('carol@org-c.test');
+  insert into public.organizations (id, name, owner_id) values ('cccccccc-0000-4000-8000-000000000003', 'Org C', '33333333-3333-4333-8333-333333333333');
+  insert into public.organization_members (organization_id, user_id, role, status) values ('cccccccc-0000-4000-8000-000000000003', '33333333-3333-4333-8333-333333333333', 'owner', 'active');
+  insert into public.projects (id, name, user_id, organization_id) values ('a2000000-0000-4000-8000-0000000000c1', 'Carol in A', '33333333-3333-4333-8333-333333333333', orgA);
+  insert into public.boms (id, name, project_id, user_id, organization_id) values ('a3000000-0000-4000-8000-0000000000c1', 'Carol bom', 'a2000000-0000-4000-8000-0000000000c1', '33333333-3333-4333-8333-333333333333', orgA);
+  perform iso.sees('A removed member cannot read the project they created in org A', '33333333-3333-4333-8333-333333333333', 'select 1 from public.projects where id = ''a2000000-0000-4000-8000-0000000000c1''', 0);
+  perform iso.sees('A removed member cannot read the BOM they created in org A', '33333333-3333-4333-8333-333333333333', 'select 1 from public.boms where id = ''a3000000-0000-4000-8000-0000000000c1''', 0);
+  perform iso.cannot('A removed member cannot UPDATE the project they created', '33333333-3333-4333-8333-333333333333', 'update public.projects set name = ''pwned'' where id = ''a2000000-0000-4000-8000-0000000000c1''', 'select count(*) from public.projects where name = ''pwned''');
+  perform iso.cannot('A removed member cannot DELETE the project they created', '33333333-3333-4333-8333-333333333333', 'delete from public.projects where id = ''a2000000-0000-4000-8000-0000000000c1''', 'select (select count(*) = 0 from public.projects where id = ''a2000000-0000-4000-8000-0000000000c1'')::int');
+  perform iso.sees('Org A still sees the removed member''s project', alice, 'select 1 from public.projects where id = ''a2000000-0000-4000-8000-0000000000c1''', 1);
 end $$;
 
 select set_config('role', 'postgres', true);
