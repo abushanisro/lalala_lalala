@@ -6,6 +6,7 @@ import { setTelemetryActive } from './telemetry-state';
 import { readTelemetryConfig, type TelemetryConfig } from './telemetry.config';
 import { METRIC_LABEL_KEYS } from './metrics';
 import { routeTemplate } from './http-metrics.middleware';
+import { RemoteParentRatioSampler } from './remote-parent-ratio-sampler';
 
 export interface TelemetryHandle {
   /** Exports what is buffered now, bounded by the export timeout. Never rejects. */
@@ -134,14 +135,14 @@ function startSdk(config: TelemetryConfig, options: StartOptions): TelemetryHand
       'deployment.environment.name': config.environment,
     }),
     resourceDetectors: [envDetector],
-    // The keep-or-drop decision is always made HERE. An incoming traceparent still lends its trace id (so a browser
+    // The keep-or-drop decision is always made HERE; for a remote parent it is drawn at random, not from the caller's trace id. An incoming traceparent still lends its trace id (so a browser
     // request and its backend trace correlate) but never its sampling flag: the web client marks every request
     // "sampled", and anyone on the internet can send that flag, so honouring it would defeat the ratio and let a
-    // caller force-fill the span queue. The ratio sampler is deterministic per trace id, so a trace is kept or
-    // dropped consistently. What this service then sends downstream carries THIS decision, which the engines honour.
+    // caller force-fill the span queue. A trace id chosen by the caller would also let it choose the outcome of a
+    // ratio decided on the id, so a remote parent's id is not used for the decision. What this service then sends downstream carries THIS decision, which the engines honour.
     sampler: (() => {
       const local = new TraceIdRatioBasedSampler(config.samplerRatio);
-      return new ParentBasedSampler({ root: local, remoteParentSampled: local, remoteParentNotSampled: local });
+      return new RemoteParentRatioSampler(config.samplerRatio, new ParentBasedSampler({ root: local }));
     })(),
     // Bounded queue, bounded export time: with a dead or hanging collector spans are dropped, never accumulated.
     spanProcessors: [new AllowListSpanProcessor(batchProcessor)],

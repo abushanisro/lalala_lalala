@@ -137,6 +137,10 @@ export class ChildPartCostService {
   ): Promise<ChildPartCostResponseDto> {
     this.logger.log('Creating child part cost record', 'ChildPartCostService');
 
+    // The BOM item must be one the caller can read (row-level security answers for their token): the record is written under it.
+    const visible = await this.databaseService.getClient(accessToken).from('bom_items').select('id').eq('id', createDto.bomItemId).maybeSingle();
+    if (visible.error || !visible.data) throw new NotFoundException('BOM item not found');
+
     // Prepare input for calculation engine
     const calculationInput: ChildPartCostInput = {
       partNumber: createDto.partNumber,
@@ -234,7 +238,7 @@ export class ChildPartCostService {
 
     if (error || !data) {
       this.logger.error(`Error creating child part cost: ${error?.message}`, 'ChildPartCostService');
-      throw new InternalServerErrorException(`Failed to create child part cost: ${error?.message}`);
+      throw new InternalServerErrorException('Failed to create child part cost');
     }
 
     // Update BOM item cost with this child part cost

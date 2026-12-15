@@ -39,6 +39,16 @@ describe('AllowListSpanProcessor: nothing outside the allow-list leaves the proc
     expect(JSON.stringify(exported.attributes)).not.toMatch(/SECRET|ACME|bracket|user-123/);
   });
 
+  it('exports no free text in the span status message', () => {
+    const { exporter, tracer } = setup();
+    const span = tracer.startSpan('failing');
+    span.setStatus({ code: 2, message: 'duplicate key for customer ACME' });
+    span.end();
+    const [exported] = exporter.getFinishedSpans();
+    expect(exported.status.code).toBe(2);
+    expect(exported.status.message ?? '').toBe('');
+  });
+
   it('keeps only the exception class on error events: the message and stack can carry values', () => {
     const { exporter, tracer } = setup();
     const span = tracer.startSpan('failing');

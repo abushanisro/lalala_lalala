@@ -216,12 +216,23 @@ export class CadUploadRunner implements OnModuleInit, OnModuleDestroy {
   /** Removes the stored original (the parts are stored on their own) and records that it is gone. A failure is logged, not fatal. */
   private async dropSource(row: Pick<CadUploadRow, 'id' | 'storage_path'>): Promise<void> {
     try {
-      await this.objects.remove(CAD_BUCKET, [row.storage_path]);
+      await this.removeOriginal(row);
       const { error } = await this.admin.from('cad_uploads').update({ source_deleted_at: new Date().toISOString() }).eq('id', row.id);
       if (error) throw new Error(error.message);
     } catch (error) {
       this.logger.warn(`could not remove the original of upload ${row.id}: ${error instanceof Error ? error.message : String(error)}`);
     }
+  }
+
+  /**
+   * Originals are stored under a name made from the organization and the file's hash, so rows with the same bytes share one object. A row's
+   * cleanup removes it only when no other row still holds it; if that cannot be read, it is kept.
+   */
+  private async removeOriginal(row: Pick<CadUploadRow, 'id' | 'storage_path'>): Promise<void> {
+    const { data, error } = await this.admin.from('cad_uploads').select('id').eq('storage_path', row.storage_path).neq('id', row.id).is('source_deleted_at', null).limit(1);
+    if (error) throw new Error(`could not tell whether another upload shares the original: ${error.message}`);
+    if ((data ?? []).length > 0) return;
+    await this.objects.remove(CAD_BUCKET, [row.storage_path]);
   }
 
   /** Uploads waiting for a runner (queued, or analysed and waiting to be materialized); null when it cannot be read. */
@@ -550,7 +561,8 @@ export class CadUploadRunner implements OnModuleInit, OnModuleDestroy {
         const stored = row.result as { report?: unknown } | null;
         const definitions = stored?.report ? [...new Set(planItems(parseAssemblyReport(stored.report), row.id.slice(0, 6)).flatMap((i) => (i.definition ? [i.definition] : [])))] : [];
         const partsPrefix = `cad-uploads/${row.organization_id}/${row.id}/parts`;
-        await this.objects.remove(CAD_BUCKET, [...definitions.map((d) => `${partsPrefix}/${partFileName(d)}`), row.storage_path]);
+        await this.objects.remove(CAD_BUCKET, definitions.map((d) => `${partsPrefix}/${partFileName(d)}`));
+        await this.removeOriginal(row);
         await this.drawings.clear(row);
         const { error: deleteError } = await this.admin.from('cad_uploads').delete().eq('id', row.id).is('approved_at', null);
         if (deleteError) throw new Error(deleteError.message);

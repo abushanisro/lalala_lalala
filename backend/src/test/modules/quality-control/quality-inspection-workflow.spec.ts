@@ -18,7 +18,7 @@ function harness(inspection: Record<string, unknown>, members: string[] = ['u1',
         if (op === 'select') return { data: inspection, error: null };
         writes.push({ table, op, values, filters: [...filters] });
         if (table === 'quality_inspections' && op === 'update') {
-          const matches = filters.every(([col, v]) => inspection[col] === v);
+          const matches = filters.every(([col, v]) => (Array.isArray(v) ? v.includes(inspection[col]) : inspection[col] === v));
           if (!matches) return { data: [], error: null };
           Object.assign(inspection, values as object);
           return { data: [{ ...inspection }], error: null };
@@ -30,6 +30,7 @@ function harness(inspection: Record<string, unknown>, members: string[] = ['u1',
         update: (v: unknown) => { op = 'update'; values = v; return q; },
         insert: (v: unknown) => { op = 'insert'; values = v; return q; },
         eq: (col: string, v: unknown) => { filters.push([col, v]); return q; },
+        in: (col: string, v: unknown[]) => { filters.push([col, v]); return q; },
         single: () => result(),
         then: (resolve: (v: unknown) => unknown, reject: (e: unknown) => unknown) => result().then(resolve, reject),
       };
@@ -50,6 +51,19 @@ describe('quality inspection workflow', () => {
     const { service, writes } = harness(completed());
     await expect(service.updateInspection('i1', { status }, 'u1')).rejects.toThrow(BadRequestException);
     expect(writes).toEqual([]);
+  });
+
+  it.each([InspectionStatus.APPROVED, InspectionStatus.REJECTED])('an %s inspection cannot be edited or reopened by an update', async (status) => {
+    const { service, inspection } = harness({ ...completed(), status });
+    await expect(service.updateInspection('i1', { name: 'changed', status: InspectionStatus.COMPLETED }, 'u1')).rejects.toThrow(ConflictException);
+    expect(inspection.status).toBe(status);
+    expect(inspection.name).not.toBe('changed');
+  });
+
+  it('still edits a completed inspection', async () => {
+    const { service, inspection } = harness(completed());
+    await service.updateInspection('i1', { name: 'changed' }, 'u1');
+    expect(inspection.name).toBe('changed');
   });
 
   it('approves a completed inspection once, with the approver and its approved items', async () => {

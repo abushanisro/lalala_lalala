@@ -49,6 +49,9 @@ function setup(claimed: CadUploadRow | null, expired: { id: string; storage_path
   // The held uploads nobody approved (they are read whole, `select('*')`).
   const heldSweep: any = { eq: () => heldSweep, is: () => heldSweep, in: () => heldSweep, lt: () => heldSweep, limit: async () => ({ data: heldExpired, error: null }) };
   const deleted: string[] = [];
+  // Other rows holding the same original (looked up by `select('id')`): none unless a test says so.
+  const sharing = { rows: [] as { id: string }[] };
+  const shareLookup: any = { eq: () => shareLookup, neq: () => shareLookup, is: () => shareLookup, limit: async () => ({ data: sharing.rows, error: null }) };
   // cad_upload_drawings (migration 1176) as the drawings service reads and writes it: rows of an upload selected, deleted, inserted.
   const drawingRows: Record<string, unknown>[] = [...drawingsOnRecord];
   const drawingsTable = {
@@ -79,7 +82,7 @@ function setup(claimed: CadUploadRow | null, expired: { id: string; storage_path
     },
     from: (table: string) => (table === 'cad_upload_drawings' ? drawingsTable : table === 'bom_items' ? partsTable : {
       update: (patch: Record<string, unknown>) => ({ eq: async () => { updates.push(patch); return { error: null }; } }),
-      select: (columns: string) => (columns === '*' ? heldSweep : sweep),
+      select: (columns: string) => (columns === '*' ? heldSweep : columns === 'id' ? shareLookup : sweep),
       delete: () => ({ eq: (_c: string, id: string) => ({ is: async () => { deleted.push(id); return { error: null }; } }) }),
     }),
   };
@@ -109,7 +112,7 @@ function setup(claimed: CadUploadRow | null, expired: { id: string; storage_path
   const database = { getPrivilegedClient: () => admin };
   const drawings = new PackDrawingsService(database as never, bomItems as never, files as never, autoFill as never, objects as never);
   const runner = new CadUploadRunner(database as never, bomItems as never, files as never, audit as never, objects as never, drawings);
-  return { runner, updates, removed, bomItems, files, audit, autoFill, objects, drawingRows, rpcCalls: () => rpcCalls, rpcNames, downloads, stored, deleted, partsRead };
+  return { runner, updates, removed, bomItems, files, audit, autoFill, objects, drawingRows, rpcCalls: () => rpcCalls, rpcNames, downloads, stored, deleted, partsRead, sharing };
 }
 
 /** What the engine really does: the report names each file as it arrived, so a fake that answers with plain names must follow suit. */
@@ -323,6 +326,13 @@ describe('CadUploadRunner', () => {
     expect(updates).toContainEqual({ source_deleted_at: expect.any(String) });
     await runner.tick(); // the hour has not passed: no second sweep
     expect(removed).toHaveLength(1);
+  });
+
+  it('keeps a stored original that another upload row still holds', async () => {
+    const made = setup(null, [{ id: 'old-1', storage_path: 'cad-uploads/org/old.zip' }]);
+    made.sharing.rows.push({ id: 'other' });
+    await made.runner.tick();
+    expect(made.removed).toEqual([]);
   });
 
   it('stores a part that appears under several parents once, and points every node at that one file', async () => {
@@ -766,7 +776,7 @@ describe('CadUploadRunner with a held upload (migration 1170: read before it is 
     const waiting = row({ id: 'held-1', held: true, bom_id: null, status: 'analysed', storage_path: 'cad-uploads/org/h.zip', result: { report: asmReport(), skipped: [] } });
     const { runner, removed, deleted } = setup(null, [], [waiting]);
     await runner.tick();
-    expect(removed).toEqual([['cad-uploads/org/held-1/parts/0_2.step', 'cad-uploads/org/held-1/parts/0_3.step', 'cad-uploads/org/h.zip']]);
+    expect(removed).toEqual([['cad-uploads/org/held-1/parts/0_2.step', 'cad-uploads/org/held-1/parts/0_3.step'], ['cad-uploads/org/h.zip']]);
     expect(deleted).toEqual(['held-1']);
   });
 
