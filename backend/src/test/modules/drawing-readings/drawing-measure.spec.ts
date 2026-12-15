@@ -52,7 +52,7 @@ describe('measureDrawing', () => {
 
   it('takes a pocket out of a block: its volume, and its four walls added to the area (its floor replaces what it opens)', () => {
     const m = measureDrawing({ kind: 'block', lengthMm: 100, widthMm: 80, heightMm: 30 }, [], [feature({ count: 2 })])!;
-    expect(m.extractionVersion).toBe('dm_v3');
+    expect(m.extractionVersion).toBe('dm_v4');
     expect(m.volumeMm3).toBeCloseTo(100 * 80 * 30 - 2 * 40 * 30 * 10, 1);
     expect(m.surfaceAreaMm2).toBeCloseTo(2 * (8000 + 3000 + 2400) + 2 * 140 * 10, 1);
     expect(m.features).toEqual([feature({ count: 2 })]);
@@ -72,6 +72,21 @@ describe('measureDrawing', () => {
     const step = measureDrawing({ kind: 'block', lengthMm: 100, widthMm: 80, heightMm: 30 }, [], [feature({ kind: 'step', lengthMm: 100, widthMm: 12, depthMm: 8 })])!;
     expect(step.volumeMm3).toBeCloseTo(240000 - 100 * 12 * 8, 1);
     expect(step.surfaceAreaMm2).toBeCloseTo(2 * (8000 + 3000 + 2400), 1);
+  });
+
+  it('keeps a feature it could not measure with the most it could take out: its outline through the part, when only its depth is missing', () => {
+    const block = { kind: 'block' as const, lengthMm: 600, widthMm: 600, heightMm: 400 };
+    // A main bore whose depth the reading does not give: most of the block, left out of the volume.
+    const bore = feature({ kind: 'bore', lengthMm: 500, widthMm: 500, depthMm: null, stated: 'Main bore Ø500' });
+    const m = measureDrawing(block, [], [bore, feature({ kind: 'pocket', lengthMm: 40, widthMm: null, depthMm: 5, stated: 'window' }), feature({ kind: 'other', stated: 'lay pattern' })])!;
+    expect(m.volumeMm3).toBeCloseTo(600 * 600 * 400, 1);
+    expect(m.unmeasured).toEqual([
+      { feature: 'A bore (Main bore Ø500)', upToMm3: Math.round(Math.PI / 4 * 500 * 500 * 400 * 10) / 10 },
+      { feature: 'A pocket (window)', upToMm3: null },      // its outline is not known either
+      { feature: 'A other (lay pattern)', upToMm3: null },   // a kind that is not measured at all
+    ]);
+    // What was measured is not in the list.
+    expect(measureDrawing(block, [], [feature()])!.unmeasured).toEqual([]);
   });
 
   it('leaves out a feature the drawing does not size, and says which size is missing', () => {
