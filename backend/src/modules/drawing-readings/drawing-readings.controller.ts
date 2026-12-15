@@ -301,17 +301,17 @@ export class IntakeProcessOptionsController {
   @HttpCode(200) // a suggestion, given in full: nothing is created
   @SpendsAi()
   @ApiConsumes('multipart/form-data')
-  @ApiOperation({ summary: 'Suggest, for each part sent, up to four processes that could make it, the recommended one first, from the drawings and 3D models (`file`, repeated), what the person wrote (`note`) and what was read of the parts (`known`). No cost figures; nothing is created.' })
+  @ApiOperation({ summary: 'Suggest, for each part sent, up to four processes that could make it, the recommended one first, from the drawings and 3D models (`file`, repeated), what the person wrote (`note`) and what was read of the parts (`known`; `readings`: the drawing readings by part file, JSON, which are judged against each process by code and given to the model and to each option as its DFM). No cost figures; nothing is created.' })
   @UseInterceptors(FilesInterceptor('file', MAX_ASK_FILES, { storage: memoryStorage(), limits: { fileSize: MAX_CAD_FILE_BYTES } }))
   suggest(
     @UploadedFiles() files: Express.Multer.File[] | undefined,
-    @Body() body: { note?: unknown; known?: unknown },
+    @Body() body: { note?: unknown; known?: unknown; readings?: unknown },
     @CurrentUser() user: { id: string },
     @AccessToken() token: string,
     @CurrentOrganization() organizationId: string,
     @SpentOn() spentOn: AiSubject,
   ): Promise<IntakeProcessOptions> {
-    return this.options.suggest(body.note, body.known, files ?? [], { userId: user.id, organizationId, accessToken: token, spentOn });
+    return this.options.suggest(body.note, body.known, files ?? [], { userId: user.id, organizationId, accessToken: token, spentOn }, body.readings);
   }
 }
 

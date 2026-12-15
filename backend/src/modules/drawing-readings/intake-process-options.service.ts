@@ -4,8 +4,10 @@ import { ASK_SEARCH_WEB_TOOL, AskWeb, SEARCH_WEB } from './ask-web';
 import { privateNumbers } from './intake-search';
 import { attachedFiles, shownToModel } from './pack-facts';
 import { processChoices } from './process-choices';
+import { DFM_RULE, dfmCard, optionDfmOf, partReadingsFrom, type PartReading } from './process-dfm';
 import { PROCESS_OPTIONS_SYSTEM, SUGGEST_PROCESSES, SUGGEST_PROCESSES_TOOL, processChoicesCard, processReviewFrom, type ProcessReview } from './process-options';
 import { AiBudgetService, type AiCaller } from '../../common/ai/ai-budget.service';
+import { DfmService } from '../dfm/dfm.service';
 import { ProcessesService } from '../processes/processes.service';
 
 import type Anthropic from '@anthropic-ai/sdk';
@@ -37,15 +39,24 @@ const words = (raw: unknown, max: number): string => (typeof raw === 'string' ? 
  */
 @Injectable()
 export class IntakeProcessOptionsService {
-  constructor(private readonly ai: AiBudgetService, private readonly processes: ProcessesService) {}
+  constructor(private readonly ai: AiBudgetService, private readonly processes: ProcessesService, private readonly dfm: DfmService) {}
 
-  /** `rawNote`: what the person wrote. `rawKnown`: what the page already read of the parts (the drawing reader's words), as text. */
-  async suggest(rawNote: unknown, rawKnown: unknown, rawFiles: unknown, caller: AiCaller): Promise<IntakeProcessOptions> {
+  /**
+   * `rawNote`: what the person wrote. `rawKnown`: what the page already read of the parts (the drawing reader's words), as text.
+   * `rawReadings`: the drawing readings the page holds, by the part's file (JSON: [{ ref, reading }]): each is judged against every process
+   * by code (process-dfm.ts) before the model suggests, the model weighs the findings, and each option shown carries its own.
+   */
+  async suggest(rawNote: unknown, rawKnown: unknown, rawFiles: unknown, caller: AiCaller, rawReadings?: unknown): Promise<IntakeProcessOptions> {
     const files = attachedFiles(rawFiles);
     if (files.length === 0) throw new BadRequestException({ code: 'no_file', message: 'Attach the files of the parts as "file": drawings, pictures, STEP or Parasolid files, or a zip of them.' });
     const note = words(rawNote, MAX_NOTE_CHARS), known = words(rawKnown, MAX_KNOWN_CHARS);
     const shown = await shownToModel(files, undefined, this.ai.filesMaySend());                                                      // refused here, before any AI is spent
     const choices = await processChoices(this.processes, caller.accessToken);
+    const readings = partReadingsFrom(rawReadings);
+    const dfmCaller = { userId: caller.userId, token: caller.accessToken };
+    // A quick screen of every process (no material match): what the model weighs. The options it then names are judged in full below.
+    const screened = await Promise.all(readings.map(async (part) => ({ ref: part.ref, reports: await this.dfm.drawingReports(part.reading, choices.processGroups, dfmCaller, null, { material: false }).catch(() => []) })));
+    const card = dfmCard(screened.filter((part) => part.reports.length > 0));
 
     const session = await this.ai.open(caller, 'drawing_processes');
     // A number from the person's file names never goes into a search.
@@ -54,6 +65,7 @@ export class IntakeProcessOptionsService {
       shown.card,
       `Files sent: ${files.map(file => file.originalname).join(', ')}. Name each part by the file it is from (refs).`,
       ...(known ? [`What was read from the drawings\n${known}`] : []),
+      ...(card ? [card] : []),
       `The person wrote: ${note ? `"${note}"` : 'nothing'}`,
     ].filter(Boolean).join('\n\n');
     const messages: Anthropic.MessageParam[] = [{ role: 'user', content: [...shown.blocks, { type: 'text', text: given }] }];
@@ -64,7 +76,7 @@ export class IntakeProcessOptionsService {
         const message = await session.create({
           model: INTAKE_PROCESS_OPTIONS_MODEL,
           // The instruction and the tools are the cached start of every request; what an installation costs differs.
-          system: [{ type: 'text', text: PROCESS_OPTIONS_SYSTEM, cache_control: { type: 'ephemeral' } }, { type: 'text', text: processChoicesCard(choices) }],
+          system: [{ type: 'text', text: PROCESS_OPTIONS_SYSTEM, cache_control: { type: 'ephemeral' } }, { type: 'text', text: processChoicesCard(choices) }, ...(card ? [{ type: 'text' as const, text: DFM_RULE }] : [])],
           output_config: { effort: 'medium' },
           tools: OPTION_TOOLS,
           messages,
@@ -86,7 +98,7 @@ export class IntakeProcessOptionsService {
             answer(outcome.content, outcome.isError === true);
           } else answer(`There is no tool named ${call.name}.`, true);
         }
-        if (review) return { review, model: INTAKE_PROCESS_OPTIONS_MODEL, lookups, notRead: shown.notRead };
+        if (review) return { review: await this.withDfm(review, readings, dfmCaller), model: INTAKE_PROCESS_OPTIONS_MODEL, lookups, notRead: shown.notRead };
         // A step that only searches never reaches the person: after the second call the model is told to give the suggestion.
         messages.push({ role: 'user', content: [...results, ...(round >= 1 ? [{ type: 'text' as const, text: OPTIONS_WRAP_UP }] : [])] });
       }
@@ -94,5 +106,20 @@ export class IntakeProcessOptionsService {
     } finally {
       session.close();
     }
+  }
+
+  /**
+   * Each option of the review with its DFM: the part's drawing judged in full (the material too) against that option's process. A part made
+   * alike with others is judged by the first of its parts that has a reading; a part with none has no DFM on its options.
+   */
+  private async withDfm(review: ProcessReview, readings: readonly PartReading[], caller: { userId: string; token: string }): Promise<ProcessReview> {
+    if (readings.length === 0) return review;
+    const suggestions = await Promise.all(review.suggestions.map(async (suggestion) => {
+      const part = readings.find((r) => suggestion.refs.includes(r.ref));
+      if (!part) return suggestion;
+      const reports = await this.dfm.drawingReports(part.reading, suggestion.options.map((o) => o.processGroup), caller).catch(() => null);
+      return reports ? { ...suggestion, options: suggestion.options.map((option, i) => ({ ...option, dfm: optionDfmOf(reports[i]!) })) } : suggestion;
+    }));
+    return { ...review, suggestions };
   }
 }

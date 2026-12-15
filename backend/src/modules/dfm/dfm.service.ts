@@ -31,7 +31,8 @@ export class DfmService {
   ) {}
 
   /** The 2D report of a drawing reading for each process group (one per process the person is choosing among). */
-  async drawingReports(reading: DrawingFactsInput, processGroups: readonly (string | null)[], caller: DfmCaller, location?: string | null): Promise<DfmReport[]> {
+  /** `options.material` false: the material is not matched against each process's materials (a quick screen of many processes; the check then says so). */
+  async drawingReports(reading: DrawingFactsInput, processGroups: readonly (string | null)[], caller: DfmCaller, location?: string | null, options: { material?: boolean } = {}): Promise<DfmReport[]> {
     const [capability, machining] = await Promise.all([
       this.tolerances.get(location).catch((e: unknown) => ({ reference: null, missing: [e instanceof Error ? e.message : String(e)] })),
       processGroups.some(isMachinedProcess) ? this.machining.reference(reading.material ?? null).catch(() => null) : Promise.resolve(null),
@@ -39,7 +40,7 @@ export class DfmService {
     return Promise.all(processGroups.map(async (process) => drawingDfm({
       reading, process, machined: isMachinedProcess(process),
       capability: capability.reference, capabilityMissing: capability.missing,
-      machining, material: await this.material(reading.material ?? null, process, caller),
+      machining, material: options.material === false ? null : await this.material(reading.material ?? null, process, caller),
     })));
   }
 

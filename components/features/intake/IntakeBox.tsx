@@ -306,7 +306,7 @@ export function IntakeBox({ title = 'What do you want to cost?' }: { title?: Rea
     // A drawing that does not dimension its part's overall size has the likely sizes worked out from it, offered on that question.
     sizes: async (drawing, said) => (drawing instanceof File ? await drawingReadingsApi.sizes(drawing, said) : await drawingReadingsApi.partSizes(drawing.itemId)).sizes,
     // Before the questions, how each part could be made is reasoned from its drawing and its 3D model, and put to the person to review.
-    processOptions: (said, known, sent) => drawingReadingsApi.processOptions(said, known, sent),
+    processOptions: (said, known, sent, readings) => drawingReadingsApi.processOptions(said, known, sent, readings),
     title: async (said, about) => (await drawingReadingsApi.title({ said, about })).title,
     planner: intakePlansApi.turn,
     // Web research is part of Plan (up to 5 searches a plan): there is no switch for it.
