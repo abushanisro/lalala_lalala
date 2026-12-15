@@ -2,6 +2,7 @@ import { ApiProperty, ApiPropertyOptional, PartialType } from '@nestjs/swagger';
 import { ArrayMaxSize, ArrayMinSize, ArrayUnique, IsArray, IsInt, IsString, IsOptional, IsUUID, IsNumber, IsEnum, IsPositive, Matches, MaxLength, Min, Max, IsIn, ValidateNested, registerDecorator, ValidationOptions, ValidationArguments } from 'class-validator';
 import { PAGE_LIMIT_PICKER_MAX } from '../../../common/dto/page-query';
 import { Type } from 'class-transformer';
+import { MAX_PART_FEATURE_COUNT } from '../feature-graph-bounds';
 
 /** The longest search text a list of BOM items takes. */
 export const BOM_ITEM_SEARCH_MAX = 200;
@@ -228,11 +229,15 @@ export class CreateBOMItemDto {
   @ApiPropertyOptional({ example: 8, description: 'Number of bends / form operations (sheet metal)' })
   @IsOptional()
   @IsNumber()
+  @Min(0)
+  @Max(MAX_PART_FEATURE_COUNT)
   bendCount?: number;
 
   @ApiPropertyOptional({ example: 6, description: 'Number of holes detected (sheet metal)' })
   @IsOptional()
   @IsNumber()
+  @Min(0)
+  @Max(MAX_PART_FEATURE_COUNT)
   holeCount?: number;
 
   @ApiPropertyOptional({ example: 9, description: 'Total laser pierce points (holes + slots + 1)' })
