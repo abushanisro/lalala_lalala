@@ -31,7 +31,20 @@ export function isRightTabShown(key: RightTabKey, off?: ReadonlySet<OptionalModu
   return rightTabsFor(off).some((tab) => tab.key === key)
 }
 
-/** A tab's name for a part: one with only a drawing has no CAM programs, so its CAM tab shows the drawing and is named for it. */
+/**
+ * A part with only a drawing has no CAM programs: its CAM tab shows the drawing and is named for it, and holds the design guidance and
+ * the validation too, so that part has no Validation tab.
+ */
 export function rightTabLabel(tab: RightTab, drawingOnly: boolean): string {
   return tab.key === 'cam' && drawingOnly ? 'Drawing' : tab.label
+}
+
+/** The tabs a part shows, of those the deployment shows. */
+export function rightTabsOfPart(tabs: readonly RightTab[], drawingOnly: boolean): RightTab[] {
+  return drawingOnly ? tabs.filter((tab) => tab.key !== 'design_guidance') : [...tabs]
+}
+
+/** The tab a part shows for the one asked for: a drawing-only part's Validation is on its Drawing tab. */
+export function rightTabOfPart(key: RightTabKey, drawingOnly: boolean): RightTabKey {
+  return drawingOnly && key === 'design_guidance' ? 'cam' : key
 }

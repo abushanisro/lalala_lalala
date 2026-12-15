@@ -193,7 +193,7 @@ import { isTwoModelPart } from '@/lib/costing/two-model-view';
 import { hasDfmRiskFactor } from '@/lib/dfm/hasRiskFactor';
 import { FACES_IN_NO_FEATURE_COLOR, facesInNoFeature, facesInNoFeatureHighlight } from '@/lib/features/faces-in-no-feature';
 import { featureOperations, operationsLabel } from '@/lib/features/feature-operations';
-import { isRightTabShown, rightTabLabel, rightTabsFor, type RightTabKey } from '@/lib/features/mi-right-tabs';
+import { isRightTabShown, rightTabLabel, rightTabOfPart, rightTabsFor, rightTabsOfPart, type RightTabKey } from '@/lib/features/mi-right-tabs';
 import {
   completedPicks, instancePicks, isFacePick, isPicksHighlight, looseFacesLike, loosePickedFaces, picksHighlight, picksKey as keyOfPicks, picksOfHighlight,
   toggleGroup, togglePick, unpickedInstances, type ModelPick,
@@ -7416,7 +7416,10 @@ function AnalysisTabsPanel({
   onShowEvidence?: (evidence: CadEvidence | null) => void;
   activeEvidenceLabel?: string | null;
 }) {
-  const tab = activeTab;
+  // A part with only a drawing has no model to program from: the CAM tab is its Drawing tab, which also holds its design guidance and
+  // validation, so it has no Validation tab.
+  const drawingOnly = !item.file3dPath && !item.fileStepPath && !!item.file2dPath;
+  const tab = rightTabOfPart(activeTab, drawingOnly);
   const setTab = onTabChange;
   // Same fix as SustainabilityTab — omitting location silently defaulted to
   // 'USA' (useCostSummary's own fallback), running a second, wasted full
@@ -7427,14 +7430,28 @@ function AnalysisTabsPanel({
   // Panels below that need a definite quantity (an RFQ volume) get this rather
   // than a number this component chose.
   const effBatchSize = batchSize ?? summaryForPartTab?.resolvedInputs.batchSize ?? null;
-  // A part with only a drawing has no model to program from: the CAM tab is its Drawing tab.
-  const drawingOnly = !item.file3dPath && !item.fileStepPath && !!item.file2dPath;
+  // The design guidance panels, then the validation checks (cost, DFM, drawing against CAD) under them.
+  const guidance = (
+    <>
+      <PartDesignGuidance
+        itemId={item.id}
+        features={fg?.feature_graph_v2?.features ?? []}
+        operations={operationCosts(summaryForPartTab?.processLines ?? []).map((o) => ({ operation: o.operation, process: o.process, timeSec: o.timeSec, count: o.count }))}
+        onSelectHighlight={onSelectHighlight}
+      />
+      <section aria-label="Validation" className="border-t border-border">
+        <h2 className="px-3 pt-3 text-xs font-semibold tracking-wide">Validation</h2>
+        <ValidationTab fg={fg} item={item} file3dUrl={file3dUrl ?? null} onFile3dUrlExpired={onFile3dUrlExpired}
+          batchSize={batchSize} factory={factory} onSelectHighlight={onSelectHighlight} />
+      </section>
+    </>
+  );
 
   return (
     <div className="flex flex-col h-full">
       {/* Tab bar — wraps to 2 rows so all tabs stay visible at any panel width */}
       <div className="flex flex-wrap border-b shrink-0 bg-muted/20">
-        {SHOWN_RIGHT_TABS.map((shown) => { const { key } = shown; return (
+        {rightTabsOfPart(SHOWN_RIGHT_TABS, drawingOnly).map((shown) => { const { key } = shown; return (
           <button key={key} onClick={() => { setTab(key); }}
             className={`px-2.5 py-1.5 text-[11px] font-medium border-b-2 whitespace-nowrap transition-colors ${
               tab === key ? 'border-primary/40 text-primary dark:text-primary bg-background' : 'border-transparent text-muted-foreground hover:text-foreground hover:bg-muted/40'
@@ -7447,22 +7464,7 @@ function AnalysisTabsPanel({
           <PartSummaryTab itemId={item.id} uncostedOperations={summaryForPartTab?.uncostedOperations ?? []} />
         )}
 
-        {tab === 'design_guidance' && (
-          <PartDesignGuidance
-            itemId={item.id}
-            features={fg?.feature_graph_v2?.features ?? []}
-            operations={operationCosts(summaryForPartTab?.processLines ?? []).map((o) => ({ operation: o.operation, process: o.process, timeSec: o.timeSec, count: o.count }))}
-            onSelectHighlight={onSelectHighlight}
-          />
-        )}
-        {/* The validation checks (cost, DFM, drawing against CAD) are part of the design guidance: one tab, the guidance panels first and the checks under them. */}
-        {tab === 'design_guidance' && (
-          <section aria-label="Validation" className="border-t border-border">
-            <h2 className="px-3 pt-3 text-xs font-semibold tracking-wide">Validation</h2>
-            <ValidationTab fg={fg} item={item} file3dUrl={file3dUrl ?? null} onFile3dUrlExpired={onFile3dUrlExpired}
-              batchSize={batchSize} factory={factory} onSelectHighlight={onSelectHighlight} />
-          </section>
-        )}
+        {tab === 'design_guidance' && guidance}
 
         {tab === 'cost' && (
           <CostSummaryTab item={item} batchSize={batchSize} factory={factory} fg={fg} onShowEvidence={onShowEvidence} activeEvidenceLabel={activeEvidenceLabel} addProcessRequest={addProcessRequest} />
@@ -7487,10 +7489,13 @@ function AnalysisTabsPanel({
             with the first setup played on the model. Changes no cost. A part with only a drawing shows what the drawing gives instead. */}
         {tab === 'cam' && (
           drawingOnly ? (
-            <DrawingPartPanel itemId={item.id} lines={summaryForPartTab?.processLines ?? []}
-              measure={item.itemType === 'child_part' ? item.featureGraph?.summary?.drawingMeasure : undefined}
-              densityKgM3={summaryForPartTab?.blankSpec?.densityKgM3 ?? null} materialName={item.materialGrade ?? item.material ?? null}
-              enteredWeightKg={Number(item.scenarioOverrides?.['finishedWeightKg']) > 0 ? Number(item.scenarioOverrides?.['finishedWeightKg']) : null} />
+            <>
+              <DrawingPartPanel itemId={item.id} lines={summaryForPartTab?.processLines ?? []}
+                measure={item.itemType === 'child_part' ? item.featureGraph?.summary?.drawingMeasure : undefined}
+                densityKgM3={summaryForPartTab?.blankSpec?.densityKgM3 ?? null} materialName={item.materialGrade ?? item.material ?? null}
+                enteredWeightKg={Number(item.scenarioOverrides?.['finishedWeightKg']) > 0 ? Number(item.scenarioOverrides?.['finishedWeightKg']) : null} />
+              <div className="border-t border-border">{guidance}</div>
+            </>
           ) : ['milled', 'turned', 'mill_turn', 'forged'].includes(summaryForPartTab?.family ?? item.familyClassification ?? '') ? (
             <div className="p-3">
               <NcProgramsSection itemId={item.id} onToolpath={onToolpath} autoGenerate
