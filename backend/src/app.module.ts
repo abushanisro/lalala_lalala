@@ -43,6 +43,7 @@ import { CopilotModule } from './modules/copilot/copilot.module';
 import { CostStudioModule } from './modules/cost-studio/cost-studio.module';
 import { IntakeChatsModule } from './modules/intake-chats/intake-chats.module';
 import { DrawingReadingsModule } from './modules/drawing-readings/drawing-readings.module';
+import { DfmModule } from './modules/dfm/dfm.module';
 import { MaterialPricesModule } from './modules/material-prices/material-prices.module';
 import { ModelPreviewsModule } from './modules/model-previews/model-previews.module';
 import { ManufacturingKnowledgeModule } from './modules/manufacturing-knowledge/manufacturing-knowledge.module';
@@ -117,6 +118,7 @@ import { OptionalModuleGuard } from './common/modules/optional-module';
     AiUsageModule,
     CopilotModule,
     DrawingReadingsModule,
+    DfmModule,
     CostStudioModule,
     IntakeChatsModule,
     ModelPreviewsModule,
