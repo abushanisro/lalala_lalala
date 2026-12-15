@@ -266,12 +266,9 @@ org:viewer      GET /api/v1/supplier-nominations/:id/capability-scores  Supplier
 org:viewer      GET /api/v1/supplier-nominations/:id/cost-analysis  SupplierNominationsController.getCostAnalysis
 org:viewer      GET /api/v1/supplier-nominations/:nominationId/factor-weights  SupplierNominationsController.getFactorWeights
 org:viewer      GET /api/v1/supplier-nominations/:nominationId/part-cost-analyses/:bomItemId  SupplierNominationsController.getPartWiseCostAnalysis
-org:viewer      GET /api/v1/supplier-nominations/:nominationId/part-wise-analysis-summary  SupplierNominationsController.getPartWiseAnalysisSummary
-org:viewer      GET /api/v1/supplier-nominations/:nominationId/rankings  SupplierNominationsController.getStoredRankings
 org:viewer      GET /api/v1/supplier-nominations/:nominationId/vendor-overall-scores/:vendorId  SupplierNominationsController.getVendorRatingOverallScores
 org:viewer      GET /api/v1/supplier-nominations/:nominationId/vendor-ratings/:vendorId  SupplierNominationsController.getVendorRatingMatrix
 org:viewer      GET /api/v1/supplier-nominations/approved-vendors/bom-part/:bomPartId  SupplierNominationsController.getApprovedVendorsByBomPart
-org:viewer      GET /api/v1/supplier-nominations/evaluations/:evaluationId/scores  SupplierNominationsController.getEvaluationScores
 org:viewer      GET /api/v1/supplier-nominations/project/:projectId  SupplierNominationsController.findByProject
 org:viewer      GET /api/v1/time-actuals/accuracy  TimeAccuracyController.study
 org:viewer      GET /api/v1/tooling-catalogs  ToolingCatalogController.list
@@ -424,8 +421,6 @@ org:member      POST /api/v1/supplier-nominations/:id/capability-scores  Supplie
 org:member      POST /api/v1/supplier-nominations/:id/complete  SupplierNominationsController.complete
 org:member      POST /api/v1/supplier-nominations/:id/vendors  SupplierNominationsController.addVendors
 org:member      POST /api/v1/supplier-nominations/:nominationId/part-cost-analyses/:bomItemId  SupplierNominationsController.initializePartWiseCostAnalysis
-org:member      POST /api/v1/supplier-nominations/:nominationId/rankings  SupplierNominationsController.storeSupplierRankings
-org:member      POST /api/v1/supplier-nominations/:nominationId/rankings/calculations  SupplierNominationsController.calculateSupplierRankings
 org:member      POST /api/v1/supplier-nominations/:nominationId/vendor-ratings/:vendorId  SupplierNominationsController.initializeVendorRatingMatrix
 org:member      POST /api/v1/tooling-costs  ToolingCostController.create
 org:member      POST /api/v1/vave-bom-analyses  VaveAiController.bomAnalysis
@@ -485,15 +480,9 @@ org:member      PUT /api/v1/remarks/:id  RemarkController.updateRemark
 org:member      PUT /api/v1/remarks/comments/:commentId  RemarkController.updateComment
 org:member      PUT /api/v1/supplier-nominations/:id  SupplierNominationsController.update
 org:member      PUT /api/v1/supplier-nominations/:id/capability-scores  SupplierNominationsController.batchUpdateCapabilityScores
-org:member      PUT /api/v1/supplier-nominations/:id/capability-scores/:criteriaId  SupplierNominationsController.updateCapabilityCriteria
 org:member      PUT /api/v1/supplier-nominations/:id/capability-scores/:criteriaId/:vendorId  SupplierNominationsController.updateCapabilityScore
-org:member      PUT /api/v1/supplier-nominations/:id/cost-analysis  SupplierNominationsController.updateCostAnalysis
-org:member      PUT /api/v1/supplier-nominations/:id/cost-analysis/:component  SupplierNominationsController.updateCostComponent
-org:member      PUT /api/v1/supplier-nominations/:id/criteria  SupplierNominationsController.updateCriteria
-org:member      PUT /api/v1/supplier-nominations/:nominationId/factor-weights  SupplierNominationsController.updateFactorWeights
 org:member      PUT /api/v1/supplier-nominations/:nominationId/part-cost-analyses/:bomItemId  SupplierNominationsController.bulkUpdatePartWiseCostAnalysis
 org:member      PUT /api/v1/supplier-nominations/:nominationId/vendor-ratings/:vendorId  SupplierNominationsController.batchUpdateVendorRatingMatrix
-org:member      PUT /api/v1/supplier-nominations/evaluation-sections/:evaluationId/:section  SupplierNominationsController.updateEvaluationSection
 org:member      PUT /api/v1/supplier-nominations/evaluations/:evaluationId  SupplierNominationsController.updateVendorEvaluation
 org:member      PUT /api/v1/supplier-nominations/evaluations/:evaluationId/scores  SupplierNominationsController.updateEvaluationScores
 org:member      PUT /api/v1/tooling-costs/:id  ToolingCostController.update
