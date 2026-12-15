@@ -48,7 +48,6 @@ import { MaterialPricesModule } from './modules/material-prices/material-prices.
 import { ModelPreviewsModule } from './modules/model-previews/model-previews.module';
 import { ManufacturingKnowledgeModule } from './modules/manufacturing-knowledge/manufacturing-knowledge.module';
 import { CostingModule } from './modules/costing/costing.module';
-import { ManufacturingRulesModule } from './modules/manufacturing-rules/manufacturing-rules.module';
 import { FxModule } from './common/fx/fx.module';
 import { QuoteRatesModule } from './common/quote-rates/quote-rates.module';
 import { LoggerModule } from './common/logger/logger.module';
@@ -125,7 +124,6 @@ import { OptionalModuleGuard } from './common/modules/optional-module';
     MaterialPricesModule,
     ManufacturingKnowledgeModule,
     CostingModule,
-    ManufacturingRulesModule,
     FxModule,
     QuoteRatesModule,
     SessionModule,
