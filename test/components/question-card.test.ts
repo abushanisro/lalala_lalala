@@ -2,7 +2,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 
-import { QuestionCard } from '@/components/features/intake/QuestionCard';
+import { QuestionCard, listOptions } from '@/components/features/intake/QuestionCard';
 import type { Answer, Entry, Question } from '@/lib/intake/conversation';
 
 type Asked = Extract<Entry, { kind: 'question' }>;
@@ -37,10 +37,29 @@ describe('a question of a build, with its answers', () => {
     expect(markup).not.toContain('<details');
   });
 
-  it('offers the whole list the question draws on, named for what it holds', () => {
-    expect(text(html())).toContain('|All 4 materials|');
-    expect(text(html({ need: { kind: 'process', part: 'bracket.pdf' } }))).toContain('|All 4 processes|');
+  it('heads the list with what it holds and how many, and shows the chosen answer in it', () => {
+    const named = text(html({ list: 'Stock Machining materials' }));
+    expect(named).toContain('|Stock Machining materials|4|');
+    // The recommended answer is chosen, and the list says so: it does not read as if nothing were chosen.
+    expect(named).toContain('|4|Aluminum 6061|');
+    expect(text(html())).toContain('|Materials|4|');                                     // a question kept before lists were named
+    expect(text(html({ need: { kind: 'process', part: 'bracket.pdf' } }))).toContain('|Processes|4|');
     expect(html({ choices: [] })).not.toContain('data-testid="question-list"');
+  });
+
+  it('shows the placeholder in the list only when nothing of the list is chosen', () => {
+    expect(text(html({ pick: null }))).toContain('|Search or choose|');
+    expect(text(html())).not.toContain('Search or choose');
+  });
+
+  it('lists the suggested answers first, in their order, then the others in the order of the list', () => {
+    expect(listOptions(QUESTION)).toEqual([
+      { value: 'Aluminum 6061', label: 'Aluminum 6061', group: 'Suggested' }, { value: 'Steel 1045', label: 'Steel 1045', group: 'Suggested' },
+      { value: 'Aluminum 7075', label: 'Aluminum 7075', group: 'Others' }, { value: 'Stainless 304', label: 'Stainless 304', group: 'Others' },
+    ]);
+    // Nothing suggested: the list as it is, with no headings. A suggestion the list does not hold is not put in it.
+    expect(listOptions({ options: [], choices: ['A', 'B'] })).toEqual([{ value: 'A', label: 'A' }, { value: 'B', label: 'B' }]);
+    expect(listOptions({ options: [{ value: 'Not in the list' }], choices: ['A'] })).toEqual([{ value: 'A', label: 'A' }]);
   });
 
   it('puts the whole list first, above the suggested answers', () => {

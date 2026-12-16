@@ -4,14 +4,27 @@ import { useId, useState } from 'react';
 
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Combobox } from '@/components/ui/combobox';
+import { Combobox, type ComboboxOption } from '@/components/ui/combobox';
 import { ConciseNote } from '@/components/ui/concise-note';
 import { CheckCircle2, Pencil, Search } from '@/components/ui/icons';
 import { Input } from '@/components/ui/input';
-import type { Answer, Entry, NeedKind, Option } from '@/lib/intake/conversation';
+import type { Answer, Entry, NeedKind, Option, Question } from '@/lib/intake/conversation';
 
-/** What the whole list a question can be answered from holds, as the picker names it. */
-const LISTED: Partial<Record<NeedKind, string>> = { grade: 'materials', process: 'processes', location: 'places' };
+/** What the whole list a question can be answered from holds, where the question does not name it itself. */
+const LISTED: Partial<Record<NeedKind, string>> = { grade: 'Materials', process: 'Processes', location: 'Places' };
+
+/**
+ * The whole list as its picker shows it: the suggested answers first, in the order they are suggested, then every other one in the
+ * list's own order. With nothing suggested it is the list as it is.
+ */
+export function listOptions(question: Pick<Question, 'options' | 'choices'>): ComboboxOption[] {
+  const suggested = question.options.map(option => option.value).filter(value => question.choices.includes(value));
+  if (suggested.length === 0) return question.choices.map(value => ({ value, label: value }));
+  return [
+    ...suggested.map(value => ({ value, label: value, group: 'Suggested' })),
+    ...question.choices.filter(value => !suggested.includes(value)).map(value => ({ value, label: value, group: 'Others' })),
+  ];
+}
 
 const ROW = 'flex items-center gap-3 rounded-xl border px-3 py-2 text-sm transition-colors';
 const MARK = 'flex h-5 w-5 shrink-0 items-center justify-center rounded-md border text-xs font-medium tabular-nums';
@@ -44,9 +57,10 @@ export function QuestionCard({ entry, onAnswer }: { entry: Extract<Entry, { kind
   const found = words.length > 0 ? question.choices.filter(choice => words.every(word => choice.toLowerCase().includes(word))).slice(0, 5) : [];
   const offered: Option[] = found.length > 0 ? found.map(value => ({ value })) : question.options;
   const typed = chosen === null && own.trim() !== '';
-  // An answer taken from the whole list that is not one of the rows above: the picker then shows it as what is chosen.
-  const picked = chosen !== null && !offered.some(option => option.value === chosen) ? chosen : null;
-  const listed = LISTED[question.need.kind] ?? 'answers';
+  // The picker shows what is chosen whenever it is one of its list; its row is marked only for an answer that is not a row below.
+  const inList = chosen !== null && question.choices.includes(chosen) ? chosen : null;
+  const picked = inList !== null && !offered.some(option => option.value === inList);
+  const listed = question.list ?? LISTED[question.need.kind] ?? 'Answers';
   const value = chosen ?? own.trim();
   const submit = async (given: Answer) => {
     setSending(true);
@@ -64,15 +78,20 @@ export function QuestionCard({ entry, onAnswer }: { entry: Extract<Entry, { kind
       </div>
       <div className="space-y-1 p-2 pt-3">
         {question.choices.length > 0 && (
-          <div className={`${ROW} py-1.5 ${rowOf(picked !== null)}`} data-testid="question-list">
-            <span aria-hidden className={marked(picked !== null)}><Search className="h-3 w-3" /></span>
-            <label htmlFor={listId} className="sr-only">Choose from all {question.choices.length} {listed}</label>
-            <Combobox
-              id={listId} options={question.choices.map(choice => ({ value: choice, label: choice }))} {...(picked !== null ? { value: picked } : {})}
-              onValueChange={next => { setChosen(next); setOwn(''); }}
-              placeholder={`All ${question.choices.length.toString()} ${listed}`} searchPlaceholder={`Search the ${listed}`} emptyText="None matches."
-              className="h-8 border-none bg-transparent px-0 shadow-none hover:bg-transparent"
-            />
+          <div data-testid="question-list">
+            <label htmlFor={listId} className="flex items-baseline gap-1.5 px-3 pb-1 text-xs font-medium text-muted-foreground">
+              {listed}<span className="font-normal tabular-nums">{question.choices.length}</span>
+            </label>
+            <div className={`${ROW} py-1.5 ${rowOf(picked)}`}>
+              <span aria-hidden className={marked(picked)}><Search className="h-3 w-3" /></span>
+              <Combobox
+                id={listId} options={listOptions(question)} {...(inList !== null ? { value: inList } : {})}
+                // Choosing the answer that is already chosen leaves it chosen: a question has one answer, not none.
+                onValueChange={next => { if (next !== '') { setChosen(next); setOwn(''); } }}
+                placeholder="Search or choose" searchPlaceholder={`Search ${listed}`} emptyText="None matches."
+                className="h-8 border-none bg-transparent px-0 font-medium shadow-none hover:bg-transparent"
+              />
+            </div>
           </div>
         )}
         {offered.map((option, i) => {
