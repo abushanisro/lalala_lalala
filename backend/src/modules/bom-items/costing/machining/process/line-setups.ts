@@ -17,7 +17,9 @@
  * A line none of whose features states how it is approached (a turned diameter, an edge, a face) has no count of its own: null. The page
  * then shows its machine's setups for the whole part, and nothing is guessed for the line.
  */
-import { clampingsOnMill, type PartSetup, type SetupApproach } from '../setup-axis-rule';
+import { clampingsOnMill, type MillAxes, type PartSetup, type SetupApproach } from '../setup-axis-rule';
+
+import type { MachineSetupPlan } from '../../../dto/cost-breakdown.dto';
 
 export interface LineSetups {
   /** The setups of the line's machine in which its features are reached. */
@@ -86,6 +88,8 @@ export function lineSetups(args: {
    * A line's row may name a feature some of whose instances the other machine makes; only the directions given here are this machine's.
    */
   machineApproaches?: readonly SetupApproach[] | null;
+  /** What the machine's record states of its axes (a 5 axis mill's tilt): a mill's clampings are counted with it. */
+  machineAxes?: MillAxes;
   /** The line the part is turned about, for a turned part. */
   turningAxis: readonly number[] | null;
   /** The angle within which two directions are one (setupAngleToleranceDeg). */
@@ -107,7 +111,7 @@ export function lineSetups(args: {
   const within = (count: number): number => (machineSetups !== null && machineSetups > 0 ? Math.min(count, machineSetups) : count);
 
   if (MILLS.has(machineClass)) {
-    const clampings = clampingsOnMill(approaches, machineClass, toleranceDeg);
+    const clampings = clampingsOnMill(approaches, machineClass, toleranceDeg, args.machineAxes);
     return clampings ? { count: within(clampings.clampings), basis: clampings.basis } : null;
   }
 
@@ -135,6 +139,23 @@ export function lineSetups(args: {
     return { count, basis: `${reached}${liveTool}` };
   }
   return null;
+}
+
+/**
+ * The setups a line its CAM programs time is cut in: those of its machine's plan that hold the programs its operations are in (a
+ * generated program cuts from one side, and a setup holds the programs of its sides). Null when the line is timed by no program, or the
+ * plan was not made from the part's programs: its features are then asked (lineSetups).
+ */
+export function camLineSetups(programs: readonly string[] | null | undefined, plan: MachineSetupPlan | null | undefined): LineSetups | null {
+  if (!programs?.length || plan?.from !== 'cam') return null;
+  const mine = new Set(programs);
+  const held = plan.setups.flatMap((setup, at) => (setup.programs.some((p) => mine.has(p)) ? [at + 1] : []));
+  if (held.length === 0) return null;
+  const all = plan.setups.length;
+  const which = held.length === all
+    ? (all === 1 ? 'the machine\'s one setup' : `each of the machine's ${String(all)} setups`)
+    : `${held.length === 1 ? 'setup' : 'setups'} ${held.join(', ')} of the machine's ${String(all)}`;
+  return { count: held.length, basis: `Its CAM operations run in ${which}: the setups that hold the programs they are in` };
 }
 
 /** "2 setups", "1 setup": a count in words. */

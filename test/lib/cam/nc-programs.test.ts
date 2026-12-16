@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { allSetups, assumedValues, partSetupSeconds, formatSeconds, generatedTotal, isCurrentGenerated, isGeneratedProgram, joinToolpaths, machineOverCam, type NcProgram, operationColour, programOnRoute, toViewer, toolAt, type Toolpath } from '@/lib/cam/nc-programs';
+import { allSetups, assumedValues, camPlanOf, type CamSetupPlan, setupGroups, workPlaneName, partSetupSeconds, formatSeconds, generatedTotal, isCurrentGenerated, isGeneratedProgram, joinToolpaths, machineOverCam, type NcProgram, operationColour, programOnRoute, toViewer, toolAt, type Toolpath } from '@/lib/cam/nc-programs';
 
 describe('an NC program on the part page', () => {
   it('times read as people read them', () => {
@@ -243,6 +243,48 @@ describe('all the generated setups as one job', () => {
     expect(joined?.bounds).toEqual({ min: [0, 0, 0], max: [12, 0, 0] });
     // In the middle of setup 2's first operation, the tool is on setup 2's path.
     expect(toolAt(joined ?? { runs: [] }, 155)?.position[0]).toBeCloseTo(10.5);
+  });
+
+  // The programs by the setups of the machine's plan (the cost summary's setupsByMachine[].plan).
+  const third = program(3, [op(0, '3', 10)], [3]);
+  const plan: CamSetupPlan = {
+    from: 'cam', basis: '3 sides to cut', assumed: null, maxTiltDeg: 120,
+    setups: [{ sides: 2, oblique: false, programs: ['model-setup-1.nc', 'model-setup-3.nc'] }, { sides: 1, oblique: true, programs: ['model-setup-2.nc'] }],
+  };
+
+  it('groups the programs by setup, each setup its work planes as one job', () => {
+    const groups = setupGroups([second, third, first], plan);
+    expect(groups?.map((g) => [g.index, g.oblique, g.job.setups.map((e) => e.program.id)])).toEqual([[1, false, ['p1', 'p3']], [2, true, ['p2']]]);
+    // A setup's values are its work planes' together, its operations numbered on within the setup.
+    expect(groups?.[0]?.job.result.totalS).toBe(150);
+    expect(groups?.[0]?.job.result.operations.map((o) => [o.index, o.setup])).toEqual([[0, 'SETUP 1'], [1, 'SETUP 1'], [2, 'SETUP 3']]);
+    expect(groups?.[0]?.job.result.generated?.tools.map((t) => t.number)).toEqual([1, 2, 3]);
+    // Played alone, a setup's toolpaths are joined with its own operation numbers.
+    const job = groups?.[0]?.job;
+    if (!job) throw new Error('no setup');
+    const joined = joinToolpaths(job.setups.map((e, i) => ({ toolpath: path(i === 0 ? 140 : 10, [0, 0, 1], i * 10), ops: e.ops })), job.result.operations);
+    expect(joined?.totalS).toBe(150);
+    // The first work plane's two operations, then the second work plane's one, numbered on.
+    expect(joined?.runs.slice(0, 3).map((r) => r.op)).toEqual([0, 1, 2]);
+    expect(joined?.runs[2]?.tStart).toBe(140);
+  });
+
+  it('is not grouped without a plan from the programs, or by a plan that does not hold exactly the programs kept', () => {
+    expect(setupGroups([first, second, third], null)).toBeNull();
+    expect(setupGroups([first, second, third], { ...plan, from: 'features' })).toBeNull();
+    expect(setupGroups([first, second], plan)).toBeNull();                                   // the plan names a program that is gone
+    expect(setupGroups([first, second, third, program(4, [op(0, '1', 5)], [1])], plan)).toBeNull(); // a program the plan does not name
+    expect(setupGroups([first, second, third], { ...plan, setups: [{ sides: 3, oblique: false, programs: ['model-setup-1.nc', 'model-setup-1.nc', 'model-setup-2.nc'] }] })).toBeNull();
+  });
+
+  it('finds the plan made from the programs among a route\'s machines, and names a work plane without its program number', () => {
+    expect(camPlanOf([{ }, { plan: { ...plan, from: 'features' } }, { plan }])).toBe(plan);
+    expect(camPlanOf([{ plan: { ...plan, from: 'features' } }])).toBeNull();
+    expect(camPlanOf(undefined)).toBeNull();
+    expect(workPlaneName('SETUP 7 - INDEXED, TILTED 90.0 DEG, TURNED 115.0 DEG')).toBe('INDEXED, TILTED 90.0 DEG, TURNED 115.0 DEG');
+    expect(workPlaneName('SETUP 1 - TOP')).toBe('TOP');
+    expect(workPlaneName('3 AXIS MILL SETUP 2 - SIDE +X')).toBe('SIDE +X');
+    expect(workPlaneName('OP 1 - FRONT')).toBe('OP 1 - FRONT');
   });
 
   it('does not join paths that are not drawn in the model\'s own coordinates', () => {

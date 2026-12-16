@@ -1,7 +1,7 @@
 import { latheMillingLines, milledFeatureRows, type LatheMillingOp } from './lathe-milling';
 import { prefixTrace, sumRuns, traceCalc, traceHasAssumption, traceInput } from './machining-trace';
 import { measuredFromDrawing } from '../../shared/core/measured-from-drawing';
-import { clampingsOnMill, type MillClampings, type SetupApproach } from '../setup-axis-rule';
+import { planSetups, type MillClampings, type SetupApproach, type SetupPlan } from '../setup-axis-rule';
 import { nominalThreadDiameterMm, unifiedThreadSize } from '../thread-size';
 import { cylindersToTurn, cylindersToTurnFromBlank, ringLabel, type BlankTurningStock, type TurnedCylinder, type TurnedRing } from './turned-diameters';
 import { selectWorkholding, type WorkholdingReference, type WorkholdingSelection } from '../workholding/workholding-selection';
@@ -22,7 +22,7 @@ import type { MachineCapability } from '../../shared/capability/machine-selectio
 import { liveToolingVerdict, type LiveToolWork } from '../capability/live-tooling';
 import type { MHRRateInput } from '../../shared/core/cost-engine';
 import { computeSustainability } from '../../shared/core/cost-engine';
-import type { CalculationTraceStep, CostSummaryDto, FeatureOp, ProcessLineCost, SourceRef } from '../../../dto/cost-breakdown.dto';
+import type { CalculationTraceStep, CostSummaryDto, FeatureOp, MachineSetupPlan, ProcessLineCost, SourceRef } from '../../../dto/cost-breakdown.dto';
 import type { MachiningCapabilityRules } from '../capability-rules';
 import { surfaceGrindTime, traverseGrindTime, type GrindingCamRules } from '../operation/grinding-time';
 import { MACHINING_REFERENCE_DOMAIN, variableSeed } from '../calculators/machining-source-refs';
@@ -229,9 +229,9 @@ export interface MachiningCostInput {
     loadTable: any[] | null; adjustmentFactor: number | null; repetitions: number | null; setups: number | null;
     /**
      * The approach directions this machine is given to cut along (setup-axis-rule.ts partSetups), with the angle within which two
-     * directions are one. A mill's clampings are read from them by its own axes (clampingsOnMill): a 3 axis mill clamps once per side,
-     * a 4 axis mill once for all the sides square to its rotary axis, a 5 axis mill once or twice. Absent, or on a machine the rule
-     * does not rank: `setups` is the number of clampings.
+     * directions are one. A mill's setups are planned from them by its own axes (planSetups): a 3 axis mill clamps once per side, a
+     * 4 axis mill once for all the sides square to its rotary axis, a 5 axis mill once for every side within its tilt of the side it
+     * is held on. Absent, or on a machine the rule does not rank: `setups` is the number of clampings.
      */
     approaches?: readonly SetupApproach[] | null; angleToleranceDeg?: number | null;
     /**
@@ -1600,13 +1600,36 @@ function sidesToCut(input: MachiningCostInput): { approaches: readonly SetupAppr
 }
 
 /**
- * The clampings this mill needs for the part, read from the sides it is cut from (sidesToCut) and its own axes (setup-axis-rule.ts
- * clampingsOnMill). Null when they are not known or the machine is not a mill the rule ranks: SETUP_COUNT and `partSetup.setups` stand.
+ * This mill's setups for the part, planned from the sides it is cut from (sidesToCut) and the machine's own axes: its class and, on a
+ * 5 axis mill, the tilt its record states (setup-axis-rule.ts planSetups). Null when the sides are not known or the machine is not a
+ * mill the rule ranks: SETUP_COUNT and `partSetup.setups` stand.
  */
-function millClampings(input: MachiningCostInput, machineClass: string): MillClampings | null {
+function millSetupPlan(input: MachiningCostInput, rate: MHRRateInput): { plan: SetupPlan; sides: NonNullable<ReturnType<typeof sidesToCut>> } | null {
   const sides = sidesToCut(input);
-  return sides ? clampingsOnMill(sides.approaches, machineClass, input.partSetup?.angleToleranceDeg ?? 0) : null;
+  const plan = sides ? planSetups(sides.approaches, rate.machineClass, input.partSetup?.angleToleranceDeg ?? 0, { maxTiltDeg: rate.maxTiltDeg }) : null;
+  return sides && plan ? { plan, sides } : null;
 }
+
+/** The plan as the route states it: each setup with the generated programs run in it (when the sides are the CAM programs'). */
+function setupPlanOf(planned: NonNullable<ReturnType<typeof millSetupPlan>>, rate: MHRRateInput): MachineSetupPlan {
+  const { plan, sides } = planned;
+  const programOf = (at: number): string | null => (sides.approaches[at] as { program?: string } | undefined)?.program ?? null;
+  return {
+    from: sides.from,
+    setups: plan.setups.map((s) => ({
+      sides: s.planes.length, oblique: s.oblique,
+      programs: s.planes.map(programOf).filter((name): name is string => name !== null),
+    })),
+    basis: plan.basis,
+    assumed: plan.assumed,
+    maxTiltDeg: rate.maxTiltDeg ?? null,
+  };
+}
+
+/** The clampings of a plan and why, with what was taken of the machine said after the reason. */
+const clampingsOf = (plan: SetupPlan): MillClampings => (
+  { clampings: plan.setups.length, basis: plan.assumed ? `${plan.basis} (${plan.assumed})` : plan.basis }
+);
 
 export function componentLoadRow(rows: any[] | null | undefined, weightKg: number, maxDimMm: number): any | null {
   return [...(rows ?? [])]
@@ -1632,16 +1655,16 @@ function computePartSetupLine(
     inputStep('Feature tool axes', null, why, 'CAD: the tool axes of the part\'s machined features (setup-axis-rule.ts)'),
     resultStep('Setups', null, value, 'One setup per side the tool axes need, at least one'),
   ]);
-  // On a mill the rule ranks, the clampings its own axes need for those sides (clampingsOnMill): what the operator loads and turns over.
+  // On a mill the rule ranks, the clampings its own axes need for those sides (planSetups): what the operator loads and turns over.
   const clampingsRef = (found: MillClampings): SourceRef => calculationRef('Setups', [
     inputStep('Sides to cut', null, sides?.approaches.length ?? found.clampings, sides?.from === 'cam'
-      ? 'CAM: the side each of the part\'s generated setups is cut from'
+      ? 'CAM: the side each of the part\'s generated programs is cut from'
       : 'CAD: the approach directions of the part\'s machined features given to this machine (setup-axis-rule.ts)'),
     resultStep('Setups', null, found.clampings, found.basis),
   ]);
   const seeds: Record<string, CalcSeed> = {
     'Setups': clamp
-      ? { value: clamp.clampings, source: `${sides?.from === 'cam' ? 'CAM setups' : 'CAD'} and the machine's axes: ${clamp.basis}`, ref: clampingsRef(clamp) }
+      ? { value: clamp.clampings, source: `${sides?.from === 'cam' ? 'CAM programs' : 'CAD'} and the machine's axes: ${clamp.basis}`, ref: clampingsRef(clamp) }
       : ps.setups != null && ps.setups > 0
         ? { value: ps.setups, source: 'CAD: setups the feature tool axes need', ref: setupsRef(ps.setups, `${ps.setups} side${ps.setups === 1 ? '' : 's'} to cut`) }
         : { value: 1, source: 'Assumption: one setup (the CAD analysis carries no feature tool axes)', ref: setupsRef(1, 'none on the analysis (re-analyse the part for its tool axes)') },
@@ -2850,9 +2873,10 @@ function millingCostSummary(
   // Real per-machine mhr_records.setup_time_hr, else not costed — see
   // resolveSetupMinutes() (no per-operation machining_reference_data table
   // analogous to Sheet Metal's sm_lookup_op_setup_time exists yet).
-  // The setups of the route: the clampings this mill's own axes need for the sides it is given, read from the part (millClampings).
+  // The setups of the route: the clampings this mill's own axes need for the sides it is given, read from the part (millSetupPlan).
   // SETUP_COUNT's figure per class stands only when the part's sides were not read.
-  const clamp = millClampings(input, machineClass);
+  const planned = millSetupPlan(input, mhrRate);
+  const clamp = planned ? clampingsOf(planned.plan) : null;
   const setupCount = clamp?.clampings ?? SETUP_COUNT[machineClass];
   // The workholder of each setup, chosen first: the batch's setup is the larger of the machine's own and the first holder's install.
   const held = workholdingOf(input, machineClass, mhrRate, clamp?.clampings ?? input.partSetup?.setups ?? setupCount, null);
@@ -3333,6 +3357,7 @@ function millingCostSummary(
     ratesSource: RATES_SOURCE_LABEL,
     sustainability,
     setupCount,
+    ...(planned ? { setupPlan: setupPlanOf(planned, mhrRate) } : {}),
     ...held,
     materialRemoval: {
       billetWeightKg,

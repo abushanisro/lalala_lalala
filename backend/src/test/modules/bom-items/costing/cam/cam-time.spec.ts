@@ -262,11 +262,43 @@ describe('the CAM time sets the milled part\'s machining cost on every capable m
     resultOf(top).generated = { axis: [0, 0, 1] };
     resultOf(side).generated = { axis: [0.5, 0, 0.866025] };
     expect(must(camTimeOf([top, side]), 'the CAM time').approaches).toEqual([
-      { axis: [0, 0, 1], principal: true }, { axis: [0.5, 0, 0.866025], principal: false },
+      { axis: [0, 0, 1], principal: true, program: 'model-setup-1.nc', name: null },
+      { axis: [0.5, 0, 0.866025], principal: false, program: 'model-setup-2.nc', name: null },
     ]);
     resultOf(side).generated = {};
     expect(must(camTimeOf([top, side]), 'the CAM time').approaches).toEqual([]);
     expect(must(camTimeOf([program('shop.nc', 600, [['ROUGH', 600]])]), 'the shop CAM time').approaches).toEqual([]);
+  });
+
+  it('a side is one of the part\'s own by the frame its program is planned in, however the part lies in its model', () => {
+    // A part modelled leaning: its top is along no axis of the model, and is its top all the same; an indexed side along an axis is not.
+    const top = program('model-setup-1-top.nc', 600, [['ROUGH', 600]]);
+    const indexed = program('model-setup-2-indexed.nc', 60, [['DRILL', 60]]);
+    resultOf(top).generated = { axis: [0.6, 0, 0.8], frame: 'top', setup: 'SETUP 1 - TOP', setupIndex: 1 };
+    resultOf(indexed).generated = { axis: [1, 0, 0], frame: 'indexed', setup: 'SETUP 2 - INDEXED', setupIndex: 2 };
+    expect(must(camTimeOf([top, indexed]), 'the CAM time').approaches).toEqual([
+      { axis: [0.6, 0, 0.8], principal: true, program: 'model-setup-1-top.nc', name: 'SETUP 1 - TOP' },
+      { axis: [1, 0, 0], principal: false, program: 'model-setup-2-indexed.nc', name: 'SETUP 2 - INDEXED' },
+    ]);
+    // A drawing's faces, and the model planner's sides, are the part's own; a side turned between them is not.
+    const frames = ['front', 'side -Y', 'side TURNED 45 DEG'].map((frame, i) => {
+      const p = program(`drawing-setup-${String(i + 1)}.nc`, 60, [['DRILL', 60]]);
+      resultOf(p).generated = { axis: [0, 1, 0], frame, setupIndex: i + 1 };
+      return p;
+    });
+    expect(must(camTimeOf(frames), 'the CAM time').approaches.map((a) => a.principal)).toEqual([true, true, false]);
+  });
+
+  it('lists the programs, their operations and their sides in the order they are run: setup 10 after setup 9, not after setup 1', () => {
+    const made = (n: number) => {
+      const p = program(`model-setup-${String(n)}-side.nc`, 60, [[`ROUGH ${String(n)}`, 60]]);
+      resultOf(p).generated = { axis: [0, 0, 1], frame: 'indexed', setupIndex: n };
+      return p;
+    };
+    const cam = must(camTimeOf([made(10), made(2), made(1), made(9)]), 'the CAM time');
+    expect(cam.programs).toEqual(['model-setup-1-side.nc', 'model-setup-2-side.nc', 'model-setup-9-side.nc', 'model-setup-10-side.nc']);
+    expect(cam.operations.map((o) => o.name)).toEqual(['ROUGH 1', 'ROUGH 2', 'ROUGH 9', 'ROUGH 10']);
+    expect(cam.approaches.map((a) => a.program)).toEqual(cam.programs);
   });
 
   it('what the programs leave uncut but the generation estimated is costed: milling in the mill\'s own line (user ask 2026-12-12), EDM at the EDM rate', () => {

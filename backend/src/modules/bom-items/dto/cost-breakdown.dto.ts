@@ -685,8 +685,32 @@ export interface VacuumCastingBreakdown {
   estimates: string[];
 }
 
-/** One machine of a milled route and the setups (clampings of the part) it takes there. */
-export interface RouteMachineSetups { machineClass: string; label: string; setups: number }
+/**
+ * A mill's setups for the part, planned from the machine's own axes (setup-axis-rule.ts planSetups): each clamping with the sides cut in
+ * it. What puts a setup's operations together: a generated program cuts from one side, and a setup holds the programs of its sides.
+ */
+export interface MachineSetupPlan {
+  /** Where the sides were read from: the part's generated CAM programs, or its features' tool axes. */
+  from: 'cam' | 'features';
+  /** The setups in the order they are run. */
+  setups: {
+    /** The sides of the part cut in this clamping. */
+    sides: number;
+    /** The generated programs run in it, by file name, in the order they are run; empty when the sides are the features'. */
+    programs: string[];
+    /** The part is held on a side that is not one of its own perpendicular sides (an angle fixture). */
+    oblique: boolean;
+  }[];
+  /** Why there are that many setups, in words. */
+  basis: string;
+  /** What was taken of the machine that its record does not state (a 5 axis mill's tilt); null when nothing was. */
+  assumed: string | null;
+  /** The tilt the machine's record states (degrees, mhr_records.specs.max_tilt_angle_deg); null when it states none. */
+  maxTiltDeg: number | null;
+}
+
+/** One machine of a milled route and the setups (clampings of the part) it takes there, with its plan where one was made. */
+export interface RouteMachineSetups { machineClass: string; label: string; setups: number; plan?: MachineSetupPlan }
 
 export interface CostSummaryDto {
   // Scenario readiness gate — explicitly false when required inputs are missing.
@@ -758,6 +782,8 @@ export interface CostSummaryDto {
    * machines adds both (setupsByMachine).
    */
   setupCount?: number;
+  /** A mill's setups as planned from its own axes, each with the sides (and the generated programs) of that clamping: what `setupCount` counts. Absent where the sides were not read. */
+  setupPlan?: MachineSetupPlan;
   /** The route's machines in the order they work, each with the setups it takes: a mill's clampings, a lathe's chuckings. One entry for a route made on one machine. */
   setupsByMachine?: RouteMachineSetups[];
   /**

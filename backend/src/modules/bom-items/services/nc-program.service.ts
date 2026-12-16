@@ -28,7 +28,8 @@ export { GENERATED_PREFIX };
 /** A kept program as the setups' toolpaths are read from it (NcProgramService.toolpaths). */
 interface ToolpathRow {
   id: string; file_name: string; storage_path: string; kind: 'mill' | 'lathe'; machine: NcMachine;
-  result: { generated?: { setup_index?: number } | null } | null;
+  /** `setupIndex`: the program's place among the part's generated programs, as it is kept (generateNow). */
+  result: { generated?: { setupIndex?: number } | null } | null;
 }
 
 /** The spindle speed generated programs are held to when the machine record states none. */
@@ -373,7 +374,7 @@ export class NcProgramService {
     if (error) throw new InternalServerErrorException(`The part's NC programs could not be read: ${error.message}`);
     const rows = (data as ToolpathRow[])
       .filter((r) => r.kind === 'mill' && isGeneratedProgram(r.file_name) && r.result?.generated)
-      .sort((a, b) => (a.result?.generated?.setup_index ?? 0) - (b.result?.generated?.setup_index ?? 0));
+      .sort((a, b) => (a.result?.generated?.setupIndex ?? 0) - (b.result?.generated?.setupIndex ?? 0));
     if (rows.length === 0) return { toolpaths: [] };
     const read: { row: ToolpathRow; bytes: Buffer }[] = [];
     for (const row of rows) read.push({ row, bytes: await this.download(row.storage_path, 'the NC program') });

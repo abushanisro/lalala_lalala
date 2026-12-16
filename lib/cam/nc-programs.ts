@@ -175,6 +175,59 @@ export function allSetups(programs: readonly NcProgram[], routeMachines?: readon
 }
 
 /**
+ * A mill's setups for the part as its cost plans them from the machine's own axes (the cost summary's setupsByMachine[].plan, backend
+ * setup-axis-rule.ts planSetups): each clamping with the generated programs run in it. A generated program cuts the part from one side (a
+ * work plane); a setup holds the work planes its machine reaches in one clamping, so their operations are that setup's.
+ */
+export interface CamSetupPlan {
+  /** Where the sides were read from: the part's generated programs, or its features' tool axes (then no program is named). */
+  from: 'cam' | 'features';
+  setups: { sides: number; programs: string[]; oblique: boolean }[];
+  /** Why there are that many setups, in words. */
+  basis: string;
+  /** What was taken of the machine that its record does not state; null when nothing was. */
+  assumed: string | null;
+  maxTiltDeg: number | null;
+}
+
+/** The plan among a route's machines that names the part's generated programs, or null: nothing is then said of setups from the programs. */
+export function camPlanOf(machines: readonly { plan?: CamSetupPlan | null }[] | null | undefined): CamSetupPlan | null {
+  return (machines ?? []).map((m) => m.plan).find((plan): plan is CamSetupPlan => plan?.from === 'cam') ?? null;
+}
+
+/** A work plane's name: its program's without the number it was generated under ("SETUP 7 - INDEXED, TILTED 90.0 DEG" is "INDEXED, TILTED 90.0 DEG"). */
+export function workPlaneName(title: string): string {
+  return title.replace(/^(?:.*\b)?SETUP \d+\s*-\s*/i, '').trim() || title;
+}
+
+/** One setup of the plan: the generated programs (work planes) cut in that clamping, and their values, operations and tools together. */
+export interface SetupGroup {
+  /** The setup's number on its machine, from 1. */
+  index: number;
+  oblique: boolean;
+  /** Its work planes as one job (allSetups of its programs): what plays when the setup is played alone. */
+  job: { result: NcTime; setups: SetupEntry[] };
+}
+
+/**
+ * The part's generated programs by the setups of its machine's plan, in the plan's order. Null when there is no plan from the programs,
+ * or it does not hold exactly the programs given (the cost was worked out from an earlier generation): they are then listed as they are.
+ */
+export function setupGroups(
+  programs: readonly NcProgram[], plan: CamSetupPlan | null | undefined, routeMachines?: readonly { label: string }[] | null,
+): SetupGroup[] | null {
+  if (plan?.from !== 'cam') return null;
+  const generated = programs.filter((p) => p.result.generated);
+  const byFile = new Map(generated.map((p) => [p.fileName, p]));
+  const named = plan.setups.flatMap((s) => s.programs);
+  if (generated.length === 0 || named.length !== generated.length || new Set(named).size !== named.length || named.some((file) => !byFile.has(file))) return null;
+  return plan.setups.flatMap((s, at) => {
+    const job = allSetups(s.programs.flatMap((file) => { const p = byFile.get(file); return p ? [p] : []; }), routeMachines);
+    return job ? [{ index: at + 1, oblique: s.oblique, job }] : [];
+  });
+}
+
+/**
  * The toolpaths of all the setups as one, played one setup after another in machine time: each setup's runs start where the one before
  * ends, carry the spindle direction of their own setup, and name the operation by its index in allSetups' joined list (`operations`,
  * in that order). Every path must be drawn in the model's own coordinates (a generated program's), so the setups land on the part where
