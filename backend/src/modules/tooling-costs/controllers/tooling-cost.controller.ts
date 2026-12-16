@@ -70,26 +70,6 @@ export class ToolingCostController {
   }
 
   /**
-   * Get single tooling cost by ID
-   */
-  @OrgRole('viewer')
-  @Get(':id')
-  @ApiOperation({ summary: 'Get tooling cost by ID' })
-  @ApiResponse({
-    status: 200,
-    description: 'Returns single tooling cost',
-    type: ToolingCostResponseDto,
-  })
-  @ApiResponse({ status: 404, description: 'Tooling cost not found' })
-  async findOne(
-    @Param('id') id: string,
-    @CurrentUser('id') userId: string,
-    @AccessToken() accessToken: string,
-  ): Promise<ToolingCostResponseDto> {
-    return this.toolingCostService.findOne(id, userId, accessToken);
-  }
-
-  /**
    * Create new tooling cost
    */
   @Post()

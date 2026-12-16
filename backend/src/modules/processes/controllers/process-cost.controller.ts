@@ -88,32 +88,6 @@ export class ProcessCostController {
   }
 
   /**
-   * Get single process cost by ID
-   */
-  @OrgRole('viewer')
-  @Get(':id')
-  @ApiOperation({ summary: 'Get process cost by ID' })
-  @ApiResponse({
-    status: 200,
-    description: 'Returns single process cost record',
-    type: ProcessCostResponseDto,
-  })
-  @ApiResponse({ status: 404, description: 'Process cost not found' })
-  async findOne(
-    @Param('id') id: string,
-    @CurrentUser('id') userId: string,
-    @AccessToken() accessToken: string,
-  ): Promise<ProcessCostResponseDto> {
-    try {
-      this.logger.log(`Fetching process cost ${id} for user ${userId}`);
-      return await this.processCostService.findOne(id, userId, accessToken);
-    } catch (error) {
-      this.logger.error(`Failed to fetch process cost ${id}: ${error.message}`, error.stack);
-      throw error;
-    }
-  }
-
-  /**
    * Create new process cost
    */
   @Post()

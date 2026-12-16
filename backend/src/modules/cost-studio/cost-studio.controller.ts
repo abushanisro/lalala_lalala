@@ -1,7 +1,7 @@
 import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Post, Query, Res, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 
-import { CostChangeService, type CheckpointView, type CostChangeResult } from './cost-change.service';
+import { CostChangeService, type CostChangeResult } from './cost-change.service';
 import { CostStudioService } from './cost-studio.service';
 import { CostChangeDto, RestoreCheckpointDto } from './dto/cost-change.dto';
 import { StudioTurnDto } from './dto/studio-turn.dto';
@@ -107,13 +107,6 @@ export class CostStudioFeaturesController {
 @Controller({ path: 'cost-studio-checkpoints', version: '1' })
 export class CostStudioCheckpointsController {
   constructor(private readonly changes: CostChangeService) {}
-
-  @Get()
-  @OrgRole('viewer')
-  @ApiOperation({ summary: "A part's changes made from the chat, the newest first (at most 20, kept 30 days)." })
-  list(@Query('bomItemId', ParseUUIDPipe) bomItemId: string, @CurrentUser() user: { id: string }, @AccessToken() token: string): Promise<CheckpointView[]> {
-    return this.changes.checkpoints(bomItemId, { userId: user.id, token });
-  }
 
   @Post(':id/restorations')
   @HttpCode(200) // the outcome of the undo, answered in full

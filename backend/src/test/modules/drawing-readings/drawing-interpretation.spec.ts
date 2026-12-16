@@ -214,7 +214,7 @@ describe('DrawingInterpretationService', () => {
     const create = jest.fn();
     const { it: interpreting, open } = service(create);
     const sheetOf = jest.spyOn(interpreting, 'sheetOf');
-    await expect(interpreting.interpret({ buffer: PNG }, caller)).resolves.toMatchObject({ status: 'not_vector', sheetVersion: null });
+    await expect(interpreting.interpretSheet({ buffer: PNG }, caller).then((r) => r.result)).resolves.toMatchObject({ status: 'not_vector', sheetVersion: null });
     expect(sheetOf).not.toHaveBeenCalled();
     expect(open).not.toHaveBeenCalled();
   });
@@ -222,7 +222,7 @@ describe('DrawingInterpretationService', () => {
   it('says not_vector when the engine finds nothing to point at, without spending on the model', async () => {
     const { it: interpreting, open } = service(jest.fn());
     jest.spyOn(interpreting, 'sheetOf').mockResolvedValue({ version: 'sheet_v1', status: 'not_vector', reason: 'The page has no text to read.', pages: 1 });
-    await expect(interpreting.interpret({ buffer: PDF }, caller)).resolves.toEqual({ status: 'not_vector', reason: 'The page has no text to read.', sheetVersion: 'sheet_v1' });
+    await expect(interpreting.interpretSheet({ buffer: PDF }, caller).then((r) => r.result)).resolves.toEqual({ status: 'not_vector', reason: 'The page has no text to read.', sheetVersion: 'sheet_v1' });
     expect(open).not.toHaveBeenCalled();
   });
 
@@ -230,7 +230,7 @@ describe('DrawingInterpretationService', () => {
     const create = jest.fn().mockResolvedValue(answered(JSON.stringify(disc())));
     const { it: interpreting, open, close } = service(create);
     jest.spyOn(interpreting, 'sheetOf').mockResolvedValue(sheet());
-    const got = await interpreting.interpret({ buffer: PDF }, caller);
+    const got = (await interpreting.interpretSheet({ buffer: PDF }, caller)).result;
     expect(open).toHaveBeenCalledWith(caller, 'drawing_extraction');
     const request = create.mock.calls[0][0];
     expect(request.model).toBe(DRAWING_READING_MODEL);
@@ -245,14 +245,14 @@ describe('DrawingInterpretationService', () => {
   it('answers 502 when the model gives no interpretation, and still closes the session', async () => {
     const { it: interpreting, close } = service(jest.fn().mockResolvedValue(answered('not json')));
     jest.spyOn(interpreting, 'sheetOf').mockResolvedValue(sheet());
-    await expect(interpreting.interpret({ buffer: PDF }, caller)).rejects.toBeInstanceOf(BadGatewayException);
+    await expect(interpreting.interpretSheet({ buffer: PDF }, caller)).rejects.toBeInstanceOf(BadGatewayException);
     expect(close).toHaveBeenCalled();
   });
 
   it('refuses to send the drawing where files stay on this server', async () => {
     const { it: interpreting, open } = service(jest.fn(), false);
     jest.spyOn(interpreting, 'sheetOf').mockResolvedValue(sheet());
-    await expect(interpreting.interpret({ buffer: PDF }, caller)).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(interpreting.interpretSheet({ buffer: PDF }, caller)).rejects.toBeInstanceOf(ForbiddenException);
     expect(open).not.toHaveBeenCalled();
   });
 });

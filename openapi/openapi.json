@@ -17795,48 +17795,6 @@
           "Child Part Costs"
         ]
       },
-      "get": {
-        "description": "Retrieve a single child part cost record with recalculated values",
-        "operationId": "ChildPartCostController_findOne_v1",
-        "parameters": [
-          {
-            "description": "Child part cost record ID (UUID)",
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ChildPartCostResponseDto"
-                }
-              }
-            },
-            "description": "Child part cost retrieved successfully"
-          },
-          "401": {
-            "description": "Unauthorized"
-          },
-          "404": {
-            "description": "Child part cost not found"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Get child part cost by ID",
-        "tags": [
-          "Child Part Costs"
-        ]
-      },
       "put": {
         "description": "Update an existing child part cost record with automatic recalculation",
         "operationId": "ChildPartCostController_update_v1",
@@ -18176,35 +18134,6 @@
         ]
       }
     },
-    "/api/v1/cost-studio-checkpoints": {
-      "get": {
-        "operationId": "CostStudioCheckpointsController_list_v1",
-        "parameters": [
-          {
-            "in": "query",
-            "name": "bomItemId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "A part's changes made from the chat, the newest first (at most 20, kept 30 days).",
-        "tags": [
-          "Cost studio"
-        ]
-      }
-    },
     "/api/v1/cost-studio-checkpoints/{id}/restorations": {
       "post": {
         "operationId": "CostStudioCheckpointsController_restore_v1",
@@ -18322,26 +18251,6 @@
         ]
       }
     },
-    "/api/v1/drawing-dfm-reports": {
-      "post": {
-        "operationId": "DfmController_drawingReports_v1",
-        "parameters": [],
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "The 2D DFM report of a drawing reading (`reading`, as the drawing reader returns it) for each process group in `processGroups`: findings with severity, evidence, confidence and a recommendation, every check with its outcome (checks that need the 3D model are \"unavailable\"), and what the drawing leaves missing or in conflict. Nothing is created.",
-        "tags": [
-          "DFM"
-        ]
-      }
-    },
     "/api/v1/drawing-readings": {
       "post": {
         "operationId": "DrawingReadingsController_read_v1",
@@ -18386,35 +18295,6 @@
           }
         ],
         "summary": "Where a part's geometry comes from: native (its own CAD model), reconstructed (built from its drawing: verified or approved, with the build and the approver), or drawing_only.",
-        "tags": [
-          "Drawing readings"
-        ]
-      }
-    },
-    "/api/v1/drawing-readings/parts/{id}/interpretation": {
-      "post": {
-        "operationId": "DrawingReadingsController_interpretPart_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Interpret a 3D-less part's stored PDF drawing by the ids of its sheet: views, body form, and the printed dimensions of each feature, with what an engineer must review.",
         "tags": [
           "Drawing readings"
         ]
@@ -20940,43 +20820,6 @@
           "Process Costs"
         ]
       },
-      "get": {
-        "operationId": "ProcessCostController_findOne_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProcessCostResponseDto"
-                }
-              }
-            },
-            "description": "Returns single process cost record"
-          },
-          "404": {
-            "description": "Process cost not found"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Get process cost by ID",
-        "tags": [
-          "Process Costs"
-        ]
-      },
       "put": {
         "operationId": "ProcessCostController_update_v1",
         "parameters": [
@@ -22326,43 +22169,6 @@
           }
         ],
         "summary": "Delete procured part cost",
-        "tags": [
-          "Procured Parts Costs"
-        ]
-      },
-      "get": {
-        "operationId": "ProcuredPartsCostController_findOne_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProcuredPartsCostResponseDto"
-                }
-              }
-            },
-            "description": "Returns single procured part cost"
-          },
-          "404": {
-            "description": "Procured part cost not found"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Get procured part cost by ID",
         "tags": [
           "Procured Parts Costs"
         ]
@@ -24477,43 +24283,6 @@
           }
         ],
         "summary": "Delete raw material cost",
-        "tags": [
-          "Raw Material Costs"
-        ]
-      },
-      "get": {
-        "operationId": "RawMaterialCostController_findOne_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/RawMaterialCostResponseDto"
-                }
-              }
-            },
-            "description": "Returns single raw material cost"
-          },
-          "404": {
-            "description": "Raw material cost not found"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Get raw material cost by ID",
         "tags": [
           "Raw Material Costs"
         ]
@@ -27676,43 +27445,6 @@
           }
         ],
         "summary": "Delete tooling cost",
-        "tags": [
-          "Tooling Costs"
-        ]
-      },
-      "get": {
-        "operationId": "ToolingCostController_findOne_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ToolingCostResponseDto"
-                }
-              }
-            },
-            "description": "Returns single tooling cost"
-          },
-          "404": {
-            "description": "Tooling cost not found"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Get tooling cost by ID",
         "tags": [
           "Tooling Costs"
         ]

@@ -48,10 +48,6 @@ export class DrawingInterpretationService {
     return classedPages(pdf);
   }
 
-  async interpret(file: { buffer: Buffer }, caller: AiCaller): Promise<DrawingInterpretationResult> {
-    return (await this.interpretSheet(file, caller)).result;
-  }
-
   /** The interpretation and the sheet it names (the solid is built from both); `sheet` is null when the drawing is not a vector PDF. */
   async interpretSheet(file: { buffer: Buffer }, caller: AiCaller): Promise<{ result: DrawingInterpretationResult; sheet: ReadSheet | null }> {
     // A solid is never built from a picture of a drawing: only a vector PDF's own sizes can be pointed at.

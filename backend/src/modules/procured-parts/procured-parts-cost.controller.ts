@@ -70,26 +70,6 @@ async findAll(
   }
 
   /**
-   * Get single procured part cost by ID
-   */
-  @OrgRole('viewer')
-  @Get(':id')
-  @ApiOperation({ summary: 'Get procured part cost by ID' })
-  @ApiResponse({
-    status: 200,
-    description: 'Returns single procured part cost',
-    type: ProcuredPartsCostResponseDto,
-  })
-  @ApiResponse({ status: 404, description: 'Procured part cost not found' })
-  async findOne(
-    @Param('id') id: string,
-    @CurrentUser('id') userId: string,
-    @AccessToken() accessToken?: string,
-  ): Promise<ProcuredPartsCostResponseDto> {
-    return this.procuredPartsCostService.findOne(id, userId, accessToken);
-  }
-
-  /**
    * Create new procured part cost
    */
   @Post()

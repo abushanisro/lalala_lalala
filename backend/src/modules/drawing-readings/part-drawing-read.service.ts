@@ -1,6 +1,5 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 
-import { DrawingInterpretationService, type DrawingInterpretationResult } from './drawing-interpretation.service';
 import { DrawingReadingsService, type DrawingSizesResult } from './drawing-readings.service';
 import { BOMItemsService } from '../bom-items/bom-items.service';
 import { FeatureToleranceService } from '../bom-items/services/feature-tolerance.service';
@@ -22,7 +21,6 @@ export class PartDrawingReadService {
     private readonly files: FileStorageService,
     private readonly tolerances: FeatureToleranceService,
     private readonly reanalysis: BomItemReanalysisService,
-    private readonly interpretations: DrawingInterpretationService,
   ) {}
 
   /** Both readings, kept, then the measurement: the part's Refresh when its drawing was never read, or was read by an older reader. */
@@ -45,15 +43,6 @@ export class PartDrawingReadService {
     const kept = await this.tolerances.keepMachiningReading(id, await this.readings.readMachining({ buffer }, caller, view), caller.accessToken);
     await this.reanalysis.reanalyze(id, caller.userId, caller.accessToken);
     return kept;
-  }
-
-  /**
-   * The part's drawing sheet, read by the engine and interpreted by id (stage 2 of a solid from the drawing). Nothing is kept and nothing is
-   * built yet: the answer says what the solid would be made from and what an engineer must look at first.
-   */
-  async interpret(id: string, caller: AiCaller): Promise<DrawingInterpretationResult> {
-    const { buffer } = await this.drawingOf(id, caller);
-    return this.interpretations.interpret({ buffer }, caller);
   }
 
   /** The overall size the part most likely has, worked out from its stored drawing: offered when costing it again asks for its size. */
