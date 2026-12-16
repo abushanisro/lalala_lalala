@@ -3383,8 +3383,11 @@ export function ProcessCostDialog({
                         <Label>Machine</Label>
                         {filteredMHR.length > 0 ? (
                           <>
+                          {/* The machine and, on the same row, the rate the line is costed with and its pencil (as the labour rate below):
+                              HR Rates' own, or the person's for this line. */}
+                          <div className="flex flex-wrap items-center gap-2">
                           <Select value={selectedMHRId} onValueChange={(v) => { setSelectedMHRId(v); setUserOverrodeMHR(true); setOwnMachineRate(null); setOwnLabourRate(null); }}>
-                            <SelectTrigger>
+                            <SelectTrigger className="min-w-48 flex-1">
                               <SelectValue placeholder="Select machine" />
                             </SelectTrigger>
                             <SelectContent>
@@ -3396,6 +3399,12 @@ export function ProcessCostDialog({
                               ))}
                             </SelectContent>
                           </Select>
+                          {!isNonMachineOperation && hrMachineRate > 0 && (
+                            <span className="shrink-0 text-sm">
+                              <ManualRateField name="machine rate" hrRateUsd={hrMachineRate} ownRateUsd={ownMachineRate} onChange={setOwnMachineRate} currencySymbol={currencySymbol} conversionRate={conversionRate} />
+                            </span>
+                          )}
+                          </div>
                           {/* Where the applied rate comes from, stated plainly — so a
                               reference machine literally named "Default" reads as the
                               category's real work center, not as a system fallback. */}
@@ -3404,13 +3413,6 @@ export function ProcessCostDialog({
                               Rate source: HR Rates — {mhrCategoryOf(selectedMHR)} · {selectedMHR.machineName}
                               {selectedMHR.location ? ` (${selectedMHR.location})` : ''} · MHR {currencySymbol}{(resolveMhrUsdRate(selectedMHR) * conversionRate).toFixed(2)}/hr
                             </p>
-                          )}
-                          {/* The rate the line is costed with, with a pencil: HR Rates' own, or the person's for this line. */}
-                          {!isNonMachineOperation && hrMachineRate > 0 && (
-                            <div className="flex flex-wrap items-center gap-2 text-sm">
-                              <span className="text-muted-foreground">Machine rate</span>
-                              <ManualRateField name="machine rate" hrRateUsd={hrMachineRate} ownRateUsd={ownMachineRate} onChange={setOwnMachineRate} currencySymbol={currencySymbol} conversionRate={conversionRate} />
-                            </div>
                           )}
                           {/* This machine's own record is from a different location than the
                               current Digital Factory — a deliberate cross-location selection
