@@ -43,10 +43,21 @@ describe('a question of a build, with its answers', () => {
     expect(html({ choices: [] })).not.toContain('data-testid="question-list"');
   });
 
-  it('shows the first sentence of the hint, with the rest one click away', () => {
+  it('puts the whole list first, above the suggested answers', () => {
+    const markup = html();
+    expect(markup.indexOf('data-testid="question-list"')).toBeGreaterThan(-1);
+    expect(markup.indexOf('data-testid="question-list"')).toBeLessThan(markup.indexOf('Aluminum 6061'));
+  });
+
+  it('says nothing on how to answer a question that has a list to search', () => {
     const markup = text(html());
-    expect(markup).toContain('|The drawing names no material.');
-    expect(markup).not.toContain('These are suggested: choose one');
+    expect(markup).not.toContain('The drawing names no material.');
+    expect(markup).not.toContain('These are suggested');
+  });
+
+  it('keeps the hint of a question answered only by typing or choosing, its first sentence shown', () => {
+    const markup = text(html({ choices: [], hint: 'The drawing does not state it. Say the size in your own words.' }));
+    expect(markup).toContain('|The drawing does not state it.');
   });
 
   it('still takes an answer typed by the person', () => {
