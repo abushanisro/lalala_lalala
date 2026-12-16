@@ -1,6 +1,6 @@
 import { MAX_CAD_FILE_BYTES } from '../../common/upload-limits';
 
-import { checkUpload, convertibleFormatOf, drawingsBeforePartsMessage, isParasolidName, isStlName, looksLikeParasolid, looksLikeStl, noStepFilesMessage, skipReason } from './check-upload';
+import { checkUpload, convertibleFormatOf, drawingsBeforePartsMessage, isParasolidName, looksLikeParasolid, looksLikeStl, noStepFilesMessage, skipReason } from './check-upload';
 
 const STEP = Buffer.from('ISO-10303-21;\nHEADER;');
 const ZIP = Buffer.concat([Buffer.from([0x50, 0x4b, 0x03, 0x04]), Buffer.alloc(30)]);
@@ -39,8 +39,7 @@ describe('checkUpload', () => {
     expect(checkUpload('Bracket.STL', binary)).toEqual({ ok: true, kind: 'stl' });
     expect(checkUpload('bracket.stl', text)).toEqual({ ok: true, kind: 'stl' });
     expect(looksLikeStl(STEP)).toBe(false);
-    expect(isStlName('a/b/Bracket.STL')).toBe(true);
-    expect(isStlName('bracket.step')).toBe(false);
+    expect(convertibleFormatOf('a/b/Bracket.STL')).toBe('stl');
     expect(['gear.x_t', 'gear.X_B', 'gear.stl', 'gear.step', 'gear.sldprt'].map(convertibleFormatOf)).toEqual(['parasolid', 'parasolid', 'stl', null, null]);
   });
 
