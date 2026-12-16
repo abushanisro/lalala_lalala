@@ -49,7 +49,7 @@ describe('the Postgres image', () => {
 
   it('the scripts a restore depends on are among them', () => {
     const files = new Set(sameMajor.map(({ file }) => file))
-    for (const file of ['backend/scripts/baseline-dump.sh', 'backend/scripts/baseline-load.sh', 'backend/scripts/restore-check.sh', 'infra/onprem/customer-database.sh', '.github/workflows/ops.yml']) {
+    for (const file of ['backend/scripts/baseline-dump.sh', 'backend/scripts/baseline-load.sh', 'backend/scripts/restore-check.sh', '.github/workflows/ops.yml']) {
       expect(files.has(file), file).toBe(true)
     }
   })

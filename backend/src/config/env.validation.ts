@@ -184,7 +184,7 @@ class EnvironmentVariables {
   /**
    * Whether a file (a drawing as a PDF, a picture) may be sent to the AI service. 'false': no request that carries one leaves this
    * server, whatever feature makes it; the AI then works from text only (part names, measurements, questions). An installation on a
-   * customer's own server sets 'false' until the customer has authorized sending their drawings (docker-compose.onprem.yml).
+   * customer's own server sets 'false' until the customer has authorized sending their drawings.
    */
   @IsString()
   @IsOptional()
