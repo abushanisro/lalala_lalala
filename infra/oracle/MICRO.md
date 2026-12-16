@@ -25,19 +25,17 @@ infra/oracle/micro-deploy.sh status
 ```
 Check: `GET /api/health/ready` inside the backend container answers 200 with database and cadEngine "up".
 
-## Releases (after the cutover, this replaces mac-prod.sh)
+## Releases
 `infra/oracle/micro-release.sh <git-ref>` (settings in `~/.emithran/micro.env`; `DRY_RUN=1` prints the plan after read-only checks). It builds the amd64
 images from `git archive <ref>`, ships only what changed, keeps what runs now as `good-<old sha>`, runs the release's migrations through an encrypted SSH
 forward, updates the engines then the web tier (each waits for its health checks), and checks the public site. Any failure after the images were shipped
 puts the last good images back by itself. Postgres and the tunnel connector are never restarted by a release.
 
-## Cutover (about 5 minutes of downtime; do it at a quiet hour)
-`APP_HOST=<ip> infra/oracle/micro-cutover.sh` (run on the old host; `DRY_RUN=1` first prints every step). It stops the old connector FIRST, then the
-old backend and frontend, copies the database one last time (`RESET=1 micro-db.sh`, proven table by table), starts the new backend, frontend and
-connector, and checks the public URL. If any step or the public checks fail it rolls back by itself.
-
-Why the order: the tunnel connector (`cloudflared`, same token on both hosts) decides which copy of the data the public sees. Two at once would split
-traffic between an old and a new copy.
+## Moving hosts
+Production moved from the developer Mac to these servers on 2026-11-11. For a later move (to the ARM server), keep the order that move used: stop the
+old tunnel connector FIRST, then the old backend and frontend, copy the database one last time (`RESET=1 micro-db.sh`, proven table by table), then
+start the new backend, frontend and connector, and check the public URL. The tunnel connector (`cloudflared`, same token on both hosts) decides which
+copy of the data the public sees; two at once would split traffic between an old and a new copy.
 
 ## Rollback (seconds)
 The old host's containers are stopped, never removed. On the app server `docker stop emithran-prd-cloudflared-1`, then on the old host `docker start`
