@@ -307,39 +307,25 @@ describe('a milled part with no feature data: faced, bulk milled, drilled and bo
   });
 });
 
-describe('RM Composition Analysis: the raw material lot\'s composition checked on the XRF work centre (the workbook\'s sheet)', () => {
-  const XRF = rate(15.2794, { machineClass: 'xrf_analyzer' as any, machineName: 'Handheld XRF Alloy Analyzer' });
-  const xrfOf = (r: ReturnType<typeof computeMillingCostSummary>) => r.processLines.find((l) => l.process === 'RM Composition Analysis');
-
-  it('is 60 s a lot shared over the batch, on the XRF analyzer\'s rate, with no setup', () => {
-    // 60 s over the batch of 60 = 1 s a part; at 15.2794 an hour, 0.004244.
-    const line = xrfOf(computeMillingCostSummary(milledInput({ xrfRate: XRF }), mc('3_axis_mill')))!;
-    expect(line.cycleTimeMin * 60).toBeCloseTo(1, 4); // a line keeps its cycle to the stored four decimals of a second
-    expect(line.runCost).toBeCloseTo(15.2794 / 3600, 6);
-    expect(line).toMatchObject({ setupCost: 0, machineClass: 'xrf_analyzer', machineName: 'Handheld XRF Alloy Analyzer' });
-    // The material checked is the whole part's: its row in the process tree lights the whole part.
-    expect(line.actsOnWholePart).toBe(true);
-    expect(line.calculationTrace!.find((s) => s.fieldName === 'Time per Lot')!.value).toBe(60);
+// The owner's word of 2026-12-16: a machined route holds the operations of the reference's operation lists only. A raw material lot's
+// composition check (the workbook's RM Composition Analysis sheet, on an XRF analyzer) is none of them, and is not a line.
+describe('a machined route has no RM Composition Analysis line', () => {
+  it('holds no such line', () => {
+    const r = computeMillingCostSummary(milledInput(), mc('3_axis_mill'));
+    expect(r.processLines.map((l) => l.process)).not.toContain('RM Composition Analysis');
+    expect(r.processLines.some((l) => l.machineClass === ('xrf_analyzer' as never))).toBe(false);
   });
+});
 
-  it('a large batch keeps its sub-second share: 60 s over 25 000 parts is 0.0024 s a part, costed and saved, never "no cycle time"', () => {
-    // FusionComponent (batch 25 000): four decimals of a minute (0.006 s) rounded 0.0024 s to 0, and Apply saved a not-costed line.
-    const r = computeMillingCostSummary(milledInput({ xrfRate: XRF, batchSize: 25000 }), mc('3_axis_mill'));
-    const line = xrfOf(r)!;
-    expect(line.cycleTimeMin * 60).toBeCloseTo(0.0024, 9);
-    expect(line.runCost).toBeCloseTo((0.0024 / 3600) * 15.2794, 9);
-    expect(line.totalCost).toBeGreaterThan(0);
-    expect(findRouteDataGaps([line])).toEqual([]);
-  });
-
-  it('a share below the stored precision (0.00005 s) is still too small to save, and says so', () => {
-    const r = computeMillingCostSummary(milledInput({ xrfRate: XRF, batchSize: 2_000_000 }), mc('3_axis_mill'));
-    // 60 / 2 000 000 = 0.00003 s rounds to 0.0000 s at the column's scale.
-    expect(findRouteDataGaps([xrfOf(r)!]).map((g) => g.reason)).toEqual(['no cycle time was resolved for this operation, so it cannot be costed or persisted']);
-  });
-
-  it('a quote given no XRF work centre (a sheet metal part\'s) has no such line', () => {
-    expect(xrfOf(computeMillingCostSummary(milledInput(), mc('3_axis_mill')))).toBeUndefined();
+// The part is loaded and clamped before anything is cut on it: Part Setup is the first line of the machine it is set up on.
+describe('Part Setup is the first line of the machine', () => {
+  it('comes before the milling, drilling and tapping lines of the same machine', () => {
+    const names = computeMillingCostSummary(milledInput(), mc('3_axis_mill')).processLines.map((l) => l.process);
+    const setup = names.indexOf('Part Setup');
+    if (setup < 0) return; // a route whose calculators give no part setup has no such line: nothing to order
+    const cut = names.findIndex((n) => /Mill|Drilling|Tapping/.test(n));
+    expect(cut).toBeGreaterThanOrEqual(0);
+    expect(setup).toBeLessThan(cut);
   });
 });
 

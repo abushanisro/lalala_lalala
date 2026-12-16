@@ -143,11 +143,6 @@ export interface MachiningCostInput {
   tappingRate: MHRRateInput;
   deburrRate: MHRRateInput;
   inspectionRate: MHRRateInput; // CMM / inspection station — carries amortized MHR when a DB record exists
-  /**
-   * The XRF analyzer that checks each raw material lot's composition (class xrf_analyzer, migration 1145): the RM Composition Analysis
-   * line. Absent: a caller that quotes no raw material lot of its own (a sheet metal part's inspection), and no such line.
-   */
-  xrfRate?: MHRRateInput;
   // Surface treatment callout from the drawing / coating field ("Type III Hardcoat
   // Black Anodize"); null when the part has none.
   surfaceTreatment: string | null;
@@ -2600,29 +2595,6 @@ function computeInspectionLine(
   return run.sec != null ? withToolCost(line, toolJobsOf(calculators, 'Inspection', run), workbook, inspectionRate, warnings) : line;
 }
 
-// ── RM Composition Analysis (the machining workbook's sheet of that name) ─────
-// Each raw material lot's composition checked on an XRF analyzer: 60 s a lot, shared over the parts the lot makes. The lot is the batch.
-// On the XRF work centre of HR Rates (class xrf_analyzer, migration 1145), its machine and labour rate; no setup of its own.
-function computeRmCompositionLine(
-  xrfRate: MHRRateInput,
-  batchSize: number,
-  calculators: MachiningCalculators | null | undefined,
-  warnings: string[],
-  processIdentityByMachineClass?: Record<string, { processGroup: string; processRoute: string; operation: string }>,
-): ProcessLineCost {
-  const batch = Math.max(batchSize, 1);
-  const run = runMachiningCalculator(calculators, 'RM Composition Analysis', {
-    'Lot Size': { value: batch, source: 'BOM: the batch size, one raw material lot (the workbook\'s lot is its part volume)', ref: BATCH_SIZE_REF },
-  });
-  if (run.missing.length > 0) warnings.push(`RM Composition Analysis not priced — missing real input: ${run.missing.join('; ')}.`);
-  const cycleMin = (run.sec ?? 0) / 60;
-  const line = makeLine('RM Composition Analysis', 0, (cycleMin / 60) * xrfRate.rate, cycleMin, xrfRate, processIdentityByMachineClass, {
-    setupTimeMin: 0, setupTimeSource: 'none',
-  });
-  // The material checked is the whole part's: the step is of no one feature, and its row in the process tree lights the whole part.
-  return { ...withRun(line, run, []), actsOnWholePart: true };
-}
-
 // Surface treatment is now in its own module to avoid circular dep with cost-engine.ts.
 import { computeSurfaceTreatmentLine } from '../../shared/process/cost-surface-treatment';
 export { computeSurfaceTreatmentLine };
@@ -3095,6 +3067,8 @@ function millingCostSummary(
   // What the programs leave uncut that a cutter still fits is this machine's work too: its estimated time is in this line, each
   // estimate a step of its own after the programs' (one line for the mill, not a second one of estimates beside it).
   const leftToMill = estimatedMilling(cam);
+  // Where the mill's own lines start in the route: its Part Setup goes there, before everything cut in that setup (below).
+  const machiningStartsAt = processLines.length;
   const millLineMin = cncMillingMin + estimatedMinutes(leftToMill);
   if (millLineMin > 0 || millLacks.length > 0) {
     const setup = millSetup.take(cncMillingMin, true);
@@ -3158,8 +3132,10 @@ function millingCostSummary(
   }
 
   // ── Part Setup (load, unload, reorient: on the machine, in its setup) ─────
+  // The machine's first line (the owner's word, 2026-12-16): the part is loaded and clamped before anything is cut on it. It is
+  // worked out here, after the milling and drilling lines whose setup it shares, and placed before them.
   const partSetupLine = computePartSetupLine(input, mhrRate, billetWeightKg, warnings, millSetup.take, clamp);
-  if (partSetupLine) processLines.push(partSetupLine);
+  if (partSetupLine) processLines.splice(machiningStartsAt, 0, partSetupLine);
 
   // ── Tapping ───────────────────────────────────────────────────────────────
   const threadCount = threads.reduce((s, t) => s + t.count, 0);
@@ -3307,8 +3283,6 @@ function millingCostSummary(
     input.inspectedFeatures ?? [], inspectionRate, batchSize,
     input.machiningCalculators, warnings, input.processIdentityByMachineClass, input.workbook, matClass,
   ));
-  // ── The raw material lot's composition check (XRF) ─────────────────────────
-  if (input.xrfRate) processLines.push(computeRmCompositionLine(input.xrfRate, batchSize, input.machiningCalculators, warnings, input.processIdentityByMachineClass));
 
   warnings.push(...missingOperatorLabourWarnings(processLines));
   // The sum of the unrounded lines (see r2). The minutes keep two decimals, the cost summary's time contract (applyPersistedRouteToSummary).
@@ -4255,8 +4229,6 @@ function turningCostSummary(
     input.inspectedFeatures ?? [], inspectionRate, batchSize,
     input.machiningCalculators, warnings, input.processIdentityByMachineClass, input.workbook, matClass,
   ));
-  // ── The raw material lot's composition check (XRF) ─────────────────────────
-  if (input.xrfRate) processLines.push(computeRmCompositionLine(input.xrfRate, batchSize, input.machiningCalculators, warnings, input.processIdentityByMachineClass));
 
   warnings.push(...missingOperatorLabourWarnings(processLines));
   // The sum of the unrounded lines (see r2). The minutes keep two decimals, the cost summary's time contract (applyPersistedRouteToSummary).
