@@ -20,7 +20,7 @@ Work that a maintainer would merge without a second round: small, root-cause, pr
 
 Run what CI runs, not a subset. CI runs the whole suite, so a pass on the touched modules only is not a pass.
 
-- **Backend**, from `backend/`: `npx tsc --noEmit -p tsconfig.json && npm run openapi:check && npm run engine-build:check && npm run check:rls && npm run check:electronics-memory && npx jest`
+- **Backend**, from `backend/`: `npx tsc --noEmit -p tsconfig.json && npm run openapi:check && npm run api-reference:check && npm run engine-build:check && npm run check:rls && npm run check:electronics-memory && npx jest`
 - **Frontend**, from the root: `npm run type-check && npm run lint && npm run check:boundary && npm test`, then open the changed page in a browser.
 - **A migration:** its SQL test, `bash backend/test/sql/run.sh <name>`.
 - **The CAD engine:** its tests run in the production image; say so if they were left to CI.
@@ -37,13 +37,14 @@ Run what CI runs, not a subset. CI runs the whole suite, so a pass on the touche
 
 ## Read the reference for the area you touch
 
-Each file is a checklist mapped to this stack, with the sources it was checked against. Read the one that applies, not all three.
+Each file is a checklist mapped to this stack, with the sources it was checked against. Read the one that applies, not all of them.
 
 | The change touches | Read |
 |---|---|
 | A route, guard, DTO, upload, session, error response, Next.js server code, or an AI feature | [references/security.md](references/security.md) |
 | A migration, policy, view, database function, cache, or a query through the privileged client | [references/database.md](references/database.md) |
 | A dependency, lockfile, Dockerfile or CI workflow | [references/supply-chain.md](references/supply-chain.md) |
+| A generated file (routes, OpenAPI, engine stamp, snapshots), a merge conflict, or a branch behind `develop` | [references/generated-files.md](references/generated-files.md) |
 
 ## Cleaning up and removing code
 

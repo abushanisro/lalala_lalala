@@ -581,11 +581,6 @@ Every route of the public API, grouped by resource. Generated from the reviewed 
 |---|---|---|---|
 | PUT | `/api/v1/production-materials/:materialId/status` | member | ProductionPlanningController.updateMaterialStatus |
 
-## production-process-templates
-
-| Method | Path | Access | Handler |
-|---|---|---|---|
-
 ## production-processes
 
 | Method | Path | Access | Handler |
@@ -838,10 +833,6 @@ Every route of the public API, grouped by resource. Generated from the reviewed 
 | GET | `/api/v1/vendors/:vendorId/equipment` | viewer | VendorsController.findEquipment |
 | POST | `/api/v1/vendors/equipment` | member | VendorsController.createEquipment |
 | DELETE | `/api/v1/vendors/equipment/:id` | member | VendorsController.removeEquipment |
-| PUT | `/api/v1/vendors/equipment/:id` | member | VendorsController.updateEquipment" |
+| PUT | `/api/v1/vendors/equipment/:id` | member | VendorsController.updateEquipment |
 | POST | `/api/v1/vendors/imports` | member | VendorsController.uploadCsv |
 | POST | `/api/v1/vendors/matches` | member | VendorsController.matchForPart |
-
----
-
-432 routes in 51 resources.
