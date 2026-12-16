@@ -63,6 +63,11 @@ export interface StoredNcProgram {
       tools?: { number?: number | string | null; kind?: string | null; label?: string | null; diameter_mm?: number | null; teeth?: number | null }[] | null;
       version?: string | null; unreachedPct?: number | null; holes?: { drilled?: number; found?: number; tapped?: number } | null; warnings?: string[] | null;
       notGenerated?: string[] | null; estimated?: CamEstimate[] | null;
+      /**
+       * What each operation of the program is, in the order it runs them (cad-engine cam/generate.py _stated, cam-gen-22): the machining
+       * catalog's operation, and the model's faces it cuts where it is of faces. One entry for each of `operations` above, in step.
+       */
+      operations?: { operation?: string | null; faces?: number[] | null }[] | null;
       /** The setup's name as generated ("SETUP 1 - TOP", "OP 1 - FRONT", "LIVE TOOL 1 - SIDE +X"). */
       setup?: string | null;
       /** The side of the part the setup is cut from: its tool axis, from the part to the spindle (cad-engine cam/generate.py _approach). */
@@ -89,6 +94,11 @@ export interface CamEstimate {
   /** The model's faces the work is on, where it is of faces (inside corners): the line lights them. */
   faceIds?: number[];
   /**
+   * The machining catalog's operation a milled estimate is, as the planner states it (cam-gen-22): milling that is estimated is costed
+   * under the same operation as milling that is cut. Absent for an EDM's burn, and for an estimate kept before it was stated.
+   */
+  operation?: CamCatalogOperation;
+  /**
    * The cut a wire EDM makes of it (inside corners open at both ends, cam-gen-16): each group of corners with the wire's path across
    * one and the thickness it cuts through, and the openings the wire is threaded through. The wire machine's own table times it.
    */
@@ -109,6 +119,38 @@ export interface CamOperation {
   cutSec?: number;
   /** The tool it is cut with, where the program's generation lists its tools; null for the shop's own program, which names none. */
   tool?: CamTool | null;
+  /**
+   * The machining catalog's operation it is, as its planner states it (CAM_CATALOG_OPERATIONS); null for a program that states none (the
+   * shop's own, or one generated before cam-gen-22).
+   */
+  operation?: CamCatalogOperation | null;
+  /** The model's faces it cuts, where its planner states them (a hole's wall, a 3D surface, an edge); empty otherwise. */
+  faceIds?: number[];
+}
+
+/**
+ * The operations of the machining catalog a generated milling operation can be (cad-engine cam/catalog.py MILL_OPERATIONS; a test keeps
+ * the two lists one, and each name in the catalog for a 3, 4 and 5 axis mill: memory/Machining/operations_full__operations.csv).
+ */
+export const CAM_CATALOG_OPERATIONS = [
+  'Facing', 'Rough Milling', 'General Mill Finishing', 'Corner Picking', 'Contouring', 'Chamfer Milling', 'Rounding', 'Finish Dovetail Milling',
+  'Center Drilling', 'Drilling', 'Pecking', 'Rough Boring', 'Finish Boring', 'Reaming', 'Tapping',
+] as const;
+export type CamCatalogOperation = (typeof CAM_CATALOG_OPERATIONS)[number];
+const KNOWN_OPERATION: ReadonlySet<string> = new Set(CAM_CATALOG_OPERATIONS);
+
+/**
+ * What a program's planner states of its operations, by their place in the program: used only when it states one for each timed
+ * operation (a list of another length is of another program, and nothing is read from it). A name that is not the catalog's is not taken.
+ */
+function statedOf(result: NonNullable<StoredNcProgram['result']>): ({ operation: CamCatalogOperation | null; faceIds: number[] } | null)[] {
+  const timed = result.operations ?? [];
+  const stated = result.generated?.operations;
+  if (!Array.isArray(stated) || stated.length !== timed.length) return timed.map(() => null);
+  return stated.map((s) => ({
+    operation: typeof s.operation === 'string' && KNOWN_OPERATION.has(s.operation) ? (s.operation as CamCatalogOperation) : null,
+    faceIds: Array.isArray(s.faces) ? s.faces.filter((f): f is number => Number.isInteger(f) && f >= 0) : [],
+  }));
 }
 
 export interface CamTime {
@@ -162,9 +204,11 @@ function estimatesOf(list: readonly CamEstimate[] | null | undefined): CamEstima
       const faces = (e as { face_ids?: unknown }).face_ids;
       const faceIds = Array.isArray(faces) ? faces.filter((f): f is number => Number.isInteger(f)) : [];
       const wire = wireCutOf((e as { wire?: unknown }).wire);
+      const operation = (e as { operation?: unknown }).operation;
       return {
         what: String(e.what), minutes: e.minutes, process: e.process, basis: String(e.basis ?? ''),
         ...(faceIds.length > 0 ? { faceIds } : {}), ...(wire ? { wire } : {}),
+        ...(typeof operation === 'string' && KNOWN_OPERATION.has(operation) ? { operation: operation as CamCatalogOperation } : {}),
       };
     });
 }
@@ -216,12 +260,17 @@ export function camTimeOf(rows: readonly StoredNcProgram[]): CamTime | null {
     const result = p.result;
     if (!result) continue;
     let inOps = 0;
-    for (const o of result.operations ?? []) {
+    const stated = statedOf(result);
+    for (const [at, o] of (result.operations ?? []).entries()) {
       const name = (o.label ?? '').trim() || (o.tool ? `Tool ${o.tool}` : 'Operation');
       const line = lineOfOperation(name);
       const timeSec = seconds(o.total_s);
       inOps += timeSec;
-      operations.push({ name, program: p.file_name, line, timeSec, holes: Math.max(0, Math.round(Number(o.holes) || 0)), ...cutOf(result, o) });
+      const said = stated[at];
+      operations.push({
+        name, program: p.file_name, line, timeSec, holes: Math.max(0, Math.round(Number(o.holes) || 0)), ...cutOf(result, o),
+        ...(said ? { operation: said.operation, faceIds: said.faceIds } : {}),
+      });
       if (line === 'tap') tapSec += timeSec;
       else if (line === 'drill') drillSec += timeSec;
       else millSec += timeSec;

@@ -40,7 +40,8 @@ interface EngineGeneration {
   material_group: string;
   tools: unknown[];
   /** Each setup's program, with the side of the part it is cut from (its tool axis, from the part to the spindle; a lathe op states none). */
-  programs: { name: string; frame: string; axis?: number[] | null; gcode: string }[];
+  /** `operations`: what each operation of the program is, in the order it runs them (cad-engine cam/generate.py _stated). */
+  programs: { name: string; frame: string; axis?: number[] | null; gcode: string; operations?: { operation?: string | null; faces?: number[] | null }[] | null }[];
   stock_mm: number[];
   volumes_mm3: Record<string, number>;
   unreached_pct: number;
@@ -225,6 +226,8 @@ export class NcProgramService {
         unreachedPct: generation.unreached_pct, holes: generation.holes, assumptions, warnings: generation.warnings,
         notGenerated: generation.not_generated ?? [],
         estimated: generation.estimated ?? [],
+        // What each operation of this program is: the catalog's operation and the model's faces it cuts, in the order it runs them.
+        operations: program.operations ?? null,
         fingerprint: camFingerprint(item),
       };
       timed.push({ file, result });

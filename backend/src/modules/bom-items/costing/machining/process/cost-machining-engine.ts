@@ -2152,7 +2152,11 @@ function camTimeOfLine(cam: CamTime, kind: CamOperation['line'], calculatorMin: 
     source: cam.source,
     programs: [...cam.programs],
     machineName: cam.machineName,
-    operations: camOperationsOf(cam, kind).map(({ name, program, timeSec, holes, cutSec, tool }) => ({ name, program, timeSec, holes, cutSec, tool })),
+    operations: camOperationsOf(cam, kind).map(({ name, program, timeSec, holes, cutSec, tool, operation, faceIds }) => ({
+      name, program, timeSec, holes, cutSec, tool,
+      // What the planner states of it: the catalog's operation, and the model's faces it cuts (a program that states none: neither).
+      ...(operation ? { operation } : {}), ...(faceIds?.length ? { faceIds } : {}),
+    })),
     calculatorMin: calculatorMin > 0 ? calculatorMin : null,
     unreachedPct: cam.unreachedPct,
   };
