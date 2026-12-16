@@ -62,7 +62,7 @@ services:
         NEXT_PUBLIC_MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-50}
         # The Auth0 company SSO connection behind the "Sign in with SSO" button (it must be enabled for this app in Auth0). Blank: no button.
         NEXT_PUBLIC_AUTH0_SSO_CONNECTION: ${NEXT_PUBLIC_AUTH0_SSO_CONNECTION:-}
-        # Which modules and process groups this deployment offers (see env/onprem.env.example). Blank: everything.
+        # Which modules and process groups this deployment offers (see env/README.md). Blank: everything.
         NEXT_PUBLIC_DISABLED_MODULES: ${DISABLED_MODULES:-}
         NEXT_PUBLIC_PROCESS_GROUPS: ${PROCESS_GROUPS:-}
     environment:

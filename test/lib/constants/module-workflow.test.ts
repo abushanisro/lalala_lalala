@@ -1,6 +1,3 @@
-import fs from 'node:fs'
-import path from 'node:path'
-
 import { describe, expect, it } from 'vitest'
 
 import {
@@ -14,9 +11,8 @@ import {
 import { disabledModuleOfPath, parseDisabledModules } from '@/lib/features/modules'
 
 const none = parseDisabledModules('')
-// What the on-premises template switches off: the trimmed installation this was written for.
-const templateLine = fs.readFileSync(path.resolve(process.cwd(), 'env/onprem.env.example'), 'utf8').split('\n').find((l) => l.startsWith('DISABLED_MODULES='))
-const trimmed = parseDisabledModules((templateLine ?? '').slice('DISABLED_MODULES='.length))
+// A trimmed deployment: the modules a costing-only installation switches off.
+const trimmed = parseDisabledModules('benchmarks,vave,vendors,supplier-evaluation,supplier-nomination,production-planning,quality-control,project-reports,database-viewer')
 const ids = (modules: { id: string }[]) => modules.map((m) => m.id)
 
 describe('the manufacturing workflow strip', () => {

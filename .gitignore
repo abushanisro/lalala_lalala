@@ -44,10 +44,7 @@ lerna-debug.log*
 .env.test.local
 /backend/.env
 /env/*.env
-# The nightly backup's working copy on a customer's server (infra/onprem/backup.sh)
-/backup-work/
-# What only one customer's server needs in its compose project, and the release it runs (infra/onprem/compose.sh, release.sh)
-/env/onprem.compose.yml
+# The release a server runs (infra/oracle release scripts)
 /.release-sha
 /backend/.env.local
 /backend/.env.development
