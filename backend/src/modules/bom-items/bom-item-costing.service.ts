@@ -3009,7 +3009,7 @@ export class BomItemCostingService {
         // generic (Sheet-Metal-sourced) deburring class when it's actually
         // on file for this location — see preferRealRate()'s own doc comment.
         deburrRate: preferRealRate(mhrRates.manualDeburr, mhrRates.deburring),
-        inspectionRate: preferRealRate(mhrRates.machiningInspection, mhrRates.inspection), xrfRate: mhrRates.xrf,
+        inspectionRate: preferRealRate(mhrRates.machiningInspection, mhrRates.inspection),
         surfaceTreatment: null,
         surfaceTreatmentDbRate,
         // memory/Machining inspection (inspection-reference.ts): the reference values and the holes it inspects.
@@ -9636,7 +9636,7 @@ export class BomItemCostingService {
       finishedWeightKg,
       // Same preference as getCostSummary — must match line for line.
       deburrRate:           preferRealRate(mhrRates.manualDeburr, mhrRates.deburring),
-      inspectionRate:       preferRealRate(mhrRates.machiningInspection, mhrRates.inspection), xrfRate: mhrRates.xrf,
+      inspectionRate:       preferRealRate(mhrRates.machiningInspection, mhrRates.inspection),
       surfaceTreatment:     null,
       surfaceTreatmentDbRate: surfaceTreatmentDbRate ?? null,
       inspectedFeatures:    inspectedOccurrences(fg?.feature_graph_v2?.features as any),
@@ -10415,7 +10415,7 @@ export class BomItemCostingService {
       finishedWeightKg,
       // Same preference as getCostSummary — must match line for line.
       deburrRate:           preferRealRate(mhrRates.manualDeburr, mhrRates.deburring),
-      inspectionRate:       preferRealRate(mhrRates.machiningInspection, mhrRates.inspection), xrfRate: mhrRates.xrf,
+      inspectionRate:       preferRealRate(mhrRates.machiningInspection, mhrRates.inspection),
       surfaceTreatment:     null,
       surfaceTreatmentDbRate: surfaceTreatmentDbRate ?? null,
       inspectedFeatures:    inspectedOccurrences(fg?.feature_graph_v2?.features as any),
