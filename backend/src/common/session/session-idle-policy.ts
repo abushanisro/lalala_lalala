@@ -1,5 +1,3 @@
-import { decodeJwtPayload } from '../database/jwt-payload';
-
 /**
  * The inactivity-timeout rule, in one place.
  *
@@ -42,10 +40,4 @@ export function sessionDeadline(
   if (lastJobAt === null) return idleDeadline;
   const jobDeadline = Math.min(lastJobAt + policy.jobGraceMs, idleDeadline + policy.jobExtensionMaxMs);
   return Math.max(idleDeadline, jobDeadline);
-}
-
-/** The session id carried in an access token's claims, or null. */
-export function sessionIdFromAccessToken(token: string): string | null {
-  const sessionId = decodeJwtPayload(token)?.session_id;
-  return typeof sessionId === 'string' && sessionId ? sessionId : null;
 }
