@@ -14,7 +14,7 @@ interface Stored {
   bends: Array<{ level: number; flange_before_mm: number }>;
   features: Array<Record<string, unknown>>;
 }
-const svc = new AutoFillService({} as never, {} as never, {} as never) as unknown as Priv;
+const svc = new AutoFillService({} as never, {} as never) as unknown as Priv;
 
 // The engine's measurement of a 100 x 40 C channel, 1000 long, t 2, inner radii 3 (cad-engine/test/test_roll_form_measurements.py).
 const channel = {

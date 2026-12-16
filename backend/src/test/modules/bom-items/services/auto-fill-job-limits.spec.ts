@@ -10,7 +10,7 @@ import { AutoFillService } from '../../../../modules/bom-items/services/auto-fil
 interface Priv { analyzeAndSuggest: jest.Mock }
 
 function service(): { svc: AutoFillService; analyse: jest.Mock } {
-  const svc = new AutoFillService({} as never, {} as never, {} as never);
+  const svc = new AutoFillService({} as never, {} as never);
   const analyse = jest.fn();
   (svc as unknown as Priv).analyzeAndSuggest = analyse;
   return { svc, analyse };

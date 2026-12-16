@@ -1,7 +1,6 @@
 import { BadRequestException, Injectable, InternalServerErrorException, Logger, NotFoundException, Optional, ServiceUnavailableException, UnprocessableEntityException } from '@nestjs/common';
 import { ModuleRef } from '@nestjs/core';
 
-import { FeatureToleranceService } from './feature-tolerance.service';
 import { FileStorageService } from './file-storage.service';
 import { DatabaseService } from '../../../common/database/database.service';
 import { DEFAULT_CAD_ENGINE_URL } from '../../../common/engine-urls';
@@ -11,7 +10,7 @@ import { BOMItemsService } from '../bom-items.service';
 import { camFingerprint } from '../analysis-status';
 import { camThreadsOf, type CamRouteWork, type CamThread } from '../costing/cam/cam-threads';
 import { camPrecisionOf, type CamPrecision } from '../costing/cam/cam-precision';
-import { DRAWING_PREFIX, GENERATED_PREFIX, isGeneratedProgram, type MachineTiming, type StoredNcProgram } from '../costing/cam/cam-time';
+import { GENERATED_PREFIX, isGeneratedProgram, type MachineTiming, type StoredNcProgram } from '../costing/cam/cam-time';
 import { cuttingGroupOf, maxSpindleRpm, spindlePowerKw } from '../costing/cam/cutting-group';
 import { NC_PROGRAM_EXTENSIONS, ncKindOf, ncMachineFingerprint, ncMachineOf, type NcKind, type NcMachine } from '../costing/cam/nc-machine';
 
@@ -25,7 +24,7 @@ const NC_TIMES_MAX_BYTES = 4 * NC_PROGRAM_MAX_BYTES;
 
 /** Reading the model and planning every setup: a large part is a few minutes of the engine's time. */
 const GENERATE_TIMEOUT_MS = 300_000;
-export { DRAWING_PREFIX, GENERATED_PREFIX };
+export { GENERATED_PREFIX };
 /** A kept program as the setups' toolpaths are read from it (NcProgramService.toolpaths). */
 interface ToolpathRow {
   id: string; file_name: string; storage_path: string; kind: 'mill' | 'lathe'; machine: NcMachine;
@@ -110,7 +109,6 @@ export class NcProgramService {
     private readonly bomItems: BOMItemsService,
     private readonly files: FileStorageService,
     private readonly database: DatabaseService,
-    private readonly drawings: FeatureToleranceService,
     @Optional() private readonly moduleRef?: ModuleRef,
   ) {}
 

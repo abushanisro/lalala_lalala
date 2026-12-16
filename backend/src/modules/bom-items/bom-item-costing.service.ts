@@ -128,7 +128,7 @@ import { rawMaterialPricePerKg } from './costing/shared/core/material-location-p
 import { checkMachineCapability } from './costing/shared/capability/machine-capability';
 import type { CapabilityCheck as MachineCapabilityCheck, PartGeometryForCapability } from './costing/shared/capability/machine-capability';
 import type { CuttingProcessContext, CuttingProcessResult } from './costing/shared/core/manufacturing-process.types';
-import { getProcessLabelForClass, getEnginesForFamily, getRouteCoreProcessClasses, ROUTE_ID_FOR_CLASS, ROUTE_LABEL_FOR_CLASS } from './costing/shared/core/manufacturing-process-registry';
+import { getProcessLabelForClass, getEnginesForFamily, ROUTE_ID_FOR_CLASS, ROUTE_LABEL_FOR_CLASS } from './costing/shared/core/manufacturing-process-registry';
 // Platform Architecture Remediation Phase 1 (engine registry unification,
 // Rule 8) — getRouteComparison()'s Press Brake/Deburring/Hole Extrusion/
 // Tapping lines now call the exact same registered engines
@@ -167,8 +167,7 @@ import type { CapabilityCheck, MachineCandidate, MachineRecommendation, MachineS
 import { convertSelectionRates } from './costing/shared/capability/machine-selection/rate-from-candidate';
 import { benchStepsFor } from './costing/machining/bench-steps';
 import { ExchangeRateService, RateSnapshot } from '../../common/exchange-rate/exchange-rate.service';
-import { CADAnalysisService } from './services/cad-analysis.service';
-import { RateResolutionService } from './services/rate-resolution.service';
+import type { RateResolutionService } from './services/rate-resolution.service';
 import { CalculatorCatalogService } from './services/calculator-catalog.service';
 import { MaterialResolutionService } from './services/material-resolution.service';
 import { MachineDiscoveryService, type MachiningRouteRole } from './services/machine-discovery.service';
@@ -482,7 +481,6 @@ import { BOMItemsService } from './bom-items.service';
 import { boundedFeatureCount } from './feature-graph-bounds';
 import { MachineRateService } from './services/machine-rate.service';
 import { CostOverridesService } from './services/cost-overrides.service';
-import { GdtAnalysisService } from './services/gdt-analysis.service';
 import { NestingCostService } from './services/nesting-cost.service';
 
 /**
@@ -579,15 +577,12 @@ export class BomItemCostingService {
     private readonly items: BOMItemsService,
     private readonly rates: MachineRateService,
     private readonly overrides: CostOverridesService,
-    private readonly gdt: GdtAnalysisService,
     private readonly nesting: NestingCostService,
     private readonly databaseService: DatabaseService,
     private readonly inspectionKnowledge: InspectionKnowledgeService,
     private readonly smLookup: SheetMetalLookupService,
     private readonly machiningLookup: MachiningLookupService,
     private readonly exchangeRateService: ExchangeRateService,
-    private readonly cadAnalysisService: CADAnalysisService,
-    private readonly rateResolutionService: RateResolutionService,
     private readonly calculatorCatalogService: CalculatorCatalogService,
     private readonly materialResolutionService: MaterialResolutionService,
     private readonly machineDiscoveryService: MachineDiscoveryService,
@@ -2832,16 +2827,8 @@ export class BomItemCostingService {
       });
     const {
       materialCostPerKg, materialDensityKgM3, materialSource, utsMpa, shearStrengthMpa, utsSource, materialRecord,
-      meltingTempC, moldTempC, ejectionTempC, specificHeatMeltJgC, thermalConductivityMeltWMK, densityOfMeltKgM3, materialType, stockForm, matlState, clampProperties,
+      densityOfMeltKgM3, materialType, clampProperties,
     } = resolvedMaterial;
-    // Real per-grade Injection Molding thermal properties (Phase 1
-    // materials-data foundation, 2026-09-02) — same resolved material row as
-    // materialCostPerKg/materialDensityKgM3 above, never a second lookup.
-    // Harmless (unused) for every non-Injection-Molding-family quote.
-    const realResinInputs = {
-      meltingTempC, moldTempC, ejectionTempC, specificHeatMeltJgC, thermalConductivityMeltWMK, densityOfMeltKgM3,
-    };
-
     const costOverrides = await this.overrides.fetchCostOverrides(id, accessToken, location);
 
     const physics = {
@@ -2920,7 +2907,6 @@ export class BomItemCostingService {
       // machinabilityRating from machining_features.material_machinability or raw_materials.
       const matClass = detectMaterialClass(grade);
       const machinabilityRating = (fg?.machining_features?.material_machinability ?? null) as number | null;
-      const machinabilityFactor = machinabilityRating != null ? machinabilityRating / 75 : 1.0;
 
       // Normalize FGV2 once — auto-fill stores it at root-level (featureGraph.feature_graph_v2)
       // AND it is embedded inside machining_features. Resolve once and use the single variable
@@ -2940,8 +2926,7 @@ export class BomItemCostingService {
       // (MachiningLookupService — tblCounterboring/tblChamfering/
       // tblDeburring/tblReaming) resolved once per part, reused across
       // every candidate machine class below via baseCncInput's spread.
-      const [chamferParams, deburrParams, gunDrillTable, deepBoreMaterials, cylindricalGrindingParams, internalGrindingParams, jigBoreTable, keywayBroach, wireEdmParams, workbook, roundingParams, surfaceGrindingParams, operationSizeRanges, capabilityRuleSet] = await Promise.all([
-        this.machiningLookup.getChamferParams(matClass),
+      const [deburrParams, gunDrillTable, deepBoreMaterials, cylindricalGrindingParams, internalGrindingParams, jigBoreTable, keywayBroach, wireEdmParams, workbook, surfaceGrindingParams, capabilityRuleSet] = await Promise.all([
         this.machiningLookup.getDeburrParams(matClass),
         this.machiningLookup.getGunDrillingTable(),
         this.machiningLookup.getDeepBoreMaterials(),
@@ -2951,9 +2936,7 @@ export class BomItemCostingService {
         this.machiningLookup.getKeywayBroachReference(),
         this.machiningLookup.getWireEdmParams(matClass),
         this.machiningWorkbookInput(rates, locInfo.code, { accessToken, grade, family, location }),
-        this.machiningLookup.getRoundingParams(matClass),
         this.machiningLookup.getSurfaceGrindingParams(matClass),
-        this.machiningLookup.getOperationSizeRanges(),
         this.machiningLookup.getCapabilityRules(),
       ]);
       const machiningCalculators = await this.resolveMachiningCalculators(accessToken, id);
@@ -4549,10 +4532,6 @@ export class BomItemCostingService {
         materialWarnings.push(`Setup time for '${op}' from fallback — seed sm_lookup_op_setup_time for this operation.`);
       }
     }
-    // Total stroke time across all bends — kept separate from the per-bend value so
-    // buildPressBrakeFeatureBreakdown can use the exact same real per-bend figure below.
-    const smStrokeTimeSec = smStrokeResult.secondsPerBend * bendCount;
-
     // Laser cycle time — evaluated from the real "Sheet Metal - Laser Cutting
     // Manufacturing" DB calculator's Cutting Time/Piercing Time/Total Time
     // formulas (the exact same formulas the interactive "Edit Process Cost"
@@ -5254,7 +5233,6 @@ export class BomItemCostingService {
     // other resolvePhysicsQuantity-driven line (tapping, PEM, deburr, ...)
     // already uses the identical calculator call in both this method and
     // getRouteComparison(), so no divergence risk exists there -- not touched.
-    const routeCoreProcessClasses = getRouteCoreProcessClasses();
     try {
       const client = this.databaseService.getClient(accessToken);
       const { data: appliedRows, error: appliedRowsError } = await client
@@ -6813,23 +6791,9 @@ export class BomItemCostingService {
     const {
       materialCostPerKg, materialDensityKgM3, materialSource, utsMpa, shearStrengthMpa: rcShearStrengthMpa,
       utsSource: rcUtsSource, materialRecord: rcMaterialRecord,
-      meltingTempC: rcMeltingTempC, moldTempC: rcMoldTempC, ejectionTempC: rcEjectionTempC,
-      specificHeatMeltJgC: rcSpecificHeatMeltJgC, thermalConductivityMeltWMK: rcThermalConductivityMeltWMK,
-      cureTimeMinFromMaterial: rcCureTimeMinFromMaterial,
-      materialType: rcMaterialType,
-      stockForm: rcStockForm,
-      matlState: rcMatlState,
       clampProperties: rcClampProperties,
       densityOfMeltKgM3: rcDensityOfMeltKgM3,
     } = resolvedMaterial;
-    // Real per-grade Injection Molding thermal/cure-time properties — same
-    // resolved material row as materialCostPerKg/materialDensityKgM3 above.
-    const rcRealResinInputs = {
-      meltingTempC: rcMeltingTempC, moldTempC: rcMoldTempC, ejectionTempC: rcEjectionTempC,
-      specificHeatMeltJgC: rcSpecificHeatMeltJgC, thermalConductivityMeltWMK: rcThermalConductivityMeltWMK,
-      densityOfMeltKgM3: rcDensityOfMeltKgM3,
-    };
-
     const rcRealBendLengths = realBendLengthsMm(fg);
     const realMaxBendLengthMm = rcRealBendLengths.length > 0 ? Math.max(...rcRealBendLengths) : null;
     const capabilityGeometry: PartGeometryForCapability = {

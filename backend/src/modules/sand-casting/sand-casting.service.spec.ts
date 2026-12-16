@@ -371,9 +371,6 @@ describe("SandCastingService.meshUrl", () => {
 
 describe("SandCastingService: the engineer's draw direction", () => {
   // A part of 100 x 60 x 40 mm with 12 faces, as an analysis measured it; the override was set on it, on the item's file.
-  const partResult = (over: Record<string, unknown> = {}) => ({
-    parts: [{ solids: 1, faces: 12, edges: 24, volume_mm3: 216000, area_mm2: 30400, box_mm: { size: [100, 60, 40] }, ...over }],
-  });
   const GEOMETRY = { solids: 1, faces: 12, edges: 24, volumeMm3: 216000, areaMm2: 30400, boxMm: [100, 60, 40] };
   const set = { axis: "y", reason: "the pattern is split along the long side", set_by: "u", set_at: "2026-11-04T10:00:00.000Z", source_path: "path/part.step", geometry: GEOMETRY };
 

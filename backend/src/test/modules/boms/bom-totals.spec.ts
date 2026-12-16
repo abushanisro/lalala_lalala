@@ -55,7 +55,7 @@ function services(client: DbClient) {
   const fx = rates();
   const boms = new BOMsService(database, logger, fx as unknown as ExchangeRateService);
   const projectRepository = { findById: async () => ({ target_bom_cost: 100, target_bom_cost_currency: 'INR' }) };
-  const projects = new ProjectsService(database, projectRepository as any, logger, fx as unknown as ExchangeRateService, {} as any);
+  const projects = new ProjectsService(database, projectRepository as any, fx as unknown as ExchangeRateService, {} as any);
   return { boms, projects, fx };
 }
 

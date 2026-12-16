@@ -4,7 +4,6 @@ import { verifyDbToken } from '../db/db-token';
 import { DatabaseService } from './database.service';
 
 const SECRET = 's'.repeat(40);
-const USER = '11111111-1111-1111-1111-111111111111';
 
 const service = (values: Record<string, string>) => new DatabaseService(new ConfigService(values));
 const postgrest = { POSTGREST_URL: 'http://rest.internal:3000/', DB_JWT_SECRET: SECRET };

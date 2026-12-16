@@ -65,7 +65,7 @@ function setup(directoryId: string | null | Error, fixture: Fixture = {}) {
     findIdByEmail: jest.fn(async () => { if (directoryId instanceof Error) throw directoryId; return directoryId; }),
     findByIds: jest.fn(async (ids: string[]) => new Map(ids.filter((id) => accounts[id]).map((id) => [id, accounts[id]]))),
   };
-  const service = new ProjectsService(database as any, repository as any, {} as any, {} as any, directory as any);
+  const service = new ProjectsService(database as any, repository as any, {} as any, directory as any);
   return { service, inserts, directory, orgQueries };
 }
 

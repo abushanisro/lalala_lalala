@@ -8,7 +8,7 @@ interface Priv {
   sanitizeGeometry: (geo: unknown) => unknown;
   buildFeatureGraph: (geo: unknown, family: { family: string | null; confidence: number | null }, cad: unknown) => { summary: Record<string, unknown> };
 }
-const svc = new AutoFillService({} as never, {} as never, {} as never) as unknown as Priv;
+const svc = new AutoFillService({} as never, {} as never) as unknown as Priv;
 
 // The engine's analysis of the populated 100 x 80 x 1.6 mm board (cad-engine test/test_pcb_step_measurements.py, parts on both sides),
 // as /analyze/geometry returned it with family_hint pcb.

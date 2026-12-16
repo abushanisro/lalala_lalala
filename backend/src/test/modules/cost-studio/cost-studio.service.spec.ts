@@ -464,7 +464,7 @@ describe('CostStudioService', () => {
 
   it('makes at most six changes in a turn over all the parts, and says which are left', async () => {
     const change = (id: string, part: string, volume: number) => use(id, 'change_cost_inputs', { part, reason: `make ${volume}`, scenario: { annualVolume: volume } });
-    const { run, changes, model } = studio([change('t1', 'p1', 100), change('t2', 'p1', 200), change('t3', 'p2', 100), change('t4', 'p2', 200), change('t5', 'p3', 100), say('Five were made.')]);
+    const { run, changes } = studio([change('t1', 'p1', 100), change('t2', 'p1', 200), change('t3', 'p2', 100), change('t4', 'p2', 200), change('t5', 'p3', 100), say('Five were made.')]);
     await run('try 100 then 200 on each');
     expect(changes.change.mock.calls.map(call => call[0])).toEqual(['I1', 'I1', 'I2', 'I2', 'I3']);
     expect(STUDIO_SYSTEM_PROMPT).toMatch(/A turn makes at most 6 changes over all the parts\. When more parts are to be changed, change those, show the result, and say which are left/);

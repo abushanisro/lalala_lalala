@@ -16,7 +16,6 @@ import {
 import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth } from '@nestjs/swagger';
 import { BOMsService } from './boms.service';
 import { BomItemCostService } from '../bom-items/services/bom-item-cost.service';
-import { CADAnalysisService } from '../bom-items/services/cad-analysis.service';
 import { CreateBOMDto, UpdateBOMDto, QueryBOMsDto } from './dto/boms.dto';
 import { BOMResponseDto, BOMListResponseDto } from './dto/bom-response.dto';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
@@ -33,7 +32,6 @@ export class BOMsController {
   constructor(
     private readonly bomsService: BOMsService,
     private readonly bomItemCostService: BomItemCostService,
-    private readonly cadAnalysisService: CADAnalysisService,
     private readonly audit: AuditService,
   ) {}
 

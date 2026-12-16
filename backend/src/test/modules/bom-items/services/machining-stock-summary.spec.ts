@@ -10,7 +10,7 @@ interface Priv {
   sanitizeGeometry: (geo: unknown) => unknown;
   buildFeatureGraph: (geo: unknown, family: { family: string | null; confidence: number | null }, cad: unknown) => { summary: Record<string, unknown> };
 }
-const svc = new AutoFillService({} as never, {} as never, {} as never) as unknown as Priv;
+const svc = new AutoFillService({} as never, {} as never) as unknown as Priv;
 
 // The engine's measurement of a stepped shaft, Ø12 x 30 with a Ø20 x 10 collar and a Ø6 bore (cad-engine/test/test_stock_envelope.py).
 const shaft = {

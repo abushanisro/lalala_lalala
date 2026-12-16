@@ -1,8 +1,7 @@
 import { NotFoundException, UnprocessableEntityException } from '@nestjs/common';
 
 import { cadEngineHttp } from '../../../common/resilience/engine-http';
-import type { DrawingReadingView } from '../../../modules/bom-items/services/feature-tolerance.service';
-import { DRAWING_PREFIX, GENERATED_PREFIX, NcProgramService } from '../../../modules/bom-items/services/nc-program.service';
+import { GENERATED_PREFIX, NcProgramService } from '../../../modules/bom-items/services/nc-program.service';
 
 jest.mock('../../../common/resilience/engine-http', () => ({
   ...jest.requireActual<Record<string, unknown>>('../../../common/resilience/engine-http'), cadEngineHttp: { post: jest.fn() },
@@ -44,7 +43,7 @@ function fakeDb(tables: Record<string, unknown>, writes: { table: string; op: st
   return { getUserClient: () => client, getPrivilegedClient: () => client };
 }
 
-function service(opts: { item?: Record<string, unknown>; machine?: Record<string, unknown>; lines?: unknown[]; machines?: Record<string, unknown>; earlier?: { id: string; file_name?: string; storage_path?: string }[]; reading?: Partial<DrawingReadingView> | null }) {
+function service(opts: { item?: Record<string, unknown>; machine?: Record<string, unknown>; lines?: unknown[]; machines?: Record<string, unknown>; earlier?: { id: string; file_name?: string; storage_path?: string }[] }) {
   const writes: { table: string; op: string; value?: unknown }[] = [];
   const item = { bomId: 'bom-1', fileStepPath: 'org/project/bom-items/item-1/3d/part.step', familyClassification: 'milled', materialGrade: 'Aluminium 6061', ...opts.item };
   const bomItems = { findOne: jest.fn(async () => item), getProjectIdForBOM: jest.fn(async () => 'project-1') };
@@ -58,8 +57,7 @@ function service(opts: { item?: Record<string, unknown>; machine?: Record<string
     mhr_records: opts.machines ? { byId: opts.machines } : (opts.machine ?? MILL),
     bom_item_nc_programs: opts.earlier ?? [],
   }, writes);
-  const drawings = { drawingReadingView: jest.fn(async () => (opts.reading === undefined || opts.reading === null ? null : { holes: [], features: [], questions: [], ...opts.reading })) };
-  const svc = new NcProgramService(bomItems as never, files as never, db as never, drawings as never);
+  const svc = new NcProgramService(bomItems as never, files as never, db as never);
   return { svc, writes, files, bomItems };
 }
 
@@ -356,7 +354,7 @@ describe('NC programs generated from a part\'s 3D model', () => {
   });
 
   it('plans nothing for a part with only a drawing (its cycle time comes from the calculators), and says what the engine could not do', async () => {
-    const drawn = service({ item: { fileStepPath: undefined, file3dPath: undefined }, reading: { shape: { kind: 'block', lengthMm: 200, widthMm: 120, heightMm: 40 }, holes: [], features: [] } });
+    const drawn = service({ item: { fileStepPath: undefined, file3dPath: undefined } });
     await expect(drawn.svc.generate(input)).rejects.toMatchObject({ status: 400, response: { code: 'no_model_to_program' } });
     await expect(drawn.svc.generate(input)).rejects.toThrow('This part has only a drawing: its cycle time comes from the calculators. CAM programs are planned from a 3D model.');
     expect(post).not.toHaveBeenCalled();
@@ -375,7 +373,7 @@ describe('a part\'s programs re-timed on each mill its routes are priced on (tim
     const writes: { table: string; op: string; value?: unknown }[] = [];
     const files = { download: jest.fn(() => Promise.resolve(Buffer.from('G1 X1 F100'))) };
     const db = fakeDb({ bom_item_nc_programs: rows, mhr_records: [{ id: MILL_ID, ...machine }] }, writes);
-    return { svc: new NcProgramService({} as never, files as never, db as never, {} as never), writes, files };
+    return { svc: new NcProgramService({} as never, files as never, db as never), writes, files };
   }
 
   it('times each program on the machine, with its top spindle speed, and keeps the time with the program', async () => {
