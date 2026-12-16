@@ -1072,7 +1072,8 @@ function CostSummaryTab({
         // its group, with its own Edit and Remove: a header above it would only say its name a second time.
         // What this list reads of a saved row to find its machine and to name it.
         type SavedRow = Parameters<typeof ProcessHierarchyLabel>[0]['proc'] & Parameters<typeof machineDisplayLabel>[0]
-          & { id: string | number; machineClass?: string | null };
+          & { id: string | number; machineClass?: string | null; machineRate?: number | null };
+        type MachinePick = Parameters<NonNullable<Parameters<typeof MachineSelector>[0]['onApply']>>[0];
         const savedOf = (r: Row): SavedRow => r.proc as SavedRow;
         const runs = machineRuns(rows.map((r) => savedOf(r).mhrId ?? null));
         const ownLines = ownLineOfRuns(runs, (rowAt) => { const r = rows[rowAt]; return !!r && isMachineOwnLine(savedOf(r)); });
@@ -1176,6 +1177,23 @@ function CostSummaryTab({
           ...(cycleMin ? [{ key: 'cycle', node: <span>{cycleMin}</span> }] : []),
           ...(held ? [{ key: 'setups', node: <span data-testid="line-setups" title={held.why}>{held.text}</span> }] : []),
         ];
+        // What a machine pick writes to this saved row: used by the row's own picker and by its machine's header, which sets the pick
+        // on every operation of the machine.
+        // candidate.hourlyRate is already converted to the scenario's DISPLAY currency (convertMachineSelectionCost).
+        // process_cost_records.machineRate is always USD, and the PUT endpoint re-derives USD itself via toUsdIfProvided, assuming
+        // whatever number it's sent is in THIS row's location's own native currency. Dividing by cost.toUsdRate recovers that
+        // native-currency figure, but the backend also needs `location` in the payload to know WHICH currency that is; without it
+        // (and with the existing row's own location column also often null) it falls back to getCurrencyForLocation('') -> 'USD',
+        // making the conversion a no-op and storing the native value verbatim mislabeled USD.
+        const machinePickOf = (candidate: MachinePick) => ({
+          id: String(savedOf(row).id),
+          data: {
+            mhrId: candidate?.machineId ?? null,
+            benchmarkMhrId: null,
+            machineRate: (candidate?.hourlyRate ?? 0) / (cost.toUsdRate ?? 1),
+            location: factory,
+          } as any,
+        });
         const node = (
           <div key={proc.id} className="group/storedrow">
             {/* Row header — click to expand */}
@@ -1301,29 +1319,7 @@ function CostSummaryTab({
                     applyPending={updateProcCost.isPending}
                     applyError={updateProcCost.isError}
                     onApply={(candidate) => {
-                      // candidate.hourlyRate is already converted to the
-                      // scenario's DISPLAY currency (convertMachineSelectionCost) —
-                      // process_cost_records.machineRate is always USD, and the
-                      // PUT endpoint re-derives USD itself via toUsdIfProvided,
-                      // assuming whatever number it's sent is in THIS row's
-                      // location's own native currency. Dividing by
-                      // cost.toUsdRate recovers that native-currency figure —
-                      // but the backend also needs `location` in the payload to
-                      // know WHICH currency that is; without it (and with the
-                      // existing row's own location column also often null) it
-                      // falls back to getCurrencyForLocation('') -> 'USD',
-                      // making the conversion a no-op and storing the native
-                      // value verbatim mislabeled USD.
-                      const displayRate = candidate?.hourlyRate ?? 0;
-                      updateProcCost.mutate({
-                        id: proc.id,
-                        data: {
-                          mhrId: candidate?.machineId ?? null,
-                          benchmarkMhrId: null,
-                          machineRate: displayRate / (cost.toUsdRate ?? 1),
-                          location: factory,
-                        } as any,
-                      });
+                      updateProcCost.mutate(machinePickOf(candidate));
                       if (proc.machineClass) {
                         savedLineMachineOverride.mutate({ processKey: proc.machineClass, mhrRecordId: candidate?.machineId ?? null });
                       }
@@ -1541,7 +1537,18 @@ function CostSummaryTab({
             )}
           </div>
         );
-        return { node, isTop, cost: procCost, cycleSec, setups: held?.text ?? null, machineName: liveMachineName ?? machineDisplayLabel(savedOf(row)) };
+        const saved = savedOf(row);
+        return {
+          node, isTop, cost: procCost, cycleSec, setups: held?.text ?? null, machineName: liveMachineName ?? machineDisplayLabel(saved),
+          machinePickOf,
+          // The machine picker of this row's line, as the row itself shows it when opened: its machine's header offers it once.
+          picker: ms ? {
+            processKey: saved.machineClass ?? '',
+            selection: ms,
+            currentMachine: { mhrId: saved.mhrId ?? null, machineName: saved.machineName ?? null, machineRate: saved.machineRate ?? null },
+            savedExplanation: saved.mhrId ? matchedEngineLine.savedMachineExplanations?.[saved.mhrId] ?? null : null,
+          } : null,
+        };
         });
 
         return listed.flatMap((entry, rowAt) => {
@@ -1554,23 +1561,69 @@ function CostSummaryTab({
           const first = rows[rowAt];
           if (!first) return [entry.node];
           const top = members.find((m) => m.isTop);
+          // The machine's operations drop down from its row, closed until it is opened, as every row's own details are.
+          const groupKey = `machine:${first.key}`;
+          const open = expandedProcs.has(groupKey);
           const together = {
             operations: run.size,
             time: seconds > 0 ? formatCycleMin(seconds / 60) : null,
             setups: machineSetupsOf(run.start, run.size),
             cost: fmtL(cost),
             share: grandTotal > 0 ? ((cost / grandTotal) * 100).toFixed(1) : '0.0',
+            open,
+            onToggle: () => { toggleProc(groupKey); },
+          };
+          // Edit on the machine's row: the machine picker a row shows when opened, once for the machine. A pick is set on every one
+          // of its operations (as a pick on a row is set on that row), one after another, then made the engine's machine for the
+          // process, as there.
+          const picker = members.find((m) => m.picker)?.picker ?? null;
+          const editKey = `machine-edit:${first.key}`;
+          const editing = expandedProcs.has(editKey);
+          const setMachineOfAll = (candidate: MachinePick): void => {
+            void (async () => {
+              try {
+                for (const member of members) await updateProcCost.mutateAsync(member.machinePickOf(candidate));
+                if (picker?.processKey) savedLineMachineOverride.mutate({ processKey: picker.processKey, mhrRecordId: candidate?.machineId ?? null });
+              } catch {
+                // A row that could not be saved: the picker says so (applyError), and the rows saved before it keep the pick.
+              }
+            })();
           };
           return [(
-            <div key={`machine:${first.key}`} role="group" aria-label={`${entry.machineName}: ${String(run.size)} operations`}>
+            <div key={groupKey} role="group" aria-label={`${entry.machineName}: ${String(run.size)} operations`}>
               {top ? (
                 // The machine's own line names the machine: it is the top row, and what all its operations take stands under it
                 // (the machine's setups only where the row above does not already say the same).
                 <>{top.node}<MachineGroupHeader {...together} setups={together.setups === top.setups ? null : together.setups} /></>
               ) : (
-                <MachineGroupHeader label={<ProcessHierarchyLabel proc={savedOf(first)} part="machine" />} machineName={entry.machineName} {...together} />
+                <MachineGroupHeader
+                  label={<ProcessHierarchyLabel proc={savedOf(first)} part="machine" />}
+                  machineName={entry.machineName}
+                  {...together}
+                  {...(picker ? { editing, onEdit: () => { toggleProc(editKey); } } : {})}
+                />
               )}
-              <div className="ml-2 border-l-2 border-border/60">{members.filter((m) => !m.isTop).map((m) => m.node)}</div>
+              {!top && editing && picker && (
+                <div className="space-y-1.5 border-b border-border/20 bg-muted/10 py-2 pl-9 pr-4" data-testid="machine-group-edit">
+                  <div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                    Machine for all {String(run.size)} operations
+                  </div>
+                  <MachineSelector
+                    itemId={item.id}
+                    processKey={picker.processKey}
+                    selection={picker.selection}
+                    currencySymbol={sym}
+                    conversionRate={fromUsd}
+                    location={factory}
+                    currentMachine={picker.currentMachine}
+                    savedExplanation={picker.savedExplanation}
+                    applyPending={updateProcCost.isPending}
+                    applyError={updateProcCost.isError}
+                    onApply={setMachineOfAll}
+                  />
+                </div>
+              )}
+              {open && <div className="ml-2 border-l-2 border-border/60">{members.filter((m) => !m.isTop).map((m) => m.node)}</div>}
             </div>
           )];
         });
