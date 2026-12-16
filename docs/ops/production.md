@@ -49,7 +49,7 @@ For a signed-in check as well: `LOAD_BASE=https://stage.emithran.com LOAD_EMAIL=
 - A failed release rolls itself back. A bad release that passed its checks: `docker tag emithran-prd-<service>:good-<old sha> emithran-prd-<service>:latest`
   on the server, then `docker compose ... up -d --no-build --force-recreate <service>` (the previous images are kept as `good-<sha>`).
 - Migrations are never rolled back: fix forward with a new migration (applied ones are immutable; CI enforces it). Old code keeps working with additive ones.
-- Back to the Mac (emergency only): stop the servers' tunnel connector (`docker stop emithran-prd-cloudflared-1`), delete `~/emithran-prod-run/MOVED_TO_ORACLE`,
+- Back to the Mac (emergency only): stop the servers' tunnel connector (`docker stop emithran-prd-cloudflared-1`), then
   `docker start` the Mac's postgres, backend, frontend, cloudflared. The Mac's data is frozen at the cutover (2026-11-11 20:12 IST).
 
 ## Everyday operations
