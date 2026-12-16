@@ -121,6 +121,9 @@ jobs:
       - name: OpenAPI specification is up to date
         run: npm run openapi:check
 
+      - name: API reference is up to date
+        run: npm run api-reference:check
+
       - name: RLS boundary and secret check
         run: npm run check:rls
 
