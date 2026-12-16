@@ -35,6 +35,8 @@ describe('the toolpath over a selection of the model', () => {
 
   it('puts a dark edge just under each bright line, so a cut in the colour of the selected face is still told from it', () => {
     expect(TOOLPATH_ORDER.cutCasing).toBe(TOOLPATH_ORDER.cutDone - 1);
+    // The path still to come has one too, fainter: found on a selection of any colour, and still standing back.
+    expect(TOOLPATH_ORDER.cutAllCasing).toBe(TOOLPATH_ORDER.cutAll - 1);
     expect(TOOLPATH_ORDER.rapidCasing).toBe(TOOLPATH_ORDER.rapidDone - 1);
     expect(TOOLPATH_ORDER.focusCasing).toBe(TOOLPATH_ORDER.focus - 1);
     // The edge is not one of the operations' own colours.

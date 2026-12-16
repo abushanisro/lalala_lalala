@@ -22,6 +22,8 @@ const FOCUS_PX = 5;
  */
 const CASING_PX = 1.5;
 const CASING_COLOUR = "#0f172a";
+/** The edge under the path still to come: faint, as that path is, so it is found on any colour and still stands back. */
+const TO_COME_CASING_OPACITY = 0.4;
 /**
  * The viewer lights a selection up as a see-through layer with no depth test, at this render order (FaceHighlight). The path is drawn
  * above it: every line of it is above this order, and in the same (see-through) pass, since the renderer draws every solid thing
@@ -29,7 +31,7 @@ const CASING_COLOUR = "#0f172a";
  */
 export const SELECTION_RENDER_ORDER = 100;
 /** The render order of each layer of the path, lowest first: an edge is just under the line it edges. */
-export const TOOLPATH_ORDER = { ringAll: 108, ringDone: 109, cutAll: 110, rapidCasing: 111, rapidDone: 112, cutCasing: 113, cutDone: 114, focusCasing: 119, focus: 120 } as const;
+export const TOOLPATH_ORDER = { ringAll: 108, ringDone: 109, cutAllCasing: 110, cutAll: 111, rapidCasing: 112, rapidDone: 113, cutCasing: 114, cutDone: 115, focusCasing: 119, focus: 120 } as const;
 
 /** One layer of the path as thick lines. Always in the see-through pass, with no depth test: see SELECTION_RENDER_ORDER. */
 export function toolpathLine(
@@ -48,7 +50,7 @@ export function toolpathLine(
   return line;
 }
 /** The dark edge of a layer: the same segments (so it grows with the layer as the program plays), wider, just under it. */
-const casingOf = (line: LineSegments2, width: number, order: number): LineSegments2 => toolpathLine(line.geometry, width + 2 * CASING_PX, order, { colour: CASING_COLOUR, opacity: 0.9 });
+const casingOf = (line: LineSegments2, width: number, order: number, opacity = 0.9): LineSegments2 => toolpathLine(line.geometry, width + 2 * CASING_PX, order, { colour: CASING_COLOUR, opacity });
 
 /**
  * An NC program's toolpath drawn over the part (a backplot): cuts coloured by operation, rapids dashed and light, as thick lines with a
@@ -100,6 +102,7 @@ export function ToolpathLines({ overlay, modelCentre }: { overlay: ToolpathOverl
     // The whole path faint and thin (where the tool will go), the path so far bright and thick: separate geometries, as each has its own
     // number of segments drawn.
     const cutAll = toolpathLine(segments(cut, cutColour), TO_COME_PX, TOOLPATH_ORDER.cutAll, { vertexColours: true, opacity: 0.35 });
+    const cutAllCasing = casingOf(cutAll, TO_COME_PX, TOOLPATH_ORDER.cutAllCasing, TO_COME_CASING_OPACITY);
     const cutDone = toolpathLine(segments(cut, cutColour), DONE_PX, TOOLPATH_ORDER.cutDone, { vertexColours: true });
     const cutCasing = casingOf(cutDone, DONE_PX, TOOLPATH_ORDER.cutCasing);
     const rapidDone = toolpathLine(segments(rapid), RAPID_PX, TOOLPATH_ORDER.rapidDone,
@@ -115,7 +118,7 @@ export function ToolpathLines({ overlay, modelCentre }: { overlay: ToolpathOverl
     const ringAll = ringPositions.length > 0 ? toolpathLine(segments(ringPositions), 1, TOOLPATH_ORDER.ringAll, { colour: "#0ea5e9", opacity: 0.18 }) : null;
     const ringDone = ringPositions.length > 0 ? toolpathLine(segments(ringPositions), RING_PX, TOOLPATH_ORDER.ringDone, { colour: "#f59e0b", opacity: 0.9 }) : null;
 
-    return { lines: [cutAll, rapidCasing, rapidDone, cutCasing, cutDone, ringAll, ringDone].filter((l): l is LineSegments2 => l != null),
+    return { lines: [cutAllCasing, cutAll, rapidCasing, rapidDone, cutCasing, cutDone, ringAll, ringDone].filter((l): l is LineSegments2 => l != null),
       cutDone, rapidDone, rapidCasing, ringDone, cutEnd, rapidEnd, ringEnd: swept.ends, extent };
   }, [toolpath, modelCentre, shift]);
 
