@@ -82,7 +82,10 @@ describe('every own API route', () => {
 
   it('holds each caller to a limit', () => {
     const found = routes(root).sort();
-    expect(found.length).toBeGreaterThanOrEqual(10);
+    // The walk found the routes: the three named above and at least one with a limit. Not a count of them all: a floor of ten failed
+    // the day two unused routes were removed, though every route left was limited.
+    expect(found).toEqual(expect.arrayContaining(Object.keys(WITHOUT_OWN_LIMIT)));
+    expect(found.length).toBeGreaterThan(Object.keys(WITHOUT_OWN_LIMIT).length);
     const unlimited = found.filter((route) => !/requireUserWithinLimit\(|requireUserForAi\(/.test(fs.readFileSync(path.join(root, route, 'route.ts'), 'utf8')));
     expect(unlimited).toEqual(Object.keys(WITHOUT_OWN_LIMIT).sort());
   });
