@@ -1,35 +1,71 @@
 'use client';
 
-import { useId, useState } from 'react';
+import { useState } from 'react';
 
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Combobox, type ComboboxOption } from '@/components/ui/combobox';
+import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList, CommandSeparator } from '@/components/ui/command';
 import { ConciseNote } from '@/components/ui/concise-note';
-import { CheckCircle2, Pencil, Search } from '@/components/ui/icons';
+import { Check, CheckCircle2, ChevronsUpDown, Pencil, Search } from '@/components/ui/icons';
 import { Input } from '@/components/ui/input';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import type { Answer, Entry, NeedKind, Option, Question } from '@/lib/intake/conversation';
 
 /** What the whole list a question can be answered from holds, where the question does not name it itself. */
-const LISTED: Partial<Record<NeedKind, string>> = { grade: 'Materials', process: 'Processes', location: 'Places' };
+const LISTED: Partial<Record<NeedKind, string>> = { grade: 'materials', process: 'processes', location: 'places' };
 
 /**
- * The whole list as its picker shows it: the suggested answers first, in the order they are suggested, then every other one in the
- * list's own order. With nothing suggested it is the list as it is.
+ * The whole list in the order its search shows it: the suggested answers first, in the order they are suggested, then every other
+ * one in the list's own order. A suggestion the list does not hold is not put in it.
  */
-export function listOptions(question: Pick<Question, 'options' | 'choices'>): ComboboxOption[] {
+export function listOrder(question: Pick<Question, 'options' | 'choices'>): { suggested: string[]; others: string[] } {
   const suggested = question.options.map(option => option.value).filter(value => question.choices.includes(value));
-  if (suggested.length === 0) return question.choices.map(value => ({ value, label: value }));
-  return [
-    ...suggested.map(value => ({ value, label: value, group: 'Suggested' })),
-    ...question.choices.filter(value => !suggested.includes(value)).map(value => ({ value, label: value, group: 'Others' })),
-  ];
+  return { suggested, others: question.choices.filter(value => !suggested.includes(value)) };
 }
 
-const ROW = 'flex items-center gap-3 rounded-xl border px-3 py-2 text-sm transition-colors';
+const ROW = 'flex min-h-10 items-center gap-3 rounded-xl border px-3 py-2 text-sm transition-colors';
 const MARK = 'flex h-5 w-5 shrink-0 items-center justify-center rounded-md border text-xs font-medium tabular-nums';
 const marked = (on: boolean): string => `${MARK} ${on ? 'border-primary bg-primary text-primary-foreground' : 'border-border text-muted-foreground'}`;
 const rowOf = (on: boolean): string => (on ? 'border-primary bg-primary/5' : 'border-transparent');
+
+/**
+ * The search of a question's whole list, as the first row of its answers: it is as wide as the rows and its list opens to that
+ * width, so the two line up. It finds an answer and does not show one: what is chosen is the marked row under it. In the open list
+ * the suggested answers come first and the chosen one is ticked.
+ */
+function ListSearch({ question, listed, chosen, onChoose }: { question: Question; listed: string; chosen: string | null; onChoose: (value: string) => void }) {
+  const [open, setOpen] = useState(false);
+  const { suggested, others } = listOrder(question);
+  const item = (value: string) => (
+    <CommandItem key={value} value={value} className="gap-2 font-normal text-foreground" onSelect={() => { onChoose(value); setOpen(false); }}>
+      <span className="flex h-4 w-4 shrink-0 items-center justify-center">{chosen === value && <Check className="h-4 w-4" />}</span>
+      <span className="truncate">{value}</span>
+    </CommandItem>
+  );
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <button type="button" role="combobox" aria-expanded={open} aria-label={`Search ${listed}`} data-testid="question-list"
+          className={`${ROW} w-full border-border text-left text-muted-foreground hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring`}>
+          <span aria-hidden className={marked(false)}><Search className="h-3 w-3" /></span>
+          <span className="min-w-0 flex-1 truncate">Search {listed}</span>
+          <ChevronsUpDown aria-hidden className="h-4 w-4 shrink-0 opacity-60" />
+        </button>
+      </PopoverTrigger>
+      <PopoverContent align="start" collisionPadding={12} className="w-(--radix-popover-trigger-width) p-0">
+        <Command>
+          <CommandInput placeholder={`Search ${listed}`} />
+          <CommandList className="max-h-[min(300px,calc(var(--radix-popover-content-available-height)-44px))]">
+            <CommandEmpty>None matches.</CommandEmpty>
+            {suggested.length > 0 && <CommandGroup>{suggested.map(item)}</CommandGroup>}
+            {suggested.length > 0 && others.length > 0 && <CommandSeparator />}
+            {others.length > 0 && <CommandGroup>{others.map(item)}</CommandGroup>}
+          </CommandList>
+        </Command>
+      </PopoverContent>
+    </Popover>
+  );
+}
 
 /**
  * One question of a build, with its answers. First the whole list the question draws on (every material of the database for the
@@ -42,7 +78,8 @@ export function QuestionCard({ entry, onAnswer }: { entry: Extract<Entry, { kind
   const [own, setOwn] = useState('');
   const [why, setWhy] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
-  const listId = useId();
+  // An answer found in the whole list that is not one of the suggested rows: it becomes a row of its own, so what is chosen is always a row.
+  const [fromList, setFromList] = useState<string | null>(null);
   if (answer) {
     return (
       <p className="flex items-start gap-3 text-sm text-muted-foreground">
@@ -55,12 +92,10 @@ export function QuestionCard({ entry, onAnswer }: { entry: Extract<Entry, { kind
   // the answers those words could mean).
   const words = own.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const found = words.length > 0 ? question.choices.filter(choice => words.every(word => choice.toLowerCase().includes(word))).slice(0, 5) : [];
-  const offered: Option[] = found.length > 0 ? found.map(value => ({ value })) : question.options;
+  const offers: Option[] = found.length > 0 ? found.map(value => ({ value })) : question.options;
+  const offered: Option[] = fromList !== null && !offers.some(option => option.value === fromList) ? [...offers, { value: fromList }] : offers;
   const typed = chosen === null && own.trim() !== '';
-  // The picker shows what is chosen whenever it is one of its list; its row is marked only for an answer that is not a row below.
-  const inList = chosen !== null && question.choices.includes(chosen) ? chosen : null;
-  const picked = inList !== null && !offered.some(option => option.value === inList);
-  const listed = question.list ?? LISTED[question.need.kind] ?? 'Answers';
+  const listed = question.list ?? LISTED[question.need.kind] ?? 'answers';
   const value = chosen ?? own.trim();
   const submit = async (given: Answer) => {
     setSending(true);
@@ -78,21 +113,8 @@ export function QuestionCard({ entry, onAnswer }: { entry: Extract<Entry, { kind
       </div>
       <div className="space-y-1 p-2 pt-3">
         {question.choices.length > 0 && (
-          <div data-testid="question-list">
-            <label htmlFor={listId} className="flex items-baseline gap-1.5 px-3 pb-1 text-xs font-medium text-muted-foreground">
-              {listed}<span className="font-normal tabular-nums">{question.choices.length}</span>
-            </label>
-            <div className={`${ROW} py-1.5 ${rowOf(picked)}`}>
-              <span aria-hidden className={marked(picked)}><Search className="h-3 w-3" /></span>
-              <Combobox
-                id={listId} options={listOptions(question)} {...(inList !== null ? { value: inList } : {})}
-                // Choosing the answer that is already chosen leaves it chosen: a question has one answer, not none.
-                onValueChange={next => { if (next !== '') { setChosen(next); setOwn(''); } }}
-                placeholder="Search or choose" searchPlaceholder={`Search ${listed}`} emptyText="None matches."
-                className="h-8 border-none bg-transparent px-0 font-medium shadow-none hover:bg-transparent"
-              />
-            </div>
-          </div>
+          <ListSearch question={question} listed={listed} chosen={chosen}
+            onChoose={next => { setChosen(next); setOwn(''); if (!question.options.some(option => option.value === next)) setFromList(next); }} />
         )}
         {offered.map((option, i) => {
           const on = chosen === option.value;
