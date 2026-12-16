@@ -15,10 +15,10 @@
 # project's conda environment) — re-run this service's own test/startup path
 # after upgrading, before deploying.
 # 0.162 lets starlette move to 1.x, which closes three HIGH advisories in the 0.41 line (request parsing).
-fastapi==0.165.1
+fastapi==0.168.0
 # FastAPI only says starlette>=0.46, so pin it: otherwise every rebuild could pick a different release.
 starlette==1.10.0
-uvicorn[standard]==0.55.0
+uvicorn[standard]==0.56.0
 pydantic==2.14.4
 
 # File handling — python-multipart is never imported directly but is required
@@ -30,21 +30,16 @@ python-multipart==0.0.34
 
 # Telemetry (shared/telemetry.py): off unless OTEL_EXPORTER_OTLP_ENDPOINT is set. The SDK and API move together;
 # the FastAPI instrumentation is the matching 0.x (beta) release of the same train.
-opentelemetry-api==1.45.3
-opentelemetry-sdk==1.45.3
-opentelemetry-exporter-otlp-proto-http==1.45.2
-opentelemetry-instrumentation-fastapi==0.66b3
+opentelemetry-api==1.46.1
+opentelemetry-sdk==1.46.1
+opentelemetry-exporter-otlp-proto-http==1.46.1
+opentelemetry-instrumentation-fastapi==0.67b1
 
 # HTTP client for callbacks
 httpx==0.29.0
 
 # Security - Rate limiting
 slowapi==0.1.9
-
-# Security - File type validation (magic number checking)
-# python-magic-bin is Windows-only; on Linux libmagic is provided by the OS / conda libmagic
-python-magic==0.4.27
-python-magic-bin==0.4.14; sys_platform == "win32"
 
 # Environment variables
 python-dotenv==1.2.3
@@ -53,7 +48,7 @@ python-dotenv==1.2.3
 # Apache-2.0 / BSD-3-Clause. Replaced PyMuPDF (AGPL-3.0); test/test_dependency_licences.py keeps copyleft out.
 pypdfium2==5.15.2
 
-# SolidWorks COM automation (Windows only — silently skipped on Linux/Railway)
+# SolidWorks COM automation (Windows only — silently skipped on Linux)
 pywin32>=306; sys_platform == "win32"
 
 # 2D polygon geometry (flat-pattern outline union, true nesting placement/collision)
@@ -67,4 +62,4 @@ openpyxl==3.1.5
 # Parasolid transmit files (.x_t, .x_b): the parser only (parasolid/convert.py builds the solids with the kernel above). The
 # kernel itself has no Parasolid reader. Pinned to the exact release the conversion was verified with; its wheels are for
 # x86-64 Linux, so on ARM the Dockerfile builds it from its source in a separate stage.
-parasolid-kit==0.4.0
+parasolid-kit==0.4.3

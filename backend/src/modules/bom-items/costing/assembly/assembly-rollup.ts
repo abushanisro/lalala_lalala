@@ -17,12 +17,21 @@ export interface RollupItem {
 const positive = (v: number | null | undefined): number | undefined => (v != null && Number.isFinite(v) && v > 0 ? v : undefined);
 const hasSize = (i: RollupItem): boolean => [i.maxLength, i.maxWidth, i.maxHeight].some((d) => positive(d) !== undefined);
 
+/** Deepest nesting of assemblies the roll-up follows. */
+export const MAX_ROLLUP_DEPTH = 50;
+
 /** Each assembly among `items` without a weight or a size, completed from the parts `below` it (a part is left as it is). */
-export async function withRolledUpMass<T extends RollupItem>(items: readonly T[], below: (id: string) => Promise<RollupItem[]>): Promise<T[]> {
+export async function withRolledUpMass<T extends RollupItem>(
+  items: readonly T[],
+  below: (id: string) => Promise<RollupItem[]>,
+  /** The assemblies above `items` on this path: an assembly met again (a parent loop in the stored BOM) is left as it is. */
+  above: ReadonlySet<string> = new Set(),
+): Promise<T[]> {
   return Promise.all(items.map(async (item) => {
     const isAssembly = item.itemType === 'assembly' || item.itemType === 'sub_assembly';
     if (!isAssembly || (positive(item.weight) !== undefined && hasSize(item))) return item;
-    const parts = await withRolledUpMass(await below(item.id), below);
+    if (above.has(item.id) || above.size >= MAX_ROLLUP_DEPTH) return item;
+    const parts = await withRolledUpMass(await below(item.id), below, new Set([...above, item.id]));
     if (parts.length === 0) return item;
     const weights = parts.map((p) => positive(p.weight));
     const known = weights.filter((w): w is number => w !== undefined);

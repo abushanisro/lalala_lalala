@@ -81,6 +81,7 @@ function milled(over: Partial<MachiningCostInput> = {}): MachiningCostInput {
     inspectionRate: rate(450, { machineClass: 'machining_inspection', machineName: 'Default', setupTimeHr: 0.1 }),
     surfaceTreatment: null, machiningCalculators: CALCS, capabilityRules: realCapabilityRules(), location: 'USA',
     workbook: workbookFixture(), millingRemovalRateMm3PerMin: 60000, rapidTransferDistanceFactor: 0.5,
+    millingFinishing: { toolDiameterMm: 10, teeth: 3, cuttingSpeedMPerMin: 183, feedPerToothPerDiameter: 0.008 },
     blankResult: { form: 'rectangular_bar', sizeLabel: '4" x 3-1/4" rectangular bar', billetVolMm3: PIECE_MM3, utilizationPct: 60, sizeSource: 'Stock Machining stock (tblPreferredSizes): 4" x 3-1/4" rectangular bar' },
     featureOps,
     partSetup: { loadTable: LOAD_TABLE, adjustmentFactor: 1, repetitions: 1, setups: null, clampingSec: 2, unclampingSec: 2, blowDownSec: 10 },

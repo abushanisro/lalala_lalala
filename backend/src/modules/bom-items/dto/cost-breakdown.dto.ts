@@ -706,6 +706,8 @@ export interface CostSummaryDto {
    * normalizeCostSummaryToCurrency. A warning that merely mentions "not costed" (a scope note) is not a failed operation.
    */
   uncostedOperations?: string[];
+  /** Why an operation the route leaves out of the cost is not costed, by its name in uncostedOperations, where the engine says. */
+  uncostedReasons?: Record<string, string>;
   /**
    * What the quote leaves uncosted, in short lines (costing/shared/core/cost-gaps.ts costGapsOf): an operation that cannot be costed,
    * one the route leaves out, a material with no price, an input it cannot be priced without. The only notes shown beside a cost (the

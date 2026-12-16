@@ -1,7 +1,7 @@
 import { DEFAULT_CAD_ENGINE_URL } from '../common/engine-urls';
 import { trustProxySetting } from '../common/client-ip';
 import { plainToClass } from 'class-transformer';
-import { IsString, IsNumber, IsInt, IsOptional, IsUUID, ValidateIf, validateSync, IsEnum, MinLength, IsIn, Min, Max, Matches } from 'class-validator';
+import { IsString, IsNumber, IsInt, IsOptional, validateSync, IsEnum, MinLength, IsIn, Min, Max, Matches } from 'class-validator';
 
 enum Environment {
   Development = 'development',
@@ -131,6 +131,13 @@ class EnvironmentVariables {
   @Min(1000)
   ORG_THROTTLE_TTL: number = 60000;
 
+  /** RFQ emails one organization may send per UTC day from the platform's shared sender (migration 1262); a send over it gets 429. */
+  @IsInt()
+  @IsOptional()
+  @Min(1)
+  @Max(100000)
+  RFQ_EMAILS_PER_ORG_PER_DAY: number = 200;
+
   /** Calls per minute one caller may make, across every endpoint that spends the AI key (common/throttling/throttlers.ts). */
   @IsNumber()
   @IsOptional()
@@ -160,14 +167,6 @@ class EnvironmentVariables {
   @Min(1)
   AUTH_REFUSED_LIMIT_PER_MINUTE?: number;
 
-  /**
-   * The one organization an installation for a single customer serves (common/installation/single-organization.ts): no second
-   * organization can be created, that one cannot be deleted, and only its active members can sign in. Unset or blank = any number.
-   */
-  @ValidateIf((env: EnvironmentVariables) => env.SINGLE_ORGANIZATION_ID != null && env.SINGLE_ORGANIZATION_ID !== '')
-  @IsUUID()
-  SINGLE_ORGANIZATION_ID?: string;
-
   /** Kill switch: 'true' refuses every AI call with 503, at once, without a deploy of code. */
   @IsString()
   @IsOptional()
@@ -177,7 +176,7 @@ class EnvironmentVariables {
   /**
    * Whether a file (a drawing as a PDF, a picture) may be sent to the AI service. 'false': no request that carries one leaves this
    * server, whatever feature makes it; the AI then works from text only (part names, measurements, questions). An installation on a
-   * customer's own server sets 'false' until the customer has authorized sending their drawings (docker-compose.onprem.yml).
+   * customer's own server sets 'false' until the customer has authorized sending their drawings.
    */
   @IsString()
   @IsOptional()

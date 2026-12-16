@@ -1,6 +1,5 @@
 interface User { id: string; email: string; [key: string]: any; }
 import { BelongsToModule } from '../../common/modules/optional-module';
-import { AuditService } from '../../common/audit/audit.service';
 import { 
   Controller, 
   Get, 
@@ -49,7 +48,6 @@ export class RfqTrackingController {
 
   constructor(
     private readonly rfqTrackingService: RfqTrackingService,
-    private readonly audit: AuditService,
   ) {}
 
 

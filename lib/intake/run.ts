@@ -1,6 +1,7 @@
 // Carries an intake plan out: the project, its BOM, then each part (the record, its drawing and its own CAD file, the analysis, the
 // cost), then the CAD files. A part is costed from its own CAD file, or, with none, from the sizes its drawing states: the analysis
-// works its volume and surface area out from them, and no 3D model is made from a picture or a drawing. A part with neither is
+// works its volume and surface area out from them. No 3D model is made from a picture; a PDF drawing has its solid built from its printed
+// sizes beside the cost (buildModel), which costs the part only once it checks out against the drawing or is approved. A part with neither is
 // created with its drawing and has no cost. Every step goes through an existing endpoint, given here
 // as `api` so the order can be tested without a server. One part failing does not stop the others; the project or the BOM failing
 // stops everything.
@@ -26,7 +27,17 @@ export interface IntakeApi {
    * leaves open as questions; keeps them with the part and measures it again. Spends AI. Absent: an older server, measured from the form.
    */
   readMachining?(itemId: string): Promise<{ features: number; questions: number }>;
+  /**
+   * Starts building the solid of a part that has only its PDF drawing from the drawing's printed sizes (it is checked against the drawing;
+   * a verified one becomes the part's model, any other waits for an engineer in the preview). Spends AI. Absent: an older server.
+   */
+  buildModel?(itemId: string): Promise<unknown>;
   setProcessGroup(itemId: string, processGroup: string): Promise<unknown>;
+  /**
+   * Keeps what was decided for a part with the part before it is analysed: where it is made, its material, how many and for how long
+   * (PUT /bom-items/:id/scenario). Absent: the part holds them only once it is costed (an older server).
+   */
+  keepScenario?(itemId: string, scenario: Omit<ScenarioRequest, "route">): Promise<unknown>;
   /** Makes the part's analysis current; ready is false while something is still missing. */
   analyse(itemId: string): Promise<{ status: { ready: boolean; missing: string[]; failure?: string | null } }>;
   applyScenario(itemId: string, request: ScenarioRequest): Promise<unknown>;
@@ -163,8 +174,25 @@ async function patiently<T>(work: () => Promise<T>, wait: (ms: number) => Promis
  */
 type Placed = { outcome: PartOutcome } | { itemId: string; costing: () => Promise<PartOutcome>; stop: () => PartOutcome };
 
+/**
+ * What was decided for a part is kept with it before its analysis, which takes minutes and can fail: the part then says its material,
+ * its quantity and where it is made whatever happens next (they used to reach it only with its cost, so a part whose analysis did not
+ * end showed no material and the default factory), and its CAM programs are planned once, with its own material's cutting data. The
+ * costing writes the same again; a keep that does not get through is therefore no failure of the part.
+ */
+async function keepDecided(item: string, request: ScenarioRequest, api: IntakeApi): Promise<void> {
+  if (!api.keepScenario) return;
+  await api.keepScenario(item, {
+    location: request.location, materialGrade: request.materialGrade, scenarioPatch: request.scenarioPatch,
+    ...(request.annualVolume !== undefined ? { annualVolume: request.annualVolume } : {}),
+    ...(request.productionLifeYears !== undefined ? { productionLifeYears: request.productionLifeYears } : {}),
+    ...(request.batchSize !== undefined ? { batchSize: request.batchSize } : {}),
+  }).catch(() => undefined);
+}
+
 /** Analyses a part until nothing a cost needs is missing, and costs it as `request` says. */
 async function analyseAndApply(item: string, request: ScenarioRequest, api: IntakeApi, wait: (ms: number) => Promise<void>, goOn: () => void, applying?: () => void): Promise<void> {
+  await keepDecided(item, request, api);
   for (let attempt = 1; ; attempt++) {
     const { status } = await patiently(() => api.analyse(item), wait);
     // Applied once nothing but the CAM programs is missing: a part whose CAM could not be generated is costed without its cutting.
@@ -359,13 +387,16 @@ async function placePart(part: PlanPart, plan: IntakePlan, bomId: string, drawin
           goOn();
         }
         await analyseAndApply(item, requestFor(plan, part, grade, processGroup), api, wait, goOn, () => { doing = "costing"; say("running", `Costing in ${placeSaid(plan.location, plan.region ? plan.regionName ?? plan.region : null)}`); });
+        // A part with only its PDF drawing: its solid is built from the drawing's printed sizes beside its cost (the preview shows it).
+        const buildModel = !own && /\.pdf$/i.test(drawing?.name ?? "") ? api.buildModel?.bind(api) : undefined;
+        const building = buildModel ? await buildModel(item).then(() => true, () => false) : false;
         // The drawing says what the model cannot (its material, its notes), and is kept with the part as its reference.
         const source = part.earlier && own
           ? part.earlier.attach
             ? `Costed from your 3D model (${own.name}), added to ${part.earlier.name}: its cost from the drawing is replaced by the model's.`
             : `Costed from your 3D model (${own.name}) with the material and process of ${part.earlier.name}, drawn earlier in this chat.`
           : !own
-          ? `Costed from ${drawing?.name ?? "the drawing"}: its volume and surface area are worked out from the sizes it states${part.holes.length > 0 ? ", holes taken out" : ""}${machined && machined.features > 0 ? `, ${machined.features === 1 ? "its machined feature" : `${machined.features} machined features`} taken out` : ""}, and no 3D model is made. Fillets, chamfers and any feature the drawing does not size are not in them: add the part's STEP file for a firmer cost.${machined && machined.questions > 0 ? ` ${machined.questions === 1 ? "One question on the drawing is" : `${machined.questions} questions on the drawing are`} open: see the part's drawing reading.` : ""}`
+          ? `Costed from ${drawing?.name ?? "the drawing"}: its volume and surface area are worked out from the sizes it states${part.holes.length > 0 ? ", holes taken out" : ""}${machined && machined.features > 0 ? `, ${machined.features === 1 ? "its machined feature" : `${machined.features} machined features`} taken out` : ""}${building ? ". A 3D model is tried from its drawn lines and printed sizes (see the preview, which also says when none can be built): the part is costed from the model once it checks out against the drawing, or an engineer approves it" : ", and no 3D model is made"}. Fillets, chamfers and any feature the drawing does not size are not in them: add the part's STEP file for a firmer cost.${machined && machined.questions > 0 ? ` ${machined.questions === 1 ? "One question on the drawing is" : `${machined.questions} questions on the drawing are`} open: see the part's drawing reading.` : ""}`
           : `Costed from your 3D model (${own.name})${drawing ? `, with ${drawing.name} kept as its drawing` : ""}.`;
         const detail = part.sizeEstimated ? `${source}${ESTIMATED_SIZE}` : source;
         say("done", detail);
@@ -531,6 +562,13 @@ async function partsPlanned(file: string, uploadId: string, written: WrittenAsse
     say("running", `Costing part ${n + 1} of ${own.length} as ${chosen.processGroup}`);
     try {
       await api.setProcessGroup(item.id, chosen.processGroup);          // before the analysis: it reads the features of this process
+      const request: ScenarioRequest = {
+        location: plan.location, route: { mode: "auto" }, materialGrade: chosen.materialGrade, scenarioPatch: { ...moldingRoutePatch(chosen.processGroup, chosen.process), ...regionPatch(plan) },
+        ...(plan.annualVolume != null ? { annualVolume: plan.annualVolume } : {}),
+        ...(plan.productionLifeYears != null ? { productionLifeYears: plan.productionLifeYears } : {}),
+        ...(plan.batchSize != null ? { batchSize: plan.batchSize } : {}),
+      };
+      await keepDecided(item.id, request, api);
       let ready = false;
       for (let attempt = 1; attempt <= ANALYSIS_TRIES && !ready && !stopped(); attempt++) {
         const answer = (await patiently(() => api.analyse(item.id), wait)).status;
@@ -538,12 +576,7 @@ async function partsPlanned(file: string, uploadId: string, written: WrittenAsse
         if (!ready && attempt < ANALYSIS_TRIES) await wait(6000);
       }
       if (!ready) throw new Error("its analysis is not complete");
-      await patiently(() => api.applyScenario(item.id, {
-        location: plan.location, route: { mode: "auto" }, materialGrade: chosen.materialGrade, scenarioPatch: { ...moldingRoutePatch(chosen.processGroup, chosen.process), ...regionPatch(plan) },
-        ...(plan.annualVolume != null ? { annualVolume: plan.annualVolume } : {}),
-        ...(plan.productionLifeYears != null ? { productionLifeYears: plan.productionLifeYears } : {}),
-        ...(plan.batchSize != null ? { batchSize: plan.batchSize } : {}),
-      }), wait);
+      await patiently(() => api.applyScenario(item.id, request), wait);
       costed++;
       outcomes.push({ file, itemId: item.id, costed: true, detail: `Costed from its own 3D model as ${chosen.processGroup}, ${chosen.materialGrade}.` });
       if (costed % showEvery === 0 && n + 1 < own.length) await showCosts(api, bomId);

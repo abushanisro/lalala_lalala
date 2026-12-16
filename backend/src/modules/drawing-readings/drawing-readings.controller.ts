@@ -1,10 +1,13 @@
-import { BadRequestException, Body, Controller, HttpCode, HttpException, Param, Post, Res, UploadedFile, UploadedFiles, UseGuards, UseInterceptors } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Get, HttpCode, HttpException, Param, Post, Res, UploadedFile, UploadedFiles, UseGuards, UseInterceptors } from '@nestjs/common';
 import { FileInterceptor, FilesInterceptor } from '@nestjs/platform-express';
 import { ApiBearerAuth, ApiConsumes, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { memoryStorage } from 'multer';
 
 import { MAX_DRAWING_BYTES } from './drawing-reading';
-import { DrawingReadingsService, type DrawingReadingResult, type DrawingSizesResult } from './drawing-readings.service';
+import type { DrawingModelView } from './drawing-model';
+import type { GeometryState } from './geometry-state';
+import { DrawingModelsService } from './drawing-models.service';
+import { DrawingReadingsService, ReaderLeftError, type DrawingReadingResult, type DrawingSizesResult } from './drawing-readings.service';
 import { PartDrawingReadService } from './part-drawing-read.service';
 import { IntakeAnswersService, type IntakeAnswer } from './intake-answers.service';
 import { IntakeBriefsService, type IntakeBriefResult } from './intake-briefs.service';
@@ -16,6 +19,7 @@ import { SpentOn } from '../../common/ai/ai-subject.decorator';
 import { OrgRole } from '../../common/authz/authz-policy';
 import { AccessToken } from '../../common/decorators/access-token.decorator';
 import { CurrentOrganization } from '../../common/decorators/current-organization.decorator';
+import { cappedMemoryStorage } from '../../common/http/capped-memory-storage';
 import { MAX_CAD_FILE_BYTES } from '../../common/upload-limits';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { OrganizationContextGuard } from '../../common/guards/organization-context.guard';
@@ -42,7 +46,7 @@ const eventLine = (event: unknown): string => `data: ${JSON.stringify(event).rep
 @UseGuards(OrganizationContextGuard)
 @Controller({ path: 'drawing-readings', version: '1' })
 export class DrawingReadingsController {
-  constructor(private readonly readings: DrawingReadingsService, private readonly partReads: PartDrawingReadService) {}
+  constructor(private readonly readings: DrawingReadingsService, private readonly partReads: PartDrawingReadService, private readonly models: DrawingModelsService) {}
 
   /** Reads the stored drawing of a part that has no 3D model, keeps the reading with it and measures the part from it. */
   @Post('parts/:id/readings')
@@ -77,22 +81,61 @@ export class DrawingReadingsController {
     return this.partReads.readMachiningAndMeasure(id, { userId: user.id, organizationId, accessToken: token, spentOn });
   }
 
+  /** Where the part's geometry comes from: its own CAD model, a solid built from its drawing (verified, or approved by whom and when), or its drawing alone. */
+  @Get('parts/:id/geometry')
+  @OrgRole('viewer')
+  @ApiOperation({ summary: "Where a part's geometry comes from: native (its own CAD model), reconstructed (built from its drawing: verified or approved, with the build and the approver), or drawing_only." })
+  partGeometry(
+    @Param('id') id: string,
+    @CurrentUser() user: { id: string },
+    @AccessToken() token: string,
+  ): Promise<GeometryState> {
+    return this.models.geometryOf(id, { userId: user.id, accessToken: token });
+  }
+
+  /** The latest solid built from the part's PDF drawing: building, verified, waiting for an engineer, or why none was built. Null: none. */
+  @Get('parts/:id/model')
+  @OrgRole('viewer')
+  @ApiOperation({ summary: "The latest solid built from a part's PDF drawing: its status, what was checked against the drawing, what an engineer must look at, and a link to its STEP file." })
+  partModel(
+    @Param('id') id: string,
+    @CurrentUser() user: { id: string },
+    @AccessToken() token: string,
+    @CurrentOrganization() organizationId: string,
+  ): Promise<DrawingModelView | null> {
+    return this.models.latest(id, { userId: user.id, organizationId, accessToken: token });
+  }
+
   /**
-   * Interprets the stored PDF drawing of a part that has no 3D model by the ids of its sheet: which view is which, the body's form, and the
-   * printed dimensions that size and place each feature (stage 2 of a solid from the drawing). Nothing is kept and no solid is built.
+   * Starts building the part's solid from its stored PDF drawing (its sheet read, interpreted by its ids, the body built and measured
+   * against the sheet); answers at once with the build `building`. A verified solid becomes the part's 3D model and the part is costed
+   * from it; any other waits for an engineer, and the part keeps its drawing-measured cost.
    */
-  @Post('parts/:id/interpretation')
-  @HttpCode(200)
+  @Post('parts/:id/model')
+  @HttpCode(202)
   @SpendsAi()
-  @ApiOperation({ summary: "Interpret a 3D-less part's stored PDF drawing by the ids of its sheet: views, body form, and the printed dimensions of each feature, with what an engineer must review." })
-  interpretPart(
+  @ApiOperation({ summary: "Start building a part's solid from its stored PDF drawing; a verified solid becomes the part's 3D model, any other waits for an engineer's approval." })
+  buildPartModel(
     @Param('id') id: string,
     @CurrentUser() user: { id: string },
     @AccessToken() token: string,
     @CurrentOrganization() organizationId: string,
     @SpentOn() spentOn: AiSubject,
-  ) {
-    return this.partReads.interpret(id, { userId: user.id, organizationId, accessToken: token, spentOn });
+  ): Promise<DrawingModelView> {
+    return this.models.build(id, { userId: user.id, organizationId, accessToken: token, spentOn });
+  }
+
+  /** An engineer's approval of the part's latest solid from its drawing that waits for review: it becomes the part's 3D model (audited). */
+  @Post('parts/:id/model-approvals')
+  @HttpCode(200)
+  @ApiOperation({ summary: "Approve the solid built from a part's drawing that the verifier left for review: it becomes the part's 3D model and the part is costed from it." })
+  approvePartModel(
+    @Param('id') id: string,
+    @CurrentUser() user: { id: string },
+    @AccessToken() token: string,
+    @CurrentOrganization() organizationId: string,
+  ): Promise<DrawingModelView> {
+    return this.models.approve(id, { userId: user.id, organizationId, accessToken: token });
   }
 
   /** The overall size a 3D-less part most likely has, worked out from its stored drawing: costing it again offers these when its size is asked. */
@@ -167,17 +210,21 @@ export class DrawingReadingsController {
     @Res() res: Response,
   ): Promise<void> {
     if (!file) throw new BadRequestException({ code: 'no_file', message: 'Attach the drawing as "file".' });
-    const emit = (event: Record<string, unknown>) => { if (!res.writableEnded) res.write(eventLine(event)); };
-    const ping = setInterval(() => { if (!res.writableEnded) res.write(': ping\n\n'); }, 15_000);
+    const emit = (event: Record<string, unknown>) => { if (!res.writableEnded && !res.destroyed) res.write(eventLine(event)); };
+    const ping = setInterval(() => { if (!res.writableEnded && !res.destroyed) res.write(': ping\n\n'); }, 15_000);
+    // The stream closing before its answer was written is the reader leaving: the reading stops at its next sheet (ReaderLeftError).
+    const left = new AbortController();
+    res.on('close', () => { if (!res.writableEnded) left.abort(); });
     try {
       res.status(200).set({ 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-cache, no-transform', Connection: 'keep-alive', 'X-Accel-Buffering': 'no' });
       res.flushHeaders();
       const result = await this.readings.read(
         file, { userId: user.id, organizationId, accessToken: token, spentOn }, typeof body.note === 'string' ? body.note : undefined,
-        (text) => { emit({ type: 'thinking', text }); },
+        (text) => { emit({ type: 'thinking', text }); }, left.signal,
       );
       emit({ type: 'reading', result });
     } catch (failure) {
+      if (failure instanceof ReaderLeftError) return;   // nobody is there to tell
       // The answer has begun, so a failure is said as an event: its own words when it is one of ours, never an internal message.
       const known = failure instanceof HttpException ? failure.getResponse() : null;
       const message = typeof known === 'object' && known !== null && typeof (known as { message?: unknown }).message === 'string'
@@ -210,7 +257,7 @@ export class IntakeAnswersController {
   @SpendsAi()
   @ApiConsumes('multipart/form-data')
   @ApiOperation({ summary: 'Answer one question about what is attached: drawings or pictures (PNG, JPEG, WebP, GIF, PDF), STEP or Parasolid files, or a zip of them. No cost figures; nothing is created.' })
-  @UseInterceptors(FilesInterceptor('file', MAX_ASK_FILES, { storage: memoryStorage(), limits: { fileSize: MAX_CAD_FILE_BYTES } }))
+  @UseInterceptors(FilesInterceptor('file', MAX_ASK_FILES, { storage: cappedMemoryStorage(), limits: { fileSize: MAX_CAD_FILE_BYTES } }))
   ask(
     @UploadedFiles() files: Express.Multer.File[] | undefined,
     @Body() body: { question?: unknown; picked?: unknown },
@@ -241,17 +288,17 @@ export class IntakeProcessOptionsController {
   @HttpCode(200) // a suggestion, given in full: nothing is created
   @SpendsAi()
   @ApiConsumes('multipart/form-data')
-  @ApiOperation({ summary: 'Suggest, for each part sent, up to four processes that could make it, the recommended one first, from the drawings and 3D models (`file`, repeated), what the person wrote (`note`) and what was read of the parts (`known`). No cost figures; nothing is created.' })
-  @UseInterceptors(FilesInterceptor('file', MAX_ASK_FILES, { storage: memoryStorage(), limits: { fileSize: MAX_CAD_FILE_BYTES } }))
+  @ApiOperation({ summary: 'Suggest, for each part sent, up to four processes that could make it, the recommended one first, from the drawings and 3D models (`file`, repeated), what the person wrote (`note`) and what was read of the parts (`known`; `readings`: the drawing readings by part file, JSON, which are judged against each process by code and given to the model and to each option as its DFM). No cost figures; nothing is created.' })
+  @UseInterceptors(FilesInterceptor('file', MAX_ASK_FILES, { storage: cappedMemoryStorage(), limits: { fileSize: MAX_CAD_FILE_BYTES } }))
   suggest(
     @UploadedFiles() files: Express.Multer.File[] | undefined,
-    @Body() body: { note?: unknown; known?: unknown },
+    @Body() body: { note?: unknown; known?: unknown; readings?: unknown },
     @CurrentUser() user: { id: string },
     @AccessToken() token: string,
     @CurrentOrganization() organizationId: string,
     @SpentOn() spentOn: AiSubject,
   ): Promise<IntakeProcessOptions> {
-    return this.options.suggest(body.note, body.known, files ?? [], { userId: user.id, organizationId, accessToken: token, spentOn });
+    return this.options.suggest(body.note, body.known, files ?? [], { userId: user.id, organizationId, accessToken: token, spentOn }, body.readings);
   }
 }
 

@@ -2,7 +2,7 @@ import { Injectable, NotFoundException, InternalServerErrorException } from '@ne
 import { Logger } from '../../common/logger/logger.service';
 import { readAllRows } from '../../common/database/read-all-rows';
 import { DatabaseService } from '../../common/database/database.service';
-import { CreateRawMaterialDto, UpdateRawMaterialDto, QueryRawMaterialsDto } from './dto/raw-materials.dto';
+import { CreateRawMaterialDto, QueryRawMaterialsDto } from './dto/raw-materials.dto';
 import { RawMaterialResponseDto, RawMaterialListResponseDto } from './dto/raw-material-response.dto';
 import { shapeRankForFamily } from './constants/material-shape-ranking';
 
@@ -507,84 +507,6 @@ export class RawMaterialsService {
     return count;
   }
 
-  async update(id: string, updateRawMaterialDto: UpdateRawMaterialDto, userId: string, accessToken: string): Promise<RawMaterialResponseDto> {
-    this.logger.log(`Updating raw material: ${id}`, 'RawMaterialsService');
-
-    await this.findOne(id, userId, accessToken);
-
-    const updateData: any = {};
-    
-    // Helper function to handle string fields - convert empty strings to null
-    const handleStringField = (value: string | undefined): string | null | undefined => {
-      if (value === undefined) return undefined;
-      if (value === '') return null;
-      return value;
-    };
-    
-    // Helper function to handle number fields - convert empty strings/undefined to null
-    const handleNumberField = (value: number | undefined): number | null | undefined => {
-      if (value === undefined) return undefined;
-      if (value === null) return null;
-      return value;
-    };
-    
-    if (updateRawMaterialDto.materialGroup !== undefined) updateData.material_group = handleStringField(updateRawMaterialDto.materialGroup);
-    if (updateRawMaterialDto.material !== undefined) updateData.grade = handleStringField(updateRawMaterialDto.material);
-    if (updateRawMaterialDto.materialGrade !== undefined) updateData.name = handleStringField(updateRawMaterialDto.materialGrade);
-    if (updateRawMaterialDto.materialType !== undefined) updateData.material_type = handleStringField(updateRawMaterialDto.materialType);
-    if (updateRawMaterialDto.materialDescription !== undefined) updateData.material_description = handleStringField(updateRawMaterialDto.materialDescription);
-    if (updateRawMaterialDto.stockForm !== undefined) updateData.stock_form = handleStringField(updateRawMaterialDto.stockForm);
-    if (updateRawMaterialDto.matlState !== undefined) updateData.matl_state = handleStringField(updateRawMaterialDto.matlState);
-    if (updateRawMaterialDto.regrinding !== undefined) updateData.regrinding = handleStringField(updateRawMaterialDto.regrinding);
-    if (updateRawMaterialDto.regrindingPercentage !== undefined) updateData.regrinding_percentage = handleNumberField(updateRawMaterialDto.regrindingPercentage);
-    if (updateRawMaterialDto.clampingPressureMpa !== undefined) updateData.clamping_pressure_mpa = handleNumberField(updateRawMaterialDto.clampingPressureMpa);
-    if (updateRawMaterialDto.ejectDeflectionTempC !== undefined) updateData.eject_deflection_temp_c = handleNumberField(updateRawMaterialDto.ejectDeflectionTempC);
-    if (updateRawMaterialDto.meltingTempC !== undefined) updateData.melting_temp_c = handleNumberField(updateRawMaterialDto.meltingTempC);
-    if (updateRawMaterialDto.moldTempC !== undefined) updateData.mold_temp_c = handleNumberField(updateRawMaterialDto.moldTempC);
-    if (updateRawMaterialDto.densityKgM3 !== undefined) updateData.density_kg_m3 = handleNumberField(updateRawMaterialDto.densityKgM3);
-    if (updateRawMaterialDto.specificHeatMelt !== undefined) updateData.specific_heat_melt = handleNumberField(updateRawMaterialDto.specificHeatMelt);
-    if (updateRawMaterialDto.thermalConductivityMelt !== undefined) updateData.thermal_conductivity_melt = handleNumberField(updateRawMaterialDto.thermalConductivityMelt);
-    if (updateRawMaterialDto.location !== undefined) updateData.location = handleStringField(updateRawMaterialDto.location);
-    if (updateRawMaterialDto.cost !== undefined) updateData.cost = handleNumberField(updateRawMaterialDto.cost);
-    if (updateRawMaterialDto.unitCost !== undefined) updateData.cost = handleNumberField(updateRawMaterialDto.unitCost);
-    // The table's Cost column reads cost_usa for the USA region, so an edited USA cost must land there.
-    if (updateRawMaterialDto.costUsa !== undefined) updateData.cost_usa = handleNumberField(updateRawMaterialDto.costUsa);
-    if (updateRawMaterialDto.currency !== undefined) updateData.currency = updateRawMaterialDto.currency;
-    
-    // Update additional properties
-    if (updateRawMaterialDto.density !== undefined) updateData.density = handleNumberField(updateRawMaterialDto.density);
-    if (updateRawMaterialDto.ultimate_tensile_strength !== undefined) updateData.ultimate_tensile_strength = handleNumberField(updateRawMaterialDto.ultimate_tensile_strength);
-    if (updateRawMaterialDto.yield_tensile_strength !== undefined) updateData.yield_tensile_strength = handleNumberField(updateRawMaterialDto.yield_tensile_strength);
-    if (updateRawMaterialDto.shearing_strength !== undefined) updateData.shearing_strength = handleNumberField(updateRawMaterialDto.shearing_strength);
-    if (updateRawMaterialDto.astm_standard !== undefined) updateData.astm_standard = handleStringField(updateRawMaterialDto.astm_standard);
-    if (updateRawMaterialDto.din_standard !== undefined) updateData.din_standard = handleStringField(updateRawMaterialDto.din_standard);
-    if (updateRawMaterialDto.en_standard !== undefined) updateData.en_standard = handleStringField(updateRawMaterialDto.en_standard);
-    if (updateRawMaterialDto.jis_standard !== undefined) updateData.jis_standard = handleStringField(updateRawMaterialDto.jis_standard);
-    if (updateRawMaterialDto.shape !== undefined) updateData.shape = handleStringField(updateRawMaterialDto.shape);
-    if (updateRawMaterialDto.strengthCoeffKMpa !== undefined) updateData.strength_coeff_k_mpa = handleNumberField(updateRawMaterialDto.strengthCoeffKMpa);
-    if (updateRawMaterialDto.strainHardeningExponentN !== undefined) updateData.strain_hardening_exponent_n = handleNumberField(updateRawMaterialDto.strainHardeningExponentN);
-    if (updateRawMaterialDto.lankfordCoefficientR !== undefined) updateData.lankford_coefficient_r = handleNumberField(updateRawMaterialDto.lankfordCoefficientR);
-    if (updateRawMaterialDto.millingSpeedMMin !== undefined) updateData.milling_speed_m_min = handleNumberField(updateRawMaterialDto.millingSpeedMMin);
-    if (updateRawMaterialDto.scrapFactor !== undefined) updateData.scrap_factor = handleNumberField(updateRawMaterialDto.scrapFactor);
-
-    this.logger.debug(`Update data to be sent to database: ${JSON.stringify(updateData, null, 2)}`, 'RawMaterialsService');
-
-    const { data, error } = await this.databaseService
-      .getClient(accessToken)
-      .from('raw_materials')
-      .update(updateData)
-      .eq('id', id)
-      .select()
-      .single();
-
-    if (error) {
-      this.logger.error(`Error updating raw material: ${error.message}`, 'RawMaterialsService');
-      throw new InternalServerErrorException(`Failed to update raw material: ${error.message}`);
-    }
-
-    return RawMaterialResponseDto.fromDatabase(data);
-  }
-
   async remove(id: string, userId: string, accessToken: string) {
     this.logger.log(`Deleting raw material: ${id}`, 'RawMaterialsService');
 
@@ -634,36 +556,6 @@ export class RawMaterialsService {
 
     this.logger.log(`Successfully deleted ${count} raw materials`, 'RawMaterialsService');
     return { message: `Successfully deleted ${count} raw material(s)`, deleted: count };
-  }
-
-  async getGroupedByMaterialGroup(userId: string, accessToken: string): Promise<any> {
-    this.logger.log('Fetching raw materials grouped by material group', 'RawMaterialsService');
-
-    const { data, error } = await this.databaseService
-      .getClient(accessToken)
-      .from('raw_materials')
-      .select('material_group, grade')
-      .order('material_group', { ascending: true })
-      .order('grade', { ascending: true });
-
-    if (error) {
-      this.logger.error(`Error fetching grouped materials: ${error.message}`, 'RawMaterialsService');
-      throw new InternalServerErrorException(`Failed to fetch grouped materials: ${error.message}`);
-    }
-
-    // Group by material_group
-    const grouped = (data || []).reduce((acc: any, row: any) => {
-      const group = row.material_group || 'Uncategorized';
-      if (!acc[group]) {
-        acc[group] = [];
-      }
-      acc[group].push({
-        material: row.grade,
-      });
-      return acc;
-    }, {});
-
-    return grouped;
   }
 
   async getEnhancedMaterials(
@@ -752,7 +644,6 @@ export class RawMaterialsService {
       // Ensure we have valid material name
       const materialName = item.grade || 'Unknown Material';
       const materialGrade = item.name || '';
-      const materialGroup = item.material_group || 'Unknown';
       
       return {
         id: item.id,

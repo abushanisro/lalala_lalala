@@ -2,6 +2,7 @@ import { chmodSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { TryAgainLaterException } from '../http/try-again-later.exception';
 import { NesterUnavailable, runNester, type NestBody } from './nester';
 
 const body: NestBody = {
@@ -36,6 +37,8 @@ function fake(script: string): void {
 afterEach(() => {
   delete process.env.NESTER_BIN;
   delete process.env.NESTER_CONCURRENCY;
+  delete process.env.NESTER_MAX_QUEUE;
+  delete process.env.NESTER_QUEUE_WAIT_MS;
 });
 
 describe('runNester', () => {
@@ -82,5 +85,29 @@ describe('runNester', () => {
     fake(`cat > /dev/null; mkdir '${lock}' || exit 9; sleep 0.15; rmdir '${lock}'; printf '%s' '${OK}'`);
     const answers = await Promise.all([runNester(body), runNester(body), runNester(body)]);
     expect(answers.every((a) => a.ok)).toBe(true);
+  });
+
+  it('refuses with 503 and Retry-After when the line is full, and the queued ones still finish', async () => {
+    process.env.NESTER_CONCURRENCY = '1';
+    process.env.NESTER_MAX_QUEUE = '1';
+    fake(`cat > /dev/null; sleep 0.3; printf '%s' '${OK}'`);
+    const running = runNester(body);
+    const queued = runNester(body);
+    const refused = await runNester(body).catch((e: unknown) => e);
+    expect(refused).toBeInstanceOf(TryAgainLaterException);
+    expect((refused as TryAgainLaterException).getStatus()).toBe(503);
+    expect((refused as TryAgainLaterException).retryAfterSeconds).toBeGreaterThan(0);
+    expect((await Promise.all([running, queued])).every((a) => a.ok)).toBe(true);
+  });
+
+  it('refuses a request that waits longer than NESTER_QUEUE_WAIT_MS, without disturbing the others', async () => {
+    process.env.NESTER_CONCURRENCY = '1';
+    process.env.NESTER_QUEUE_WAIT_MS = '100';
+    fake(`cat > /dev/null; sleep 0.4; printf '%s' '${OK}'`);
+    const running = runNester(body);
+    await expect(runNester(body)).rejects.toBeInstanceOf(TryAgainLaterException);
+    await expect(running).resolves.toMatchObject({ ok: true });
+    // the place is free again and the timed-out waiter left no stale entry behind
+    await expect(runNester(body)).resolves.toMatchObject({ ok: true });
   });
 });

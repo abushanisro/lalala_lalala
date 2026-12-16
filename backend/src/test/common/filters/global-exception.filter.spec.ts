@@ -146,5 +146,25 @@ describe('GlobalExceptionFilter', () => {
     it('leaves client errors (4xx) as they are', () => {
       expect(send(new BadRequestException('Name is required')).body).toMatchObject({ status: 400, detail: 'Name is required' });
     });
+
+    it("hides the database's words in a client error (4xx) too: plain words by status, a reference, the words in the log", () => {
+      const { body, status, log } = send(
+        new BadRequestException('Failed to update criteria: duplicate key value violates unique constraint "nomination_criteria_pkey"'),
+        { 'x-request-id': 'req-7' },
+      );
+      expect(status).toBe(400);
+      expect(JSON.stringify(body)).not.toMatch(/duplicate key|nomination_criteria/);
+      expect(body.detail).toBe('The request could not be completed. If it keeps happening, contact support and quote reference req-7.');
+      expect(log).toContain('nomination_criteria_p'); // the log's own redaction takes the word "key"
+      expect(log).toContain('req-7');
+      expect(send(new ConflictException('duplicate key value violates unique constraint "organizations_slug_key"')).body.detail)
+        .toMatch(/^This conflicts with a record that already exists\. .*quote reference /);
+      expect(send(new BadRequestException("Failed to get production lots: Could not find the table 'public.production_lots' in the schema cache")).body.detail)
+        .not.toContain('production_lots');
+    });
+
+    it("keeps a client error that only names a reference table the person asked for: those are not the database's words", () => {
+      expect(send(new BadRequestException('No costing table "tblHoleTypes"')).body).toMatchObject({ status: 400, detail: 'No costing table "tblHoleTypes"' });
+    });
   });
 });

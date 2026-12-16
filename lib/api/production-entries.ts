@@ -76,13 +76,6 @@ export const productionEntriesApi = {
   },
 
   /**
-   * Get production entries for a process
-   */
-  getEntriesByProcess: async (processId: string): Promise<ProductionEntry[]> => {
-    return apiClient.get(`/production-processes/${processId}/production-entries`);
-  },
-
-  /**
    * Create a new production entry
    */
   createEntry: async (data: CreateProductionEntryRequest & { lot_id: string }): Promise<ProductionEntry> => {
@@ -102,13 +95,6 @@ export const productionEntriesApi = {
    */
   deleteEntry: async (entryId: string): Promise<void> => {
     return apiClient.delete(`/production-entries/${entryId}`);
-  },
-
-  /**
-   * Get entry by ID
-   */
-  getEntryById: async (entryId: string): Promise<ProductionEntry> => {
-    return apiClient.get(`/production-entries/${entryId}`);
   },
 
   /**

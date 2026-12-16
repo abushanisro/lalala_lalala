@@ -291,6 +291,49 @@ class TestTimesRoute:
         assert self.post(client, []).status_code == 422
 
 
+class TestToolpathsRoute:
+    """POST /cam/nc-toolpaths: all of a part's setups' toolpaths in one call (one request of the engine's per-minute allowance)."""
+
+    @pytest.fixture(scope="class")
+    @classmethod
+    def client(cls):
+        from fastapi.testclient import TestClient
+        import main
+        main.limiter.enabled = False
+        yield TestClient(main.app), main
+        main.limiter.enabled = True
+
+    LIMITS = {"rapid_mm_min": 6000, "max_feed_mm_min": 10000, "accel_mm_s2": 1000, "junction_deviation_mm": 0.01, "tool_change_s": 5}
+    BODIES = (b"G21 G90 G94\n(ROUGH)\nT1 M6\nS12000 M3\nG0 X0 Y0 Z5\nG1 Z0 F600\nX100 F1200\nX200\n", b"G21 G90 G94\n(FINISH)\nT2 M6\nG1 X50 F600\n")
+
+    def post(self, client, machines, bodies=BODIES, **form):
+        import json as _json
+        test_client, main = client
+        files = [("programs", (f"p{i}.nc", b, "text/plain")) for i, b in enumerate(bodies)]
+        return test_client.post("/cam/nc-toolpaths", headers={"X-API-Key": main._CAD_API_KEY},
+                                data={"machines": machines if isinstance(machines, str) else _json.dumps(machines), **form}, files=files)
+
+    def test_each_programs_toolpath_as_the_single_route_gives_it_in_the_order_sent(self, client):
+        test_client, main = client
+        r = self.post(client, [self.LIMITS, {**self.LIMITS, "rapid_mm_min": 3000}])
+        assert r.status_code == 200
+        paths = r.json()["toolpaths"]
+        assert len(paths) == 2
+        assert [o["label"] for o in paths[0]["operations"]] == ["ROUGH"] and [o["label"] for o in paths[1]["operations"]] == ["FINISH"]
+        import json as _json
+        one = test_client.post("/cam/nc-toolpath", headers={"X-API-Key": main._CAD_API_KEY}, data={"machine": _json.dumps(self.LIMITS)},
+                               files={"program": ("p0.nc", self.BODIES[0], "text/plain")}).json()
+        assert paths[0] == one
+
+    def test_refuses_machines_that_do_not_match_the_programs(self, client):
+        assert self.post(client, "not json").status_code == 422
+        assert self.post(client, [self.LIMITS]).status_code == 422
+        assert self.post(client, [self.LIMITS, {"rapid_mm_min": 1}]).status_code == 422
+        assert self.post(client, [self.LIMITS, {**self.LIMITS, "accel_mm_s2": 0}]).status_code == 422
+        assert self.post(client, [self.LIMITS, self.LIMITS], kind="laser").status_code == 422
+        assert self.post(client, [self.LIMITS, self.LIMITS], bodies=(b"G1 X1 F100\n", b"\x00\x01binary")).status_code == 422
+
+
 class TestToolpath:
     """The toolpath the 3D viewer draws and plays back (cam/toolpath.py)."""
 

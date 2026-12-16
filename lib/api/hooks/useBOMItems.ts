@@ -2,6 +2,7 @@ import { useQuery, useMutation, useQueryClient, type QueryClient } from '@tansta
 import type { SandGatingLayout } from '@/lib/casting/gating-layout';
 import type { CalculatorRun } from '@/lib/costing/sand-calculations';
 import { apiClient, ApiError } from '../client';
+import { inAnalysisSlot, startWhenFree } from '../analysis-queue';
 import { analysisStatusKey } from './useAnalysisStatus';
 import type { ConvertedFile } from '../cad-uploads';
 import { useAuthEnabledWith } from './useAuthEnabled';
@@ -111,17 +112,6 @@ export interface BOMItem {
   } | null;
 }
 
-export interface MaterialCandidate {
-  material: string;
-  materialGrade: string | null;
-  confidence: number;
-  densityKgM3: number | null;
-  costPerKg: number | null;
-  reasons: string[];
-  scoreFactors: string[];
-  processCompatibility: Array<{ process: string; suitability: string }>;
-}
-
 // The backend's global TransformInterceptor rewrites every response key to
 // camelCase (and apiClient already unwraps the {success, data, metadata}
 // envelope) — this must match the REAL wire shape, never the controller's
@@ -148,15 +138,6 @@ export function useMaterialDensity(grade: string | null | undefined) {
   });
 }
 
-export function useMaterialIntelligence(itemId: string | undefined) {
-  return useQuery({
-    queryKey: ['material-intelligence', itemId],
-    queryFn: () => apiClient.get<MaterialCandidate[]>(`/bom-items/${itemId}/material-intelligence`),
-    enabled: useAuthEnabledWith(!!itemId),
-    staleTime: 5 * 60 * 1000,
-    retry: 1,
-  });
-}
 
 export interface CreateBOMItemDto {
   bomId: string;
@@ -224,8 +205,13 @@ const bomItemKeys = {
   list: (bomId?: string) => [...bomItemKeys.lists(), bomId] as const,
   details: () => [...bomItemKeys.all, 'detail'] as const,
   detail: (id: string) => [...bomItemKeys.details(), id] as const,
-  analysisVersion: () => [...bomItemKeys.all, 'analysis-version'] as const,
 };
+
+/**
+ * The most items one request of the list returns (the API's own page limit). A BOM's screens ask for this many: the list's own
+ * default is 50, and a BOM of more parts than that was cut short without a word.
+ */
+export const BOM_ITEMS_PAGE_MAX = 1000;
 
 /**
  * Hook to fetch BOM items for a specific BOM
@@ -235,7 +221,7 @@ export function useBOMItems(bomId?: string) {
     queryKey: bomItemKeys.list(bomId),
     queryFn: async () => {
       if (!bomId) return { items: [] };
-      return apiClient.get<{ items: BOMItem[] }>(`/bom-items?bomId=${bomId}`);
+      return apiClient.get<{ items: BOMItem[] }>(`/bom-items?bomId=${encodeURIComponent(bomId)}&limit=${BOM_ITEMS_PAGE_MAX}`);
     },
     enabled: useAuthEnabledWith(!!bomId),
     staleTime: 2 * 60 * 1000, // Fresh for 2 minutes - medium-changing data
@@ -467,8 +453,8 @@ export async function analyzeForAutoFill(file: File, familyHint?: string): Promi
   if (familyHint) form.append('familyHint', familyHint);
   // Protected from the inactivity sign-out (up to 15 extra minutes): the
   // result only reaches the form through this polling loop.
-  const promise = runProtectedJob('cad-autofill', async () => {
-    const { jobId } = await apiClient.uploadFiles<{ jobId: string }>('/bom-items/autofill-analysis-jobs', form);
+  const promise = runProtectedJob('cad-autofill', () => inAnalysisSlot(async () => {
+    const { jobId } = await startWhenFree(() => apiClient.uploadFiles<{ jobId: string }>('/bom-items/autofill-analysis-jobs', form), sleep);
     if (!jobId) throw new Error('No job started for auto-fill analysis');
 
     const deadline = Date.now() + ANALYZE_MAX_WAIT_MS;
@@ -487,22 +473,12 @@ export async function analyzeForAutoFill(file: File, familyHint?: string): Promi
       await sleep(ANALYZE_POLL_INTERVAL_MS);
     }
     throw new Error('Analysis timed out');
-  }).finally(() => _analyzeInFlight.delete(key));
+  })).finally(() => _analyzeInFlight.delete(key));
 
   _analyzeInFlight.set(key, promise);
   return promise;
 }
 
-export function useAnalysisVersion() {
-  return useQuery({
-    queryKey: bomItemKeys.analysisVersion(),
-    queryFn: async () => {
-      const data = await apiClient.get<{ version: number; cad_engine_version: string }>('/bom-items/analysis-version');
-      return data ?? { version: 4, cad_engine_version: 'unknown' };
-    },
-    staleTime: 5 * 60 * 1000, // version rarely changes; cache for 5 min
-  });
-}
 
 export function useDFMScores(bomItemId?: string) {
   return useQuery({
@@ -675,7 +651,6 @@ export function useForgingDfm(bomItemId: string | undefined, enabled: boolean) {
 
 export type CapabilitySource = 'imported' | 'seed' | 'default_class';
 export type AvailabilityStatus = 'available' | 'maintenance' | 'down' | 'retired' | 'commissioning';
-export type SelectionProfile = 'balanced' | 'cheapest' | 'fastest';
 
 export interface MachineCapability {
   maxXMm: number | null;
@@ -2277,31 +2252,6 @@ export function useRouteComparison(itemId: string | undefined, batchSize: number
   return comparisonRefused(query.error) ? { ...query, data: undefined } : query;
 }
 
-export interface CandidateRouteDto {
-  candidateId: string;
-  blankSpec: BlankSpecDto;
-  routeLabel: string;
-  routeId: string | null;
-  processLines: ProcessLineCost[];
-  totalCost: number;
-  materialCost: number;
-  totalProcessCost: number;
-  cycleTimes: { totalMin: number };
-  isFeasible: boolean;
-  feasibilityNotes: string[];
-  isPrimary: boolean;
-  badges: { lowestCost: boolean; fastest: boolean; lowestWaste: boolean };
-}
-
-export interface CandidateRouteComparisonDto {
-  bomItemId: string;
-  batchSize: number;
-  location: string;
-  currency?: string;
-  currencySymbol?: string;
-  candidates: CandidateRouteDto[];
-}
-
 /** Apply the route the server itself recommends (mirrors AUTO_ROUTE_ID in apply-route.dto.ts). */
 export const AUTO_ROUTE_ID = 'auto';
 
@@ -2356,36 +2306,6 @@ export interface ApplyCustomRouteStep {
   processGroup?: string;
   processRoute?: string;
   machineClass?: string;
-}
-export function useApplyCustomRoute(bomItemId: string | undefined) {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: (payload: { baseCuttingRouteId: string; steps: ApplyCustomRouteStep[]; batchSize?: number; location?: string }) =>
-      apiClient.post<{ created: number; operations: string[]; routeLabel: string; needsManualCycleTime: string[] }>(
-        `/bom-items/${bomItemId}/custom-route-applications`,
-        payload,
-        // Same route-comparison re-run as apply-route (46-157 s). A shorter client
-        // timeout reports failure for a write still running and invites a second click.
-        { timeout: 180000 },
-      ),
-    onSuccess: (data) => {
-      queryClient.invalidateQueries({ queryKey: ['process-costs'], exact: false });
-      // Same gap as useApplyRoute above — the Cost tab never refetched after
-      // a successful custom-route apply without these.
-      queryClient.invalidateQueries({ queryKey: ['bom-items', bomItemId, 'cost-summary'] });
-      // Marked stale, not refetched now: writing process records does not change what
-      // the comparison computes (its inputs are location, batch and scenario), and
-      // re-running it is a 46-157 s server computation on the Apply critical path.
-      queryClient.invalidateQueries({ queryKey: ['bom-items', bomItemId, 'route-comparison'], refetchType: 'none' });
-      toast.success(`${data.created} operations filled from "${data.routeLabel}"`);
-      if (data.needsManualCycleTime.length) {
-        toast.warning(`Set cycle time via Edit Process Cost for: ${data.needsManualCycleTime.join(', ')} — no real geometric trigger found, so cost is $0 until then.`);
-      }
-    },
-    onError: (err: Error) => {
-      toast.error(`Custom route apply failed: ${err.message}`);
-    },
-  });
 }
 
 // ── Machine override ──────────────────────────────────────────────────────────

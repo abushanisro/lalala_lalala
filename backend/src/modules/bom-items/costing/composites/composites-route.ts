@@ -132,6 +132,9 @@ export interface CompositeStack {
   notes: string[];
 }
 
+/** Most plies one stack may have; a real laminate is some tens, and every ply is costed on its own. */
+export const MAX_PLIES = 500;
+
 /**
  * The ply stack of the part: the plies at the laminate's thickest (cores excluded), each covering the region of the first level at least as
  * thick as the ply's place in the stack calls for; and the core, a level that rises over the one below it by the core stock's thickness.
@@ -156,6 +159,7 @@ export function plyStack(part: CompositePart, plyThicknessMm: number, coreStockM
   const thickest = Math.max(...laminate);
   const geometric = Math.max(1, Math.round(thickest / plyThicknessMm));
   const count = overrides.plyCount != null && overrides.plyCount >= 1 ? Math.round(overrides.plyCount) : geometric;
+  if (!(count <= MAX_PLIES)) return { missing: `a ply count of at most ${MAX_PLIES} (${Number.isFinite(count) ? count : 'an unbounded number of'} plies were asked for: check the ply count set in the Cost Guide and the material's cured ply thickness)` };
   if (overrides.plyCount != null) notes.push(`${count} plies, set in the Cost Guide (the laminate's ${r3(thickest)} mm over a ${plyThicknessMm} mm cured ply gives ${geometric}).`);
   const [length, width] = part.footprintMm;
   const plies: CompositePly[] = [];

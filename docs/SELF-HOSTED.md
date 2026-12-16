@@ -3,7 +3,7 @@
 Emithran needs a Postgres 16+ and an S3-compatible bucket. It does not care where they run. Two ways:
 
 - **Managed services** (RDS, Cloud SQL, Azure, Neon; S3 or a gateway): use `docker-compose.prod.yml` alone and put their addresses in the env file.
-- **Your own server or a customer's** (any cloud, on-premises): layer `docker-compose.data.yml` over it. It adds Postgres 17 and SeaweedFS (S3 API) on the private `db` network, each hardened like the other services (read-only filesystem, no capabilities, resource limits).
+- **Your own server** (any cloud, on-premises): layer `docker-compose.data.yml` over it. It adds Postgres 17 and SeaweedFS (S3 API) on the private `db` network, each hardened like the other services (read-only filesystem, no capabilities, resource limits).
 
 Checked on 2026-11-03: on a fresh `docker-compose.data.yml` Postgres, a schema-only baseline loads and migrations 930-954 apply with no errors; the storage container creates a bucket with the configured key and refuses a wrong one.
 

@@ -1,7 +1,7 @@
 import { deriveAnalysisStatus, MACHINING_FEATURES_VERSION } from '../../../modules/bom-items/analysis-status';
 import { ServiceUnavailableException, UnprocessableEntityException } from '@nestjs/common';
 
-import { AnalysisRunService, RUN_AGAIN_AFTER_MS, mayPass } from '../../../modules/bom-items/services/analysis-run.service';
+import { AnalysisRunService, RUN_AGAIN_AFTER_MS, mayPass, runAccount } from '../../../modules/bom-items/services/analysis-run.service';
 import { familiesOfProcessGroup } from '../../../modules/bom-items/costing/shared/core/part-family-process-group';
 import { AutoFillService } from '../../../modules/bom-items/services/auto-fill.service';
 
@@ -73,13 +73,13 @@ describe('AnalysisRunService.ensureCurrent', () => {
   const needsCad = { cad: 'none', drawing: 'none', casting: 'not_required', ready: false, missing: ['cad_features'] };
   const needsCasting = { cad: 'ready', drawing: 'not_required', casting: 'none', ready: false, missing: ['casting_analysis'] };
 
-  function build(statuses: object[], item: object = { id: 'i1', file2dPath: null }) {
+  function build(statuses: object[], item: object = { id: 'i1', file2dPath: null }, findOne = jest.fn().mockResolvedValue(item)) {
     const queue = [...statuses];
     const reanalysis = { reanalyze: jest.fn().mockResolvedValue({}), analyzeDrawing: jest.fn().mockResolvedValue({}) };
     const casting = { request: jest.fn().mockResolvedValue({}) };
     const scenarios = { reapply: jest.fn().mockResolvedValue({}) };
     const svc = new AnalysisRunService(
-      { findOne: jest.fn().mockResolvedValue(item) } as never,
+      { findOne } as never,
       { forItem: jest.fn().mockImplementation(() => Promise.resolve(queue.length > 1 ? queue.shift() : queue[0])) } as never,
       reanalysis as never,
       casting as never,
@@ -94,6 +94,15 @@ describe('AnalysisRunService.ensureCurrent', () => {
     const { svc, reanalysis } = build([needsCad]);
     await expect(svc.ensureCurrent({ ...input, organizationId: '' })).rejects.toThrow(/No organization context/);
     expect(reanalysis.reanalyze).not.toHaveBeenCalled();
+  });
+
+  it('refuses a part the caller cannot read before it touches any run state', async () => {
+    const findOne = jest.fn().mockRejectedValue(new Error('not found'));
+    const { svc, reanalysis } = build([needsCad], undefined, findOne);
+    await expect(svc.ensureCurrent(input)).rejects.toThrow('not found');
+    expect(findOne).toHaveBeenCalledWith('i1', 'u', 't');
+    expect(reanalysis.reanalyze).not.toHaveBeenCalled();
+    expect(((svc as unknown) as { active: Map<string, unknown> }).active.size).toBe(0);
   });
 
   it('does nothing when every analysis is current', async () => {
@@ -448,6 +457,40 @@ describe('AnalysisRunService.start: the analysis starts by itself and the status
       expect(live.failure).toBe('Its CAM programs could not be generated (the drawing gives no overall size), so its cutting is not costed.');
     });
 
+    // A part costed from its drawing as turned, then given the solid built from that drawing, which the analysis mills: its saved cost
+    // lines are a lathe's. Programs planned on that lathe time none of the milling route its cost is then applied on.
+    it('are planned on the new route\'s machine, and the cost applied on that route, when the analysis has just changed the part\'s family; on its saved cost\'s machine and kept route otherwise', async () => {
+      const needsAll = { cad: 'none', drawing: 'not_required', casting: 'not_required', cam: 'none', ready: false, missing: ['cad_features', 'cam_programs'] };
+      const run = async (familyAfter: string) => {
+        let analysed = false, generated = false;
+        const cam = { generate: jest.fn(), generateOnNewRoute: jest.fn() };
+        for (const planned of [cam.generate, cam.generateOnNewRoute]) planned.mockImplementation(() => { generated = true; return Promise.resolve([]); });
+        let applied = false;
+        const needsCost = { ...needsCam, cam: 'ready', missing: ['applied_cost'] };
+        const scenarios = { reapply: jest.fn().mockImplementation(() => { applied = true; return Promise.resolve({}); }) };
+        const svc = new AnalysisRunService(
+          { findOne: jest.fn().mockImplementation(() => Promise.resolve({ id: 'i1', file3dPath: 'a.step', familyClassification: analysed ? familyAfter : 'turned' })) } as never,
+          { forItem: jest.fn().mockImplementation(() => Promise.resolve(applied ? done : generated ? needsCost : analysed ? needsCam : needsAll)) } as never,
+          { reanalyze: jest.fn().mockImplementation(() => { analysed = true; return Promise.resolve({}); }), analyzeDrawing: jest.fn() } as never,
+          { request: jest.fn() } as never, { cadAnalysisProgress: jest.fn().mockResolvedValue(null) } as never, cam as never, scenarios as never,
+        );
+        const result = await svc.ensureCurrent(input);
+        expect(result).toMatchObject({ ran: ['cad_features', 'cam_programs', 'applied_cost'], status: { ready: true } });
+        return { ...cam, reapply: scenarios.reapply };
+      };
+      const part = { id: 'i1', userId: 'u', organizationId: 'o', token: 't' };
+      const cost = { bomItemId: 'i1', userId: 'u', organizationId: 'o', token: 't' };
+      const moved = await run('milled');
+      expect(moved.generateOnNewRoute).toHaveBeenCalledWith(part);
+      expect(moved.generate).not.toHaveBeenCalled();
+      // And its saved scenario is applied on the route recommended for the family it now is, not on the route kept for the old one.
+      expect(moved.reapply).toHaveBeenCalledWith({ ...cost, familyChanged: true });
+      const same = await run('turned');
+      expect(same.generate).toHaveBeenCalledWith(part);
+      expect(same.generateOnNewRoute).not.toHaveBeenCalled();
+      expect(same.reapply).toHaveBeenCalledWith(cost);
+    });
+
     it('are not generated while the features are still missing', async () => {
       const { svc, cam, reanalysis } = build(() => ({ ...needsCam, cad: 'none', missing: ['cad_features', 'cam_programs'] }));
       reanalysis.reanalyze.mockRejectedValue(new Error('engine down'));
@@ -523,5 +566,25 @@ describe('AnalysisRunService.start: the analysis starts by itself and the status
       expect(cam.generate).toHaveBeenCalledTimes(1);
       expect(await svc.liveStatus(item as never, 't')).toMatchObject({ retryable: false, failure: expect.stringContaining('no solid') });
     });
+  });
+});
+
+describe('runAccount: where an analysis run\'s time went, in one line', () => {
+  it('says each stage\'s time, a stage entered twice once, and leaves out what took no time', () => {
+    const stages = [
+      { doing: 'model' as const, at: 1_000 }, { doing: 'drawing' as const, at: 13_100 }, { doing: 'casting' as const, at: 13_110 },
+      { doing: 'cam' as const, at: 13_120 }, { doing: 'cost' as const, at: 155_420 },
+    ];
+    expect(runAccount({ startedAt: 1_000, stages }, 'ready (cad_features + cam_programs + applied_cost)', 176_200))
+      .toBe('ready (cad_features + cam_programs + applied_cost) in 175.2 s: model 12.1 s, cam 142.3 s, cost 20.8 s');
+  });
+
+  it('counts the waits for an engine that did not answer, and how many times the run was tried', () => {
+    const stages = [
+      { doing: 'model' as const, at: 0 }, { doing: 'waiting' as const, at: 95_000 }, { doing: 'model' as const, at: 110_000 },
+      { doing: 'waiting' as const, at: 205_000 }, { doing: 'model' as const, at: 235_000 },
+    ];
+    expect(runAccount({ startedAt: 0, stages }, 'failed (the CAD engine has not answered for 90 s)', 330_000))
+      .toBe('failed (the CAD engine has not answered for 90 s) in 330.0 s: model 285.0 s, waiting 45.0 s (3 tries)');
   });
 });

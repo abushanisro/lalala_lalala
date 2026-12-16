@@ -6,6 +6,7 @@ import { aiProviderError, refusedByAiService } from '../../common/ai/ai-service-
 import { AiBudgetExceededException, AiBudgetService, type AiCaller, type AiSession } from '../../common/ai/ai-budget.service';
 import { DatabaseService } from '../../common/database/database.service';
 import { BomItemCostingService } from '../bom-items/bom-item-costing.service';
+import { DfmService } from '../dfm/dfm.service';
 import { BOMItemsService } from '../bom-items/bom-items.service';
 import { BlankModelService } from '../bom-items/services/blank-model.service';
 import { FeatureToleranceService } from '../bom-items/services/feature-tolerance.service';
@@ -22,7 +23,6 @@ import { RawMaterialsService } from '../raw-materials/raw-materials.service';
 import { VendorsService } from '../vendors/vendors.service';
 
 import { CostChangeService } from './cost-change.service';
-import { PartDfmService } from './part-dfm.service';
 import { QuoteRatesService } from '../../common/quote-rates/quote-rates.service';
 import { partFeatures, selectionWords, type PartFeature } from './part-features';
 import { STUDIO_SYSTEM_PROMPT, studioPartCard, studioSelection } from './studio-prompt';
@@ -65,7 +65,7 @@ export class CostStudioService {
     private readonly costing: BomItemCostingService,
     private readonly scenarios: ScenarioApplicationService,
     private readonly quoteRates: QuoteRatesService,
-    private readonly dfm: PartDfmService,
+    private readonly dfm: DfmService,
     private readonly tolerances: FeatureToleranceService,
     private readonly blankModels: BlankModelService,
     private readonly timeActuals: TimeActualsService,

@@ -35,6 +35,12 @@ describe('the findings of the machining and the forging checks', () => {
     } }, GRAPH);
     expect(dfm).toEqual({
       engine: 'machining', judged: true, passed: 2, notJudged: [{ check: 'Wall', why: 'The analysis measures no walls.' }], notes: [],
+      // Every check by its rule (here its name: the fixture's checks carry none), for the unified DFM report.
+      outcomes: [
+        { rule: 'Hole depth', name: 'Hole depth', status: 'failed', detail: '' }, { rule: 'Drill size', name: 'Drill size', status: 'passed', detail: '' },
+        { rule: 'Corner radius', name: 'Corner radius', status: 'failed', detail: '' }, { rule: 'Wall', name: 'Wall', status: 'not_evaluated', detail: 'The analysis measures no walls.' },
+        { rule: 'Tool reach', name: 'Tool reach', status: 'passed', detail: '' },
+      ],
       issues: [
         { id: 'd1', rule: 'SharpCorner', severity: 'critical', issue: '2 pockets: inside corner 0.5 mm', limit: 'at least 1 mm', advice: '', places: [[6], [4, 5]] },
         // Face 10 is not one the model draws: it is left out of the second hole.
@@ -54,7 +60,7 @@ describe('the findings of the machining and the forging checks', () => {
 
   it('say why when the engine could not judge the part, and give no finding', () => {
     expect(dfmOfChecks('forging', { status: 'no_analysis', result: null, reasons: ['The part has no forging analysis: set its Process to Forging and it is analysed as a forging by itself.'] }, GRAPH))
-      .toEqual({ engine: 'forging', judged: false, issues: [], passed: 0, notJudged: [], notes: ['The part has no forging analysis: set its Process to Forging and it is analysed as a forging by itself.'] });
+      .toEqual({ engine: 'forging', judged: false, issues: [], passed: 0, notJudged: [], notes: ['The part has no forging analysis: set its Process to Forging and it is analysed as a forging by itself.'], outcomes: [] });
   });
 
   it('list at most a page of findings and say how many are not listed', () => {
@@ -78,6 +84,11 @@ describe('the findings of the rule data', () => {
     expect(dfm).toEqual({
       engine: 'plastic molding', judged: true, passed: 2, notJudged: [{ check: 'Sink', why: 'The analysis measures no sink.' }],
       notes: ['"Nylon" has no single material type in Raw Materials.', 'Walls are measured to 0.1 mm.'],
+      outcomes: [
+        { rule: 'ThickSection', name: 'ThickSection', status: 'failed', detail: '' }, { rule: 'NoDraft', name: 'NoDraft', status: 'failed', detail: '' },
+        { rule: 'Ribs', name: 'Ribs', status: 'passed', detail: '' }, { rule: 'Bosses', name: 'Bosses', status: 'passed', detail: '' },
+        { rule: 'Sink', name: 'Sink', status: 'not_evaluated', detail: 'The analysis measures no sink.' },
+      ],
       issues: [
         { id: 'd1', rule: 'NoDraft', severity: 'critical', issue: 'Draft angle: 2 faces, worst 0.25 deg (below critical limit 0.5)', limit: 'not below 0.5 deg', advice: 'A face along the pull needs draft to release.', places: [[0, 1]] },
         { id: 'd2', rule: 'ThickSection', severity: 'minor', issue: 'Thick section: 4.2 mm (above minor limit 4)', limit: 'not above 4 mm', advice: '', places: [[9]] },
@@ -93,6 +104,6 @@ describe('the findings of the rule data', () => {
 
   it('say why when the rule data or the analysis is missing', () => {
     expect(dfmOfRules('sand casting', { status: 'unavailable', result: null, reasons: ['The rule data is not staged.'] }, GRAPH, false))
-      .toEqual({ engine: 'sand casting', judged: false, issues: [], passed: 0, notJudged: [], notes: ['The rule data is not staged.'] });
+      .toEqual({ engine: 'sand casting', judged: false, issues: [], passed: 0, notJudged: [], notes: ['The rule data is not staged.'], outcomes: [] });
   });
 });

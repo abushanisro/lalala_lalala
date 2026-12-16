@@ -22,20 +22,29 @@ export class DatabaseHealthIndicator extends HealthIndicator {
 
   /**
    * Readiness probe: one minimal real query, bounded to 2 s. Unlike isHealthy() (an MVP stub kept
-   * for the existing /api/health contract) this actually reaches the database. The failure carries a
-   * short reason code only, never the driver's message, because /api/health/ready is public.
+   * for the existing /api/health contract) this actually reaches the database. A slow answer or an
+   * unreachable data API is tried once more before the probe reports down: the production host is a
+   * small VM that stalls for a few seconds now and then, and a single slow answer is not an outage.
+   * A query the database rejects is a real failure and is not retried. The failure carries a short
+   * reason code only, never the driver's message, because /api/health/ready is public.
    */
   async isReachable(key: string): Promise<HealthIndicatorResult> {
-    let reason = 'unreachable';
+    let reason = await this.probeOnce();
+    if (reason === 'timeout' || reason === 'unreachable') reason = await this.probeOnce();
+    if (reason === null) return this.getStatus(key, true);
+    throw new HealthCheckError('Database is not ready', this.getStatus(key, false, { reason }));
+  }
+
+  /** One bounded query: null when the database answered, else the short reason code. */
+  private async probeOnce(): Promise<string | null> {
     try {
       const client = this.databaseService.getPrivilegedClient('health-check: readiness probe, no user context');
       const { error } = await client.from('projects').select('id').limit(1).abortSignal(AbortSignal.timeout(2_000));
-      if (!error) return this.getStatus(key, true);
-      reason = /abort|timeout/i.test(error.message) ? 'timeout' : 'query_failed';
+      if (!error) return null;
+      return /abort|timeout/i.test(error.message) ? 'timeout' : 'query_failed';
     } catch {
-      // keep the default reason
+      return 'unreachable';
     }
-    throw new HealthCheckError('Database is not ready', this.getStatus(key, false, { reason }));
   }
 
   /**

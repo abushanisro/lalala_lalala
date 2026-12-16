@@ -1,5 +1,6 @@
 import { ConflictException } from '@nestjs/common';
 
+import { AUDIT_ACTIONS, type AuditAction } from '../../../common/audit/audit-actions';
 import { drawingMaterial, ScenarioApplicationService } from '../../../modules/bom-items/services/scenario-application.service';
 
 const READY = { cad: 'ready', drawing: 'not_required', casting: 'not_required', ready: true, missing: [] };
@@ -9,6 +10,8 @@ const QUOTE = { location: 'USA', source: 'default', total: 130, partCost: 100 };
 
 function build(over: {
   analysis?: object;
+  /** The part's files: a 3D model of its own unless a test says otherwise. */
+  files?: { file2dPath?: string; file3dPath?: string; fileStepPath?: string };
   begin?: { data?: unknown; error?: { message: string } };
   routeError?: Error;
   notes?: Array<{ notes: string | null }>;
@@ -31,13 +34,14 @@ function build(over: {
   const bomItems = {
     update: jest.fn().mockImplementation(() => { calls.push('item.update'); return Promise.resolve({}); }),
     patchScenarioOverrides: jest.fn().mockImplementation((_id: string, patch: Record<string, unknown>) => { calls.push('overrides'); patches.push(patch); return Promise.resolve({}); }),
-    findOne: jest.fn().mockResolvedValue({ id: 'i1', name: 'Frame', volume: 10, weight: 1 }),
+    findOne: jest.fn().mockResolvedValue({ id: 'i1', name: 'Frame', volume: 10, weight: 1, ...(over.files ?? { file3dPath: 'u/p/frame.step', fileStepPath: 'u/p/frame.step' }) }),
     findChildren: jest.fn().mockResolvedValue(over.children ?? []),
     getCostSummary: jest.fn().mockImplementation(() => { calls.push('cost-summary'); return Promise.resolve({ grossWeightKg: 1, materialGrade: over.pricedGrade ?? '', ...(over.materialOfParts ? { materialOfParts: true } : {}) }); }),
     setMachineOverride: over.machine ?? jest.fn().mockResolvedValue({}),
   };
   let routeRan = false;
-  const chain = { select: () => chain, eq: () => chain, then: (r: (v: unknown) => void) => r({ data: (routeRan ? over.notesAfterRoute ?? over.notes : over.notes) ?? [], error: null }) };
+  // The same chain answers every table asked: the part's notes, and (not, in) the builds of its drawing that were made its model.
+  const chain = { select: () => chain, eq: () => chain, not: () => chain, in: () => chain, then: (r: (v: unknown) => void) => r({ data: (routeRan ? over.notesAfterRoute ?? over.notes : over.notes) ?? [], error: null }) };
   const database = {
     getUserClient: () => ({
       rpc: jest.fn().mockImplementation(() => { calls.push('begin'); return Promise.resolve(over.begin ?? { data: 3, error: null }); }),
@@ -67,7 +71,13 @@ function build(over: {
     }),
     applyCustomRoute: jest.fn().mockImplementation(() => { calls.push('custom-route'); return Promise.resolve({ created: 2, operations: ['x'], routeLabel: 'Custom', needsManualCycleTime: [] }); }),
   };
-  const audit = { recordBestEffort: jest.fn().mockResolvedValue(undefined) };
+  // The audit trail keeps only the metadata keys listed for an action and drops the rest without a word: a key the apply writes and
+  // the list does not name fails here instead.
+  const audit = { recordBestEffort: jest.fn(async (event: { action: string; meta?: Record<string, unknown> }) => {
+    const allowed: readonly string[] = AUDIT_ACTIONS[event.action as AuditAction];
+    const dropped = Object.keys(event.meta ?? {}).filter(key => !allowed.includes(key));
+    if (dropped.length > 0) throw new Error(`${event.action} would lose ${dropped.join(', ')}: not in AUDIT_ACTIONS`);
+  }) };
   const shownCosts = { refreshUpward: jest.fn().mockImplementation(() => { calls.push('shown-cost'); return Promise.resolve(); }) };
   // The stored cost table of the part, read last for the ex-works quote of what was applied.
   const costTables = { forItem: jest.fn().mockImplementation(() => { calls.push('quote'); return Promise.resolve({ quote: QUOTE }); }) };
@@ -79,7 +89,67 @@ function build(over: {
 const input = (request: object) => ({ bomItemId: 'i1', userId: 'u', organizationId: 'o', token: 't', request: { location: 'USA', route: { mode: 'auto' }, ...request } as never });
 const stateWritten = (patches: Array<Record<string, unknown>>) => patches.map((p) => p['appliedScenario']).filter(Boolean) as Array<Record<string, unknown>>;
 
+describe('ScenarioApplicationService.keep: what was decided is kept with the part before it is analysed', () => {
+  const kept = (request: object) => ({ bomItemId: 'i1', userId: 'u', token: 't', request: { location: 'USA', ...request } as never });
+
+  it('writes the material, the quantity and the place to a part that is not analysed, and costs nothing', async () => {
+    const { svc, calls, patches, bomItems } = build({ analysis: { ready: false, missing: ['cad_features'] } });
+    bomItems.findOne
+      .mockResolvedValueOnce({ id: 'i1', name: 'Tray' })
+      .mockResolvedValue({ id: 'i1', name: 'Tray', materialGrade: 'Generic Aluminum, ANSI 6061', annualVolume: 500, scenarioOverrides: { location: 'USA', batchSize: 50, productionLifeYears: 5 } });
+    const answer = await svc.keep(kept({ materialGrade: ' Generic Aluminum, ANSI 6061 ', annualVolume: 500, batchSize: 50, productionLifeYears: 5, scenarioPatch: { costRegion: null } }));
+
+    expect(bomItems.update).toHaveBeenCalledWith('i1', { annualVolume: 500, materialGrade: 'Generic Aluminum, ANSI 6061', materialSource: 'manual' }, 'u', 't');
+    expect(patches).toEqual([{ location: 'USA', batchSize: 50, productionLifeYears: 5, costRegion: null }]);
+    // No analysis asked for, no apply begun, no route, no cost record, and the applied scenario's own state is not touched.
+    expect(calls).toEqual(['item.update', 'overrides']);
+    expect(stateWritten(patches)).toEqual([]);
+    expect(answer).toEqual({ location: 'USA', materialGrade: 'Generic Aluminum, ANSI 6061', annualVolume: 500, batchSize: 50, productionLifeYears: 5 });
+  });
+
+  it('leaves the item as it is when the grade is the one it has and no quantity is named: only the place is written', async () => {
+    const { svc, calls, patches, bomItems } = build();
+    bomItems.findOne.mockResolvedValue({ id: 'i1', name: 'Tray', materialGrade: 'ABS', annualVolume: 100, scenarioOverrides: { location: 'India' } });
+    const answer = await svc.keep(kept({ location: 'India', materialGrade: 'ABS' }));
+    expect(calls).toEqual(['overrides']);
+    expect(patches).toEqual([{ location: 'India' }]);
+    expect(answer).toMatchObject({ location: 'India', materialGrade: 'ABS', annualVolume: 100, batchSize: null, productionLifeYears: null });
+  });
+
+  it('never takes a material off the drawing: naming none keeps none (an apply decides that, and says so)', async () => {
+    const { svc, bomItems } = build();
+    bomItems.findOne.mockResolvedValue({ id: 'i1', name: 'Tray', drawingIntelligence: { titleBlock: { material: 'EN8' } }, scenarioOverrides: {} });
+    const answer = await svc.keep(kept({}));
+    expect(bomItems.update).not.toHaveBeenCalled();
+    expect(answer.materialGrade).toBeNull();
+  });
+
+  it('refuses a patch of the applied scenario state, with nothing written', async () => {
+    const { svc, calls } = build();
+    await expect(svc.keep(kept({ scenarioPatch: { appliedScenario: { revision: 9 } } }))).rejects.toThrow(/the apply owns it/);
+    expect(calls).toEqual([]);
+  });
+
+  it('an apply writes the same fields the same way after it (one writer for both)', async () => {
+    const { svc, patches, bomItems } = build();
+    await svc.apply(input({ materialGrade: 'ABS', annualVolume: 500, batchSize: 50 }));
+    expect(bomItems.update).toHaveBeenCalledWith('i1', { annualVolume: 500, materialGrade: 'ABS', materialSource: 'manual' }, 'u', 't');
+    expect(patches[0]).toEqual({ location: 'USA', batchSize: 50 });
+  });
+});
+
 describe('ScenarioApplicationService: the applied cost against what it was worked out from', () => {
+  it('keeps with the applied cost where the part\'s geometry came from: its own model, or its drawing alone', async () => {
+    const modelled = build();
+    await modelled.svc.apply(input({ materialGrade: 'ABS' }));
+    expect(stateWritten(modelled.patches).at(-1)).toMatchObject({ status: 'applied', geometry: { state: 'native', says: "The customer's own CAD model.", reconstruction: null } });
+
+    const drawn = build({ files: { file2dPath: 'u/p/frame.pdf' } });
+    await drawn.svc.apply(input({ materialGrade: 'ABS' }));
+    expect(stateWritten(drawn.patches).at(-1)).toMatchObject({ geometry: { state: 'drawing_only', says: 'No 3D model: read and costed from the drawing.' } });
+    expect(drawn.audit.recordBestEffort.mock.calls.at(-1)?.[0].meta).toMatchObject({ geometry: 'drawing_only' });
+  });
+
   it('records on the applied scenario what the cost was worked out from (the analysis and CAM programs as they are after the apply)', async () => {
     const { svc, patches } = build();
     await svc.apply(input({ materialGrade: 'ABS' }));
@@ -94,6 +164,14 @@ describe('ScenarioApplicationService: the applied cost against what it was worke
     expect(bomItems.patchScenarioOverrides.mock.calls[0][1]).toEqual({ location: 'India' });
     expect(routes.applyRoute.mock.calls[0][1]).toMatchObject({ location: 'India' });
     expect(audit.recordBestEffort.mock.calls[0][0].meta).toMatchObject({ trigger: 'analysis' });
+  });
+
+  it('reapply applies the route recommended for the part\'s new family when the analysis has just changed it, not the route kept for the old one', async () => {
+    const { svc, bomItems, routes } = build();
+    bomItems.findOne.mockResolvedValue({ id: 'i1', name: 'Tray', materialGrade: 'ABS', scenarioOverrides: { location: 'India', appliedScenario: { revision: 1, status: 'applied' } } });
+    await svc.reapply({ bomItemId: 'i1', userId: 'u', organizationId: 'o', token: 't', familyChanged: true });
+    expect(routes.applyRoute.mock.calls[0][1]).toMatchObject({ routeId: 'auto', location: 'India' });
+    expect(routes.applyRoute.mock.calls[0][4]).toBeUndefined();          // not a kept route with a fallback: the recommendation itself
   });
 
   it('reapply refuses a part with no place it is made in: it has no saved cost to work out again', async () => {
@@ -378,7 +456,7 @@ describe('ScenarioApplicationService.apply', () => {
   it('audits an applied scenario', async () => {
     const { svc, audit } = build();
     await svc.apply(input({ materialGrade: 'ABS' }));
-    expect(audit.recordBestEffort).toHaveBeenCalledWith(expect.objectContaining({ action: 'scenario_application.applied', meta: { revision: 4, route: 'im-standard-200t', material: 'ABS', trigger: 'person' } }));
+    expect(audit.recordBestEffort).toHaveBeenCalledWith(expect.objectContaining({ action: 'scenario_application.applied', meta: { revision: 4, route: 'im-standard-200t', material: 'ABS', trigger: 'person', geometry: 'native' } }));
   });
 
   describe('a machined part\'s CAM programs (user decisions 2026-12-09: cutting timed from CAM only)', () => {

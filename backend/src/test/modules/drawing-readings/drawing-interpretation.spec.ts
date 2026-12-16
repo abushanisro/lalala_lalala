@@ -99,6 +99,11 @@ describe('the sheet as the model reads it', () => {
   it('lists views, tokens, dimensions and leaders by id, with tolerances, counts and disagreements', () => {
     const digest = sheetDigest(sheet());
     expect(digest).toContain('Title-block scale: 1:2. Projection: third.');
+    expect(digest).not.toContain('Units:');             // a sheet read without a unit record says nothing of it
+    const inches = sheetDigest({ ...sheet(), units: { unit: 'inch', status: 'stated', mmPerUnit: 25.4, converted: true, why: 'The drawing states inches (t10)' } });
+    expect(inches).toContain('Units: The drawing states inches (t10). Every value listed is in millimetres, converted at 25.4 mm to the inch; the printed text is unchanged.');
+    expect(sheetDigest({ ...sheet(), units: { unit: 'mm', status: 'shown', mmPerUnit: 1, converted: false, why: 'The drawing does not state its unit; the title block\'s scale 1:2 shows millimetres' } }))
+      .toContain("Units: The drawing does not state its unit; the title block's scale 1:2 shows millimetres.");
     expect(digest).toContain('v1: 100 100 260 260; 0.7056 mm/pt from title; 2 of 3');
     expect(digest).toContain('t2 | "Ø20 H7" | diameter | 20 fit H7 | v1 |');
     expect(digest).toContain('t3 | "4X Ø6 THRU" | diameter | 6 x4 | v1 |');
@@ -131,6 +136,18 @@ describe("the model's answer, checked against the sheet", () => {
     expect(got.views).toEqual([{ view: 'v1', role: 'front', sectionOf: null, labelToken: null }]);
     expect(got.form.sizeTokens).toEqual(['t1']);
     expect(got.review).toContain('The answer pointed at 4 ids that are not on the sheet; they were left out.');
+  });
+
+  it('never sizes from a geometric tolerance (a value in a feature control frame)', () => {
+    const withFrame = sheet();
+    withFrame.tokens.push({ id: 't11', text: '0.05', box: [300, 120, 320, 128], kind: 'geometric', value: 0.05 });
+    const got = interpretationFromAi(disc({
+      features: [
+        { kind: 'pocket', view: 'v1', sizeTokens: ['t11', 't4'], placeTokens: [], countToken: null, onAxis: false, through: false, stated: 'pocket', unsure: false },
+      ],
+    }), withFrame);
+    expect(got.features[0].sizeTokens).toEqual(['t4']);
+    expect(got.review).toContain('Feature 1 (pocket, "pocket") points at t11 ("0.05"), a geometric tolerance, which sizes nothing.');
   });
 
   it('never sizes from text that is no number, and sends a reference size, a table value or a disagreeing dimension to review', () => {
@@ -197,7 +214,7 @@ describe('DrawingInterpretationService', () => {
     const create = jest.fn();
     const { it: interpreting, open } = service(create);
     const sheetOf = jest.spyOn(interpreting, 'sheetOf');
-    await expect(interpreting.interpret({ buffer: PNG }, caller)).resolves.toMatchObject({ status: 'not_vector', sheetVersion: null });
+    await expect(interpreting.interpretSheet({ buffer: PNG }, caller).then((r) => r.result)).resolves.toMatchObject({ status: 'not_vector', sheetVersion: null });
     expect(sheetOf).not.toHaveBeenCalled();
     expect(open).not.toHaveBeenCalled();
   });
@@ -205,7 +222,7 @@ describe('DrawingInterpretationService', () => {
   it('says not_vector when the engine finds nothing to point at, without spending on the model', async () => {
     const { it: interpreting, open } = service(jest.fn());
     jest.spyOn(interpreting, 'sheetOf').mockResolvedValue({ version: 'sheet_v1', status: 'not_vector', reason: 'The page has no text to read.', pages: 1 });
-    await expect(interpreting.interpret({ buffer: PDF }, caller)).resolves.toEqual({ status: 'not_vector', reason: 'The page has no text to read.', sheetVersion: 'sheet_v1' });
+    await expect(interpreting.interpretSheet({ buffer: PDF }, caller).then((r) => r.result)).resolves.toEqual({ status: 'not_vector', reason: 'The page has no text to read.', sheetVersion: 'sheet_v1' });
     expect(open).not.toHaveBeenCalled();
   });
 
@@ -213,7 +230,7 @@ describe('DrawingInterpretationService', () => {
     const create = jest.fn().mockResolvedValue(answered(JSON.stringify(disc())));
     const { it: interpreting, open, close } = service(create);
     jest.spyOn(interpreting, 'sheetOf').mockResolvedValue(sheet());
-    const got = await interpreting.interpret({ buffer: PDF }, caller);
+    const got = (await interpreting.interpretSheet({ buffer: PDF }, caller)).result;
     expect(open).toHaveBeenCalledWith(caller, 'drawing_extraction');
     const request = create.mock.calls[0][0];
     expect(request.model).toBe(DRAWING_READING_MODEL);
@@ -228,14 +245,14 @@ describe('DrawingInterpretationService', () => {
   it('answers 502 when the model gives no interpretation, and still closes the session', async () => {
     const { it: interpreting, close } = service(jest.fn().mockResolvedValue(answered('not json')));
     jest.spyOn(interpreting, 'sheetOf').mockResolvedValue(sheet());
-    await expect(interpreting.interpret({ buffer: PDF }, caller)).rejects.toBeInstanceOf(BadGatewayException);
+    await expect(interpreting.interpretSheet({ buffer: PDF }, caller)).rejects.toBeInstanceOf(BadGatewayException);
     expect(close).toHaveBeenCalled();
   });
 
   it('refuses to send the drawing where files stay on this server', async () => {
     const { it: interpreting, open } = service(jest.fn(), false);
     jest.spyOn(interpreting, 'sheetOf').mockResolvedValue(sheet());
-    await expect(interpreting.interpret({ buffer: PDF }, caller)).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(interpreting.interpretSheet({ buffer: PDF }, caller)).rejects.toBeInstanceOf(ForbiddenException);
     expect(open).not.toHaveBeenCalled();
   });
 });

@@ -92,16 +92,9 @@ export interface CreateReferenceTableData {
   isEditable?: boolean;
 }
 
-export interface UpdateReferenceTableData extends Partial<Omit<CreateReferenceTableData, 'processId'>> {}
-
 export interface CreateTableRowData {
   tableId: string;
   rowData: Record<string, any>;
-  rowOrder?: number;
-}
-
-export interface UpdateTableRowData {
-  rowData?: Record<string, any>;
   rowOrder?: number;
 }
 
@@ -321,13 +314,3 @@ export function useBulkUpdateTableRows() {
 // ============================================================================
 // VENDOR PROCESS CAPABILITIES (OEM-Standard Sourcing)
 // ============================================================================
-
-export interface VendorProcessCapability {
-  vendorId: string;
-  vendorName: string;
-  vendorCode: string;
-  equipmentAvailable: string[];
-  capacityPerMonth: number;
-  leadTimeDays: number;
-  certifications: string[];
-}

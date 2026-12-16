@@ -82,23 +82,6 @@ export type CalculatorFormula = {
   updatedAt: string;
 };
 
-export type CalculatorExecution = {
-  id: string;
-  calculatorId: string;
-  userId: string;
-  executionName?: string;
-  description?: string;
-  inputValues: Record<string, any>;
-  databaseReferences: Record<string, any>;
-  calculationResults: Record<string, any>;
-  executedAt: string;
-  calculationDurationMs?: number;
-  calculatorVersion: number;
-  tags: string[];
-  projectReference?: string;
-  createdAt: string;
-  updatedAt: string;
-};
 
 // Request Types
 export type CreateCalculatorData = {
@@ -158,8 +141,6 @@ export type CreateFormulaData = {
   resultGroup?: string;
 };
 
-export type UpdateFormulaData = Partial<CreateFormulaData>;
-
 export type ExecuteCalculatorData = {
   calculatorId: string;
   inputValues: Record<string, any>;
@@ -170,35 +151,6 @@ export type ExecuteCalculatorData = {
   itemId?: string;
 };
 
-export type SaveExecutionData = {
-  calculatorId: string;
-  executionName?: string;
-  description?: string;
-  inputValues: Record<string, any>;
-  databaseReferences?: Record<string, any>;
-  calculationResults: Record<string, any>;
-  calculationDurationMs?: number;
-  tags?: string[];
-  projectReference?: string;
-};
-
-export type ValidateFormulaData = {
-  formulaExpression: string;
-  availableFields?: string[];
-  availableFormulas?: string[];
-};
-
-export type ResolveDatabaseFieldData = {
-  dataSource: DataSource;
-  recordId: string;
-  fieldName: string;
-};
-
-export type GetLookupOptionsData = {
-  dataSource: DataSource;
-  search?: string;
-  limit?: number;
-};
 
 // Query Types
 export type CalculatorQuery = {
@@ -232,12 +184,6 @@ export type CalculatorListResponse = {
   hasMore?: boolean;
 };
 
-export type ExecutionListResponse = {
-  executions: CalculatorExecution[];
-  total: number;
-  page: number;
-  limit: number;
-};
 
 export type ExecutionResult = {
   success: boolean;
@@ -247,19 +193,6 @@ export type ExecutionResult = {
   warnings?: string[];
 };
 
-export type FormulaValidationResult = {
-  isValid: boolean;
-  error?: string;
-  ast?: any;
-  detectedFields?: string[];
-  detectedFormulas?: string[];
-};
-
-export type LookupRecord = {
-  id: string;
-  displayLabel: string;
-  metadata?: Record<string, any>;
-};
 
 // ========================================
 // API CLIENT
@@ -326,10 +259,6 @@ export const calculatorsApi = {
   },
 
   // Field operations
-  getFields: async (calculatorId: string): Promise<CalculatorField[]> => {
-    return apiClient.get<CalculatorField[]>(`/calculators/${calculatorId}/fields`) as Promise<CalculatorField[]>;
-  },
-
   createField: async (data: CreateFieldData): Promise<CalculatorField> => {
     const { calculatorId, ...fieldData } = data;
     return apiClient.post<CalculatorField>(`/calculators/${calculatorId}/fields`, fieldData) as Promise<CalculatorField>;
@@ -341,24 +270,6 @@ export const calculatorsApi = {
 
   deleteField: async (calculatorId: string, fieldId: string): Promise<void> => {
     return apiClient.delete<void>(`/calculators/${calculatorId}/fields/${fieldId}`) as Promise<void>;
-  },
-
-  // Formula operations
-  getFormulas: async (calculatorId: string): Promise<CalculatorFormula[]> => {
-    return apiClient.get<CalculatorFormula[]>(`/calculators/${calculatorId}/formulas`) as Promise<CalculatorFormula[]>;
-  },
-
-  createFormula: async (data: CreateFormulaData): Promise<CalculatorFormula> => {
-    const { calculatorId, ...formulaData } = data;
-    return apiClient.post<CalculatorFormula>(`/calculators/${calculatorId}/formulas`, formulaData) as Promise<CalculatorFormula>;
-  },
-
-  updateFormula: async (calculatorId: string, formulaId: string, data: UpdateFormulaData): Promise<CalculatorFormula> => {
-    return apiClient.put<CalculatorFormula>(`/calculators/${calculatorId}/formulas/${formulaId}`, data) as Promise<CalculatorFormula>;
-  },
-
-  deleteFormula: async (calculatorId: string, formulaId: string): Promise<void> => {
-    return apiClient.delete<void>(`/calculators/${calculatorId}/formulas/${formulaId}`) as Promise<void>;
   },
 
   // Execution

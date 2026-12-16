@@ -1,4 +1,4 @@
-import { BadRequestException, InternalServerErrorException, NotFoundException } from '@nestjs/common';
+import { InternalServerErrorException, NotFoundException } from '@nestjs/common';
 import { SupplierNominationsService } from '../../../modules/supplier-nominations/supplier-nominations.service';
 import { NominationType } from '../../../modules/supplier-nominations/dto/supplier-nomination.dto';
 import { fakeClient } from '../../support/fake-db-client';
@@ -65,14 +65,23 @@ describe('SupplierNominationsService.getFactorWeights', () => {
   });
 });
 
-describe('SupplierNominationsService.updateCostAnalysis', () => {
-  const components = [{ costComponent: 'Net Price/unit', baseValue: 1, vendorValues: [{ vendorId: 'v1', numericValue: 2 }] }];
+describe('SupplierNominationsService capability scores', () => {
+  // The nomination is the caller's; the criteria id belongs to another nomination (the criteria lookup scoped to n1 finds nothing).
+  const foreignCriteria = () => fakeClient(call => {
+    if (call.table === 'capability_criteria') return { data: [], error: null };
+    return { data: { id: 'n1' }, error: null };
+  });
 
-  it('fails as a whole when the database rejects the batch', async () => {
-    const { client } = fakeClient(
-      () => ({ data: { id: 'n1' }, error: null }),
-      () => ({ data: null, error: { message: 'vendor v1 has no value for cost component "Net Price/unit"' } }),
-    );
-    await expect(service(client).updateCostAnalysis('u1', 'n1', { components } as any, 'token')).rejects.toThrow(BadRequestException);
+  it('refuses a score update for a criteria id of another nomination and calls no function', async () => {
+    const { client, rpcCalls } = foreignCriteria();
+    await expect(service(client).updateCapabilityScore('u1', 'n1', 'c-other', 'v1', 3, 'token')).rejects.toThrow(NotFoundException);
+    await expect(service(client).batchUpdateCapabilityScores('u1', 'n1', [{ criteriaId: 'c-other', vendorId: 'v1', score: 3 }], 'token')).rejects.toThrow(NotFoundException);
+    expect(rpcCalls).toEqual([]);
+  });
+
+  it('scores a criteria of the nomination', async () => {
+    const { client, rpcCalls } = fakeClient(call => ({ data: call.table === 'capability_criteria' ? [{ id: 'c1' }] : { id: 'n1' }, error: null }));
+    await service(client).updateCapabilityScore('u1', 'n1', 'c1', 'v1', 3, 'token');
+    expect(rpcCalls).toHaveLength(1);
   });
 });

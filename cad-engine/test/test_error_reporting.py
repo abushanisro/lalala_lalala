@@ -32,3 +32,11 @@ def test_the_traceback_is_logged_under_the_same_id(caplog):
 def test_every_failure_gets_its_own_id():
     ids = {re.search(r"error ([0-9a-f]{32})", _fail_and_report("X", logging.getLogger("t"))).group(1) for _ in range(20)}
     assert len(ids) == 20
+
+
+def test_stl_conversion_errors_do_not_put_the_library_text_in_the_response():
+    from pathlib import Path
+
+    source = (Path(__file__).resolve().parent.parent / "main.py").read_text()
+    assert 'detail=f"Conversion failed' not in source
+    assert source.count('_internal_error("Conversion", status_code=422)') == 2

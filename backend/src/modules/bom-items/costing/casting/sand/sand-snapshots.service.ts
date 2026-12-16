@@ -105,7 +105,7 @@ export class SandSnapshotsService {
 
   /** Freezes a cost summary the server computed. A summary that is not a sand-casting one, or is not whole, is refused: there is nothing to rely on. */
   async create(input: SnapshotRequest, label: string, summary: Record<string, unknown>, context: SnapshotContext): Promise<SnapshotView> {
-    await this.readItem(input.bomItemId, input.token); // not found for another organization's item
+    await this.readItem(input.bomItemId, input.token, input.organizationId); // not found for another organization's item
     const sand = summary['sandCasting'] as Record<string, unknown> | undefined;
     if (!sand) throw new UnprocessableEntityException({ code: 'not_sand_cast', message: 'This cost summary has no sand-casting route to freeze.' });
     if (sand['complete'] !== true) {
@@ -173,9 +173,14 @@ export class SandSnapshotsService {
     return this.database.getPrivilegedClient('sand cost snapshots: freeze and review a part\'s cost after an RLS check of the BOM item');
   }
 
-  private async readItem(bomItemId: string, token: string): Promise<void> {
-    const { data, error } = await this.database.getUserClient(token).from('bom_items').select('id').eq('id', bomItemId).maybeSingle();
+  /**
+   * Reads the item as the user. When the write is made for an organization (the request header), the item must belong to it: the row
+   * is stored under the header's organization, so an item of another organization the user can also open is refused.
+   */
+  private async readItem(bomItemId: string, token: string, organizationId?: string): Promise<void> {
+    const { data, error } = await this.database.getUserClient(token).from('bom_items').select('id, organization_id').eq('id', bomItemId).maybeSingle();
     if (error) throw new Error(`Could not read the BOM item: ${error.message}`);
-    if (!data) throw new NotFoundException(`BOM item ${bomItemId} not found`);
+    const owner = (data as { organization_id?: string | null } | null)?.organization_id;
+    if (!data || (organizationId && owner && owner !== organizationId)) throw new NotFoundException(`BOM item ${bomItemId} not found`);
   }
 }

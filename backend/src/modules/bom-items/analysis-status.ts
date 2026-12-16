@@ -1,5 +1,5 @@
 import { castingProcessOfFamily } from './costing/casting/casting-cost-summary';
-import { DRAWING_MEASURE_VERSION } from '../drawing-readings/drawing-measure';
+import { DRAWING_MEASURE_VERSION, knownWeightChanged } from '../drawing-readings/drawing-measure';
 import { HYDROFORM_EXTRACTION_VERSION } from './costing/hydroforming/hydroforming-part';
 import { PCB_GEOMETRY_VERSION } from './costing/pcb/board-graph/pcb-geometry';
 import { ROLL_FORM_EXTRACTION_VERSION } from './costing/roll-forming/roll-forming-part';
@@ -130,9 +130,15 @@ export function camRequired(family: string | null | undefined, processGroup: str
  * nc-time-3; a semi-finish and a finish with one ball nose were charged a change between them).
  * cam-gen-19: a cutter at a long reach turns slower (REACH_STEPS' speed share) and the program now writes that S, not the
  * full speed at the slowed feed; each operation states the feed and speed it cuts at (nc-time-4), which the CAM tab shows.
+ * cam-gen-20: roughing plans no pass for the dust that two outlines of one edge leave between two setups (cam/generate.py _material);
+ * on a plate with hundreds of bosses or holes the dust was thousands of pieces, each grown by the cutter's radius, and the planning
+ * ran the engine out of memory (a tray of 437 bosses: over 4 GB, now 1.6 GB and under three minutes).
+ * cam-gen-21: the same plans, made sooner (a housing of 1,900 faces: 169 s to 139 s, its programs byte for byte the same): the planner
+ * asks the solid about a point once, and works a face's normals and a pass's thinning in plain arithmetic. The version steps because
+ * the planner's code changed; a part's programs are planned again once and come out as they were.
  * The engine's cam/planner.lock.json ties each planner's version to its code, and a test here keeps this one equal to the engine's.
  */
-export const CAM_PLANNING_VERSION = 'cam-gen-19';
+export const CAM_PLANNING_VERSION = 'cam-gen-21';
 
 /** What a part's CAM programs are generated from. Programs kept with another one are stale: the next run generates them again. */
 export function camFingerprint(item: {
@@ -284,10 +290,14 @@ export const CLASSIFICATION_VERSION = 'v7';
  * walls and 18 faces in no feature), and every face of the model is in a feature or named as in none.
  * mf_v3, 2026-12-12: the stock is measured along a bore only where a tube round it is no more stock than the block (stock_envelope
  * stk_v3: a plate with a hole through its middle was measured along the hole and sawn from a bar of the plate's own face).
+ * mf_v4, 2026-12-15: a recessed floor narrower than 0.02 mm is a sliver left by the export, not a pocket (a housing had two "pockets"
+ * 0.006 mm wide and 25 mm deep, each three critical DFM findings on faces no cutter makes).
+ * mf_v5, 2026-12-15: a cylinder face shorter than 0.02 mm along its axis is a sliver, not a hole (a liner had "blind holes" 654 mm
+ * across and 0.0025 mm tall, read as 0.1 mm deep, and a 0.03 mm "wall" behind one on a 13 mm wall).
  * It is the engine's own machining.VERSION (cad-engine/machining/__init__.py), which its lock ties to the package's code
  * (cam/planner_lock.py): a spec keeps the two equal.
  */
-export const MACHINING_FEATURES_VERSION = 'mf_v3';
+export const MACHINING_FEATURES_VERSION = 'mf_v5';
 
 /** The feature-graph version the CAD engine currently writes. */
 export function currentFeatureGraphVersion(): number {
@@ -393,6 +403,8 @@ export function deriveAnalysisStatus(
       cad = measured.extractionVersion === DRAWING_MEASURE_VERSION ? 'ready' : 'stale';
       const analysedFamily = item.featureGraph?.classification?.family;
       if (cad === 'ready' && item.chosenFamilyHint && analysedFamily && !familiesAnalysedForHint(item.chosenFamilyHint).includes(analysedFamily)) cad = 'stale';
+      // Measured with a finished weight that no longer stands (another was entered, or the material it was turned into a volume with changed).
+      if (cad === 'ready' && knownWeightChanged(measured as Parameters<typeof knownWeightChanged>[0], item.scenarioOverrides, item.materialGrade)) cad = 'stale';
     } else if (!((item.volume ?? 0) > 0)) {
       cad = 'none';
     }
@@ -403,9 +415,10 @@ export function deriveAnalysisStatus(
 
   const drawing: AnalysisKindStatusOrNotRequired = item.file2dPath ? (item.drawingIntelligence ? 'ready' : 'none') : 'not_required';
 
-  // A machined part's CAM programs, once there is something to plan them from (its model or its drawing's measurement).
+  // A machined part's CAM programs, once there is a model to plan them from. A part with only a drawing has none: its cutting is
+  // timed by the calculators, on what the drawing states (user decision 2026-12-15).
   const analysedFamily = item.featureGraph?.classification?.family ?? family;
-  const planFrom = hasModel || !!item.featureGraph?.summary?.['drawingMeasure'];
+  const planFrom = hasModel;
   // And once there is a machine to plan them for: the machine of the part's route where it is made (NcProgramService.machineRecord). A
   // part that has no place yet (it was never costed) has no such machine, so nothing is missing: its programs are planned when it is
   // given its place (Apply does), not asked for run after run with nothing to plan them on. Programs it has are judged as ever.

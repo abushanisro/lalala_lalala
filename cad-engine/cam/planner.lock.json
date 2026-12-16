@@ -4,8 +4,8 @@
     "version": "cam-draw-3"
   },
   "cam.generate": {
-    "code": "716c37216bfd96fee7c4",
-    "version": "cam-gen-19"
+    "code": "de1712ad0b62898d0174",
+    "version": "cam-gen-21"
   },
   "cam.nc_time": {
     "code": "508cc2e224a4e295ad0d",
@@ -16,7 +16,7 @@
     "version": "cam-turn-6"
   },
   "machining": {
-    "code": "e2d18314673ff57fb290",
-    "version": "mf_v3"
+    "code": "3982a5a5e2744cc03311",
+    "version": "mf_v5"
   }
 }

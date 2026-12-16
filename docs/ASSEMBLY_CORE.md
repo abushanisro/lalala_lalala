@@ -1,6 +1,6 @@
 # Assembly core
 
-How an uploaded ZIP / STEP assembly becomes BOM items. Modeled on Petrus (the retired `petrus-demo/` prototype): the code that parses CAD is a small
+How an uploaded ZIP / STEP assembly becomes BOM items. The code that parses CAD is a small
 separate process; everything around it is supervised, bounded and verified.
 
 ```
@@ -97,9 +97,9 @@ in front of PostgREST.
   A short human message goes to stderr (the runner keeps the last 300 bytes). The runner kills it `grace` after the deadline.
 - Depth is bounded at 64 levels; a root already contained in another file's assembly is marked `inside` and not counted twice.
 
-## Rules inherited from Petrus
-A wrong number is worse than a missing one (D107). The API never parses CAD (D118). Strict process contract and atomic result (D109).
-Every analysis step is checked against hand-worked answers on synthetic STEP (D126). The worker's output is verified before it is stored.
+## Rules
+A wrong number is worse than a missing one. The API never parses CAD. Strict process contract and atomic result.
+Every analysis step is checked against hand-worked answers on synthetic STEP. The worker's output is verified before it is stored.
 
 ## Licensing
 Open CASCADE (LGPL-2.1 with exception) is linked **dynamically** into `geometry-worker`; the runtime image ships its shared libraries and

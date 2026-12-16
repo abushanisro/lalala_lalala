@@ -2,10 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { POST as cad } from '@/app/api/cad/route';
-import { POST as extractDimensions } from '@/app/api/extract-dimensions/route';
 import { POST as extractInspectionTable } from '@/app/api/extract-inspection-table/route';
 import { POST as copilotChat } from '@/app/api/manufacturing-copilot/chat/route';
-import { POST as pdfToImage } from '@/app/api/pdf-to-image/route';
 import { POST as drawingAnalysis } from '@/app/api/vave/drawing-analysis/route';
 
 // The signed-in user is switched per test; null means no session.
@@ -44,8 +42,6 @@ type Route = (req: NextRequest) => Promise<Response>;
 const routes: [string, Route, string][] = [
   ['cad', cad, '/api/cad'],
   ['extract-inspection-table', extractInspectionTable, '/api/extract-inspection-table'],
-  ['extract-dimensions', extractDimensions, '/api/extract-dimensions'],
-  ['pdf-to-image', pdfToImage, '/api/pdf-to-image'],
   ['manufacturing-copilot/chat', copilotChat, '/api/manufacturing-copilot/chat'],
   ['vave/drawing-analysis', drawingAnalysis, '/api/vave/drawing-analysis'],
 ];
@@ -89,24 +85,6 @@ describe('state-changing routes outside the BFF', () => {
     });
     expect((await route(req)).status).toBe(413);
     expect(sent).toBeLessThan(60);
-  });
-});
-
-describe('PDF routes call the backend as the session user', () => {
-  it.each([
-    ['pdf-to-image', pdfToImage, '/api/pdf-to-image', '/api/v1/pdf-documents/validations'],
-    ['extract-dimensions', extractDimensions, '/api/extract-dimensions', '/api/v1/pdf-documents/dimension-extractions'],
-  ] as const)('%s sends the session token, never the browser header, and does not follow redirects', async (_l, route, path, backendPath) => {
-    state.caller = 'user-a';
-    fetchMock
-      .mockResolvedValueOnce(new Response('%PDF-1.4', { headers: { 'content-type': 'application/pdf' } }))
-      .mockResolvedValueOnce(Response.json({ success: true, data: { isValidPDF: true, dimensions: [] } }));
-    await route(json(path, { pdfUrl: 'https://files.example.com/a.pdf' }, { authorization: 'Bearer browser-token' }));
-    const call: Parameters<typeof fetch> | undefined = fetchMock.mock.calls[1];
-    const init: RequestInit = call?.[1] ?? {};
-    expect(call?.[0]).toEqual(expect.stringContaining(backendPath));
-    expect(new Headers(init.headers).get('authorization')).toBe('Bearer session-token');
-    expect(init.redirect).toBe('error');
   });
 });
 

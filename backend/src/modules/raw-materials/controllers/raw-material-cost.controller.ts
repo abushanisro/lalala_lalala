@@ -70,26 +70,6 @@ export class RawMaterialCostController {
   }
 
   /**
-   * Get single raw material cost by ID
-   */
-  @OrgRole('viewer')
-  @Get(':id')
-  @ApiOperation({ summary: 'Get raw material cost by ID' })
-  @ApiResponse({
-    status: 200,
-    description: 'Returns single raw material cost',
-    type: RawMaterialCostResponseDto,
-  })
-  @ApiResponse({ status: 404, description: 'Raw material cost not found' })
-  async findOne(
-    @Param('id') id: string,
-    @CurrentUser('id') userId: string,
-    @AccessToken() accessToken: string,
-  ): Promise<RawMaterialCostResponseDto> {
-    return this.rawMaterialCostService.findOne(id, userId, accessToken);
-  }
-
-  /**
    * Create new raw material cost
    */
   @Post()
@@ -144,20 +124,6 @@ export class RawMaterialCostController {
     @AccessToken() accessToken: string,
   ): Promise<void> {
     await this.rawMaterialCostService.remove(id, userId, accessToken);
-  }
-
-  /**
-   * Get total raw material costs for multiple BOM items in a single request
-   */
-  @Post('totals')
-  @ApiOperation({ summary: 'Get total raw material costs for multiple BOM items' })
-  @ApiResponse({ status: 201, description: 'Returns a map of bomItemId → totalCost' })
-  async getBulkTotalCosts(
-    @Body('bomItemIds') bomItemIds: string[],
-    @AccessToken() accessToken: string,
-  ): Promise<Record<string, number>> {
-    if (!Array.isArray(bomItemIds) || bomItemIds.length === 0) return {};
-    return this.rawMaterialCostService.getBulkTotalCosts(bomItemIds, accessToken);
   }
 
 }

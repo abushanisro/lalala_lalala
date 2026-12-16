@@ -27,14 +27,20 @@ export class QualityInspectionService {
     return this.database.getUserClient();
   }
 
-  /** The organization that owns an inspection the caller can see; 404 when they cannot see it. */
-  private async getInspectionOrganization(inspectionId: string): Promise<string> {
+  /**
+   * The organization of an inspection whose evidence (the detailed report) may still be changed. A decided inspection (approved or
+   * rejected) keeps the evidence its decision was taken on: it is changed only after resetInspectionStatus, like updateInspection.
+   */
+  private async getEditableInspectionOrganization(inspectionId: string): Promise<string> {
     const { data, error } = await this.db()
       .from('quality_inspections')
-      .select('organization_id')
+      .select('organization_id, status')
       .eq('id', inspectionId)
       .single();
     if (error) throw qualityDbError(error, 'read the inspection');
+    if (data.status === InspectionStatus.APPROVED || data.status === InspectionStatus.REJECTED) {
+      throw new ConflictException('The report of a decided inspection is not changed: reset the inspection first.');
+    }
     return data.organization_id;
   }
 
@@ -168,16 +174,23 @@ export class QualityInspectionService {
 
     this.logger.log(`Updating inspection ${id} (user ${userId})`);
 
-    const { data, error } = await this.db()
+    // A decided inspection is changed only by resetInspectionStatus (which also removes its approved items). The status is part of the
+    // update's condition, so a decision made after the read above cannot be overwritten either.
+    const { data: rows, error } = await this.db()
       .from('quality_inspections')
       .update(updateData)
       .eq('id', id)
-      .select('*')
-      .single();
+      .in('status', [InspectionStatus.PLANNED, InspectionStatus.IN_PROGRESS, InspectionStatus.COMPLETED])
+      .select('*');
 
     if (error) {
       this.logger.error(`Failed to update inspection ${id}: ${error.code} ${error.message}`);
       throw qualityDbError(error, 'update the inspection');
+    }
+    const data = rows?.[0];
+    if (!data) {
+      await this.getInspectionById(id, userId); // not found or not visible: the usual error
+      throw new ConflictException('A decided inspection is not edited: reset it first.');
     }
 
     return this.mapToResponseDto(data);
@@ -454,7 +467,7 @@ export class QualityInspectionService {
       this.logger.log(`Saving detailed report for inspection ${inspectionId}`);
 
       // The inspection must be one the caller can see (404 otherwise); the report belongs to its organization.
-      const organizationId = await this.getInspectionOrganization(inspectionId);
+      const organizationId = await this.getEditableInspectionOrganization(inspectionId);
 
       // Prepare data for database
       const reportData = {
@@ -530,36 +543,6 @@ export class QualityInspectionService {
       return data ? this.transformDetailedReportResponse(data) : null;
     } catch (error) {
       this.logger.error(`Error fetching detailed inspection report: ${error.message}`, error.stack);
-      throw error;
-    }
-  }
-
-  async deleteDetailedInspectionReport(
-    inspectionId: string,
-    userId: string,
-  ): Promise<{ deleted: boolean }> {
-    try {
-      this.logger.log(`Deleting detailed report for inspection ${inspectionId}`);
-
-      // Check if inspection exists and user has access
-      const inspection = await this.getInspectionById(inspectionId, userId);
-      if (!inspection) {
-        throw new NotFoundException('Inspection not found');
-      }
-
-      const { error } = await this.db()
-        .from('detailed_inspection_reports')
-        .delete()
-        .eq('inspection_id', inspectionId);
-
-      if (error) {
-        this.logger.error(`Failed to delete detailed report: ${error.message}`, error);
-        throw new BadRequestException('Failed to delete detailed inspection report');
-      }
-
-      return { deleted: true };
-    } catch (error) {
-      this.logger.error(`Error deleting detailed inspection report: ${error.message}`, error.stack);
       throw error;
     }
   }

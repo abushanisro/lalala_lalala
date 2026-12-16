@@ -48,10 +48,6 @@
         ],
         "type": "object"
       },
-      "ApplyCustomRouteDto": {
-        "properties": {},
-        "type": "object"
-      },
       "ApplyCustomRouteStepDto": {
         "properties": {},
         "type": "object"
@@ -118,10 +114,6 @@
         "required": [
           "bomId"
         ],
-        "type": "object"
-      },
-      "AutoFillResponseDto": {
-        "properties": {},
         "type": "object"
       },
       "BOMItemListResponseDto": {
@@ -388,6 +380,24 @@
           "sortOrder",
           "createdAt",
           "updatedAt"
+        ],
+        "type": "object"
+      },
+      "BOMItemSortOrderDto": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "sortOrder": {
+            "maximum": 1000000,
+            "minimum": 0,
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "sortOrder"
         ],
         "type": "object"
       },
@@ -736,20 +746,6 @@
         ],
         "type": "object"
       },
-      "BulkUpdateCostDataDto": {
-        "properties": {
-          "components": {
-            "items": {
-              "$ref": "#/components/schemas/CostComponentUpdateDto"
-            },
-            "type": "array"
-          }
-        },
-        "required": [
-          "components"
-        ],
-        "type": "object"
-      },
       "BulkUpdatePartWiseCostAnalysisDto": {
         "properties": {
           "baseData": {
@@ -894,49 +890,6 @@
           "calculator",
           "field",
           "value"
-        ],
-        "type": "object"
-      },
-      "CalculatorInputsRequestDto": {
-        "properties": {
-          "batchSize": {
-            "description": "Batch size for that costing (the canonical resolver applies when absent)",
-            "type": "number"
-          },
-          "calculatorId": {
-            "description": "The machining calculator (calculators.id) to resolve inputs for",
-            "type": "string"
-          },
-          "keys": {
-            "additionalProperties": {
-              "type": "number"
-            },
-            "description": "Key inputs the engineer entered (e.g. {\"Hole Diameter\": 6}); they replace the part CAD values when choosing lookup rows",
-            "type": "object"
-          },
-          "liveTool": {
-            "description": "The calculator runs on a lathe's live tool (milling on the lathe), as the cost engine ran it: its spindle cap is the live tool's",
-            "type": "boolean"
-          },
-          "location": {
-            "description": "Digital factory location — when given, the part is costed and the calculator gets the inputs the engine used",
-            "type": "string"
-          },
-          "machineId": {
-            "description": "The machine chosen in the dialog (mhr_records.id): the inputs the calculator reads from its machine (top spindle speed) are read from it",
-            "type": "string"
-          },
-          "process": {
-            "description": "The process of the line being edited (\"Drilling\"), when several lines run the same calculator (a mill's Drilling line and its mill line): its inputs are that line's",
-            "type": "string"
-          },
-          "runKey": {
-            "description": "Which run of the calculator, when the part has several (\"Slide 2\"); the first otherwise",
-            "type": "string"
-          }
-        },
-        "required": [
-          "calculatorId"
         ],
         "type": "object"
       },
@@ -1236,30 +1189,6 @@
           "costComponent",
           "isRanking",
           "sortOrder",
-          "vendorValues"
-        ],
-        "type": "object"
-      },
-      "CostComponentUpdateDto": {
-        "properties": {
-          "basePaymentTerm": {
-            "type": "string"
-          },
-          "baseValue": {
-            "type": "number"
-          },
-          "costComponent": {
-            "type": "string"
-          },
-          "vendorValues": {
-            "items": {
-              "$ref": "#/components/schemas/VendorValueUpdateDto"
-            },
-            "type": "array"
-          }
-        },
-        "required": [
-          "costComponent",
           "vendorValues"
         ],
         "type": "object"
@@ -2069,10 +1998,6 @@
         "type": "object"
       },
       "CreateLHRDto": {
-        "properties": {},
-        "type": "object"
-      },
-      "CreateLotVendorAssignmentDto": {
         "properties": {},
         "type": "object"
       },
@@ -3020,77 +2945,6 @@
           "partName",
           "unitCost",
           "quantity"
-        ],
-        "type": "object"
-      },
-      "CreateProductionEntryDto": {
-        "properties": {
-          "downtimeMinutes": {
-            "description": "Downtime in minutes",
-            "type": "number"
-          },
-          "downtimeReason": {
-            "description": "Reason for downtime",
-            "type": "string"
-          },
-          "entryDate": {
-            "description": "Entry date in YYYY-MM-DD format",
-            "type": "string"
-          },
-          "lotId": {
-            "description": "Production lot ID",
-            "type": "string"
-          },
-          "operatorNotes": {
-            "description": "Operator notes",
-            "type": "string"
-          },
-          "processId": {
-            "description": "Process ID (optional)",
-            "type": "string"
-          },
-          "processName": {
-            "description": "Process name",
-            "type": "string"
-          },
-          "producedQuantity": {
-            "description": "Actual produced quantity",
-            "type": "number"
-          },
-          "qualityIssues": {
-            "description": "Quality issues description",
-            "type": "string"
-          },
-          "rejectedQuantity": {
-            "description": "Rejected quantity",
-            "type": "number"
-          },
-          "reworkQuantity": {
-            "description": "Rework quantity",
-            "type": "number"
-          },
-          "shift": {
-            "description": "Work shift",
-            "enum": [
-              "MORNING",
-              "AFTERNOON",
-              "NIGHT"
-            ],
-            "type": "string"
-          },
-          "targetQuantity": {
-            "description": "Target production quantity",
-            "type": "number"
-          }
-        },
-        "required": [
-          "lotId",
-          "processId",
-          "processName",
-          "entryDate",
-          "shift",
-          "targetQuantity",
-          "producedQuantity"
         ],
         "type": "object"
       },
@@ -4460,38 +4314,6 @@
         ],
         "type": "object"
       },
-      "CreateVendorContactDto": {
-        "properties": {
-          "designation": {
-            "example": "Sales Manager",
-            "type": "string"
-          },
-          "email": {
-            "example": "john@example.com",
-            "type": "string"
-          },
-          "isPrimary": {
-            "example": true,
-            "type": "boolean"
-          },
-          "name": {
-            "example": "John Doe",
-            "type": "string"
-          },
-          "phone": {
-            "example": "+1-555-0123",
-            "type": "string"
-          },
-          "vendorId": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "vendorId",
-          "name"
-        ],
-        "type": "object"
-      },
       "CreateVendorDto": {
         "properties": {
           "addresses": {
@@ -4737,52 +4559,6 @@
         },
         "required": [
           "vendorId"
-        ],
-        "type": "object"
-      },
-      "CreateVendorServiceDto": {
-        "properties": {
-          "materialCapability": {
-            "example": [
-              "Aluminum",
-              "Steel"
-            ],
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          },
-          "maxPartSizeMm": {
-            "example": 1000,
-            "type": "number"
-          },
-          "maxTonnage": {
-            "example": 100,
-            "type": "number"
-          },
-          "minPartSizeMm": {
-            "example": 10,
-            "type": "number"
-          },
-          "minTonnage": {
-            "example": 10,
-            "type": "number"
-          },
-          "serviceCategory": {
-            "example": "CNC Machining",
-            "type": "string"
-          },
-          "serviceSubcategory": {
-            "example": "Vertical Machining Center",
-            "type": "string"
-          },
-          "vendorId": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "vendorId",
-          "serviceCategory"
         ],
         "type": "object"
       },
@@ -5272,8 +5048,36 @@
         ],
         "type": "object"
       },
-      "LotVendorAssignmentResponseDto": {
-        "properties": {},
+      "KeepScenarioDto": {
+        "properties": {
+          "annualVolume": {
+            "description": "Written to the item before the batch size is resolved from it.",
+            "type": "number"
+          },
+          "batchSize": {
+            "description": "A number fixes the batch size; null returns it to the one derived from the annual volume; omitted leaves it as it is.",
+            "nullable": true,
+            "type": "object"
+          },
+          "location": {
+            "description": "The Digital Factory. Required: an apply prices and persists against it.",
+            "type": "string"
+          },
+          "materialGrade": {
+            "description": "The material grade to cost. Its Raw Material cost record is made (or kept when still right) from the engine's results.",
+            "type": "string"
+          },
+          "productionLifeYears": {
+            "type": "number"
+          },
+          "scenarioPatch": {
+            "description": "Other scenario keys to merge in one step (processRouting, dieCastingProcess, currency and ask price...). appliedScenario is reserved.",
+            "type": "object"
+          }
+        },
+        "required": [
+          "location"
+        ],
         "type": "object"
       },
       "MHRCalculationResult": {
@@ -7196,103 +7000,6 @@
         ],
         "type": "object"
       },
-      "ProductionEntryResponseDto": {
-        "properties": {
-          "createdAt": {
-            "description": "Creation timestamp",
-            "type": "string"
-          },
-          "downtimeMinutes": {
-            "description": "Downtime in minutes",
-            "type": "number"
-          },
-          "downtimeReason": {
-            "description": "Reason for downtime",
-            "type": "string"
-          },
-          "enteredBy": {
-            "description": "User who entered the data",
-            "type": "string"
-          },
-          "entryDate": {
-            "description": "Entry date",
-            "type": "string"
-          },
-          "id": {
-            "description": "Entry ID",
-            "type": "string"
-          },
-          "lotId": {
-            "description": "Production lot ID",
-            "type": "string"
-          },
-          "operatorNotes": {
-            "description": "Operator notes",
-            "type": "string"
-          },
-          "processId": {
-            "description": "Process ID",
-            "type": "string"
-          },
-          "processName": {
-            "description": "Process name",
-            "type": "string"
-          },
-          "producedQuantity": {
-            "description": "Actual produced quantity",
-            "type": "number"
-          },
-          "qualityIssues": {
-            "description": "Quality issues description",
-            "type": "string"
-          },
-          "rejectedQuantity": {
-            "description": "Rejected quantity",
-            "type": "number"
-          },
-          "reworkQuantity": {
-            "description": "Rework quantity",
-            "type": "number"
-          },
-          "shift": {
-            "description": "Work shift",
-            "enum": [
-              "MORNING",
-              "AFTERNOON",
-              "NIGHT"
-            ],
-            "type": "string"
-          },
-          "targetQuantity": {
-            "description": "Target production quantity",
-            "type": "number"
-          },
-          "updatedAt": {
-            "description": "Last update timestamp",
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "lotId",
-          "processId",
-          "processName",
-          "entryDate",
-          "shift",
-          "targetQuantity",
-          "producedQuantity",
-          "rejectedQuantity",
-          "reworkQuantity",
-          "downtimeMinutes",
-          "downtimeReason",
-          "qualityIssues",
-          "operatorNotes",
-          "enteredBy",
-          "createdAt",
-          "updatedAt"
-        ],
-        "type": "object"
-      },
       "ProductionProcessResponseDto": {
         "properties": {},
         "type": "object"
@@ -8483,6 +8190,22 @@
         ],
         "type": "object"
       },
+      "ReorderBOMItemsDto": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/BOMItemSortOrderDto"
+            },
+            "maxItems": 1000,
+            "minItems": 1,
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
+      },
       "RequestCastingAnalysisDto": {
         "properties": {
           "bomItemId": {
@@ -9059,6 +8782,40 @@
             "type": "object"
           }
         },
+        "type": "object"
+      },
+      "ScenarioKept": {
+        "properties": {
+          "annualVolume": {
+            "nullable": true,
+            "type": "number"
+          },
+          "batchSize": {
+            "description": "The fixed batch size; null when it is derived from the annual volume.",
+            "nullable": true,
+            "type": "number"
+          },
+          "location": {
+            "description": "The Digital Factory the part is made in.",
+            "type": "string"
+          },
+          "materialGrade": {
+            "description": "The part's material grade; null when none was named and the part had none.",
+            "nullable": true,
+            "type": "string"
+          },
+          "productionLifeYears": {
+            "nullable": true,
+            "type": "number"
+          }
+        },
+        "required": [
+          "location",
+          "materialGrade",
+          "annualVolume",
+          "batchSize",
+          "productionLifeYears"
+        ],
         "type": "object"
       },
       "ScenarioMachineOverrideDto": {
@@ -10398,21 +10155,17 @@
         },
         "type": "object"
       },
-      "UpdateBalloonDiagramDto": {
+      "UpdateBOMItemThumbnailDto": {
         "properties": {
-          "cad_file_path": {
-            "description": "CAD file path",
-            "type": "string"
-          },
-          "diagram_data": {
-            "description": "Diagram data including annotations and dimensions",
-            "type": "object"
-          },
-          "name": {
-            "description": "Diagram name",
+          "thumbnailUrl": {
+            "description": "A data URL of a PNG, JPEG or WebP picture (base64)",
+            "maxLength": 256000,
             "type": "string"
           }
         },
+        "required": [
+          "thumbnailUrl"
+        ],
         "type": "object"
       },
       "UpdateBenchmarkSessionDto": {
@@ -10507,19 +10260,6 @@
             "type": "string"
           }
         },
-        "type": "object"
-      },
-      "UpdateCapabilityCriteriaDto": {
-        "properties": {
-          "criteriaName": {
-            "description": "New criteria name",
-            "example": "Quality Management System",
-            "type": "string"
-          }
-        },
-        "required": [
-          "criteriaName"
-        ],
         "type": "object"
       },
       "UpdateChildPartCostDto": {
@@ -10634,35 +10374,6 @@
         },
         "type": "object"
       },
-      "UpdateCommentDto": {
-        "properties": {
-          "commentText": {
-            "description": "Updated comment text",
-            "type": "string"
-          }
-        },
-        "required": [
-          "commentText"
-        ],
-        "type": "object"
-      },
-      "UpdateCostValueDto": {
-        "properties": {
-          "basePaymentTerm": {
-            "type": "string"
-          },
-          "baseValue": {
-            "type": "number"
-          },
-          "numericValue": {
-            "type": "number"
-          },
-          "textValue": {
-            "type": "string"
-          }
-        },
-        "type": "object"
-      },
       "UpdateDailyProductionEntryDto": {
         "properties": {},
         "type": "object"
@@ -10744,82 +10455,7 @@
         ],
         "type": "object"
       },
-      "UpdateFormulaDto": {
-        "properties": {
-          "decimalPlaces": {
-            "type": "number"
-          },
-          "dependsOnFields": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          },
-          "dependsOnFormulas": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          },
-          "description": {
-            "type": "string"
-          },
-          "displayFormat": {
-            "enum": [
-              "number",
-              "currency",
-              "percentage"
-            ],
-            "type": "string"
-          },
-          "displayInResults": {
-            "type": "boolean"
-          },
-          "displayLabel": {
-            "type": "string"
-          },
-          "executionOrder": {
-            "type": "number"
-          },
-          "formulaExpression": {
-            "type": "string"
-          },
-          "formulaName": {
-            "type": "string"
-          },
-          "formulaType": {
-            "enum": [
-              "expression",
-              "multi_step",
-              "conditional"
-            ],
-            "type": "string"
-          },
-          "isPrimaryResult": {
-            "type": "boolean"
-          },
-          "outputUnit": {
-            "type": "string"
-          },
-          "resultGroup": {
-            "type": "string"
-          },
-          "visualFormula": {
-            "type": "object"
-          }
-        },
-        "required": [
-          "formulaName",
-          "displayLabel",
-          "formulaExpression"
-        ],
-        "type": "object"
-      },
       "UpdateLHRDto": {
-        "properties": {},
-        "type": "object"
-      },
-      "UpdateLotVendorAssignmentDto": {
         "properties": {},
         "type": "object"
       },
@@ -11439,49 +11075,6 @@
         },
         "type": "object"
       },
-      "UpdateProcessPlanningSpecDto": {
-        "properties": {
-          "coatingSpecification": {
-            "description": "Coating specification",
-            "example": "Black Anodize Type II",
-            "type": "string"
-          },
-          "hardness": {
-            "description": "Hardness requirement",
-            "example": "45-50 HRC",
-            "type": "string"
-          },
-          "heatTreatment": {
-            "description": "Heat treatment specification",
-            "example": "As Required",
-            "type": "string"
-          },
-          "manufacturingMethod": {
-            "description": "Manufacturing method",
-            "example": "CNC Machining",
-            "type": "string"
-          },
-          "specialInstructions": {
-            "description": "Special manufacturing instructions",
-            "type": "string"
-          },
-          "surfaceFinish": {
-            "description": "Surface finish requirement",
-            "example": "Ra 3.2 μm",
-            "type": "string"
-          },
-          "toleranceGrade": {
-            "description": "Tolerance grade specification",
-            "example": "IT8",
-            "type": "string"
-          },
-          "toolingRequired": {
-            "description": "Required tooling",
-            "type": "string"
-          }
-        },
-        "type": "object"
-      },
       "UpdateProcessSubtaskDto": {
         "properties": {},
         "type": "object"
@@ -11573,10 +11166,6 @@
         "type": "object"
       },
       "UpdateProductionLotDto": {
-        "properties": {},
-        "type": "object"
-      },
-      "UpdateProductionProcessDto": {
         "properties": {},
         "type": "object"
       },
@@ -11835,278 +11424,6 @@
         },
         "type": "object"
       },
-      "UpdateRawMaterialDto": {
-        "properties": {
-          "application": {
-            "example": "Industrial",
-            "type": "string"
-          },
-          "astm_standard": {
-            "example": "ASTM A240",
-            "type": "string"
-          },
-          "clampingPressureMpa": {
-            "example": 49.4,
-            "type": "number"
-          },
-          "cost": {
-            "example": 1.53,
-            "type": "number"
-          },
-          "costChina": {
-            "example": 1.53,
-            "type": "number"
-          },
-          "costEEurope": {
-            "example": 2.03,
-            "type": "number"
-          },
-          "costFrance": {
-            "example": 2.03,
-            "type": "number"
-          },
-          "costGermany": {
-            "example": 2.03,
-            "type": "number"
-          },
-          "costIndia": {
-            "example": 1.53,
-            "type": "number"
-          },
-          "costMexico": {
-            "example": 1.2,
-            "type": "number"
-          },
-          "costUsa": {
-            "example": 3.05,
-            "type": "number"
-          },
-          "costWEurope": {
-            "example": 2.03,
-            "type": "number"
-          },
-          "country": {
-            "example": "India",
-            "type": "string"
-          },
-          "currency": {
-            "enum": [
-              "INR",
-              "USD",
-              "EUR",
-              "CNY",
-              "GBP"
-            ],
-            "example": "USD",
-            "type": "string"
-          },
-          "cutCode": {
-            "description": "Cutting parameter code from material library",
-            "example": 51.31,
-            "type": "number"
-          },
-          "density": {
-            "description": "Density in g/cm³",
-            "example": 7.85,
-            "type": "number"
-          },
-          "densityKgM3": {
-            "example": 1040,
-            "type": "number"
-          },
-          "din_standard": {
-            "example": "DIN 1.4301",
-            "type": "string"
-          },
-          "ejectDeflectionTempC": {
-            "example": 85,
-            "type": "number"
-          },
-          "en_standard": {
-            "example": "EN 10088-2",
-            "type": "string"
-          },
-          "hardness": {
-            "description": "Hardness value in the units of hardness_system",
-            "example": 30,
-            "type": "number"
-          },
-          "hardnessSystem": {
-            "description": "Brinell, Rockwell, Vickers, Shore",
-            "example": "Brinell",
-            "type": "string"
-          },
-          "jis_standard": {
-            "example": "JIS SUS304",
-            "type": "string"
-          },
-          "lankfordCoefficientR": {
-            "description": "Lankford (normal anisotropy) coefficient R",
-            "example": 0.71,
-            "type": "number"
-          },
-          "location": {
-            "example": "Warehouse A",
-            "type": "string"
-          },
-          "material": {
-            "example": "Acrylonitrile Butadiene Styrene",
-            "type": "string"
-          },
-          "materialDescription": {
-            "example": "High-grade stainless steel for industrial applications",
-            "type": "string"
-          },
-          "materialGrade": {
-            "example": "ABS",
-            "type": "string"
-          },
-          "materialGroup": {
-            "example": "Plastic & Rubber",
-            "type": "string"
-          },
-          "materialType": {
-            "example": "Stainless Steel",
-            "type": "string"
-          },
-          "matlState": {
-            "example": "Solid",
-            "type": "string"
-          },
-          "meltingTempC": {
-            "example": 240,
-            "type": "number"
-          },
-          "millingSpeedMMin": {
-            "description": "Recommended milling cutting speed (m/min), where sourced",
-            "example": 12.5,
-            "type": "number"
-          },
-          "moldTempC": {
-            "example": 70,
-            "type": "number"
-          },
-          "regrinding": {
-            "example": "Yes",
-            "type": "string"
-          },
-          "regrindingPercentage": {
-            "example": 10,
-            "type": "number"
-          },
-          "scrapFactor": {
-            "description": "Scrap/yield-loss fraction (0-1)",
-            "example": 0.09,
-            "type": "number"
-          },
-          "shape": {
-            "enum": [
-              "GRANULES",
-              "PELLETS",
-              "POWDER",
-              "FLAKES",
-              "SHEETS",
-              "RODS",
-              "TUBES",
-              "PROFILES",
-              "INGOTS",
-              "BARS",
-              "PLATES",
-              "COILS",
-              "WIRE",
-              "FOAM",
-              "LIQUID"
-            ],
-            "example": "GRANULES",
-            "type": "string"
-          },
-          "shearing_strength": {
-            "description": "Shearing Strength in MPa",
-            "example": 315,
-            "type": "number"
-          },
-          "specificHeatMelt": {
-            "example": 1.8,
-            "type": "number"
-          },
-          "stockForm": {
-            "example": "Sheet",
-            "type": "string"
-          },
-          "strainHardeningExponentN": {
-            "description": "Strain-hardening exponent n in sigma = K * epsilon^n",
-            "example": 0.21,
-            "type": "number"
-          },
-          "strengthCoeffKMpa": {
-            "description": "Strength coefficient K (MPa) in sigma = K * epsilon^n",
-            "example": 341.1,
-            "type": "number"
-          },
-          "thermalConductivityMelt": {
-            "example": 0.127,
-            "type": "number"
-          },
-          "ultimate_tensile_strength": {
-            "description": "Ultimate Tensile Strength in MPa",
-            "example": 520,
-            "type": "number"
-          },
-          "unitCost": {
-            "example": 1.53,
-            "type": "number"
-          },
-          "yield_tensile_strength": {
-            "description": "Yield Tensile Strength in MPa",
-            "example": 350,
-            "type": "number"
-          }
-        },
-        "type": "object"
-      },
-      "UpdateReferenceTableDto": {
-        "properties": {
-          "columnDefinitions": {
-            "example": [
-              {
-                "label": "Flow Path Ratio",
-                "name": "flow_path_ratio",
-                "type": "number"
-              },
-              {
-                "label": "Pressure (Bar)",
-                "name": "pressure",
-                "type": "number"
-              }
-            ],
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          },
-          "displayOrder": {
-            "example": 1,
-            "type": "number"
-          },
-          "isEditable": {
-            "example": true,
-            "type": "boolean"
-          },
-          "processId": {
-            "example": "uuid-here",
-            "type": "string"
-          },
-          "tableDescription": {
-            "example": "Flow path ratio vs cavity pressure relationship",
-            "type": "string"
-          },
-          "tableName": {
-            "example": "Cavity Pressure Table",
-            "type": "string"
-          }
-        },
-        "type": "object"
-      },
       "UpdateRemarkDto": {
         "properties": {
           "actualDelayHours": {
@@ -12211,22 +11528,6 @@
           },
           "status": {
             "type": "string"
-          }
-        },
-        "type": "object"
-      },
-      "UpdateTableRowDto": {
-        "properties": {
-          "rowData": {
-            "example": {
-              "flow_path_ratio": 50,
-              "pressure": 100
-            },
-            "type": "object"
-          },
-          "rowOrder": {
-            "example": 1,
-            "type": "number"
           }
         },
         "type": "object"
@@ -12463,34 +11764,6 @@
               "phase3",
               "complete"
             ],
-            "type": "string"
-          }
-        },
-        "type": "object"
-      },
-      "UpdateVendorContactDto": {
-        "properties": {
-          "designation": {
-            "example": "Sales Manager",
-            "type": "string"
-          },
-          "email": {
-            "example": "john@example.com",
-            "type": "string"
-          },
-          "isPrimary": {
-            "example": true,
-            "type": "boolean"
-          },
-          "name": {
-            "example": "John Doe",
-            "type": "string"
-          },
-          "phone": {
-            "example": "+1-555-0123",
-            "type": "string"
-          },
-          "vendorId": {
             "type": "string"
           }
         },
@@ -12790,48 +12063,6 @@
         },
         "type": "object"
       },
-      "UpdateVendorServiceDto": {
-        "properties": {
-          "materialCapability": {
-            "example": [
-              "Aluminum",
-              "Steel"
-            ],
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          },
-          "maxPartSizeMm": {
-            "example": 1000,
-            "type": "number"
-          },
-          "maxTonnage": {
-            "example": 100,
-            "type": "number"
-          },
-          "minPartSizeMm": {
-            "example": 10,
-            "type": "number"
-          },
-          "minTonnage": {
-            "example": 10,
-            "type": "number"
-          },
-          "serviceCategory": {
-            "example": "CNC Machining",
-            "type": "string"
-          },
-          "serviceSubcategory": {
-            "example": "Vertical Machining Center",
-            "type": "string"
-          },
-          "vendorId": {
-            "type": "string"
-          }
-        },
-        "type": "object"
-      },
       "VaveBomAnalysisDto": {
         "properties": {},
         "type": "object"
@@ -13055,23 +12286,6 @@
           "totalMinorNC",
           "totalMajorNC",
           "totalRecords"
-        ],
-        "type": "object"
-      },
-      "VendorValueUpdateDto": {
-        "properties": {
-          "numericValue": {
-            "type": "number"
-          },
-          "textValue": {
-            "type": "string"
-          },
-          "vendorId": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "vendorId"
         ],
         "type": "object"
       },
@@ -14084,99 +13298,6 @@
         ]
       }
     },
-    "/api/v1/balloon-diagrams/{id}": {
-      "delete": {
-        "operationId": "ProjectReportsController_deleteBalloonDiagram_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Balloon diagram deleted successfully"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Delete balloon diagram",
-        "tags": [
-          "Project Reports"
-        ]
-      },
-      "get": {
-        "operationId": "ProjectReportsController_getBalloonDiagram_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Balloon diagram retrieved successfully"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Get balloon diagram by ID",
-        "tags": [
-          "Project Reports"
-        ]
-      },
-      "put": {
-        "operationId": "ProjectReportsController_updateBalloonDiagram_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/UpdateBalloonDiagramDto"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Balloon diagram updated successfully"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Update balloon diagram",
-        "tags": [
-          "Project Reports"
-        ]
-      }
-    },
     "/api/v1/balloon-diagrams/{id}/annotations": {
       "post": {
         "operationId": "ProjectReportsController_addAnnotation_v1",
@@ -14489,10 +13610,12 @@
             }
           },
           {
+            "description": "Words in the item's name, part number or description",
             "in": "query",
             "name": "search",
             "required": false,
             "schema": {
+              "maxLength": 200,
               "type": "string"
             }
           },
@@ -14522,7 +13645,10 @@
                 }
               }
             },
-            "description": "BOM items retrieved successfully"
+            "description": "One page of BOM items, newest first, with the count of all that match"
+          },
+          "400": {
+            "description": "A filter is not valid: the answer names the field"
           }
         },
         "security": [
@@ -14566,62 +13692,6 @@
           }
         ],
         "summary": "Create new BOM item",
-        "tags": [
-          "BOM Items"
-        ]
-      }
-    },
-    "/api/v1/bom-items/analysis-version": {
-      "get": {
-        "operationId": "BOMItemsController_getAnalysisVersion_v1",
-        "parameters": [],
-        "responses": {
-          "200": {
-            "description": "Current analysis version"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Return the current feature graph version the backend produces",
-        "tags": [
-          "BOM Items"
-        ]
-      }
-    },
-    "/api/v1/bom-items/autofill-analyses": {
-      "post": {
-        "operationId": "BOMItemsController_analyzeForAutoFill_v1",
-        "parameters": [
-          {
-            "in": "query",
-            "name": "location",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/AutoFillResponseDto"
-                }
-              }
-            },
-            "description": "Auto-fill suggestions returned"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Analyze a 3D file and return auto-fill suggestions (stateless, no DB write)",
         "tags": [
           "BOM Items"
         ]
@@ -14685,26 +13755,6 @@
         ]
       }
     },
-    "/api/v1/bom-items/cad-analysis-batches": {
-      "post": {
-        "operationId": "BOMItemsController_batchAnalyzeCAD_v1",
-        "parameters": [],
-        "responses": {
-          "200": {
-            "description": "Batch CAD analysis completed"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Perform batch CAD analysis on multiple BOM items",
-        "tags": [
-          "BOM Items"
-        ]
-      }
-    },
     "/api/v1/bom-items/material-density": {
       "get": {
         "operationId": "BOMItemsController_getMaterialDensity_v1",
@@ -14754,36 +13804,29 @@
         ]
       }
     },
-    "/api/v1/bom-items/process-step-file": {
-      "post": {
-        "operationId": "BOMItemsController_processStepFile_v1",
-        "parameters": [],
-        "responses": {
-          "201": {
-            "description": "Assembly BOM item created"
-          },
-          "400": {
-            "description": "Invalid file or CAD engine error"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Process STEP file and create a single assembly BOM item",
-        "tags": [
-          "BOM Items"
-        ]
-      }
-    },
     "/api/v1/bom-items/reorder": {
       "patch": {
         "operationId": "BOMItemsController_updateSortOrder_v1",
         "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReorderBOMItemsDto"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
-            "description": "Sort order updated successfully"
+            "description": "Every item listed has its new place"
+          },
+          "400": {
+            "description": "The list is empty, too long, names an item twice, or a place is not a whole number from 0"
+          },
+          "404": {
+            "description": "An item listed was not found: no order was changed"
           }
         },
         "security": [
@@ -14798,34 +13841,6 @@
       }
     },
     "/api/v1/bom-items/{bomItemId}/process-specifications": {
-      "delete": {
-        "operationId": "ProcessPlanningController_deleteSpecifications_v1",
-        "parameters": [
-          {
-            "description": "BOM Item ID",
-            "in": "path",
-            "name": "bomItemId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": "Process planning specifications deleted successfully"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Delete process planning specifications for a BOM item",
-        "tags": [
-          "Process Planning"
-        ]
-      },
       "get": {
         "operationId": "ProcessPlanningController_getSpecificationsByBomItem_v1",
         "parameters": [
@@ -14863,54 +13878,6 @@
         "tags": [
           "Process Planning"
         ]
-      },
-      "put": {
-        "operationId": "ProcessPlanningController_updateSpecifications_v1",
-        "parameters": [
-          {
-            "description": "BOM Item ID",
-            "in": "path",
-            "name": "bomItemId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/UpdateProcessPlanningSpecDto"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProcessPlanningSpecResponseDto"
-                }
-              }
-            },
-            "description": "Process planning specifications updated successfully"
-          },
-          "404": {
-            "description": "Specifications not found"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Update process planning specifications for a BOM item",
-        "tags": [
-          "Process Planning"
-        ]
       }
     },
     "/api/v1/bom-items/{id}": {
@@ -14927,11 +13894,14 @@
           }
         ],
         "responses": {
-          "200": {
-            "description": "BOM item deleted successfully"
+          "204": {
+            "description": "BOM item deleted"
           },
-          "400": {
-            "description": "Cannot delete - item has dependencies"
+          "404": {
+            "description": "BOM item not found"
+          },
+          "409": {
+            "description": "The item is used in another member's production lot, or other data refers to it: the answer says which"
           }
         },
         "security": [
@@ -15225,41 +14195,6 @@
         ]
       }
     },
-    "/api/v1/bom-items/{id}/cad-analyses": {
-      "post": {
-        "operationId": "BOMItemsController_analyzeBOMItemCAD_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "CAD analysis completed successfully"
-          },
-          "400": {
-            "description": "No 3D file found or invalid request"
-          },
-          "500": {
-            "description": "CAD analysis failed"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Perform advanced CAD analysis on BOM item",
-        "tags": [
-          "BOM Items"
-        ]
-      }
-    },
     "/api/v1/bom-items/{id}/cad-analysis": {
       "get": {
         "operationId": "BOMItemsController_getBOMItemCADAnalysis_v1",
@@ -15287,43 +14222,6 @@
           }
         ],
         "summary": "Get CAD analysis results for BOM item",
-        "tags": [
-          "BOM Items"
-        ]
-      }
-    },
-    "/api/v1/bom-items/{id}/cad-analysis/history": {
-      "get": {
-        "operationId": "BOMItemsController_getBOMItemAnalysisHistory_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "limit",
-            "required": true,
-            "schema": {
-              "type": "number"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Analysis history retrieved successfully"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Get CAD analysis history for BOM item",
         "tags": [
           "BOM Items"
         ]
@@ -15441,98 +14339,6 @@
         "summary": "Set one calculator field for this part (with the reason). The cost is recalculated with it. Audited.",
         "tags": [
           "Calculators"
-        ]
-      }
-    },
-    "/api/v1/bom-items/{id}/calculator-inputs": {
-      "post": {
-        "operationId": "BOMItemsController_resolveCalculatorInputs_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/CalculatorInputsRequestDto"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Inputs, their sources, lookup rows, and anything unresolved"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Resolve a reference calculator inputs for this part from the cost engine run",
-        "tags": [
-          "BOM Items"
-        ]
-      }
-    },
-    "/api/v1/bom-items/{id}/candidate-routes": {
-      "get": {
-        "operationId": "BOMItemsController_getCandidateRoutes_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "batchSize",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "location",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "productionLifeYears",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Candidate route comparison returned"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Compare feasible manufacturing routes across blank types (sheet, bar, billet)",
-        "tags": [
-          "BOM Items"
         ]
       }
     },
@@ -15657,75 +14463,6 @@
         ]
       }
     },
-    "/api/v1/bom-items/{id}/custom-route-applications": {
-      "post": {
-        "description": "Takes a real, already-engine-computed route (by cutting method) and writes only the processLines the user selected, in their chosen order. Rejects any requested process not present in the real computed set — never fabricates a cost line.",
-        "operationId": "BOMItemsController_applyCustomRoute_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ApplyCustomRouteDto"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "description": "Process cost records written for the custom route"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Write process cost records from a dynamically-assembled Workflow Builder route",
-        "tags": [
-          "BOM Items"
-        ]
-      }
-    },
-    "/api/v1/bom-items/{id}/dependencies": {
-      "get": {
-        "operationId": "BOMItemsController_checkDeleteDependencies_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Dependencies checked successfully"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Check BOM item delete dependencies",
-        "tags": [
-          "BOM Items"
-        ]
-      }
-    },
     "/api/v1/bom-items/{id}/design-guidance": {
       "get": {
         "operationId": "BOMItemsController_getDesignGuidance_v1",
@@ -15752,6 +14489,35 @@
         "summary": "The part's design guidance: its cost drivers (the DFM findings of its process), its material among the materials the process draws from, its walls against the staged limits, the mold tooling, the machining, the tolerances, the setups, and the hole and fillet sizes. A projection of the analysis, the reference data and the applied cost; a value none of them holds is null with its reason",
         "tags": [
           "BOM Items"
+        ]
+      }
+    },
+    "/api/v1/bom-items/{id}/dfm-reports": {
+      "get": {
+        "operationId": "PartDfmReportsController_partReport_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The part's DFM report from everything it has: the 2D path on its drawing's reading and the 3D path on its CAD analysis, each finding labelled with its path, evidence and confidence; checks a missing input cannot answer are \"unavailable\" or \"not evaluated\", never passed.",
+        "tags": [
+          "DFM"
         ]
       }
     },
@@ -15877,45 +14643,6 @@
         ]
       }
     },
-    "/api/v1/bom-items/{id}/drawing-analyses": {
-      "post": {
-        "operationId": "BOMItemsController_analyzeDrawing_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BOMItemResponseDto"
-                }
-              }
-            },
-            "description": "Drawing analysis complete"
-          },
-          "400": {
-            "description": "No 2D file found for this item, or it is not a PDF"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Re-run drawing intelligence extraction on the stored 2D file and update drawing_intelligence in DB",
-        "tags": [
-          "BOM Items"
-        ]
-      }
-    },
     "/api/v1/bom-items/{id}/drawing-reading": {
       "get": {
         "operationId": "BOMItemsController_getDrawingReading_v1",
@@ -15967,35 +14694,6 @@
           }
         ],
         "summary": "Keep what the reading of the part's drawing states with the part: { tolerances, generalTolerance, holes, unsure, material, shape }",
-        "tags": [
-          "BOM Items"
-        ]
-      }
-    },
-    "/api/v1/bom-items/{id}/dxf-content": {
-      "get": {
-        "operationId": "BOMItemsController_getDxfContent_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Raw DXF content"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Download decompressed DXF content for browser rendering",
         "tags": [
           "BOM Items"
         ]
@@ -16091,35 +14789,6 @@
           }
         ],
         "summary": "Set Manual tolerances of one feature instance: { values: { category: number | null } }, null returns the category to Auto",
-        "tags": [
-          "BOM Items"
-        ]
-      }
-    },
-    "/api/v1/bom-items/{id}/file-url/dxf": {
-      "get": {
-        "operationId": "BOMItemsController_getDxfFileUrl_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Signed URL generated successfully"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Get signed URL for BOM item DXF drawing",
         "tags": [
           "BOM Items"
         ]
@@ -16608,64 +15277,6 @@
         ]
       }
     },
-    "/api/v1/bom-items/{id}/manufacturing-implications": {
-      "get": {
-        "operationId": "BOMItemsController_getManufacturingImplications_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Implications derived from drawing-confirmed data"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Get deterministic manufacturing implications from drawing intelligence",
-        "tags": [
-          "BOM Items"
-        ]
-      }
-    },
-    "/api/v1/bom-items/{id}/material-intelligence": {
-      "get": {
-        "operationId": "BOMItemsController_getMaterialIntelligence_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Material candidates returned"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Return top-3 material candidates scored against geometry and family",
-        "tags": [
-          "BOM Items"
-        ]
-      }
-    },
     "/api/v1/bom-items/{id}/material-strengths": {
       "get": {
         "operationId": "BOMItemsController_getMaterialStrengths_v1",
@@ -16900,6 +15511,35 @@
           }
         ],
         "summary": "Take an NC program away from the part, with its time and its file",
+        "tags": [
+          "BOM Items"
+        ]
+      }
+    },
+    "/api/v1/bom-items/{id}/nc-toolpaths": {
+      "get": {
+        "operationId": "NcToolpathsController_list_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The toolpaths of all the part's generated NC programs, in setup order, each with its program's id: one engine call for every setup",
         "tags": [
           "BOM Items"
         ]
@@ -17519,6 +16159,59 @@
         ]
       }
     },
+    "/api/v1/bom-items/{id}/scenario": {
+      "put": {
+        "description": "Writes the same fields an apply writes first, the same way, and costs nothing: no route, no cost record, and the applied scenario state is untouched. A part is given its scenario here as soon as it is decided, so an analysis that takes long or fails never leaves the part without it, and its CAM programs are planned once, with its own material's cutting data.",
+        "operationId": "BOMItemsController_keepScenario_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/KeepScenarioDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScenarioKept"
+                }
+              }
+            },
+            "description": "What the part now holds of the scenario"
+          },
+          "400": {
+            "description": "A region that is not one of the Digital Factory, or a patch of the applied scenario state"
+          },
+          "404": {
+            "description": "BOM item not found"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Keep what was decided for the part with it, before it is analysed: where it is made, its material, how many and for how long",
+        "tags": [
+          "BOM Items"
+        ]
+      }
+    },
     "/api/v1/bom-items/{id}/scenario-applications": {
       "post": {
         "description": "One apply at a time per item, against the revision the caller read (409 scenario_revision_conflict / scenario_apply_in_progress). The outcome is stored in scenario_overrides.appliedScenario: revision (successful applies), status applying | applied | failed, the reason when failed. Not one database transaction: a failure keeps the earlier writes and says so; applying again converges.",
@@ -17656,9 +16349,25 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateBOMItemThumbnailDto"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
-            "description": "Thumbnail URL saved"
+            "description": "Thumbnail saved"
+          },
+          "400": {
+            "description": "Not a PNG, JPEG or WebP data URL, or too large"
+          },
+          "404": {
+            "description": "BOM item not found"
           }
         },
         "security": [
@@ -18121,74 +16830,6 @@
         ]
       }
     },
-    "/api/v1/boms/{id}/cost-report": {
-      "get": {
-        "operationId": "BOMsController_getCostReport_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Cost report generated successfully"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Get comprehensive cost report for a BOM",
-        "tags": [
-          "BOMs"
-        ]
-      }
-    },
-    "/api/v1/boms/{id}/items": {
-      "get": {
-        "operationId": "BOMsController_getBomItems_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BOMItemListResponseDto"
-                }
-              }
-            },
-            "description": "BOM items retrieved successfully"
-          },
-          "404": {
-            "description": "BOM not found"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Get all BOM items for a specific BOM",
-        "tags": [
-          "BOMs"
-        ]
-      }
-    },
     "/api/v1/cad-previews": {
       "post": {
         "operationId": "CadPreviewsController_preview_v1",
@@ -18625,33 +17266,6 @@
       }
     },
     "/api/v1/calculators/{id}/fields": {
-      "get": {
-        "operationId": "CalculatorsController_getFields_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Get all fields for a calculator",
-        "tags": [
-          "Calculators"
-        ]
-      },
       "post": {
         "operationId": "CalculatorsController_createField_v1",
         "parameters": [
@@ -18767,154 +17381,6 @@
           }
         ],
         "summary": "Update a specific field",
-        "tags": [
-          "Calculators"
-        ]
-      }
-    },
-    "/api/v1/calculators/{id}/formulas": {
-      "get": {
-        "operationId": "CalculatorsController_getFormulas_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Get all formulas for a calculator",
-        "tags": [
-          "Calculators"
-        ]
-      },
-      "post": {
-        "operationId": "CalculatorsController_createFormula_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/CreateFormulaDto"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "description": ""
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Add a new formula to calculator",
-        "tags": [
-          "Calculators"
-        ]
-      }
-    },
-    "/api/v1/calculators/{id}/formulas/{formulaId}": {
-      "delete": {
-        "operationId": "CalculatorsController_removeFormula_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "formulaId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": ""
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Remove a formula from calculator",
-        "tags": [
-          "Calculators"
-        ]
-      },
-      "put": {
-        "operationId": "CalculatorsController_updateFormula_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "formulaId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/UpdateFormulaDto"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Update a specific formula",
         "tags": [
           "Calculators"
         ]
@@ -19329,48 +17795,6 @@
           "Child Part Costs"
         ]
       },
-      "get": {
-        "description": "Retrieve a single child part cost record with recalculated values",
-        "operationId": "ChildPartCostController_findOne_v1",
-        "parameters": [
-          {
-            "description": "Child part cost record ID (UUID)",
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ChildPartCostResponseDto"
-                }
-              }
-            },
-            "description": "Child part cost retrieved successfully"
-          },
-          "401": {
-            "description": "Unauthorized"
-          },
-          "404": {
-            "description": "Child part cost not found"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Get child part cost by ID",
-        "tags": [
-          "Child Part Costs"
-        ]
-      },
       "put": {
         "description": "Update an existing child part cost record with automatic recalculation",
         "operationId": "ChildPartCostController_update_v1",
@@ -19710,35 +18134,6 @@
         ]
       }
     },
-    "/api/v1/cost-studio-checkpoints": {
-      "get": {
-        "operationId": "CostStudioCheckpointsController_list_v1",
-        "parameters": [
-          {
-            "in": "query",
-            "name": "bomItemId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "A part's changes made from the chat, the newest first (at most 20, kept 30 days).",
-        "tags": [
-          "Cost studio"
-        ]
-      }
-    },
     "/api/v1/cost-studio-checkpoints/{id}/restorations": {
       "post": {
         "operationId": "CostStudioCheckpointsController_restore_v1",
@@ -19876,9 +18271,9 @@
         ]
       }
     },
-    "/api/v1/drawing-readings/parts/{id}/interpretation": {
-      "post": {
-        "operationId": "DrawingReadingsController_interpretPart_v1",
+    "/api/v1/drawing-readings/parts/{id}/geometry": {
+      "get": {
+        "operationId": "DrawingReadingsController_partGeometry_v1",
         "parameters": [
           {
             "in": "path",
@@ -19899,7 +18294,7 @@
             "bearer": []
           }
         ],
-        "summary": "Interpret a 3D-less part's stored PDF drawing by the ids of its sheet: views, body form, and the printed dimensions of each feature, with what an engineer must review.",
+        "summary": "Where a part's geometry comes from: native (its own CAD model), reconstructed (built from its drawing: verified or approved, with the build and the approver), or drawing_only.",
         "tags": [
           "Drawing readings"
         ]
@@ -19929,6 +18324,91 @@
           }
         ],
         "summary": "Read a 3D-less part's machined features (pockets, slots, steps, keyways, flats, grooves) and the drawing's open questions off its stored drawing, keep them with the part and measure it again.",
+        "tags": [
+          "Drawing readings"
+        ]
+      }
+    },
+    "/api/v1/drawing-readings/parts/{id}/model": {
+      "get": {
+        "operationId": "DrawingReadingsController_partModel_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The latest solid built from a part's PDF drawing: its status, what was checked against the drawing, what an engineer must look at, and a link to its STEP file.",
+        "tags": [
+          "Drawing readings"
+        ]
+      },
+      "post": {
+        "operationId": "DrawingReadingsController_buildPartModel_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Start building a part's solid from its stored PDF drawing; a verified solid becomes the part's 3D model, any other waits for an engineer's approval.",
+        "tags": [
+          "Drawing readings"
+        ]
+      }
+    },
+    "/api/v1/drawing-readings/parts/{id}/model-approvals": {
+      "post": {
+        "operationId": "DrawingReadingsController_approvePartModel_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Approve the solid built from a part's drawing that the verifier left for review: it becomes the part's 3D model and the part is costed from it.",
         "tags": [
           "Drawing readings"
         ]
@@ -20199,41 +18679,6 @@
         ]
       }
     },
-    "/api/v1/feature-process-mappings": {
-      "get": {
-        "operationId": "ManufacturingKnowledgeController_getFeatureProcessMapping_v1",
-        "parameters": [
-          {
-            "in": "query",
-            "name": "featureType",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        },
-        "tags": [
-          "ManufacturingKnowledge"
-        ]
-      },
-      "post": {
-        "operationId": "ManufacturingKnowledgeController_createFeatureProcessMapping_v1",
-        "parameters": [],
-        "responses": {
-          "201": {
-            "description": ""
-          }
-        },
-        "tags": [
-          "ManufacturingKnowledge"
-        ]
-      }
-    },
     "/api/v1/intake-answers": {
       "post": {
         "operationId": "IntakeAnswersController_ask_v1",
@@ -20478,7 +18923,7 @@
             "bearer": []
           }
         ],
-        "summary": "Suggest, for each part sent, up to four processes that could make it, the recommended one first, from the drawings and 3D models (`file`, repeated), what the person wrote (`note`) and what was read of the parts (`known`). No cost figures; nothing is created.",
+        "summary": "Suggest, for each part sent, up to four processes that could make it, the recommended one first, from the drawings and 3D models (`file`, repeated), what the person wrote (`note`) and what was read of the parts (`known`; `readings`: the drawing readings by part file, JSON, which are judged against each process by code and given to the model and to each option as its DFM). No cost figures; nothing is created.",
         "tags": [
           "Drawing readings"
         ]
@@ -20648,38 +19093,6 @@
           }
         ],
         "summary": "Get global benchmark LHR rates (no auth required beyond JWT)",
-        "tags": [
-          "LHR"
-        ]
-      }
-    },
-    "/api/v1/labour-rates/code/{labourCode}": {
-      "get": {
-        "operationId": "LHRController_findByLabourCode_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "labourCode",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "LHR record retrieved successfully"
-          },
-          "404": {
-            "description": "Labour code not found"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Get LHR record by labour code",
         "tags": [
           "LHR"
         ]
@@ -20861,41 +19274,6 @@
         "summary": "Update LHR record",
         "tags": [
           "LHR"
-        ]
-      }
-    },
-    "/api/v1/machine-capabilities": {
-      "get": {
-        "operationId": "ManufacturingKnowledgeController_getMachineCapabilities_v1",
-        "parameters": [
-          {
-            "in": "query",
-            "name": "machineType",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        },
-        "tags": [
-          "ManufacturingKnowledge"
-        ]
-      },
-      "post": {
-        "operationId": "ManufacturingKnowledgeController_createMachineCapability_v1",
-        "parameters": [],
-        "responses": {
-          "201": {
-            "description": ""
-          }
-        },
-        "tags": [
-          "ManufacturingKnowledge"
         ]
       }
     },
@@ -21152,26 +19530,6 @@
           }
         ],
         "summary": "Get distinct real machine categories paired with their real underlying machine_class, so a form choosing an existing category can reuse its real class instead of saving the display label as a new one",
-        "tags": [
-          "MHR"
-        ]
-      }
-    },
-    "/api/v1/machine-rates/currencies": {
-      "get": {
-        "operationId": "MHRController_getCurrencies_v1",
-        "parameters": [],
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Get distinct currencies from MHR records",
         "tags": [
           "MHR"
         ]
@@ -22123,26 +20481,6 @@
         ]
       }
     },
-    "/api/v1/packaging-logistics-costs/totals": {
-      "post": {
-        "operationId": "PackagingLogisticsCostController_getBulkTotalCosts_v1",
-        "parameters": [],
-        "responses": {
-          "201": {
-            "description": "Returns a map of bomItemId → totalCost"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Get total packaging/logistics costs for multiple BOM items",
-        "tags": [
-          "Packaging & Logistics Costs"
-        ]
-      }
-    },
     "/api/v1/packaging-logistics-costs/{id}": {
       "delete": {
         "operationId": "PackagingLogisticsCostController_delete_v1",
@@ -22256,194 +20594,6 @@
         "summary": "Update packaging/logistics cost",
         "tags": [
           "Packaging & Logistics Costs"
-        ]
-      }
-    },
-    "/api/v1/pdf-documents/dimension-extractions": {
-      "post": {
-        "description": "\n    Processes 2D engineering drawings (PDF) to extract balloon numbers and their corresponding dimensions.\n    \n    **Industry Standard Libraries:**\n    - pdf-lib: PDF manipulation and analysis\n    - pdf2pic: PDF to image conversion\n    - Tesseract.js: OCR text extraction\n    - Sharp: Image processing and analysis\n    \n    **Supported formats:**\n    - Vector-based PDFs (preferred - direct analysis)\n    - Scanned PDFs (OCR fallback)\n    \n    **Features:**\n    - Automatic PDF type detection using entropy analysis\n    - Spatial balloon-dimension correlation algorithms\n    - Tolerance parsing (±, bilateral, unilateral)\n    - GD&T symbol recognition\n    - Multi-page support\n    - Confidence scoring based on detection methods\n    \n    **Output includes:**\n    - Balloon numbers with positions and confidence scores\n    - Matched dimensions with tolerances\n    - Processing metadata and performance metrics\n    ",
-        "operationId": "PDFProcessingController_extractDimensionsFromPDF_v1",
-        "parameters": [],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "properties": {
-                    "data": {
-                      "properties": {
-                        "balloons": {
-                          "items": {
-                            "properties": {
-                              "center": {
-                                "properties": {
-                                  "x": {
-                                    "type": "number"
-                                  },
-                                  "y": {
-                                    "type": "number"
-                                  }
-                                },
-                                "type": "object"
-                              },
-                              "confidence": {
-                                "maximum": 1,
-                                "minimum": 0,
-                                "type": "number"
-                              },
-                              "id": {
-                                "type": "string"
-                              },
-                              "number": {
-                                "type": "number"
-                              }
-                            },
-                            "type": "object"
-                          },
-                          "type": "array"
-                        },
-                        "dimensions": {
-                          "items": {
-                            "properties": {
-                              "balloonId": {
-                                "type": "string"
-                              },
-                              "balloonNumber": {
-                                "type": "number"
-                              },
-                              "confidence": {
-                                "maximum": 1,
-                                "minimum": 0,
-                                "type": "number"
-                              },
-                              "dimension": {
-                                "properties": {
-                                  "tolerance": {
-                                    "properties": {
-                                      "lower": {
-                                        "type": "string"
-                                      },
-                                      "type": {
-                                        "enum": [
-                                          "bilateral",
-                                          "unilateral"
-                                        ],
-                                        "type": "string"
-                                      },
-                                      "upper": {
-                                        "type": "string"
-                                      }
-                                    },
-                                    "type": "object"
-                                  },
-                                  "type": {
-                                    "enum": [
-                                      "linear",
-                                      "radial",
-                                      "diameter",
-                                      "angular"
-                                    ],
-                                    "type": "string"
-                                  },
-                                  "unit": {
-                                    "type": "string"
-                                  },
-                                  "value": {
-                                    "type": "string"
-                                  }
-                                },
-                                "type": "object"
-                              },
-                              "position": {
-                                "properties": {
-                                  "x": {
-                                    "type": "number"
-                                  },
-                                  "y": {
-                                    "type": "number"
-                                  }
-                                },
-                                "type": "object"
-                              }
-                            },
-                            "type": "object"
-                          },
-                          "type": "array"
-                        },
-                        "errors": {
-                          "items": {
-                            "type": "string"
-                          },
-                          "type": "array"
-                        },
-                        "isVectorBased": {
-                          "type": "boolean"
-                        },
-                        "pageCount": {
-                          "type": "number"
-                        },
-                        "processingTime": {
-                          "type": "number"
-                        }
-                      },
-                      "type": "object"
-                    },
-                    "metadata": {
-                      "properties": {
-                        "librariesUsed": {
-                          "items": {
-                            "type": "string"
-                          },
-                          "type": "array"
-                        },
-                        "processingNode": {
-                          "type": "string"
-                        },
-                        "timestamp": {
-                          "type": "string"
-                        },
-                        "version": {
-                          "type": "string"
-                        }
-                      },
-                      "type": "object"
-                    },
-                    "success": {
-                      "type": "boolean"
-                    }
-                  },
-                  "type": "object"
-                }
-              }
-            },
-            "description": "PDF processed successfully with industry-standard algorithms"
-          },
-          "400": {
-            "description": "Bad request - invalid file or parameters"
-          },
-          "413": {
-            "description": "File too large (max 50MB)"
-          }
-        },
-        "summary": "Extract dimensions and balloons from 2D engineering PDF using industry standards",
-        "tags": [
-          "PDF Processing"
-        ]
-      }
-    },
-    "/api/v1/pdf-documents/validations": {
-      "post": {
-        "description": "Quick validation using pdf-lib and Sharp image analysis to determine processing strategy",
-        "operationId": "PDFProcessingController_validatePDF_v1",
-        "parameters": [],
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        },
-        "summary": "Validate PDF and detect type using industry-standard analysis",
-        "tags": [
-          "PDF Processing"
         ]
       }
     },
@@ -22639,26 +20789,6 @@
         ]
       }
     },
-    "/api/v1/process-costs/totals": {
-      "post": {
-        "operationId": "ProcessCostController_getBulkTotalCosts_v1",
-        "parameters": [],
-        "responses": {
-          "201": {
-            "description": "Returns a map of bomItemId → totalCost"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Get total process costs for multiple BOM items",
-        "tags": [
-          "Process Costs"
-        ]
-      }
-    },
     "/api/v1/process-costs/{id}": {
       "delete": {
         "operationId": "ProcessCostController_delete_v1",
@@ -22686,43 +20816,6 @@
           }
         ],
         "summary": "Delete process cost",
-        "tags": [
-          "Process Costs"
-        ]
-      },
-      "get": {
-        "operationId": "ProcessCostController_findOne_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProcessCostResponseDto"
-                }
-              }
-            },
-            "description": "Returns single process cost record"
-          },
-          "404": {
-            "description": "Process cost not found"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Get process cost by ID",
         "tags": [
           "Process Costs"
         ]
@@ -22917,36 +21010,6 @@
           }
         ],
         "summary": "Create new process",
-        "tags": [
-          "Processes"
-        ]
-      }
-    },
-    "/api/v1/processes/by-vendor/{vendorId}": {
-      "get": {
-        "description": "Returns process capabilities for a specific vendor",
-        "operationId": "ProcessesController_getProcessesByVendor_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "vendorId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "List of processes vendor can perform"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Get processes that a vendor can perform",
         "tags": [
           "Processes"
         ]
@@ -23164,43 +21227,6 @@
           "Processes"
         ]
       },
-      "get": {
-        "operationId": "ProcessesController_getProcessCalculatorMapping_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProcessCalculatorMappingResponseDto"
-                }
-              }
-            },
-            "description": "Process calculator mapping retrieved successfully"
-          },
-          "404": {
-            "description": "Process calculator mapping not found"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Get process calculator mapping by ID",
-        "tags": [
-          "Processes"
-        ]
-      },
       "put": {
         "operationId": "ProcessesController_updateProcessCalculatorMapping_v1",
         "parameters": [
@@ -23386,75 +21412,6 @@
         ]
       }
     },
-    "/api/v1/processes/reference-tables/rows/{rowId}": {
-      "delete": {
-        "operationId": "ProcessesController_deleteTableRow_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "rowId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Table row deleted successfully"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Delete a table row",
-        "tags": [
-          "Processes"
-        ]
-      },
-      "put": {
-        "operationId": "ProcessesController_updateTableRow_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "rowId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/UpdateTableRowDto"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Table row updated successfully"
-          },
-          "404": {
-            "description": "Table row not found"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Update a table row",
-        "tags": [
-          "Processes"
-        ]
-      }
-    },
     "/api/v1/processes/reference-tables/{tableId}": {
       "delete": {
         "operationId": "ProcessesController_deleteReferenceTable_v1",
@@ -23509,46 +21466,6 @@
           }
         ],
         "summary": "Get a specific reference table with rows",
-        "tags": [
-          "Processes"
-        ]
-      },
-      "put": {
-        "operationId": "ProcessesController_updateReferenceTable_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "tableId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/UpdateReferenceTableDto"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Reference table updated successfully"
-          },
-          "404": {
-            "description": "Reference table not found"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Update a reference table",
         "tags": [
           "Processes"
         ]
@@ -23903,36 +21820,6 @@
         ]
       }
     },
-    "/api/v1/processes/vendors-by-process/{processId}": {
-      "get": {
-        "description": "Industry-standard: Returns vendors filtered by process capability for supplier evaluation. Evaluation = BOM × Vendor × Process",
-        "operationId": "ProcessesController_getVendorsByProcess_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "processId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "List of capable vendors with their capability metadata"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Get vendors capable of performing a specific process",
-        "tags": [
-          "Processes"
-        ]
-      }
-    },
     "/api/v1/processes/waterjet-machines-table": {
       "get": {
         "operationId": "ProcessesController_getWaterjetMachinesTable_v1",
@@ -24255,26 +22142,6 @@
         ]
       }
     },
-    "/api/v1/procured-parts-costs/totals": {
-      "post": {
-        "operationId": "ProcuredPartsCostController_getBulkTotalCosts_v1",
-        "parameters": [],
-        "responses": {
-          "201": {
-            "description": "Returns a map of bomItemId → totalCost"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Get total procured parts costs for multiple BOM items",
-        "tags": [
-          "Procured Parts Costs"
-        ]
-      }
-    },
     "/api/v1/procured-parts-costs/{id}": {
       "delete": {
         "operationId": "ProcuredPartsCostController_delete_v1",
@@ -24302,43 +22169,6 @@
           }
         ],
         "summary": "Delete procured part cost",
-        "tags": [
-          "Procured Parts Costs"
-        ]
-      },
-      "get": {
-        "operationId": "ProcuredPartsCostController_findOne_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProcuredPartsCostResponseDto"
-                }
-              }
-            },
-            "description": "Returns single procured part cost"
-          },
-          "404": {
-            "description": "Procured part cost not found"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Get procured part cost by ID",
         "tags": [
           "Procured Parts Costs"
         ]
@@ -24414,134 +22244,6 @@
         ]
       }
     },
-    "/api/v1/production-entries": {
-      "get": {
-        "operationId": "ProductionEntryController_findAll_v1",
-        "parameters": [
-          {
-            "description": "Production lot ID",
-            "in": "query",
-            "name": "lotId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "description": "Filter by date (YYYY-MM-DD)",
-            "in": "query",
-            "name": "date",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "description": "Filter by process ID",
-            "in": "query",
-            "name": "processId",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "description": "Filter by shift",
-            "in": "query",
-            "name": "shift",
-            "required": false,
-            "schema": {
-              "enum": [
-                "MORNING",
-                "AFTERNOON",
-                "NIGHT"
-              ],
-              "type": "string"
-            }
-          },
-          {
-            "description": "Start date for range filter (YYYY-MM-DD)",
-            "in": "query",
-            "name": "startDate",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "description": "End date for range filter (YYYY-MM-DD)",
-            "in": "query",
-            "name": "endDate",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/ProductionEntryResponseDto"
-                  },
-                  "type": "array"
-                }
-              }
-            },
-            "description": "Production entries retrieved successfully"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Get production entries with optional filters",
-        "tags": [
-          "production-entries"
-        ]
-      },
-      "post": {
-        "operationId": "ProductionEntryController_create_v1",
-        "parameters": [],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/CreateProductionEntryDto"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProductionEntryResponseDto"
-                }
-              }
-            },
-            "description": "Production entry created successfully"
-          },
-          "409": {
-            "description": "Production entry already exists for this lot, process, date, and shift"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Create a new production entry",
-        "tags": [
-          "production-entries"
-        ]
-      }
-    },
     "/api/v1/production-entries/weekly-summary/{lotId}": {
       "get": {
         "operationId": "ProductionEntryController_getWeeklySummary_v1",
@@ -24608,43 +22310,6 @@
           }
         ],
         "summary": "Delete a production entry",
-        "tags": [
-          "production-entries"
-        ]
-      },
-      "get": {
-        "operationId": "ProductionEntryController_findOne_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProductionEntryResponseDto"
-                }
-              }
-            },
-            "description": "Production entry retrieved successfully"
-          },
-          "404": {
-            "description": "Production entry not found"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Get a specific production entry by ID",
         "tags": [
           "production-entries"
         ]
@@ -24879,52 +22544,6 @@
         ]
       }
     },
-    "/api/v1/production-lots/{id}/cleanup-materials": {
-      "post": {
-        "operationId": "ProductionPlanningController_cleanupLotMaterials_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "201": {
-            "description": ""
-          }
-        },
-        "tags": [
-          "ProductionPlanning"
-        ]
-      }
-    },
-    "/api/v1/production-lots/{id}/status-updates": {
-      "post": {
-        "operationId": "ProductionPlanningController_updateLotStatusByProgress_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "201": {
-            "description": ""
-          }
-        },
-        "tags": [
-          "ProductionPlanning"
-        ]
-      }
-    },
     "/api/v1/production-lots/{id}/vendor-assignments": {
       "get": {
         "operationId": "ProductionPlanningController_getProductionLotVendorAssignments_v1",
@@ -25032,50 +22651,6 @@
     "/api/v1/production-lots/{lotId}/alerts": {
       "get": {
         "operationId": "ProductionPlanningController_getProductionAlerts_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "lotId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        },
-        "tags": [
-          "ProductionPlanning"
-        ]
-      },
-      "post": {
-        "operationId": "ProductionPlanningController_createManualAlert_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "lotId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "201": {
-            "description": ""
-          }
-        },
-        "tags": [
-          "ProductionPlanning"
-        ]
-      }
-    },
-    "/api/v1/production-lots/{lotId}/gantt": {
-      "get": {
-        "operationId": "ProductionPlanningController_getGanttData_v1",
         "parameters": [
           {
             "in": "path",
@@ -25326,29 +22901,6 @@
         ]
       }
     },
-    "/api/v1/production-lots/{lotId}/summary": {
-      "get": {
-        "operationId": "ProductionPlanningController_getProductionSummary_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "lotId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        },
-        "tags": [
-          "ProductionPlanning"
-        ]
-      }
-    },
     "/api/v1/production-materials/{materialId}/status": {
       "put": {
         "operationId": "ProductionPlanningController_updateMaterialStatus_v1",
@@ -25364,32 +22916,6 @@
         ],
         "responses": {
           "200": {
-            "description": ""
-          }
-        },
-        "tags": [
-          "ProductionPlanning"
-        ]
-      }
-    },
-    "/api/v1/production-process-templates": {
-      "get": {
-        "operationId": "ProductionPlanningController_getDefaultProcessTemplates_v1",
-        "parameters": [],
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        },
-        "tags": [
-          "ProductionPlanning"
-        ]
-      },
-      "post": {
-        "operationId": "ProductionPlanningController_createProcessTemplate_v1",
-        "parameters": [],
-        "responses": {
-          "201": {
             "description": ""
           }
         },
@@ -25432,152 +22958,7 @@
         ]
       }
     },
-    "/api/v1/production-processes/vendor-assignments/{assignmentId}": {
-      "put": {
-        "operationId": "ProductionProcessController_updateVendorAssignment_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "assignmentId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/UpdateLotVendorAssignmentDto"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "default": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/LotVendorAssignmentResponseDto"
-                }
-              }
-            },
-            "description": ""
-          }
-        },
-        "summary": "Update vendor assignment",
-        "tags": [
-          "Production Processes"
-        ]
-      }
-    },
-    "/api/v1/production-processes/{id}": {
-      "delete": {
-        "operationId": "ProductionPlanningController_deleteProductionProcess_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": ""
-          }
-        },
-        "tags": [
-          "ProductionPlanning"
-        ]
-      },
-      "get": {
-        "operationId": "ProductionProcessController_getProductionProcess_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "default": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProductionProcessResponseDto"
-                }
-              }
-            },
-            "description": ""
-          }
-        },
-        "summary": "Get production process by ID",
-        "tags": [
-          "Production Processes"
-        ]
-      },
-      "put": {
-        "operationId": "ProductionPlanningController_updateProductionProcess_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/UpdateProductionProcessDto"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        },
-        "tags": [
-          "ProductionPlanning"
-        ]
-      }
-    },
     "/api/v1/production-processes/{processId}/subtasks": {
-      "get": {
-        "operationId": "ProductionPlanningController_getProcessSubtasks_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "processId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        },
-        "tags": [
-          "ProductionPlanning"
-        ]
-      },
       "post": {
         "operationId": "ProductionPlanningController_createProcessSubtask_v1",
         "parameters": [
@@ -25607,79 +22988,6 @@
         },
         "tags": [
           "ProductionPlanning"
-        ]
-      }
-    },
-    "/api/v1/production-processes/{processId}/vendor-assignments": {
-      "get": {
-        "operationId": "ProductionProcessController_getProcessVendorAssignments_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "processId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "default": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/LotVendorAssignmentResponseDto"
-                  },
-                  "type": "array"
-                }
-              }
-            },
-            "description": ""
-          }
-        },
-        "summary": "Get vendor assignments for process",
-        "tags": [
-          "Production Processes"
-        ]
-      },
-      "post": {
-        "operationId": "ProductionProcessController_assignVendorToProcess_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "processId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/CreateLotVendorAssignmentDto"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "default": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/LotVendorAssignmentResponseDto"
-                }
-              }
-            },
-            "description": ""
-          }
-        },
-        "summary": "Assign vendor to process materials",
-        "tags": [
-          "Production Processes"
         ]
       }
     },
@@ -26579,33 +23887,6 @@
       }
     },
     "/api/v1/quality-inspections/{id}/detailed-report": {
-      "delete": {
-        "operationId": "QualityControlController_deleteDetailedInspectionReport_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Report deleted successfully"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Delete detailed inspection report",
-        "tags": [
-          "Quality Control"
-        ]
-      },
       "get": {
         "operationId": "QualityControlController_getDetailedInspectionReport_v1",
         "parameters": [
@@ -26975,26 +24256,6 @@
         ]
       }
     },
-    "/api/v1/raw-material-costs/totals": {
-      "post": {
-        "operationId": "RawMaterialCostController_getBulkTotalCosts_v1",
-        "parameters": [],
-        "responses": {
-          "201": {
-            "description": "Returns a map of bomItemId → totalCost"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Get total raw material costs for multiple BOM items",
-        "tags": [
-          "Raw Material Costs"
-        ]
-      }
-    },
     "/api/v1/raw-material-costs/{id}": {
       "delete": {
         "operationId": "RawMaterialCostController_delete_v1",
@@ -27022,43 +24283,6 @@
           }
         ],
         "summary": "Delete raw material cost",
-        "tags": [
-          "Raw Material Costs"
-        ]
-      },
-      "get": {
-        "operationId": "RawMaterialCostController_findOne_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/RawMaterialCostResponseDto"
-                }
-              }
-            },
-            "description": "Returns single raw material cost"
-          },
-          "404": {
-            "description": "Raw material cost not found"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Get raw material cost by ID",
         "tags": [
           "Raw Material Costs"
         ]
@@ -27493,26 +24717,6 @@
         ]
       }
     },
-    "/api/v1/raw-materials/grouped": {
-      "get": {
-        "operationId": "RawMaterialsController_getGrouped_v1",
-        "parameters": [],
-        "responses": {
-          "200": {
-            "description": "Grouped materials retrieved successfully"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Get raw materials grouped by material group",
-        "tags": [
-          "Raw Materials"
-        ]
-      }
-    },
     "/api/v1/raw-materials/imports": {
       "post": {
         "operationId": "RawMaterialsController_uploadExcel_v1",
@@ -27706,50 +24910,6 @@
         "tags": [
           "Raw Materials"
         ]
-      },
-      "put": {
-        "operationId": "RawMaterialsController_update_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/UpdateRawMaterialDto"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/RawMaterialResponseDto"
-                }
-              }
-            },
-            "description": "Raw material updated successfully"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Update raw material",
-        "tags": [
-          "Raw Materials"
-        ]
       }
     },
     "/api/v1/raw-materials/{id}/editor": {
@@ -27877,157 +25037,6 @@
       }
     },
     "/api/v1/remarks": {
-      "get": {
-        "description": "Retrieves remarks with pagination and filtering options",
-        "operationId": "RemarkController_getRemarks_v1",
-        "parameters": [
-          {
-            "description": "Filter by production lot ID",
-            "in": "query",
-            "name": "lotId",
-            "required": false,
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
-          },
-          {
-            "description": "Filter by remark type",
-            "in": "query",
-            "name": "remarkType",
-            "required": false,
-            "schema": {
-              "enum": [
-                "DELAY",
-                "QUALITY",
-                "SUGGESTION",
-                "SAFETY",
-                "PROCESS",
-                "MATERIAL",
-                "OTHER"
-              ],
-              "type": "string"
-            }
-          },
-          {
-            "description": "Filter by priority level",
-            "in": "query",
-            "name": "priority",
-            "required": false,
-            "schema": {
-              "enum": [
-                "LOW",
-                "MEDIUM",
-                "HIGH",
-                "CRITICAL"
-              ],
-              "type": "string"
-            }
-          },
-          {
-            "description": "Filter by status",
-            "in": "query",
-            "name": "status",
-            "required": false,
-            "schema": {
-              "enum": [
-                "OPEN",
-                "IN_PROGRESS",
-                "RESOLVED",
-                "CLOSED"
-              ],
-              "type": "string"
-            }
-          },
-          {
-            "description": "Filter by scope (LOT/PROCESS/SUBTASK)",
-            "in": "query",
-            "name": "appliesTo",
-            "required": false,
-            "schema": {
-              "enum": [
-                "LOT",
-                "PROCESS",
-                "SUBTASK",
-                "BOM_PART"
-              ],
-              "type": "string"
-            }
-          },
-          {
-            "description": "Filter by assigned user",
-            "in": "query",
-            "name": "assignedTo",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "description": "Created by user ID",
-            "in": "query",
-            "name": "createdBy",
-            "required": false,
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
-          },
-          {
-            "description": "Search in title and description",
-            "in": "query",
-            "name": "search",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "description": "Page number (default: 1)",
-            "in": "query",
-            "name": "page",
-            "required": false,
-            "schema": {
-              "default": 1,
-              "minimum": 1,
-              "type": "number"
-            }
-          },
-          {
-            "description": "Items per page (default: 20, max: 100)",
-            "in": "query",
-            "name": "limit",
-            "required": false,
-            "schema": {
-              "default": 20,
-              "maximum": 100,
-              "minimum": 1,
-              "type": "number"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object"
-                }
-              }
-            },
-            "description": "Remarks retrieved successfully"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Get filtered remarks",
-        "tags": [
-          "Remarks & Issues"
-        ]
-      },
       "post": {
         "description": "Creates a new remark or issue for a production lot",
         "operationId": "RemarkController_createRemark_v1",
@@ -28103,58 +25112,6 @@
           }
         ],
         "summary": "Delete a comment",
-        "tags": [
-          "Remarks & Issues"
-        ]
-      },
-      "put": {
-        "description": "Updates a comment. Only the author can update their own comments.",
-        "operationId": "RemarkController_updateComment_v1",
-        "parameters": [
-          {
-            "description": "Comment ID",
-            "in": "path",
-            "name": "commentId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/UpdateCommentDto"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object"
-                }
-              }
-            },
-            "description": "Comment updated successfully"
-          },
-          "403": {
-            "description": "Not authorized to update this comment"
-          },
-          "404": {
-            "description": "Comment not found"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Update a comment",
         "tags": [
           "Remarks & Issues"
         ]
@@ -28251,45 +25208,6 @@
           }
         ],
         "summary": "Delete a remark",
-        "tags": [
-          "Remarks & Issues"
-        ]
-      },
-      "get": {
-        "description": "Retrieves a specific remark with its details and comments",
-        "operationId": "RemarkController_getRemarkById_v1",
-        "parameters": [
-          {
-            "description": "Remark ID",
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object"
-                }
-              }
-            },
-            "description": "Remark retrieved successfully"
-          },
-          "404": {
-            "description": "Remark not found"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Get remark by ID",
         "tags": [
           "Remarks & Issues"
         ]
@@ -28832,72 +25750,6 @@
         "summary": "Send RFQ to vendors",
         "tags": [
           "RFQ (Request for Quotation)"
-        ]
-      }
-    },
-    "/api/v1/routing-rules": {
-      "get": {
-        "operationId": "ManufacturingKnowledgeController_getRoutingRules_v1",
-        "parameters": [
-          {
-            "in": "query",
-            "name": "partFamily",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        },
-        "tags": [
-          "ManufacturingKnowledge"
-        ]
-      },
-      "post": {
-        "operationId": "ManufacturingKnowledgeController_createRoutingRule_v1",
-        "parameters": [],
-        "responses": {
-          "201": {
-            "description": ""
-          }
-        },
-        "tags": [
-          "ManufacturingKnowledge"
-        ]
-      }
-    },
-    "/api/v1/routing-templates": {
-      "get": {
-        "operationId": "ManufacturingKnowledgeController_getTemplates_v1",
-        "parameters": [
-          {
-            "in": "query",
-            "name": "partFamily",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "complexity",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        },
-        "tags": [
-          "ManufacturingKnowledge"
         ]
       }
     },
@@ -29455,43 +26307,6 @@
         ]
       }
     },
-    "/api/v1/supplier-nominations/evaluation-sections/{evaluationId}/{section}": {
-      "put": {
-        "operationId": "SupplierNominationsController_updateEvaluationSection_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "evaluationId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "section",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Evaluation section updated successfully"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Update specific evaluation section (overview, cost_analysis, rating_engine, capability)",
-        "tags": [
-          "supplier-nominations"
-        ]
-      }
-    },
     "/api/v1/supplier-nominations/evaluations/{evaluationId}": {
       "put": {
         "operationId": "SupplierNominationsController_updateVendorEvaluation_v1",
@@ -29539,57 +26354,6 @@
       }
     },
     "/api/v1/supplier-nominations/evaluations/{evaluationId}/scores": {
-      "get": {
-        "operationId": "SupplierNominationsController_getEvaluationScores_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "evaluationId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "properties": {
-                    "capability_score": {
-                      "type": "number"
-                    },
-                    "cost_score": {
-                      "type": "number"
-                    },
-                    "overall_score": {
-                      "type": "number"
-                    },
-                    "overview_score": {
-                      "type": "number"
-                    },
-                    "rating_score": {
-                      "type": "number"
-                    }
-                  },
-                  "type": "object"
-                }
-              }
-            },
-            "description": "Evaluation scores retrieved successfully"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Get calculated evaluation scores for all sections",
-        "tags": [
-          "supplier-nominations"
-        ]
-      },
       "put": {
         "operationId": "SupplierNominationsController_updateEvaluationScores_v1",
         "parameters": [
@@ -29860,53 +26624,6 @@
         ]
       }
     },
-    "/api/v1/supplier-nominations/{id}/capability-scores/{criteriaId}": {
-      "put": {
-        "operationId": "SupplierNominationsController_updateCapabilityCriteria_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "criteriaId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/UpdateCapabilityCriteriaDto"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Capability criteria updated successfully"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Update capability criteria name",
-        "tags": [
-          "supplier-nominations"
-        ]
-      }
-    },
     "/api/v1/supplier-nominations/{id}/capability-scores/{criteriaId}/{vendorId}": {
       "put": {
         "operationId": "SupplierNominationsController_updateCapabilityScore_v1",
@@ -30025,142 +26742,6 @@
         "tags": [
           "supplier-nominations"
         ]
-      },
-      "put": {
-        "operationId": "SupplierNominationsController_updateCostAnalysis_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/BulkUpdateCostDataDto"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Cost analysis data updated successfully"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Bulk update cost competency analysis data",
-        "tags": [
-          "supplier-nominations"
-        ]
-      }
-    },
-    "/api/v1/supplier-nominations/{id}/cost-analysis/{component}": {
-      "put": {
-        "operationId": "SupplierNominationsController_updateCostComponent_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "component",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/UpdateCostValueDto"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Cost component updated successfully"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Update specific cost component",
-        "tags": [
-          "supplier-nominations"
-        ]
-      }
-    },
-    "/api/v1/supplier-nominations/{id}/criteria": {
-      "put": {
-        "operationId": "SupplierNominationsController_updateCriteria_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "items": {
-                  "type": "string"
-                },
-                "type": "array"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/NominationCriteriaDto"
-                  },
-                  "type": "array"
-                }
-              }
-            },
-            "description": "Criteria updated successfully"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Update nomination criteria",
-        "tags": [
-          "supplier-nominations"
-        ]
       }
     },
     "/api/v1/supplier-nominations/{id}/vendors": {
@@ -30247,33 +26828,6 @@
           }
         ],
         "summary": "Get ranking factor weights for a nomination",
-        "tags": [
-          "supplier-nominations"
-        ]
-      },
-      "put": {
-        "operationId": "SupplierNominationsController_updateFactorWeights_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "nominationId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Factor weights updated successfully"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Update ranking factor weights for a nomination",
         "tags": [
           "supplier-nominations"
         ]
@@ -30439,233 +26993,6 @@
           }
         ],
         "summary": "Bulk update part-wise cost analysis - ATOMIC ENTERPRISE OPERATION",
-        "tags": [
-          "supplier-nominations"
-        ]
-      }
-    },
-    "/api/v1/supplier-nominations/{nominationId}/part-wise-analysis-summary": {
-      "get": {
-        "description": "Retrieve summary statistics for all BOM parts in the nomination",
-        "operationId": "SupplierNominationsController_getPartWiseAnalysisSummary_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "nominationId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "items": {
-                    "properties": {
-                      "bomItemId": {
-                        "type": "string"
-                      },
-                      "bomItemName": {
-                        "type": "string"
-                      },
-                      "lowestDevelopmentCost": {
-                        "type": "number"
-                      },
-                      "lowestNetPrice": {
-                        "type": "number"
-                      },
-                      "partNumber": {
-                        "type": "string"
-                      },
-                      "shortestLeadTime": {
-                        "type": "number"
-                      },
-                      "topVendor": {
-                        "type": "object"
-                      },
-                      "vendorCount": {
-                        "type": "number"
-                      },
-                      "vendors": {
-                        "type": "array"
-                      }
-                    },
-                    "type": "object"
-                  },
-                  "type": "array"
-                }
-              }
-            },
-            "description": "Part-wise analysis summary retrieved successfully"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Get part-wise analysis summary for dashboard",
-        "tags": [
-          "supplier-nominations"
-        ]
-      }
-    },
-    "/api/v1/supplier-nominations/{nominationId}/rankings": {
-      "get": {
-        "operationId": "SupplierNominationsController_getStoredRankings_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "nominationId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "items": {
-                    "properties": {
-                      "calculatedAt": {
-                        "format": "date-time",
-                        "type": "string"
-                      },
-                      "costRank": {
-                        "type": "number"
-                      },
-                      "developmentCost": {
-                        "type": "number"
-                      },
-                      "developmentCostRank": {
-                        "type": "number"
-                      },
-                      "leadTimeDays": {
-                        "type": "number"
-                      },
-                      "leadTimeRank": {
-                        "type": "number"
-                      },
-                      "netPriceUnit": {
-                        "type": "number"
-                      },
-                      "overallRank": {
-                        "type": "number"
-                      },
-                      "totalScore": {
-                        "type": "number"
-                      },
-                      "vendorId": {
-                        "type": "string"
-                      }
-                    },
-                    "type": "object"
-                  },
-                  "type": "array"
-                }
-              }
-            },
-            "description": "Stored rankings retrieved successfully"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Get stored supplier rankings",
-        "tags": [
-          "supplier-nominations"
-        ]
-      },
-      "post": {
-        "operationId": "SupplierNominationsController_storeSupplierRankings_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "nominationId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Supplier rankings stored successfully"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Calculate and store supplier rankings in database",
-        "tags": [
-          "supplier-nominations"
-        ]
-      }
-    },
-    "/api/v1/supplier-nominations/{nominationId}/rankings/calculations": {
-      "post": {
-        "operationId": "SupplierNominationsController_calculateSupplierRankings_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "nominationId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "items": {
-                    "properties": {
-                      "costRank": {
-                        "type": "number"
-                      },
-                      "developmentCostRank": {
-                        "type": "number"
-                      },
-                      "leadTimeRank": {
-                        "type": "number"
-                      },
-                      "overallRank": {
-                        "type": "number"
-                      },
-                      "totalScore": {
-                        "type": "number"
-                      },
-                      "vendorId": {
-                        "type": "string"
-                      }
-                    },
-                    "type": "object"
-                  },
-                  "type": "array"
-                }
-              }
-            },
-            "description": "Supplier rankings calculated successfully"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Calculate supplier rankings based on current data and weights",
         "tags": [
           "supplier-nominations"
         ]
@@ -31091,26 +27418,6 @@
         ]
       }
     },
-    "/api/v1/tooling-costs/totals": {
-      "post": {
-        "operationId": "ToolingCostController_getBulkTotalCosts_v1",
-        "parameters": [],
-        "responses": {
-          "201": {
-            "description": "Returns a map of bomItemId → totalCost"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Get total tooling costs for multiple BOM items",
-        "tags": [
-          "Tooling Costs"
-        ]
-      }
-    },
     "/api/v1/tooling-costs/{id}": {
       "delete": {
         "operationId": "ToolingCostController_delete_v1",
@@ -31138,43 +27445,6 @@
           }
         ],
         "summary": "Delete tooling cost",
-        "tags": [
-          "Tooling Costs"
-        ]
-      },
-      "get": {
-        "operationId": "ToolingCostController_findOne_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ToolingCostResponseDto"
-                }
-              }
-            },
-            "description": "Returns single tooling cost"
-          },
-          "404": {
-            "description": "Tooling cost not found"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Get tooling cost by ID",
         "tags": [
           "Tooling Costs"
         ]
@@ -31483,43 +27753,6 @@
         "tags": [
           "VAVE"
         ]
-      },
-      "post": {
-        "operationId": "VaveController_createBomItem_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/CreateVaveBomItemDto"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "description": ""
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Add a single BOM item to a VAVE project",
-        "tags": [
-          "VAVE"
-        ]
       }
     },
     "/api/v1/vave-projects/{id}/bom/batches": {
@@ -31622,43 +27855,6 @@
           }
         ],
         "summary": "List VAVE ideas for a project",
-        "tags": [
-          "VAVE"
-        ]
-      },
-      "post": {
-        "operationId": "VaveController_createIdea_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/CreateVaveIdeaDto"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "description": ""
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Create a single VAVE idea",
         "tags": [
           "VAVE"
         ]
@@ -31883,43 +28079,6 @@
           }
         ],
         "summary": "Upsert a should-cost record for a part",
-        "tags": [
-          "VAVE"
-        ]
-      }
-    },
-    "/api/v1/vave-projects/{id}/should-costs/{costId}": {
-      "delete": {
-        "operationId": "VaveController_deleteShouldCost_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "costId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": ""
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Delete a should-cost record",
         "tags": [
           "VAVE"
         ]
@@ -32162,108 +28321,6 @@
         ]
       }
     },
-    "/api/v1/vendors/contacts": {
-      "post": {
-        "operationId": "VendorsController_createContact_v1",
-        "parameters": [],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/CreateVendorContactDto"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "description": "Contact created successfully"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Add contact to vendor",
-        "tags": [
-          "Vendors"
-        ]
-      }
-    },
-    "/api/v1/vendors/contacts/{id}": {
-      "delete": {
-        "operationId": "VendorsController_removeContact_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Contact deleted successfully"
-          },
-          "404": {
-            "description": "Contact not found"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Delete contact",
-        "tags": [
-          "Vendors"
-        ]
-      },
-      "put": {
-        "operationId": "VendorsController_updateContact_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/UpdateVendorContactDto"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Contact updated successfully"
-          },
-          "404": {
-            "description": "Contact not found"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Update contact",
-        "tags": [
-          "Vendors"
-        ]
-      }
-    },
     "/api/v1/vendors/equipment": {
       "post": {
         "operationId": "VendorsController_createEquipment_v1",
@@ -32289,26 +28346,6 @@
           }
         ],
         "summary": "Add equipment to vendor",
-        "tags": [
-          "Vendors"
-        ]
-      }
-    },
-    "/api/v1/vendors/equipment-types": {
-      "get": {
-        "operationId": "VendorsController_getEquipmentTypes_v1",
-        "parameters": [],
-        "responses": {
-          "200": {
-            "description": "Equipment types retrieved successfully"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Get all unique equipment types",
         "tags": [
           "Vendors"
         ]
@@ -32431,108 +28468,6 @@
           }
         ],
         "summary": "Match vendors for a set of manufacturing processes",
-        "tags": [
-          "Vendors"
-        ]
-      }
-    },
-    "/api/v1/vendors/services": {
-      "post": {
-        "operationId": "VendorsController_createService_v1",
-        "parameters": [],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/CreateVendorServiceDto"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "description": "Service created successfully"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Add service to vendor",
-        "tags": [
-          "Vendors"
-        ]
-      }
-    },
-    "/api/v1/vendors/services/{id}": {
-      "delete": {
-        "operationId": "VendorsController_removeService_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Service deleted successfully"
-          },
-          "404": {
-            "description": "Service not found"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Delete service",
-        "tags": [
-          "Vendors"
-        ]
-      },
-      "put": {
-        "operationId": "VendorsController_updateService_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/UpdateVendorServiceDto"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Service updated successfully"
-          },
-          "404": {
-            "description": "Service not found"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Update service",
         "tags": [
           "Vendors"
         ]
@@ -32693,35 +28628,6 @@
           }
         ],
         "summary": "Get equipment for a vendor",
-        "tags": [
-          "Vendors"
-        ]
-      }
-    },
-    "/api/v1/vendors/{vendorId}/services": {
-      "get": {
-        "operationId": "VendorsController_findServices_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "vendorId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Services retrieved successfully"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Get services for a vendor",
         "tags": [
           "Vendors"
         ]

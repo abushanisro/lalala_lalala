@@ -4,7 +4,6 @@
 // — i.e. this is genuinely already a shared cross-domain contract, not
 // something Phase 1 invented.
 import type { ProcessLineCost, CostSummaryDto } from '../../domain/cost-result';
-import { provenanceOfMhrSource, provenanceOfLhrSource } from '../../domain/rate-provenance';
 
 describe('canonical cost-result domain contract', () => {
   const sheetMetalLaserLine: ProcessLineCost = {
@@ -94,15 +93,5 @@ describe('canonical cost-result domain contract', () => {
       },
     };
     expect(summary.processLines).toHaveLength(3);
-  });
-
-  it('maps every real rateSource/labourRateSource value to a provenance tier with no silent fallthrough', () => {
-    expect(provenanceOfMhrSource('mhr_database')).toBe('REAL');
-    expect(provenanceOfMhrSource('no_db_rate')).toBe('NO_RATE');
-
-    expect(provenanceOfLhrSource('mhr_machine_specific')).toBe('REAL');
-    expect(provenanceOfLhrSource('no_lhr_rate')).toBe('NO_RATE');
-    expect(provenanceOfLhrSource(null)).toBe('NO_RATE');
-    expect(provenanceOfLhrSource(undefined)).toBe('NO_RATE');
   });
 });

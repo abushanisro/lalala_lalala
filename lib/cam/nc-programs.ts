@@ -213,6 +213,16 @@ export function joinToolpaths(parts: readonly { toolpath: Toolpath; ops: Readonl
   };
 }
 
+/**
+ * The part's setup time a part, in seconds, as its cost holds it: the route's Part Setup lines (loading the part, clamping and unclamping
+ * it in each setup, turning it over, unloading it: cost-machining-engine.ts computePartSetupLine, from the reference's own times), one a
+ * machine of the route. Null when the cost has none.
+ */
+export function partSetupSeconds(lines: readonly { process: string; cycleTimeMin: number | null | undefined }[] | null | undefined): number | null {
+  const setup = (lines ?? []).filter((l) => l.process === 'Part Setup' && Number.isFinite(l.cycleTimeMin) && (l.cycleTimeMin ?? 0) > 0);
+  return setup.length > 0 ? setup.reduce((s, l) => s + (l.cycleTimeMin ?? 0) * 60, 0) : null;
+}
+
 export interface NcMachineValue { value: number | null; source: string; assumed: boolean }
 
 export interface NcProgram {

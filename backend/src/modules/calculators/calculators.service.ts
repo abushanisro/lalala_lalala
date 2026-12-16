@@ -13,8 +13,6 @@ import {
   ExecuteCalculatorDto,
   CreateFieldDto,
   UpdateFieldDto,
-  CreateFormulaDto,
-  UpdateFormulaDto,
 } from './dto/calculator.dto';
 import { orIlikeContains } from '../../common/db/postgrest-filter';
 
@@ -810,11 +808,6 @@ export class CalculatorsServiceV2 {
   // FIELD OPERATIONS (GRANULAR)
   // ============================================================================
 
-  async getFields(calculatorId: string, userId: string, accessToken: string) {
-    const calculator = await this.findOne(calculatorId, userId, accessToken);
-    return calculator.fields || [];
-  }
-
   async createField(calculatorId: string, dto: CreateFieldDto, userId: string, accessToken: string) {
     const client = this.databaseService.getClient(accessToken);
     await this.findOne(calculatorId, userId, accessToken); // Verify ownership
@@ -892,91 +885,5 @@ export class CalculatorsServiceV2 {
 
     if (error) throw new Error(error.message);
     return { message: 'Field deleted successfully' };
-  }
-
-  // ============================================================================
-  // FORMULA OPERATIONS (GRANULAR)
-  // ============================================================================
-
-  async getFormulas(calculatorId: string, userId: string, accessToken: string) {
-    const calculator = await this.findOne(calculatorId, userId, accessToken);
-    return calculator.formulas || [];
-  }
-
-  async createFormula(calculatorId: string, dto: CreateFormulaDto, userId: string, accessToken: string) {
-    const client = this.databaseService.getClient(accessToken);
-    await this.findOne(calculatorId, userId, accessToken); // Verify ownership
-
-    const { data, error } = await client
-      .from('calculator_formulas')
-      .insert({
-        calculator_id: calculatorId,
-        formula_name: dto.formulaName,
-        display_label: dto.displayLabel,
-        description: dto.description,
-        formula_type: dto.formulaType || 'expression',
-        formula_expression: dto.formulaExpression,
-        visual_formula: dto.visualFormula || {},
-        depends_on_fields: dto.dependsOnFields || [],
-        depends_on_formulas: dto.dependsOnFormulas || [],
-        output_unit: dto.outputUnit,
-        decimal_places: dto.decimalPlaces || 2,
-        display_format: dto.displayFormat || 'number',
-        execution_order: dto.executionOrder || 0,
-        display_in_results: dto.displayInResults !== false,
-        is_primary_result: dto.isPrimaryResult || false,
-        result_group: dto.resultGroup,
-      })
-      .select()
-      .single();
-
-    if (error) throw new Error(error.message);
-    return data;
-  }
-
-  async updateFormula(calculatorId: string, formulaId: string, dto: UpdateFormulaDto, userId: string, accessToken: string) {
-    const client = this.databaseService.getClient(accessToken);
-    await this.findOne(calculatorId, userId, accessToken); // Verify ownership
-
-    const { data, error } = await client
-      .from('calculator_formulas')
-      .update({
-        formula_name: dto.formulaName,
-        display_label: dto.displayLabel,
-        description: dto.description,
-        formula_type: dto.formulaType,
-        formula_expression: dto.formulaExpression,
-        visual_formula: dto.visualFormula,
-        depends_on_fields: dto.dependsOnFields,
-        depends_on_formulas: dto.dependsOnFormulas,
-        output_unit: dto.outputUnit,
-        decimal_places: dto.decimalPlaces,
-        display_format: dto.displayFormat,
-        execution_order: dto.executionOrder,
-        display_in_results: dto.displayInResults,
-        is_primary_result: dto.isPrimaryResult,
-        result_group: dto.resultGroup,
-      })
-      .eq('id', formulaId)
-      .eq('calculator_id', calculatorId)
-      .select()
-      .single();
-
-    if (error) throw new Error(error.message);
-    return data;
-  }
-
-  async removeFormula(calculatorId: string, formulaId: string, userId: string, accessToken: string) {
-    const client = this.databaseService.getClient(accessToken);
-    await this.findOne(calculatorId, userId, accessToken); // Verify ownership
-
-    const { error } = await client
-      .from('calculator_formulas')
-      .delete()
-      .eq('id', formulaId)
-      .eq('calculator_id', calculatorId);
-
-    if (error) throw new Error(error.message);
-    return { message: 'Formula deleted successfully' };
   }
 }

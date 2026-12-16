@@ -2,8 +2,7 @@
 #
 # Why a container: pythonocc-core (the OpenCASCADE binding) comes from conda-forge, not pip, and on Windows 11 Smart App Control
 # blocks its unsigned .pyd binaries at load time (CodeIntegrity event 3077, policy {0283AC0F-FFF1-49AE-ADA1-8A933130CAD6}), so
-# `python main.py` cannot work natively there. The container is the one runtime every host shares, and it is the image Railway
-# builds from, so dev and prod cannot drift.
+# `python main.py` cannot work natively there. The container is the one runtime every host shares, and it is the production image, so dev and prod cannot drift.
 #
 # No platform pin: conda-forge publishes pythonocc-core 7.8.1 for linux-64 and linux-aarch64, so the image builds natively on x86 hosts
 # (Windows, Linux, Intel Mac) and on ARM ones (Apple Silicon, ARM servers), without emulation.
@@ -52,7 +51,11 @@ services:
       # reloader polls to notice edits made on the host.
       WATCHFILES_FORCE_POLLING: "true"
     # main.py hardcodes reload=False (correct for production), so the dev loop
-    # invokes uvicorn directly instead of patching the production entrypoint.
+    # runs dev_server.py instead of patching the production entrypoint: uvicorn
+    # with its reloader, which also starts the server process again when it has
+    # ended by itself (killed for memory, ended by the analysis watchdog). Plain
+    # `uvicorn --reload` does not: its reloader stays up with the port open and
+    # nothing answering, and the engine stays dead until a file is edited.
     #
     # NOT `conda run`: it supervises the process it launches, so when uvicorn's
     # reloader respawns its worker the wrapper tears down and the container dies
@@ -66,7 +69,7 @@ services:
       - >-
         source /opt/conda/etc/profile.d/conda.sh &&
         conda activate cad-env &&
-        exec python -m uvicorn main:app --host 0.0.0.0 --port 5055 --reload
+        exec python dev_server.py
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:5055/health"]
       interval: 30s

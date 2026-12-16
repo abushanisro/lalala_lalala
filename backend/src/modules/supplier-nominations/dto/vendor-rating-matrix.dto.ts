@@ -1,5 +1,5 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { IsUUID, IsString, IsNumber, IsOptional, IsArray, ValidateNested, Min, Max, IsInt, IsNotEmpty } from 'class-validator';
+import { IsUUID, IsString, IsNumber, IsOptional, IsArray, ValidateNested, Min, Max, IsInt } from 'class-validator';
 import { Type } from 'class-transformer';
 
 export class VendorRatingMatrixDto {
@@ -259,14 +259,4 @@ export class VendorRatingOverallScoresDto {
   })
   @IsInt()
   totalRecords: number;
-}
-
-export class UpdateCapabilityCriteriaDto {
-  @ApiProperty({
-    description: 'New criteria name',
-    example: 'Quality Management System'
-  })
-  @IsString()
-  @IsNotEmpty()
-  criteriaName: string;
 }

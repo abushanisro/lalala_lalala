@@ -23,6 +23,7 @@ export function fakeClient(handler: Handler, rpc: (fn: string, args: unknown) =>
         delete: () => { call.op = 'delete'; return q; },
         eq: (column: string, value: unknown) => { call.filters.push([column, value]); return q; },
         in: (column: string, value: unknown) => { call.filters.push([column, value]); return q; },
+        ilike: (column: string, value: unknown) => { call.filters.push([column, value]); return q; },
         lt: (column: string, value: unknown) => { call.filters.push([column, value]); return q; },
         order: () => q,
         limit: () => q,

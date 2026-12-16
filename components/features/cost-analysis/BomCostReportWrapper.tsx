@@ -8,7 +8,7 @@ import { Card, CardContent } from '@/components/ui/card';
 import { FileDown, RefreshCw } from '@/components/ui/icons';
 import { Mark } from '@/components/ui/status-mark';
 import { apiClient } from '@/lib/api/client';
-import type { BOMItem } from '@/lib/api/hooks/useBOMItems';
+import { BOM_ITEMS_PAGE_MAX, type BOMItem } from '@/lib/api/hooks/useBOMItems';
 import { useCostData } from '@/lib/providers/cost-data-provider';
 import { isCosted, type CostBreakdown } from '@/lib/services/cost-engine';
 import { exportService } from '@/lib/services/export-service';
@@ -55,8 +55,8 @@ export const BomCostReportWrapper: React.FC<BomCostReportWrapperProps> = ({
   useEffect(() => {
     const fetchBomItems = async () => {
       try {
-        const response = await apiClient.get(`/boms/${bomId}/items`);
-        const items: BOMItem[] = response.items || response.data || [];
+        const response = await apiClient.get<{ items?: BOMItem[]; data?: BOMItem[] } | null>(`/bom-items?bomId=${encodeURIComponent(bomId)}&limit=${BOM_ITEMS_PAGE_MAX}`);
+        const items: BOMItem[] = response?.items ?? response?.data ?? [];
         setBomItems(items);
       } catch (error) {
         console.error('Error fetching BOM items:', error);

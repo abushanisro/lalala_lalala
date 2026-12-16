@@ -299,20 +299,6 @@ export function validateFormula(
   };
 }
 
-/**
- * Format formula for display
- */
-export function formatFormula(formula: string): string {
-  let formatted = formula;
-
-  // Add spaces around operators for readability
-  formatted = formatted.replace(/([+\-*/])/g, ' $1 ');
-
-  // Clean up multiple spaces
-  formatted = formatted.replace(/\s+/g, ' ');
-
-  return formatted.trim();
-}
 
 /**
  * Get autocomplete suggestions at cursor position

@@ -44,6 +44,31 @@ interface ActiveRun {
   startedAt: number;
   doing: 'model' | 'drawing' | 'casting' | 'cam' | 'cost' | 'waiting';
   engine: (CadAnalysisProgress & { at: number }) | null;
+  /** Each stage the run has entered, with when: what its time went on is said when it ends (runAccount). */
+  stages: { doing: ActiveRun['doing']; at: number }[];
+}
+
+/** The run moves to another stage. */
+function enter(run: ActiveRun, doing: ActiveRun['doing'], now: number = Date.now()): void {
+  run.doing = doing;
+  run.stages.push({ doing, at: now });
+}
+
+/**
+ * Where a run's time went, stage by stage, as one log line: "ready in 175.2 s: model 12.1 s, cam 142.3 s, cost 20.8 s". A run that
+ * took minutes is answered from this line (the engine's analysis, its CAM planning, a wait for an engine that did not answer) instead
+ * of from guesses: a 12-minute run of 2026-12-14 was three ten-minute waits on a dead engine, and nothing said so in one place.
+ */
+export function runAccount(run: Pick<ActiveRun, 'startedAt' | 'stages'>, outcome: string, endedAt: number): string {
+  const spent = new Map<string, number>();
+  run.stages.forEach((stage, i) => {
+    const until = run.stages[i + 1]?.at ?? endedAt;
+    spent.set(stage.doing, (spent.get(stage.doing) ?? 0) + (until - stage.at));
+  });
+  const seconds = (ms: number) => `${(ms / 1000).toFixed(1)} s`;
+  const stages = [...spent].filter(([, ms]) => ms >= 50).map(([doing, ms]) => `${doing} ${seconds(ms)}`).join(', ');
+  const tries = run.stages.filter((stage) => stage.doing === 'waiting').length + 1;
+  return `${outcome} in ${seconds(endedAt - run.startedAt)}${stages ? `: ${stages}` : ''}${tries > 1 ? ` (${tries} tries)` : ''}`;
 }
 
 const DOING: Readonly<Record<Exclude<ActiveRun['doing'], 'model'>, string>> = {
@@ -110,15 +135,34 @@ export class AnalysisRunService {
   ) {}
 
   /** Runs what is missing and answers when it is done. */
-  ensureCurrent(input: AnalysisRunInput): Promise<AnalysisRunResult> {
+  async ensureCurrent(input: AnalysisRunInput): Promise<AnalysisRunResult> {
+    if (!input.organizationId) throw new BadRequestException('No organization context: the analysis cannot be started for the part.');
+    // Read first: a part the caller may not see is refused here, before the shared per-item run state is touched.
+    await this.bomItems.findOne(input.bomItemId, input.userId, input.token);
+    return this.launch(input);
+  }
+
+  private launch(input: AnalysisRunInput): Promise<AnalysisRunResult> {
     // Resolved by OrganizationContextGuard on the route: the casting analysis the run may start is stored under it.
     if (!input.organizationId) return Promise.reject(new BadRequestException('No organization context: the analysis cannot be started for the part.'));
     const running = this.inFlight.get(input.bomItemId);
     if (running) return running;
     this.failures.delete(input.bomItemId);
-    const active: ActiveRun = { runId: randomUUID(), startedAt: Date.now(), doing: 'model', engine: null };
+    const startedAt = Date.now();
+    const active: ActiveRun = { runId: randomUUID(), startedAt, doing: 'model', engine: null, stages: [{ doing: 'model', at: startedAt }] };
     this.active.set(input.bomItemId, active);
-    const run = this.settled(input, active).finally(() => {
+    const said = (outcome: string) => `Analysis run ${active.runId} of ${input.bomItemId}: ${runAccount(active, outcome, Date.now())}`;
+    const run = this.settled(input, active).then(
+      (result) => {
+        const ran = result.ran.length > 0 ? result.ran.join(' + ') : 'nothing to run';
+        this.logger.log(said(result.status.ready ? `ready (${ran})` : `still missing ${result.status.missing.join(', ')} (${ran})`));
+        return result;
+      },
+      (error: unknown) => {
+        this.logger.warn(said(`failed (${error instanceof Error ? error.message : String(error)})`));
+        throw error;
+      },
+    ).finally(() => {
       this.inFlight.delete(input.bomItemId);
       this.active.delete(input.bomItemId);
     });
@@ -136,7 +180,7 @@ export class AnalysisRunService {
     const item = await this.bomItems.findOne(input.bomItemId, input.userId, input.token);
     const status = await this.statuses.forItem(item, input.token);
     // The run's failure is kept for liveStatus (see run), so nothing is lost by not waiting for it.
-    if (!status.ready) void this.ensureCurrent(input).catch(() => undefined);
+    if (!status.ready) void this.launch(input).catch(() => undefined);
     return { ran: [], status: await this.live(item, status) };
   }
 
@@ -188,9 +232,9 @@ export class AnalysisRunService {
       }
       this.logger.warn(`Analysis run of ${input.bomItemId} is tried again in ${wait / 1000} s: ${this.failures.get(input.bomItemId)?.reason}`);
       this.failures.delete(input.bomItemId);
-      active.doing = 'waiting';
+      enter(active, 'waiting');
       await this.pause(wait);
-      active.doing = 'model';
+      enter(active, 'model');
       active.engine = null;
     }
   }
@@ -201,6 +245,7 @@ export class AnalysisRunService {
     let item = await this.bomItems.findOne(bomItemId, userId, token);
     let status = await this.statuses.forItem(item, token);
     const given = analysisRunFingerprint(item);
+    const familyGiven = item.familyClassification ?? null;
     const fail = (reason: string, retryable: boolean) => this.failures.set(bomItemId, { reason, fingerprint: analysisRunFingerprint(item), retryable });
 
     // 1. The CAD features come first: they decide the part family, and the casting analysis depends on the family.
@@ -220,7 +265,7 @@ export class AnalysisRunService {
     // 2. The drawing is read when there is a PDF that has not been read, or when the features were just redone. It is optional: a drawing that
     // cannot be read never undoes the geometry analysis.
     if (item.file2dPath?.toLowerCase().endsWith('.pdf') && (status.drawing === 'none' || ran.includes('cad_features'))) {
-      active.doing = 'drawing';
+      enter(active, 'drawing');
       try {
         await this.reanalysis.analyzeDrawing(bomItemId, userId, token);
         ran.push('drawing');
@@ -231,7 +276,7 @@ export class AnalysisRunService {
 
     // 3. Whether the part also needs its casting analysis is the family's call, now that the features have decided the family.
     if (status.missing.includes('casting_analysis') && (status.casting === 'none' || status.casting === 'failed')) {
-      active.doing = 'casting';
+      enter(active, 'casting');
       try {
         await this.casting.request(input);
         ran.push('casting_analysis');
@@ -246,11 +291,18 @@ export class AnalysisRunService {
     item = await this.bomItems.findOne(bomItemId, userId, token);
     status = await this.statuses.forItem(item, token);
     let camFailure: { reason: string; retryable: boolean } | null = null;
+    // A part whose family the features have just changed (a part costed from its drawing as turned, then given a solid the analysis
+    // mills) still holds the cost lines and the route of the family it was. Its programs are planned on the machine of the route
+    // recommended for the family it now is, and its saved scenario is applied on that route (steps 4 and 5): lathe programs under a
+    // milling cost, or a milled part kept on its lathe route, left every cutting line "no CAM program" with the run ended ready
+    // (2026-12-14).
+    const familyChanged = ran.includes('cad_features') && (item.familyClassification ?? null) !== familyGiven;
     if (status.missing.includes('cam_programs') && !status.missing.includes('cad_features')) {
-      active.doing = 'cam';
+      enter(active, 'cam');
+      const part = { id: bomItemId, userId, organizationId: input.organizationId, token };
       try {
         await runWithRequestAuth({ accessToken: token, userId, organizationId: input.organizationId }, () =>
-          this.ncPrograms.generate({ id: bomItemId, userId, organizationId: input.organizationId, token }));
+          (familyChanged ? this.ncPrograms.generateOnNewRoute(part) : this.ncPrograms.generate(part)));
         ran.push('cam_programs');
       } catch (e: unknown) {
         camFailure = { reason: `Its CAM programs could not be generated (${e instanceof Error ? e.message : String(e)}), so its cutting is not costed.`, retryable: mayPass(e) };
@@ -265,10 +317,10 @@ export class AnalysisRunService {
     status = await this.statuses.forItem(item, token);
     let costFailure: { reason: string; retryable: boolean } | null = null;
     if (!input.leaveCostToCaller && status.missing.length === 1 && status.missing[0] === 'applied_cost') {
-      active.doing = 'cost';
+      enter(active, 'cost');
       try {
         await runWithRequestAuth({ accessToken: token, userId, organizationId: input.organizationId }, () =>
-          this.scenarios.reapply({ bomItemId, userId, organizationId: input.organizationId, token }));
+          this.scenarios.reapply({ bomItemId, userId, organizationId: input.organizationId, token, ...(familyChanged ? { familyChanged } : {}) }));
         ran.push('applied_cost');
       } catch (e: unknown) {
         costFailure = { reason: `Its saved cost could not be worked out again (${e instanceof Error ? e.message : String(e)}).`, retryable: mayPass(e) };

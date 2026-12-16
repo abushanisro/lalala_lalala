@@ -1,4 +1,4 @@
-import { IsUUID, IsString, IsOptional, IsEnum, IsInt, IsBoolean, IsArray, IsNumber, Min, Max, ValidateNested } from 'class-validator';
+import { IsUUID, IsString, IsOptional, IsEnum, IsInt, IsBoolean, IsArray, IsNumber, Min, ValidateNested } from 'class-validator';
 import { Type } from 'class-transformer';
 
 enum ProcessStatus {
@@ -63,65 +63,6 @@ export class CreateProductionProcessDto {
   @IsString()
   remarks?: string;
 
-}
-
-export class UpdateProductionProcessDto {
-  @IsOptional()
-  @IsString()
-  processName?: string;
-
-  @IsOptional()
-  @IsString()
-  description?: string;
-
-  @IsOptional()
-  @IsNumber({ maxDecimalPlaces: 2 })
-  @Min(0)
-  estimatedHours?: number;
-
-  @IsOptional()
-  @IsNumber({ maxDecimalPlaces: 2 })
-  @Min(0)
-  actualHours?: number;
-
-  @IsOptional()
-  @IsString()
-  assignedDepartment?: string;
-
-  @IsOptional()
-  @IsString()
-  responsiblePerson?: string;
-
-  @IsOptional()
-  @IsArray()
-  @IsString({ each: true })
-  machineAllocation?: string[];
-
-  @IsOptional()
-  @IsEnum(ProcessStatus)
-  status?: ProcessStatus;
-
-  @IsOptional()
-  @IsInt()
-  @Min(0)
-  @Max(100)
-  completionPercentage?: number;
-
-  @IsOptional()
-  @IsUUID()
-  dependsOnProcessId?: string;
-
-  @IsOptional()
-  @IsBoolean()
-  qualityCheckRequired?: boolean;
-
-  @IsOptional()
-  @IsEnum(QualityStatus)
-  qualityStatus?: QualityStatus;
-
-  @IsOptional()
-  @IsString()
-  remarks?: string;
 }
 
 class BomPartRequirementDto {

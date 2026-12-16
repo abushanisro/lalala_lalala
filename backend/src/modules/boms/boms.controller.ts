@@ -16,11 +16,8 @@ import {
 import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth } from '@nestjs/swagger';
 import { BOMsService } from './boms.service';
 import { BomItemCostService } from '../bom-items/services/bom-item-cost.service';
-import { BOMItemsService } from '../bom-items/bom-items.service';
-import { CADAnalysisService } from '../bom-items/services/cad-analysis.service';
 import { CreateBOMDto, UpdateBOMDto, QueryBOMsDto } from './dto/boms.dto';
 import { BOMResponseDto, BOMListResponseDto } from './dto/bom-response.dto';
-import { BOMItemListResponseDto } from '../bom-items/dto/bom-item-response.dto';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { AccessToken } from '../../common/decorators/access-token.decorator';
 import { CurrentOrganization } from '../../common/decorators/current-organization.decorator';
@@ -35,8 +32,6 @@ export class BOMsController {
   constructor(
     private readonly bomsService: BOMsService,
     private readonly bomItemCostService: BomItemCostService,
-    private readonly bomItemsService: BOMItemsService,
-    private readonly cadAnalysisService: CADAnalysisService,
     private readonly audit: AuditService,
   ) {}
 
@@ -55,15 +50,6 @@ export class BOMsController {
   @ApiResponse({ status: 404, description: 'BOM not found' })
   async findOne(@Param('id') id: string, @CurrentUser() user: User, @AccessToken() token: string): Promise<BOMResponseDto> {
     return this.bomsService.findOne(id, user.id, token);
-  }
-
-  @OrgRole('viewer')
-  @Get(':id/items')
-  @ApiOperation({ summary: 'Get all BOM items for a specific BOM' })
-  @ApiResponse({ status: 200, description: 'BOM items retrieved successfully', type: BOMItemListResponseDto })
-  @ApiResponse({ status: 404, description: 'BOM not found' })
-  async getBomItems(@Param('id') bomId: string, @CurrentUser() user: User, @AccessToken() token: string): Promise<BOMItemListResponseDto> {
-    return this.bomItemsService.findAll(bomId, undefined, undefined, undefined, undefined, user.id, token);
   }
 
   @Post()
@@ -112,14 +98,6 @@ export class BOMsController {
     return { message: 'All costs recalculated successfully' };
   }
 
-
-  @OrgRole('viewer')
-  @Get(':id/cost-report')
-  @ApiOperation({ summary: 'Get comprehensive cost report for a BOM' })
-  @ApiResponse({ status: 200, description: 'Cost report generated successfully' })
-  async getCostReport(@Param('id') id: string, @CurrentUser() user: User, @AccessToken() token: string): Promise<any> {
-    return this.bomItemCostService.getBomCostReport(id, user.id, token);
-  }
 
   // ============================================================================
   // CAD ANALYSIS ENDPOINTS FOR BOMs

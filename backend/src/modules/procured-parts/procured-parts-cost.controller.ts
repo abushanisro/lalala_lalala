@@ -1,4 +1,3 @@
-interface User { id: string; email: string; [key: string]: any; }
 /**
  * Procured Parts Cost Controller
  *
@@ -71,26 +70,6 @@ async findAll(
   }
 
   /**
-   * Get single procured part cost by ID
-   */
-  @OrgRole('viewer')
-  @Get(':id')
-  @ApiOperation({ summary: 'Get procured part cost by ID' })
-  @ApiResponse({
-    status: 200,
-    description: 'Returns single procured part cost',
-    type: ProcuredPartsCostResponseDto,
-  })
-  @ApiResponse({ status: 404, description: 'Procured part cost not found' })
-  async findOne(
-    @Param('id') id: string,
-    @CurrentUser('id') userId: string,
-    @AccessToken() accessToken?: string,
-  ): Promise<ProcuredPartsCostResponseDto> {
-    return this.procuredPartsCostService.findOne(id, userId, accessToken);
-  }
-
-  /**
    * Create new procured part cost
    */
   @Post()
@@ -145,20 +124,6 @@ async findAll(
     @AccessToken() accessToken?: string,
   ): Promise<{ message: string }> {
     return this.procuredPartsCostService.delete(id, userId, accessToken);
-  }
-
-  /**
-   * Get total procured parts costs for multiple BOM items in a single request
-   */
-  @Post('totals')
-  @ApiOperation({ summary: 'Get total procured parts costs for multiple BOM items' })
-  @ApiResponse({ status: 201, description: 'Returns a map of bomItemId → totalCost' })
-  async getBulkTotalCosts(
-    @Body('bomItemIds') bomItemIds: string[],
-    @AccessToken() accessToken?: string,
-  ): Promise<Record<string, number>> {
-    if (!Array.isArray(bomItemIds) || bomItemIds.length === 0) return {};
-    return this.procuredPartsCostService.getBulkTotalCosts(bomItemIds, accessToken);
   }
 
 }

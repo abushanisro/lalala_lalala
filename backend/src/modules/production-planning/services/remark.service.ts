@@ -5,19 +5,32 @@ import {
   UpdateRemarkDto, 
   RemarkFilterDto, 
   CreateCommentDto, 
-  UpdateCommentDto,
   RemarkResponseDto,
   CommentResponseDto,
-  PaginatedRemarksResponseDto,
   RemarkScope
 } from '../dto/remark.dto';
-import { orIlikeContains } from '../../../common/db/postgrest-filter';
 
 @Injectable()
 export class RemarkService {
   private readonly logger = new Logger(RemarkService.name);
 
   constructor(private readonly databaseService: DatabaseService) {}
+
+  /**
+   * The caller must be able to see the lot through the user client, so the
+   * owner policy on production_lots decides. Foreign lots read as not found.
+   */
+  private async assertLotVisible(lotId: string, message = 'Production lot not found'): Promise<void> {
+    const database = this.databaseService.getUserClient();
+    const { data, error } = await database
+      .from('production_lots')
+      .select('id')
+      .eq('id', lotId)
+      .maybeSingle();
+    if (error || !data) {
+      throw new NotFoundException(message);
+    }
+  }
 
   async createRemark(createDto: CreateRemarkDto, createdBy: string): Promise<RemarkResponseDto> {
     const database = this.databaseService.getUserClient();
@@ -83,6 +96,7 @@ export class RemarkService {
     if (fetchError || !remark) {
       throw new NotFoundException('Remark not found');
     }
+    await this.assertLotVisible(remark.lot_id, 'Remark not found');
 
     // Business rule: Only creator or assignee can update
     if (remark.created_by !== userId && remark.assigned_to !== userId) {
@@ -137,13 +151,14 @@ export class RemarkService {
     // First, get the remark to check permissions
     const { data: remark, error: fetchError } = await database
       .from('remarks_and_issues')
-      .select('id, created_by')
+      .select('id, created_by, lot_id')
       .eq('id', id)
       .single();
 
     if (fetchError || !remark) {
       throw new NotFoundException('Remark not found');
     }
+    await this.assertLotVisible(remark.lot_id, 'Remark not found');
 
     // Business rule: Only creator can delete
     if (remark.created_by !== userId) {
@@ -161,91 +176,8 @@ export class RemarkService {
     }
   }
 
-  async getRemarkById(id: string): Promise<RemarkResponseDto> {
-    const database = this.databaseService.getUserClient();
-
-    const { data, error } = await database
-      .from('remarks_and_issues')
-      .select('*')
-      .eq('id', id)
-      .single();
-
-    if (error || !data) {
-      throw new NotFoundException('Remark not found');
-    }
-
-    return this.mapToResponseDto(data);
-  }
-
-  async getRemarks(filterDto: RemarkFilterDto): Promise<PaginatedRemarksResponseDto> {
-    const database = this.databaseService.getUserClient();
-
-    let query = database
-      .from('remarks_and_issues')
-      .select('*', { count: 'exact' });
-
-    // Apply filters
-    if (filterDto.lotId) {
-      query = query.eq('lot_id', filterDto.lotId);
-    }
-
-    if (filterDto.remarkType) {
-      query = query.eq('remark_type', filterDto.remarkType);
-    }
-
-    if (filterDto.priority) {
-      query = query.eq('priority', filterDto.priority);
-    }
-
-    if (filterDto.status) {
-      query = query.eq('status', filterDto.status);
-    }
-
-    if (filterDto.appliesTo) {
-      query = query.eq('applies_to', filterDto.appliesTo);
-    }
-
-    if (filterDto.assignedTo) {
-      query = query.eq('assigned_to', filterDto.assignedTo);
-    }
-
-    if (filterDto.createdBy) {
-      query = query.eq('created_by', filterDto.createdBy);
-    }
-
-    if (filterDto.search) {
-      query = query.or(orIlikeContains(['title', 'description'], filterDto.search));
-    }
-
-    // Add pagination
-    const page = filterDto.page || 1;
-    const limit = filterDto.limit || 20;
-    const offset = (page - 1) * limit;
-
-    query = query
-      .order('reported_date', { ascending: false })
-      .order('priority', { ascending: false })
-      .range(offset, offset + limit - 1);
-
-    const { data, error, count } = await query;
-
-    if (error) {
-      this.logger.error('Database error fetching remarks:', error);
-      throw new BadRequestException('Failed to fetch remarks');
-    }
-
-    return {
-      data: (data || []).map(remark => this.mapToResponseDto(remark)),
-      pagination: {
-        page,
-        limit,
-        total: count || 0,
-        totalPages: Math.ceil((count || 0) / limit),
-      },
-    };
-  }
-
   async getRemarksByLot(lotId: string, filterDto?: Partial<RemarkFilterDto>): Promise<RemarkResponseDto[]> {
+    await this.assertLotVisible(lotId);
     const database = this.databaseService.getUserClient();
 
     let query = database
@@ -286,13 +218,14 @@ export class RemarkService {
     // Verify remark exists
     const { data: remark, error: remarkError } = await database
       .from('remarks_and_issues')
-      .select('id')
+      .select('id, lot_id')
       .eq('id', createDto.remarkId)
       .single();
 
     if (remarkError || !remark) {
       throw new NotFoundException('Remark not found');
     }
+    await this.assertLotVisible(remark.lot_id, 'Remark not found');
 
     // Calculate thread level if it's a reply
     let threadLevel = 0;
@@ -333,39 +266,6 @@ export class RemarkService {
     return this.mapCommentToResponseDto(data);
   }
 
-  async updateComment(id: string, updateDto: UpdateCommentDto, userId: string): Promise<CommentResponseDto> {
-    const database = this.databaseService.getUserClient();
-
-    // Check permissions
-    const { data: comment, error: fetchError } = await database
-      .from('remarks_comments')
-      .select('*')
-      .eq('id', id)
-      .single();
-
-    if (fetchError || !comment) {
-      throw new NotFoundException('Comment not found');
-    }
-
-    if (comment.author_id !== userId) {
-      throw new BadRequestException('You can only update your own comments');
-    }
-
-    const { data, error } = await database
-      .from('remarks_comments')
-      .update({ comment_text: updateDto.commentText })
-      .eq('id', id)
-      .select()
-      .single();
-
-    if (error) {
-      this.logger.error('Database error updating comment:', error);
-      throw new BadRequestException('Failed to update comment');
-    }
-
-    return this.mapCommentToResponseDto(data);
-  }
-
   async deleteComment(id: string, userId: string): Promise<void> {
     const database = this.databaseService.getUserClient();
 
@@ -397,6 +297,16 @@ export class RemarkService {
 
   async getCommentsByRemark(remarkId: string): Promise<CommentResponseDto[]> {
     const database = this.databaseService.getUserClient();
+
+    const { data: remark } = await database
+      .from('remarks_and_issues')
+      .select('id, lot_id')
+      .eq('id', remarkId)
+      .maybeSingle();
+    if (!remark) {
+      throw new NotFoundException('Remark not found');
+    }
+    await this.assertLotVisible(remark.lot_id, 'Remark not found');
 
     const { data, error } = await database
       .from('remarks_comments')

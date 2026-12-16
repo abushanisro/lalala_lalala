@@ -1,108 +1,29 @@
-import { Injectable, NotFoundException, ConflictException } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import { DatabaseService } from '@/common/database/database.service';
 import {
-  CreateProductionEntryDto,
   ProductionEntryResponseDto,
   WeeklySummaryDto,
-  ProductionEntriesQueryDto
 } from '../dto/production-entry.dto';
 
 @Injectable()
 export class ProductionEntryService {
   constructor(private readonly databaseService: DatabaseService) {}
 
-  async createProductionEntry(
-    createDto: CreateProductionEntryDto,
-    userId: string
-  ): Promise<ProductionEntryResponseDto> {
+  /**
+   * The caller must be able to see the lot through the user client, so the
+   * owner policy on production_lots decides. Unknown or foreign lots read as
+   * not found, the same answer for both.
+   */
+  private async assertLotVisible(lotId: string): Promise<void> {
     const database = this.databaseService.getUserClient();
-
-    // Check if entry already exists for this lot, process, date, and shift
-    const { data: existing } = await database
-      .from('production_entries')
-      .select('id')
-      .eq('lot_id', createDto.lotId)
-      .eq('process_id', createDto.processId || null)
-      .eq('entry_date', createDto.entryDate)
-      .eq('shift', createDto.shift)
-      .single();
-
-    if (existing) {
-      throw new ConflictException(
-        `Production entry already exists for this lot, process, date, and shift`
-      );
-    }
-
     const { data, error } = await database
-      .from('production_entries')
-      .insert([
-        {
-          lot_id: createDto.lotId,
-          process_id: createDto.processId || null,
-          process_name: createDto.processName,
-          entry_date: createDto.entryDate,
-          shift: createDto.shift,
-          target_quantity: createDto.targetQuantity,
-          produced_quantity: createDto.producedQuantity,
-          rejected_quantity: createDto.rejectedQuantity || 0,
-          rework_quantity: createDto.reworkQuantity || 0,
-          downtime_minutes: createDto.downtimeMinutes || 0,
-          downtime_reason: createDto.downtimeReason || null,
-          quality_issues: createDto.qualityIssues || null,
-          operator_notes: createDto.operatorNotes || null,
-          entered_by: userId
-        }
-      ])
-      .select(`*`)
-      .single();
-
-    if (error) {
-      throw new Error(`Failed to create production entry: ${error.message}`);
+      .from('production_lots')
+      .select('id')
+      .eq('id', lotId)
+      .maybeSingle();
+    if (error || !data) {
+      throw new NotFoundException(`Production lot with ID ${lotId} not found`);
     }
-
-    return this.mapToResponseDto(data);
-  }
-
-  async getProductionEntries(queryDto: ProductionEntriesQueryDto): Promise<ProductionEntryResponseDto[]> {
-    const database = this.databaseService.getUserClient();
-    
-    let query = database
-      .from('production_entries')
-      .select(`*`)
-      .eq('lot_id', queryDto.lotId)
-      .order('entry_date', { ascending: false })
-      .order('shift', { ascending: true });
-
-    // Apply filters
-    if (queryDto.date) {
-      query = query.eq('entry_date', queryDto.date);
-    }
-
-    if (queryDto.processId) {
-      query = query.eq('process_id', queryDto.processId);
-    }
-
-    if (queryDto.shift) {
-      query = query.eq('shift', queryDto.shift);
-    }
-
-    if (queryDto.startDate && queryDto.endDate) {
-      query = query
-        .gte('entry_date', queryDto.startDate)
-        .lte('entry_date', queryDto.endDate);
-    } else if (queryDto.startDate) {
-      query = query.gte('entry_date', queryDto.startDate);
-    } else if (queryDto.endDate) {
-      query = query.lte('entry_date', queryDto.endDate);
-    }
-
-    const { data, error } = await query;
-
-    if (error) {
-      throw new Error(`Failed to fetch production entries: ${error.message}`);
-    }
-
-    return data.map(entry => this.mapToResponseDto(entry));
   }
 
   async getProductionEntryById(id: string): Promise<ProductionEntryResponseDto> {
@@ -117,6 +38,9 @@ export class ProductionEntryService {
     if (error || !data) {
       throw new NotFoundException(`Production entry with ID ${id} not found`);
     }
+    await this.assertLotVisible(data.lot_id).catch(() => {
+      throw new NotFoundException(`Production entry with ID ${id} not found`);
+    });
 
     return this.mapToResponseDto(data);
   }
@@ -138,6 +62,7 @@ export class ProductionEntryService {
   }
 
   async getWeeklySummary(lotId: string): Promise<WeeklySummaryDto[]> {
+    await this.assertLotVisible(lotId);
     const database = this.databaseService.getUserClient();
 
     // Get production entries for the lot and group them manually

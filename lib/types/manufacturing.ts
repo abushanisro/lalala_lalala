@@ -195,6 +195,8 @@ export interface DrawingWorking {
   formula: string;
   value: number;
   unit: 'mm³' | 'mm²' | 'mm';
+  /** Where on the drawing the sizes in the formula are stated ("Sheet 3, SECTION F-F"), when the reading says. */
+  source?: string;
 }
 
 /** The volume, surface area and size of a part worked out from its 2D drawing's stated form and holes. No 3D model is made. */
@@ -208,6 +210,68 @@ export interface DrawingMeasure {
   holes: { diameterMm: number; count: number; depthMm: number; through: boolean; thread: string | null }[];
   working: DrawingWorking[];
   assumptions: string[];
+  /**
+   * The machined features left out of the volume because the reading lacks a size of theirs, each with the most it could take out (null:
+   * not known). Absent on a part measured before these were kept.
+   */
+  unmeasured?: { feature: string; upToMm3: number | null }[];
+  /**
+   * What the volume is taken from: a finished weight known for the part (entered by a person, or stated on the drawing) over the
+   * material's density, or the form less what was measured off it. `known` is the weight that was looked at, used or not. Absent on a
+   * part measured before this was kept.
+   */
+  volumeBasis?: {
+    from: 'weight' | 'features';
+    known: { weightG: number; source: 'person' | 'drawing'; materialGrade: string | null } | null;
+    formAndFeaturesMm3: number;
+  };
+  /**
+   * How far the volume can be stood behind (dm_v6): every feature read is in it, some are not, or it is a known finished weight's.
+   * Absent on a part measured before this was kept.
+   */
+  status?: 'complete' | 'incomplete' | 'weight';
+  /** The least and the most the volume can be; `minMm3` null when a feature left out has no outline to bound it by. */
+  volumeRangeMm3?: { minMm3: number | null; maxMm3: number };
+  /** What the measurement's own checks found (a size that does not fit the part, features that may be counted twice). */
+  checks?: string[];
+}
+
+/** The key of the finished weight a person enters for a part, in kilograms, among its manual overrides (backend FINISHED_WEIGHT_KEY). */
+export const FINISHED_WEIGHT_KEY = 'finishedWeightKg';
+
+/** What the measurement card says of where the volume comes from; null when it is the form less the measured features and no weight is known. */
+export function drawingVolumeBasisText(measure: Pick<DrawingMeasure, 'volumeBasis'>): string | null {
+  const basis = measure.volumeBasis;
+  if (!basis?.known) return null;
+  const kg = (basis.known.weightG / 1000).toLocaleString('en-IN', { maximumFractionDigits: 3 });
+  const whose = basis.known.source === 'person' ? 'the finished weight entered for the part' : 'the weight the drawing states';
+  return basis.from === 'weight'
+    ? `From ${whose} (${kg} kg) over the material's density.`
+    : `A weight is known (${kg} kg, ${whose}) but is not used: see how it is worked out.`;
+}
+
+/**
+ * How far the volume worked out from a drawing may be off: how many features the reading states are not in it (`features`), how many
+ * of those have an outline to bound them by (`bounded`), and the most those could take out together, also as a share of the volume.
+ * Null when nothing was left out. The counts are of the same list the card shows, so the summary and the list agree.
+ */
+export function drawingVolumeLeftOut(measure: Pick<DrawingMeasure, 'volumeMm3' | 'unmeasured'>): { upToMm3: number; share: number; features: number; bounded: number } | null {
+  const all = measure.unmeasured ?? [];
+  const sized = all.filter((u): u is { feature: string; upToMm3: number } => typeof u.upToMm3 === 'number' && u.upToMm3 > 0);
+  if (all.length === 0 || !(measure.volumeMm3 > 0)) return null;
+  const upToMm3 = Math.min(measure.volumeMm3, sized.reduce((sum, u) => sum + u.upToMm3, 0));
+  return { upToMm3, share: upToMm3 / measure.volumeMm3, features: all.length, bounded: sized.length };
+}
+
+/**
+ * The words for a drawing measurement's state, shown at the head of its card: what it is, and whether it can be stood behind. A
+ * figure whose arithmetic is exact is still an estimate while the reading leaves a feature out.
+ */
+export function drawingMeasureStatusText(measure: Pick<DrawingMeasure, 'status' | 'unmeasured'>): string {
+  const left = (measure.unmeasured ?? []).length;
+  if (measure.status === 'weight') return 'Estimated from the drawing · volume from the known weight';
+  if (measure.status === 'incomplete' || left > 0) return `Estimated from the drawing · incomplete: ${left === 1 ? 'one feature is' : `${left.toString()} features are`} not measured`;
+  return 'Estimated from the drawing · every feature read is measured';
 }
 
 export interface FlatPatternBlank {

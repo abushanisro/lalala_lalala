@@ -74,6 +74,12 @@ function rate(value: number, overrides: Partial<MHRRateInput> = {}): MHRRateInpu
   };
 }
 
+const finishingCutter = (teeth: number, cuttingSpeedMPerMin: number, feedPerToothPerDiameter: number) => ({ toolDiameterMm: 10, teeth, cuttingSpeedMPerMin, feedPerToothPerDiameter });
+const FINISHING_CUTTER: Record<string, ReturnType<typeof finishingCutter>> = {
+  aluminum: finishingCutter(3, 183, 0.008), copper_alloy: finishingCutter(3, 91, 0.008), plastic: finishingCutter(2, 183, 0.012), mild_steel: finishingCutter(4, 76, 0.008),
+  stainless: finishingCutter(4, 61, 0.004), titanium: finishingCutter(4, 46, 0.004), tool_steel: finishingCutter(4, 46, 0.004),
+};
+
 // RMP-00028-A boom clamp analog: 83×62×32 mm aluminium, 107 holes, M4 taps
 function milledInput(overrides: Partial<MachiningCostInput> = {}): MachiningCostInput {
   const input: MachiningCostInput = {
@@ -110,6 +116,8 @@ function milledInput(overrides: Partial<MachiningCostInput> = {}): MachiningCost
   if (!('blankResult' in overrides)) input.blankResult = boxBillet(input.maxLength, input.maxWidth, input.maxHeight);
   // The removal rate of the part's material class, as tblMillingRemovalRate stages it (migration 1036), unless the test sets one.
   if (!('millingRemovalRateMm3PerMin' in overrides)) input.millingRemovalRateMm3PerMin = REMOVAL_RATE[detectMaterialClass(input.materialGrade)];
+  // The finishing end mill of the part's material class, as tblMillingFinishing stages it, unless the test sets one.
+  if (!('millingFinishing' in overrides)) input.millingFinishing = FINISHING_CUTTER[detectMaterialClass(input.materialGrade)] ?? null;
   // The machining variables' rapidTransferDistanceFactor (migration 639), unless the test sets one.
   if (!('rapidTransferDistanceFactor' in overrides)) input.rapidTransferDistanceFactor = 0.5;
   return input;
@@ -254,6 +262,27 @@ describe('a milled part with no feature data: faced, bulk milled, drilled and bo
     expect(step(line, 'Bulk Milling · Removed Volume')!.value).toBe(152000);
   });
 
+  it("finishes the part's surface once after the bulk milling, by the material's finishing end mill: the walls of its holes are not milled", () => {
+    const plain = millOf({ holeCount: 0, holeGroups: [] });
+    const area = step(plain, 'Fine Finish Milling · Floor Area')!;
+    const partArea = milledInput({}).surfaceArea;
+    expect(area.value).toBe(partArea);
+    expect(step(plain, 'Fine Finish Milling · Cycle Time')!.value).toBeGreaterThan(0);
+    // pi x 10 x 20 x 4 of hole wall is drilled, not finished
+    const holed = millOf({ holeCount: 4, holeGroups: [{ diameter_mm: 10, count: 4, depth_mm: 20 }] });
+    expect(step(holed, 'Fine Finish Milling · Floor Area')!.value).toBeCloseTo(partArea - Math.PI * 10 * 20 * 4, 1);
+    // The line's time is the four operations together.
+    const sec = (line: typeof plain, name: string) => Number(step(line, `${name} · Cycle Time`)?.value ?? 0);
+    expect(plain.cycleTimeMin * 60).toBeCloseTo(sec(plain, 'Facing') + sec(plain, 'Bulk Milling') + sec(plain, 'Fine Finish Milling'), 0);
+  });
+
+  it('with no finishing end mill on file for the material, the finishing is named as not priced and adds no time', () => {
+    const result = computeMillingCostSummary(milledInput({ workbook: workbookFixture(), blankResult: blank, holeCount: 0, holeGroups: [], millingFinishing: null }), mc('3_axis_mill'));
+    expect(result.warnings.filter((w) => w.startsWith('Fine Finish Milling not priced'))).toHaveLength(1);
+    const line = result.processLines.find((l) => l.process === '3 Axis Mill')!;
+    expect(step(line, 'Fine Finish Milling · Cycle Time')?.value ?? 0).toBe(0);
+  });
+
   it('a hole the drills do not reach is drilled at the largest drill and bored to size, with the tools\' wear on the line', () => {
     const largest = largestDrillMm(workbookFixture(), 'aluminum')!;
     // with what tool wear is costed from on file: each tool by the minutes it cuts
@@ -265,7 +294,7 @@ describe('a milled part with no feature data: faced, bulk milled, drilled and bo
     expect(step(drilling, 'Drilling · Hole Diameter')!.value).toBe(largest);
     // The face mill's and the boring insert's wear on the milling line, the drill's on the Drilling line; bulk milling is the material's end mill, priced only where its diameter is given (this input gives none).
     expect(line.tools?.map((t) => [t.operation, t.toolType, t.notCosted == null])).toEqual([
-      ['Facing', 'Face Mill', true], ['Bulk Milling', 'Flat End Mill', false], ['Boring', 'Turning Insert', true],
+      ['Facing', 'Face Mill', true], ['Bulk Milling', 'Flat End Mill', false], ['Fine Finish Milling', 'Flat End Mill', true], ['Boring', 'Turning Insert', true],
     ]);
     expect(line.otherCostPerPart).toBeGreaterThan(0);
     expect(drilling.tools).toHaveLength(1);
@@ -1086,14 +1115,14 @@ describe('the stock the mill starts from is the stock chosen for the part (blank
 
 describe('Fix 4 — machinabilityRating: scales MRR in both engines', () => {
   it('Al 6061 (machinability 150) gives lower roughing cycle time than mild steel (75)', () => {
-    // No holes/holeGroups so milling time = pure roughing from MRR, uncontaminated by
-    // fixed-time drilling ops. That isolates the machinabilityRating scaling.
+    // No holes/holeGroups and no finishing cutter so milling time = pure roughing from MRR, uncontaminated by
+    // fixed-time drilling ops or the finishing pass. That isolates the machinabilityRating scaling.
     const alPart = computeMillingCostSummary(
-      milledInput({ materialGrade: 'AL6061-T6', machinabilityRating: 150, holeCount: 0, holeGroups: [] }),
+      milledInput({ materialGrade: 'AL6061-T6', machinabilityRating: 150, holeCount: 0, holeGroups: [], millingFinishing: null }),
       mc('3_axis_mill'),
     );
     const steelPart = computeMillingCostSummary(
-      milledInput({ materialGrade: 'A36', machinabilityRating: 75, holeCount: 0, holeGroups: [] }),
+      milledInput({ materialGrade: 'A36', machinabilityRating: 75, holeCount: 0, holeGroups: [], millingFinishing: null }),
       mc('3_axis_mill'),
     );
     const alMilling = alPart.processLines.find((l) => l.machineClass === '3_axis_mill')!.cycleTimeMin;

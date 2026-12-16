@@ -18,11 +18,12 @@ const PART = [
   { instance: instance('Bend:1', 'Bend', null), requirements: [need('bendAngleTolerance', 1)] },
 ];
 
-function service(over: { instances?: unknown[]; tables?: Record<string, unknown[] | null>; toleranceError?: Error } = {}) {
+function service(over: { instances?: unknown[]; tables?: Record<string, unknown[] | null>; toleranceError?: Error; readError?: string } = {}) {
   const tables = over.tables ?? { inspection_instruments: stagedRows('inspection_instruments'), inspection_gauge_rule: stagedRows('inspection_gauge_rule') };
   const db = fakeClient((call) => {
     const key = String(call.filters.find(([column]) => column === 'key')?.[1]);
     const rows = tables[key];
+    if (over.readError) return { data: null, error: { message: over.readError } };
     return { data: rows ? { raw: { rows } } : null, error: null };
   });
   const tolerances = { get: jest.fn(() => (over.toleranceError ? Promise.reject(over.toleranceError) : Promise.resolve({ instances: over.instances ?? PART }))) };
@@ -78,6 +79,12 @@ describe('the inspection plan of a part', () => {
     expect(noCatalogue).toMatchObject({ checks: [], rule: null, missing: 'The instrument catalogue is not on file (inspection_instruments, migration 1204).' });
     const noRule = await service({ tables: { inspection_instruments: stagedRows('inspection_instruments'), inspection_gauge_rule: [] } }).plans.plan('item-1', 'token');
     expect(noRule.missing).toBe('The gauge selection rule is not on file (inspection_gauge_rule, migration 1204).');
+  });
+
+  it('a catalogue that cannot be read says so, without the database\'s own words', async () => {
+    const plan = await service({ readError: 'permission denied for table machining_reference_data' }).plans.plan('item-1', 'token');
+    expect(plan.missing).toBe('The instrument catalogue could not be read just now (inspection_instruments, migration 1204).');
+    expect(JSON.stringify(plan)).not.toMatch(/permission denied/);
   });
 
   it('the catalogue is read once and kept; a failed read is asked again', async () => {

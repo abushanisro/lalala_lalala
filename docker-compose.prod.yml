@@ -62,7 +62,7 @@ services:
         NEXT_PUBLIC_MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-50}
         # The Auth0 company SSO connection behind the "Sign in with SSO" button (it must be enabled for this app in Auth0). Blank: no button.
         NEXT_PUBLIC_AUTH0_SSO_CONNECTION: ${NEXT_PUBLIC_AUTH0_SSO_CONNECTION:-}
-        # Which modules and process groups this deployment offers (see env/onprem.env.example). Blank: everything.
+        # Which modules and process groups this deployment offers (see env/README.md). Blank: everything.
         NEXT_PUBLIC_DISABLED_MODULES: ${DISABLED_MODULES:-}
         NEXT_PUBLIC_PROCESS_GROUPS: ${PROCESS_GROUPS:-}
     environment:
@@ -143,6 +143,8 @@ services:
       # Requests one organization may make per ORG_THROTTLE_TTL ms, across all its users and routes.
       ORG_THROTTLE_LIMIT: ${ORG_THROTTLE_LIMIT:-3000}
       ORG_THROTTLE_TTL: ${ORG_THROTTLE_TTL:-60000}
+      # RFQ emails one organization may send per UTC day from the shared sender (429 beyond).
+      RFQ_EMAILS_PER_ORG_PER_DAY: ${RFQ_EMAILS_PER_ORG_PER_DAY:-200}
       # Parse limits (backend/src/common/resource-limits.ts): what a CAD or circuit board .zip may expand to, and how many workbook/archive
       # parses run at once per process and per organization. Raise only together with the memory limit below.
       ARCHIVE_MAX_EXPANDED_MB: ${ARCHIVE_MAX_EXPANDED_MB:-256}
@@ -403,7 +405,7 @@ services:
   # anon/authenticated/service_role and (migration 951) cad_runner, the runner's role. ---
   postgrest:
     <<: *hardened
-    image: postgrest/postgrest@sha256:5ce030c153500fe90ba157da4da8ba99ab51d3bc7b95e071bd0b544b67a632f7
+    image: postgrest/postgrest@sha256:ffef8afee67c1496cf617f21720073295ea5cf8809e8b9b9c1adbb58853f68fe
     # PID 1 ignores the stop signal: without an init process a Docker shutdown left it exited 255 and not restarted (stage, 2026-11-17).
     init: true
     user: "10004:10004"

@@ -14,14 +14,25 @@ export class AccessService {
 
   /** The role the person acts with across their active memberships (see effectiveOrgRole), or null without one. */
   async organizationRole(userId: string, accessToken: string): Promise<OrgRoleName | null> {
+    return (await this.organizationAccess(userId, accessToken)).role;
+  }
+
+  /**
+   * The effective role plus the organization that sets it: the membership with the lowest role, which is the one a refusal for a
+   * missing role is about (audit: the denial is recorded in that organization's trail). Absent without a membership or a known role.
+   */
+  async organizationAccess(userId: string, accessToken: string): Promise<{ role: OrgRoleName | null; organizationId?: string }> {
     const { data, error } = await this.database
       .getUserClient(accessToken)
       .from('organization_members')
-      .select('role')
+      .select('role, organization_id')
       .eq('user_id', userId)
       .eq('status', 'active');
     if (error) throw new ServiceUnavailableException('Unable to resolve organization role.');
-    return effectiveOrgRole(((data ?? []) as Array<{ role: string }>).map((m) => m.role));
+    const rows = (data ?? []) as Array<{ role: string; organization_id?: string | null }>;
+    const role = effectiveOrgRole(rows.map((m) => m.role));
+    const limiting = role ? rows.find((m) => m.role === role)?.organization_id : undefined;
+    return { role, ...(limiting ? { organizationId: limiting } : {}) };
   }
 
   async isPlatformAdmin(userId: string, accessToken: string): Promise<boolean> {

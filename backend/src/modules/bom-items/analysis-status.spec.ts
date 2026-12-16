@@ -193,13 +193,24 @@ describe('deriveAnalysisStatus: a part with only its drawing', () => {
 
   it('is analysed once its drawing is measured at the current version; before, it is not, so it is never priced from no size', () => {
     expect(deriveAnalysisStatus({ file2dPath: drawing }, 'none', 4)).toMatchObject({ cad: 'none', ready: false, missing: ['cad_features'] });
-    expect(deriveAnalysisStatus({ file2dPath: drawing, featureGraph: measured('dm_v3') }, 'none', 4)).toMatchObject({ cad: 'ready', ready: true });
+    expect(deriveAnalysisStatus({ file2dPath: drawing, featureGraph: measured('dm_v6') }, 'none', 4)).toMatchObject({ cad: 'ready', ready: true });
     expect(deriveAnalysisStatus({ file2dPath: drawing, featureGraph: measured('dm_v0') }, 'none', 4).cad).toBe('stale');
   });
 
+  it('is measured again when a finished weight is entered, changed or cleared, or the material it was weighed with changes', () => {
+    const weighed = { classification: { family: 'turned' }, summary: { drawingMeasure: { extractionVersion: 'dm_v6', volumeBasis: { from: 'weight', known: { weightG: 135_000, source: 'person', materialGrade: 'AL 6061' }, formAndFeaturesMm3: 1 } } } };
+    const part = (over: Record<string, unknown> = {}) => ({ file2dPath: drawing, featureGraph: weighed, materialGrade: 'AL 6061', scenarioOverrides: { finishedWeightKg: 135 }, ...over });
+    expect(deriveAnalysisStatus(part(), 'none', 4).cad).toBe('ready');
+    expect(deriveAnalysisStatus(part({ scenarioOverrides: { finishedWeightKg: 140 } }), 'none', 4).cad).toBe('stale');
+    expect(deriveAnalysisStatus(part({ scenarioOverrides: {} }), 'none', 4).cad).toBe('stale');
+    expect(deriveAnalysisStatus(part({ materialGrade: 'AISI 304' }), 'none', 4).cad).toBe('stale');
+    // A part measured with no weight known is measured again once one is entered.
+    expect(deriveAnalysisStatus({ file2dPath: drawing, featureGraph: measured('dm_v6'), scenarioOverrides: { finishedWeightKg: 135 } }, 'none', 4).cad).toBe('stale');
+  });
+
   it('is measured again when the chosen process is costed as another family', () => {
-    expect(deriveAnalysisStatus({ file2dPath: drawing, featureGraph: measured('dm_v3'), chosenFamilyHint: 'machined' }, 'none', 4).cad).toBe('ready');
-    expect(deriveAnalysisStatus({ file2dPath: drawing, featureGraph: measured('dm_v3'), chosenFamilyHint: 'forged' }, 'none', 4).cad).toBe('stale');
+    expect(deriveAnalysisStatus({ file2dPath: drawing, featureGraph: measured('dm_v6'), chosenFamilyHint: 'machined' }, 'none', 4).cad).toBe('ready');
+    expect(deriveAnalysisStatus({ file2dPath: drawing, featureGraph: measured('dm_v6'), chosenFamilyHint: 'forged' }, 'none', 4).cad).toBe('stale');
   });
 
   it('is costed from a volume entered by hand when its drawing was never measured', () => {
@@ -265,11 +276,13 @@ describe('a machined part\'s CAM programs (user decisions 2026-12-09: cutting ti
     expect(deriveAnalysisStatus(milled(), 'none', CURRENT)).toMatchObject({ cam: 'not_required', ready: true });
   });
 
-  it('a part with only its drawing has them planned from the drawing\'s measurement', () => {
-    const drawing = part({ file3dPath: null, file2dPath: 'p.pdf', drawingIntelligence: {}, scenarioOverrides: { location: 'India' }, featureGraph: { classification: { family: 'milled' }, summary: { drawingMeasure: { extractionVersion: 'dm_v3', volumeMm3: 1000 } } } });
-    expect(deriveAnalysisStatus(drawing, 'none', CURRENT, true, []).cam).toBe('none');
-    const remeasured = { ...drawing, featureGraph: { ...drawing.featureGraph, summary: { drawingMeasure: { extractionVersion: 'dm_v3', volumeMm3: 900 } } } };
-    expect(camFingerprint(remeasured)).not.toBe(camFingerprint(drawing));
+  it('a part with only its drawing has none and needs none: its cutting is timed by the calculators (user decision 2026-12-15)', () => {
+    const drawing = part({ file3dPath: null, file2dPath: 'p.pdf', drawingIntelligence: {}, scenarioOverrides: { location: 'India' }, featureGraph: { classification: { family: 'milled' }, summary: { drawingMeasure: { extractionVersion: 'dm_v6', volumeMm3: 1000 } } } });
+    const status = deriveAnalysisStatus(drawing, 'none', CURRENT, true, []);
+    expect(status.cam).toBe('not_required');
+    expect(status.missing).not.toContain('cam_programs');
+    // The same part once it has a model is planned from the model, as ever.
+    expect(deriveAnalysisStatus({ ...drawing, file3dPath: 'p.step' }, 'ready', CURRENT, true, []).cam).toBe('none');
   });
 
   it('are planned again when the planning, the drawing\'s finish and tolerances, the part\'s threads or the bought piece change', () => {

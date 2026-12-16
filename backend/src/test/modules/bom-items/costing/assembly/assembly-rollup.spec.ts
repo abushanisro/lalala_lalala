@@ -1,4 +1,4 @@
-import { withRolledUpMass, type RollupItem } from '../../../../../modules/bom-items/costing/assembly/assembly-rollup';
+import { MAX_ROLLUP_DEPTH, withRolledUpMass, type RollupItem } from '../../../../../modules/bom-items/costing/assembly/assembly-rollup';
 
 const part = (id: string, weight: number | null, size: [number, number, number], quantity = 1): RollupItem =>
   ({ id, itemType: 'child_part', quantity, weight, maxLength: size[0], maxWidth: size[1], maxHeight: size[2] });
@@ -38,5 +38,20 @@ describe('withRolledUpMass', () => {
     const empty = assembly('e');
     const out = await withRolledUpMass([p, empty], below({}));
     expect(out).toEqual([p, empty]);
+  });
+});
+
+describe('withRolledUpMass on stored data with a parent loop', () => {
+  it('stops at an assembly already on the path instead of going down forever', async () => {
+    const calls = jest.fn(below({ a: [assembly('b')], b: [assembly('a'), part('p', 2, [10, 10, 10])] }));
+    const [out] = await withRolledUpMass([assembly('a')], calls);
+    expect(out).toMatchObject({ weight: undefined });
+    expect(calls.mock.calls.length).toBeLessThan(10);
+  });
+
+  it('stops at the depth limit', async () => {
+    const chain = jest.fn((id: string) => Promise.resolve([assembly(`${id}x`)]));
+    await withRolledUpMass([assembly('a')], chain);
+    expect(chain.mock.calls.length).toBeLessThanOrEqual(MAX_ROLLUP_DEPTH + 1);
   });
 });

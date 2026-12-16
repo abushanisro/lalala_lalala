@@ -12,11 +12,13 @@ import type { BOMItem } from '@/lib/api/hooks/useBOMItems';
 import { modelViewerMessage } from '@/lib/cad-uploads/model-viewer-message';
 import { highlightOf, occurrenceOf, pickedFeature } from '@/lib/workspace/features';
 
+import { DrawingModelPanel } from './DrawingModelPanel';
 import { MiniDrawing } from './MiniDrawing';
 
 /**
- * The part's 3D model in the preview: its own CAD file, the solid the cost is computed from, in the app's own viewer. A part with no
- * CAD file has no model here: none is made from a picture or a drawing.
+ * The part's 3D model in the preview: its own CAD file, the solid the cost is computed from, in the app's own viewer. A part with only
+ * a PDF drawing shows the solid built from the drawing's printed sizes (DrawingModelPanel): its build, what an engineer must check, and
+ * its approval. No model is ever made from a picture.
  *
  * The model's file is read through a signed link, asked for again when the part's file changes. `shown` is lit up and zoomed to (all
  * of it, or the one occurrence it names). A click on a face of the model selects the feature of the part's list (`features`) that has
@@ -29,8 +31,9 @@ export function MiniModel({ item, features, shown, onShown }: { item: BOMItem; f
   const [chosen, setChosen] = useState<'model' | 'drawing' | null>(null);
   const hasDrawing = !!item.file2dPath;
   const lit = !!shown && shown.faces.length > 0;
-  // Until the person chooses, a part with no CAD file opens on its drawing: that is all there is to see of it.
-  const drawingShown = hasDrawing && (chosen ?? (item.file3dPath ? 'model' : 'drawing')) === 'drawing' && !lit;
+  // Until the person chooses, a part with a model, or a PDF drawing a model is built from, opens on the model; a picture opens on itself.
+  const opensOnModel = !!item.file3dPath || /\.pdf$/i.test(item.file2dPath ?? '');
+  const drawingShown = hasDrawing && (chosen ?? (opensOnModel ? 'model' : 'drawing')) === 'drawing' && !lit;
   const choose = (next: string) => {
     setChosen(next === 'drawing' ? 'drawing' : 'model');
     if (next === 'drawing' && shown) onShown(null);
@@ -59,6 +62,7 @@ export function MiniModel({ item, features, shown, onShown }: { item: BOMItem; f
 function CostedModel({ item, features, shown, onShown }: { item: BOMItem; features: PartFeature[]; shown: ShownFeatures | null; onShown: (shown: ShownFeatures | null) => void }) {
   const highlight = useMemo(() => highlightOf(shown), [shown]);
   const path = item.file3dPath ?? '';
+  const builtFromDrawing = path === '' && item.itemType === 'child_part' && !!item.file2dPath;
   const { data, error, isFetching, refetch } = useQuery({
     queryKey: ['bom-items', item.id, 'file-url', '3d', path],
     queryFn: () => apiClient.get<{ url: string }>(`/bom-items/${item.id}/file-url/3d`, { timeout: 45_000 }),
@@ -75,6 +79,7 @@ function CostedModel({ item, features, shown, onShown }: { item: BOMItem; featur
         onBrepFacePick={faceId => { const picked = pickedFeature(features, faceId, shown); if (picked) onShown(picked); }} onEmptySpaceClick={() => { if (shown) onShown(null); }} />
     );
   }
+  if (builtFromDrawing) return <DrawingModelPanel item={item} />;
   return (
     <div className="flex h-full flex-col items-center justify-center gap-2 bg-muted/30 p-6 text-center text-sm text-muted-foreground">
       {path !== '' && isFetching && <Loader2 className="h-5 w-5 animate-spin" />}

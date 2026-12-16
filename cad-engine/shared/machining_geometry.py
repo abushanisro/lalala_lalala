@@ -447,6 +447,11 @@ def detect_counterbores(
 # carry the model's tolerance, far below any metal left between two holes.
 STEP_GAP_TOLERANCE_MM = 0.05
 
+# A face thinner than this across its narrow side is a sliver the export left between other faces, not a feature: a cylinder this
+# short along its axis is no hole, bore or diameter, a recessed floor this narrow is no pocket. It is the height at which a neighbour
+# counts as rising above a floor at all (machining/recessed_floor.py _RISE_TOL_MM). The smallest standard milling cutter is 0.25 mm.
+SLIVER_MM = 0.02
+
 
 def _steps_meet(a: Dict, b: Dict) -> bool:
     """Two cylinders on one axis line meet along it: their axial extents (collect_cylinders axial_range, along each one's own axis
@@ -786,6 +791,11 @@ def collect_cylinders(
                  "xmax": xmax, "ymax": ymax, "zmax": zmax},
                 (fx, fy, fz),
             )
+            if face_span < SLIVER_MM:
+                # A band this short along its axis is a sliver the export left between faces: no hole, bore or diameter.
+                face_idx += 1
+                exp.Next()
+                continue
             length = max(face_span, 0.1)
             # Where the face lies along its own axis: what lets two arcs be recognised as the two ends
             # of one slot (they share an axial extent).

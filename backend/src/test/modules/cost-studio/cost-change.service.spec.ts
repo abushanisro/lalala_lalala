@@ -379,20 +379,6 @@ describe('CostChangeService.restore', () => {
   });
 });
 
-describe('CostChangeService.checkpoints', () => {
-  afterEach(() => { jest.restoreAllMocks(); });
-
-  it('lists what can be undone, the newest first, without the kept inputs, and only for a part the caller can read', async () => {
-    const { service } = world();
-    await service.change('I1', { reason: 'first', scenario: { annualVolume: 50_000 } }, caller);
-    await service.change('I1', { reason: 'second', scenario: { productionLifeYears: 7 } }, caller);
-    const listed = await service.checkpoints('I1', caller);
-    expect(listed.map(c => [c.id, c.summary, c.revisionBefore, c.revisionAfter, c.restoredAt])).toEqual([['C2', 'second', 4, 5, null], ['C1', 'first', 3, 4, null]]);
-    expect(listed[0]).not.toHaveProperty('snapshot');
-    await expect(service.checkpoints('other', caller)).rejects.toBeInstanceOf(NotFoundException);
-  });
-});
-
 describe('the currency the cost is shown in', () => {
   afterEach(() => { jest.restoreAllMocks(); });
 

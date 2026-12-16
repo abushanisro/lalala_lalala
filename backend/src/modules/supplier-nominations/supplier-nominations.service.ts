@@ -13,7 +13,6 @@ import { Logger } from '../../common/logger/logger.service';
 import {
   CreateSupplierNominationDto,
   BomPartDto,
-  CreateCriteriaDto,
   UpdateVendorEvaluationDto,
   CreateEvaluationScoreDto,
   SupplierNominationDto,
@@ -28,9 +27,7 @@ import {
   Recommendation
 } from './dto/supplier-nomination.dto';
 import {
-  CostCompetencyAnalysisDto,
-  BulkUpdateCostDataDto,
-  UpdateCostValueDto
+  CostCompetencyAnalysisDto
 } from './dto/cost-competency.dto';
 import {
   VendorRatingMatrixDto,
@@ -269,51 +266,6 @@ export class SupplierNominationsService {
       return this.mapToNominationDto(nomination);
     } catch (error) {
       this.logger.error('Failed to fetch nomination:', error);
-      throw error;
-    }
-  }
-
-  async updateCriteria(
-    userId: string,
-    nominationId: string,
-    criteria: CreateCriteriaDto[],
-    accessToken: string
-  ): Promise<NominationCriteriaDto[]> {
-    const client = this.databaseService.getClient(accessToken);
-
-    try {
-      // Verify ownership
-      await this.verifyNominationOwnership(userId, nominationId, accessToken);
-
-      // Clear existing criteria
-      await client
-        .from('nomination_evaluation_criteria')
-        .delete()
-        .eq('nomination_evaluation_id', nominationId);
-
-      // Insert new criteria
-      const criteriaData = criteria.map((criterion, index) => ({
-        nomination_evaluation_id: nominationId,
-        criteria_name: criterion.criteriaName,
-        criteria_category: criterion.criteriaCategory,
-        weight_percentage: criterion.weightPercentage,
-        max_score: criterion.maxScore || 100,
-        display_order: criterion.displayOrder || index,
-        is_mandatory: criterion.isMandatory || false
-      }));
-
-      const { data, error } = await client
-        .from('nomination_evaluation_criteria')
-        .insert(criteriaData)
-        .select();
-
-      if (error) {
-        throw new BadRequestException(`Failed to update criteria: ${error.message}`);
-      }
-
-      return data.map((criteria) => this.mapToCriteriaDto(criteria));
-    } catch (error) {
-      this.logger.error('Failed to update criteria:', error);
       throw error;
     }
   }
@@ -761,104 +713,6 @@ export class SupplierNominationsService {
     };
   }
 
-
-
-  async updateEvaluationSection(
-    userId: string,
-    vendorEvaluationId: string,
-    section: string,
-    sectionData: any,
-    accessToken: string
-  ): Promise<any> {
-    const client = this.databaseService.getClient(accessToken);
-
-    try {
-      // Get evaluation details
-      const { data: evaluation } = await client
-        .from('vendor_nomination_evaluations')
-        .select('nomination_evaluation_id, vendor_id')
-        .eq('id', vendorEvaluationId)
-        .single();
-
-      if (!evaluation) {
-        throw new NotFoundException('Vendor evaluation not found');
-      }
-
-      await this.verifyNominationOwnership(userId, evaluation.nomination_evaluation_id, accessToken);
-
-      // Validate section name
-      const validSections = ['overview', 'cost_analysis', 'rating_engine', 'capability', 'technical'];
-      if (!validSections.includes(section)) {
-        throw new BadRequestException(`Invalid section: ${section}. Must be one of: ${validSections.join(', ')}`);
-      }
-
-      // Update specific section using clean function
-      const { error } = await client
-        .rpc('save_evaluation_section', {
-          p_nomination_evaluation_id: evaluation.nomination_evaluation_id,
-          p_vendor_id: evaluation.vendor_id,
-          p_section: section,
-          p_data: sectionData,
-          p_updated_by: userId
-        });
-
-      if (error) {
-        throw new BadRequestException(`Failed to update ${section} section: ${error.message}`);
-      }
-
-      return { section, updated: true, data: sectionData };
-    } catch (error) {
-      this.logger.error(`Failed to update evaluation section ${section}:`, error);
-      throw error;
-    }
-  }
-
-  // Get calculated evaluation scores
-  async getEvaluationScores(
-    userId: string,
-    vendorEvaluationId: string,
-    accessToken: string
-  ): Promise<any> {
-    const client = this.databaseService.getClient(accessToken);
-
-    try {
-      // Get evaluation details
-      const { data: evaluation } = await client
-        .from('vendor_nomination_evaluations')
-        .select('nomination_evaluation_id, vendor_id')
-        .eq('id', vendorEvaluationId)
-        .single();
-
-      if (!evaluation) {
-        throw new NotFoundException('Vendor evaluation not found');
-      }
-
-      await this.verifyNominationOwnership(userId, evaluation.nomination_evaluation_id, accessToken);
-
-      // Calculate and get scores
-      const { data, error } = await client
-        .rpc('calculate_section_scores', {
-          p_nomination_evaluation_id: evaluation.nomination_evaluation_id,
-          p_vendor_id: evaluation.vendor_id
-        });
-
-      if (error) {
-        throw new BadRequestException(`Failed to calculate scores: ${error.message}`);
-      }
-
-      return data || {
-        overall_score: 0,
-        cost_score: 0,
-        rating_score: 0,
-        capability_score: 0,
-        overview_score: 0
-      };
-    } catch (error) {
-      this.logger.error('Failed to get evaluation scores:', error);
-      throw error;
-    }
-  }
-
   private async createBomParts(
     nominationId: string,
     bomParts: any[],
@@ -931,169 +785,6 @@ export class SupplierNominationsService {
       };
     } catch (error) {
       this.logger.error('Failed to get factor weights:', error);
-      throw error;
-    }
-  }
-
-  async updateFactorWeights(
-    userId: string,
-    nominationId: string,
-    weights: { costFactor: number; developmentCostFactor: number; leadTimeFactor: number },
-    accessToken: string
-  ): Promise<boolean> {
-    const client = this.databaseService.getClient(accessToken);
-
-    try {
-      await this.verifyNominationOwnership(userId, nominationId, accessToken);
-
-      // Validate weights sum to 100
-      const sum = weights.costFactor + weights.developmentCostFactor + weights.leadTimeFactor;
-      if (Math.abs(sum - 100) > 0.01) {
-        throw new BadRequestException(`Factor weights must sum to 100%. Current sum: ${sum}`);
-      }
-
-      const { error } = await client
-        .rpc('update_factor_weights', {
-          p_nomination_evaluation_id: nominationId,
-          p_cost_factor: weights.costFactor,
-          p_development_cost_factor: weights.developmentCostFactor,
-          p_lead_time_factor: weights.leadTimeFactor,
-          p_updated_by: userId
-        });
-
-      if (error) {
-        throw new BadRequestException(`Failed to update factor weights: ${error.message}`);
-      }
-
-      return true;
-    } catch (error) {
-      this.logger.error('Failed to update factor weights:', error);
-      throw error;
-    }
-  }
-
-  // Supplier Ranking Calculations
-  async calculateSupplierRankings(
-    userId: string,
-    nominationId: string,
-    accessToken: string
-  ): Promise<Array<{
-    vendorId: string;
-    costRank: number;
-    developmentCostRank: number;
-    leadTimeRank: number;
-    totalScore: number;
-    overallRank: number;
-  }>> {
-    const client = this.databaseService.getClient(accessToken);
-
-    try {
-      await this.verifyNominationOwnership(userId, nominationId, accessToken);
-
-      const { data, error } = await client
-        .rpc('calculate_supplier_rankings', { p_nomination_evaluation_id: nominationId });
-
-      if (error) {
-        throw new BadRequestException(`Failed to calculate rankings: ${error.message}`);
-      }
-
-      // data is now a JSON array returned directly from the function
-      const rankings = Array.isArray(data) ? data : (data || []);
-
-      return rankings.map((row: any) => ({
-        vendorId: row.vendorId || row.vendor_id,
-        costRank: parseInt(row.costRank || row.cost_rank),
-        developmentCostRank: parseInt(row.developmentCostRank || row.development_cost_rank),
-        leadTimeRank: parseInt(row.leadTimeRank || row.lead_time_rank),
-        totalScore: parseFloat(row.totalScore || row.total_score),
-        overallRank: parseInt(row.overallRank || row.overall_rank)
-      }));
-    } catch (error) {
-      this.logger.error('Failed to calculate supplier rankings:', error);
-      throw error;
-    }
-  }
-
-  async storeSupplierRankings(
-    userId: string,
-    nominationId: string,
-    accessToken: string
-  ): Promise<boolean> {
-    const client = this.databaseService.getClient(accessToken);
-
-    try {
-      await this.verifyNominationOwnership(userId, nominationId, accessToken);
-
-      const { error } = await client
-        .rpc('store_supplier_rankings', { p_nomination_evaluation_id: nominationId });
-
-      if (error) {
-        throw new BadRequestException(`Failed to store rankings: ${error.message}`);
-      }
-
-      return true;
-    } catch (error) {
-      this.logger.error('Failed to store supplier rankings:', error);
-      throw error;
-    }
-  }
-
-  async getStoredRankings(
-    userId: string,
-    nominationId: string,
-    accessToken: string
-  ): Promise<Array<{
-    vendorId: string;
-    netPriceUnit: number;
-    developmentCost: number;
-    leadTimeDays: number;
-    costRank: number;
-    developmentCostRank: number;
-    leadTimeRank: number;
-    totalScore: number;
-    overallRank: number;
-    calculatedAt: string;
-  }>> {
-    const client = this.databaseService.getClient(accessToken);
-
-    try {
-      await this.verifyNominationOwnership(userId, nominationId, accessToken);
-
-      const { data, error } = await client
-        .from('supplier_ranking_calculations')
-        .select(`
-          vendor_id,
-          net_price_unit,
-          development_cost,
-          lead_time_days,
-          cost_rank,
-          development_cost_rank,
-          lead_time_rank,
-          total_score,
-          overall_rank,
-          calculated_at
-        `)
-        .eq('nomination_evaluation_id', nominationId)
-        .order('overall_rank', { ascending: true });
-
-      if (error) {
-        throw new BadRequestException(`Failed to get stored rankings: ${error.message}`);
-      }
-
-      return (data || []).map((row: any) => ({
-        vendorId: row.vendor_id,
-        netPriceUnit: parseFloat(row.net_price_unit || 0),
-        developmentCost: parseFloat(row.development_cost || 0),
-        leadTimeDays: row.lead_time_days || 0,
-        costRank: row.cost_rank,
-        developmentCostRank: row.development_cost_rank,
-        leadTimeRank: row.lead_time_rank,
-        totalScore: parseFloat(row.total_score),
-        overallRank: row.overall_rank,
-        calculatedAt: row.calculated_at
-      }));
-    } catch (error) {
-      this.logger.error('Failed to get stored rankings:', error);
       throw error;
     }
   }
@@ -1250,73 +941,6 @@ export class SupplierNominationsService {
   }
 
 
-  async updateCostAnalysis(
-    userId: string,
-    nominationId: string,
-    updateDto: BulkUpdateCostDataDto,
-    accessToken: string
-  ): Promise<CostCompetencyAnalysisDto[]> {
-    const client = this.databaseService.getClient(accessToken);
-
-    try {
-      await this.verifyNominationOwnership(userId, nominationId, accessToken);
-
-      // One database call, one transaction: every row is updated or none is (migration 936).
-      const { error } = await client.rpc('update_cost_competency_analysis', {
-        p_nomination_evaluation_id: nominationId,
-        p_components: updateDto.components,
-      });
-
-      if (error) {
-        throw new BadRequestException(`Failed to update cost analysis: ${error.message}`);
-      }
-
-      // Return updated data
-      return this.getCostAnalysis(userId, nominationId, accessToken);
-    } catch (error) {
-      this.logger.error('Failed to update cost analysis:', error);
-      throw error;
-    }
-  }
-
-
-  async updateCostComponent(
-    userId: string,
-    nominationId: string,
-    costComponent: string,
-    updateDto: UpdateCostValueDto,
-    accessToken: string
-  ): Promise<void> {
-    const client = this.databaseService.getClient(accessToken);
-
-    try {
-      await this.verifyNominationOwnership(userId, nominationId, accessToken);
-
-      // Update base values if provided
-      if (updateDto.baseValue !== undefined || updateDto.basePaymentTerm !== undefined) {
-        const { error: updateError } = await client
-          .from('cost_competency_analysis')
-          .update({
-            base_value: updateDto.baseValue,
-            base_payment_term: updateDto.basePaymentTerm,
-            updated_at: new Date().toISOString()
-          })
-          .eq('nomination_evaluation_id', nominationId)
-          .eq('cost_component', costComponent);
-
-        if (updateError) {
-          throw new BadRequestException(`Failed to update cost component: ${updateError.message}`);
-        }
-      }
-
-      this.logger.log(`Updated cost component ${costComponent} for nomination ${nominationId}`);
-    } catch (error) {
-      this.logger.error('Failed to update cost component:', error);
-      throw error;
-    }
-  }
-
-
   // Capability Scoring Methods
   async getCapabilityScores(
     userId: string,
@@ -1399,6 +1023,31 @@ export class SupplierNominationsService {
     }
   }
 
+  /**
+   * The score function takes a criteria id on its own, so every id must be one of this nomination's criteria: the ownership check
+   * above covers the nomination named in the URL, not a criteria id from another nomination.
+   */
+  private async verifyCriteriaBelongToNomination(
+    nominationId: string,
+    criteriaIds: string[],
+    accessToken: string
+  ): Promise<void> {
+    const wanted = Array.from(new Set(criteriaIds));
+    if (wanted.length === 0) return;
+    const { data, error } = await this.databaseService
+      .getClient(accessToken)
+      .from('capability_criteria')
+      .select('id')
+      .eq('nomination_evaluation_id', nominationId)
+      .in('id', wanted);
+    if (error) {
+      throw new InternalServerErrorException('Failed to verify the capability criteria');
+    }
+    if ((data ?? []).length !== wanted.length) {
+      throw new NotFoundException('Capability criteria not found for this nomination');
+    }
+  }
+
   async updateCapabilityScore(
     userId: string,
     nominationId: string,
@@ -1411,6 +1060,7 @@ export class SupplierNominationsService {
 
     try {
       await this.verifyNominationOwnership(userId, nominationId, accessToken);
+      await this.verifyCriteriaBelongToNomination(nominationId, [criteriaId], accessToken);
 
       // Update the score using the database function
       const { error } = await client
@@ -1446,6 +1096,7 @@ export class SupplierNominationsService {
 
     try {
       await this.verifyNominationOwnership(userId, nominationId, accessToken);
+      await this.verifyCriteriaBelongToNomination(nominationId, updates.map(u => u.criteriaId), accessToken);
 
       // Process updates in a single transaction for atomicity
       for (const update of updates) {
@@ -1464,41 +1115,6 @@ export class SupplierNominationsService {
       this.logger.log(`Batch updated ${updates.length} capability scores for nomination ${nominationId}`);
     } catch (error) {
       this.logger.error('Failed to batch update capability scores:', error);
-      throw error;
-    }
-  }
-
-  /**
-   * Update capability criteria name
-   */
-  async updateCapabilityCriteria(
-    userId: string,
-    nominationId: string,
-    criteriaId: string,
-    criteriaName: string,
-    accessToken: string
-  ): Promise<void> {
-    const client = this.databaseService.getClient(accessToken);
-
-    try {
-      await this.verifyNominationOwnership(userId, nominationId, accessToken);
-
-      const { error } = await client
-        .from('capability_criteria')
-        .update({
-          criteria_name: criteriaName,
-          updated_at: new Date().toISOString()
-        })
-        .eq('id', criteriaId)
-        .eq('nomination_evaluation_id', nominationId);
-
-      if (error) {
-        throw new BadRequestException(`Failed to update capability criteria: ${error.message}`);
-      }
-
-      this.logger.log(`Updated capability criteria ${criteriaId} name to "${criteriaName}"`);
-    } catch (error) {
-      this.logger.error('Failed to update capability criteria name:', error);
       throw error;
     }
   }
@@ -1927,20 +1543,6 @@ export class SupplierNominationsService {
       nominationId,
       bomItemId,
       updateDto,
-      accessToken
-    );
-  }
-
-  async getPartWiseAnalysisSummary(
-    userId: string,
-    nominationId: string,
-    accessToken: string
-  ): Promise<any[]> {
-    await this.verifyNominationOwnership(userId, nominationId, accessToken);
-    
-    return this.partWiseCostAnalysisService.getPartWiseAnalysisSummary(
-      userId,
-      nominationId,
       accessToken
     );
   }

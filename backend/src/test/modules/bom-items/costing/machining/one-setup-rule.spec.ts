@@ -1,6 +1,7 @@
 import {
-  commonRotation, datumsOf, drawingFaceDirections, higherMillClass, oneSetupRequirement, positionTolerancesOf,
+  commonRotation, datumsOf, drawingFaceDirections, higherMillClass, oneSetupRequirement, positionTolerancesOf, drawingSetupApproaches,
 } from '../../../../../modules/bom-items/costing/machining/one-setup-rule';
+import { clampingsOnMill } from '../../../../../modules/bom-items/costing/machining/setup-axis-rule';
 
 const tol = (stated: string, bandMm: number, characteristic = 'position') => ({ stated, bandMm, characteristic, unsure: false });
 
@@ -46,3 +47,26 @@ describe('the one-setup rule (user decision 2026-12-09)', () => {
     expect(higherMillClass(null, null)).toBeNull();
   });
 });
+
+describe("the setups of a part costed from its drawing: the faces its holes and features are on", () => {
+  const housing = ['top', 'bottom', 'front', 'back', 'left', 'right', null, 'top', 'unknown'];
+
+  it('each named face is one side to cut, once; a face the drawing does not name is none', () => {
+    expect(drawingSetupApproaches(housing)).toHaveLength(6);
+    expect(drawingSetupApproaches(['top', 'top', null])).toEqual([{ axis: [0, 0, 1], principal: true }]);
+    expect(drawingSetupApproaches([null, 'axis'])).toEqual([]);
+  });
+
+  it('a part cut from all six sides is two clampings on a 5 axis mill, three on a 4 axis and six on a 3 axis (not 1, 2 and 3 whatever the part)', () => {
+    const sides = drawingSetupApproaches(housing);
+    expect(clampingsOnMill(sides, '5_axis_mill', 1)?.clampings).toBe(2);
+    expect(clampingsOnMill(sides, '4_axis_mill', 1)?.clampings).toBe(3);
+    expect(clampingsOnMill(sides, '3_axis_mill', 1)?.clampings).toBe(6);
+  });
+
+  it('a plate drilled from the top alone is one clamping on any mill', () => {
+    const sides = drawingSetupApproaches(['top']);
+    for (const mill of ['3_axis_mill', '4_axis_mill', '5_axis_mill']) expect(clampingsOnMill(sides, mill, 1)?.clampings).toBe(1);
+  });
+});
+

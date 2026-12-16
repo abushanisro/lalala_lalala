@@ -44,12 +44,24 @@ export interface HeavyWorkLimits {
   retryAfterSeconds: number;
 }
 
+export interface AnalysisJobLimits {
+  /** Background CAD analysis jobs running at once in this process, across every caller. */
+  maxConcurrent: number;
+  /** Background CAD analysis jobs one organization (or, without one, one user) may have running at once. */
+  maxPerTenant: number;
+  /** What a refused caller is told to wait (Retry-After). */
+  retryAfterSeconds: number;
+}
+
 export interface ResourceLimits {
   http: HttpServerLimits;
   /** What a CAD pack or a circuit board file set (.zip) may expand to in total. */
   archiveMaxExpandedBytes: number;
   xlsx: XlsxLimits;
   heavyWork: HeavyWorkLimits;
+  analysisJobs: AnalysisJobLimits;
+  /** What one multipart request with several files may carry in total (the sum of its files). */
+  multipartTotalBytes: number;
 }
 
 type Env = Record<string, string | undefined>;
@@ -83,6 +95,15 @@ export function readResourceLimits(env: Env): ResourceLimits {
   };
   return {
     http,
+    // A file is held in memory from upload to the end of its job, so these bound memory as well as the shared CAD engine. Generous:
+    // a dialog dropping a whole pack starts one job per file.
+    analysisJobs: {
+      maxConcurrent: whole(env, 'ANALYSIS_JOBS_MAX_CONCURRENT', 24, 1, 512),
+      maxPerTenant: whole(env, 'ANALYSIS_JOBS_MAX_PER_TENANT', 8, 1, 512),
+      retryAfterSeconds: whole(env, 'ANALYSIS_JOBS_RETRY_AFTER_SECONDS', 10, 1, 3_600),
+    },
+    // Default: four times the single-file limit (MAX_UPLOAD_MB), never less than one file. A pack larger than that is sent as a .zip.
+    multipartTotalBytes: whole(env, 'MULTIPART_MAX_TOTAL_MB', Math.max(1, Math.round(Number(env.MAX_UPLOAD_MB ?? 50) || 50)) * 4, 1, 4_096) * MB,
     archiveMaxExpandedBytes: whole(env, 'ARCHIVE_MAX_EXPANDED_MB', 256, 1, 4_096) * MB,
     xlsx,
     heavyWork: {

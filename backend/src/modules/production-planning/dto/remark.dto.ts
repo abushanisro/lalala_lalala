@@ -1,4 +1,4 @@
-import { IsUUID, IsString, IsEnum, IsOptional, IsDateString, IsInt, IsArray, Min, Max, MaxLength, IsNotEmpty } from 'class-validator';
+import { IsUUID, IsString, IsEnum, IsOptional, IsDateString, IsInt, IsArray, Min, Max, MaxLength, IsNotEmpty, ArrayMaxSize } from 'class-validator';
 import { Type, Transform } from 'class-transformer';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 
@@ -61,6 +61,7 @@ export class CreateRemarkDto {
   })
   @IsOptional()
   @IsString({ message: 'Description must be a string' })
+  @MaxLength(5000, { message: 'Description must not exceed 5000 characters' })
   @Transform(({ value }) => value?.trim() || undefined)
   description?: string;
 
@@ -169,6 +170,8 @@ export class CreateRemarkDto {
   @IsOptional()
   @IsArray({ message: 'Tags must be an array' })
   @IsString({ each: true, message: 'Each tag must be a string' })
+  @ArrayMaxSize(50, { message: 'At most 50 tags' })
+  @MaxLength(100, { each: true, message: 'Each tag must not exceed 100 characters' })
   @Transform(({ value }) => Array.isArray(value) ? value.filter(tag => tag?.trim()).map(tag => tag.trim()) : [])
   tags?: string[];
 }
@@ -187,6 +190,7 @@ export class UpdateRemarkDto {
   @ApiPropertyOptional({ description: 'Detailed description' })
   @IsOptional()
   @IsString({ message: 'Description must be a string' })
+  @MaxLength(5000, { message: 'Description must not exceed 5000 characters' })
   @Transform(({ value }) => value?.trim() || undefined)
   description?: string;
 
@@ -215,6 +219,7 @@ export class UpdateRemarkDto {
   @ApiPropertyOptional({ description: 'Resolution notes' })
   @IsOptional()
   @IsString({ message: 'Resolution notes must be a string' })
+  @MaxLength(5000, { message: 'Resolution notes must not exceed 5000 characters' })
   @Transform(({ value }) => value?.trim() || undefined)
   resolutionNotes?: string;
 
@@ -246,6 +251,8 @@ export class UpdateRemarkDto {
   @IsOptional()
   @IsArray({ message: 'Tags must be an array' })
   @IsString({ each: true, message: 'Each tag must be a string' })
+  @ArrayMaxSize(50, { message: 'At most 50 tags' })
+  @MaxLength(100, { each: true, message: 'Each tag must not exceed 100 characters' })
   @Transform(({ value }) => Array.isArray(value) ? value.filter(tag => tag?.trim()).map(tag => tag.trim()) : [])
   tags?: string[];
 }
@@ -318,6 +325,7 @@ export class CreateCommentDto {
   @ApiProperty({ description: 'Comment text' })
   @IsNotEmpty({ message: 'Comment text is required' })
   @IsString({ message: 'Comment text must be a string' })
+  @MaxLength(5000, { message: 'Comment text must not exceed 5000 characters' })
   @Transform(({ value }) => value?.trim())
   commentText: string;
 
@@ -325,14 +333,6 @@ export class CreateCommentDto {
   @IsOptional()
   @IsUUID(4, { message: 'Parent comment ID must be a valid UUID' })
   parentCommentId?: string;
-}
-
-export class UpdateCommentDto {
-  @ApiProperty({ description: 'Updated comment text' })
-  @IsNotEmpty({ message: 'Comment text is required' })
-  @IsString({ message: 'Comment text must be a string' })
-  @Transform(({ value }) => value?.trim())
-  commentText: string;
 }
 
 // Response DTOs (interfaces for clean separation)
@@ -375,14 +375,4 @@ export interface CommentResponseDto {
   threadLevel: number;
   createdAt: string;
   updatedAt: string;
-}
-
-export interface PaginatedRemarksResponseDto {
-  data: RemarkResponseDto[];
-  pagination: {
-    page: number;
-    limit: number;
-    total: number;
-    totalPages: number;
-  };
 }

@@ -70,26 +70,6 @@ export class ToolingCostController {
   }
 
   /**
-   * Get single tooling cost by ID
-   */
-  @OrgRole('viewer')
-  @Get(':id')
-  @ApiOperation({ summary: 'Get tooling cost by ID' })
-  @ApiResponse({
-    status: 200,
-    description: 'Returns single tooling cost',
-    type: ToolingCostResponseDto,
-  })
-  @ApiResponse({ status: 404, description: 'Tooling cost not found' })
-  async findOne(
-    @Param('id') id: string,
-    @CurrentUser('id') userId: string,
-    @AccessToken() accessToken: string,
-  ): Promise<ToolingCostResponseDto> {
-    return this.toolingCostService.findOne(id, userId, accessToken);
-  }
-
-  /**
    * Create new tooling cost
    */
   @Post()
@@ -144,20 +124,6 @@ export class ToolingCostController {
     @AccessToken() accessToken: string,
   ): Promise<void> {
     await this.toolingCostService.remove(id, userId, accessToken);
-  }
-
-  /**
-   * Get total tooling costs for multiple BOM items in a single request
-   */
-  @Post('totals')
-  @ApiOperation({ summary: 'Get total tooling costs for multiple BOM items' })
-  @ApiResponse({ status: 201, description: 'Returns a map of bomItemId → totalCost' })
-  async getBulkTotalCosts(
-    @Body('bomItemIds') bomItemIds: string[],
-    @AccessToken() accessToken: string,
-  ): Promise<Record<string, number>> {
-    if (!Array.isArray(bomItemIds) || bomItemIds.length === 0) return {};
-    return this.toolingCostService.getBulkTotalCosts(bomItemIds, accessToken);
   }
 
 }

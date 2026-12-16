@@ -126,12 +126,6 @@ export class ComponentLogger {
   }
 }
 
-/**
- * Create a component logger instance
- */
-export function createComponentLogger(componentName: string): ComponentLogger {
-  return new ComponentLogger(componentName);
-}
 
 /**
  * API operation logger - specialized for API calls

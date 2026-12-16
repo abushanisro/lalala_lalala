@@ -47,4 +47,16 @@ describe('AskWeb', () => {
     const failed = await new AskWeb(broken.s, []).run({ query: 'anything here', wanted: 'x' });
     expect(failed).toMatchObject({ isError: true, found: expect.stringContaining('did not work') });
   });
+
+  it('does not let searches made side by side pass the cap, and gives back the slot of one that failed', async () => {
+    const { s, calls } = session([found]);
+    const web = new AskWeb(s, [], 2);
+    const out = await Promise.all(['jaws one', 'jaws two', 'jaws three', 'jaws four'].map(query => web.run({ query, wanted: 'x' })));
+    expect(out.filter(o => o.isError)).toHaveLength(2);
+    expect(calls()).toBe(2);
+
+    const bad = new AskWeb({ create: jest.fn(() => Promise.reject(new Error('down'))) } as unknown as AiSession, [], 1);
+    expect((await bad.run({ query: 'first words', wanted: 'x' })).found).toContain('could not be made');
+    expect((await bad.run({ query: 'other words', wanted: 'x' })).found).toContain('could not be made');
+  });
 });

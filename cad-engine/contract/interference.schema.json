@@ -1,0 +1,71 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://emithran/cad-engine/interference.schema.json",
+  "title": "POST /assembly/interference and /assembly/interference/tree result",
+  "description": "Version clash_2 (clash_1 measured every contact; now only when asked: `contacts`). Fields may be added within a version; consumers ignore unknown fields. The model as placed, at nominal size: a shared volume is an interference, a distance within contact_mm is a contact. Past a work bound the status is partial and not_checked says how many pairs were left.",
+  "type": "object",
+  "required": ["version", "units", "status", "tolerances", "instances", "pairs", "contacts_measured", "interferences", "contacts", "not_checked", "skipped_parts", "failed_pairs", "unreadable_files", "seconds"],
+  "properties": {
+    "version": { "const": "clash_2" },
+    "units": { "const": "mm" },
+    "status": { "enum": ["complete", "partial"] },
+    "tolerances": {
+      "type": "object",
+      "required": ["contact_mm", "min_interference_mm3"],
+      "properties": { "contact_mm": { "type": "number" }, "min_interference_mm3": { "type": "number" } }
+    },
+    "instances": { "type": "integer", "minimum": 0 },
+    "contacts_measured": { "type": "boolean" },
+    "pairs": {
+      "type": "object",
+      "required": ["apart_by_box", "compared", "no_shared_volume", "contact", "clear", "failed"],
+      "properties": {
+        "apart_by_box": { "type": "integer" }, "compared": { "type": "integer" }, "no_shared_volume": { "type": "integer" },
+        "contact": { "type": ["integer", "null"], "description": "null: contacts not measured" },
+        "clear": { "type": ["integer", "null"] }, "failed": { "type": "integer" }
+      }
+    },
+    "interferences": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["a", "b", "volume_mm3", "centre_mm", "extent_mm"],
+        "properties": {
+          "a": { "$ref": "#/$defs/instance" }, "b": { "$ref": "#/$defs/instance" },
+          "volume_mm3": { "type": "number", "exclusiveMinimum": 0 },
+          "centre_mm": { "type": "array", "items": { "type": "number" }, "minItems": 3, "maxItems": 3 },
+          "extent_mm": { "type": "array", "items": { "type": "number" }, "minItems": 3, "maxItems": 3 }
+        }
+      }
+    },
+    "contacts": {
+      "type": "array",
+      "items": { "type": "object", "required": ["a", "b"], "properties": { "a": { "$ref": "#/$defs/instance" }, "b": { "$ref": "#/$defs/instance" } } }
+    },
+    "not_checked": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["reason", "count", "detail"],
+        "properties": { "reason": { "enum": ["too_many_instances", "too_many_pairs", "time_budget"] }, "count": { "type": "integer" }, "detail": { "type": "string" } }
+      }
+    },
+    "skipped_parts": {
+      "type": "array",
+      "items": { "type": "object", "required": ["definition", "name", "reason"], "properties": { "definition": { "type": "string" }, "name": { "type": "string" }, "reason": { "enum": ["no_solid", "no_file", "unreadable"] } } }
+    },
+    "failed_pairs": {
+      "type": "array",
+      "items": { "type": "object", "required": ["a", "b", "detail"], "properties": { "a": { "$ref": "#/$defs/instance" }, "b": { "$ref": "#/$defs/instance" }, "detail": { "type": "string" } } }
+    },
+    "unreadable_files": { "type": "array", "items": { "type": "string" } },
+    "seconds": { "type": "number" }
+  },
+  "$defs": {
+    "instance": {
+      "type": "object",
+      "required": ["definition", "name", "path"],
+      "properties": { "definition": { "type": "string" }, "name": { "type": "string" }, "path": { "type": "string" } }
+    }
+  }
+}

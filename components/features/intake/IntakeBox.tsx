@@ -35,7 +35,7 @@ import { mhrApi } from '@/lib/api/mhr';
 import { PROCESS_MATERIALS, materialPickerQuery } from '@/lib/features/material-picker-query';
 import { isCostedProcessGroup, processGroupOptionsFrom } from '@/lib/features/process-group';
 import { useDictation } from '@/lib/hooks/useDictation';
-import { earlierPartsOf, intakeApi } from '@/lib/intake/api';
+import { earlierPartsOf, intakeApi, madeStillThere } from '@/lib/intake/api';
 import { planForPart } from '@/lib/intake/assembly';
 import { answerQuestion, approveProcesses, askQuestion, costPartsAgain, createPlanned, sayOnce, startBuild, stopBuild, tellPlan, type BuildDeps } from '@/lib/intake/build';
 import type { Answer, Entry, Option } from '@/lib/intake/conversation';
@@ -97,13 +97,13 @@ const modeNow = () => intakeModeFrom(modeChoice.now());
 // The draft's setters are the store's own, so what is typed and added outlives the page (lib/intake/draft.ts).
 const { setNote, setFiles } = intakeDraft;
 
-/** The made project as a resolved promise, or undefined when there is none. */
-const reuse = (made: Made | undefined): Promise<Made> | undefined => (made ? Promise.resolve(made) : undefined);
-
-/** The project and BOM this chat already made, from its latest result; none before its first parts are made. */
-function earlierMade(): Made | undefined {
+/**
+ * The project and BOM this chat already made, from its latest result, when they are still there; none before its first parts are made,
+ * and none once the person has deleted that project (lib/intake/api.ts madeStillThere).
+ */
+function earlierMade(): Promise<Made | undefined> {
   const last = [...intakeDraft.get().thread].reverse().find((e): e is Extract<Entry, { kind: 'result' }> => e.kind === 'result');
-  return last ? { projectId: last.result.projectId, bomId: last.result.bomId } : undefined;
+  return madeStillThere(last ? { projectId: last.result.projectId, bomId: last.result.bomId } : undefined);
 }
 const ANSWER_PLACEHOLDER = 'Type your answer, or choose above';
 const REVIEW_PLACEHOLDER = 'Review the processes above, then approve them';
@@ -286,7 +286,7 @@ export function IntakeBox({ title = 'What do you want to cost?' }: { title?: Rea
   };
   /** What a build calls: the page's own catalogs and the app's existing endpoints. */
   const buildDeps = (): BuildDeps => ({
-    read: async (file, said, onThought) => (onThought ? await drawingReadingsApi.readFollowing(file, said, onThought) : await drawingReadingsApi.read(file, said)).reading,
+    read: async (file, said, onThought, left) => (onThought ? await drawingReadingsApi.readFollowing(file, said, onThought, left) : await drawingReadingsApi.read(file, said)).reading,
     groups,
     locations: (factories ?? []).map(f => f.location),
     grades: async processGroup => {
@@ -306,7 +306,7 @@ export function IntakeBox({ title = 'What do you want to cost?' }: { title?: Rea
     // A drawing that does not dimension its part's overall size has the likely sizes worked out from it, offered on that question.
     sizes: async (drawing, said) => (drawing instanceof File ? await drawingReadingsApi.sizes(drawing, said) : await drawingReadingsApi.partSizes(drawing.itemId)).sizes,
     // Before the questions, how each part could be made is reasoned from its drawing and its 3D model, and put to the person to review.
-    processOptions: (said, known, sent) => drawingReadingsApi.processOptions(said, known, sent),
+    processOptions: (said, known, sent, readings) => drawingReadingsApi.processOptions(said, known, sent, readings),
     title: async (said, about) => (await drawingReadingsApi.title({ said, about })).title,
     planner: intakePlansApi.turn,
     // Web research is part of Plan (up to 5 searches a plan): there is no switch for it.
@@ -319,7 +319,7 @@ export function IntakeBox({ title = 'What do you want to cost?' }: { title?: Rea
     // A zip or STEP file in Build is imported first, so its parts and their 3D models stand beside the chat while the planner asks.
     importCad: (bomId, file) => cadUploadsApi.start(bomId, file),
     // One chat is one project and one BOM: a part added later in the same chat goes into the BOM its first parts were made in.
-    begin: (planned, onEvent) => (reuse(earlierMade()) ?? beginIntake(planned, intakeApi, onEvent)).finally(() => { void queryClient.invalidateQueries({ queryKey: ['projects'] }); }),
+    begin: (planned, onEvent) => earlierMade().then(made => made ?? beginIntake(planned, intakeApi, onEvent)).finally(() => { void queryClient.invalidateQueries({ queryKey: ['projects'] }); }),
     onePartStep: isOnePartStep,
     stepMaterial,
     // Cost again: what a part holds is read, the AI says why it has no cost and what it recommends (it reads the part's records), and
@@ -327,7 +327,7 @@ export function IntakeBox({ title = 'What do you want to cost?' }: { title?: Rea
     readPart: itemId => intakeApi.readItem?.(itemId) ?? Promise.reject(new Error('This page cannot read a part.')),
     summarize: async (question, chosen) => (await drawingReadingsApi.ask(question, [], chosen)).answer,
     // 3D models sent after the drawings are matched to the parts this chat made from them, and costed with their material and process.
-    earlierParts: async () => { const made = earlierMade(); return made ? earlierPartsOf(made.bomId) : []; },
+    earlierParts: async () => { const made = await earlierMade(); return made ? earlierPartsOf(made.bomId) : []; },
     create: async (made, byName, onEvent, stopped, first, placed) => {
       if (made.location) madeInChoice.choose(made.location);
       // The region is one of the country the parts are made in: a region of another country (the place was changed since) is left out.
@@ -335,7 +335,7 @@ export function IntakeBox({ title = 'What do you want to cost?' }: { title?: Rea
       try {
         // The BOM beside the chat is read again each time a part is made or costed, so every part and its cost shows as it comes; a
         // chat that carries on with its BOM has no import that would read it again.
-        return await runIntake(planned, byName, intakeApi, freshly(onEvent), undefined, stopped, first ?? earlierMade(), placed);
+        return await runIntake(planned, byName, intakeApi, freshly(onEvent), undefined, stopped, first ?? await earlierMade(), placed);
       } finally {
         // The BOM beside the chat (a CAD file's imported first, or the one this chat carried on with): its parts, its rows and its
         // total are read again now they have their costs.

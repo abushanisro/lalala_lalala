@@ -1,4 +1,4 @@
-import { erf, evaluate } from 'mathjs';
+import { all, create, erf } from 'mathjs';
 
 /**
  * Shared mathjs-based formula evaluator, extracted from
@@ -42,6 +42,36 @@ export function erfInverse(y: number): number {
     if (Math.abs(step) < 1e-15) break;
   }
   return x;
+}
+
+/**
+ * Formulas are written by a tenant admin and stored in the database, then evaluated on the server. The stock mathjs instance lets an
+ * expression rebuild the instance (import, createUnit), parse and run nested text (evaluate, parse, compile), and allocate arrays of any
+ * size (zeros, ones, range, ...), so one formula could change the maths for every tenant or exhaust the process's memory. This instance
+ * keeps every number function and removes those, and a formula has a length limit.
+ */
+const BLOCKED_FUNCTIONS = [
+  'import', 'createUnit', 'evaluate', 'parse', 'compile', 'simplify', 'simplifyCore', 'derivative', 'rationalize', 'resolve', 'reviver',
+  'zeros', 'ones', 'identity', 'diag', 'range', 'matrix', 'sparse', 'resize', 'reshape', 'repmat', 'kron', 'flatten', 'concat', 'map', 'forEach',
+  'filter', 'sort', 'partitionSelect', 'bellNumbers', 'stirlingS2', 'catalan', 'composition', 'eigs', 'inv', 'det', 'lup', 'qr', 'slu', 'expm', 'sqrtm', 'sylvester', 'schur', 'lyap', 'usolve', 'lsolve', 'usolveAll', 'lsolveAll',
+] as const;
+
+export const MAX_FORMULA_LENGTH = 2000;
+
+const formulaMath = create(all);
+const evaluateWithMath = formulaMath.evaluate.bind(formulaMath) as (expression: string, scope: Record<string, unknown>) => unknown;
+const blocked: Record<string, () => never> = {};
+for (const name of BLOCKED_FUNCTIONS) {
+  blocked[name] = () => {
+    throw new Error(`The function ${name} is not available in calculator formulas`);
+  };
+}
+formulaMath.import(blocked, { override: true });
+
+/** Evaluates one stored formula with the restricted mathjs instance. */
+export function evaluateFormula(expression: string, scope: Record<string, unknown>): unknown {
+  if (expression.length > MAX_FORMULA_LENGTH) throw new Error(`A formula may have at most ${MAX_FORMULA_LENGTH} characters`);
+  return evaluateWithMath(expression, scope);
 }
 
 interface EvaluatorLogger {
@@ -186,7 +216,7 @@ export function evaluateCalculatorFormulas(
       logger.log(`Original formula: "${field.default_value}"`);
       logger.log(`Normalized formula: "${expression}"`);
 
-      const result = finite(field.field_name || field.id, expression, evaluate(expression, scope));
+      const result = finite(field.field_name || field.id, expression, evaluateFormula(expression, scope));
 
       if (field.field_name) {
         const normalizedName = normalizeFieldName(field.field_name);
@@ -214,7 +244,7 @@ export function evaluateCalculatorFormulas(
       let expression = formula.formula_expression.trim();
       if (expression.startsWith('=')) expression = expression.substring(1).trim();
 
-      const result = finite(formula.formula_name || formula.id, expression, evaluate(expression, scope));
+      const result = finite(formula.formula_name || formula.id, expression, evaluateFormula(expression, scope));
 
       if (formula.formula_name) scope[formula.formula_name] = result;
 

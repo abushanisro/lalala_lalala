@@ -19,7 +19,6 @@ const PARASOLID = /\.(x_t|x_b)$/i;
 const STL = /\.(stl)$/i;
 
 export const isParasolidName = (fileName: string): boolean => PARASOLID.test(fileName);
-export const isStlName = (fileName: string): boolean => STL.test(fileName);
 export const isStepName = (fileName: string): boolean => /\.(step|stp)$/i.test(fileName);
 
 /** A file that is not STEP but is converted to it by the CAD engine, and which format it is; null for every other file. */

@@ -1,12 +1,13 @@
-import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional, PickType } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import {
-  ArrayMinSize, IsArray, IsIn, IsInt, IsNumber, IsObject, IsOptional, IsString, Max, MaxLength, Min, ValidateIf, ValidateNested,
+  ArrayMaxSize, ArrayMinSize, IsArray, IsIn, IsInt, IsNumber, IsObject, IsOptional, IsString, Max, MaxLength, Min, ValidateIf, ValidateNested,
 } from 'class-validator';
 
 import { LOCATION_INFO } from '../costing/shared/core/default-rates.constants';
 import type { CostTableQuote } from '../costing/shared/cost-table';
-import { ApplyCustomRouteStepDto, VALID_ROUTE_IDS } from './apply-route.dto';
+import { ApplyCustomRouteStepDto, MAX_CUSTOM_ROUTE_STEPS, VALID_ROUTE_IDS } from './apply-route.dto';
+import type { GeometryState } from '../../drawing-readings/geometry-state';
 
 const SUPPORTED_LOCATIONS = Object.keys(LOCATION_INFO);
 
@@ -38,6 +39,7 @@ export class ScenarioRouteDto {
   @ValidateIf((o: ScenarioRouteDto) => o.mode === 'custom')
   @IsArray()
   @ArrayMinSize(1)
+  @ArrayMaxSize(MAX_CUSTOM_ROUTE_STEPS)
   @ValidateNested({ each: true })
   @Type(() => ApplyCustomRouteStepDto)
   steps?: ApplyCustomRouteStepDto[];
@@ -57,6 +59,9 @@ export class ScenarioMachineOverrideDto {
  * The scenario the engineer staged, to be applied as one operation: the analysis is made current, the scenario fields are written, the material cost
  * record and the route are computed from the engine's own results and written, and the outcome is stored on the item (scenario_overrides.appliedScenario).
  */
+/** Machines one apply may set: a route has at most MAX_CUSTOM_ROUTE_STEPS steps, and each step has one machine. */
+export const MAX_MACHINE_OVERRIDES = 100;
+
 export class ApplyScenarioDto {
   @ApiProperty({ description: 'The Digital Factory. Required: an apply prices and persists against it.' })
   @IsString()
@@ -113,9 +118,37 @@ export class ApplyScenarioDto {
   @ApiPropertyOptional({ type: [ScenarioMachineOverrideDto], description: 'Machines picked in the Workflow Builder, saved after the route is written.' })
   @IsOptional()
   @IsArray()
+  @ArrayMaxSize(MAX_MACHINE_OVERRIDES)
   @ValidateNested({ each: true })
   @Type(() => ScenarioMachineOverrideDto)
   machineOverrides?: ScenarioMachineOverrideDto[];
+}
+
+/** The scenario's own fields: what an apply writes to the part first, and what a keep keeps with it before it is analysed. */
+export type ScenarioFields = Pick<ApplyScenarioDto, 'location' | 'batchSize' | 'annualVolume' | 'productionLifeYears' | 'materialGrade' | 'scenarioPatch'>;
+
+/**
+ * PUT /bom-items/:id/scenario: what was decided for the part, kept with it before it is analysed (ScenarioApplicationService.keep).
+ * The fields of an apply without its route: nothing is costed.
+ */
+export class KeepScenarioDto extends PickType(ApplyScenarioDto, ['location', 'batchSize', 'annualVolume', 'productionLifeYears', 'materialGrade', 'scenarioPatch'] as const) {}
+
+/** What the part holds of the scenario once it is kept. */
+export class ScenarioKept {
+  @ApiProperty({ description: 'The Digital Factory the part is made in.' })
+  location!: string;
+
+  @ApiProperty({ nullable: true, type: String, description: "The part's material grade; null when none was named and the part had none." })
+  materialGrade!: string | null;
+
+  @ApiProperty({ nullable: true, type: Number })
+  annualVolume!: number | null;
+
+  @ApiProperty({ nullable: true, type: Number, description: 'The fixed batch size; null when it is derived from the annual volume.' })
+  batchSize!: number | null;
+
+  @ApiProperty({ nullable: true, type: Number })
+  productionLifeYears!: number | null;
 }
 
 /** The state stored on the item and returned by an apply: the one canonical record of the applied scenario. */
@@ -134,6 +167,12 @@ export interface AppliedScenarioState {
    * differ, the applied cost is out of date and the analysis run applies the scenario again (AnalysisRunService).
    */
   costedFrom?: string;
+  /**
+   * Where the part's geometry came from when this cost was made (drawing-readings/geometry-state.ts): its own CAD model, a solid built
+   * from its drawing (verified, or approved by whom and when), or its drawing alone. A cost keeps what it was made from, whatever the
+   * part's files become afterwards. Absent on a cost applied before this was recorded.
+   */
+  geometry?: GeometryState;
 }
 
 export interface ScenarioApplicationResult {

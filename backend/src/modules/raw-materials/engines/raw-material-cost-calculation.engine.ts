@@ -99,7 +99,6 @@ interface RawMaterialCostResult {
  */
 export class RawMaterialCostCalculationEngine {
   private readonly precision = RAW_MATERIAL_COST_CONSTANTS.PRECISION;
-  private readonly defaults = RAW_MATERIAL_COST_CONSTANTS.DEFAULTS;
 
   /**
    * Main calculation method for raw material costing

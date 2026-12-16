@@ -2,9 +2,8 @@ import { ServiceUnavailableException, UnauthorizedException } from '@nestjs/comm
 import {
   SESSION_IDLE_POLICY,
   sessionDeadline,
-  sessionIdFromAccessToken,
 } from '../../../common/session/session-idle-policy';
-import { SessionActivityService, SESSION_ENDED_CODE, SESSION_IDLE_TIMEOUT_CODE } from '../../../common/session/session-activity.service';
+import { SessionActivityService, SESSION_CACHE_TTL_MS, SESSION_ENDED_CODE, SESSION_IDLE_TIMEOUT_CODE } from '../../../common/session/session-activity.service';
 import { type DatabaseService } from '../../../common/database/database.service';
 
 const MIN = 60_000;
@@ -70,13 +69,6 @@ describe('session idle policy', () => {
   it('ignores an old job heartbeat that ended before the idle deadline', () => {
     expect(sessionDeadline({ lastActivityAt: T0, lastJobAt: T0 + 5 * MIN })).toBe(T0 + 30 * MIN);
   });
-
-  it('reads the session id claim from an access token', () => {
-    const token = ['h', Buffer.from(JSON.stringify({ session_id: 'abc' })).toString('base64url'), 's'].join('.');
-    expect(sessionIdFromAccessToken(token)).toBe('abc');
-    expect(sessionIdFromAccessToken('not-a-jwt')).toBeNull();
-    expect(sessionIdFromAccessToken(['h', Buffer.from('{}').toString('base64url'), 's'].join('.'))).toBeNull();
-  });
 });
 
 describe('SessionActivityService', () => {
@@ -117,7 +109,7 @@ describe('SessionActivityService', () => {
     const svc = new SessionActivityService(db.service);
     await svc.assertActive('s1', 'u1', T0);
     db.reads.mockClear();
-    await svc.assertActive('s1', 'u1', T0 + 10 * MIN);
+    await svc.assertActive('s1', 'u1', T0 + SESSION_CACHE_TTL_MS / 2);
     expect(db.reads).not.toHaveBeenCalled();
   });
 
@@ -225,13 +217,30 @@ describe('SessionActivityService with the inactivity timeout switched off', () =
     if (previous === undefined) delete process.env.SESSION_IDLE_TIMEOUT_ENABLED; else process.env.SESSION_IDLE_TIMEOUT_ENABLED = previous;
   });
 
-  it('never ends a session for being idle, however long, and reads it from the database only once', async () => {
+  it('never ends a session for being idle, however long, and reads it again only after the cache lifetime', async () => {
     const db = fakeDatabase();
     db.rows.set('s1', { last_activity_at: iso(T0 - 24 * 60 * MIN), last_job_at: null });
     const svc = new SessionActivityService(db.service);
     await expect(svc.assertActive('s1', 'u1', T0)).resolves.toBeDefined();
     await expect(svc.assertActive('s1', 'u1', T0 + 300 * MIN)).resolves.toBeDefined();
+    expect(db.reads).toHaveBeenCalledTimes(2); // the second call is past the cache lifetime
+  });
+
+  it('serves a cached session inside the cache lifetime without a read', async () => {
+    const db = fakeDatabase();
+    const svc = new SessionActivityService(db.service);
+    await svc.assertActive('s1', 'u1', T0);
+    await svc.assertActive('s1', 'u1', T0 + SESSION_CACHE_TTL_MS - 1);
     expect(db.reads).toHaveBeenCalledTimes(1);
+  });
+
+  it('refuses a session ended on another instance once the cache lifetime has passed', async () => {
+    const db = fakeDatabase();
+    const svc = new SessionActivityService(db.service);
+    await svc.assertActive('s1', 'u1', T0);
+    // another instance writes the logout; this instance still holds a "not ended" entry
+    await new SessionActivityService(db.service).end('s1', 'u1', T0 + 1000);
+    await expect(svc.assertActive('s1', 'u1', T0 + SESSION_CACHE_TTL_MS + 1)).rejects.toThrow(UnauthorizedException);
   });
 
   // Production runs with the idle sign-out off; logout must still end the session there (and on another instance with no cache).

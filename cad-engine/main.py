@@ -25,7 +25,7 @@ load_dotenv()
 
 from fastapi import FastAPI, File, UploadFile, HTTPException, BackgroundTasks, Request, Security, Form, Depends
 from fastapi.encoders import jsonable_encoder
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from fastapi.responses import FileResponse, JSONResponse
 from starlette.background import BackgroundTask
 from starlette.concurrency import run_in_threadpool
@@ -41,6 +41,7 @@ from shared.services import StepReader, ShapeMesher, StlWriter, ConversionServic
 from shared.validators import CONVERTIBLE_EXTENSIONS, FileValidator
 from shared.analysis_gate import AnalysisGate
 from shared.assembly_report import build_report, export_parts
+from shared.assembly_clash import TreeError, interference_report, tree_interference_report
 from shared.analysis_progress import AnalysisProgress
 from shared.kept_results import KeptResults, analysis_key
 from shared.part_analysis import ComponentFeatureCache, analyze_part
@@ -453,13 +454,9 @@ def convert_step_to_stl(
         try:
             output_path, stl_tri_count = conversion_service.convert(step_path, stl_path)
             logger.info(f"Conversion successful: {file.filename} → STL ({stl_tri_count} triangles)")
-        except ConversionError as e:
+        except ConversionError:
             cleanup_files(step_path, stl_path)
-            logger.error(f"Conversion failed: {str(e)}")
-            raise HTTPException(
-                status_code=422,
-                detail=f"Conversion failed: {str(e)}"
-            )
+            raise _internal_error("Conversion", status_code=422)
 
         # Schedule cleanup after response is sent
         background_tasks.add_task(cleanup_files, step_path, stl_path)
@@ -687,9 +684,9 @@ def convert_step_to_stl_base64(
         # Convert
         try:
             output_path, stl_tri_count = conversion_service.convert(step_path, stl_path)
-        except ConversionError as e:
+        except ConversionError:
             cleanup_files(step_path, stl_path)
-            raise HTTPException(status_code=422, detail=f"Conversion failed: {str(e)}")
+            raise _internal_error("Conversion", status_code=422)
 
         # Read STL and encode to base64
         with open(output_path, 'rb') as f:
@@ -893,6 +890,12 @@ def _pull_axis_vector(axis: str) -> Optional[Tuple[float, float, float]]:
     return vectors[a]
 
 
+NEST_MAX_OUTLINE_POINTS = 20000
+NEST_MAX_HOLES = 5000
+NEST_MAX_ROTATIONS = 72
+NEST_MAX_QUANTITY = 1_000_000
+
+
 class NestHoleIn(BaseModel):
     cx_mm: float
     cy_mm: float
@@ -904,14 +907,15 @@ class NestRequest(BaseModel):
     # flat_pattern_outline_points_mm -- this endpoint does NOT re-parse a
     # CAD file; the caller already has the extracted geometry and is only
     # asking "how would this real shape pack onto this stock/quantity."
-    outline_points_mm: list[list[float]]
-    holes_mm: list[NestHoleIn] = []
+    # Bounded: the nesting work grows with the points, holes and rotations sent. The limits are far above a real flat pattern.
+    outline_points_mm: list[list[float]] = Field(max_length=NEST_MAX_OUTLINE_POINTS)
+    holes_mm: list[NestHoleIn] = Field(default=[], max_length=NEST_MAX_HOLES)
     sheet_width_mm: float
     sheet_length_mm: float
-    quantity: int
+    quantity: int = Field(le=NEST_MAX_QUANTITY)
     kerf_mm: float = 0.0
     edge_margin_mm: float = 2.0
-    allowed_rotations_deg: Optional[list[float]] = None
+    allowed_rotations_deg: Optional[list[float]] = Field(default=None, max_length=NEST_MAX_ROTATIONS)
 
 
 @app.post("/measure/geometry")
@@ -1225,6 +1229,73 @@ async def cam_nc_times(
         raise _internal_error("Timing the NC programs")
 
 
+# The toolpaths of several programs in one call (all of a part's setups played together): one request of the engine's per-minute
+# allowance, not one a setup. Each program keeps the single route's own point budget up to this many in all.
+NC_TOOLPATHS_MAX_POINTS = 600_000
+
+
+@app.post("/cam/nc-toolpaths")
+@limiter.limit(f"{config.rate_limit_per_minute}/minute")
+async def cam_nc_toolpaths(
+    request: Request,
+    programs: List[UploadFile] = File(...),
+    machines: str = Form(...),
+    kind: str = Form("mill"),
+    max_points: int = Form(200_000),
+    peck_clearance_mm: float = Form(0.5),
+    tapping_reverse_s: float = Form(0.0),
+    _auth: None = Security(require_api_key),
+) -> Dict[str, Any]:
+    """
+    Several NC programs' toolpaths for the 3D viewer in one call, each as /cam/nc-toolpath gives one: `machines` is a JSON list of
+    the machine dynamics (NcMachine) each program is timed on, in the programs' order. Each program is thinned to `max_points`, or
+    to its share of NC_TOOLPATHS_MAX_POINTS when that is fewer. The answer lists the toolpaths in the order sent.
+    """
+    from cam.gcode import parse, reading_kind  # type: ignore
+    from cam.generate import read_frame  # type: ignore
+    from cam.motion import MachineLimits  # type: ignore
+    from cam.toolpath import toolpath  # type: ignore
+
+    if kind not in ("mill", "lathe"):
+        raise HTTPException(status_code=422, detail="kind must be mill or lathe")
+    if not 1 <= len(programs) <= NC_TIMES_MAX_PROGRAMS:
+        raise HTTPException(status_code=422, detail=f"programs: 1 to {NC_TIMES_MAX_PROGRAMS} NC programs")
+    if not 1000 <= max_points <= 1_000_000:
+        raise HTTPException(status_code=422, detail="max_points must be 1000 to 1000000")
+    try:
+        import json as _json
+        raw = _json.loads(machines)
+        if not isinstance(raw, list):
+            raise ValueError("not a list")
+        limits = [MachineLimits(**NcMachine.model_validate(m).model_dump()) for m in raw]
+    except Exception:
+        raise HTTPException(status_code=422, detail="machines: a JSON list of each program's machine dynamics (rapid_mm_min, max_feed_mm_min, accel_mm_s2, junction_deviation_mm, tool_change_s)")
+    if len(limits) != len(programs):
+        raise HTTPException(status_code=422, detail="machines: one for each program, in the programs' order")
+    if any(min(m.rapid_mm_min, m.max_feed_mm_min, m.accel_mm_s2) <= 0 for m in limits):
+        raise HTTPException(status_code=422, detail="machines: speeds and acceleration must be positive")
+    texts = []
+    total = 0
+    for upload in programs:
+        content = await upload.read(NC_PROGRAM_MAX_BYTES + 1)
+        total += len(content)
+        if len(content) > NC_PROGRAM_MAX_BYTES or total > NC_TIMES_MAX_BYTES:
+            raise HTTPException(status_code=413, detail=f"the NC programs are larger than this call takes ({NC_PROGRAM_MAX_BYTES // (1024 * 1024)} MB each, {NC_TIMES_MAX_BYTES // (1024 * 1024)} MB in all)")
+        if b"\x00" in content[:65536]:
+            raise HTTPException(status_code=422, detail=f"{upload.filename}: the file is not a text NC program")
+        texts.append(content.decode("utf-8", errors="replace"))
+    each = max(1000, min(max_points, NC_TOOLPATHS_MAX_POINTS // len(texts)))
+
+    def run() -> List[Dict[str, Any]]:
+        return [toolpath(parse(text, kind, peck_clearance_mm, tapping_reverse_s), m, reading_kind(text, kind), each, read_frame(text))
+                for text, m in zip(texts, limits)]
+
+    try:
+        return {"toolpaths": await run_in_threadpool(run)}
+    except Exception:
+        raise _internal_error("Reading the NC programs' toolpaths")
+
+
 @app.post("/cam/nc-toolpath")
 @limiter.limit(f"{config.rate_limit_per_minute}/minute")
 async def cam_nc_toolpath(
@@ -1532,6 +1603,58 @@ def analyze_assembly(
         cleanup_files(*paths)
 
 
+@app.post("/assembly/interference")
+@limiter.limit(f"{config.rate_limit_per_minute}/minute")
+def assembly_interference(
+    request: Request,
+    files: List[UploadFile] = File(...),
+    contacts: bool = Form(False, description="Also tell, for each pair sharing no volume, whether it touches or stands clear (slower)"),
+    _auth: None = Security(require_api_key),
+    _slot: None = Depends(analysis_slot),
+) -> Dict[str, Any]:
+    """
+    Which placed part instances of one product overlap in volume (interference, with its volume, centre and extent) and which only
+    touch. Send the same files as to /analyze/assembly. Bounded in instances, pairs and time: past a bound the result is `partial`
+    and says how many pairs were not checked. Contract: contract/interference.schema.json.
+    """
+    paths: List[str] = []
+    try:
+        named = _stage_step_uploads(request, files, paths)
+        with telemetry.stage("assembly_interference"):
+            return interference_report(named, contacts_wanted=contacts)
+    finally:
+        cleanup_files(*paths)
+
+
+@app.post("/assembly/interference/tree")
+@limiter.limit(f"{config.rate_limit_per_minute}/minute")
+def assembly_interference_tree(
+    request: Request,
+    files: List[UploadFile] = File(...),
+    tree: str = Form(..., description="JSON: the assembly as a tree of nodes {name, kind, placements, children, file}"),
+    contacts: bool = Form(False, description="Also tell, for each pair sharing no volume, whether it touches or stands clear (slower)"),
+    _auth: None = Security(require_api_key),
+    _slot: None = Depends(analysis_slot),
+) -> Dict[str, Any]:
+    """
+    Interference of an assembly whose own file is not kept: one STEP file per distinct part (`files`), and the tree that places them
+    (`tree`; shared/assembly_clash.tree_assembly). The same check and result as /assembly/interference.
+    """
+    try:
+        described = json.loads(tree)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="tree must be JSON")
+    paths: List[str] = []
+    try:
+        named = _stage_step_uploads(request, files, paths)
+        with telemetry.stage("assembly_interference"):
+            return tree_interference_report(described, {name: path for name, path in named}, contacts_wanted=contacts)
+    except TreeError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    finally:
+        cleanup_files(*paths)
+
+
 @app.post("/assembly/parts")
 @limiter.limit(f"{config.rate_limit_per_minute}/minute")
 def export_assembly_parts(
@@ -1571,10 +1694,11 @@ def export_assembly_parts(
 
 @app.post("/nest")
 @limiter.limit(f"{config.rate_limit_per_minute}/minute")
-async def nest_true_shape(
+def nest_true_shape(
     request: Request,
     body: NestRequest,
     _auth: None = Security(require_api_key),
+    _slot: None = Depends(analysis_slot),
 ) -> Dict[str, Any]:
     """
     True (real polygon) 2D nesting placement -- visualization only, NOT a

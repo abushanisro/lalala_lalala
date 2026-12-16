@@ -1,4 +1,4 @@
-import { IsString, IsNumber, IsOptional, IsNotEmpty, Min, Max } from 'class-validator';
+import { IsString, IsNumber, IsOptional, IsNotEmpty, Min, Max, MaxLength } from 'class-validator';
 import { Type } from 'class-transformer';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 
@@ -400,6 +400,7 @@ export class UpdateMHRDto {
 export class QueryMHRDto {
   @ApiPropertyOptional({ description: 'Search by machine name or description' })
   @IsString()
+  @MaxLength(200)
   @IsOptional()
   search?: string;
 

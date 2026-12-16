@@ -1,6 +1,5 @@
 import { Injectable, Logger, ServiceUnavailableException, UnprocessableEntityException } from '@nestjs/common';
 import { DatabaseService } from '../../../common/database/database.service';
-import { StepConverterService } from './step-converter.service';
 import axios from 'axios';
 import { cadEngineHttp, engineMayAnswerLater } from '../../../common/resilience/engine-http';
 import * as path from 'path';
@@ -24,6 +23,8 @@ import { MachiningLookupService } from '../costing/machining/lookup/machining-lo
 import { requiredMilledClassFromToolAxes } from '../costing/machining/setup-axis-rule';
 import { machiningFeatureCounts } from '../costing/machining/operation/machining-feature-counts';
 import { CAD_FAMILY_TO_PROCESS_GROUP, familyHintOfProcessGroup, processOfFamily } from '../costing/shared/core/part-family-process-group';
+import { currentTenant, HeavyWorkSlots } from '../../../common/heavy-work/heavy-work';
+import { RESOURCE_LIMITS } from '../../../common/resource-limits';
 import { DEFAULT_CAD_ENGINE_URL } from '../../../common/engine-urls';
 import { isMachiningFamily } from '../../../domain/part-family';
 import { currentFeatureGraphVersion, MACHINING_FEATURES_VERSION } from '../analysis-status';
@@ -327,7 +328,6 @@ export class AutoFillService {
 
   constructor(
     private readonly databaseService: DatabaseService,
-    private readonly stepConverterService: StepConverterService,
     private readonly machiningLookup: MachiningLookupService,
   ) {
     this.cadEngineUrl = process.env.CAD_ENGINE_URL || DEFAULT_CAD_ENGINE_URL;
@@ -347,6 +347,13 @@ export class AutoFillService {
     createdAt: number;
   }>();
   private static readonly JOB_TTL_MS = 30 * 60 * 1000; // 30 min
+  // Each running job holds its file (up to MAX_UPLOAD_MB) and a call to the shared CAD engine, so a start is refused (429 for the
+  // caller's organization at its share, 503 when this process is full, both with Retry-After) instead of piling jobs up. The
+  // frontend's polling loop reports the refusal; nothing is queued behind work the caller cannot see.
+  private readonly jobSlots = new HeavyWorkSlots(RESOURCE_LIMITS.analysisJobs, {
+    tenant: 'Several analyses of yours are still running. Try again shortly.',
+    server: 'The server is analysing other files. Try again shortly.',
+  });
 
   startAnalysis(
     fileBuffer: Buffer,
@@ -365,6 +372,8 @@ export class AutoFillService {
       if (now - job.createdAt > AutoFillService.JOB_TTL_MS) this.jobs.delete(id);
     }
 
+    // Takes the caller's slot (throws 429/503 when none is free); given back when the job ends, however it ends.
+    const releaseSlot = this.jobSlots.acquire(currentTenant());
     const jobId = crypto.randomUUID();
     this.jobs.set(jobId, { status: 'processing', createdAt: now });
 
@@ -376,7 +385,8 @@ export class AutoFillService {
         // its stack here -- the client only receives the message.
         this.logger.error(`[auto-fill] analysis of ${fileName} failed (job ${jobId}): ${e?.message ?? e}`, e?.stack);
         this.jobs.set(jobId, { status: 'error', error: e?.message ?? 'Analysis failed', createdAt: now });
-      });
+      })
+      .finally(releaseSlot);
 
     return jobId;
   }
@@ -957,13 +967,6 @@ export class AutoFillService {
         ?? cadResult?.geometry_features?.dfm_analysis?.manufacturability_score,
     );
     return dfmScore;
-  }
-
-  private mapSeverity(raw: any): 'critical' | 'warning' | 'info' {
-    const s = String(raw ?? '').toLowerCase();
-    if (s === 'critical' || s === 'error' || s === 'high') return 'critical';
-    if (s === 'warning' || s === 'medium' || s === 'warn') return 'warning';
-    return 'info';
   }
 
   private buildDFMWarnings(geo: RawGeometry, cadResult?: any): object[] {

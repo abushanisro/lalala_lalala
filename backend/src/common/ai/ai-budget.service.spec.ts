@@ -1,7 +1,7 @@
 import { ForbiddenException, HttpStatus, ServiceUnavailableException } from '@nestjs/common';
 
 import { AiAccountService } from './ai-account.service';
-import { AI_FEATURES, AI_MAX_TOKENS, AiBudgetExceededException, AiBudgetService, aiFeatureOf, type AiCaller, type AiUseCase } from './ai-budget.service';
+import { AI_FEATURES, AI_MAX_TOKENS, AiBudgetExceededException, AiBudgetService, aiFeatureOf, withEstimatedOutput, type AiCaller, type AiUseCase } from './ai-budget.service';
 import { AI_TEST_LIMITS, aiBudget, configOf, fakeAiDatabase, fakeAnthropic } from '../../test/support/ai-fakes';
 import { fakeClient } from '../../test/support/fake-db-client';
 import type { DatabaseService } from '../database/database.service';
@@ -171,6 +171,34 @@ describe('AiBudgetService', () => {
     const session = await aiBudget(db.database, failing).open(caller, 'copilot');
     await expect(session.stream(ask, () => undefined)).rejects.toThrow('connection reset');
     expect(db.rpcCalls.at(-1)).toMatchObject({ fn: 'ai_usage_record', args: { p_organization_id: 'org-1', p_feature: 'copilot', p_model: 'claude-sonnet-5-5', p_uncached_input_tokens: 50, p_output_tokens: 20, p_cost_usd: 0.0003 } });
+  });
+
+  it('counts the output already streamed when the client closes the stream before the final usage arrives', async () => {
+    const db = fakeAiDatabase();
+    const handlers: Record<string, (delta: string) => void> = {};
+    const aborted = {
+      messages: {
+        stream: () => ({
+          on: (event: string, handler: (delta: string) => void) => { handlers[event] = handler; },
+          // the snapshot of an unfinished stream: input known, one output token
+          currentMessage: { usage: { input_tokens: 50, output_tokens: 1, cache_read_input_tokens: null, cache_creation_input_tokens: null } },
+          finalMessage: async () => {
+            handlers.text('x'.repeat(3_000));
+            handlers.thinking('y'.repeat(300));
+            throw new Error('aborted');
+          },
+        }),
+      },
+    };
+    const session = await aiBudget(db.database, aborted).open(caller, 'copilot');
+    await expect(session.stream(ask, () => undefined)).rejects.toThrow('aborted');
+    expect(db.rpcCalls.at(-1)).toMatchObject({ fn: 'ai_usage_record', args: { p_uncached_input_tokens: 50, p_output_tokens: 1_100 } });
+  });
+
+  it('never estimates more output than max_tokens', () => {
+    const usage = { input_tokens: 5, output_tokens: 1, cache_read_input_tokens: null, cache_creation_input_tokens: null } as never;
+    expect(withEstimatedOutput(usage, 1_000_000, 8_192).output_tokens).toBe(8_192);
+    expect(withEstimatedOutput({ ...(usage as object), output_tokens: 400 } as never, 30, 8_192).output_tokens).toBe(400);
   });
 
   it('fails the request when usage cannot be recorded, and maps "not a member" to 403', async () => {

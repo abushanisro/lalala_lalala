@@ -29,7 +29,7 @@ import { SandMouldingDetail } from '@/components/costing/SandMouldingDetail';
 import { SandSnapshotsPanel } from '@/components/costing/SandSnapshotsPanel';
 import { StockMachiningSection } from '@/components/costing/StockMachiningSection';
 import { TwoModelSection } from '@/components/costing/TwoModelSection';
-import { DrawingMeasureCard } from '@/components/features/manufacturing-intelligence/DrawingMeasureCard';
+import { DrawingPartPanel } from '@/components/features/manufacturing-intelligence/DrawingPartPanel';
 import { DrawingReadingSection } from '@/components/features/manufacturing-intelligence/DrawingReadingSection';
 import { GcdToleranceTab } from '@/components/features/manufacturing-intelligence/GcdToleranceTab';
 import { MachineChoicePanel } from '@/components/features/manufacturing-intelligence/MachineChoicePanel';
@@ -54,6 +54,7 @@ import { DEFAULT_FACTORY } from '@/lib/scenario/default-factory';
 import { applyGate } from '@/lib/analysis/analysis-status';
 import { cueAnalysisStatus } from '@/lib/analysis/analysis-cue';
 import { AnalysisStatusChip } from '@/components/features/analysis/AnalysisStatusChip';
+import { GeometryStateChip } from '@/components/features/analysis/GeometryStateChip';
 import { SpecificationView } from '@/components/features/bom/SpecificationView';
 import { MachiningAllowancePanel } from '@/components/features/casting-viewer/MachiningAllowancePanel';
 import { SandCastingFeaturesPanel } from '@/components/features/casting-viewer/SandCastingFeaturesPanel';
@@ -97,6 +98,7 @@ import { moldingRouteSelectability } from '@/lib/routing/molding-route-selectabi
 import { PartSummaryTab } from '@/components/features/manufacturing-intelligence/PartSummaryTab';
 import { PictureViewer } from '@/components/features/manufacturing-intelligence/PictureViewer';
 import { DesignGuidanceTab as PartDesignGuidance } from '@/components/features/manufacturing-intelligence/DesignGuidanceTab';
+import { DfmReportPanel } from '@/components/features/manufacturing-intelligence/DfmReportPanel';
 import { ExWorksQuoteHeadline, ExWorksQuoteSection } from '@/components/features/manufacturing-intelligence/ExWorksQuoteSection';
 import { FacesInNoFeatureHint, FacesInNoFeatureToggle } from '@/components/features/manufacturing-intelligence/FacesInNoFeatureToggle';
 import { InspectionPlanSection } from '@/components/features/manufacturing-intelligence/InspectionPlanSection';
@@ -108,6 +110,7 @@ import { isSupersededPlasticCheck, isSupersededPlasticWarning } from '@/lib/dfm/
 import { isPlasticGraph } from '@/lib/plastic/recognised-features';
 import { PullDirectionControl } from '@/components/features/manufacturing-intelligence/PullDirectionControl';
 import { QuoteValidationNote } from '@/components/features/manufacturing-intelligence/QuoteValidationNote';
+import { RightTabs } from '@/components/features/manufacturing-intelligence/RightTabs';
 import { SCENARIO_FIELD_CLASS } from '@/components/features/manufacturing-intelligence/scenario-field';
 import { ScenarioFactoryField } from '@/components/features/manufacturing-intelligence/ScenarioFactoryField';
 import { SelectedFacesList } from '@/components/features/manufacturing-intelligence/SelectedFacesList';
@@ -165,6 +168,7 @@ import { ConciseNote } from '@/components/ui/concise-note';
 import { ArrowLeft, Maximize2, Minimize2, ChevronDown, ChevronRight, AlertCircle, GripVertical, GripHorizontal, Calculator, Loader2, Activity, Edit, X, Search, Database, Zap, XCircle, AlertTriangle, Info, CheckCircle2 } from '@/components/ui/icons';
 import { ListSkeleton } from '@/components/ui/loading-skeleton';
 import { modelViewerMessage } from '@/lib/cad-uploads/model-viewer-message';
+import { DrawingModelPanel } from '@/components/features/workspace/DrawingModelPanel';
 import { calculationOfLine, calculationOfRecord, calculatorChangedSince, NO_CALCULATION, seedOfCalculation, tracedLineOf, type LineCalculation } from '@/lib/calculators/calculator-run';
 import { additiveSectionTitle } from '@/lib/costing/additive-view';
 import { isHydroformingItem } from '@/lib/costing/hydroforming-view';
@@ -177,9 +181,11 @@ import { costedGrade, partProcessGroup, appliedRouteIsStale, lastApplyError, der
 import { IM_MACHINE_CLASSES, cuttingMachineClassesFromRoutes, cuttingMachineClassToRouteId, orderingWarnings } from '@/lib/features/route-machine-classes';
 import { type FeatureMetadata, severityClass, buildFeatureMetadata } from '@/lib/features/feature-metadata';
 import { Mark } from '@/components/ui/status-mark';
-import { useApplyScenario, type ScenarioApplicationResult } from '@/lib/api/hooks/useApplyScenario';
+import { costGeometryText } from '@/lib/api/drawing-models';
+import { useApplyScenario, type AppliedScenarioState, type ScenarioApplicationResult } from '@/lib/api/hooks/useApplyScenario';
 import { useMachiningNeed } from '@/lib/api/hooks/useFeatureTolerances';
 import { useMHRPickerRows, useMHRRecord, useMHRRegions } from '@/lib/api/hooks/useMHR';
+import { partSetupSeconds } from '@/lib/cam/nc-programs';
 import { routeMachineDrift } from '@/lib/costing/applied-route';
 import { isMultiSpindleItem } from '@/lib/costing/multi-spindle-view';
 import { isRollFormingItem } from '@/lib/costing/roll-forming-view';
@@ -188,7 +194,7 @@ import { isTwoModelPart } from '@/lib/costing/two-model-view';
 import { hasDfmRiskFactor } from '@/lib/dfm/hasRiskFactor';
 import { FACES_IN_NO_FEATURE_COLOR, facesInNoFeature, facesInNoFeatureHighlight } from '@/lib/features/faces-in-no-feature';
 import { featureOperations, operationsLabel } from '@/lib/features/feature-operations';
-import { isRightTabShown, rightTabsFor, type RightTabKey } from '@/lib/features/mi-right-tabs';
+import { isRightTabShown, rightTabLabel, rightTabOfPart, rightTabsFor, rightTabsOfPart, type RightTabKey } from '@/lib/features/mi-right-tabs';
 import {
   completedPicks, instancePicks, isFacePick, isPicksHighlight, looseFacesLike, loosePickedFaces, picksHighlight, picksKey as keyOfPicks, picksOfHighlight,
   toggleGroup, togglePick, unpickedInstances, type ModelPick,
@@ -678,6 +684,7 @@ function CostSummaryTab({
   // meantime, which put an operation list and a total cycle time on screen for a
   // scenario that had never been applied.
   const isScenarioReady = cost.scenarioReady !== false;
+  const costedFrom = costGeometryText((item.scenarioOverrides?.['appliedScenario'] as AppliedScenarioState | undefined)?.geometry);
 
   const sym = cost.currencySymbol ?? '$';
   const showUsd = (cost.currency ?? 'INR') !== 'USD';
@@ -830,6 +837,12 @@ function CostSummaryTab({
             )}
           </div>
           <p className="text-xs text-muted-foreground mt-0.5">1 pc · batch {cost.batchSize}</p>
+          {/* Where the geometry behind this saved cost came from, as recorded when it was applied */}
+          {isScenarioReady && costedFrom && (
+            <p data-testid="cost-geometry" title={costedFrom.detail} className={cn('text-xs mt-0.5', costedFrom.attention ? 'text-amber-700 dark:text-amber-400' : 'text-muted-foreground')}>
+              {costedFrom.text}
+            </p>
+          )}
           {isScenarioReady && <QuoteValidationNote validation={cost.validation} />}
           {isScenarioReady && cost.costStatus === 'incomplete' && !!cost.incompleteProcesses?.length && (
             <p className="text-[10px] text-destructive mt-0.5 max-w-[220px]">
@@ -7404,51 +7417,45 @@ function AnalysisTabsPanel({
   onShowEvidence?: (evidence: CadEvidence | null) => void;
   activeEvidenceLabel?: string | null;
 }) {
-  const tab = activeTab;
+  // A part with only a drawing has no model to program from: the CAM tab is its Drawing tab, which also holds its design guidance and
+  // validation, so it has no Validation tab.
+  const drawingOnly = !item.file3dPath && !item.fileStepPath && !!item.file2dPath;
+  const tab = rightTabOfPart(activeTab, drawingOnly);
   const setTab = onTabChange;
   // Same fix as SustainabilityTab — omitting location silently defaulted to
   // 'USA' (useCostSummary's own fallback), running a second, wasted full
   // cost computation on every load/Apply regardless of the real Digital
   // Factory. `factory` is already a real prop on this component.
-  const { data: summaryForPartTab } = useCostSummary(item.id, batchSize, factory);
+  const { data: summaryForPartTab, isPending: summaryPending } = useCostSummary(item.id, batchSize, factory);
   // What this part is actually being priced at, read back from the engine.
   // Panels below that need a definite quantity (an RFQ volume) get this rather
   // than a number this component chose.
   const effBatchSize = batchSize ?? summaryForPartTab?.resolvedInputs.batchSize ?? null;
+  // The design guidance panels, then the validation checks (cost, DFM, drawing against CAD) under them.
+  const guidance = (
+    <>
+      <PartDesignGuidance
+        itemId={item.id}
+        features={fg?.feature_graph_v2?.features ?? []}
+        operations={operationCosts(summaryForPartTab?.processLines ?? []).map((o) => ({ operation: o.operation, process: o.process, timeSec: o.timeSec, count: o.count }))}
+        onSelectHighlight={onSelectHighlight}
+      />
+      <section aria-label="Validation" className="border-t border-border">
+        <h2 className="px-3 pt-3 text-xs font-semibold tracking-wide">Validation</h2>
+        <ValidationTab fg={fg} item={item} file3dUrl={file3dUrl ?? null} onFile3dUrlExpired={onFile3dUrlExpired}
+          batchSize={batchSize} factory={factory} onSelectHighlight={onSelectHighlight} />
+      </section>
+    </>
+  );
 
   return (
-    <div className="flex flex-col h-full">
-      {/* Tab bar — wraps to 2 rows so all tabs stay visible at any panel width */}
-      <div className="flex flex-wrap border-b shrink-0 bg-muted/20">
-        {SHOWN_RIGHT_TABS.map(({ key, label }) => (
-          <button key={key} onClick={() => { setTab(key); }}
-            className={`px-2.5 py-1.5 text-[11px] font-medium border-b-2 whitespace-nowrap transition-colors ${
-              tab === key ? 'border-primary/40 text-primary dark:text-primary bg-background' : 'border-transparent text-muted-foreground hover:text-foreground hover:bg-muted/40'
-            }`}>{label}</button>
-        ))}
-      </div>
-
-      <div className="flex-1 overflow-y-auto min-h-0">
+    <RightTabs value={tab} onChange={setTab}
+      tabs={rightTabsOfPart(SHOWN_RIGHT_TABS, drawingOnly).map((shown) => ({ key: shown.key, label: rightTabLabel(shown, drawingOnly) }))}>
         {tab === 'part_summary' && (
           <PartSummaryTab itemId={item.id} uncostedOperations={summaryForPartTab?.uncostedOperations ?? []} />
         )}
 
-        {tab === 'design_guidance' && (
-          <PartDesignGuidance
-            itemId={item.id}
-            features={fg?.feature_graph_v2?.features ?? []}
-            operations={operationCosts(summaryForPartTab?.processLines ?? []).map((o) => ({ operation: o.operation, process: o.process, timeSec: o.timeSec, count: o.count }))}
-            onSelectHighlight={onSelectHighlight}
-          />
-        )}
-        {/* The validation checks (cost, DFM, drawing against CAD) are part of the design guidance: one tab, the guidance panels first and the checks under them. */}
-        {tab === 'design_guidance' && (
-          <section aria-label="Validation" className="border-t border-border">
-            <h2 className="px-3 pt-3 text-xs font-semibold tracking-wide">Validation</h2>
-            <ValidationTab fg={fg} item={item} file3dUrl={file3dUrl ?? null} onFile3dUrlExpired={onFile3dUrlExpired}
-              batchSize={batchSize} factory={factory} onSelectHighlight={onSelectHighlight} />
-          </section>
-        )}
+        {tab === 'design_guidance' && guidance}
 
         {tab === 'cost' && (
           <CostSummaryTab item={item} batchSize={batchSize} factory={factory} fg={fg} onShowEvidence={onShowEvidence} activeEvidenceLabel={activeEvidenceLabel} addProcessRequest={addProcessRequest} />
@@ -7470,13 +7477,22 @@ function AnalysisTabsPanel({
         )}
 
         {/* CAM: the part's toolpaths generated from its own 3D model (and any uploaded NC program), each timed as the machine runs it,
-            with the first setup played on the model. Changes no cost. */}
+            with the first setup played on the model. Changes no cost. A part with only a drawing shows what the drawing gives instead. */}
         {tab === 'cam' && (
-          ['milled', 'turned', 'mill_turn', 'forged'].includes(summaryForPartTab?.family ?? item.familyClassification ?? '') ? (
+          drawingOnly ? (
+            <>
+              <DrawingPartPanel itemId={item.id} lines={summaryForPartTab?.processLines ?? []} timing={summaryPending}
+                measure={item.itemType === 'child_part' ? item.featureGraph?.summary?.drawingMeasure : undefined}
+                densityKgM3={summaryForPartTab?.blankSpec?.densityKgM3 ?? null} materialName={item.materialGrade ?? item.material ?? null}
+                enteredWeightKg={Number(item.scenarioOverrides?.['finishedWeightKg']) > 0 ? Number(item.scenarioOverrides?.['finishedWeightKg']) : null} />
+              <div className="border-t border-border">{guidance}</div>
+            </>
+          ) : ['milled', 'turned', 'mill_turn', 'forged'].includes(summaryForPartTab?.family ?? item.familyClassification ?? '') ? (
             <div className="p-3">
-              <NcProgramsSection itemId={item.id} onToolpath={onToolpath} autoGenerate fromDrawing={!item.file3dPath && !item.fileStepPath && !!item.file2dPath}
+              <NcProgramsSection itemId={item.id} onToolpath={onToolpath} autoGenerate
                 routeSetups={fmtSetups(summaryForPartTab?.setupCount, summaryForPartTab?.setupsByMachine)}
-                routeMachines={summaryForPartTab?.setupsByMachine ?? null} />
+                routeMachines={summaryForPartTab?.setupsByMachine ?? null}
+                partSetupS={partSetupSeconds(summaryForPartTab?.processLines)} />
             </div>
           ) : (
             <p className="p-3 text-xs text-muted-foreground">CAM toolpaths are for machined parts: this part&apos;s process is not machining.</p>
@@ -7505,8 +7521,7 @@ function AnalysisTabsPanel({
           />
         )}
 
-      </div>
-    </div>
+    </RightTabs>
   );
 }
 
@@ -8234,6 +8249,7 @@ function GeometricCostDriversPanel({
       {/* Design / DFM tab */}
       {tab === 'design' && (
         <div className="flex-1 overflow-y-auto min-h-0">
+          <DfmReportPanel itemId={item.id} />
           <DesignGuidanceTab fg={fg} plastic={isIM ? { itemId: item.id, onSelectHighlight } : undefined} machining={family === 'forged' ? { itemId: item.id, process: 'forging', onSelectHighlight } : machiningFeatures.length > 0 ? { itemId: item.id, process: 'machining', onSelectHighlight } : undefined} />
         </div>
       )}
@@ -8267,10 +8283,11 @@ export default function ManufacturingIntelligencePage() {
   const [file3dUrlRetryToken, setFile3dUrlRetryToken] = useState(0);
   const [file2dUrl, setFile2dUrl] = useState<string | null>(null);
   const [chosenViewerTab, setViewerTab] = useState<'3d' | '2d'>('3d');
-  // A part with only its 2D drawing has no 3D model to show (none is made from a drawing): the viewer shows the drawing alone.
+  // A part with only its 2D drawing has no 3D model of its own. A PDF drawing has the solid built from its printed sizes on the 3D tab
+  // (DrawingModelPanel: its build, what an engineer must check, its approval); a picture of a drawing has none: the viewer shows it alone.
   const drawingOnly = !!item && !item.file3dPath && !!item.file2dPath && item.itemType === 'child_part';
-  const viewerTab: '3d' | '2d' = drawingOnly ? '2d' : chosenViewerTab;
-  const drawingMeasure = drawingOnly ? item.featureGraph?.summary?.drawingMeasure : undefined;
+  const drawingOnlyPdf = drawingOnly && /\.pdf$/i.test(item.file2dPath ?? '');
+  const viewerTab: '3d' | '2d' = drawingOnly && !drawingOnlyPdf ? '2d' : chosenViewerTab;
   const [file2dFailed, setFile2dFailed] = useState(false);
   // The drawing is downloaded only once someone looks at it (the 2D tab, or at
   // once when there is no 3D model to show instead), then kept for this item
@@ -9305,6 +9322,8 @@ export default function ManufacturingIntelligencePage() {
 
       {/* The analysis starts by itself: this says where it stands */}
       <AnalysisStatusChip itemId={item.id} />
+      {/* Where the part's geometry comes from: its CAD model, a model built from its drawing, or the drawing alone */}
+      <GeometryStateChip itemId={item.id} />
 
       {isInjectionMolded && (
         <button
@@ -9540,7 +9559,7 @@ export default function ManufacturingIntelligencePage() {
                         </span>
                         {facesInNoFeatureToggle}
                         {/* 3D / 2D tab pills — right-aligned, only shown when the part has both a 3D model and a 2D drawing */}
-                        {item.file2dPath && !drawingOnly && (
+                        {item.file2dPath && (!drawingOnly || drawingOnlyPdf) && (
                           <div className="flex items-center gap-0.5 shrink-0">
                             <button
                               type="button"
@@ -9570,11 +9589,6 @@ export default function ManufacturingIntelligencePage() {
                     </PanelHeader>
                     {facesInNoFeatureHint}
                     <div className="relative flex-1 overflow-hidden min-h-0 bg-muted/10 [&>div]:min-h-0">
-                      {drawingMeasure && file2dUrl && (
-                        <div className="absolute bottom-3 right-3 top-3 z-10 flex items-end">
-                          <DrawingMeasureCard measure={drawingMeasure} densityKgM3={partCost?.blankSpec?.densityKgM3 ?? null} materialName={item.materialGrade ?? item.material ?? null} />
-                        </div>
-                      )}
                       {viewerTab === '3d' ? (
                         file3dUrl ? (
                           <ModelViewer key={file3dUrl} fileUrl={file3dUrl}
@@ -9620,6 +9634,8 @@ export default function ManufacturingIntelligencePage() {
                             flatPatternPierceCount={item.pierceCount}
                             flatPatternAreaMm2={item.flatPatternAreaMm2}
                           />
+                        ) : drawingOnlyPdf ? (
+                          <DrawingModelPanel item={item} />
                         ) : !item.file3dPath && item.itemType !== 'child_part' ? (
                           // An assembly has no model of its own: it is shown from the models of its parts, with explode and selection.
                           <AssemblyViewer bomId={item.bomId} assemblyId={item.id} highlightedIds={componentIdsUnder(selectedNodeId ? findNode(tree, selectedNodeId) : null)} onPickPart={(itemIds) => { const row = findComponentNode(tree, itemIds); if (row) handleTreeSelect(row); }} />

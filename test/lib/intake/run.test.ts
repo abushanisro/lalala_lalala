@@ -114,6 +114,28 @@ describe("runIntake", () => {
     expect(events.map(e => e.detail)).toContain("Measuring the part from its drawing's sizes for Machining");
   });
 
+  it("starts building the solid of a part costed from its PDF drawing after its cost, and says the part is costed from it once it checks out", async () => {
+    const s = server();
+    s.api.buildModel = id => { s.calls.push(`build model ${id}`); return Promise.resolve({ status: "building" }); };
+    const { result } = await run(plan({ parts: [drawn("ring.pdf")] }), s, ["ring.pdf"]);
+    expect(s.calls.at(-1)).toBe("build model I1");
+    expect(s.calls.indexOf("build model I1")).toBeGreaterThan(s.calls.findIndex(c => c.startsWith("apply I1")));
+    expect(result.parts[0]?.detail).toContain("A 3D model is tried from its drawn lines and printed sizes (see the preview, which also says when none can be built): the part is costed from the model once it checks out against the drawing, or an engineer approves it.");
+    expect(result.parts[0]?.detail).not.toContain("no 3D model is made");
+  });
+
+  it("never builds a solid from a picture of a drawing, and says no model is made when the build cannot start", async () => {
+    const s = server();
+    s.api.buildModel = id => { s.calls.push(`build model ${id}`); return Promise.reject(new Error("budget")); };
+    const picture = await run(plan({ parts: [drawn("a.png")] }), s, ["a.png"]);
+    expect(s.calls).not.toContain("build model I1");
+    expect(picture.result.parts[0]?.detail).toContain("no 3D model is made");
+    const t = server();
+    t.api.buildModel = () => Promise.reject(new Error("budget"));
+    const refused = await run(plan({ parts: [drawn("ring.pdf")] }), t, ["ring.pdf"]);
+    expect(refused.result.parts[0]?.detail).toContain("no 3D model is made");
+  });
+
   it("says with the cost that the overall size is an estimate, when the drawing did not state it", async () => {
     const s = server();
     const { result } = await run(plan({ parts: [drawn("a.png", { sizeEstimated: true })] }), s, ["a.png"]);
@@ -609,6 +631,39 @@ describe("a zip planned before anything was created, on Create", () => {
     };
     return s;
   }
+
+  /** A server that keeps a part's scenario when asked (PUT /bom-items/:id/scenario), told as one more call. */
+  const keeping = (s: ReturnType<typeof server>, refuse = false) => {
+    s.api.keepScenario = (id, scenario) => {
+      s.calls.push(`keep ${id} ${scenario.location} ${scenario.materialGrade} vol ${scenario.annualVolume ?? "-"} life ${scenario.productionLifeYears ?? "-"}${"route" in scenario ? " WITH A ROUTE" : ""}`);
+      return refuse ? Promise.reject(new Error("not just now")) : Promise.resolve(null);
+    };
+    return s;
+  };
+
+  it("keeps what was decided for each part of a CAD file with the part before its analysis: the material, the quantity and the place are the part's whatever the analysis does", async () => {
+    const s = keeping(approving("analyse F1"));
+    const { result } = await run(planned(), s, ["liner.zip"]);
+    expect(s.calls.slice(5)).toEqual([
+      "group S1 Die Casting", "keep S1 India Generic Aluminum, AA 380 vol 5000 life 5", "analyse S1", "apply S1 India auto Generic Aluminum, AA 380 vol 5000 batch - life 5",
+      // Its analysis fails: the part is not costed, and it already holds what was decided for it.
+      "group F1 Machining", "keep F1 India Aluminum, ANSI 6061 vol 5000 life 5", "analyse F1",
+    ]);
+    expect(result.parts.map(p => p.costed)).toEqual([true, false]);
+  });
+
+  it("costs the part all the same when its scenario could not be kept first: the costing writes it", async () => {
+    const s = keeping(approving(), true);
+    const { result } = await run(planned(), s, ["liner.zip"]);
+    expect(result.parts.map(p => p.costed)).toEqual([true, true]);
+    expect(s.calls.filter(call => call.startsWith("apply"))).toHaveLength(2);
+  });
+
+  it("keeps the scenario of a part made from a drawing and its model before that part's analysis too", async () => {
+    const s = keeping(server());
+    await run(plan(), s);
+    expect(s.calls.slice(4)).toEqual(["group I1 Machining", "keep I1 India Aluminum, ANSI 6061 vol 5000 life -", "analyse I1", "apply I1 India auto Aluminum, ANSI 6061 vol 5000 batch -"]);
+  });
 
   it("puts the read file in the BOM instead of importing it again, and costs every part as the plan says, the assembly by its parts", async () => {
     const s = approving();

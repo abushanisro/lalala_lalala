@@ -1,6 +1,7 @@
 import { closestStockPrice, machiningStockPriceForm, REFERENCE_STOCK_PRICE_LOCATION, STOCK_PRICE_FORMS, stockPriceOfForm, type StockPrice, type StockPriceForm, type StockPriceRow } from '../costing/machining/stock-price';
 import { isFamilyOffered, isProcessGroupOffered, offeredCostedProcessGroups, parseOfferedProcessGroups, processGroupOfFamily, type OfferedProcessGroups } from '../costing/shared/core/offered-process-groups';
 import type { MaterialClampProperties } from '../costing/plastic-molding/clamp-force';
+import { CallerTtlCache } from '../../../common/cache/caller-ttl-cache';
 import { Injectable } from '@nestjs/common';
 import { DatabaseService } from '../../../common/database/database.service';
 import type { RateSnapshot } from '../../../common/exchange-rate/exchange-rate.service';
@@ -119,6 +120,20 @@ interface MaterialGroupRow {
 /** The family of a part whose chosen Process has no cost model: no engine prices it. */
 export const UNCOSTED_PROCESS_FAMILY = 'unknown';
 
+/** A designation with what separates its parts taken out: "Ti 6Al 4V" and "Ti-6Al-4V" are both TI6AL4V (material_aliases' own rule). */
+const designationKey = (text: string): string => text.toUpperCase().replace(/[\s-]/g, '');
+
+/**
+ * Whether `grade` is the designation a material is named by, whatever separates its parts. A material's name is its kind and its
+ * designation, after a comma ("Titanium, Ti-6Al-4V"): the grade is that material's when it is the whole name or the designation, and
+ * not when it is only part of one ("Ti-6Al-4V" is not "Ti-6Al-4V ELI").
+ */
+export function isDesignationOf(grade: string, materialName: string | null | undefined): boolean {
+  const key = designationKey(grade);
+  if (!key || !materialName) return false;
+  return designationKey(materialName) === key || materialName.split(',').some((part) => designationKey(part) === key);
+}
+
 @Injectable()
 export class MaterialResolutionService {
   // Cached per-process, not per-request: migration 619 adds raw_materials.
@@ -153,20 +168,23 @@ export class MaterialResolutionService {
     return this.materialImColumnsAvailable;
   }
 
-  // Stock-form prices for one location (material_stock_prices, migration 833).
-  // Reference data, cached per location; a read error (e.g. before 833 runs)
-  // is not cached and leaves no stock price.
-  private stockPrices = new Map<string, StockPriceRow[]>();
-  private async loadStockPrices(client: ReturnType<DatabaseService['getClient']>, location: string): Promise<StockPriceRow[]> {
-    const hit = this.stockPrices.get(location);
-    if (hit) return hit;
-    const { data, error } = await client.from('material_stock_prices')
-      .select('raw_material_name, stock_form, location, price_per_kg, currency_code, source')
-      .eq('location', location).not('raw_material_name', 'is', null);
-    if (error) return [];
-    const rows = (data ?? []) as StockPriceRow[];
-    this.stockPrices.set(location, rows);
-    return rows;
+  // Stock-form prices for one location (material_stock_prices, migration 833). Read through the caller's row-level security, so kept per
+  // caller (the token's `sub`), never one result for everyone; short-lived and bounded, because the location is a string the request
+  // names (an unbounded map keyed by it would grow with every new spelling). A read error (e.g. before 833 runs) is not kept and leaves no
+  // stock price.
+  private readonly stockPrices = new CallerTtlCache(10 * 60_000, 200);
+  private async loadStockPrices(accessToken: string, client: ReturnType<DatabaseService['getClient']>, location: string): Promise<StockPriceRow[]> {
+    try {
+      return await this.stockPrices.get(accessToken, location, async () => {
+        const { data, error } = await client.from('material_stock_prices')
+          .select('raw_material_name, stock_form, location, price_per_kg, currency_code, source')
+          .eq('location', location).not('raw_material_name', 'is', null);
+        if (error) throw new Error(error.message);
+        return (data ?? []) as StockPriceRow[];
+      });
+    } catch {
+      return [];
+    }
   }
 
   /**
@@ -178,7 +196,7 @@ export class MaterialResolutionService {
     accessToken: string, location: string, form: StockPriceForm, materialType: string,
   ): Promise<{ material: string; densityKgM3: number; pricePerKgUsd: number; source: string } | null> {
     const client = this.databaseService.getClient(accessToken);
-    const rows = (await this.loadStockPrices(client, location)).filter((r) => r.stock_form === form && r.currency_code === 'USD' && Number(r.price_per_kg) > 0);
+    const rows = (await this.loadStockPrices(accessToken, client, location)).filter((r) => r.stock_form === form && r.currency_code === 'USD' && Number(r.price_per_kg) > 0);
     const names = [...new Set(rows.map((r) => r.raw_material_name).filter((n): n is string => !!n))];
     if (names.length === 0) return null;
     const { data, error } = await client.from('raw_materials').select('grade, material_type, density_kg_m3, density').in('grade', names).order('material_group').order('id');
@@ -204,29 +222,36 @@ export class MaterialResolutionService {
   }
 
   // The material type and density of the materials a location prices as stock, by their stock price name (raw_materials.grade): what
-  // the closest-material rule compares (closestStockPrice). Reference data, cached per location; none for the reference's own location.
-  private stockPriceMaterials = new Map<string, Map<string, { materialType: string | null; densityKgM3: number | null }>>();
-  private async loadStockPriceMaterials(client: ReturnType<DatabaseService['getClient']>, location: string, rows: readonly StockPriceRow[]) {
-    const hit = this.stockPriceMaterials.get(location);
-    if (hit) return hit;
+  // the closest-material rule compares (closestStockPrice). Read through the caller's row-level security, so an organization's own
+  // materials are part of what comes back: kept per caller (a signed-in user's token names them), never one result for everyone, and
+  // bounded. None for the reference's own location.
+  private readonly stockPriceMaterials = new CallerTtlCache(10 * 60_000, 200);
+  private async loadStockPriceMaterials(
+    accessToken: string, client: ReturnType<DatabaseService['getClient']>, location: string, rows: readonly StockPriceRow[],
+  ): Promise<Map<string, { materialType: string | null; densityKgM3: number | null }>> {
     const names = [...new Set(rows.map((r) => r.raw_material_name).filter((n): n is string => !!n))];
-    const out = new Map<string, { materialType: string | null; densityKgM3: number | null }>();
-    if (location === REFERENCE_STOCK_PRICE_LOCATION || names.length === 0) return out;
-    // A grade has a row in several process groups; the one read is the general catalog's (the row that prices India, cost_india), then
-    // the first group by name, so the same inputs always compare the same values.
-    const { data, error } = await client.from('raw_materials').select('grade, material_type, density_kg_m3, density, cost_india, material_group')
-      .in('grade', names).order('material_group').order('id');
-    if (error) return out;
-    type Row = { grade: string | null; material_type: string | null; density_kg_m3: unknown; density: unknown; cost_india: unknown };
-    const general = (r: Row) => Number(r.cost_india) > 0;
-    for (const r of ((data ?? []) as Row[]).sort((a, b) => Number(general(b)) - Number(general(a)))) {
-      const key = r.grade?.toLowerCase();
-      const density = Number(r.density_kg_m3) > 0 ? Number(r.density_kg_m3) : Number(r.density) > 0 ? Number(r.density) * 1000 : null;
-      if (!key || out.has(key) || density == null) continue;
-      out.set(key, { materialType: r.material_type ?? null, densityKgM3: density });
+    if (location === REFERENCE_STOCK_PRICE_LOCATION || names.length === 0) return new Map();
+    try {
+      return await this.stockPriceMaterials.get(accessToken, location, async () => {
+        const out = new Map<string, { materialType: string | null; densityKgM3: number | null }>();
+        // A grade has a row in several process groups; the one read is the general catalog's (the row that prices India, cost_india), then
+        // the first group by name, so the same inputs always compare the same values.
+        const { data, error } = await client.from('raw_materials').select('grade, material_type, density_kg_m3, density, cost_india, material_group')
+          .in('grade', names).order('material_group').order('id');
+        if (error) throw new Error(error.message); // a failed read is not kept
+        type Row = { grade: string | null; material_type: string | null; density_kg_m3: unknown; density: unknown; cost_india: unknown };
+        const general = (r: Row) => Number(r.cost_india) > 0;
+        for (const r of ((data ?? []) as Row[]).sort((a, b) => Number(general(b)) - Number(general(a)))) {
+          const key = r.grade?.toLowerCase();
+          const density = Number(r.density_kg_m3) > 0 ? Number(r.density_kg_m3) : Number(r.density) > 0 ? Number(r.density) * 1000 : null;
+          if (!key || out.has(key) || density == null) continue;
+          out.set(key, { materialType: r.material_type ?? null, densityKgM3: density });
+        }
+        return out;
+      });
+    } catch {
+      return new Map();
     }
-    this.stockPriceMaterials.set(location, out);
-    return out;
   }
 
   private async checkMaterialCureTimeColumnAvailable(client: ReturnType<DatabaseService['getClient']>): Promise<boolean> {
@@ -487,6 +512,28 @@ export class MaterialResolutionService {
         return true;
       });
       if (data.length) stage = 'exact';
+    }
+    // The grade as a designation, whatever separates its parts: "Ti 6Al 4V" is the "Ti-6Al-4V" of "Titanium, Ti-6Al-4V", and
+    // "17 4PH" the "17-4PH" of "Stainless Steel, 17-4PH". The literal match above finds neither, and the word search below drops
+    // words under three letters, so a designation written with spaces matched nothing and the part had no material price.
+    // The rows holding the grade's words in order are fetched, and of them only those one of whose names is that designation.
+    if (!data?.length) {
+      const words = g.split(/[\s-]+/).filter(Boolean);
+      if (words.length > 1 && /\d/.test(g)) {
+        const inOrder = `%${words.map(escapeLikePattern).join('%')}%`;
+        const [byGrade, byName] = await Promise.all([
+          client.from('raw_materials').select(selectCols).ilike('grade', inOrder).order('id').limit(200),
+          client.from('raw_materials').select(selectCols).ilike('name', inOrder).order('id').limit(200),
+        ]);
+        const seen = new Set<string>();
+        data = [...(byGrade.data ?? []), ...(byName.data ?? [])].filter((r) => {
+          const row = r as unknown as { id: string; grade?: string | null; name?: string | null };
+          if (seen.has(row.id) || !(isDesignationOf(g, row.grade) || isDesignationOf(g, row.name))) return false;
+          seen.add(row.id);
+          return true;
+        });
+        if (data.length) stage = 'exact';
+      }
     }
     if (stage === 'exact' && data && data.length > 1) {
       const familyGroups = await this.materialGroupsForFamily(client, family);
@@ -893,11 +940,11 @@ export class MaterialResolutionService {
           // A machined part is priced on the stock it is cut from: the stock-form
           // price at this location when one is on file (stock-price.ts), converted
           // at today's FX snapshot; else the material's raw_materials price.
-          const locationStockPrices = await this.loadStockPrices(client, location);
+          const locationStockPrices = await this.loadStockPrices(accessToken, client, location);
           // A material the location's stock prices do not hold, where they are a partial copy of the reference's (India): its closest
           // material's price in the same form, named (closestStockPrice).
           const own = { name: best.materialGrade, grade: best.material, materialGroup: best.materialGroup, materialType: best.materialType, densityKgM3: best.densityKgM3 };
-          const properties = await this.loadStockPriceMaterials(client, location, locationStockPrices);
+          const properties = await this.loadStockPriceMaterials(accessToken, client, location, locationStockPrices);
           // The material's own price at the location (its raw_materials row) is its own: a closest material's stock price is borrowed
           // only where the material has none (user decision 2026-12-04, "India accurate cost": 6061 was priced as 7020).
           const hasOwnLocationPrice = rawMaterialPricePerKg(best.locCost, locCurrencyCode, rates) != null

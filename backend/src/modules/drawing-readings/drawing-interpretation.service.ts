@@ -1,9 +1,11 @@
 import { BadGatewayException, ForbiddenException, Injectable } from '@nestjs/common';
 
+import type { DrawingDocument } from './drawing-document';
 import {
   DRAWING_INTERPRETATION_SCHEMA, DRAWING_INTERPRETATION_SYSTEM, DrawingInterpretationError, interpretationFromAi, sheetDigest,
-  type DrawingInterpretation, type DrawingSheet,
+  type DrawingInterpretation, type DrawingSheet, type ReadSheet,
 } from './drawing-interpretation';
+import { classedPages } from './drawing-pages.engine';
 import { drawingFileKind } from './drawing-reading';
 import { DRAWING_READING_MODEL, drawingBlock } from './drawing-readings.service';
 import { AI_FILES_NOT_SENT, AiBudgetService, type AiCaller } from '../../common/ai/ai-budget.service';
@@ -24,6 +26,7 @@ const SHEET_TIMEOUT_MS = 60_000;
  */
 @Injectable()
 export class DrawingInterpretationService {
+
   constructor(private readonly ai: AiBudgetService) {}
 
   /** The sheet as the cad-engine reads it (POST /drawing/sheet). */
@@ -37,13 +40,22 @@ export class DrawingInterpretationService {
     return response.data;
   }
 
-  async interpret(file: { buffer: Buffer }, caller: AiCaller): Promise<DrawingInterpretationResult> {
+  /**
+   * Every page of the drawing classed (POST /drawing/document), or null: the file is no PDF, or the engine could not say (an engine
+   * from before the route answers 404). A build goes on without the record; what is not known of the other sheets is then not blank.
+   */
+  async documentOf(pdf: Buffer): Promise<DrawingDocument | null> {
+    return classedPages(pdf);
+  }
+
+  /** The interpretation and the sheet it names (the solid is built from both); `sheet` is null when the drawing is not a vector PDF. */
+  async interpretSheet(file: { buffer: Buffer }, caller: AiCaller): Promise<{ result: DrawingInterpretationResult; sheet: ReadSheet | null }> {
     // A solid is never built from a picture of a drawing: only a vector PDF's own sizes can be pointed at.
     if (drawingFileKind(file.buffer) !== 'pdf') {
-      return { status: 'not_vector', reason: 'The drawing is a picture, not a PDF: a solid is built only from a vector PDF drawing.', sheetVersion: null };
+      return { result: { status: 'not_vector', reason: 'The drawing is a picture, not a PDF: a solid is built only from a vector PDF drawing.', sheetVersion: null }, sheet: null };
     }
     const sheet = await this.sheetOf(file.buffer);
-    if (sheet.status !== 'ok') return { status: 'not_vector', reason: sheet.reason, sheetVersion: sheet.version };
+    if (sheet.status !== 'ok') return { result: { status: 'not_vector', reason: sheet.reason, sheetVersion: sheet.version }, sheet: null };
     if (!this.ai.filesMaySend()) {
       throw new ForbiddenException({ code: 'AI_FILES_NOT_AUTHORIZED', message: `${AI_FILES_NOT_SENT} The drawing's sheet was read here; its views and features need the AI to be named.` });
     }
@@ -70,9 +82,12 @@ export class DrawingInterpretationService {
         throw error;
       }
       return {
-        status: 'interpreted', model: DRAWING_READING_MODEL,
-        sheet: { version: sheet.version, views: sheet.views.length, tokens: sheet.tokens.length, dimensions: sheet.dimensions.length },
-        interpretation,
+        result: {
+          status: 'interpreted', model: DRAWING_READING_MODEL,
+          sheet: { version: sheet.version, views: sheet.views.length, tokens: sheet.tokens.length, dimensions: sheet.dimensions.length },
+          interpretation,
+        },
+        sheet,
       };
     } finally {
       session.close();

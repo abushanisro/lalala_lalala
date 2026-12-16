@@ -1,8 +1,7 @@
-import { UnprocessableEntityException } from '@nestjs/common';
+import { NotFoundException, UnprocessableEntityException } from '@nestjs/common';
 
 import { cadEngineHttp } from '../../../common/resilience/engine-http';
-import type { DrawingReadingView } from '../../../modules/bom-items/services/feature-tolerance.service';
-import { DRAWING_PREFIX, GENERATED_PREFIX, NcProgramService } from '../../../modules/bom-items/services/nc-program.service';
+import { GENERATED_PREFIX, NcProgramService } from '../../../modules/bom-items/services/nc-program.service';
 
 jest.mock('../../../common/resilience/engine-http', () => ({
   ...jest.requireActual<Record<string, unknown>>('../../../common/resilience/engine-http'), cadEngineHttp: { post: jest.fn() },
@@ -44,7 +43,7 @@ function fakeDb(tables: Record<string, unknown>, writes: { table: string; op: st
   return { getUserClient: () => client, getPrivilegedClient: () => client };
 }
 
-function service(opts: { item?: Record<string, unknown>; machine?: Record<string, unknown>; lines?: unknown[]; machines?: Record<string, unknown>; earlier?: { id: string; file_name?: string; storage_path?: string }[]; reading?: Partial<DrawingReadingView> | null }) {
+function service(opts: { item?: Record<string, unknown>; machine?: Record<string, unknown>; lines?: unknown[]; machines?: Record<string, unknown>; earlier?: { id: string; file_name?: string; storage_path?: string }[] }) {
   const writes: { table: string; op: string; value?: unknown }[] = [];
   const item = { bomId: 'bom-1', fileStepPath: 'org/project/bom-items/item-1/3d/part.step', familyClassification: 'milled', materialGrade: 'Aluminium 6061', ...opts.item };
   const bomItems = { findOne: jest.fn(async () => item), getProjectIdForBOM: jest.fn(async () => 'project-1') };
@@ -58,8 +57,7 @@ function service(opts: { item?: Record<string, unknown>; machine?: Record<string
     mhr_records: opts.machines ? { byId: opts.machines } : (opts.machine ?? MILL),
     bom_item_nc_programs: opts.earlier ?? [],
   }, writes);
-  const drawings = { drawingReadingView: jest.fn(async () => (opts.reading === undefined || opts.reading === null ? null : { holes: [], features: [], questions: [], ...opts.reading })) };
-  const svc = new NcProgramService(bomItems as never, files as never, db as never, drawings as never);
+  const svc = new NcProgramService(bomItems as never, files as never, db as never);
   return { svc, writes, files, bomItems };
 }
 
@@ -116,6 +114,18 @@ describe('NC programs generated from a part\'s 3D model', () => {
     expect(post.mock.calls.filter((c) => (c[0] as string).endsWith('/cam/generate'))).toHaveLength(1);
     await svc.generate(input);                                                                     // the first is over: a new one runs
     expect(post.mock.calls.filter((c) => (c[0] as string).endsWith('/cam/generate'))).toHaveLength(2);
+  });
+
+  it('does not hand a generation under way to a caller who cannot open the part', async () => {
+    post.mockImplementation((url: string, form: unknown) => Promise.resolve(url.endsWith('/cam/generate') ? { data: GENERATION } : timesAnswer(form, { total_s: 10 })));
+    const { svc, bomItems } = service({});
+    const owner = svc.generate(input);
+    (bomItems.findOne as jest.Mock).mockImplementation(async (_id: string, userId: string) => {
+      if (userId === 'intruder') throw new NotFoundException('not found');
+      return { bomId: 'bom-1', fileStepPath: 'org/project/bom-items/item-1/3d/part.step', familyClassification: 'milled', materialGrade: 'Aluminium 6061' };
+    });
+    await expect(svc.generate({ ...input, userId: 'intruder' })).rejects.toThrow(NotFoundException);
+    await expect(owner).resolves.toBeDefined();
   });
 
   it('replaces the part\'s earlier generated programs, after the new ones are timed', async () => {
@@ -295,6 +305,27 @@ describe('NC programs generated from a part\'s 3D model', () => {
     await expect(svc.generate(input)).rejects.toThrow("this part's applied route has no CNC mill or lathe");
   });
 
+  it('plans on the new route\'s machine, not the saved cost\'s, when asked to (a part whose family the analysis has just changed)', async () => {
+    const asked: string[] = [];
+    post.mockImplementation((url: string, form: { getBuffer?: () => Buffer }) => {
+      if (url.endsWith('/cam/generate')) asked.push(/name="kind"\r\n\r\n(\w+)/.exec(form.getBuffer ? form.getBuffer().toString('utf8') : '')?.[1] ?? '');
+      return Promise.resolve(url.endsWith('/cam/generate') ? { data: GENERATION } : timesAnswer(form, { total_s: 10 }));
+    });
+    // Its saved cost lines are a lathe's (it was costed as a turned part); the route an Apply would write now is a mill's.
+    const { svc } = service({ lines: [{ mhr_id: 'mhr-lathe', machine_name: 'Old Lathe', machine_class: LATHE.machine_class, cycle_time: 10 }], machines: { 'mhr-lathe': LATHE, 'mhr-route': MILL } });
+    const camMachineOf = jest.fn(async () => 'mhr-route');
+    Object.assign(svc, { moduleRef: { get: () => ({ camStockOf: async () => null, camMachineOf }) } });
+    await svc.generateOnNewRoute(input);
+    expect(asked).toEqual(['mill']);
+    // Left to its saved lines, it is planned on the lathe they name.
+    await svc.generate(input);
+    expect(asked).toEqual(['mill', 'lathe']);
+    // With no route to take a machine from, the saved lines' machine is all there is.
+    camMachineOf.mockResolvedValue(null as never);
+    await svc.generateOnNewRoute(input);
+    expect(asked).toEqual(['mill', 'lathe', 'lathe']);
+  });
+
   it('sends what the drawing asks of the milling (precision), and nothing when it asks nothing', async () => {
     const forms: string[] = [];
     post.mockImplementation(async (url: string, form: unknown) => {
@@ -322,8 +353,11 @@ describe('NC programs generated from a part\'s 3D model', () => {
     expect(forms[0]).not.toMatch(/name="precision"/);
   });
 
-  it('refuses a part with no 3D model and no read drawing, and says what the engine could not do', async () => {
-    await expect(service({ item: { fileStepPath: undefined, file3dPath: undefined } }).svc.generate(input)).rejects.toThrow(/no 3D model and no read drawing/);
+  it('plans nothing for a part with only a drawing (its cycle time comes from the calculators), and says what the engine could not do', async () => {
+    const drawn = service({ item: { fileStepPath: undefined, file3dPath: undefined } });
+    await expect(drawn.svc.generate(input)).rejects.toMatchObject({ status: 400, response: { code: 'no_model_to_program' } });
+    await expect(drawn.svc.generate(input)).rejects.toThrow('This part has only a drawing: its cycle time comes from the calculators. CAM programs are planned from a 3D model.');
+    expect(post).not.toHaveBeenCalled();
     post.mockRejectedValueOnce(Object.assign(new Error('x'), { response: { status: 422, data: { detail: 'the model has no volume' } } }));
     await expect(service({}).svc.generate(input)).rejects.toThrow('Toolpaths could not be generated from this model: the model has no volume');
   });
@@ -339,7 +373,7 @@ describe('a part\'s programs re-timed on each mill its routes are priced on (tim
     const writes: { table: string; op: string; value?: unknown }[] = [];
     const files = { download: jest.fn(() => Promise.resolve(Buffer.from('G1 X1 F100'))) };
     const db = fakeDb({ bom_item_nc_programs: rows, mhr_records: [{ id: MILL_ID, ...machine }] }, writes);
-    return { svc: new NcProgramService({} as never, files as never, db as never, {} as never), writes, files };
+    return { svc: new NcProgramService({} as never, files as never, db as never), writes, files };
   }
 
   it('times each program on the machine, with its top spindle speed, and keeps the time with the program', async () => {
@@ -378,103 +412,52 @@ describe('a part\'s programs re-timed on each mill its routes are priced on (tim
   });
 });
 
-describe('NC programs planned from the 2D drawing of a part with no 3D model', () => {
-  const noModel = { fileStepPath: undefined, file3dPath: undefined };
-  const BLOCK = { kind: 'block' as const, lengthMm: 200, widthMm: 120, heightMm: 40 };
-  const DRAWN = { ...GENERATION, version: 'cam-draw-1', source: 'drawing', programs: [{ name: 'SETUP 1 - TOP', frame: 'drawing', gcode: '%\nO0001\n%\n' }] };
-
-  it('sends the kept form, holes and features to the engine, and keeps each setup timed as an estimate under its own name', async () => {
-    const bodies: unknown[] = [];
-    post.mockImplementation((url: string, body: unknown) => {
-      bodies.push(body);
-      return Promise.resolve(url.endsWith('/cam/generate-from-drawing') ? { data: DRAWN } : timesAnswer(body, { total_s: 90, complete: true }));
-    });
-    const reading = {
-      shape: BLOCK,
-      holes: [{ diameterMm: 6.8, depthMm: 15, count: 4, thread: 'M8', face: 'top' as const }],
-      features: [{ kind: 'pocket' as const, face: null, lengthMm: 60, widthMm: 40, depthMm: 10, through: false, cornerRadiusMm: 5, count: 1, stated: 'pocket 60 x 40 x 10', unsure: false }],
-      questions: [{ question: 'Is the pocket 10 mm deep?', options: [], recommended: 0 }],
-    };
-    const { svc, writes } = service({ item: noModel, reading });
-    await svc.generate(input);
-
-    expect(post.mock.calls.map((c) => (c[0] as string).replace(/^.*(\/cam\/)/, '$1'))).toEqual(['/cam/generate-from-drawing', '/cam/nc-times']);
-    expect(bodies[0]).toMatchObject({
-      form: { kind: 'block', length_mm: 200, width_mm: 120, height_mm: 40 }, material: 'aluminium', max_rpm: 8000,
-      features: [
-        { kind: 'hole', face: 'top', count: 4, diameter_mm: 6.8, depth_mm: 15, thread: { size: 'M8', nominal_mm: 8, pitch_mm: 1.25 } },
-        { kind: 'pocket', face: 'top', count: 1, length_mm: 60, width_mm: 40, depth_mm: 10, corner_radius_mm: 5 },
-      ],
-    });
-    const inserts = writes.filter((w) => w.op === 'insert').map((w) => w.value as { file_name: string; kind: string; result: { generated: { source: string; assumptions: string[] } } });
-    expect(inserts.map((r) => [r.file_name, r.kind])).toEqual([[`${DRAWING_PREFIX}1-top.nc`, 'mill']]);
-    expect(inserts[0]?.result.generated.source).toBe('drawing');
-    expect(inserts[0]?.result.generated.assumptions).toEqual(expect.arrayContaining([
-      '1 hole or feature specification show no face on the drawing: machined from the top',
-      '1 question on the drawing still open, planned from what the drawing states: Is the pocket 10 mm deep?',
-    ]));
-  });
-
-  it('replaces every earlier generated program, from the model or the drawing, and keeps the shop\'s own', async () => {
-    post.mockImplementation((url: string, body: unknown) => Promise.resolve(url.endsWith('/cam/generate-from-drawing') ? { data: DRAWN } : timesAnswer(body, { total_s: 90 })));
-    const earlier = [
-      { id: 'm-1', file_name: `${GENERATED_PREFIX}1-top.nc`, storage_path: 'a' },
-      { id: 'd-1', file_name: `${DRAWING_PREFIX}1-top.nc`, storage_path: 'b' },
-      { id: 'shop', file_name: 'O1000.nc', storage_path: 'c' },
-    ];
-    const { svc, writes } = service({ item: noModel, reading: { shape: BLOCK }, earlier });
-    const removed: string[] = [];
-    const remove = jest.spyOn(svc, 'remove').mockImplementation(async (_input, programId) => { removed.push(programId); });
-    await svc.generate(input);
-    expect(removed).toEqual(['m-1', 'd-1']);
-    expect(writes.some((w) => w.op === 'insert')).toBe(true);
-    remove.mockRestore();
-  });
-
-  it('refuses when the drawing gives no overall size, a sheet part, or a turned part on a mill, before asking the engine', async () => {
-    await expect(service({ item: noModel, reading: { shape: null } }).svc.generate(input)).rejects.toThrow(/does not give its overall size/);
-    await expect(service({ item: noModel, reading: { shape: { kind: 'sheet', lengthMm: 100, widthMm: 50, thicknessMm: 2 } } }).svc.generate(input)).rejects.toThrow(/sheet part/);
-    const turned = { kind: 'turned' as const, segments: [{ diameterMm: 40, lengthMm: 80 }], boreDiameterMm: null };
-    await expect(service({ item: noModel, reading: { shape: turned } }).svc.generate(input)).rejects.toThrow(/applied route has no CNC lathe/);
-    expect(post).not.toHaveBeenCalled();
-  });
-
-  it('times the drawing plan on the route\'s CNC mill, not on a longer line\'s saw that runs no NC program', async () => {
-    post.mockImplementation((url: string, body: unknown) => Promise.resolve(url.endsWith('/cam/generate-from-drawing') ? { data: DRAWN } : timesAnswer(body, { total_s: 90, complete: true })));
-    const saw = { machine_name: 'Test Saw', machine_class: 'band_saw', location: 'India', specs: {} };
-    const { svc, writes } = service({
-      item: noModel,
-      reading: { shape: BLOCK, holes: [{ diameterMm: 6.8, depthMm: 15, count: 4, thread: 'M8', face: 'top' as const }] },
-      lines: [
-        { mhr_id: 'saw', machine_name: 'Test Saw', machine_class: 'band_saw', cycle_time: 2000 },
-        { mhr_id: 'mill', machine_name: 'Test Mill', machine_class: '3_axis_mill', cycle_time: 300 },
-      ],
-      machines: { saw, mill: MILL },
-    });
-    await svc.generate(input);
-    const inserts = writes.filter((w) => w.op === 'insert').map((w) => w.value as { machine: { name: string } });
-    expect(inserts.length).toBeGreaterThan(0);
-    expect(inserts.every((r) => r.machine.name === 'Test Mill')).toBe(true);
-  });
-
+describe('the machine a part is programmed on', () => {
   it('refuses a chosen machine that runs no NC program', async () => {
     const saw = { machine_name: 'Test Saw', machine_class: 'band_saw', location: 'India', specs: { rapid_traverse_mm_per_min: 30000 } };
     const { svc } = service({ machines: { saw } });
     await expect(svc.generate(input, 'saw')).rejects.toThrow(/Test Saw \(band saw\) does not run an NC program: choose a CNC mill or lathe/);
   });
+});
 
-  it('plans a turned part on a lathe from its diameters, and says the features off its axis are not in the estimate', async () => {
-    const bodies: unknown[] = [];
-    post.mockImplementation((url: string, body: unknown) => {
-      bodies.push(body);
-      return Promise.resolve(url.endsWith('/cam/generate-from-drawing') ? { data: DRAWN } : timesAnswer(body, { total_s: 90 }));
+describe("all the part's setups' toolpaths, read together", () => {
+  const LIMITS = { rapid_mm_min: 30000, max_feed_mm_min: 10000, accel_mm_s2: 2000, junction_deviation_mm: 0.01, tool_change_s: 1.8 };
+  const row = (id: string, file: string, setup: number | null, kind = 'mill') => ({
+    id, file_name: file, storage_path: `stored/${file}`, kind, machine: { name: 'Test Mill', limits: LIMITS }, result: setup == null ? {} : { generated: { setup_index: setup } },
+  });
+
+  it('asks the engine once for every generated mill setup, in setup order, each on its own machine, and names each by its program', async () => {
+    post.mockImplementation((_url: string, form: unknown) => {
+      const text = (form as { getBuffer: () => Buffer }).getBuffer().toString('latin1');
+      const names = Array.from(text.matchAll(/filename="([^"]+)"/g), (m: RegExpMatchArray) => m[1]);
+      return Promise.resolve({ data: { toolpaths: names.map((n) => ({ frame: 'model', name: n })) } });
     });
-    const turned = { kind: 'turned' as const, segments: [{ diameterMm: 40, lengthMm: 80 }, { diameterMm: 30, lengthMm: 20 }], boreDiameterMm: 12, boreDepthMm: 30 };
-    const { svc, writes } = service({ item: noModel, machine: LATHE, reading: { shape: turned, holes: [{ diameterMm: 5, depthMm: null, count: 2, thread: null, face: 'front' }] } });
-    await svc.generate(input);
-    expect(bodies[0]).toMatchObject({ form: { kind: 'turned', segments: [{ diameter_mm: 40, length_mm: 80 }, { diameter_mm: 30, length_mm: 20 }], bore_diameter_mm: 12, bore_depth_mm: 30 }, features: [] });
-    const kept = writes.find((w) => w.op === 'insert')?.value as { kind: string; result: { generated: { assumptions: string[] } } };
-    expect(kept.kind).toBe('lathe');
-    expect(kept.result.generated.assumptions[0]).toMatch(/1 hole or feature specification across or off the axis of this turned part are not turned/);
+    const { svc, files } = service({ earlier: [
+      row('p2', `${GENERATED_PREFIX}2-bottom.nc`, 2), row('p1', `${GENERATED_PREFIX}1-top.nc`, 1),
+      row('u1', 'shop-program.nc', null), row('l1', `${GENERATED_PREFIX}1-lathe.nc`, 1, 'lathe'),
+    ] as never });
+    const out = await svc.toolpaths(input);
+
+    expect(post).toHaveBeenCalledTimes(1);
+    const [url, form] = post.mock.calls[0] as [string, { getBuffer: () => Buffer }];
+    expect(url.endsWith('/cam/nc-toolpaths')).toBe(true);
+    const text = form.getBuffer().toString('latin1');
+    expect(JSON.parse(/name="machines"\r\n\r\n(.*)\r\n/.exec(text)?.[1] ?? '[]')).toEqual([LIMITS, LIMITS]);
+    expect(out.toolpaths.map((t) => [t.programId, (t.toolpath as { name: string }).name])).toEqual([
+      ['p1', `${GENERATED_PREFIX}1-top.nc`], ['p2', `${GENERATED_PREFIX}2-bottom.nc`],
+    ]);
+    expect(files.download).toHaveBeenCalledTimes(2);
+  });
+
+  it('says the engine is busy, and nothing more, when it refuses the call', async () => {
+    post.mockRejectedValue({ response: { status: 429, data: { detail: 'Rate limit exceeded: 10 per 1 minute' } } });
+    const { svc } = service({ earlier: [row('p1', `${GENERATED_PREFIX}1-top.nc`, 1)] as never });
+    await expect(svc.toolpaths(input)).rejects.toThrow('The CAD engine is busy and did not read the toolpaths: try again in a minute.');
+  });
+
+  it('asks nothing of the engine for a part with no generated setup', async () => {
+    const { svc } = service({ earlier: [row('u1', 'shop-program.nc', null)] as never });
+    expect(await svc.toolpaths(input)).toEqual({ toolpaths: [] });
+    expect(post).not.toHaveBeenCalled();
   });
 });

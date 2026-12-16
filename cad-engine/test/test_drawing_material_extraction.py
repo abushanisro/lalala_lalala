@@ -47,3 +47,24 @@ def test_real_inline_material_still_extracted_from_flat_text():
     material, confidence = _extract_material({}, flat)
     assert material == "SS304"
     assert confidence == 0.85
+
+
+def test_the_rest_of_a_compound_label_is_never_returned_as_a_material():
+    # Found on a real drawing: the title block cell is labelled "MATERIAL AND HEAT TREATMENT-" and the value could not be
+    # paired with it. The flat text then gave the label's own words as the material, and the part was costed with a
+    # material that is on no price list.
+    for label in ("MATERIAL AND HEAT TREATMENT-", "MATERIAL OF CONSTRUCTION", "MATERIAL & FINISH", "MATL / FINISH", "MATERIAL PER SPEC"):
+        assert _extract_material({}, label + "\nSEE NOTES") == ("Not specified", 0.0), label
+
+
+def test_a_material_stated_after_a_compound_label_is_still_read():
+    # The grade is found by the passes after it: the label's words are skipped, not the drawing's material.
+    material, confidence = _extract_material({}, "MATERIAL AND HEAT TREATMENT- 6061-T6 SOLUTION TREATED")
+    assert material == "AA6061-T6"
+    assert confidence == 0.80
+
+
+def test_a_plain_material_after_its_label_is_read_as_before():
+    assert _extract_material({}, "MATERIAL: EN8") == ("EN8", 0.85)
+    assert _extract_material({}, "MATERIAL\nBRASS") == ("BRASS", 0.85)
+

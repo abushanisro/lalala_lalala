@@ -1,14 +1,7 @@
 import { Injectable, NotFoundException, InternalServerErrorException, Logger } from '@nestjs/common';
 import { DatabaseService } from '@/common/database/database.service';
 import { UuidValidator } from '@/common/validators/uuid.validator';
-import {
-  CreateLotVendorAssignmentDto,
-  UpdateLotVendorAssignmentDto,
-} from '../dto/vendor-assignment.dto';
-import {
-  ProductionProcessResponseDto,
-  LotVendorAssignmentResponseDto as VendorAssignmentResponseDto,
-} from '../dto/production-lot.dto';
+import { ProductionProcessResponseDto } from '../dto/production-lot.dto';
 
 @Injectable()
 export class ProductionProcessService {
@@ -16,41 +9,6 @@ export class ProductionProcessService {
 
   constructor(private readonly databaseService: DatabaseService) { }
 
-
-  async getProductionProcessById(id: string, userId: string): Promise<ProductionProcessResponseDto> {
-    UuidValidator.validateUuid(id, 'Process ID');
-    UuidValidator.validateUuid(userId, 'User ID');
-
-    const database = this.databaseService.getUserClient();
-
-    const { data, error } = await database
-      .from('production_processes')
-      .select(`
-        *,
-        production_lot:production_lots!inner(id, created_by),
-        process_subtasks(
-          id,
-          task_name,
-          description,
-          task_sequence,
-          status,
-          estimated_duration_hours,
-          actual_duration_hours,
-          assigned_operator,
-          quality_check_required,
-          quality_check_passed
-        )
-      `)
-      .eq('id', id)
-      .eq('production_lots.created_by', userId)
-      .single();
-
-    if (error || !data) {
-      throw new NotFoundException('Production process not found or access denied');
-    }
-
-    return this.mapToProductionProcessResponse(data);
-  }
 
 
   async getProcessesByLot(lotId: string, userId: string): Promise<ProductionProcessResponseDto[]> {
@@ -119,148 +77,6 @@ export class ProductionProcessService {
     return mappedData;
   }
 
-  async assignVendorToProcess(
-    processId: string,
-    assignmentDto: CreateLotVendorAssignmentDto,
-    userId: string
-  ): Promise<VendorAssignmentResponseDto> {
-    UuidValidator.validateUuid(processId, 'Process ID');
-
-    const database = this.databaseService.getUserClient();
-
-    // Verify process ownership and get production lot ID
-    const { data: process } = await database
-      .from('production_processes')
-      .select('production_lot_id, production_lot:production_lots!inner(created_by)')
-      .eq('id', processId)
-      .eq('production_lots.created_by', userId)
-      .single();
-
-    if (!process) {
-      throw new NotFoundException('Production process not found or access denied');
-    }
-
-    const { data, error } = await database
-      .from('lot_vendor_assignments')
-      .insert({
-        production_lot_id: process.production_lot_id,
-        bom_item_id: assignmentDto.bomItemId,
-        vendor_id: assignmentDto.vendorId,
-        required_quantity: assignmentDto.requiredQuantity,
-        unit_cost: assignmentDto.unitCost,
-        total_cost: assignmentDto.requiredQuantity * (assignmentDto.unitCost || 0),
-        delivery_status: 'pending',
-        expected_delivery_date: assignmentDto.expectedDeliveryDate,
-        remarks: assignmentDto.remarks
-      })
-      .select(`
-        *,
-        vendors!inner(id, name, company_email, contact_person),
-        bom_items!inner(id, name, part_number, description)
-      `)
-      .single();
-
-    if (error) {
-      this.logger.error('Failed to assign vendor', { error: error.message, processId, assignmentDto });
-      throw new InternalServerErrorException('Failed to assign vendor');
-    }
-
-    return this.mapToVendorAssignmentResponse(data);
-  }
-
-  async getProcessVendorAssignments(processId: string, userId: string): Promise<VendorAssignmentResponseDto[]> {
-    UuidValidator.validateUuid(processId, 'Process ID');
-
-    const database = this.databaseService.getUserClient();
-
-    // Get production lot ID from process
-    const { data: process } = await database
-      .from('production_processes')
-      .select('production_lot_id, production_lot:production_lots!inner(created_by)')
-      .eq('id', processId)
-      .eq('production_lots.created_by', userId)
-      .single();
-
-    if (!process) {
-      throw new NotFoundException('Production process not found or access denied');
-    }
-
-    const { data, error } = await database
-      .from('lot_vendor_assignments')
-      .select(`
-        *,
-        vendors!inner(id, name, company_email, contact_person),
-        bom_items!inner(id, name, part_number, description)
-      `)
-      .eq('production_lot_id', process.production_lot_id);
-
-    if (error) {
-      throw new InternalServerErrorException(`Failed to fetch vendor assignments: ${error.message}`);
-    }
-
-    return data.map(assignment => this.mapToVendorAssignmentResponse(assignment));
-  }
-
-  async updateVendorAssignment(
-    assignmentId: string,
-    updateDto: UpdateLotVendorAssignmentDto,
-    userId: string
-  ): Promise<VendorAssignmentResponseDto> {
-    UuidValidator.validateUuid(assignmentId, 'Assignment ID');
-
-    const database = this.databaseService.getUserClient();
-
-    // Verify ownership through production lot
-    const { data: existing } = await database
-      .from('lot_vendor_assignments')
-      .select(`
-        id,
-        production_lot:production_lots!inner(created_by)
-      `)
-      .eq('id', assignmentId)
-      .eq('production_lots.created_by', userId)
-      .single();
-
-    if (!existing) {
-      throw new NotFoundException('Vendor assignment not found or access denied');
-    }
-
-    // Calculate total cost if quantity or unit cost changed
-    const updateData: any = { ...updateDto };
-    if (updateDto.requiredQuantity || updateDto.unitCost) {
-      const { data: current } = await database
-        .from('lot_vendor_assignments')
-        .select('required_quantity, unit_cost')
-        .eq('id', assignmentId)
-        .single();
-
-      const quantity = updateDto.requiredQuantity ?? current?.required_quantity ?? 0;
-      const unitCost = updateDto.unitCost ?? current?.unit_cost ?? 0;
-      updateData.total_cost = quantity * unitCost;
-    }
-
-    const { data, error } = await database
-      .from('lot_vendor_assignments')
-      .update({
-        ...updateData,
-        updated_at: new Date().toISOString()
-      })
-      .eq('id', assignmentId)
-      .select(`
-        *,
-        vendors!inner(id, name, company_email, contact_person),
-        bom_items!inner(id, name, part_number, description)
-      `)
-      .single();
-
-    if (error) {
-      this.logger.error('Failed to update vendor assignment', { error: error.message, assignmentId, updateDto });
-      throw new InternalServerErrorException('Failed to update vendor assignment');
-    }
-
-    return this.mapToVendorAssignmentResponse(data);
-  }
-
 
 
   private mapToProductionProcessResponse(data: any): ProductionProcessResponseDto {
@@ -319,34 +135,4 @@ export class ProductionProcessService {
     // Let's remove the "as any" and see if it fits. I will match properties exactly.
   }
 
-  private mapToVendorAssignmentResponse(data: any): VendorAssignmentResponseDto {
-    return {
-      id: data.id,
-      productionLotId: data.production_lot_id,
-      bomItemId: data.bom_item_id,
-      vendorId: data.vendor_id,
-      requiredQuantity: data.required_quantity,
-      unitCost: data.unit_cost,
-      totalCost: data.total_cost,
-      deliveryStatus: data.delivery_status,
-      expectedDeliveryDate: data.expected_delivery_date,
-      actualDeliveryDate: data.actual_delivery_date,
-      qualityStatus: data.quality_status,
-      remarks: data.remarks,
-      vendor: data.vendors ? {
-        id: data.vendors.id,
-        name: data.vendors.name,
-        company_email: data.vendors.company_email,
-        // contact_person: data.vendors.contact_person // DTO does not have contact_person for vendor? Check DTO. Step 11: LotVendorAssignmentResponseDto -> vendor object has id, name, company_email. No contact_person.
-      } : undefined,
-      bomItem: data.bom_items ? {
-        id: data.bom_items.id,
-        // name: data.bom_items.name, // DTO doesn't have name
-        partNumber: data.bom_items.part_number,
-        description: data.bom_items.description
-      } : undefined,
-      // created_at: data.created_at,
-      // updated_at: data.updated_at
-    };
-  }
 }

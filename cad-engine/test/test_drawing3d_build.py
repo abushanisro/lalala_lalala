@@ -1,6 +1,6 @@
 """Stage 3 of the drawing-to-solid reconstruction: coordinates solved from printed dimensions, and the body built from them.
 
-The sheets here are written by the tests in the engine's sheet_v1 form. Their lines are drawn a little off the printed
+The sheets here are written by the tests in the engine's sheet_v3 form. Their lines are drawn a little off the printed
 sizes on purpose (as a sheet's scale and rounding leave them): a body that comes out at the printed sizes exactly shows
 that every size came from a printed value and none from the drawing.
 """
@@ -79,14 +79,20 @@ def _view(i, box, mm=1.0):
     return {"id": f"v{i}", "box": box, "scale": {"mmPerPt": mm, "from": "dimensions", "dimensions": 1, "agree": 1}}
 
 
+def _millimetres():
+    """The unit record of a sheet that states millimetres, as the reader writes it (drawing3d/units.py)."""
+    from drawing3d.units import resolve
+    return resolve([{"unit": "mm", "token": None, "text": "ALL DIMENSIONS ARE IN MM"}], [], None)
+
+
 def _sheet(views, segments, tokens, dimensions, leaders=()):
-    return {"version": "sheet_v1", "status": "ok", "pages": 1, "page": {"index": 0, "width": 842, "height": 595},
-            "scale": None, "projection": "third", "views": views, "tables": [], "segments": segments, "tokens": tokens,
-            "dimensions": dimensions, "leaders": list(leaders), "notes": []}
+    return {"version": "sheet_v3", "status": "ok", "pages": 1, "page": {"index": 0, "width": 842, "height": 595},
+            "scale": None, "projection": "third", "units": _millimetres(), "views": views, "tables": [], "segments": segments,
+            "tokens": tokens, "dimensions": dimensions, "leaders": list(leaders), "notes": []}
 
 
 def _interpretation(kind, view, sizes, features=()):
-    return {"interpreter": "d3i_1", "sheetVersion": "sheet_v1", "isPartDrawing": True, "views": [],
+    return {"interpreter": "d3i_1", "sheetVersion": "sheet_v3", "isPartDrawing": True, "views": [],
             "form": {"kind": kind, "view": view, "sizeTokens": sizes, "reason": ""}, "features": list(features),
             "datums": [], "questions": [], "review": []}
 
@@ -166,6 +172,32 @@ def test_a_depth_no_dimension_gives_is_taken_from_the_scale_and_flagged():
     assert body.status == "needs_review"
     assert any("depth lines are placed by the drawing's scale" in f for f in body.flags), body.flags
     assert _extent(body.shape)[2] == pytest.approx(5.2, abs=1e-6)     # the drawn depth, never passed off as printed
+
+
+def _plate_with_edge_views(third_box):
+    """The plate with its edge view below its front view (v2, no dimension on it) and a second edge view in that row (v3),
+    on which the thickness 5 is printed, as a ring's thickness is printed on the edge view that has room for it."""
+    sheet, interp = _plate()
+    x0, y0, x1, y1 = third_box
+    sheet["views"] = [_view(1, [100, 100, 140.3, 120.2]), _view(2, [100, 140, 140.3, 145.2]), _view(3, third_box)]
+    sheet["segments"] = [g for g in sheet["segments"] if g["view"] == "v1"] + _rect(5, 100, 140, 140.3, 145.2, "v2") + _rect(20, x0, y0, x1, y1, "v3")
+    sheet["dimensions"] = [d for d in sheet["dimensions"] if d["view"] == "v1"] + [_dim(6, 6, "v3", x1 + 10, y0, x1 + 10, y1)]
+    return sheet, interp
+
+
+def test_the_depth_printed_on_another_edge_view_of_the_same_row_is_the_bodys_depth():
+    sheet, interp = _plate_with_edge_views([180, 140, 200.2, 145.2])
+    body = build(sheet, interp)
+    assert _extent(body.shape) == pytest.approx((40, 20, 5), abs=1e-6)       # the printed 5, not the drawn 5.2
+    assert not any("depth" in f and "scale" in f for f in body.flags), body.flags
+
+
+def test_a_view_drawn_over_another_extent_does_not_lend_its_dimension_as_the_depth():
+    # The third view stands in the same row but is 9.9 tall where the edge view is 5.2: its 5 is some other size.
+    sheet, interp = _plate_with_edge_views([180, 140, 200.2, 149.9])
+    sheet["tokens"][5]["value"] = 9.9
+    with pytest.raises(NotBuilt, match="depth is not printed"):
+        build(sheet, interp)
 
 
 def _shaft(hollow=False):

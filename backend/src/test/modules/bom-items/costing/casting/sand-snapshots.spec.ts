@@ -55,6 +55,19 @@ describe('freezing a cost', () => {
   });
 });
 
+describe('freezing a cost for the right organization', () => {
+  it('refuses a part of another organization than the request\'s and stores nothing', async () => {
+    const { service, calls } = setup({ item: { id: 'item-1', organization_id: 'org-2' } });
+    await expect(service.create(input, 'a label', summary, context)).rejects.toBeInstanceOf(NotFoundException);
+    expect(calls.some((c) => c.verb === 'insert')).toBe(false);
+  });
+
+  it('freezes a part of the request\'s organization', async () => {
+    const { service } = setup({ item: { id: 'item-1', organization_id: 'org-1' } });
+    await expect(service.create(input, 'a label', summary, context)).resolves.toMatchObject({ id: 'snap-1' });
+  });
+});
+
 describe('reviewing a snapshot', () => {
   const reviewer = { userId: 'user-2', organizationId: 'org-1', token: 't' };
 

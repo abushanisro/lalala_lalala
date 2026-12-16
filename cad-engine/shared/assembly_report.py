@@ -31,16 +31,9 @@ def build_report(files: List[Tuple[str, str]]) -> Dict[str, Any]:
         except StepReadError:
             inputs.append({"file": name, "status": "unreadable", "inside": None})
 
-    # An assembly exported together with its parts lists those parts as separate files too: a root that already sits
-    # inside another file's assembly is that assembly's component, not a second product line.
-    kept: List[Tuple[str, Node]] = []
-    for name, assembly in assemblies.items():
-        for root in assembly.roots:
-            owner = next((o for o, other in assemblies.items() if o != name and _contains(other.roots, root.name)), None)
-            if owner:
-                next(x for x in inputs if x["file"] == name)["inside"] = owner
-            else:
-                kept.append((name, root))
+    kept, inside = kept_roots(assemblies)
+    for name, owner in inside.items():
+        next(x for x in inputs if x["file"] == name)["inside"] = owner
 
     totals = part_totals([root for _, root in kept])
     shapes = {d: s for a in assemblies.values() for d, s in a.shapes.items()}
@@ -67,6 +60,23 @@ def build_report(files: List[Tuple[str, str]]) -> Dict[str, Any]:
     complete = all(i["status"] == "ok" for i in inputs) and bool(kept)
     return {"schema_version": SCHEMA_VERSION, "units": "mm", "status": "complete" if complete else "partial",
             "inputs": inputs, "assembly": [_node(root, f) for f, root in kept], "parts": parts, "problems": problems}
+
+
+def kept_roots(assemblies: Dict[str, Assembly]) -> Tuple[List[Tuple[str, Node]], Dict[str, str]]:
+    """
+    The product lines of files read together, and the files whose root sits inside another file's assembly (file -> owner). An assembly
+    exported together with its parts lists those parts as separate files too: such a root is that assembly's component, not a second line.
+    """
+    kept: List[Tuple[str, Node]] = []
+    inside: Dict[str, str] = {}
+    for name, assembly in assemblies.items():
+        for root in assembly.roots:
+            owner = next((o for o, other in assemblies.items() if o != name and _contains(other.roots, root.name)), None)
+            if owner:
+                inside[name] = owner
+            else:
+                kept.append((name, root))
+    return kept, inside
 
 
 def _node(node: Node, file: str) -> Dict[str, Any]:

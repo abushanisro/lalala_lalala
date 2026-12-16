@@ -1,5 +1,6 @@
 import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Put, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiProperty, ApiTags } from '@nestjs/swagger';
+import { Throttle } from '@nestjs/throttler';
 import { Transform } from 'class-transformer';
 import { IsIn, IsString, MaxLength, MinLength } from 'class-validator';
 
@@ -47,6 +48,7 @@ export class BomItemPullDirectionController {
     return this.pullDirections.get(id, token);
   }
 
+  @Throttle({ default: { limit: 10, ttl: 60_000 } }) // heavy: analyses the part again
   @Put()
   @ApiOperation({ summary: 'Fix the pull axis of the part (with the reason) and analyse it again along it. Audited.' })
   async set(
@@ -61,6 +63,7 @@ export class BomItemPullDirectionController {
     return { pullDirection };
   }
 
+  @Throttle({ default: { limit: 10, ttl: 60_000 } }) // heavy: analyses the part again
   @Delete()
   @HttpCode(200)
   @ApiOperation({ summary: 'Return the part to the automatic pull direction and analyse it again. Audited.' })

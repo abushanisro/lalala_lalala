@@ -323,16 +323,17 @@ describe('buildOperationSequence', () => {
   });
 
   it('a pocket roughs faster in aluminium than in mild steel: the workbook\'s milling conditions for each material', () => {
-    // A 40 x 25 x 10 pocket: 3 width passes (ceil((25 - 5) / 8)), 5 depth passes (ceil(10 / 2)). Mild steel at the Range Position 0.3:
-    // 78 m/min, 0.101 mm/tooth, 4 teeth on the 10 mm cutter: n = 2482.82 rpm; (40 + 10 + 5) / (0.101 x 4 x 2482.82) x 15 = 0.82248 min
-    // -> 50 s. Aluminium: 390 m/min holds the test machine's 10 000 rpm, 0.13 mm/tooth, 3 teeth: 55 / 3900 x 15 = 0.21154 min -> 13 s.
+    // A 40 x 25 x 10 pocket, roughed with the 12 mm end mill (the widest no wider than half the pocket) in one pass of its depth (the
+    // CAM planner's data: a cutter's own diameter deep): 2 width passes (ceil((25 - 6) / 10)), 1 depth pass. Mild steel at the Range
+    // Position 0.3: 78 m/min, 0.101 mm/tooth, 4 teeth: n = 2069.01 rpm; (40 + 10 + 6) / (0.101 x 4 x 2069.01) x 2 = 0.13399 min -> 9 s.
+    // Aluminium: 390 m/min holds the test machine's 10 000 rpm, 0.13 mm/tooth, 3 teeth: 56 / 3900 x 2 = 0.02872 min -> 2 s.
     // The machinability
     // factor no longer scales it: the workbook's speeds are the material's own.
     const features = [pocketFeature(1, 10_000)];
     const mild = buildOperationSequence(features, { matClass: 'mild_steel' }).find((o) => o.name === 'Rough Milling')!;
     const alu = buildOperationSequence(features, { matClass: 'aluminum' }).find((o) => o.name === 'Rough Milling')!;
-    expect(mild.timeSec).toBe(50);
-    expect(alu.timeSec).toBe(13);
+    expect(mild.timeSec).toBe(9);
+    expect(alu.timeSec).toBe(2);
   });
 
   it('ops are sorted in canonical manufacturing order', () => {
@@ -423,18 +424,16 @@ describe('injectDrawingIntelligence', () => {
     expect(tapCount).toBe(1);
   });
 
-  it('adds CMM Inspect when tightest tolerance < 0.05 mm', () => {
-    const result = injectDrawingIntelligence(baseOps, {
-      tolerances: { tightest: 0.02 },
-    });
-    expect(result.some((o) => o.name === 'CMM Inspect')).toBe(true);
+  it('adds no operation at a fixed time: a tight tolerance is inspected on the Inspection line, a fine finish scales a cut that exists', () => {
+    const tight = injectDrawingIntelligence(baseOps, { tolerances: { tightest: 0.02 }, tightest_tolerance_mm: 0 });
+    expect(tight.map((o) => o.name).sort()).toEqual(baseOps.map((o) => o.name).sort());
+    const noCut = baseOps.filter((o) => !o.name.includes('Finish') && !o.name.includes('Rough'));
+    const fine = injectDrawingIntelligence(noCut, { surfaceFinishRa: { value: 0.8 } });
+    expect(fine.map((o) => o.name).sort()).toEqual(noCut.map((o) => o.name).sort());
   });
 
-  it('does NOT add CMM Inspect when tolerance >= 0.05 mm', () => {
-    const result = injectDrawingIntelligence(baseOps, {
-      tolerances: { tightest: 0.1 },
-    });
-    expect(result.some((o) => o.name === 'CMM Inspect')).toBe(false);
+  it('leaves a part with no operations with none: the engine mills it by its own calculators, which an added operation would switch off', () => {
+    expect(injectDrawingIntelligence([], { threads: [{ spec: 'M6', count: 2 }], tightest_tolerance_mm: 0, surfaceFinishRa: { value: 0.8 } }, 'AISI 1018', workbookFixture(), specAsCalculators())).toEqual([]);
   });
 });
 
@@ -531,6 +530,14 @@ describe('chamfers, fillets and grooves: one pass of the end mill along each edg
     const chamfer = onMill([{ feature_type: 'Edge', variant: 'chamfer', diameter_mm: 0, occurrences: [{}, {}] }]).find((o) => o.name === 'Chamfering')!;
     expect(chamfer.timeSec).toBe(0);
     expect(chamfer.missing).toContain('the CAD length of 2 edges');
+  });
+
+  it('thousands of rounds are partitioned in linear time: each keeps its own position among the occurrences', () => {
+    const f = toroidFeature('round', 2000, 30);
+    const start = Date.now();
+    const round = onMill([f]).find((o) => o.name === 'Filleting')!;
+    expect(Date.now() - start).toBeLessThan(5000);
+    expect(round.count).toBe(2000);
   });
 
   it('a convex round is rounded along its measured arc (path_length_mm), not pi x its major diameter', () => {
@@ -844,14 +851,16 @@ describe('every milling operation is timed by its stored calculator', () => {
   }];
 
   it('rough milling: the workbook\'s End Milling sheet over the pocket\'s length, width and depth, one run for the two', () => {
-    // Mild steel: 78 m/min and 0.101 mm/tooth (the workbook's 60 - 120 and 0.08 - 0.15 at the Range Position 0.3), the 10 mm 4-tooth
-    // end mill: n = 78000 / (pi x 10) = 2482.82 rpm; width passes ceil((25 - 5) / 8) = 3, depth passes ceil(10 / 2) = 5;
-    // (40 + 10 + 5) / (0.101 x 4 x 2482.82) x 3 x 5 = 0.82248 min = 49.35 s -> 50 s a pocket, 100 s for the two.
+    // Mild steel: 78 m/min and 0.101 mm/tooth (the workbook's 60 - 120 and 0.08 - 0.15 at the Range Position 0.3), the 12 mm 4-tooth
+    // end mill (the widest roughing end mill no wider than half the 25 mm pocket) cutting 12 mm deep a pass (the CAM planner's data):
+    // n = 78000 / (pi x 12) = 2069.01 rpm; width passes ceil((25 - 6) / 10) = 2, depth passes ceil(10 / 12) = 1;
+    // (40 + 10 + 6) / (0.101 x 4 x 2069.01) x 2 x 1 = 0.13399 min = 8.04 s -> 9 s a pocket, 18 s for the two.
     const rough = buildOperationSequence(sized, { matClass: 'mild_steel' }).filter((o) => o.name === 'Rough Milling');
     expect(rough).toHaveLength(1);
-    expect(rough[0]!).toMatchObject({ timeSec: 100, count: 2 });
+    expect(rough[0]!).toMatchObject({ timeSec: 18, count: 2 });
     const step = (name: string) => rough[0]!.trace!.find((st) => st.fieldName === name)?.value;
-    expect([step('Width Passes'), step('Depth Passes'), step('Time per Cut')]).toEqual([3, 5, 50]);
+    expect([step('Cutter Diameter'), step('Depth of Cut'), step('Width Passes'), step('Depth Passes'), step('Time per Cut')]).toEqual([12, 12, 2, 1, 9]);
+    expect(rough[0]!.trace!.find((st) => st.fieldName === 'Depth of Cut')!.source).toBe('CAM cutting data: a D12 end mill roughs 1 x its diameter deep in steel, at most 25 mm (cam/generate.py)');
     expect(rough[0]!.calculator?.lookups['Speed Min']?.table).toBe('tblMillingConditions');
   });
 

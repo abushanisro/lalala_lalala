@@ -1,32 +1,12 @@
 import { Module } from '@nestjs/common';
 import { QualityControlController } from './quality-control.controller';
-import { QualityControlService } from './quality-control.service';
 import { QualityInspectionService } from './services/quality-inspection.service';
-import { QualityChecklistService } from './services/quality-checklist.service';
-import { PDFProcessorService } from './services/pdf-processor.service';
-import { DimensionExtractionService } from './services/dimension-extraction.service';
-import { PDFProcessingController } from './controllers/pdf-processing.controller';
 import { DatabaseModule } from '@/common/database/database.module';
 
 @Module({
   imports: [DatabaseModule],
-  controllers: [
-    QualityControlController,
-    PDFProcessingController,
-  ],
-  providers: [
-    QualityControlService,
-    QualityInspectionService,
-    QualityChecklistService,
-    PDFProcessorService,
-    DimensionExtractionService,
-  ],
-  exports: [
-    QualityControlService,
-    QualityInspectionService,
-    QualityChecklistService,
-    PDFProcessorService,
-    DimensionExtractionService,
-  ],
+  controllers: [QualityControlController],
+  providers: [QualityInspectionService],
+  exports: [QualityInspectionService],
 })
 export class QualityControlModule {}

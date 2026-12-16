@@ -1,6 +1,3 @@
-import { readFileSync } from 'node:fs';
-import { resolve as resolvePath } from 'node:path';
-
 import { offeredCostedProcessGroups, parseOfferedProcessGroups } from '../../../../modules/bom-items/costing/shared/core/offered-process-groups';
 import { appliedCastingFamily, costedProcessGroups } from '../../../../modules/bom-items/costing/shared/core/part-family-process-group';
 import { MaterialResolutionService } from '../../../../modules/bom-items/services/material-resolution.service';
@@ -244,14 +241,6 @@ describe('the process a part is costed as, where the deployment costs Machining 
 
   it('offers these four Processes and no other for PROCESS_GROUPS=Machining,Forging', () => {
     expect(offeredCostedProcessGroups(parseOfferedProcessGroups('Machining,Forging'))).toEqual(OFFERED.split(', '));
-  });
-
-  it('is not what the on-premises template asks for: its PROCESS_GROUPS line is blank, so every process is costed on a customer\'s server', () => {
-    const template = readFileSync(resolvePath(__dirname, '../../../../../../env/onprem.env.example'), 'utf8');
-    const line = template.split('\n').find((l) => l.startsWith('PROCESS_GROUPS='));
-    expect(line).toBe('PROCESS_GROUPS=');
-    expect(parseOfferedProcessGroups(line?.slice('PROCESS_GROUPS='.length))).toBeNull();
-    expect(offeredCostedProcessGroups(parseOfferedProcessGroups(line?.slice('PROCESS_GROUPS='.length)))).toEqual(costedProcessGroups());
   });
 });
 

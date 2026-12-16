@@ -52,17 +52,18 @@ Every pull request runs, and the ruleset requires:
 Each control is listed with its ASVS chapter in [DEPLOYMENT_SECURITY.md → What is enforced where](DEPLOYMENT_SECURITY.md#what-is-enforced-where).
 Top 10 coverage by automated checks:
 
-| Top 10 (2021) | Enforced by |
+| Top 10:2025 | Enforced by |
 |---|---|
-| A01 Broken access control | Row-level security and `npm run check:rls`; organisation guards; authentication on every Next.js API route (`test/api/unauthenticated-routes.test.ts`) |
-| A02 Cryptographic failures | Secrets and tokens stay on the server: no data clients in browser code (`npm run check:boundary`), only `NEXT_PUBLIC_*` build arguments in the frontend image (`test/deploy/compose-hardening.test.ts`), no token endpoint (`lib/auth0.ts`); HSTS; `crypto` randomness (CodeQL) |
-| A03 Injection | Validated DTOs and array bodies; quoted PostgREST filters (`postgrest-filter.ts`); CodeQL |
-| A05 Security misconfiguration | Production boot checks (`env.validation.ts`); compose hardening tests; Trivy config scan |
-| A06 Vulnerable components | Dependabot, lock-file and image scans, dependency review |
-| A07 Identification and authentication failures | Auth0 with no browser-held tokens; inactivity timeout; sign-in callback errors handled without leaking detail |
-| A08 Software and data integrity failures | Actions pinned by SHA, images by digest; migrations immutable once applied |
-| A09 Logging and monitoring failures | [ops/monitoring.md](ops/monitoring.md), [ops/observability.md](ops/observability.md) |
-| A10 Server-side request forgery | Trusted storage host allow-list with re-checked redirects (`lib/server/safe-fetch.ts`) |
+| A01 Broken Access Control (includes server-side request forgery) | Row-level security and `npm run check:rls`; organisation guards; authentication on every Next.js API route (`test/api/unauthenticated-routes.test.ts`); trusted storage host allow-list with re-checked redirects (`lib/server/safe-fetch.ts`) |
+| A02 Security Misconfiguration | Production boot checks (`env.validation.ts`); compose hardening tests; Trivy config scan |
+| A03 Software Supply Chain Failures | Dependabot, lock-file and image scans, dependency review; Actions pinned by SHA, images by digest |
+| A04 Cryptographic Failures | Secrets and tokens stay on the server: no data clients in browser code (`npm run check:boundary`), only `NEXT_PUBLIC_*` build arguments in the frontend image (`test/deploy/compose-hardening.test.ts`), no token endpoint (`lib/auth0.ts`); HSTS; `crypto` randomness (CodeQL) |
+| A05 Injection | Validated DTOs and array bodies; quoted PostgREST filters (`postgrest-filter.ts`); CodeQL |
+| A06 Insecure Design | A cost ceiling on every request: body, upload and resource limits and heavy-work slots (`backend/src/common/http/body-limits.ts`, `upload-limits.ts`, `resource-limits.ts`, `heavy-work/`, each with its spec) |
+| A07 Authentication Failures | Auth0 with no browser-held tokens; inactivity timeout; sign-in callback errors handled without leaking detail |
+| A08 Software or Data Integrity Failures | Changes reach `develop` and `main` only through a checked pull request (ruleset); migrations immutable once applied |
+| A09 Security Logging and Alerting Failures | [ops/monitoring.md](ops/monitoring.md), [ops/observability.md](ops/observability.md) |
+| A10 Mishandling of Exceptional Conditions | A server error answers with a reference and logs the detail (`global-exception.filter.ts`); the circuit breaker counts only upstream failures, not a caller's bad input (`backend/src/common/resilience/circuit-breaker.ts`) |
 
 ## NIST SSDF
 

@@ -55,7 +55,7 @@ function setup(
   options: {
     own?: CastingAnalysisRow | null;
     finished?: CastingAnalysisRow | null;
-    item?: { id: string; file_3d_path: string | null; file_step_path?: string | null } | null;
+    item?: { id: string; organization_id?: string | null; file_3d_path: string | null; file_step_path?: string | null } | null;
     bytes?: Buffer | null;
     raceOnInsert?: boolean;
     /** The item's draw-direction override as the user's client reads it (null: none, automatic). */
@@ -251,6 +251,17 @@ describe("SandCastingService.request", () => {
     expect(runner.wake).toHaveBeenCalled();
   });
 
+  it("does not requeue an analysis that failed moments ago", async () => {
+    const { service, calls, runner } = setup({
+      own: row({ status: "failed", attempts: 3, error_code: "worker_failed", finished_at: new Date().toISOString() }),
+    });
+    const { analysis, reused } = await service.request(input);
+    expect(reused).toBe(true);
+    expect(analysis.status).toBe("failed");
+    expect(calls.updates).toHaveLength(0);
+    expect(runner.wake).not.toHaveBeenCalled();
+  });
+
   it("resolves a race with the same request to the existing row", async () => {
     const { service } = setup({ raceOnInsert: true });
     const { analysis, reused } = await service.request(input);
@@ -268,6 +279,24 @@ describe("SandCastingService.request", () => {
     await expect(setup({ bytes: null }).service.request(input)).rejects.toBeInstanceOf(
       ConflictException,
     );
+  });
+});
+
+describe("SandCastingService: the organization of an item", () => {
+  it("refuses an item of another organization than the request's, and stores nothing", async () => {
+    const foreign = { id: "item-1", organization_id: "org-2", file_3d_path: "path/part.step" };
+    const a = setup({ item: foreign });
+    await expect(a.service.request(input)).rejects.toBeInstanceOf(NotFoundException);
+    await expect(a.service.setDrawDirection(input, "z" as never, "because")).rejects.toBeInstanceOf(NotFoundException);
+    await expect(a.service.clearDrawDirection(input)).rejects.toBeInstanceOf(NotFoundException);
+    expect(a.calls.inserts).toEqual([]);
+    expect(a.calls.upserts).toEqual([]);
+    expect(a.calls.deletes).toBe(0);
+  });
+
+  it("serves an item of the request's organization", async () => {
+    const own = { id: "item-1", organization_id: "org-1", file_3d_path: "path/part.step" };
+    await expect(setup({ item: own }).service.request(input)).resolves.toBeDefined();
   });
 });
 
@@ -342,9 +371,6 @@ describe("SandCastingService.meshUrl", () => {
 
 describe("SandCastingService: the engineer's draw direction", () => {
   // A part of 100 x 60 x 40 mm with 12 faces, as an analysis measured it; the override was set on it, on the item's file.
-  const partResult = (over: Record<string, unknown> = {}) => ({
-    parts: [{ solids: 1, faces: 12, edges: 24, volume_mm3: 216000, area_mm2: 30400, box_mm: { size: [100, 60, 40] }, ...over }],
-  });
   const GEOMETRY = { solids: 1, faces: 12, edges: 24, volumeMm3: 216000, areaMm2: 30400, boxMm: [100, 60, 40] };
   const set = { axis: "y", reason: "the pattern is split along the long side", set_by: "u", set_at: "2026-11-04T10:00:00.000Z", source_path: "path/part.step", geometry: GEOMETRY };
 

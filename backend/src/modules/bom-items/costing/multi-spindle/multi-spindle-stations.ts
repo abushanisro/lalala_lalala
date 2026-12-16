@@ -125,6 +125,9 @@ export function partitionOps(
 }
 
 /** The station plan of `ops` on a machine of this layout, or the operations no slide of the machine can take. */
+/** Most operations (after splitting into passes) planned onto stations: far above any real part; the partition's work grows with its cube. */
+export const MAX_STATION_OPS = 200;
+
 export function planStations(
   ops: readonly StationOp[],
   layout: SpindleLayout,
@@ -143,6 +146,8 @@ export function planStations(
       parting: o.parting === true,
     }));
   });
+
+  if (expanded.length > MAX_STATION_OPS) return { missing: `the part has ${expanded.length} operations to place on stations (at most ${MAX_STATION_OPS} are planned)` };
 
   const opsAt = new Map<number, PlannedOp[]>(front.map((s) => [s, []]));
   const timeAt = new Map<number, number>(front.map((s) => [s, 0]));

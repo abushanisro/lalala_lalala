@@ -1,6 +1,10 @@
 import { spawn } from 'node:child_process';
 import { availableParallelism } from 'node:os';
 
+import { HttpStatus } from '@nestjs/common';
+
+import { TryAgainLaterException } from '../http/try-again-later.exception';
+
 /** The body of cad-engine's `POST /nest` (snake_case, unchanged): the same request reaches either implementation. */
 export interface NestBody {
   outline_points_mm: number[][];
@@ -32,18 +36,48 @@ export class NesterUnavailable extends Error {}
 const MAX_OUTPUT_BYTES = 32 * 1024 * 1024;
 
 // One queue for the whole process: nesting is CPU-bound, so concurrent children are capped (default: half the cores) instead of every
-// request starting its own and starving the API.
+// request starting its own and starving the API. The queue is bounded like the heavy-work slots (common/heavy-work): past
+// NESTER_MAX_QUEUE waiting requests, or after NESTER_QUEUE_WAIT_MS in line, a request is refused with 503 and Retry-After instead
+// of waiting without end behind other tenants' work.
 let active = 0;
 const waiting: Array<() => void> = [];
 
+function envWhole(name: string, fallback: number): number {
+  const configured = Number(process.env[name]);
+  return Number.isInteger(configured) && configured > 0 ? configured : fallback;
+}
+
 function concurrencyLimit(): number {
-  const configured = Number(process.env.NESTER_CONCURRENCY);
-  return Number.isInteger(configured) && configured > 0 ? configured : Math.max(1, Math.floor(availableParallelism() / 2));
+  return envWhole('NESTER_CONCURRENCY', Math.max(1, Math.floor(availableParallelism() / 2)));
+}
+
+const RETRY_AFTER_SECONDS = 5;
+const busy = (why: string) => new TryAgainLaterException(HttpStatus.SERVICE_UNAVAILABLE, `The server is busy nesting other parts (${why}). Try again shortly.`, RETRY_AFTER_SECONDS);
+
+/** Waits for a free place, or throws TryAgainLaterException when the line is full or the wait runs out. Resolves holding a place (active counted). */
+async function acquire(): Promise<void> {
+  if (active < concurrencyLimit()) {
+    active += 1;
+    return;
+  }
+  if (waiting.length >= envWhole('NESTER_MAX_QUEUE', 64)) throw busy('queue full');
+  await new Promise<void>((resolve, reject) => {
+    const turn = () => {
+      clearTimeout(timer);
+      active += 1; // taken here, not after the await: nobody else can slip in between the hand-off and the resume
+      resolve();
+    };
+    const timer = setTimeout(() => {
+      const at = waiting.indexOf(turn);
+      if (at >= 0) waiting.splice(at, 1);
+      reject(busy('waited too long'));
+    }, envWhole('NESTER_QUEUE_WAIT_MS', 120_000));
+    waiting.push(turn);
+  });
 }
 
 async function slot<T>(work: () => Promise<T>): Promise<T> {
-  if (active >= concurrencyLimit()) await new Promise<void>((resolve) => waiting.push(resolve));
-  active += 1;
+  await acquire();
   try {
     return await work();
   } finally {

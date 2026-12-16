@@ -48,7 +48,18 @@ describe('CircuitBreaker', () => {
     expect(breaker.snapshot().state).toBe('closed');
   });
 
-  it('classifies outages: no response or 5xx is an outage, 4xx is not', () => {
+  it('a plain 500 (the engine failing on one input) does not open the breaker', async () => {
+    const breaker = make();
+    const failedOnInput = () => Promise.reject(Object.assign(new Error('Internal server error during conversion'), { response: { status: 500 } }));
+    for (let i = 0; i < 5; i++) await expect(breaker.exec(failedOnInput, isServiceUnavailable)).rejects.toThrow('conversion');
+    expect(breaker.snapshot().state).toBe('closed');
+  });
+
+  it('classifies outages: no response or 502/503/504 is an outage, 4xx and a plain 500 are not', () => {
+    expect(isServiceUnavailable({ response: { status: 500 } })).toBe(false);
+    expect(isServiceUnavailable({ response: { status: 502 } })).toBe(true);
+    expect(isServiceUnavailable({ response: { status: 504 } })).toBe(true);
+    expect(isServiceUnavailable({ response: { status: 429 } })).toBe(false);
     expect(isServiceUnavailable(new TypeError('fetch failed'))).toBe(true);
     expect(isServiceUnavailable({ response: { status: 503 } })).toBe(true);
     expect(isServiceUnavailable({ response: { status: 404 } })).toBe(false);

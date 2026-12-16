@@ -478,6 +478,28 @@ describe("a build as a conversation", () => {
     expect(kinds()).toEqual(["user", "step", "step", "say"]);
   });
 
+  it("ends the reading requests in flight when it is stopped, so the server stops reading too", async () => {
+    const left: AbortSignal[] = [];
+    const { all } = deps({ read: (_file, _note, _onThought, signal) => new Promise<DrawingReading>((_resolve, reject) => {
+      if (!signal) return;
+      left.push(signal);
+      signal.addEventListener("abort", () => { reject(new DOMException("The request was ended.", "AbortError")); });
+    }) });
+    const building = startBuild("", [file("mirror.png"), file("b.png")], all);
+    expect(left.map(signal => signal.aborted)).toEqual([false, false]);
+    stopBuild();
+    expect(left.map(signal => signal.aborted)).toEqual([true, true]);
+    await building;
+    expect(thread().at(-1)).toMatchObject({ text: "Stopped. Nothing was created." });   // the ended requests are not told as failures
+  });
+
+  it("leaves the reading requests alone when the build is not stopped", async () => {
+    const left: AbortSignal[] = [];
+    const { all } = deps({ read: (_file, _note, _onThought, signal) => { if (signal) left.push(signal); return Promise.resolve(photo); } });
+    await startBuild("", [file("mirror.png")], all);
+    expect(left.map(signal => signal.aborted)).toEqual([false]);
+  });
+
   it("stops after the step in hand while parts are being created, keeps what was made, and says so", async () => {
     const making: { finish: (result: IntakeResult) => void; asksToStop: (() => boolean) | null } = { finish: () => undefined, asksToStop: null };
     const { all } = deps({
@@ -884,7 +906,7 @@ describe("the processes of an upload, reviewed before anything is costed", () =>
   });
   type ReviewEntry = Extract<Entry, { kind: "processes" }>;
   const shown = () => { const entry = thread().find((e): e is ReviewEntry => e.kind === "processes"); if (!entry) throw new Error("no review is shown"); return entry; };
-  const suggesting = (given: ProcessReview | null = review()) => vi.fn((_note: string, _known: string, _files: File[]) => Promise.resolve({ review: given, lookups: ["Web: how mirror covers are made, 2 pages"], notRead: [] }));
+  const suggesting = (given: ProcessReview | null = review()) => vi.fn((_note: string, _known: string, _files: File[], _readings?: unknown) => Promise.resolve({ review: given, lookups: ["Web: how mirror covers are made, 2 pages"], notRead: [] }));
 
   it("shows one review after the files are read and before any question, and waits for the OK: nothing is asked or created", async () => {
     const processOptions = suggesting();
@@ -903,6 +925,24 @@ describe("the processes of an upload, reviewed before anything is costed", () =>
     expect(known).toContain("mirror.png + mirror.step: Car side mirror cover.");
     expect(known).toContain("The reader saw: The form is a thin moulded cover.");
     expect(files?.map(sent => sent.name)).toEqual(["mirror.png", "mirror.step"]);
+  });
+
+  it("sends each part's drawing reading so every process is judged against it, and says in the thought process what the drawing rules out", async () => {
+    const dfm = (critical: number, major: number, title = "") => ({ critical, major, minor: 0, issues: title ? [{ severity: critical ? "critical" as const : "major" as const, title, recommendation: "Machine it after casting." }] : [], unavailable: 4, missing: 1 });
+    const judged = review([
+      { ...option("Plastic Molding"), dfm: dfm(0, 0) },
+      { ...option("Die Casting"), dfm: dfm(1, 0, "Ø8 H7: finer than Die Casting holds") },
+    ]);
+    const processOptions = suggesting(judged);
+    const tolerance = { kind: "size" as const, stated: "Ø8 H7", characteristic: null, nominalMm: 8, diameter: true, bandMm: null, fit: "H7", count: 1, unsure: false };
+    const { all } = deps({ processOptions, read: () => Promise.resolve({ ...photo, material: "PA6 GF30", tolerances: [tolerance] }) });
+    await startBuild("cost this cover, it is moulded", cover(), all);
+    const readings = processOptions.mock.calls[0]?.[3] as { ref: string; reading: { material: string | null; tolerances: unknown[] } }[] | undefined;
+    expect(readings?.map(r => [r.ref, r.reading.material, r.reading.tolerances.length])).toEqual([["mirror.png", "PA6 GF30", 1]]);
+    const checked = thread().find(e => e.kind === "step" && e.title === "Checked each process against the drawing");
+    expect(checked).toMatchObject({ state: "done", detail: "1 of 2 processes cannot hold a requirement of the drawing" });
+    expect(checked?.kind === "step" ? checked.thought : "").toContain("Car side mirror cover, Die Casting + Machining: critical: Ø8 H7: finer than Die Casting holds");
+    expect(shown().review.suggestions[0]?.options[1]?.dfm?.critical).toBe(1);
   });
 
   it("is not shown when the person's own words said how the part is made: that process is the part's, and the build goes on to its questions", async () => {

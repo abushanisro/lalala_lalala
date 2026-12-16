@@ -12,6 +12,9 @@ import { BomItemCostDto, BomItemCostSummaryDto, UpdateBomItemCostDto } from '../
 import { snakeCase } from 'snake-case';
 import { camelCase } from 'camel-case';
 
+/** Deepest BOM nesting the cost walks follow; a parent loop in stored data ends there instead of running on. */
+export const MAX_BOM_TREE_DEPTH = 100;
+
 @Injectable()
 export class BomItemCostService {
   constructor(
@@ -353,7 +356,9 @@ export class BomItemCostService {
   /**
    * Recursively recalculate costs for all parents up the tree
    */
-  async recalculateParentCosts(bomItemId: string, userId: string, accessToken: string, organizationId?: string): Promise<void> {
+  async recalculateParentCosts(bomItemId: string, userId: string, accessToken: string, organizationId?: string, seen: ReadonlySet<string> = new Set()): Promise<void> {
+    // A parent loop in the stored BOM ends the walk instead of repeating it forever.
+    if (seen.has(bomItemId) || seen.size >= MAX_BOM_TREE_DEPTH) return;
     // Get parent item
     const { data: item, error } = await this.databaseService
       .getClient(accessToken)
@@ -372,7 +377,7 @@ export class BomItemCostService {
     await this.recalculateCost(parentItemId, userId, accessToken, organizationId);
 
     // Recursively recalculate grandparents
-    await this.recalculateParentCosts(parentItemId, userId, accessToken, organizationId);
+    await this.recalculateParentCosts(parentItemId, userId, accessToken, organizationId, new Set([...seen, bomItemId]));
   }
 
   /**
@@ -442,7 +447,7 @@ export class BomItemCostService {
   /**
    * Get cost hierarchy for a BOM item
    */
-  async getCostHierarchy(bomItemId: string, userId: string, accessToken: string): Promise<BomItemCostSummaryDto> {
+  async getCostHierarchy(bomItemId: string, userId: string, accessToken: string, above: ReadonlySet<string> = new Set()): Promise<BomItemCostSummaryDto> {
     // Get item details
     const { data: item, error: itemError } = await this.databaseService
       .getClient(accessToken)
@@ -486,10 +491,11 @@ export class BomItemCostService {
       childrenCount: children?.length || 0,
     };
 
-    // Get children recursively
-    if (children && children.length > 0) {
+    // Get children recursively (not below a part already on this path, nor deeper than the limit)
+    if (children && children.length > 0 && !above.has(bomItemId) && above.size < MAX_BOM_TREE_DEPTH) {
+      const path = new Set([...above, bomItemId]);
       summary.children = await Promise.all(
-        children.map(child => this.getCostHierarchy(child.id, userId, accessToken))
+        children.map(child => this.getCostHierarchy(child.id, userId, accessToken, path))
       );
     }
 
@@ -514,270 +520,5 @@ export class BomItemCostService {
     return (data || []).map(row => this.transformToCamelCase(row) as BomItemCostDto);
   }
 
-  /**
-   * Helper function to recursively get children with cost data
-   */
-  private async getChildrenCostSummary(
-    parentItemId: string,
-    userId: string,
-    accessToken: string,
-  ): Promise<BomItemCostSummaryDto[]> {
-    // Get children with cost data
-    const { data: childCosts, error } = await this.databaseService
-      .getClient(accessToken)
-      .from('bom_item_costs')
-      .select(`
-        total_cost,
-        raw_material_cost,
-        process_cost,
-        tooling_cost,
-        packaging_logistics_cost,
-        procured_parts_cost,
-        direct_children_cost,
-        is_stale,
-        bom_item_id,
-        bom_items!inner(id, name, item_type, parent_item_id)
-      `)
-      .eq('bom_items.parent_item_id', parentItemId);
 
-    if (error || !childCosts) {
-      return [];
-    }
-
-    const children: BomItemCostSummaryDto[] = [];
-
-    for (const record of childCosts) {
-      // bom_items is a single object from the join, not an array
-      const item = Array.isArray(record.bom_items) ? record.bom_items[0] : record.bom_items;
-
-      if (!item) continue;
-
-      // Recursively get grandchildren
-      const grandchildren = await this.getChildrenCostSummary(item.id, userId, accessToken);
-
-      children.push({
-        bomItemId: item.id,
-        name: item.name,
-        itemType: item.item_type,
-        totalCost: parseFloat(record.total_cost || '0'),
-        rawMaterialCost: parseFloat(record.raw_material_cost || '0'),
-        processCost: parseFloat(record.process_cost || '0'),
-        toolingCost: parseFloat(record.tooling_cost || '0'),
-        packagingLogisticsCost: parseFloat(record.packaging_logistics_cost || '0'),
-        procuredPartsCost: parseFloat(record.procured_parts_cost || '0'),
-        directChildrenCost: parseFloat(record.direct_children_cost || '0'),
-        isStale: record.is_stale || false,
-        childrenCount: grandchildren.length,
-        children: grandchildren.length > 0 ? grandchildren : undefined,
-      });
-    }
-
-    return children;
-  }
-
-
-  /**
-   * Get comprehensive cost report for a BOM
-   */
-  async getBomCostReport(bomId: string, userId: string, accessToken: string): Promise<any> {
-    this.logger.log(`Generating cost report for BOM ${bomId}`, 'BomItemCostService');
-
-    // Get BOM details
-    const { data: bom, error: bomError } = await this.databaseService
-      .getClient(accessToken)
-      .from('boms')
-      .select('id, name')
-      .eq('id', bomId)
-      .single();
-
-    if (bomError || !bom) {
-      this.logger.error(`BOM not found: ${bomId}`, 'BomItemCostService');
-      throw new NotFoundException(`BOM ${bomId} not found`);
-    }
-
-    // Get all items in the BOM
-    const { data: allItems, error: itemsError } = await this.databaseService
-      .getClient(accessToken)
-      .from('bom_items')
-      .select('id, name, item_type, parent_item_id')
-      .eq('bom_id', bomId);
-
-    if (itemsError || !allItems) {
-      this.logger.error(`Error fetching BOM items: ${itemsError?.message}`, 'BomItemCostService');
-      return this.getEmptyReport(bomId, bom.name);
-    }
-
-    const totalItems = allItems.length;
-    const itemIds = allItems.map(item => item.id);
-
-    // Get all cost records for these items
-    const { data: costs, error: costsError } = await this.databaseService
-      .getClient(accessToken)
-      .from('bom_item_costs')
-      .select('*')
-      .in('bom_item_id', itemIds);
-
-    if (costsError) {
-      this.logger.error(`Error fetching costs: ${costsError.message}`, 'BomItemCostService');
-      return this.getEmptyReport(bomId, bom.name);
-    }
-
-    const costsMap = new Map(costs?.map(c => [c.bom_item_id, c]) || []);
-    const itemsWithCosts = costs?.length || 0;
-    const staleCosts = costs?.filter(c => c.is_stale).length || 0;
-
-    // Calculate cost by type
-    const costByType = new Map<string, any>();
-
-    for (const item of allItems) {
-      const cost = costsMap.get(item.id);
-      const itemType = item.item_type;
-
-      if (!costByType.has(itemType)) {
-        costByType.set(itemType, {
-          itemType,
-          count: 0,
-          rawMaterialCost: 0,
-          processCost: 0,
-          toolingCost: 0,
-          packagingLogisticsCost: 0,
-          procuredPartsCost: 0,
-          ownCost: 0,
-          totalCost: 0,
-        });
-      }
-
-      const typeData = costByType.get(itemType);
-      typeData.count += 1;
-
-      if (cost) {
-        typeData.rawMaterialCost += parseFloat(cost.raw_material_cost || '0');
-        typeData.processCost += parseFloat(cost.process_cost || '0');
-        typeData.toolingCost += parseFloat(cost.tooling_cost || '0');
-        typeData.packagingLogisticsCost += parseFloat(cost.packaging_logistics_cost || '0');
-        typeData.procuredPartsCost += parseFloat(cost.procured_parts_cost || '0');
-        typeData.ownCost += parseFloat(cost.own_cost || '0');
-        typeData.totalCost += parseFloat(cost.total_cost || '0');
-      }
-    }
-
-    // Calculate breakdown components from ALL items (to show full project breakdown)
-    // But calculate total_cost from ROOT items only (to avoid double counting)
-    let totalRawMaterialCost = 0;
-    let totalProcessCost = 0;
-    let totalToolingCost = 0;
-    let totalPackagingLogisticsCost = 0;
-    let totalProcuredPartsCost = 0;
-
-    // Sum component costs from ALL items to show full project breakdown
-    for (const cost of costs || []) {
-      totalRawMaterialCost += parseFloat(cost.raw_material_cost || '0');
-      totalProcessCost += parseFloat(cost.process_cost || '0');
-      totalToolingCost += parseFloat(cost.tooling_cost || '0');
-      totalPackagingLogisticsCost += parseFloat(cost.packaging_logistics_cost || '0');
-      totalProcuredPartsCost += parseFloat(cost.procured_parts_cost || '0');
-    }
-
-    // Calculate totals from ROOT items only (to avoid double counting in total_cost)
-    const rootItems = allItems.filter(item => !item.parent_item_id);
-    let rootTotalCost = 0;
-    let totalSgaPercentage = 0;
-    let totalProfitPercentage = 0;
-    let rootSellingPrice = 0;
-    let rootItemsWithCostCount = 0;
-
-    for (const rootItem of rootItems) {
-      const cost = costsMap.get(rootItem.id);
-      if (cost) {
-        rootTotalCost += parseFloat(cost.total_cost || '0');
-
-        // Sum SGA and profit percentages for averaging
-        totalSgaPercentage += parseFloat(cost.sga_percentage || '0');
-        totalProfitPercentage += parseFloat(cost.profit_percentage || '0');
-
-        // Calculate selling price with SGA and profit margins
-        const totalCost = parseFloat(cost.total_cost || '0');
-        const sgaPercentage = parseFloat(cost.sga_percentage || '0');
-        const profitPercentage = parseFloat(cost.profit_percentage || '0');
-
-        // Selling Price = Total Cost × (1 + SGA%) × (1 + Profit%)
-        const sellingPrice = totalCost * (1 + sgaPercentage / 100) * (1 + profitPercentage / 100);
-        rootSellingPrice += sellingPrice;
-
-        rootItemsWithCostCount += 1;
-      }
-    }
-
-    const averageSgaPercentage = rootItemsWithCostCount > 0 ? totalSgaPercentage / rootItemsWithCostCount : 0;
-    const averageProfitPercentage = rootItemsWithCostCount > 0 ? totalProfitPercentage / rootItemsWithCostCount : 0;
-
-    // Get top-level assemblies
-    const topLevelAssemblies = rootItems.map(item => {
-      const cost = costsMap.get(item.id);
-      const totalCost = parseFloat(cost?.total_cost || '0');
-      const sgaPercentage = parseFloat(cost?.sga_percentage || '0');
-      const profitPercentage = parseFloat(cost?.profit_percentage || '0');
-
-      // Calculate selling price with margins
-      const sellingPrice = totalCost * (1 + sgaPercentage / 100) * (1 + profitPercentage / 100);
-
-      return {
-        id: item.id,
-        name: item.name,
-        itemType: item.item_type,
-        totalCost,
-        sellingPrice,
-      };
-    });
-
-    return {
-      bomId: bom.id,
-      bomName: bom.name,
-      totalItems,
-      itemsWithCosts,
-      staleCosts,
-      costByType: Array.from(costByType.values()),
-      breakdown: {
-        totalRawMaterialCost,
-        totalProcessCost,
-        totalToolingCost,
-        totalPackagingLogisticsCost,
-        totalProcuredPartsCost,
-        overallTotalCost: rootTotalCost, // Use root total cost to avoid double counting
-        averageSgaPercentage,
-        averageProfitPercentage,
-        totalSellingPrice: rootSellingPrice, // Use root selling price
-      },
-      topLevelAssemblies,
-      generatedAt: new Date().toISOString(),
-    };
-  }
-
-  /**
-   * Get empty report structure
-   */
-  private getEmptyReport(bomId: string, bomName: string): any {
-    return {
-      bomId,
-      bomName,
-      totalItems: 0,
-      itemsWithCosts: 0,
-      staleCosts: 0,
-      costByType: [],
-      breakdown: {
-        totalRawMaterialCost: 0,
-        totalProcessCost: 0,
-        totalToolingCost: 0,
-        totalPackagingLogisticsCost: 0,
-        totalProcuredPartsCost: 0,
-        totalDirectChildrenCost: 0,
-        overallTotalCost: 0,
-        averageSgaPercentage: 0,
-        averageProfitPercentage: 0,
-        totalSellingPrice: 0,
-      },
-      topLevelAssemblies: [],
-      generatedAt: new Date().toISOString(),
-    };
-  }
 }

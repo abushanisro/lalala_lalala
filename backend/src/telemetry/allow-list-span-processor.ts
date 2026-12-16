@@ -54,6 +54,15 @@ export class AllowListSpanProcessor implements SpanProcessor {
       for (const event of span.events) {
         prune(event.attributes as Record<string, unknown> | undefined, (key) => ALLOWED_EVENT_ATTRIBUTES.has(key));
       }
+      // A status message is free text (an exception message is copied into it): only the status code is exported.
+      if (span.status?.message) {
+        try {
+          (span.status as { message?: string }).message = undefined;
+        } catch {
+          (span as { status: unknown }).status = { code: span.status.code };
+        }
+      }
+      for (const link of span.links ?? []) prune(link.attributes as Record<string, unknown> | undefined, isAllowedSpanAttribute);
       // A span name must never carry a query string.
       const queryAt = span.name.indexOf('?');
       if (queryAt >= 0) (span as { name: string }).name = span.name.slice(0, queryAt);

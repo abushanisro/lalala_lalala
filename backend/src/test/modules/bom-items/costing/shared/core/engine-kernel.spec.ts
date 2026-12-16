@@ -761,6 +761,22 @@ describe('selectAppliableRoute: the route Apply writes when none is recommended'
     expect(selectAppliableRoute([route('two-gaps', 1, { dataGaps: [{}, {}] }), route('one-gap', 9)])?.routeId).toBe('one-gap');
   });
 
+  it('a route whose cutting the part\'s CAM programs time comes before a cheaper one they do not time', () => {
+    // The lathe route is cheaper because none of its cutting is costed: its lines carry no CAM time, the mill route's do.
+    const lathe = route('2_axis_lathe', 10, { dataGaps: [{}, {}], processLines: [{ process: 'Part Setup' }, { process: '3 Axis Mill' }] } as never);
+    const mill = route('3_axis_mill', 90, { dataGaps: [{}, {}], processLines: [{ process: '3 Axis Mill', camTime: { totalMin: 17 } }] } as never);
+    expect(selectAppliableRoute([lathe, mill])?.routeId).toBe('3_axis_mill');
+    expect(selectAppliableRoute([mill, lathe])?.routeId).toBe('3_axis_mill');
+    // Even with more operations left uncosted: one thread not tapped is less than all of the cutting.
+    const millThreeGaps = { ...mill, dataGaps: [{}, {}, {}] };
+    expect(selectAppliableRoute([lathe, millThreeGaps])?.routeId).toBe('3_axis_mill');
+    // A route that cannot make the part is still last, timed or not.
+    expect(selectAppliableRoute([lathe, { ...mill, isFeasible: false }])?.routeId).toBe('2_axis_lathe');
+    // No route timed by CAM (a part with no programs, a family CAM does not time): ranked as before, by gaps and price.
+    const untimedMill = { ...mill, processLines: [{ process: '3 Axis Mill' }] };
+    expect(selectAppliableRoute([lathe, untimedMill])?.routeId).toBe('2_axis_lathe');
+  });
+
   it('every route ruled out still gives one (only no routes at all gives none)', () => {
     expect(selectAppliableRoute([route('x', null, { isFeasible: false, capability: { overallCapable: false } })])?.routeId).toBe('x');
     expect(selectAppliableRoute([])).toBeNull();

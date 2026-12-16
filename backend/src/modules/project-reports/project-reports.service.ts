@@ -2,7 +2,6 @@ import { Injectable, Logger, NotFoundException, BadRequestException } from '@nes
 import { DatabaseService } from '@/common/database/database.service';
 import {
   CreateBalloonDiagramDto,
-  UpdateBalloonDiagramDto,
   BalloonDiagramResponseDto,
   DiagramAnnotationDto,
   InspectionReportDto,
@@ -15,10 +14,34 @@ export class ProjectReportsService {
 
   constructor(private readonly databaseService: DatabaseService) {}
 
+  /** The caller must be able to open the project through the user client (the projects policy decides); else it reads as not found. */
+  private async assertProjectVisible(projectId: string): Promise<void> {
+    const { data, error } = await this.databaseService
+      .getUserClient()
+      .from('projects')
+      .select('id')
+      .eq('id', projectId)
+      .maybeSingle();
+    if (error || !data) throw new NotFoundException('Project not found');
+  }
+
+  /** The diagram's project must be one the caller can open. */
+  private async assertDiagramVisible(diagramId: string): Promise<void> {
+    const { data, error } = await this.databaseService
+      .getUserClient()
+      .from('balloon_diagrams')
+      .select('project_id')
+      .eq('id', diagramId)
+      .maybeSingle();
+    if (error || !data) throw new NotFoundException('Balloon diagram not found');
+    await this.assertProjectVisible(data.project_id);
+  }
+
   async createBalloonDiagram(
     createDto: CreateBalloonDiagramDto,
     userId: string,
   ): Promise<BalloonDiagramResponseDto> {
+    await this.assertProjectVisible(createDto.project_id);
     try {
       const database = this.databaseService.getUserClient();
 
@@ -55,6 +78,7 @@ export class ProjectReportsService {
     projectId: string,
     userId: string,
   ): Promise<BalloonDiagramResponseDto[]> {
+    await this.assertProjectVisible(projectId);
     try {
       const database = this.databaseService.getUserClient();
 
@@ -84,102 +108,12 @@ export class ProjectReportsService {
     }
   }
 
-  async getBalloonDiagram(
-    id: string,
-    userId: string,
-  ): Promise<BalloonDiagramResponseDto> {
-    try {
-      const database = this.databaseService.getUserClient();
-
-      const { data, error } = await database
-        .from('balloon_diagrams')
-        .select(`
-          *,
-          annotations:diagram_annotations(
-            *,
-            bom_item:bom_items(
-              name,
-              part_number,
-              material,
-              quantity
-            )
-          )
-        `)
-        .eq('id', id)
-        .single();
-
-      if (error) throw error;
-      if (!data) throw new NotFoundException('Balloon diagram not found');
-
-      return this.transformBalloonDiagramResponse(data);
-    } catch (error) {
-      this.logger.error(`Failed to fetch balloon diagram: ${error.message}`, error.stack);
-      if (error instanceof NotFoundException) throw error;
-      throw new BadRequestException('Failed to fetch balloon diagram');
-    }
-  }
-
-  async updateBalloonDiagram(
-    id: string,
-    updateDto: UpdateBalloonDiagramDto,
-    userId: string,
-  ): Promise<BalloonDiagramResponseDto> {
-    try {
-      const database = this.databaseService.getUserClient();
-
-      const { data, error } = await database
-        .from('balloon_diagrams')
-        .update({
-          ...updateDto,
-          updated_at: new Date().toISOString(),
-        })
-        .eq('id', id)
-        .select(`
-          *,
-          annotations:diagram_annotations(
-            *,
-            bom_item:bom_items(
-              name,
-              part_number,
-              material,
-              quantity
-            )
-          )
-        `)
-        .single();
-
-      if (error) throw error;
-      if (!data) throw new NotFoundException('Balloon diagram not found');
-
-      return this.transformBalloonDiagramResponse(data);
-    } catch (error) {
-      this.logger.error(`Failed to update balloon diagram: ${error.message}`, error.stack);
-      if (error instanceof NotFoundException) throw error;
-      throw new BadRequestException('Failed to update balloon diagram');
-    }
-  }
-
-  async deleteBalloonDiagram(id: string, userId: string): Promise<void> {
-    try {
-      const database = this.databaseService.getUserClient();
-
-      const { error } = await database
-        .from('balloon_diagrams')
-        .delete()
-        .eq('id', id);
-
-      if (error) throw error;
-    } catch (error) {
-      this.logger.error(`Failed to delete balloon diagram: ${error.message}`, error.stack);
-      throw new BadRequestException('Failed to delete balloon diagram');
-    }
-  }
-
   async addAnnotation(
     diagramId: string,
     annotationDto: DiagramAnnotationDto,
     userId: string,
   ): Promise<any> {
+    await this.assertDiagramVisible(diagramId);
     try {
       const database = this.databaseService.getUserClient();
 
@@ -215,6 +149,7 @@ export class ProjectReportsService {
     annotationDto: DiagramAnnotationDto,
     userId: string,
   ): Promise<any> {
+    await this.assertDiagramVisible(diagramId);
     try {
       const database = this.databaseService.getUserClient();
 
@@ -250,6 +185,7 @@ export class ProjectReportsService {
     annotationId: string,
     userId: string,
   ): Promise<void> {
+    await this.assertDiagramVisible(diagramId);
     try {
       const database = this.databaseService.getUserClient();
 

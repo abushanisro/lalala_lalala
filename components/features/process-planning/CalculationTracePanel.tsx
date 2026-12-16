@@ -120,10 +120,14 @@ function PhysicsGapPanel({ gap }: { gap: PhysicsGap }) {
       ) : (
         <>
           <div className="text-[11px] text-muted-foreground">Reason: {gap.reason}</div>
-          <div className="text-[11px] text-muted-foreground border-t border-destructive/20 pt-1.5">
-            <span className="font-semibold text-foreground/80">Required Action: </span>
-            {gap.requiredAction ?? `this process needs new calculator capability${gap.requiredCapability ? ` (${gap.requiredCapability})` : ''} — an engineering task, not a missing data row.`}
-          </div>
+          {/* Engineering work is named only by a gap that names the capability it lacks: a gap with a reason alone (a machine that
+              does not fit, a material its table does not list) is not called an engineering task it may not be. */}
+          {(gap.requiredAction ?? gap.requiredCapability) && (
+            <div className="text-[11px] text-muted-foreground border-t border-destructive/20 pt-1.5">
+              <span className="font-semibold text-foreground/80">Required Action: </span>
+              {gap.requiredAction ?? `this process needs new calculator capability (${gap.requiredCapability ?? ''}) — an engineering task, not a missing data row.`}
+            </div>
+          )}
         </>
       )}
     </div>

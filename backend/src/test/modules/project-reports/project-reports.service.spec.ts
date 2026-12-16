@@ -4,7 +4,6 @@ import type { DatabaseService } from '../../../common/database/database.service'
 import type {
   CreateBalloonDiagramDto,
   DiagramAnnotationDto,
-  UpdateBalloonDiagramDto,
 } from '../../../modules/project-reports/dto/project-reports.dto';
 
 type FakeClient = Record<string, unknown>;
@@ -27,7 +26,6 @@ function fakeClient(): FakeClient {
 const USER_ID = '11111111-1111-1111-1111-111111111111';
 const ID = '22222222-2222-2222-2222-222222222222';
 const createDto = { project_id: ID, name: 'd' } as unknown as CreateBalloonDiagramDto;
-const updateDto = { name: 'd' } as unknown as UpdateBalloonDiagramDto;
 const annotation = {} as unknown as DiagramAnnotationDto;
 
 describe('ProjectReportsService database client', () => {
@@ -36,9 +34,6 @@ describe('ProjectReportsService database client', () => {
   const calls: [string, (s: ProjectReportsService) => Promise<unknown>][] = [
     ['createBalloonDiagram', (s) => s.createBalloonDiagram(createDto, USER_ID)],
     ['getBalloonDiagrams', (s) => s.getBalloonDiagrams(ID, USER_ID)],
-    ['getBalloonDiagram', (s) => s.getBalloonDiagram(ID, USER_ID)],
-    ['updateBalloonDiagram', (s) => s.updateBalloonDiagram(ID, updateDto, USER_ID)],
-    ['deleteBalloonDiagram', (s) => s.deleteBalloonDiagram(ID, USER_ID)],
     ['addAnnotation', (s) => s.addAnnotation(ID, annotation, USER_ID)],
     ['updateAnnotation', (s) => s.updateAnnotation(ID, ID, annotation, USER_ID)],
     ['deleteAnnotation', (s) => s.deleteAnnotation(ID, ID, USER_ID)],
@@ -133,5 +128,34 @@ describe('ProjectReportsService.generateInspectionReport', () => {
     const complete = (await serviceWith([]).generateCompleteReport(ID, USER_ID)) as { balloon_drawing: { general_notes: string[]; section: string } };
     expect(complete.balloon_drawing.general_notes).toEqual([]);
     expect(complete.balloon_drawing.section).toBe('');
+  });
+});
+
+describe('ProjectReportsService project scoping', () => {
+  // The user client sees no project and no diagram: a caller outside the owner's scope. Writes are recorded.
+  function foreignCaller() {
+    const writes: string[] = [];
+    const from = (table: string): FakeClient => {
+      const b: FakeClient = new Proxy({}, {
+        get: (_t, prop): unknown => {
+          if (prop === 'then') return (resolve: (v: unknown) => unknown) => resolve({ data: null, error: null });
+          if (prop === 'insert' || prop === 'update' || prop === 'delete') return () => { writes.push(`${table}.${String(prop)}`); return b; };
+          return () => b;
+        },
+      });
+      return b;
+    };
+    const service = new ProjectReportsService({ getUserClient: () => ({ from }) } as unknown as DatabaseService);
+    return { service, writes };
+  }
+
+  it('answers not found and writes nothing for a project or diagram the caller cannot open', async () => {
+    const { service, writes } = foreignCaller();
+    await expect(service.createBalloonDiagram(createDto, USER_ID)).rejects.toThrow('Project not found');
+    await expect(service.getBalloonDiagrams(ID, USER_ID)).rejects.toThrow('Project not found');
+    await expect(service.addAnnotation(ID, annotation, USER_ID)).rejects.toThrow('Balloon diagram not found');
+    await expect(service.updateAnnotation(ID, ID, annotation, USER_ID)).rejects.toThrow('Balloon diagram not found');
+    await expect(service.deleteAnnotation(ID, ID, USER_ID)).rejects.toThrow('Balloon diagram not found');
+    expect(writes).toEqual([]);
   });
 });

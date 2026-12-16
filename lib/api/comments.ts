@@ -19,10 +19,6 @@ export interface CreateCommentRequest {
   remarkId: string;
 }
 
-export interface UpdateCommentRequest {
-  content: string;
-}
-
 export const CommentsApi = {
   /**
    * Get comments for a remark
@@ -39,23 +35,9 @@ export const CommentsApi = {
   },
 
   /**
-   * Update a comment
-   */
-  updateComment: async (commentId: string, data: UpdateCommentRequest): Promise<Comment> => {
-    return apiClient.put(`/remarks/comments/${commentId}`, data);
-  },
-
-  /**
    * Delete a comment
    */
   deleteComment: async (commentId: string): Promise<void> => {
     return apiClient.delete(`/remarks/comments/${commentId}`);
-  },
-
-  /**
-   * Get comment by ID
-   */
-  getCommentById: async (commentId: string): Promise<Comment> => {
-    return apiClient.get(`/remarks/comments/${commentId}`);
   }
 };

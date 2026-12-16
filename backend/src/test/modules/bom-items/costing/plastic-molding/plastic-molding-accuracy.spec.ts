@@ -524,6 +524,15 @@ describe('operations the model does not cost', () => {
     expect(run('assembly_molding_insert_injection_molding')).not.toContain('Insert Loading (In-Mold)');
   });
 
+  it('each operation it leaves uncosted carries its own reason for the quote: the general one, or what exactly is missing', () => {
+    const summary = computeInjectionMoldedCostSummary({ ...absPart(), signals: { ...absPart().signals, insertCount: 10 } });
+    expect(summary.uncostedOperations).toContain('Insert Loading (In-Mold)');
+    expect(Object.keys(summary.uncostedReasons ?? {}).sort()).toEqual([...(summary.uncostedOperations ?? [])].sort());
+    expect(summary.uncostedReasons!['Insert Loading (In-Mold)']).toBe('the reference has the in-mold insert loading time and insert cost (cmInsertManualLoadingTime, defaultInsertCost), not yet read by the model');
+    // The warning is unchanged by this: the sentence a person already reads.
+    expect(summary.warnings.join('\n')).toContain('Insert Loading (In-Mold) required (10 insert(s)): not costed, the reference has the in-mold insert loading time');
+  });
+
   it('the dimensional inspection is the one-off first article inspection (F-39) and the insert pull test is costed (F-40): neither is a gap', () => {
     const w = warn({ insertCount: 2 }, 'Generic ABS');
     expect(w).not.toMatch(/Dimensional Inspection/);

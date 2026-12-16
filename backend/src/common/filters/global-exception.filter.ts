@@ -35,6 +35,36 @@ function serverErrorMessage(reference: string): string {
 }
 
 /**
+ * The database's or PostgREST's own words: they name tables, columns, constraints and policies. Many services pass them on inside a
+ * 4xx ("Failed to update criteria: duplicate key value violates unique constraint ..."), which the client would otherwise receive
+ * as written. A message carrying them is answered like a server error: in plain words with a reference, and logged in full.
+ */
+const DATABASE_WORDS = [
+  /\b(?:relation|column|constraint|schema|index|type) "[^"]+"/i,
+  /\b(?:column|function) [\w.]+(?:\([^)]*\))? does not exist/i,
+  /\binvalid input value for enum\b/i,
+  /\bviolates (?:unique|foreign key|not-null|check|exclusion|row-level security)/i,
+  /\bduplicate key value\b/i,
+  /\bpermission denied for (?:table|relation|schema|function|sequence|view)\b/i,
+  /\bschema cache\b/i,
+  /\bPGRST\d{3}\b/,
+  /\binvalid input syntax for type\b/i,
+  /\bsyntax error at or near\b/i,
+  /\bJSON object requested, multiple \(or no\) rows returned\b/i,
+  /\bCannot coerce the result to a single JSON object\b/i,
+];
+export const carriesDatabaseWords = (message: string): boolean => DATABASE_WORDS.some((words) => words.test(message));
+
+/** A client error (4xx) whose message carried the database's own words is answered with this, by its status. */
+function clientErrorMessage(status: number, reference: string): string {
+  const what = status === 403 ? 'You do not have permission to do this.'
+    : status === 404 ? 'That item was not found, or you do not have access to it.'
+    : status === 409 ? 'This conflicts with a record that already exists.'
+    : 'The request could not be completed.';
+  return `${what} If it keeps happening, contact support and quote reference ${reference}.`;
+}
+
+/**
  * A 5xx whose message was written for the user keeps it: a TryAgainLaterException ("at capacity, retry after"), and an
  * HttpException built with an explicit `code` (e.g. { code: 'AI_DISABLED', message: 'AI features are switched off...' }).
  */
@@ -172,11 +202,16 @@ export class GlobalExceptionFilter implements ExceptionFilter {
 
     const httpStatus = this.getHttpStatus(exception);
     const serverError = httpStatus >= 500 && !isWrittenForTheUser(exception);
-    // A server error always gets a reference, so the message the user quotes matches a log line.
+    const clientMessage = serverError ? null : this.getUserFriendlyMessage(exception);
+    const databaseWords = clientMessage != null && carriesDatabaseWords(clientMessage);
+    // A server error, and a client error that carried the database's words, always get a reference, so the message the user quotes
+    // matches a log line.
+    const hidden = serverError || databaseWords;
     const incomingRequestId = request.headers['x-request-id'];
     const requestId =
-      typeof incomingRequestId === 'string' && incomingRequestId !== '' ? incomingRequestId : serverError ? randomUUID() : undefined;
-    const userFriendlyMessage = serverError ? serverErrorMessage(requestId as string) : this.getUserFriendlyMessage(exception);
+      typeof incomingRequestId === 'string' && incomingRequestId !== '' ? incomingRequestId : hidden ? randomUUID() : undefined;
+    const userFriendlyMessage = serverError ? serverErrorMessage(requestId as string)
+      : databaseWords ? clientErrorMessage(httpStatus, requestId as string) : (clientMessage as string);
     const timestamp = new Date().toISOString();
     // Path only: the query string can carry a session token (?token= for SSE); it is logged below.
     const path = String(request.url ?? '').split('?')[0];
@@ -221,6 +256,7 @@ export class GlobalExceptionFilter implements ExceptionFilter {
       ip,
       userId: request.user?.id,
       requestId,
+      hidden,
     });
 
     // Send response
@@ -493,10 +529,10 @@ export class GlobalExceptionFilter implements ExceptionFilter {
       return;
     }
     const logLevel = context.httpStatus >= 500 ? 'error' : 'warn';
-    // A server error's line carries its reference and the original message: the client was given only the reference, and the
-    // file log keeps the message text, not the context object.
+    // A server error's line, and a hidden client error's, carries its reference and the original message: the client was given only
+    // the reference, and the file log keeps the message text, not the context object.
     const reference = context.requestId ? ` [ref ${context.requestId}]` : '';
-    const cause = context.httpStatus >= 500 ? `: ${this.sanitizeErrorMessage(this.getOriginalErrorMessage(exception))}` : '';
+    const cause = context.httpStatus >= 500 || context.hidden ? `: ${this.sanitizeErrorMessage(this.getOriginalErrorMessage(exception))}` : '';
     const logMessage = `${context.method} ${context.path} - ${context.httpStatus}${reference}${cause}`;
     
     const logContext = {

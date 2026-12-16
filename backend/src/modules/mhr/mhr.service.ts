@@ -1819,7 +1819,7 @@ export class MHRService {
     results.forEach(({ data, error }, i) => {
       if (error) {
         this.logger.error(`MHR import chunk ${i} error: ${error.message}`, 'MHRService');
-        errors.push(`Batch ${i} failed: ${error.message}`);
+        errors.push(`Batch ${i + 1} of ${results.length} could not be saved just now.`);
       } else {
         imported += (data ?? []).length;
       }
@@ -2096,28 +2096,6 @@ export class MHRService {
 
     if (error) {
       this.logger.error(`Error fetching distinct wage grades: ${error.message}`, 'MHRService');
-      throw new DistinctReadFailed();
-    }
-
-    return [...new Set(((data ?? []) as Array<string | null>).filter(Boolean) as string[])].sort();
-  }
-
-  // Deliberately NOT scoped by user_id (matches getDistinctManufacturerCountries,
-  // and findAll's own unfiltered read) — most real mhr_records rows are global
-  // benchmark data (machine_library import) owned by a shared system identity,
-  // not the logged-in user. Scoping this to `user_id = userId` (the previous
-  // behavior) silently excluded every global location/currency from the filter
-  // dropdown, even though findAll's own table happily returns those same rows.
-  async getDistinctCurrencies(accessToken: string): Promise<string[]> {
-    return this.orEmptyWhenUnreadable(() => this.distinct.get(accessToken, 'currencies', () => this.readGetDistinctCurrencies(accessToken)));
-  }
-
-  private async readGetDistinctCurrencies(accessToken: string): Promise<string[]> {
-    // One DISTINCT in the database (migration 986) instead of every row in pages; it runs as the caller, so row-level security still decides the list.
-    const { data, error } = await this.databaseService.getClient(accessToken).rpc('mhr_distinct_values', { p_column: 'currency' });
-
-    if (error) {
-      this.logger.error(`Error fetching distinct currencies: ${error.message}`, 'MHRService');
       throw new DistinctReadFailed();
     }
 

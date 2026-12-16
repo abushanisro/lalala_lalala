@@ -30,9 +30,15 @@ describe('OrganizationContextGuard', () => {
 
     const foreign = new OrganizationContextGuard(makeDatabaseService([{ organization_id: 'org-a' }]), audit);
     await expect(
-      foreign.canActivate(makeContext({ user: { id: 'u1' }, headers: { 'x-organization-id': 'org-b' } })),
+      foreign.canActivate(makeContext({ user: { id: 'u1' }, headers: { 'x-organization-id': '0b8e1f6e-5d3a-4c1b-9a77-2f6f5b1c9d10' } })),
     ).rejects.toThrow(ForbiddenException);
-    expect(recordDenied).toHaveBeenCalledWith('not_a_member', 'u1', expect.objectContaining({ organizationId: 'org-b' }));
+    expect(recordDenied).toHaveBeenCalledWith('not_a_member', 'u1', expect.objectContaining({ organizationId: '0b8e1f6e-5d3a-4c1b-9a77-2f6f5b1c9d10' }));
+
+    // a header that is not a uuid cannot name an organization: recorded without one, never with the raw text
+    await expect(
+      foreign.canActivate(makeContext({ user: { id: 'u1' }, headers: { 'x-organization-id': 'x' } })),
+    ).rejects.toThrow(ForbiddenException);
+    expect(recordDenied).toHaveBeenLastCalledWith('not_a_member', 'u1', { organizationId: undefined, actor: { kind: 'user', userId: 'u1' } });
   });
 
   it('records nothing when access is allowed', async () => {

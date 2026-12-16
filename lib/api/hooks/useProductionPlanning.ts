@@ -94,51 +94,6 @@ export interface ProcessSubtask {
   remarks?: string;
 }
 
-export interface DailyProductionEntry {
-  id: string;
-  productionLotId: string;
-  productionProcessId?: string;
-  entryDate: string;
-  entryType: 'daily' | 'weekly' | 'shift';
-  plannedQuantity: number;
-  actualQuantity: number;
-  rejectedQuantity: number;
-  reworkQuantity: number;
-  efficiencyPercentage: number;
-  downtimeHours: number;
-  downtimeReason?: string;
-  shift?: string;
-  operatorsCount: number;
-  supervisor?: string;
-  remarks?: string;
-  issuesEncountered?: string;
-  enteredBy: string;
-  createdAt: string;
-  updatedAt: string;
-}
-
-export interface ProductionSummary {
-  totalPlannedQuantity: number;
-  totalActualQuantity: number;
-  totalRejectedQuantity: number;
-  totalReworkQuantity: number;
-  overallEfficiency: number;
-  totalDowntime: number;
-  activeProcesses: number;
-  completedProcesses: number;
-  dailyProduction: {
-    date: string;
-    plannedQuantity: number;
-    actualQuantity: number;
-    efficiency: number;
-  }[];
-  qualityMetrics: {
-    acceptanceRate: number;
-    rejectionRate: number;
-    reworkRate: number;
-    firstPassYield: number;
-  };
-}
 
 // API functions
 const productionPlanningApi = {
@@ -172,13 +127,7 @@ const productionPlanningApi = {
   createProductionProcess: (lotId: string, data: any) =>
     apiClient.post(`/production-lots/${lotId}/processes`, data),
 
-  updateProductionProcess: (id: string, data: any) =>
-    apiClient.put(`/production-processes/${id}`, data),
-
   // Process Subtasks
-  getProcessSubtasks: (processId: string) =>
-    apiClient.get(`/production-processes/${processId}/subtasks`),
-
   createProcessSubtask: (processId: string, data: any) =>
     apiClient.post(`/production-processes/${processId}/subtasks`, data),
 
@@ -199,14 +148,8 @@ const productionPlanningApi = {
     apiClient.put(`/production-entries/${id}`, data),
 
   // Dashboard & Reporting
-  getProductionSummary: (lotId: string) =>
-    apiClient.get(`/production-lots/${lotId}/summary`),
-
   getDashboardData: (filters?: { startDate?: string; endDate?: string }) =>
     apiClient.get('/production-lots/dashboard', { ...(filters !== undefined ? { params: filters } : {}) }),
-
-  getGanttData: (lotId: string) =>
-    apiClient.get(`/production-lots/${lotId}/gantt`),
 };
 
 // Query keys

@@ -11,6 +11,7 @@ import { isNoCostFeature, lineDataGap, unpricedReason, type RouteDataGapLine } f
 export interface CostGapSource {
   processLines?: readonly (RouteDataGapLine & { rateSource?: string | null; operation?: string | null })[] | undefined;
   uncostedOperations?: readonly string[] | undefined;
+  uncostedReasons?: Readonly<Record<string, string>> | undefined;
   materialGrade?: string | null | undefined;
   materialCost?: number | null | undefined;
   materialSource?: string | null | undefined;
@@ -56,7 +57,38 @@ export function costGapsOf(quote: CostGapSource): string[] {
 
   // An operation the route leaves out of the cost entirely (no line of its own).
   for (const op of quote.uncostedOperations ?? []) {
-    if (!named.has(op)) add(`${op} not costed.`, op);
+    const why = quote.uncostedReasons?.[op];
+    if (!named.has(op)) add(why ? `${op} not costed: ${why}.` : `${op} not costed.`, op);
   }
   return gaps.map((g) => g.replace(/\.\.$/, '.'));
 }
+
+/**
+ * The gap of a part costed from its drawing whose measurement left machined features out for want of a depth on the reading
+ * (drawing-measure.ts `unmeasured`): their machining is not in the cost and their material is still in the part's mass. One line,
+ * counting every feature left out and naming the largest that can be bounded with how much it could take out. Null when nothing was
+ * left out, or the part is not measured from a drawing.
+ */
+export function unmeasuredFeaturesGap(drawingMeasure: unknown): string | null {
+  const listed = (drawingMeasure as { unmeasured?: unknown } | null | undefined)?.unmeasured;
+  // Every feature left out is counted, sized or not, so this line and the measurement's own list give the same number.
+  const all = (Array.isArray(listed) ? listed : []).filter((u): u is { feature: string; upToMm3: number | null } => typeof u?.feature === 'string');
+  const sized = all
+    .filter((u): u is { feature: string; upToMm3: number } => typeof u.upToMm3 === 'number' && u.upToMm3 > 0)
+    .sort((a, b) => b.upToMm3 - a.upToMm3);
+  const first = all[0];
+  if (!first) return null;
+  const nameOf = (feature: string): string => feature.replace(/^(A|An|\d+) /, '').trim();
+  const largest = sized[0];
+  const bound = largest ? ` (up to ${Math.round(largest.upToMm3 / 1000).toLocaleString('en-US')} cm³)` : '';
+  if (all.length === 1) {
+    return largest
+      ? `Not in the cost: the ${nameOf(largest.feature)}, which the drawing's reading gives no depth for${bound}.`
+      : `Not in the cost: the ${nameOf(first.feature)}, which the drawing's reading does not size.`;
+  }
+  if (!largest) return `Not in the cost: ${all.length} features the drawing's reading does not size.`;
+  return sized.length === all.length
+    ? `Not in the cost: ${all.length} features the drawing's reading gives no depth for; the largest is the ${nameOf(largest.feature)}${bound}.`
+    : `Not in the cost: ${all.length} features the drawing's reading does not fully size; the largest of the ${sized.length} that can be bounded is the ${nameOf(largest.feature)}${bound}.`;
+}
+

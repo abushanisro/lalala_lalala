@@ -19,29 +19,6 @@ export interface CostVendorValue {
   textValue?: string;
 }
 
-export interface CostComponentUpdate {
-  costComponent: string;
-  baseValue?: number;
-  basePaymentTerm?: string;
-  vendorValues: VendorValueUpdate[];
-}
-
-export interface VendorValueUpdate {
-  vendorId: string;
-  numericValue?: number;
-  textValue?: string;
-}
-
-export interface BulkUpdateCostData {
-  components: CostComponentUpdate[];
-}
-
-export interface UpdateCostValue {
-  baseValue?: number;
-  basePaymentTerm?: string;
-  numericValue?: number;
-  textValue?: string;
-}
 
 /**
  * Get cost competency analysis data for a nomination
@@ -50,8 +27,6 @@ export async function getCostAnalysis(nominationId: string): Promise<CostCompete
   const response = await apiClient.get(`/supplier-nominations/${nominationId}/cost-analysis`);
   return Array.isArray(response) ? response : [];
 }
-
-
 
 
 /**

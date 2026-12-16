@@ -24,7 +24,7 @@ import { RawMaterialsService } from './raw-materials.service';
 import { MaterialStockPricesService } from './services/material-stock-prices.service';
 import { SaveRawMaterialEditorDto } from './dto/raw-material-editor.dto';
 import { RawMaterialEditorService } from './services/raw-material-editor.service';
-import { CreateRawMaterialDto, UpdateRawMaterialDto, QueryRawMaterialsDto } from './dto/raw-materials.dto';
+import { CreateRawMaterialDto, QueryRawMaterialsDto } from './dto/raw-materials.dto';
 import { MATERIAL_CLASSES, MaterialShape } from './constants/raw-material.constants';
 import { RawMaterialResponseDto, RawMaterialListResponseDto } from './dto/raw-material-response.dto';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
@@ -141,14 +141,6 @@ export class RawMaterialsController {
     return this.rawMaterialsService.materialClassesFor(names, token);
   }
 
-  @OrgRole('viewer')
-  @Get('grouped')
-  @ApiOperation({ summary: 'Get raw materials grouped by material group' })
-  @ApiResponse({ status: 200, description: 'Grouped materials retrieved successfully' })
-  async getGrouped(@CurrentUser() user: User, @AccessToken() token: string) {
-    return this.rawMaterialsService.getGroupedByMaterialGroup(user.id, token);
-  }
-
   // Stock form list (the same set the price table allows), before ':id' routes.
   @OrgRole('viewer')
   @Get('stock-forms')
@@ -216,14 +208,6 @@ export class RawMaterialsController {
     @CurrentOrganization() organizationId: string,
   ): Promise<RawMaterialResponseDto> {
     return this.rawMaterialsService.create(createRawMaterialDto, user.id, token, organizationId);
-  }
-
-  @OrgRole('admin')
-  @Put(':id')
-  @ApiOperation({ summary: 'Update raw material' })
-  @ApiResponse({ status: 200, description: 'Raw material updated successfully', type: RawMaterialResponseDto })
-  async update(@Param('id') id: string, @Body() updateRawMaterialDto: UpdateRawMaterialDto, @CurrentUser() user: User, @AccessToken() token: string): Promise<RawMaterialResponseDto> {
-    return this.rawMaterialsService.update(id, updateRawMaterialDto, user.id, token);
   }
 
   @OrgRole('admin')

@@ -207,14 +207,15 @@ describe('on the mill line, the Bulk Milling of the stock around the part', () =
 
   it('counts toward the station calculator\'s Rough Milling Time, with the roughing of the pockets', () => {
     expect(line.calculatorId).toBe('Machining - Milling');
-    // 122.2864 s of bulk milling + 9 s of pocket roughing on the 8000 rpm mill: aluminium 0.13 mm/tooth (0.1 - 0.2 at Range Position 0.3)
-    // x 3 teeth x 8000 rpm = 3120 mm/min; the 30 x 20 x 5 pocket 2 width x 3 depth passes of 45 mm (5.19 s -> 6 s), the 30 x 10 x 5 one
-    // 1 x 3 (2.60 s -> 3 s). 131.2864 s, which the step shows as 131.29: a step's value of 100 or more is shown to two decimals.
+    // 122.2864 s of bulk milling + 3 s of pocket roughing on the 8000 rpm mill: aluminium 0.13 mm/tooth (0.1 - 0.2 at Range Position 0.3)
+    // x 3 teeth x 8000 rpm = 3120 mm/min; the 10 mm end mill takes each 5 mm deep pocket in one pass of its depth (the CAM planner's
+    // data): the 30 x 20 x 5 pocket 2 width passes of 45 mm (1.73 s -> 2 s), the 30 x 10 x 5 one 1 (0.87 s -> 1 s). 125.2864 s, which
+    // the step shows as 125.29: a step's value of 100 or more is shown to two decimals.
     expect(input('Rough Milling Time')).toMatchObject({
-      value: 131.29, source: 'CAD features: Bulk Milling, Rough Milling (operation sequence)',
+      value: 125.29, source: 'CAD features: Bulk Milling, Rough Milling (operation sequence)',
       ref: { kind: 'features', label: 'Rough Milling Time', features: [{ featureId: 'PocketV2-default_c2' }] },
     });
-    expect(without.calculationTrace!.find((s) => s.fieldName === 'Rough Milling Time')).toMatchObject({ value: 9, source: 'CAD features: Rough Milling (operation sequence)' });
+    expect(without.calculationTrace!.find((s) => s.fieldName === 'Rough Milling Time')).toMatchObject({ value: 3, source: 'CAD features: Rough Milling (operation sequence)' });
     // No other group moved.
     for (const field of ['Facing Time', 'Finish Milling Time', 'Contouring Time', 'Slot and Groove Milling Time', 'Hole Making Time', 'Edge Treatment Time', 'Other Operations Time']) {
       expect(input(field).value).toBe(without.calculationTrace!.find((s) => s.fieldName === field)!.value);
@@ -249,11 +250,11 @@ describe('on the mill line, the Bulk Milling of the stock around the part', () =
 
   it('is listed under the time it counts toward, with each pocket\'s roughing: the operations add up to that time, and each has its steps', () => {
     const summed = input('Rough Milling Time').sumOf!;
-    // The bulk milling, then the two pockets (30 x 20 x 5 in 6 s, 30 x 10 x 5 in 3 s): two operations of one name, told apart by their number.
-    expect(summed.map((o) => [o.name, o.seconds])).toEqual([['Bulk Milling', 122.2864], ['Rough Milling', 6], ['Rough Milling', 3]]);
-    // 122.2864 + 6 + 3 = 131.2864 s. A step shows a value of 100 or more to two decimals (the time as 131.29, the bulk milling's own Cycle
+    // The bulk milling, then the two pockets (30 x 20 x 5 in 2 s, 30 x 10 x 5 in 1 s): two operations of one name, told apart by their number.
+    expect(summed.map((o) => [o.name, o.seconds])).toEqual([['Bulk Milling', 122.2864], ['Rough Milling', 2], ['Rough Milling', 1]]);
+    // 122.2864 + 2 + 1 = 125.2864 s. A step shows a value of 100 or more to two decimals (the time as 125.29, the bulk milling's own Cycle
     // Time as 122.29), so the operations agree with the steps to those two decimals.
-    expect(summed.reduce((t, o) => t + o.seconds, 0)).toBeCloseTo(131.2864, 6);
+    expect(summed.reduce((t, o) => t + o.seconds, 0)).toBeCloseTo(125.2864, 6);
     expect(summed.reduce((t, o) => t + o.seconds, 0)).toBeCloseTo(input('Rough Milling Time').value as number, 2);
     const stepsOf = (operation: number) => line.calculationTrace!.filter((s) => s.operation === operation);
     for (const o of summed) {
@@ -274,12 +275,12 @@ describe('on the mill line, the Bulk Milling of the stock around the part', () =
   });
 
   it('an operation the drawing puts a factor on is listed at its time on the line, with the factor', () => {
-    // A fine surface finish on the drawing makes the wide pocket's roughing 1.3 times as long: 6 s -> 7.8 s.
+    // A fine surface finish on the drawing makes the wide pocket's roughing 1.3 times as long: 2 s -> 2.6 s.
     const ops = sequence(FEATURES, AROUND);
     const wide = ops.findIndex((o) => o.name === 'Rough Milling');
     const factored = millLineOf(milled(ops.map((o, i) => (i === wide ? { ...o, timeFactor: 1.3 } : o))));
     const summed = factored.calculationTrace!.find((s) => s.fieldName === 'Rough Milling Time')!.sumOf!;
-    expect(summed.map((o) => [o.name, o.seconds, o.factor])).toEqual([['Bulk Milling', 122.2864, undefined], ['Rough Milling', 7.8, 1.3], ['Rough Milling', 3, undefined]]);
+    expect(summed.map((o) => [o.name, o.seconds, o.factor])).toEqual([['Bulk Milling', 122.2864, undefined], ['Rough Milling', 2.6, 1.3], ['Rough Milling', 1, undefined]]);
   });
 
   it('is a row of the line\'s feature breakdown, first: named, timed, and tied to no feature', () => {
@@ -294,7 +295,7 @@ describe('on the mill line, the Bulk Milling of the stock around the part', () =
     // 122.2864 s, in the breakdown's whole seconds.
     expect(rows[0]).toEqual({ name: 'Bulk Milling', timeSec: 122, featureType: '', count: 1 });
     expect(warnings).toEqual([]);
-    expect(rows.filter((r) => r.name.startsWith('Rough Milling')).map((r) => [r.timeSec, r.featureIds])).toEqual([[9, ['PocketV2-default_c2']]]);
+    expect(rows.filter((r) => r.name.startsWith('Rough Milling')).map((r) => [r.timeSec, r.featureIds])).toEqual([[3, ['PocketV2-default_c2']]]);
   });
 
   it('is on the lines of every milled route, each operation under the line that times it: a route read back from the comparison says what it makes', () => {

@@ -11,6 +11,10 @@ import { aiBudget, configOf, fakeAiDatabase, fakeAnthropic, type ScriptedTurn } 
 
 import type { CostChangeResult } from '../../../modules/cost-studio/cost-change.service';
 import type { PartDfm } from '../../../modules/cost-studio/part-dfm';
+import { reportOf, type DfmReport } from '../../../modules/dfm/dfm-report';
+
+/** A part with no read drawing: the unified report has nothing from the 2D path. */
+const NO_DRAWING: DfmReport = reportOf({ process: 'Plastic Molding', inputs: { drawing: false, model: true }, findings: [], checks: [], missing: [] });
 import { askedCostRegion } from '../../../modules/bom-items/costing/shared/region/cost-region';
 
 const caller = { userId: 'user-1', organizationId: 'org-1', accessToken: 'token' };
@@ -39,7 +43,7 @@ const changed: CostChangeResult = {
  * about the part as a whole, which has no place in the 3D model.
  */
 const DFM: PartDfm = {
-  engine: 'plastic molding', judged: true, passed: 7, notJudged: [{ check: 'Sink at ribs', why: 'The analysis measures no ribs.' }], notes: [],
+  engine: 'plastic molding', judged: true, passed: 7, notJudged: [{ check: 'Sink at ribs', why: 'The analysis measures no ribs.' }], notes: [], outcomes: [],
   issues: [
     { id: 'd1', rule: 'NoDraft', severity: 'critical', issue: 'Draft angle: 2 faces, worst 0.2 deg (below critical limit 0.5)', limit: 'not below 0.5 deg', advice: 'A face along the pull needs draft to release.', places: [[0, 1]] },
     { id: 'd2', rule: 'LongPart', severity: 'major', issue: 'The part is long for its wall.', limit: '', advice: '', places: [] },
@@ -231,8 +235,8 @@ function studio(turns: ScriptedTurn[]) {
       : Promise.reject(new NotFoundException(`No staged lookup table "${key}" for machining`)))),
   };
   /** The findings the engine gives: a test sets another reading (a part it cannot judge). */
-  const judged = { dfm: DFM };
-  const dfm = { forPart: jest.fn(() => Promise.resolve(judged.dfm)) };
+  const judged: { dfm: PartDfm; report: DfmReport } = { dfm: DFM, report: NO_DRAWING };
+  const dfm = { partReport: jest.fn(() => Promise.resolve({ report: judged.report, model: judged.dfm })) };
   const tolerances = { getMachiningNeed: jest.fn(() => Promise.resolve(NEED)), get: jest.fn(() => Promise.resolve(DRAWING_VIEW)) };
   const blankModels = { get: jest.fn(() => Promise.resolve(reads.blankView)) };
   const timeActuals = { forItem: jest.fn(() => Promise.resolve(reads.times)), study: jest.fn(() => Promise.resolve(reads.study)), camPrograms: jest.fn(() => Promise.resolve(reads.cam)) };
@@ -460,7 +464,7 @@ describe('CostStudioService', () => {
 
   it('makes at most six changes in a turn over all the parts, and says which are left', async () => {
     const change = (id: string, part: string, volume: number) => use(id, 'change_cost_inputs', { part, reason: `make ${volume}`, scenario: { annualVolume: volume } });
-    const { run, changes, model } = studio([change('t1', 'p1', 100), change('t2', 'p1', 200), change('t3', 'p2', 100), change('t4', 'p2', 200), change('t5', 'p3', 100), say('Five were made.')]);
+    const { run, changes } = studio([change('t1', 'p1', 100), change('t2', 'p1', 200), change('t3', 'p2', 100), change('t4', 'p2', 200), change('t5', 'p3', 100), say('Five were made.')]);
     await run('try 100 then 200 on each');
     expect(changes.change.mock.calls.map(call => call[0])).toEqual(['I1', 'I1', 'I2', 'I2', 'I3']);
     expect(STUDIO_SYSTEM_PROMPT).toMatch(/A turn makes at most 6 changes over all the parts\. When more parts are to be changed, change those, show the result, and say which are left/);
@@ -1077,8 +1081,8 @@ describe('CostStudioService', () => {
     const events = await run('any dfm issue i should take care');
     expect(kinds(events)).toEqual(['step:get_dfm_findings:running', 'step:get_dfm_findings:done', 'step:get_part_features:running', 'step:get_part_features:done', 'step:show_view:running', 'step:show_view:done', 'view', 'text', 'done']);
     // The engine is asked once, as the person who is chatting: the card's entries name the findings of that one reading.
-    expect(dfm.forPart).toHaveBeenCalledTimes(1);
-    expect(dfm.forPart).toHaveBeenCalledWith('I1', { userId: 'user-1', accessToken: 'token' });
+    expect(dfm.partReport).toHaveBeenCalledTimes(1);
+    expect(dfm.partReport).toHaveBeenCalledWith('I1', { userId: 'user-1', token: 'token' });
     expect(JSON.parse(answered(model, 't1').content)).toEqual({
       checkedAs: 'plastic molding', judged: true, checksMet: 7, couldNotBeJudged: [{ check: 'Sink at ribs', why: 'The analysis measures no ribs.' }],
       findings: [
@@ -1132,7 +1136,7 @@ describe('CostStudioService', () => {
 
   it('says so when the engine cannot judge the part, and states no finding', async () => {
     const { run, model, judged } = studio([use('t1', 'get_dfm_findings', {}), say('The part has no forging analysis yet.')]);
-    judged.dfm = { engine: 'forging', judged: false, issues: [], passed: 0, notJudged: [], notes: ['The part has no forging analysis: set its Process to Forging and it is analysed as a forging by itself.'] };
+    judged.dfm = { engine: 'forging', judged: false, issues: [], passed: 0, notJudged: [], notes: ['The part has no forging analysis: set its Process to Forging and it is analysed as a forging by itself.'], outcomes: [] };
     const events = await run('any dfm issue?');
     expect(events.filter(e => e.type === 'step' && e.state === 'done').map(e => (e.type === 'step' ? `${e.title}: ${e.detail}` : ''))).toEqual(['Checking the design for manufacturing: Not judged']);
     expect(JSON.parse(answered(model, 't1').content)).toEqual({ checkedAs: 'forging', judged: false, why: 'The part has no forging analysis: set its Process to Forging and it is analysed as a forging by itself.', note: expect.stringContaining('as an observation, not as a finding') });

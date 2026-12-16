@@ -1,4 +1,3 @@
-interface User { id: string; email: string; [key: string]: any; }
 /**
  * Packaging & Logistics Cost Controller
  *
@@ -160,20 +159,6 @@ async findAll(
     @AccessToken() accessToken?: string,
   ): Promise<{ message: string }> {
     return this.packagingLogisticsCostService.delete(id, userId, accessToken);
-  }
-
-  /**
-   * Get total packaging/logistics costs for multiple BOM items in a single request
-   */
-  @Post('totals')
-  @ApiOperation({ summary: 'Get total packaging/logistics costs for multiple BOM items' })
-  @ApiResponse({ status: 201, description: 'Returns a map of bomItemId → totalCost' })
-  async getBulkTotalCosts(
-    @Body('bomItemIds') bomItemIds: string[],
-    @AccessToken() accessToken?: string,
-  ): Promise<Record<string, number>> {
-    if (!Array.isArray(bomItemIds) || bomItemIds.length === 0) return {};
-    return this.packagingLogisticsCostService.getBulkTotalCosts(bomItemIds, accessToken);
   }
 
 }

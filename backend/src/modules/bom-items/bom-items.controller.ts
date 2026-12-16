@@ -1,7 +1,7 @@
 import { Throttle } from '@nestjs/throttler';
 import { AuditService } from '../../common/audit/audit.service';
+import { cappedMemoryStorage } from '../../common/http/capped-memory-storage';
 import { MAX_CAD_FILE_BYTES } from '../../common/upload-limits';
-import { breakerFor, CAD_ENGINE, isServiceUnavailable } from '../../common/resilience/circuit-breaker';
 import {
   Controller,
   Get,
@@ -39,15 +39,13 @@ import { NestingCostService } from './services/nesting-cost.service';
 import { GdtAnalysisService } from './services/gdt-analysis.service';
 import { CostOverridesService } from './services/cost-overrides.service';
 import { FeatureToleranceService } from './services/feature-tolerance.service';
-import { currentFeatureGraphVersion, type LiveAnalysisStatus } from './analysis-status';
-import { CreateBOMItemDto, UpdateBOMItemDto, QueryBOMItemsDto, BOMItemType } from './dto/bom-items.dto';
+import { type LiveAnalysisStatus } from './analysis-status';
+import { CreateBOMItemDto, UpdateBOMItemDto, QueryBOMItemsDto, BOMItemType, ReorderBOMItemsDto, UpdateBOMItemThumbnailDto, withoutClientFilePaths } from './dto/bom-items.dto';
 import { BOMItemResponseDto, BOMItemListResponseDto } from './dto/bom-item-response.dto';
 import { AutoFillResponseDto } from './dto/auto-fill.dto';
 import { MachineOverrideDto } from './dto/machine-selection.dto';
 import { CostOverrideDto } from './dto/cost-override.dto';
-import { ApplyRouteDto, type ApplyRouteResult, ApplyCustomRouteDto, type ApplyCustomRouteResult } from './dto/apply-route.dto';
-import { ExchangeRateService } from '../../common/exchange-rate/exchange-rate.service';
-import { deriveImplications } from './intelligence/manufacturing-implication.dto';
+import { ApplyRouteDto, type ApplyRouteResult } from './dto/apply-route.dto';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { PmiReviewService, type PmiReviewRequest } from './services/pmi-review.service';
 import { MachiningAllowanceService, type AllowanceDecisionRequest } from './costing/casting/machining-allowance.service';
@@ -56,15 +54,13 @@ import { CurrentOrganization } from '../../common/decorators/current-organizatio
 import { OrganizationContextGuard } from '../../common/guards/organization-context.guard';
 import { FileStorageService } from './services/file-storage.service';
 import { BomItemCostService } from './services/bom-item-cost.service';
-import { StepConverterService } from './services/step-converter.service';
 import { PartModelFileService } from './services/part-model-file.service';
 import { CADAnalysisService } from './services/cad-analysis.service';
-import { AutoFillService, cadEngineNotAnswering } from './services/auto-fill.service';
+import { AutoFillService } from './services/auto-fill.service';
 import { SecondaryProcessService } from './services/secondary-process.service';
 import { NreService } from './services/nre.service';
 import { resolveCostingInputs } from './costing/shared/physics/costing-inputs';
 import { DFMScoringService } from './services/dfm-scoring.service';
-import { MaterialIntelligenceService, type MaterialCandidate } from './services/material-intelligence.service';
 import { MaterialResolutionService } from './services/material-resolution.service';
 import { DatabaseService } from '../../common/database/database.service';
 import axios from 'axios';
@@ -72,7 +68,7 @@ import { RouteApplicationService } from './services/route-application.service';
 import { ScenarioApplicationService } from './services/scenario-application.service';
 import { CostTableService } from './services/cost-table.service';
 import type { CostTable } from './costing/shared/cost-table';
-import { ApplyScenarioDto, type ScenarioApplicationResult } from './dto/apply-scenario.dto';
+import { ApplyScenarioDto, KeepScenarioDto, ScenarioKept, type ScenarioApplicationResult } from './dto/apply-scenario.dto';
 import type { MaterialUsageExplanation } from './costing/shared/material-usage-explanation';
 import { MaterialCostSnapshotService } from './services/material-cost-snapshot.service';
 import { PartSummaryService } from './services/part-summary.service';
@@ -84,10 +80,9 @@ import { MachiningDfmService } from './costing/machining/dfm/machining-dfm.servi
 import { ForgingDfmService } from './costing/forging/dfm/forging-dfm.service';
 import { AnalysisRunService, type AnalysisRunResult, type AnalysisRunStarted } from './services/analysis-run.service';
 import { BomItemReanalysisService } from './services/bom-item-reanalysis.service';
-import { CalculatorInputsRequestDto, MachiningCalculatorInputsRequestDto } from './dto/machining-calculator-inputs.dto';
+import { MachiningCalculatorInputsRequestDto } from './dto/machining-calculator-inputs.dto';
 import { BlankModelService } from './services/blank-model.service';
 import { SIGNED_URL_TTL_SEC, getReusableSignedUrl, rememberSignedUrl } from './services/signed-url-cache';
-import { DEFAULT_CAD_ENGINE_URL } from '../../common/engine-urls';
 import { OrgRole } from '../../common/authz/authz-policy';
 
 // Define User type if not available
@@ -120,7 +115,6 @@ export class BOMItemsController {
     private readonly gdt: GdtAnalysisService,
     private readonly overrides: CostOverridesService,
     private readonly fileStorageService: FileStorageService,
-    private readonly stepConverterService: StepConverterService,
     private readonly modelFiles: PartModelFileService,
     private readonly cadAnalysisService: CADAnalysisService,
     private readonly autoFillService: AutoFillService,
@@ -135,9 +129,7 @@ export class BOMItemsController {
     private readonly partSummaries: PartSummaryService,
     private readonly materialSnapshots: MaterialCostSnapshotService,
     private readonly designGuidance: DesignGuidanceService,
-    private readonly materialIntelligenceService: MaterialIntelligenceService,
     private readonly databaseService: DatabaseService,
-    private readonly exchangeRateService: ExchangeRateService,
     private readonly featureToleranceService: FeatureToleranceService,
     private readonly blankModelService: BlankModelService,
     private readonly pmiReviewService: PmiReviewService,
@@ -150,51 +142,9 @@ export class BOMItemsController {
     private readonly shownCosts: BomItemCostService,
   ) {}
 
-  // ── Stateless CAD auto-fill (no DB writes) ──────────────────────────────────
-  @Throttle({ default: { limit: 20, ttl: 60_000 } }) // heavy: parses or analyses a file
-  @Post('autofill-analyses')
-  @ApiOperation({ summary: 'Analyze a 3D file and return auto-fill suggestions (stateless, no DB write)' })
-  @ApiConsumes('multipart/form-data')
-  @ApiResponse({ status: 200, description: 'Auto-fill suggestions returned', type: AutoFillResponseDto })
-  @UseInterceptors(
-    FileInterceptor('file', {
-      storage: memoryStorage(),
-      limits: { fileSize: MAX_CAD_FILE_BYTES },
-    }),
-  )
-  async analyzeForAutoFill(
-    @UploadedFile() file: Express.Multer.File,
-    @CurrentUser() user: User,
-    @AccessToken() token: string,
-    @Query('location') location?: string,
-    // Create BOM Item's process dropdown: a manual, disclosed family override
-    // for when auto-detection gets it wrong or doesn't run at all. Passed
-    // through unvalidated -- cad-engine's own check (shared/memory_optimizer.py:
-    // a platform family, or the "machined" / "two_model" hints) is the single
-    // source of truth for which values are real and silently ignores anything
-    // else, so there is nothing to duplicate or fabricate here.
-    @Body('familyHint') familyHint?: string,
-  ): Promise<AutoFillResponseDto> {
-    if (!file) {
-      throw new BadRequestException('file is required');
-    }
-    if (!this.modelFiles.isAnalysable(file.originalname ?? '')) {
-      const ext = path.extname(file.originalname ?? '').toLowerCase();
-      throw new BadRequestException(
-        `Unsupported file type: ${ext || '(none)'}. The CAD engine can analyse: ` +
-        `${this.modelFiles.analysableExtensions().map((e) => '.' + e).join(', ')}`,
-      );
-    }
-    if (!user?.id) {
-      throw new BadRequestException('User authentication required');
-    }
-    // A Parasolid file or an STL mesh is analysed as the STEP made from it (PartModelFileService.asStep).
-    const model = await this.modelFiles.asStep(file);
-    return this.autoFillService.analyzeAndSuggest(model.buffer, model.name, user.id, token, location, false, familyHint);
-  }
-
   // ── Measurement only (no process yet): Name, Part Number, volume, surface
   // area and bounding box of a dropped model. Stateless, no DB write.
+  @Throttle({ default: { limit: 20, ttl: 60_000 } }) // heavy: parses or analyses a file
   @Post('measure-for-autofill')
   @ApiOperation({ summary: 'Measure a 3D file (volume, surface, bounding box) before its process is known' })
   @ApiConsumes('multipart/form-data')
@@ -229,7 +179,12 @@ export class BOMItemsController {
     @CurrentUser() user: User,
     @AccessToken() token: string,
     @Query('location') location?: string,
-    // See analyzeForAutoFill's own comment — same manual family override.
+    // Create BOM Item's process dropdown: a manual, disclosed family override
+    // for when auto-detection gets it wrong or doesn't run at all. Passed
+    // through unvalidated -- cad-engine's own check (shared/memory_optimizer.py:
+    // a platform family, or the "machined" / "two_model" hints) is the single
+    // source of truth for which values are real and silently ignores anything
+    // else, so there is nothing to duplicate or fabricate here.
     @Body('familyHint') familyHint?: string,
   ): Promise<{ jobId: string }> {
     if (!file) {
@@ -263,21 +218,11 @@ export class BOMItemsController {
   @OrgRole('viewer')
   @Get()
   @ApiOperation({ summary: 'Get all BOM items' })
-  @ApiResponse({ status: 200, description: 'BOM items retrieved successfully', type: BOMItemListResponseDto })
+  @ApiResponse({ status: 200, description: 'One page of BOM items, newest first, with the count of all that match', type: BOMItemListResponseDto })
+  @ApiResponse({ status: 400, description: 'A filter is not valid: the answer names the field' })
   async findAll(@Query() query: QueryBOMItemsDto, @CurrentUser() user: User, @AccessToken() token: string): Promise<BOMItemListResponseDto> {
-    try {
-      this.logger.log(`Finding BOM items for user: ${user?.id || 'unknown'}`);
-      
-      if (!user?.id) {
-        throw new BadRequestException('User authentication required');
-      }
-      
-      const { bomId, search, itemType, page, limit } = query;
-      return await this.bomItemsService.findAll(bomId, search, itemType, page, limit, user.id, token);
-    } catch (error) {
-      this.logger.error(`Failed to find BOM items: ${error.message}`, error.stack);
-      throw error;
-    }
+    const { bomId, search, itemType, page, limit } = query;
+    return this.bomItemsService.findAll(bomId, search, itemType, page, limit, user.id, token);
   }
 
   @OrgRole('viewer')
@@ -295,17 +240,6 @@ export class BOMItemsController {
       this.logger.warn(`Material density lookup failed for "${grade}": ${error instanceof Error ? error.message : String(error)}`);
       return { density_g_cm3: null, material_name: null, material_grade: null };
     }
-  }
-
-  @OrgRole('viewer')
-  @Get('analysis-version')
-  @ApiOperation({ summary: 'Return the current feature graph version the backend produces' })
-  @ApiResponse({ status: 200, description: 'Current analysis version' })
-  getAnalysisVersion(): { version: number; cad_engine_version: string } {
-    return {
-      version: currentFeatureGraphVersion(),
-      cad_engine_version: process.env.CAD_ENGINE_VERSION ?? 'geo_v5',
-    };
   }
 
   @OrgRole('viewer')
@@ -338,6 +272,26 @@ export class BOMItemsController {
   @ApiResponse({ status: 200, description: 'The cost table; a column the cost model has no data for is declared modelled: false with the reason' })
   async getCostTable(@Param('id', ParseUUIDPipe) id: string, @AccessToken() token: string): Promise<CostTable> {
     return this.costTables.forItem(id, token);
+  }
+
+  @Put(':id/scenario')
+  @ApiOperation({
+    summary: 'Keep what was decided for the part with it, before it is analysed: where it is made, its material, how many and for how long',
+    description:
+      'Writes the same fields an apply writes first, the same way, and costs nothing: no route, no cost record, and the applied scenario state is untouched. ' +
+      'A part is given its scenario here as soon as it is decided, so an analysis that takes long or fails never leaves the part without it, ' +
+      "and its CAM programs are planned once, with its own material's cutting data.",
+  })
+  @ApiResponse({ status: 200, description: 'What the part now holds of the scenario', type: ScenarioKept })
+  @ApiResponse({ status: 400, description: 'A region that is not one of the Digital Factory, or a patch of the applied scenario state' })
+  @ApiResponse({ status: 404, description: 'BOM item not found' })
+  async keepScenario(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() request: KeepScenarioDto,
+    @CurrentUser() user: User,
+    @AccessToken() token: string,
+  ): Promise<ScenarioKept> {
+    return this.scenarioApplications.keep({ bomItemId: id, userId: user.id, token, request });
   }
 
   @HttpCode(HttpStatus.OK)
@@ -388,28 +342,6 @@ export class BOMItemsController {
     return this.bomItemsService.findOne(id, user.id, token);
   }
 
-  @OrgRole('viewer')
-  @Get(':id/material-intelligence')
-  @ApiOperation({ summary: 'Return top-3 material candidates scored against geometry and family' })
-  @ApiResponse({ status: 200, description: 'Material candidates returned' })
-  async getMaterialIntelligence(
-    @Param('id', ParseUUIDPipe) id: string,
-    @CurrentUser() user: User,
-    @AccessToken() token: string,
-  ): Promise<MaterialCandidate[]> {
-    const item = await this.bomItemsService.findOne(id, user.id, token);
-    const hint = `${item.materialGrade ?? ''} ${item.material ?? ''}`.trim() || null;
-    return this.materialIntelligenceService.getCandidates(
-      token,
-      item.familyClassification ?? 'sheet_metal',
-      item.sheetThicknessMm ?? 0,
-      item.holeCount ?? 0,
-      item.bendCount ?? 0,
-      null,   // surfaceFinish not yet in BOMItemResponseDto; wire up once DTO exposes it
-      hint,
-    );
-  }
-
   // P0.5 audit (documented capability gap, not an oversight): DFM has NO
   // persistence layer at all today. This endpoint always fully recomputes —
   // reading whatever feature_graph_v2/sheetThicknessMm/materialGrade is
@@ -449,24 +381,6 @@ export class BOMItemsController {
       .filter(([, v]) => Number.isFinite(v)));
     return this.costing.resolveMachiningCalculatorInputs(id, body.calculatorId, keys, user.id, token, body.location, body.batchSize,
       body.machineId ? { id: body.machineId, liveTool: body.liveTool === true } : undefined, body.process);
-  }
-
-  // Any reference calculator (Machining, Die Casting): its inputs for this
-  // part, from the cost engine's own run, with sources and lookup rows.
-  @Post(':id/calculator-inputs')
-  @ApiOperation({ summary: 'Resolve a reference calculator inputs for this part from the cost engine run' })
-  @ApiResponse({ status: 200, description: 'Inputs, their sources, lookup rows, and anything unresolved' })
-  async resolveCalculatorInputs(
-    @Param('id', ParseUUIDPipe) id: string,
-    @Body() body: CalculatorInputsRequestDto,
-    @CurrentUser() user: User,
-    @AccessToken() token: string,
-  ) {
-    const keys = Object.fromEntries(Object.entries(body.keys ?? {})
-      .map(([k, v]) => [k, Number(v)] as const)
-      .filter(([, v]) => Number.isFinite(v)));
-    return this.costing.resolveCalculatorInputs(id, body.calculatorId, keys, user.id, token, body.location, body.batchSize, body.runKey,
-      body.machineId ? { id: body.machineId, liveTool: body.liveTool === true } : undefined);
   }
 
   // ── Required tolerances per feature instance (GD&T tab, migration 881) ────
@@ -684,7 +598,7 @@ export class BOMItemsController {
       if (!user?.id) {
         throw new BadRequestException('User authentication required');
       }
-      return await this.bomItemsService.create(createBOMItemDto, user.id, token, organizationId);
+      return await this.bomItemsService.create(withoutClientFilePaths(createBOMItemDto), user.id, token, organizationId);
     } catch (error) {
       this.logger.error(`Failed to create BOM item: ${error.message}`, error.stack);
       throw error;
@@ -695,9 +609,10 @@ export class BOMItemsController {
   @ApiOperation({ summary: 'Update BOM item' })
   @ApiResponse({ status: 200, description: 'BOM item updated successfully', type: BOMItemResponseDto })
   async update(@Param('id', ParseUUIDPipe) id: string, @Body() updateBOMItemDto: UpdateBOMItemDto, @CurrentUser() user: User, @AccessToken() token: string): Promise<BOMItemResponseDto> {
-    return this.bomItemsService.update(id, updateBOMItemDto, user.id, token);
+    return this.bomItemsService.update(id, withoutClientFilePaths(updateBOMItemDto), user.id, token);
   }
 
+  @Throttle({ default: { limit: 10, ttl: 60_000 } }) // heavy: sends the stored file to the CAD engine
   @Post(':id/reanalyze')
   @ApiOperation({ summary: 'Re-run CAD analysis on the stored 3D file and update featureGraph in DB' })
   @ApiResponse({ status: 200, description: 'Re-analysis complete', type: BOMItemResponseDto })
@@ -708,30 +623,6 @@ export class BOMItemsController {
     @AccessToken() token: string,
   ): Promise<BOMItemResponseDto> {
     return this.reanalysis.reanalyze(id, user.id, token);
-  }
-
-  // Manual re-trigger, mirroring /reanalyze's pattern for the 3D file — for
-  // items whose 2D drawing was already uploaded before drawing-intelligence
-  // extraction existed (upload-files only calls this automatically for NEW
-  // uploads going forward), or to re-run after the parser itself improves.
-  @Post(':id/drawing-analyses')
-  @ApiOperation({ summary: 'Re-run drawing intelligence extraction on the stored 2D file and update drawing_intelligence in DB' })
-  @ApiResponse({ status: 200, description: 'Drawing analysis complete', type: BOMItemResponseDto })
-  @ApiResponse({ status: 400, description: 'No 2D file found for this item, or it is not a PDF' })
-  async analyzeDrawing(
-    @Param('id', ParseUUIDPipe) id: string,
-    @CurrentUser() user: User,
-    @AccessToken() token: string,
-  ): Promise<BOMItemResponseDto> {
-    return this.reanalysis.analyzeDrawing(id, user.id, token);
-  }
-
-  @OrgRole('viewer')
-  @Get(':id/dependencies')
-  @ApiOperation({ summary: 'Check BOM item delete dependencies' })
-  @ApiResponse({ status: 200, description: 'Dependencies checked successfully' })
-  async checkDeleteDependencies(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: User, @AccessToken() token: string) {
-    return this.bomItemsService.checkDeleteDependencies(id, user.id, token);
   }
 
   /**
@@ -751,8 +642,9 @@ export class BOMItemsController {
   @HttpCode(HttpStatus.NO_CONTENT)
   @Delete(':id')
   @ApiOperation({ summary: 'Delete BOM item' })
-  @ApiResponse({ status: 200, description: 'BOM item deleted successfully' })
-  @ApiResponse({ status: 400, description: 'Cannot delete - item has dependencies' })
+  @ApiResponse({ status: 204, description: 'BOM item deleted' })
+  @ApiResponse({ status: 404, description: 'BOM item not found' })
+  @ApiResponse({ status: 409, description: 'The item is used in another member\'s production lot, or other data refers to it: the answer says which' })
   async remove(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: User, @AccessToken() token: string) {
     return this.audit.auditedRowChange('bom_items', id, 'bom_item.deleted', async () => {
     return this.bomItemsService.remove(id, user.id, token);
@@ -761,12 +653,14 @@ export class BOMItemsController {
 
   @Patch(':id/thumbnail')
   @ApiOperation({ summary: 'Persist thumbnail URL for a BOM item (captured from 3D viewer)' })
-  @ApiResponse({ status: 200, description: 'Thumbnail URL saved' })
+  @ApiResponse({ status: 200, description: 'Thumbnail saved' })
+  @ApiResponse({ status: 400, description: 'Not a PNG, JPEG or WebP data URL, or too large' })
+  @ApiResponse({ status: 404, description: 'BOM item not found' })
   async updateThumbnail(
     @Param('id', ParseUUIDPipe) id: string,
-    @Body() body: { thumbnailUrl: string },
+    @Body() body: UpdateBOMItemThumbnailDto,
     @AccessToken() token: string,
-  ): Promise<{ ok: boolean }> {
+  ): Promise<{ ok: true }> {
     return this.bomItemsService.updateThumbnailUrl(id, body.thumbnailUrl, token);
   }
 
@@ -783,31 +677,15 @@ export class BOMItemsController {
 
   @Patch('reorder')
   @ApiOperation({ summary: 'Update BOM items sort order (drag and drop)' })
-  @ApiResponse({ status: 200, description: 'Sort order updated successfully' })
+  @ApiResponse({ status: 200, description: 'Every item listed has its new place' })
+  @ApiResponse({ status: 400, description: 'The list is empty, too long, names an item twice, or a place is not a whole number from 0' })
+  @ApiResponse({ status: 404, description: 'An item listed was not found: no order was changed' })
   async updateSortOrder(
-    @Body() body: { items: Array<{ id: string; sortOrder: number }> },
+    @Body() body: ReorderBOMItemsDto,
     @CurrentUser() user: User,
     @AccessToken() token: string,
   ) {
     return this.bomItemsService.updateSortOrder(body.items, user.id, token);
-  }
-
-  // Registered before the generic route below: ':fileType' would otherwise swallow 'dxf'.
-  @OrgRole('viewer')
-  @Get(':id/file-url/dxf')
-  @ApiOperation({ summary: 'Get signed URL for BOM item DXF drawing' })
-  @ApiResponse({ status: 200, description: 'Signed URL generated successfully' })
-  async getDxfFileUrl(
-    @Param('id', ParseUUIDPipe) id: string,
-    @CurrentUser() user: User,
-    @AccessToken() token: string,
-  ): Promise<{ url: string }> {
-    const bomItem = await this.bomItemsService.findOne(id, user.id, token);
-    if (!bomItem.fileDxfPath) {
-      throw new BadRequestException('No DXF file found for this item');
-    }
-    const signedUrl = await this.fileStorageService.getSignedUrl(bomItem.fileDxfPath, 3600);
-    return { url: signedUrl };
   }
 
   // Registered before the generic route below. The file as it was uploaded (a STEP file stays a STEP file): `file-url/3d` is the
@@ -872,7 +750,7 @@ export class BOMItemsController {
         { name: 'fileDxf', maxCount: 1 },
       ],
       {
-        storage: memoryStorage(),
+        storage: cappedMemoryStorage(),
         limits: { fileSize: MAX_CAD_FILE_BYTES }, // 100 MB
       },
     ),
@@ -984,42 +862,6 @@ export class BOMItemsController {
   }
 
   @OrgRole('viewer')
-  @Get(':id/dxf-content')
-  @ApiOperation({ summary: 'Download decompressed DXF content for browser rendering' })
-  @ApiResponse({ status: 200, description: 'Raw DXF content' })
-  async getDxfContent(
-    @Param('id', ParseUUIDPipe) id: string,
-    @CurrentUser() user: User,
-    @AccessToken() token: string,
-    @Res() res: Response,
-  ): Promise<void> {
-    const bomItem = await this.bomItemsService.findOne(id, user.id, token);
-    if (!bomItem.fileDxfPath) {
-      throw new BadRequestException('No DXF file found for this item');
-    }
-
-    const signedUrl = await this.fileStorageService.getSignedUrl(bomItem.fileDxfPath, 3600);
-
-    const response = await axios.get(signedUrl, {
-      responseType: 'arraybuffer',
-      timeout: 120000,
-      maxContentLength: 200 * 1024 * 1024,
-    });
-
-    const rawBuffer = Buffer.from(response.data);
-    const isGzipped = bomItem.fileDxfPath.endsWith('.gz');
-    const content = isGzipped
-      ? await promisify(gunzip)(rawBuffer)
-      : rawBuffer;
-
-    const filename = (bomItem.fileDxfPath.split('/').pop() ?? 'drawing.dxf').replace(/\.gz$/, '');
-    res.setHeader('Content-Type', 'text/plain; charset=utf-8');
-    res.setHeader('Content-Disposition', `inline; filename="${filename}"`);
-    res.setHeader('Content-Length', content.length);
-    res.send(content);
-  }
-
-  @OrgRole('viewer')
   @Get(':id/dxf-content-legacy')
   @ApiOperation({ summary: 'Download decompressed DXF from legacy file2dPath (migration helper)' })
   @ApiResponse({ status: 200, description: 'Raw DXF content' })
@@ -1059,52 +901,6 @@ export class BOMItemsController {
   // ============================================================================
   // CAD ANALYSIS ENDPOINTS
   // ============================================================================
-
-  @Post(':id/cad-analyses')
-  @ApiOperation({ summary: 'Perform advanced CAD analysis on BOM item' })
-  @ApiResponse({ status: 200, description: 'CAD analysis completed successfully' })
-  @ApiResponse({ status: 400, description: 'No 3D file found or invalid request' })
-  @ApiResponse({ status: 500, description: 'CAD analysis failed' })
-  async analyzeBOMItemCAD(
-    @Param('id', ParseUUIDPipe) id: string,
-    @Body() body: { 
-      strategy?: 'aggressive' | 'balanced' | 'conservative';
-      forceReanalysis?: boolean;
-    },
-    @CurrentUser() user: User,
-    @AccessToken() token: string,
-  ) {
-    try {
-      // Get BOM item to check for 3D file
-      const bomItem = await this.bomItemsService.findOne(id, user.id, token);
-      
-      if (!bomItem.file3dPath) {
-        throw new BadRequestException('No 3D file found for this BOM item. Please upload a STEP/IGES file first.');
-      }
-
-      // Perform CAD analysis
-      const analysisResult = await this.cadAnalysisService.analyzeBOMItem({
-        bomItemId: id,
-        filePath: bomItem.file3dPath,
-        strategy: body.strategy || 'balanced',
-        forceReanalysis: body.forceReanalysis || false,
-        userId: user.id,
-        accessToken: token
-      });
-
-      this.logger.log(`CAD analysis completed for BOM item: ${bomItem.partNumber || id}`);
-
-      return {
-        success: true,
-        message: `CAD analysis completed for ${bomItem.partNumber || 'BOM item'}`,
-        analysis: analysisResult
-      };
-
-    } catch (error) {
-      this.logger.error(`CAD analysis failed for BOM item ${id}: ${error.message}`, error.stack);
-      throw error;
-    }
-  }
 
   @OrgRole('viewer')
   @Get(':id/cad-analysis')
@@ -1176,313 +972,6 @@ export class BOMItemsController {
       this.logger.error(`Failed to get CAD analysis for BOM item ${id}: ${error.message}`, error.stack);
       throw error;
     }
-  }
-
-  @OrgRole('viewer')
-  @Get(':id/cad-analysis/history')
-  @ApiOperation({ summary: 'Get CAD analysis history for BOM item' })
-  @ApiResponse({ status: 200, description: 'Analysis history retrieved successfully' })
-  async getBOMItemAnalysisHistory(
-    @Param('id', ParseUUIDPipe) id: string,
-    @Query('limit') limit: number = 10,
-    @CurrentUser() user: User,
-    @AccessToken() token: string,
-  ) {
-    try {
-      const history = await this.cadAnalysisService.getAnalysisHistory(id, token, limit);
-      
-      return {
-        success: true,
-        history: history.map(entry => ({
-          id: entry.id,
-          analysisVersion: entry.analysis_version,
-          optimizationStrategy: entry.optimization_strategy,
-          processingTimeMs: entry.processing_time_ms,
-          memoryReductionPercent: entry.memory_reduction_percent,
-          cacheHit: entry.cache_hit,
-          manufacturabilityScore: entry.manufacturability_score,
-          difficultyLevel: entry.difficulty_level,
-          warningsCount: entry.warnings_count,
-          recommendationsCount: entry.recommendations_count,
-          createdAt: entry.created_at
-        }))
-      };
-
-    } catch (error) {
-      this.logger.error(`Failed to get analysis history for BOM item ${id}: ${error.message}`, error.stack);
-      throw error;
-    }
-  }
-
-  @Throttle({ default: { limit: 10, ttl: 60_000 } }) // heavy: parses or analyses a file
-  @Post('cad-analysis-batches')
-  @ApiOperation({ summary: 'Perform batch CAD analysis on multiple BOM items' })
-  @ApiResponse({ status: 200, description: 'Batch CAD analysis completed' })
-  async batchAnalyzeCAD(
-    @Body() body: {
-      bomItemIds: string[];
-      strategy?: 'aggressive' | 'balanced' | 'conservative';
-      forceReanalysis?: boolean;
-    },
-    @CurrentUser() user: User,
-    @AccessToken() token: string,
-  ) {
-    try {
-      if (!body.bomItemIds || body.bomItemIds.length === 0) {
-        throw new BadRequestException('No BOM item IDs provided for batch analysis');
-      }
-
-      if (body.bomItemIds.length > 50) {
-        throw new BadRequestException('Maximum 50 BOM items allowed for batch analysis');
-      }
-
-      this.logger.log(`Starting batch CAD analysis for ${body.bomItemIds.length} BOM items`);
-
-      // Get all BOM items with 3D files
-      const bomItems = await Promise.all(
-        body.bomItemIds.map(async (id) => {
-          try {
-            const item = await this.bomItemsService.findOne(id, user.id, token);
-            return item.file3dPath ? { 
-              bomItemId: id, 
-              filePath: item.file3dPath,
-              partNumber: item.partNumber 
-            } : null;
-          } catch (error) {
-            this.logger.warn(`BOM item ${id} not found or inaccessible`);
-            return null;
-          }
-        })
-      );
-
-      const validItems = bomItems.filter(item => item !== null);
-      
-      if (validItems.length === 0) {
-        throw new BadRequestException('No valid BOM items with 3D files found for analysis');
-      }
-
-      // Prepare batch analysis requests
-      const batchRequests = validItems.map(item => ({
-        bomItemId: item.bomItemId,
-        filePath: item.filePath,
-        strategy: body.strategy || 'balanced',
-        forceReanalysis: body.forceReanalysis || false
-      }));
-
-      // Execute batch analysis
-      const results = await this.cadAnalysisService.batchAnalyzeBOMItems(
-        batchRequests,
-        user.id,
-        token
-      );
-
-      this.logger.log(`Batch CAD analysis completed. ${results.length}/${validItems.length} items analyzed successfully`);
-
-      return {
-        success: true,
-        message: `Batch analysis completed for ${results.length}/${validItems.length} BOM items`,
-        results: {
-          totalRequested: body.bomItemIds.length,
-          validItemsFound: validItems.length,
-          successfulAnalyses: results.length,
-          failedAnalyses: validItems.length - results.length
-        },
-        analyses: results.map(result => ({
-          bomItemId: validItems.find(item => 
-            result.analysisId.includes(item.bomItemId.substring(0, 8))
-          )?.bomItemId || 'unknown',
-          analysisId: result.analysisId,
-          processingTimeMs: result.processingTimeMs,
-          manufacturabilityScore: result.dfmAnalysis.manufacturability_score,
-          difficultyLevel: result.dfmAnalysis.difficulty_level,
-          memoryReductionPercent: result.memoryOptimization.memory_reduction_percent
-        }))
-      };
-
-    } catch (error) {
-      this.logger.error(`Batch CAD analysis failed: ${error.message}`, error.stack);
-      throw error;
-    }
-  }
-
-
-  // ============================================================================
-  // STEP FILE PROCESSING
-  // ============================================================================
-
-  private readonly cadEngineUrl    = process.env.CAD_ENGINE_URL     || DEFAULT_CAD_ENGINE_URL;
-  private readonly cadEngineApiKey = process.env.CAD_ENGINE_API_KEY || '';
-
-  @Post('process-step-file')
-  @ApiOperation({ summary: 'Process STEP file and create a single assembly BOM item' })
-  @ApiConsumes('multipart/form-data')
-  @ApiResponse({ status: 201, description: 'Assembly BOM item created' })
-  @ApiResponse({ status: 400, description: 'Invalid file or CAD engine error' })
-  @UseInterceptors(FileFieldsInterceptor([{ name: 'stepFile', maxCount: 1 }], { limits: { fileSize: MAX_CAD_FILE_BYTES, files: 1 } }))
-  async processStepFile(
-    @UploadedFiles() files: { stepFile?: any[] },
-    @Body() body: { bomId: string; projectId?: string },
-    @CurrentUser() user: User,
-    @AccessToken() token: string,
-  ) {
-    if (!files?.stepFile?.[0]) {
-      throw new BadRequestException('No STEP file provided');
-    }
-
-    const stepFile = files.stepFile[0];
-
-    if (!this.stepConverterService.isStepFile(stepFile.originalname)) {
-      throw new BadRequestException(
-        'Invalid file type. Supported: .step, .stp',
-      );
-    }
-
-    if (stepFile.size > MAX_CAD_FILE_BYTES) {
-      throw new BadRequestException(`File exceeds the ${MAX_CAD_FILE_BYTES / 1024 / 1024} MB limit`);
-    }
-
-    if (!body.bomId) {
-      throw new BadRequestException('bomId is required');
-    }
-
-    this.logger.log(`Processing STEP file: ${stepFile.originalname} for BOM: ${body.bomId}`);
-
-    // ── 1. CAD geometry analysis ─────────────────────────────────────────────
-    const formData = new FormData();
-    const fileBlob = new Blob([stepFile.buffer], { type: stepFile.mimetype });
-    formData.append('file', fileBlob, stepFile.originalname);
-    formData.append('strategy', 'balanced');
-    formData.append('force_reanalysis', 'false');
-
-    let cadResponse: globalThis.Response;
-    try {
-      // Behind the cad-engine breaker: while the engine is down this fails at once instead of hanging.
-      cadResponse = await breakerFor(CAD_ENGINE).exec(async () => {
-        const r = await fetch(`${this.cadEngineUrl}/analyze/geometry`, {
-          method: 'POST',
-          body: formData,
-          headers: {
-            'Accept': 'application/json',
-            ...(this.cadEngineApiKey && { 'X-API-Key': this.cadEngineApiKey }),
-          },
-        });
-        if (r.status >= 500) throw Object.assign(new Error(`CAD engine answered ${r.status}`), { response: { status: r.status } });
-        return r;
-      }, isServiceUnavailable);
-    } catch (e: any) {
-      this.logger.warn(`CAD engine gave no answer for ${stepFile.originalname} (${e?.message ?? e})`);
-      throw cadEngineNotAnswering(stepFile.originalname, 'processed');
-    }
-
-    if (!cadResponse.ok) {
-      const detail = await cadResponse.json().then((b: any) => b?.detail).catch(() => undefined);
-      throw new BadRequestException(
-        `CAD engine could not analyse ${stepFile.originalname}: ${detail ?? cadResponse.statusText}`,
-      );
-    }
-
-    // The CAD engine's analysis envelope: only `success` is read here (fetch's json() is typed unknown).
-    const cadAnalysis = (await cadResponse.json()) as { success?: boolean };
-    if (!cadAnalysis.success) {
-      throw new BadRequestException('CAD engine analysis returned unsuccessful result');
-    }
-
-    this.logger.log(`CAD analysis complete for ${stepFile.originalname}`);
-
-    // ── 2. Create a single ASSEMBLY BOM item ─────────────────────────────────
-    const baseName  = stepFile.originalname.replace(/\.(step|stp|iges|igs|sldprt)$/i, '');
-    const timestamp = new Date().toISOString().slice(0, 10).replace(/-/g, '');
-
-    const assemblyItem = await this.bomItemsService.create(
-      {
-        bomId:       body.bomId,
-        name:        baseName,
-        itemType:    BOMItemType.ASSEMBLY,
-        partNumber:  `${baseName.toUpperCase().slice(0, 8)}-${timestamp}-ASM`,
-        description: `Assembly — ${baseName}`,
-        quantity:    1,
-        // No annualVolume. This is an assembly shell created to hold imported
-        // children; nobody has stated its yearly demand, and writing 1000 here
-        // made that up. It now stays unresolved until someone sets it.
-        unitCost:    0,
-        unit:        'pcs',
-      },
-      user.id,
-      token,
-    );
-
-    // ── 3. Upload STEP file to the assembly item ──────────────────────────────
-    try {
-      const projectId = body.projectId
-        ?? await this.bomItemsService.getProjectIdForBOM(body.bomId, token);
-
-      const uploaded = await this.fileStorageService.uploadFile(
-        {
-          fieldname:    'file3d',
-          originalname: stepFile.originalname,
-          encoding:     stepFile.encoding,
-          mimetype:     stepFile.mimetype,
-          size:         stepFile.size,
-          buffer:       stepFile.buffer,
-        },
-        '3d',
-        user.id,
-        projectId,
-        assemblyItem.id,
-      );
-
-      await this.bomItemsService.update(
-        assemblyItem.id,
-        { file3dPath: uploaded.storagePath },
-        user.id,
-        token,
-      );
-    } catch (uploadErr: any) {
-      this.logger.warn(`STEP file upload failed: ${uploadErr.message}`);
-    }
-
-    return {
-      success:         true,
-      message:         'STEP file processed successfully',
-      fileInfo:        { name: stepFile.originalname, size: stepFile.size, mimetype: stepFile.mimetype },
-      cadAnalysis,
-      bomItemId:       assemblyItem.id,
-      bomItemsCreated: 1,
-      assemblyTree: [
-        {
-          id:         assemblyItem.id,
-          name:       baseName,
-          type:       'assembly',
-          partNumber: assemblyItem.partNumber,
-          quantity:   1,
-          level:      1,
-          children:   [],
-          bomItemId:  assemblyItem.id,
-        },
-      ],
-      hierarchyDepth: 1,
-    };
-  }
-
-  @OrgRole('viewer')
-  @Get(':id/manufacturing-implications')
-  @ApiOperation({ summary: 'Get deterministic manufacturing implications from drawing intelligence' })
-  @ApiResponse({ status: 200, description: 'Implications derived from drawing-confirmed data' })
-  async getManufacturingImplications(
-    @Param('id', ParseUUIDPipe) id: string,
-    @CurrentUser() user: User,
-    @AccessToken() token: string,
-  ) {
-    const item = await this.bomItemsService.findOne(id, user.id, token);
-    const implications = deriveImplications({
-      tightestToleranceMm: item.tightestToleranceMm ?? null,
-      coating: item.coating ?? null,
-      sheetThicknessMm: item.sheetThicknessMm ?? null,
-      drawingMaterial: (item.drawingIntelligence as any)?.material ?? null,
-      partName: item.name ?? null,
-      drawingIntelligence: item.drawingIntelligence as any,
-    });
-    return { bomItemId: id, implications };
   }
 
   @OrgRole('viewer')
@@ -1645,34 +1134,6 @@ export class BOMItemsController {
   }
 
   @OrgRole('viewer')
-  @Get(':id/candidate-routes')
-  @ApiOperation({
-    summary: 'Compare feasible manufacturing routes across blank types (sheet, bar, billet)',
-  })
-  @ApiResponse({ status: 200, description: 'Candidate route comparison returned' })
-  async getCandidateRoutes(
-    @Param('id', ParseUUIDPipe) id: string,
-    @Query('batchSize') batchSize: string,
-    @Query('location') location: string,
-    @Query('productionLifeYears') productionLifeYears: string,
-    @CurrentUser() user: User,
-    @AccessToken() token: string,
-  ) {
-    if (!location) throw new BadRequestException('location query param is required — send the digital factory location with each costing request');
-    // No `?? 1` here any more: an absent batch size is passed through as
-    // undefined so the canonical resolver (costing-inputs.ts) applies the one
-    // default. A fallback here would be a second, competing default.
-    return this.costing.getCandidateRoutes(
-      id,
-      user.id,
-      token,
-      batchSize ? parseInt(batchSize, 10) : undefined,
-      location,
-      productionLifeYears ? Number(productionLifeYears) : undefined,
-    );
-  }
-
-  @OrgRole('viewer')
   @Get(':id/gdt-analysis')
   @ApiOperation({ summary: 'GD&T severity analysis derived from drawing intelligence' })
   @ApiResponse({ status: 200, description: 'GD&T analysis returned' })
@@ -1763,26 +1224,6 @@ export class BOMItemsController {
     @AccessToken() token: string,
   ): Promise<ApplyRouteResult> {
     const applied = await this.routeApplications.applyRoute(id, dto, user, token);
-    await this.refreshShownCost(id, user.id, token);
-    return applied;
-  }
-
-  @Post(':id/custom-route-applications')
-  @ApiOperation({
-    summary: 'Write process cost records from a dynamically-assembled Workflow Builder route',
-    description:
-      'Takes a real, already-engine-computed route (by cutting method) and writes only the ' +
-      'processLines the user selected, in their chosen order. Rejects any requested process ' +
-      'not present in the real computed set — never fabricates a cost line.',
-  })
-  @ApiResponse({ status: 201, description: 'Process cost records written for the custom route' })
-  async applyCustomRoute(
-    @Param('id', ParseUUIDPipe) id: string,
-    @Body() dto: ApplyCustomRouteDto,
-    @CurrentUser() user: User,
-    @AccessToken() token: string,
-  ): Promise<ApplyCustomRouteResult> {
-    const applied = await this.routeApplications.applyCustomRoute(id, dto, user, token);
     await this.refreshShownCost(id, user.id, token);
     return applied;
   }

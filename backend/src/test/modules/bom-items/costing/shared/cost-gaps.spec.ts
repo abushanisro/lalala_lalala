@@ -1,4 +1,4 @@
-import { costGapsOf } from '../../../../../modules/bom-items/costing/shared/core/cost-gaps';
+import { costGapsOf, unmeasuredFeaturesGap } from '../../../../../modules/bom-items/costing/shared/core/cost-gaps';
 import { noCostFeatureLine } from '../../../../../modules/bom-items/costing/shared/core/engine-kernel';
 
 const line = (over: Record<string, unknown> = {}) => ({ process: 'Turning', machineClass: '2_axis_lathe', cycleTimeMin: 2.5, setupTimeMin: 30, totalCost: 120, rateSource: 'mhr_database', ...over });
@@ -38,6 +38,17 @@ describe('costGapsOf: only what a quote leaves uncosted', () => {
     ]);
   });
 
+  it('says why an operation the route leaves out is not costed, where the engine gives the reason', () => {
+    expect(costGapsOf({
+      ...priced, processLines: [], uncostedOperations: ['Material Drying', 'Side Action (Slide/Lifter)', 'Heat Treatment'],
+      uncostedReasons: { 'Material Drying': 'missing a dryer price for the 48 kg/h class', 'Side Action (Slide/Lifter)': 'the reference has the slide speed, not yet read by the model' },
+    })).toEqual([
+      'Material Drying not costed: missing a dryer price for the 48 kg/h class.',
+      'Side Action (Slide/Lifter) not costed: the reference has the slide speed, not yet read by the model.',
+      'Heat Treatment not costed.',
+    ]);
+  });
+
   it('a material with no price on file is a gap; a priced one, or an assembly\'s parts\' material, is not', () => {
     expect(costGapsOf({ materialGrade: 'SS416', materialCost: 0, materialSource: 'default', processLines: [line()] })).toEqual(['Material not costed: "SS416" has no price on file.']);
     expect(costGapsOf({ materialGrade: 'Unknown', materialCost: 0, materialSource: 'default' })).toEqual(['Material not costed: the part has no material grade.']);
@@ -49,3 +60,33 @@ describe('costGapsOf: only what a quote leaves uncosted', () => {
       .toEqual(['Not priced: the part has no material grade (choose one in Material Grade, then Apply).']);
   });
 });
+
+describe("what a part costed from its drawing leaves out for want of a depth", () => {
+  const bore = { feature: 'A bore (Main bore Ø500)', upToMm3: 78_539_816.3 };
+
+  it('names the one feature, and how much it could take out', () => {
+    expect(unmeasuredFeaturesGap({ unmeasured: [bore] })).toBe("Not in the cost: the bore (Main bore Ø500), which the drawing's reading gives no depth for (up to 78,540 cm³).");
+  });
+
+  it('counts several and names the largest', () => {
+    expect(unmeasuredFeaturesGap({ unmeasured: [{ feature: '2 steps (corner recess)', upToMm3: 5_000 }, bore, { feature: 'A other (lay pattern)', upToMm3: null }] }))
+      .toBe("Not in the cost: 3 features the drawing's reading does not fully size; the largest of the 2 that can be bounded is the bore (Main bore Ø500) (up to 78,540 cm³).");
+    // Every one bounded: the count is still of them all.
+    expect(unmeasuredFeaturesGap({ unmeasured: [{ feature: '2 steps (corner recess)', upToMm3: 5_000 }, bore] }))
+      .toBe("Not in the cost: 2 features the drawing's reading gives no depth for; the largest is the bore (Main bore Ø500) (up to 78,540 cm³).");
+  });
+
+  it('counts a feature that cannot be bounded: the line and the measurement\'s own list give the same number', () => {
+    expect(unmeasuredFeaturesGap({ unmeasured: [{ feature: 'A other (lay pattern)', upToMm3: null }] }))
+      .toBe("Not in the cost: the other (lay pattern), which the drawing's reading does not size.");
+    expect(unmeasuredFeaturesGap({ unmeasured: [{ feature: 'A other (lay pattern)', upToMm3: null }, { feature: 'A pocket (relief)', upToMm3: null }] }))
+      .toBe("Not in the cost: 2 features the drawing's reading does not size.");
+  });
+
+  it('is nothing when no feature was left out, and for a part that is not measured from a drawing', () => {
+    expect(unmeasuredFeaturesGap({ unmeasured: [] })).toBeNull();
+    expect(unmeasuredFeaturesGap({})).toBeNull();
+    expect(unmeasuredFeaturesGap(undefined)).toBeNull();
+  });
+});
+

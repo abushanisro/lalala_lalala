@@ -240,6 +240,15 @@ def _find_float(pattern: str, text: str) -> float | None:
 
 # ─── Field extractors ─────────────────────────────────────────────────────────
 
+# What follows a label's word and goes on with a joining word is the rest of that label: "MATERIAL AND HEAT TREATMENT-",
+# "MATERIAL OF CONSTRUCTION", "MATERIAL / FINISH". No material designation begins with one.
+_LABEL_CONTINUES = re.compile(r"^(?:AND|OR|OF|FOR|TO|IN|ON|PER|AS|SEE|WITH|BY)\b|^[&/+]", re.I)
+
+
+def _continues_label(text: str) -> bool:
+    return bool(_LABEL_CONTINUES.match(text.strip()))
+
+
 def _extract_material(tb: dict[str, str], flat: str) -> tuple[str, float]:
     # 1) Title block (highest confidence)
     raw = tb.get("material", "")
@@ -259,7 +268,7 @@ def _extract_material(tb: dict[str, str], flat: str) -> tuple[str, float]:
         r"(?:SHEET\s+)?MATERIAL[:\s\-–]+([A-Z0-9][A-Z0-9 /\.\-]{1,30})",
     ):
         raw2 = _find(pat, flat)
-        if raw2 and not _is_placeholder(raw2) and not _is_label(raw2):
+        if raw2 and not _is_placeholder(raw2) and not _is_label(raw2) and not _continues_label(raw2):
             raw2 = re.split(r'\s{2,}|\t|\n', raw2)[0].strip()
             norm = _normalize_material(raw2)
             if norm:

@@ -1,7 +1,7 @@
 /**
  * Stage 2 of building a part's solid from its vector PDF drawing: the model says what the sheet's pieces are, by their ids.
  *
- * The cad-engine reads the sheet first (POST /drawing/sheet, `sheet_v1`): its views, its text tokens with their printed values and its
+ * The cad-engine reads the sheet first (POST /drawing/sheet, `sheet_v3`): its views, its text tokens with their printed values and its
  * dimensions, each with an id (`v2`, `t75`, `d14`). The model gets the drawing and that list and answers ONLY with those ids: which view
  * is which, whether the part is turned (revolve) or a profile pushed through (extrude), which tokens size and place each feature. Its
  * answer form has no number in it, so no size can come from the model: every size in the solid is a token's printed value.
@@ -18,7 +18,7 @@ import { list, object, orNull, text } from './drawing-reading';
 /** Which interpretation this is. It changes when the schema or the instructions change what an interpretation holds. */
 export const DRAWING_INTERPRETER_VERSION = 'd3i_1';
 
-// ── The sheet, as the cad-engine reads it (drawing3d/sheet.py, sheet_v1) ──────────────────────────────────────────────────────────
+// ── The sheet, as the cad-engine reads it (drawing3d/sheet.py, sheet_v3) ──────────────────────────────────────────────────────────
 // Only what the interpretation uses; sheet coordinates are PDF points on the page as shown, origin top left, y down.
 
 export interface SheetView { id: string; box: [number, number, number, number]; scale: { mmPerPt: number | null; from: string; dimensions: number; agree: number } }
@@ -26,7 +26,11 @@ export interface SheetToken {
   id: string; text: string; box: [number, number, number, number]; kind: string;
   value?: number; count?: number; thread?: string; tolerance?: { upper: number; lower: number } | { fit: string };
   reference?: boolean; inTable?: boolean;
+  /** The number as printed, when `value` (always millimetres) was converted from it. */
+  printed?: { value: number; unit: string };
 }
+/** The sheet's unit record (drawing3d/units.py): what unit its numbers are printed in, what says so, and whether that is trusted. */
+export interface SheetUnits { unit: 'mm' | 'inch' | null; status: string; mmPerUnit: number | null; converted: boolean; why: string }
 export interface SheetDimension { id: string; token: string; kind: string; view: string | null; span: number; mmPerPt: number; agrees: boolean | null }
 export interface SheetLeader { token: string; x: number; y: number; target: string | null; agrees?: boolean }
 export interface SheetSegment { id: string; view: string | null }
@@ -38,6 +42,7 @@ export type DrawingSheet =
     page: { index: number; width: number; height: number };
     scale: { text: string; mmPerPt: number } | null;
     projection: string | null;
+    units?: SheetUnits;
     views: SheetView[]; tables: number[][]; segments: SheetSegment[]; tokens: SheetToken[];
     dimensions: SheetDimension[]; leaders: SheetLeader[]; notes: string[];
   };
@@ -86,6 +91,8 @@ export function sheetDigest(sheet: ReadSheet): string {
   const lines: string[] = [];
   lines.push(`Sheet ${sheet.version}, page ${sheet.page.index + 1} of ${sheet.pages}, ${round(sheet.page.width)} x ${round(sheet.page.height)} pt (origin top left, y down).`);
   lines.push(`Title-block scale: ${sheet.scale?.text ?? 'not stated'}. Projection: ${sheet.projection ?? 'not stated'}.`);
+  // Every value below is in millimetres, whatever the drawing prints: the model names tokens and never converts or sizes anything.
+  if (sheet.units) lines.push(`Units: ${sheet.units.why}.${sheet.units.converted ? ` Every value listed is in millimetres, converted at ${sheet.units.mmPerUnit} mm to the inch; the printed text is unchanged.` : ''}`);
   for (const note of sheet.notes) lines.push(`Reader's note: ${note}`);
   lines.push('', 'Views (id: box x0 y0 x1 y1 in pt; mm per pt; how many of its arrowed dimensions agree with that scale):');
   for (const v of sheet.views) {
@@ -210,6 +217,7 @@ export function interpretationFromAi(raw: unknown, sheet: ReadSheet): DrawingInt
       if (at == null || out.includes(at)) continue;
       const token = tokens.get(at)!;
       if (token.value == null) { review.push(`${what} points at ${at} ("${token.text}"), which is no size.`); continue; }
+      if (token.kind === 'geometric') { review.push(`${what} points at ${at} ("${token.text}"), a geometric tolerance, which sizes nothing.`); continue; }
       if (token.reference) review.push(`${what} is sized by ${at} ("${token.text}"), a reference dimension.`);
       if (token.inTable) review.push(`${what} is sized by ${at} ("${token.text}"), a value in a table.`);
       const arrowed = dimensionOf.get(at) ?? leaderOf.get(at);

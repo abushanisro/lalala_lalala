@@ -1,13 +1,14 @@
-import { BadRequestException, Injectable, Logger, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger, NotFoundException, Optional, ServiceUnavailableException } from '@nestjs/common';
 
 import { BOMItemsService } from '../bom-items.service';
 import { AutoFillService } from './auto-fill.service';
 import { FileStorageService } from './file-storage.service';
 import { FeatureToleranceService } from './feature-tolerance.service';
+import { MaterialResolutionService } from './material-resolution.service';
 import { PartModelFileService } from './part-model-file.service';
 import { PlasticPullDirectionService } from './plastic-pull-direction.service';
 import { convertibleFormatOf } from '../../cad-uploads/check-upload';
-import { drawingAnalysis, familyOfForm, measureDrawing } from '../../drawing-readings/drawing-measure';
+import { drawingAnalysis, familyOfForm, knownWeightOf, measureDrawing, type KnownWeight } from '../../drawing-readings/drawing-measure';
 import { MACHINED_FAMILY_HINT } from '../costing/shared/core/part-family-process-group';
 import { PcbBoardAnalysisService, type PcbGeometrySummary } from '../costing/pcb/board-graph/pcb-board-analysis.service';
 import { BOMItemResponseDto } from '../dto/bom-item-response.dto';
@@ -29,6 +30,8 @@ export class BomItemReanalysisService {
     private readonly pullDirections: PlasticPullDirectionService,
     private readonly boards: PcbBoardAnalysisService,
     private readonly drawings: FeatureToleranceService,
+    // The density of the part's material, for a finished weight that is known (storeDrawingOnly).
+    @Optional() private readonly materials?: MaterialResolutionService,
   ) {}
 
   /** `runId` names the CAD analysis so a caller can follow it while it runs (AutoFillService.cadAnalysisProgress). */
@@ -151,12 +154,26 @@ export class BomItemReanalysisService {
    * process: turned for a turned form, else milled), else the form's. A drawing that does not dimension the part's overall form cannot be
    * measured: that is said, and nothing is stored.
    */
+  /**
+   * The finished weight known for a part with only its drawing: what a person entered for it, else what the drawing states, with the
+   * density of the part's material when it has one. Null when no weight is known. A density that cannot be read leaves the weight unused.
+   */
+  private async knownWeight(item: BOMItemResponseDto, statedG: number | null, token: string): Promise<KnownWeight | null> {
+    const known = knownWeightOf(item.scenarioOverrides, statedG);
+    if (!known) return null;
+    const grade = (item.materialGrade ?? '').trim() || null;
+    const density = grade && this.materials
+      ? await this.materials.resolveDensityKgM3(token, grade, item.familyClassification ?? 'unknown').catch(() => null)
+      : null;
+    return { ...known, densityKgM3: density != null && density > 0 ? density : null, materialGrade: grade };
+  }
+
   private async storeDrawingOnly(item: BOMItemResponseDto, userId: string, token: string): Promise<BOMItemResponseDto> {
     const reading = await this.drawings.drawingReadingView(item.id, token);
     if (!reading) {
       throw new BadRequestException({ code: 'drawing_not_read', message: "The part has no 3D model and its drawing has not been read, so it cannot be measured. Read the drawing on the New page, or upload the part's STEP file." });
     }
-    const measure = reading.shape ? measureDrawing(reading.shape, reading.holes, reading.features) : null;
+    const measure = reading.shape ? measureDrawing(reading.shape, reading.holes, reading.features, await this.knownWeight(item, reading.weightG, token)) : null;
     if (!measure) {
       throw new BadRequestException({ code: 'drawing_not_read', message: "The part has no 3D model and its drawing does not dimension the part's overall form, so its volume and surface area cannot be worked out. Upload the part's STEP file, or a drawing that dimensions it." });
     }

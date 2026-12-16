@@ -200,7 +200,6 @@ const messageOf = (error: unknown): string => (error instanceof Error && error.m
 
 /** The turn under way, if any: Stop ends it. */
 let running: AbortController | null = null;
-export const plannerBusy = (): boolean => running !== null;
 /** Stop, pressed while the planner works: the turn is ended. Nothing was created. False when no turn was under way. */
 export function stopPlanner(): boolean {
   if (!running) return false;

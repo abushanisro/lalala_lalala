@@ -8,10 +8,6 @@ import {
   QueryVendorsDto,
   CreateVendorEquipmentDto,
   UpdateVendorEquipmentDto,
-  CreateVendorServiceDto,
-  UpdateVendorServiceDto,
-  CreateVendorContactDto,
-  UpdateVendorContactDto,
 } from './dto/vendor.dto';
 import { MatchVendorsDto, RankedVendor, RankedProcessGroup } from './dto/match-vendors.dto';
 import { validate as isValidUUID } from 'uuid';
@@ -450,117 +446,6 @@ export class VendorsService {
   }
 
   // ============================================================================
-  // VENDOR SERVICES CRUD
-  // ============================================================================
-
-  async findServices(vendorId: string, userId: string, accessToken: string) {
-    this.logger.log(`Fetching services for vendor: ${vendorId}`, 'VendorsService');
-
-    // Verify vendor exists and is visible to the caller (org-scoped via RLS)
-    await this.findOne(vendorId, userId, accessToken);
-
-    const { data, error } = await this.databaseService
-      .getClient(accessToken)
-      .from('vendor_services')
-      .select('*')
-      .eq('vendor_id', vendorId)
-      .order('created_at', { ascending: false });
-
-    if (error) {
-      this.logger.error(`Error fetching services: ${error.message}`, 'VendorsService');
-      throw new InternalServerErrorException(`Failed to fetch services: ${error.message}`);
-    }
-
-    return data || [];
-  }
-
-  async createService(createServiceDto: CreateVendorServiceDto, userId: string, accessToken: string) {
-    this.logger.log(`Creating service for vendor: ${createServiceDto.vendorId}`, 'VendorsService');
-
-    // Verify vendor exists and is visible to the caller (org-scoped via RLS);
-    // also gives us the parent's organization_id to stamp onto the new row.
-    const vendor = await this.findOne(createServiceDto.vendorId, userId, accessToken);
-
-    const serviceData = this.convertToSnakeCase(createServiceDto);
-
-    const { data, error } = await this.databaseService
-      .getClient(accessToken)
-      .from('vendor_services')
-      .insert({ ...serviceData, organization_id: vendor.organizationId })
-      .select()
-      .single();
-
-    if (error) {
-      this.logger.error(`Error creating service: ${error.message}`, 'VendorsService');
-      throw new InternalServerErrorException(`Failed to create service: ${error.message}`);
-    }
-
-    return data;
-  }
-
-  async updateService(id: string, updateServiceDto: UpdateVendorServiceDto, userId: string, accessToken: string) {
-    this.logger.log(`Updating service: ${id}`, 'VendorsService');
-
-    // Existence check only (org-scoped via RLS on the SELECT below)
-    const { data: service, error: getError } = await this.databaseService
-      .getClient(accessToken)
-      .from('vendor_services')
-      .select('id, vendor_id')
-      .eq('id', id)
-      .single();
-
-    if (getError || !service) {
-      throw new NotFoundException(`Service with ID ${id} not found`);
-    }
-
-    const serviceData = this.convertToSnakeCase(updateServiceDto);
-
-    const { data, error } = await this.databaseService
-      .getClient(accessToken)
-      .from('vendor_services')
-      .update(serviceData)
-      .eq('id', id)
-      .select()
-      .single();
-
-    if (error) {
-      this.logger.error(`Error updating service: ${error.message}`, 'VendorsService');
-      throw new InternalServerErrorException(`Failed to update service: ${error.message}`);
-    }
-
-    return data;
-  }
-
-  async removeService(id: string, userId: string, accessToken: string) {
-    this.logger.log(`Deleting service: ${id}`, 'VendorsService');
-
-    // Existence check only (org-scoped via RLS on the SELECT below)
-    const { data: service, error: getError } = await this.databaseService
-      .getClient(accessToken)
-      .from('vendor_services')
-      .select('id')
-      .eq('id', id)
-      .single();
-
-    if (getError || !service) {
-      throw new NotFoundException(`Service with ID ${id} not found`);
-    }
-
-    const { error } = await this.databaseService
-      .getClient(accessToken)
-      .from('vendor_services')
-      .delete()
-      .eq('id', id);
-
-    if (error) {
-      this.logger.error(`Error deleting service: ${error.message}`, 'VendorsService');
-      throw new InternalServerErrorException(`Failed to delete service: ${error.message}`);
-    }
-
-    return { message: 'Service deleted successfully' };
-  }
-
-  // ============================================================================
   // VENDOR CONTACTS CRUD
   // ============================================================================
 
@@ -584,131 +469,6 @@ export class VendorsService {
     }
 
     return data || [];
-  }
-
-  async createContact(createContactDto: CreateVendorContactDto, userId: string, accessToken: string) {
-    this.logger.log(`Creating contact for vendor: ${createContactDto.vendorId}`, 'VendorsService');
-
-    // Verify vendor exists and is visible to the caller (org-scoped via RLS);
-    // also gives us the parent's organization_id to stamp onto the new row.
-    const vendor = await this.findOne(createContactDto.vendorId, userId, accessToken);
-
-    const contactData = this.convertToSnakeCase(createContactDto);
-
-    const { data, error } = await this.databaseService
-      .getClient(accessToken)
-      .from('vendor_contacts')
-      .insert({ ...contactData, organization_id: vendor.organizationId })
-      .select()
-      .single();
-
-    if (error) {
-      this.logger.error(`Error creating contact: ${error.message}`, 'VendorsService');
-      throw new InternalServerErrorException(`Failed to create contact: ${error.message}`);
-    }
-
-    return data;
-  }
-
-  async updateContact(id: string, updateContactDto: UpdateVendorContactDto, userId: string, accessToken: string) {
-    this.logger.log(`Updating contact: ${id}`, 'VendorsService');
-
-    // Existence check only (org-scoped via RLS on the SELECT below)
-    const { data: contact, error: getError } = await this.databaseService
-      .getClient(accessToken)
-      .from('vendor_contacts')
-      .select('id, vendor_id')
-      .eq('id', id)
-      .single();
-
-    if (getError || !contact) {
-      throw new NotFoundException(`Contact with ID ${id} not found`);
-    }
-
-    const contactData = this.convertToSnakeCase(updateContactDto);
-
-    const { data, error } = await this.databaseService
-      .getClient(accessToken)
-      .from('vendor_contacts')
-      .update(contactData)
-      .eq('id', id)
-      .select()
-      .single();
-
-    if (error) {
-      this.logger.error(`Error updating contact: ${error.message}`, 'VendorsService');
-      throw new InternalServerErrorException(`Failed to update contact: ${error.message}`);
-    }
-
-    return data;
-  }
-
-  async removeContact(id: string, userId: string, accessToken: string) {
-    this.logger.log(`Deleting contact: ${id}`, 'VendorsService');
-
-    // Existence check only (org-scoped via RLS on the SELECT below)
-    const { data: contact, error: getError } = await this.databaseService
-      .getClient(accessToken)
-      .from('vendor_contacts')
-      .select('id')
-      .eq('id', id)
-      .single();
-
-    if (getError || !contact) {
-      throw new NotFoundException(`Contact with ID ${id} not found`);
-    }
-
-    const { error } = await this.databaseService
-      .getClient(accessToken)
-      .from('vendor_contacts')
-      .delete()
-      .eq('id', id);
-
-    if (error) {
-      this.logger.error(`Error deleting contact: ${error.message}`, 'VendorsService');
-      throw new InternalServerErrorException(`Failed to delete contact: ${error.message}`);
-    }
-
-    return { message: 'Contact deleted successfully' };
-  }
-
-  // ============================================================================
-  // FILTER OPTIONS
-  // ============================================================================
-
-  async getEquipmentTypes(userId: string, accessToken: string) {
-    this.logger.log('Fetching all unique equipment types', 'VendorsService');
-
-    // Org-scoped via RLS (migration 620) — no manual filter needed; this
-    // returns every vendor visible to the caller's organization, not just
-    // ones the caller personally created.
-    const { data: vendors, error: vendorsError } = await this.databaseService
-      .getClient(accessToken)
-      .from('vendors')
-      .select('id');
-
-    if (vendorsError || !vendors || vendors.length === 0) {
-      return [];
-    }
-
-    const vendorIds = vendors.map(v => v.id);
-
-    // Get distinct equipment types for those vendors
-    const { data, error } = await this.databaseService
-      .getClient(accessToken)
-      .from('vendor_equipment')
-      .select('equipment_type')
-      .in('vendor_id', vendorIds)
-      .not('equipment_type', 'is', null);
-
-    if (error) {
-      this.logger.error(`Error fetching equipment types: ${error.message}`, 'VendorsService');
-      throw new InternalServerErrorException(`Failed to fetch equipment types: ${error.message}`);
-    }
-
-    // Extract unique equipment types
-    const uniqueTypes = [...new Set(data?.map(e => e.equipment_type).filter(Boolean) || [])];
-    return uniqueTypes.sort();
   }
 
   // ============================================================================
@@ -780,7 +540,8 @@ export class VendorsService {
 
           if (checkError && checkError.code !== 'PGRST116') {
             results.failed++;
-            results.errors.push({ row: i + 2, name, error: `Database error: ${checkError.message}` });
+            this.logger.warn(`Vendor import row ${i + 2}: duplicate check failed: ${checkError.message}`, 'VendorsService');
+            results.errors.push({ row: i + 2, name, error: 'Could not check for an existing vendor just now.' });
             continue;
           }
 
@@ -842,45 +603,52 @@ export class VendorsService {
 
           if (vendorError) {
             results.failed++;
-            let errorMsg = vendorError.message;
+            // The row's error says what happened in plain words; the database's own words go to the log only.
+            let errorMsg = `Could not save "${name}" just now.`;
             if (vendorError.message.includes('duplicate key')) errorMsg = `Vendor "${name}" already exists.`;
             else if (vendorError.message.includes('violates row-level security')) errorMsg = `Access denied for "${name}".`;
+            else this.logger.warn(`Vendor import row ${i + 2}: insert failed: ${vendorError.message}`, 'VendorsService');
             results.errors.push({ row: i + 2, name, error: errorMsg });
             continue;
           }
 
-          // Contact 1
-          const c1Name = row[27]?.trim();
-          if (c1Name && vendor?.id) {
-            await this.databaseService.getClient(accessToken).from('vendor_contacts').insert({
-              vendor_id: vendor.id,
-              organization_id: organizationId,
-              name: c1Name,
-              designation: row[28]?.trim() || null,
-              email: row[29]?.trim() || null,
-              phone: row[30]?.trim() || null,
-              is_primary: true,
-            });
-          }
-
-          // Contact 2
-          const c2Name = row[31]?.trim();
-          if (c2Name && vendor?.id) {
-            await this.databaseService.getClient(accessToken).from('vendor_contacts').insert({
-              vendor_id: vendor.id,
-              organization_id: organizationId,
-              name: c2Name,
-              designation: row[32]?.trim() || null,
-              email: row[33]?.trim() || null,
-              phone: row[34]?.trim() || null,
-              is_primary: false,
-            });
+          // The row's contacts go in one statement, so both are saved or neither. If they cannot be saved the vendor is taken out
+          // again (its contacts cascade), so a row is never reported as imported while part of it was lost.
+          const contacts = [
+            { name: row[27], designation: row[28], email: row[29], phone: row[30], is_primary: true },
+            { name: row[31], designation: row[32], email: row[33], phone: row[34], is_primary: false },
+          ].filter((c) => c.name?.trim()).map((c) => ({
+            vendor_id: vendor.id,
+            organization_id: organizationId,
+            name: c.name.trim(),
+            designation: c.designation?.trim() || null,
+            email: c.email?.trim() || null,
+            phone: c.phone?.trim() || null,
+            is_primary: c.is_primary,
+          }));
+          if (contacts.length > 0) {
+            const client = this.databaseService.getClient(accessToken);
+            const { error: contactError } = await client.from('vendor_contacts').insert(contacts);
+            if (contactError) {
+              this.logger.warn(`Vendor import row ${i + 2}: contacts not saved: ${contactError.message}`, 'VendorsService');
+              const { error: undoError } = await client.from('vendors').delete().eq('id', vendor.id);
+              if (undoError) {
+                this.logger.warn(`Vendor import row ${i + 2}: vendor ${vendor.id} not taken out again: ${undoError.message}`, 'VendorsService');
+                results.created++;
+                results.errors.push({ row: i + 2, name, error: `"${name}" was added, but its contacts could not be saved: add them on the vendor's page.` });
+                continue;
+              }
+              results.failed++;
+              results.errors.push({ row: i + 2, name, error: `The contacts of "${name}" could not be saved just now, so the vendor was not added.` });
+              continue;
+            }
           }
 
           results.created++;
         } catch (error: any) {
           results.failed++;
-          results.errors.push({ row: i + 2, name: dataRows[i]?.[1] || 'Unknown', error: error.message });
+          this.logger.warn(`Vendor import row ${i + 2} failed: ${error?.message ?? String(error)}`, 'VendorsService');
+          results.errors.push({ row: i + 2, name: dataRows[i]?.[1] || 'Unknown', error: 'This row could not be imported just now.' });
         }
       }
 
@@ -989,18 +757,6 @@ export class VendorsService {
     if (isNaN(num)) return null;
     // Round to nearest integer to handle decimal inputs like "8.5" or "30.4"
     return Math.round(num);
-  }
-
-  private parsePercentage(value: string): number | null {
-    if (!value || value === 'NA') return null;
-    // Remove percentage sign, whitespace, and convert to number
-    const cleaned = value.toString().trim().replace('%', '');
-    const num = parseFloat(cleaned);
-    if (isNaN(num)) return null;
-
-    // If original value had %, assume it's already in 0-100 range
-    // Otherwise assume it needs no conversion
-    return num;
   }
 
   private parseArrayField(value: string): string[] {
