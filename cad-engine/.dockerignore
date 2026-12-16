@@ -38,9 +38,6 @@ test/
 # Docs and dev-only files (reduce image size)
 README.md
 RUNNING.md
-DEPLOYMENT.md
-ADVANCED_FEATURES.md
-memory.md
 
 # The board parsers' own tests (pure Python; CI runs them outside the image)
 pcb/tests/
