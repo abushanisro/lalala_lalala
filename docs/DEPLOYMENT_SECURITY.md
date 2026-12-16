@@ -69,7 +69,7 @@ baseline), and the migration, if it is idempotent, is applied by hand.
 | Data-creating tests refuse to run against production | `backend/src/common/environment-guard.ts`, `playwright.config.ts` | change control |
 | Real client IP behind the tunnel and the BFF for rate limiting | `backend/src/common/client-ip.ts` (`TRUST_CLOUDFLARE_HEADERS` for direct `/v1/*`; the BFF forwards the address signed with `BFF_FORWARD_SECRET`; `TRUST_PROXY` never `true`) | ASVS V13 |
 | Per-organization rate limit, parse limits, slowloris timeouts | `backend/src/common/throttling/org-throttle.interceptor.ts`, `backend/src/common/resource-limits.ts`, `backend/src/common/heavy-work/` (worker threads with heap caps, concurrency slots) | ASVS V13 |
-| Row-level security and no stray service-role use | `npm run check:rls`, `backend/docs/rls-bypass-inventory.md` | ASVS V4 |
+| Row-level security and no stray service-role use | `npm run check:rls` | ASVS V4 |
 | Upload content checks, zip limits, no path traversal | `cad-uploads/check-upload.ts`, `common/archive/expand-archive.ts` | ASVS V12 |
 | Secrets in history, vulnerable dependencies, container and config scans, SAST | `.github/workflows/security.yml` | OWASP A06, OpenSSF |
 | Actions pinned by commit SHA, read-only token, bumps proposed weekly | `ci.yml`, `security.yml`, `.github/dependabot.yml` | OpenSSF Scorecard |

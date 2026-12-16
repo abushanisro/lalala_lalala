@@ -3,7 +3,7 @@
 /**
  * Rules that keep the database trust boundary mechanical. Pure functions over
  * source text so the CLI (check-rls-bypass.js) and the jest spec share one
- * definition. See backend/docs/rls-bypass-inventory.md.
+ * definition.
  *
  * The one place allowed to build or hand out the service-role client is
  * DatabaseService. Everything else must go through:
