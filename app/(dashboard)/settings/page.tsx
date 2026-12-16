@@ -33,7 +33,6 @@ import {
 } from '@/lib/api/hooks/useOrganization';
 import { useProfile, useUpdateProfile, useUploadAvatar } from '@/lib/api/hooks/useProfile';
 import { useAuth } from '@/lib/providers/auth';
-import { isSingleOrganization } from '@/lib/providers/auth-context';
 import { useDensity } from '@/lib/providers/density-provider';
 
 const TIMEZONES = [
@@ -538,9 +537,6 @@ function CreateOrgDialog({ open, onClose }: { open: boolean; onClose: () => void
 }
 
 function OrganizationTab() {
-  const { user } = useAuth();
-  // On one customer's own server the organization is given: no create, delete or invite here (the API refuses the first two).
-  const organizationGiven = isSingleOrganization(user);
   const { data: org, isLoading } = useMyOrganization();
   const updateMutation = useUpdateOrganization();
   const deleteMutation = useDeleteOrganization();
@@ -637,19 +633,17 @@ function OrganizationTab() {
             <h2 className="text-lg font-semibold">Organization</h2>
             <p className="text-sm text-muted-foreground mt-0.5">Manage your organization, members, and workspace access.</p>
           </div>
-          {!organizationGiven && (
-            <Button onClick={() => setCreateOpen(true)} className="gap-2">
-              <Plus className="h-4 w-4" /> New organization
-            </Button>
-          )}
+          <Button onClick={() => setCreateOpen(true)} className="gap-2">
+            <Plus className="h-4 w-4" /> New organization
+          </Button>
         </div>
         <div className="rounded-lg border border-dashed border-border bg-muted/20 p-12 text-center">
           <Building2 className="h-10 w-10 mx-auto text-muted-foreground/30 mb-3" />
           <p className="text-sm text-muted-foreground">
-            {organizationGiven ? 'Your organization is managed by its owner.' : 'No organization yet.'}
+            No organization yet.
           </p>
         </div>
-        {!organizationGiven && <CreateOrgDialog open={createOpen} onClose={() => setCreateOpen(false)} />}
+        <CreateOrgDialog open={createOpen} onClose={() => setCreateOpen(false)} />
       </div>
     );
   }
@@ -811,11 +805,9 @@ function OrganizationTab() {
             <h3 className="text-base font-semibold">Team members</h3>
             <p className="text-sm text-muted-foreground">Manage who has access to this organization.</p>
           </div>
-          {!organizationGiven && (
-            <Button size="sm" className="gap-2" onClick={() => setInviteOpen(true)}>
-              <Mail className="h-4 w-4" /> Invite member
-            </Button>
-          )}
+          <Button size="sm" className="gap-2" onClick={() => setInviteOpen(true)}>
+            <Mail className="h-4 w-4" /> Invite member
+          </Button>
         </div>
 
         <div className="rounded-lg border border-border overflow-hidden">
@@ -826,7 +818,7 @@ function OrganizationTab() {
           </div>
           {members.length === 0 ? (
             <div className="px-4 py-8 text-center text-sm text-muted-foreground">
-              {organizationGiven ? 'No members yet.' : 'No members yet. Invite your teammates.'}
+              No members yet. Invite your teammates.
             </div>
           ) : (
             <div className="divide-y divide-border">
@@ -856,17 +848,15 @@ function OrganizationTab() {
       </div>
 
       {/* Danger zone */}
-      {!organizationGiven && (
-        <div className="rounded-lg border border-destructive/30 bg-destructive/5 p-5">
-          <h3 className="text-sm font-semibold text-destructive mb-1">Danger zone</h3>
-          <p className="text-xs text-muted-foreground mb-4">
-            Deleting the organization is permanent. All workspaces, members, and API keys in this organization will be removed.
-          </p>
-          <Button variant="destructive" size="sm" onClick={() => setDeleteConfirm(true)}>
-            Delete organization
-          </Button>
-        </div>
-      )}
+      <div className="rounded-lg border border-destructive/30 bg-destructive/5 p-5">
+        <h3 className="text-sm font-semibold text-destructive mb-1">Danger zone</h3>
+        <p className="text-xs text-muted-foreground mb-4">
+          Deleting the organization is permanent. All workspaces, members, and API keys in this organization will be removed.
+        </p>
+        <Button variant="destructive" size="sm" onClick={() => setDeleteConfirm(true)}>
+          Delete organization
+        </Button>
+      </div>
 
       {/* Invite dialog */}
       <Dialog open={inviteOpen} onOpenChange={setInviteOpen}>
@@ -927,8 +917,6 @@ function OrganizationTab() {
 // Workspaces Tab
 // ─────────────────────────────────────────────────────────────
 function WorkspacesTab() {
-  const { user } = useAuth();
-  const organizationGiven = isSingleOrganization(user);
   const { data: org, isLoading: orgLoading } = useMyOrganization();
   const { data: workspaces = [], isLoading: wsLoading } = useWorkspaces(org?.id);
   const createMutation = useCreateWorkspace(org?.id ?? '');
@@ -955,7 +943,7 @@ function WorkspacesTab() {
         <LayoutGrid className="h-10 w-10 mx-auto text-muted-foreground/40" />
         <p className="text-sm font-medium">No organization</p>
         <p className="text-sm text-muted-foreground">
-          {organizationGiven ? 'Workspaces are managed by the owner of your organization.' : 'Create an organization first to manage workspaces.'}
+          Create an organization first to manage workspaces.
         </p>
       </div>
     );
