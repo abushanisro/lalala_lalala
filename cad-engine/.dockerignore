@@ -31,7 +31,7 @@ temp/
 test/
 .pytest_cache/
 
-# Local env files — secrets are injected via Railway env vars, not baked in
+# Local env files: secrets arrive as runtime environment variables, never baked into the image
 .env
 .env.*
 
