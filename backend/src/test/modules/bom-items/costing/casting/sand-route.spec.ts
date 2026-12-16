@@ -19,9 +19,13 @@ const input: SandRouteInput = {
   costContext,
 };
 
-const started = Date.now();
+// The time the route takes is the processor time this process spends on it, not the time on the clock: the clock also counts the
+// time the test waits for a core while the rest of the suite runs, and on a loaded machine that alone was over the limit (it failed in
+// four full runs of five on 2026-12-16 and never by itself). buildSandRoute is synchronous, so nothing else runs in this process meanwhile.
+const started = process.cpuUsage();
 const { route, missing } = buildSandRoute(input);
-const tookMs = Date.now() - started;
+const spent = process.cpuUsage(started);
+const tookMs = (spent.user + spent.system) / 1000;
 
 describe('buildSandRoute on a gray iron casting with one core (real sand data)', () => {
   it('builds a complete route', () => {
@@ -46,7 +50,8 @@ describe('buildSandRoute on a gray iron casting with one core (real sand data)',
     expect(route!.warnings.some((w) => w.startsWith('Metal yield:') && w.includes('materialYieldGray'))).toBe(true);
   });
 
-  it('is fast enough to run on a request (a whole route for every moulding machine)', () => {
+  it('is fast enough to run on a request (a whole route for every moulding machine): under 8 s of processor time', () => {
+    expect(tookMs).toBeGreaterThan(0);
     expect(tookMs).toBeLessThan(8000);
   });
 
