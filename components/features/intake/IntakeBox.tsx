@@ -6,6 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 
 import { FilePreview } from '@/components/features/intake/FilePreview';
 import { ImportedPartsCard } from '@/components/features/intake/ImportedPartsCard';
+import { BatchSizeField } from '@/components/features/intake/BatchSizeField';
 import { PlanPartFacts } from '@/components/features/intake/PlanPartFacts';
 import { ProcessReviewCard } from '@/components/features/intake/ProcessReviewCard';
 import { QuestionCard } from '@/components/features/intake/QuestionCard';
@@ -619,7 +620,7 @@ export function IntakeBox({ title = 'What do you want to cost?' }: { title?: Rea
           )}
           <Field label="Annual volume"><Input inputMode="numeric" placeholder="Not stated" defaultValue={plan.annualVolume ?? ''} onChange={event => { setPlan(current => ({ ...current, annualVolume: wholeNumber(event.target.value) })); }} /></Field>
           <Field label="Production life (years)"><Input inputMode="decimal" placeholder="Automatic" defaultValue={plan.productionLifeYears ?? ''} onChange={event => { setPlan(current => ({ ...current, productionLifeYears: yearsOf(event.target.value) })); }} /></Field>
-          <Field label="Batch size"><Input inputMode="numeric" placeholder="Automatic" defaultValue={plan.batchSize ?? ''} onChange={event => { setPlan(current => ({ ...current, batchSize: wholeNumber(event.target.value) })); }} /></Field>
+          <Field label="Batch size"><BatchSizeField batchSize={plan.batchSize} annualVolume={plan.annualVolume} onType={text => { setPlan(current => ({ ...current, batchSize: wholeNumber(text) })); }} /></Field>
         </div>
 
         {plan.parts.length > 0 && (
