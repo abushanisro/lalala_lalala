@@ -2,7 +2,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 
-import { QuestionCard, listOrder } from '@/components/features/intake/QuestionCard';
+import { QuestionCard, listRest } from '@/components/features/intake/QuestionCard';
 import type { Answer, Entry, Question } from '@/lib/intake/conversation';
 
 type Asked = Extract<Entry, { kind: 'question' }>;
@@ -37,13 +37,25 @@ describe('a question of a build, with its answers', () => {
     expect(markup).not.toContain('<details');
   });
 
-  it('has one search row for the whole list, named for what the list holds, with no heading and no count over it', () => {
-    const named = text(html({ list: 'Stock Machining materials' }));
-    expect(named).toContain('|Search Stock Machining materials|');
-    expect(named).not.toContain('|Stock Machining materials|4|');
+  it('has one search row for the rest of the list, named for what the list holds', () => {
+    expect(text(html({ list: 'Stock Machining materials' }))).toContain('|Search Stock Machining materials|');
     expect(text(html())).toContain('|Search materials|');                                  // a question kept before lists were named
     expect(text(html({ need: { kind: 'process', part: 'bracket.pdf' } }))).toContain('|Search processes|');
     expect(html({ choices: [] })).not.toContain('data-testid="question-list"');
+  });
+
+  it('searches only what is not a row already: nothing is offered twice', () => {
+    expect(listRest(QUESTION, ['Aluminum 6061', 'Steel 1045'])).toEqual(['Aluminum 7075', 'Stainless 304']);
+    expect(listRest({ choices: ['A', 'B'] }, [])).toEqual(['A', 'B']);
+    // Every answer of the list is a row: there is nothing to search, so no search row.
+    expect(html({ choices: ['Aluminum 6061', 'Steel 1045'] })).not.toContain('data-testid="question-list"');
+  });
+
+  it('has no search for a ladder of numbers: how many a year is chosen or typed', () => {
+    const volume = html({ need: { kind: 'volume', part: null }, text: 'How many are made in a year?', options: [{ value: '1' }, { value: '10' }], pick: '10', choices: ['1', '10', '100', '500', '1,000'] });
+    expect(volume).not.toContain('data-testid="question-list"');
+    expect(text(volume)).toContain('|2|10|Recommended|');
+    expect(volume).toContain('aria-label="Your own answer"');
   });
 
   it('shows what is chosen as the marked row, never in the search row', () => {
@@ -51,13 +63,6 @@ describe('a question of a build, with its answers', () => {
     const search = markup.slice(markup.indexOf('data-testid="question-list"'), markup.indexOf('</button>', markup.indexOf('data-testid="question-list"')));
     expect(search).not.toContain('Aluminum 6061');
     expect(text(markup).match(/Aluminum 6061/g)).toHaveLength(1);
-  });
-
-  it('lists the suggested answers first, in their order, then the others in the order of the list', () => {
-    expect(listOrder(QUESTION)).toEqual({ suggested: ['Aluminum 6061', 'Steel 1045'], others: ['Aluminum 7075', 'Stainless 304'] });
-    expect(listOrder({ options: [], choices: ['A', 'B'] })).toEqual({ suggested: [], others: ['A', 'B'] });
-    // A suggestion the list does not hold is not put in it.
-    expect(listOrder({ options: [{ value: 'Not in the list' }], choices: ['A'] })).toEqual({ suggested: [], others: ['A'] });
   });
 
   it('puts the whole list first, above the suggested answers', () => {
