@@ -11,7 +11,7 @@ is the metrics backend (it ingests OTLP natively), OpenObserve stays for traces.
 backend (NestJS) ──OTLP push──▶ ┐
 cad-engine ─────────────push─▶ ├─▶ Prometheus ◀── scrapes ── blackbox (probes) ── backend /api/health/*, engines /ready
                                 │        │                └── node-exporter (host, opt-in)
-                                │        └── rules/alerts.yml (14 alerts)
+                                │        └── rules/alerts.yml (16 alerts)
                                 ▼
                              Grafana ──▶ Prometheus (live)        ┐ 4 dashboards
                                      └──▶ Postgres kpi.* (daily)  ┘ + 1 database alert (DatabaseConnectionsHigh)
