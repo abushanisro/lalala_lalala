@@ -34,7 +34,7 @@ Not changed, a design choice to confirm: the stored `cycleTimeMin` of a line is 
 
 ## Findings outside the engine
 
-- The applied material record of the Back cover carries the price of Aluminum AA 3105 (5.864 USD/kg) where `memory/` has 11.486 for its grade (see `docs/part-summary-audit.md`).
+- The applied material record of the Back cover carries the price of Aluminum AA 3105 (5.864 USD/kg) where `memory/` has 11.486 for its grade.
 - The library has no PP + glass-filled grade (the workbook's material), so a glass-filled part is sized as a plain PP part: easy flow, a third of the clamp force.
 - The workbook's cooling cell is a typo (above); its other figures reproduce from its formulas.
 

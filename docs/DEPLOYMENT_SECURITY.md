@@ -8,11 +8,11 @@ procedures). Standards used: OWASP ASVS and Top 10, CIS Docker Benchmark, OpenSS
 
 ```
 visitor ──► Cloudflare ──► cloudflared (outbound tunnel) ──► frontend  ─┐   network "edge"    (can reach the internet:
-            WAF, rate limits,                              └► backend  ─┤                     Supabase, Cloudflare)
+            WAF, rate limits,                              └► backend  ─┤                     Auth0, R2, Cloudflare)
             Access (stage only)                                          │
                                                                          ▼   network "internal" (no internet, no host port)
                                                             cad-engine                ◄── parses untrusted uploaded files
-backend / frontend ──► Supabase project for this environment (stage and prd are separate projects)
+backend ──► PostgREST ──► Postgres for this environment (stage and prd are separate databases)
 ```
 
 - **The host publishes no ports.** `cloudflared` dials out to Cloudflare, so there is nothing to scan or attack on the host.
@@ -28,7 +28,7 @@ backend / frontend ──► Supabase project for this environment (stage and pr
 | | local | stage | prd |
 |---|---|---|---|
 | Purpose | development | the team's QA and testing | customers |
-| Supabase project | stage (shared) | `mhhyilxeoxzlbiytwdcm` | `udvcydhvlgjfsohueryv` |
+| Database | local Postgres (`backend/test/local-data`) | its own Postgres | its own Postgres |
 | `APP_ENV` | `local` | `stage` | `prd` |
 | Reached by | localhost | Cloudflare Access (team only) | public |
 | e2e suites may run | yes | yes | **no** (the suites refuse) |
@@ -90,53 +90,42 @@ Zero Trust → Networks → Tunnels → create a tunnel per environment (`emithr
 4. **TLS:** minimum TLS 1.2, Always Use HTTPS, HSTS. **Cache:** bypass `/v1/*` and `/api/*`.
 5. **Host firewall:** allow outbound only. `cloudflared` needs outbound TCP/UDP 7844 (and 443). No inbound rules at all.
 
-> **Upload size.** One value, `MAX_UPLOAD_MB` in the env file, feeds the backend, the engine and the upload card (default 50, which is the
-> Supabase free tier's cap on one stored object). Cloudflare's proxy accepts bodies up to 100 MB on Free and Pro, so the default fits with room
-> for multipart overhead. After moving to a paid Supabase plan, raising it to 100 is the most that Cloudflare Free/Pro will carry.
+> **Upload size.** One value, `MAX_UPLOAD_MB` in the env file, feeds the backend, the engine and the upload card (default 50).
+> Cloudflare's proxy accepts bodies up to 100 MB on Free and Pro, so the default fits with room for multipart overhead; 100 is the most
+> that Cloudflare Free/Pro will carry.
 
-## Supabase settings (dashboard; once per project)
+## Sign-in, database and file settings
 
-- **API keys:** the publishable key goes to the frontend; the secret key goes only in the server env file. Never paste either into
-  chat, a ticket or a commit.
-- **Auth:** Site URL and an exact redirect-URL allowlist for this environment (`/auth/callback`); disable providers you do not use;
-  minimum password length 12 and leaked-password protection on; email confirmation on; Google provider with this project's callback
-  `https://<ref>.supabase.co/auth/v1/callback` registered in Google's console; JWT expiry 1 h.
-- **Organization:** MFA required for everyone with dashboard access; least-privilege roles.
-- **Database:** SSL enforcement on; network restrictions limited to the host's egress IP (and the migration runner's); backups on
-  (PITR for prd); RLS on for every table (`npm run check:rls`).
-- **Storage:** every bucket private (`bom-files`, `avatars`, `delivery-attachments`; `electronics-uploads` was emptied and dropped with the Electronics module, 2026-11-24); policies come with the
-  baseline.
-- **Connection strings:** the app holds none (the job queue and the event bus need no database connection). Only
-  `MIGRATE_DATABASE_URL` (migration runner, nightly backup) is one: the session-mode pooler (port 5432), not the transaction
-  pooler (6543) and not the IPv6-only direct host.
+How each environment's Auth0 tenant, Postgres, PostgREST and bucket are set up is in [CUTOVER_AUTH0_POSTGRES.md](CUTOVER_AUTH0_POSTGRES.md);
+where each secret lives is in [ops/production.md](ops/production.md). Row-level security is on for every table (`npm run check:rls`), and
+the file bucket is private.
 
-## Free-tier budget and how the app stays inside it
+## Storage and database housekeeping
 
-| Limit | Budget | What keeps it there |
-|---|---|---|
-| Database 0.5 GB | reference data <= 250 MB, app data <= 150 MB, audit <= 50 MB, headroom 50 MB | `backend/scripts/db-size.sql` measures it; migration 918 prunes `api_request_logs` (14 d), `fx_rate_snapshots` (90 d), `cad_analysis_history` (last 3 per item), failed uploads (30 d) every night with `pg_cron` |
-| Storage 1 GB, 50 MB per object | parts <= 700 MB, electronics <= 200 MB, headroom 100 MB | the original zip is deleted once processed (failed ones after 7 days); a part used by many nodes is stored once; a repeat upload stores nothing; files are only deleted when `file_paths_in_use()` says nothing references them |
-| Egress 5 GB / month | alert at 70% | the upload runner wakes when a job is queued and polls only every 30 s as a fallback; signed URLs are cached |
-| No backups, pause after a week idle | nightly encrypted dump, keep-alive, usage guard | `.github/workflows/ops.yml` (see Operations below) |
+- The original zip is deleted once processed (failed ones after 7 days); a part used by many nodes is stored once; a repeat upload stores
+  nothing; files are only deleted when `file_paths_in_use()` (migration 918) says nothing references them.
+- `prune_old_rows()` (migration 918) bounds the tables that only grow. It is scheduled with `pg_cron` where that extension exists; the
+  `postgres:17-alpine` image the compose files run has no `pg_cron`, so there it runs only when called.
+- `backend/scripts/db-size.sql` shows what is using the database.
 
-Every limit is an env value, so moving to Supabase Pro is a configuration change (raise `MAX_UPLOAD_MB`, enable backups), not a code change.
 Migrations are tested on a throwaway Postgres: `npm run test:sql` (also a CI job).
 
-## Operations (free tier)
+## Operations
 
-`.github/workflows/ops.yml` runs every night for **stage first, then production** (production only runs if stage passed):
+Production backs itself up every night on the app server (`infra/oracle/backup.sh`; see "Data safety" in
+[ops/production.md](ops/production.md)). `.github/workflows/ops.yml` adds two nightly jobs, **stage first, then production**
+(production only runs if stage passed):
 
-1. **Keep-alive:** one request to the project's auth health endpoint, so a quiet project never reaches the one-week pause.
-2. **Usage guard:** database and storage size against 0.5 GB and 1 GB; a warning at 70%, a failed run at 85%.
-3. **Backup:** `pg_dump` of the `public` schema plus exact row counts, encrypted with `age` to the public key in `BACKUP_AGE_RECIPIENT`,
-   kept as a workflow artifact for 7 days (Sundays: 28). **Not in the backup:** auth users and stored files (the free tier has no
-   automated backups for them; export users from the dashboard before risky changes).
+1. **Backup:** `pg_dump` of the `public` schema and the user directory plus exact row counts, encrypted with `age` to the public key in
+   `BACKUP_AGE_RECIPIENT`, kept as a workflow artifact for 7 days (Sundays: 28). Stored files are in the bucket and not part of it.
+2. **Schema drift:** a read-only comparison of the live `public` schema with `main`'s baseline and migrations
+   ([runbooks/schema-drift.md](runbooks/schema-drift.md)).
 
 An environment is only checked once it is listed in the repository variable `OPS_ENVIRONMENTS` (see "Enabling the nightly checks" in
 `docs/runbooks/schema-drift.md`); until then the workflow warns that nothing is backed up and runs nothing.
 
-One-time setup, per GitHub Environment (`stage`, `production`): secrets `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`,
-`MIGRATE_DATABASE_URL` (session pooler, port 5432), `BACKUP_AGE_RECIPIENT`. Make the key pair once on a trusted machine
+One-time setup, per GitHub Environment (`stage`, `production`): secrets `MIGRATE_DATABASE_URL`, `BACKUP_AGE_RECIPIENT` and
+`SCHEMA_READER_DATABASE_URL`. Make the key pair once on a trusted machine
 (`age-keygen -o backup-age.key`), put only the `age1...` public line in the secret, and keep the private file offline. Run the
 workflow once by hand (Actions -> Operations -> Run workflow) and confirm the artifact appears.
 
@@ -162,8 +151,5 @@ authentication for all members.
 
 ## Open items
 
-- **cloudflared** carries one HIGH CVE in its bundled go-jose with no upstream fix yet; `.trivyignore.yaml` records the exception and
-  it expires on 2026-12-15 so it is re-checked.
-- The cad-engine image builds natively for `linux/amd64` and `linux/aarch64` (`pythonocc-core` 7.8.1 is published for both). The other engine images are still pinned `linux/amd64`.
-- The browser-side helper `lib/api/cad-engine.ts` still has two direct engine calls (`/convert/step-to-stl`, `/health`) that cannot
-  work against a key-protected, private engine. The working path is the `/api/cad` proxy.
+- **cloudflared** ships CVEs in its vendor image and binary with no upstream fix yet; `.trivyignore.yaml` records each exception with
+  its reason and an expiry date, so each is re-checked.
