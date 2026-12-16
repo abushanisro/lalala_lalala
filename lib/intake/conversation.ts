@@ -33,6 +33,8 @@ export interface Question {
   pick: string | null;
   /** Every answer there is, for the person's own words to be matched against; empty when the answer is free (a planner's question). */
   choices: string[];
+  /** What `choices` is a list of, as its picker is headed: "Stock Machining materials". Absent on a question kept before it was named. */
+  list?: string;
   /** What skipping the question means, in words. */
   skip: string;
 }
@@ -213,7 +215,7 @@ function asked(need: Need, plan: IntakePlan, lists: Lists, read: { family: Proce
         : likely.length > 0 ? `${source} These are suggested: choose one, or ${search}.`
           : `${source} Type a grade to search the ${part?.processGroup ?? "process"} materials.`,
       options: offered.map(value => { const why = whyOf(value); return { value, ...(why ? { why } : {}) }; }),
-      pick, choices: [...lists.grades], skip: NO_COST,
+      pick, choices: [...lists.grades], ...(part?.processGroup ? { list: `${part.processGroup} materials` } : {}), skip: NO_COST,
     };
   }
   if (need.kind === "volume" || need.kind === "life") {
