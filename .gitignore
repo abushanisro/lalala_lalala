@@ -27,6 +27,9 @@ dist-ssr
 # Misc
 .DS_Store
 *.pem
+# Backup copies left by editors and by macOS `sed -i -E` (it reads -E as the backup suffix)
+*-E
+*.bak
 
 # Debug
 npm-debug.log*
@@ -44,10 +47,7 @@ lerna-debug.log*
 .env.test.local
 /backend/.env
 /env/*.env
-# The nightly backup's working copy on a customer's server (infra/onprem/backup.sh)
-/backup-work/
-# What only one customer's server needs in its compose project, and the release it runs (infra/onprem/compose.sh, release.sh)
-/env/onprem.compose.yml
+# The release a server runs (infra/oracle release scripts)
 /.release-sha
 /backend/.env.local
 /backend/.env.development
@@ -58,14 +58,8 @@ logs
 *.log
 /backend/logs
 
-# Local drawings, not part of the app
-/PCBA Drawing/
-
 # TypeScript
 *.tsbuildinfo
-
-# External reference/inspiration scaffold — not part of the running app
-/production-ready-suite/
 
 # Editor directories and files
 .vscode/*
@@ -86,13 +80,8 @@ e2e/.auth/
 e2e/report/
 test-results/
 
-# Reference project, not part of this repo
-
 # the committed template of the one local env file
 !.env.example
-
-# Supabase CLI link state (project refs); we no longer use the Supabase CLI
-/supabase/
 
 # Proprietary costing reference data (machine and labour rates, material prices). Kept locally for the
 # tests (the generators that used it were retired); never committed.

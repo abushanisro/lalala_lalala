@@ -14,8 +14,6 @@ import { BOMItemsService } from '../../../modules/bom-items/bom-items.service';
 import { BomItemCostingService } from '../../../modules/bom-items/bom-item-costing.service';
 import { type SheetMetalLookupService } from '../../../modules/bom-items/costing/sheet-metal/lookup/sheet-metal-lookup.service';
 import { type MachiningLookupService } from '../../../modules/bom-items/costing/machining/lookup/machining-lookup.service';
-import { type CADAnalysisService } from '../../../modules/bom-items/services/cad-analysis.service';
-import { type RateResolutionService } from '../../../modules/bom-items/services/rate-resolution.service';
 import { type MaterialResolutionService } from '../../../modules/bom-items/services/material-resolution.service';
 import { type CalculatorCatalogService } from '../../../modules/bom-items/services/calculator-catalog.service';
 import { type MachineDiscoveryService } from '../../../modules/bom-items/services/machine-discovery.service';
@@ -27,15 +25,13 @@ import type { CostSummaryDto } from '../../../modules/bom-items/dto/cost-breakdo
 function buildService() {
   return new BomItemCostingService(
     new BOMItemsService({} as never, {} as never),
-    {} as never, {} as never, {} as never, // MachineRateService, CostOverridesService, GdtAnalysisService
+    {} as never, {} as never, // MachineRateService, CostOverridesService
     {} as never, // NestingCostService
     {} as unknown as DatabaseService,
     {} as unknown as InspectionKnowledgeService,
     {} as unknown as SheetMetalLookupService,
     {} as unknown as MachiningLookupService,
     {} as unknown as ExchangeRateService,
-    {} as unknown as CADAnalysisService,
-    {} as unknown as RateResolutionService,
     {} as unknown as CalculatorCatalogService,
     {} as unknown as MaterialResolutionService,
     {} as unknown as MachineDiscoveryService,

@@ -13,10 +13,10 @@ describe('readTelemetryConfig', () => {
   });
 
   it('reads a valid endpoint, trims trailing slashes, and defaults the service name and sampling ratio', () => {
-    const { config, warning } = readTelemetryConfig({ OTEL_EXPORTER_OTLP_ENDPOINT: 'http://o2.railway.internal:5080/api/default/', NODE_ENV: 'production' });
+    const { config, warning } = readTelemetryConfig({ OTEL_EXPORTER_OTLP_ENDPOINT: 'http://openobserve.internal:5080/api/default/', NODE_ENV: 'production' });
     expect(warning).toBeUndefined();
     expect(config).toMatchObject({
-      endpoint: 'http://o2.railway.internal:5080/api/default',
+      endpoint: 'http://openobserve.internal:5080/api/default',
       serviceName: 'mithran-backend',
       environment: 'production',
       samplerRatio: 0.1,

@@ -21,9 +21,6 @@ import { DRAWING_FACES, DrawingReadingError, GEOMETRIC_CHARACTERISTICS, MACHINED
 import type { DrawingDocument } from './drawing-document';
 import type { DrawingFace, DrawingFeature, DrawingHole, DrawingTolerance } from './drawing-reading';
 
-/** Which sheet reading this is. It changes when the schema or the instructions change what a sheet's reading holds. */
-export const DRAWING_SHEET_VERSION = '2';   // 2: a hole called out by an item number takes its depth from the item's stated length
-
 /**
  * The largest picture the vision model takes without shrinking it: 2576 pixels on its longest edge and 4784 patches of 28 x 28 pixels.
  * A sheet is cut into tiles inside these. At most 12 tiles a sheet: with the overview that is 13 pictures in a request, under the 20

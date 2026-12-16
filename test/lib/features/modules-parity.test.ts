@@ -21,13 +21,4 @@ describe('optional modules, frontend and backend', () => {
   it('name the same modules in the same order', () => {
     expect(backendModules()).toEqual([...OPTIONAL_MODULES])
   })
-
-  it('the on-premises template switches off only modules both sides know, and keeps the Calculators page', () => {
-    const line = read('env/onprem.env.example').split('\n').find((l) => l.startsWith('DISABLED_MODULES='))
-    const named = (line ?? '').slice('DISABLED_MODULES='.length).split(',').map((n) => n.trim()).filter(Boolean)
-    expect(named.length).toBeGreaterThan(0)
-    expect(named.filter((n) => !(OPTIONAL_MODULES as readonly string[]).includes(n))).toEqual([])
-    // Master Data stays for this kind of install, and with it the Calculators page.
-    expect(named).not.toContain('calculators')
-  })
 })

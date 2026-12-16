@@ -17,12 +17,14 @@ describe('isAllowedCorsOrigin', () => {
     }
   });
 
-  it('allows the configured origin, the Railway domain and the hosted frontends in production', () => {
-    const settings = { ...production, railwayPublicDomain: 'api.up.railway.app' };
-    expect(isAllowedCorsOrigin('https://app.example.com', settings)).toBe(true);
-    expect(isAllowedCorsOrigin('https://api.up.railway.app', settings)).toBe(true);
-    expect(isAllowedCorsOrigin('https://mithran-abc123.vercel.app', settings)).toBe(true);
-    expect(isAllowedCorsOrigin('https://app.emithran.com', settings)).toBe(true);
+  it('allows the configured origin and the hosted frontends in production', () => {
+    expect(isAllowedCorsOrigin('https://app.example.com', production)).toBe(true);
+    expect(isAllowedCorsOrigin('https://mithran-abc123.vercel.app', production)).toBe(true);
+    expect(isAllowedCorsOrigin('https://app.emithran.com', production)).toBe(true);
+  });
+
+  it('refuses a Railway domain: that host is retired and no longer configurable', () => {
+    expect(isAllowedCorsOrigin('https://api.up.railway.app', production)).toBe(false);
   });
 
   it('matches exactly, never by prefix', () => {

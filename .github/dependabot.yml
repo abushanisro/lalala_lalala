@@ -21,7 +21,7 @@ updates:
       - dependency-name: "@types/node"
         update-types: ["version-update:semver-major"]
       # react-resizable-panels 4 is a new API (PanelGroup -> Group, PanelResizeHandle -> Separator, no order prop): moving the Manufacturing
-      # Intelligence and Electronics layouts to it is a UI change to make and check on screen, not a weekly bump.
+      # Intelligence layout to it is a UI change to make and check on screen, not a weekly bump.
       - dependency-name: "react-resizable-panels"
         update-types: ["version-update:semver-major"]
     groups:

@@ -72,7 +72,6 @@ export class SandSnapshotsController {
   constructor(
     private readonly snapshots: SandSnapshotsService,
     private readonly costing: BomItemCostingService,
-    private readonly overrides: SandVariableOverridesService,
     private readonly database: DatabaseService,
   ) {}
 

@@ -15,7 +15,7 @@ interface Stored {
   flanges: unknown;
   holes: Record<string, unknown>[];
 }
-const svc = new AutoFillService({} as never, {} as never, {} as never) as unknown as Priv;
+const svc = new AutoFillService({} as never, {} as never) as unknown as Priv;
 
 // The engine's measurement of the D80 x 50 drawn cup (t 1) and of a 200 x 100 plate with two 90 deg flanges 30 high
 // (cad-engine/test/test_hydroform_measurements.py), outlines shortened.

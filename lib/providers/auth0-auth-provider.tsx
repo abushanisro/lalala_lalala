@@ -17,7 +17,7 @@ type Me =
   | { state: 'denied' }
   | { state: 'idle' }
   | { state: 'failed' }
-  | { state: 'ok'; id: string; email: string; organizationRole: OrganizationRole | null; platformAdmin: boolean; singleOrganization: boolean }
+  | { state: 'ok'; id: string; email: string; organizationRole: OrganizationRole | null; platformAdmin: boolean }
 
 /**
  * Asks the backend who this login is, and the role it acts with. 403 means signed in with Auth0 but never invited. A 401 for
@@ -33,7 +33,7 @@ async function fetchMe(): Promise<Me> {
     }
     if (!res.ok) return { state: 'failed' }
     const body = (await res.json()) as {
-      data?: { id?: string; email?: string; organizationRole?: OrganizationRole | null; platformAdmin?: boolean; singleOrganization?: boolean }
+      data?: { id?: string; email?: string; organizationRole?: OrganizationRole | null; platformAdmin?: boolean }
     }
     const me = body.data
     return me?.id
@@ -43,7 +43,6 @@ async function fetchMe(): Promise<Me> {
           email: me.email ?? '',
           organizationRole: me.organizationRole ?? null,
           platformAdmin: me.platformAdmin === true,
-          singleOrganization: me.singleOrganization === true,
         }
       : { state: 'failed' }
   } catch {
@@ -92,7 +91,6 @@ export function Auth0AuthProvider({ children }: { children: React.ReactNode }) {
             user_metadata: { full_name: auth0User?.name ?? '', avatar_url: auth0User?.picture ?? '' },
             organizationRole: me.organizationRole,
             platformAdmin: me.platformAdmin,
-            singleOrganization: me.singleOrganization,
           }
         : null,
     [me, auth0User],

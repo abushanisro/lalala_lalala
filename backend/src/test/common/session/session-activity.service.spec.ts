@@ -2,7 +2,6 @@ import { ServiceUnavailableException, UnauthorizedException } from '@nestjs/comm
 import {
   SESSION_IDLE_POLICY,
   sessionDeadline,
-  sessionIdFromAccessToken,
 } from '../../../common/session/session-idle-policy';
 import { SessionActivityService, SESSION_CACHE_TTL_MS, SESSION_ENDED_CODE, SESSION_IDLE_TIMEOUT_CODE } from '../../../common/session/session-activity.service';
 import { type DatabaseService } from '../../../common/database/database.service';
@@ -69,13 +68,6 @@ describe('session idle policy', () => {
 
   it('ignores an old job heartbeat that ended before the idle deadline', () => {
     expect(sessionDeadline({ lastActivityAt: T0, lastJobAt: T0 + 5 * MIN })).toBe(T0 + 30 * MIN);
-  });
-
-  it('reads the session id claim from an access token', () => {
-    const token = ['h', Buffer.from(JSON.stringify({ session_id: 'abc' })).toString('base64url'), 's'].join('.');
-    expect(sessionIdFromAccessToken(token)).toBe('abc');
-    expect(sessionIdFromAccessToken('not-a-jwt')).toBeNull();
-    expect(sessionIdFromAccessToken(['h', Buffer.from('{}').toString('base64url'), 's'].join('.'))).toBeNull();
   });
 });
 

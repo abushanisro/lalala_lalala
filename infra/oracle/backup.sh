@@ -8,7 +8,7 @@
 # unencrypted backup cannot be written by accident. After the upload the object's size in R2 is compared with the local file; when
 # BACKUP_HEARTBEAT_URL is set (a free uptime-monitor heartbeat), it is called only after everything succeeded, so a missing call means a missing backup.
 #
-# Restore (into an EMPTY database, never over the live one; see ROLLBACK.md):
+# Restore (into an EMPTY database, never over the live one; see "Data safety" in docs/ops/production.md):
 #   age -d -i <private-key-file> <file>.sql.gz.age | gunzip | docker exec -i <postgres container> psql -U postgres -d <new database>
 set -Eeuo pipefail
 trap 'echo "backup.sh failed at line $LINENO" >&2' ERR

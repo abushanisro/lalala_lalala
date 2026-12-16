@@ -46,7 +46,6 @@ import { AutoFillResponseDto } from './dto/auto-fill.dto';
 import { MachineOverrideDto } from './dto/machine-selection.dto';
 import { CostOverrideDto } from './dto/cost-override.dto';
 import { ApplyRouteDto, type ApplyRouteResult } from './dto/apply-route.dto';
-import { ExchangeRateService } from '../../common/exchange-rate/exchange-rate.service';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { PmiReviewService, type PmiReviewRequest } from './services/pmi-review.service';
 import { MachiningAllowanceService, type AllowanceDecisionRequest } from './costing/casting/machining-allowance.service';
@@ -131,7 +130,6 @@ export class BOMItemsController {
     private readonly materialSnapshots: MaterialCostSnapshotService,
     private readonly designGuidance: DesignGuidanceService,
     private readonly databaseService: DatabaseService,
-    private readonly exchangeRateService: ExchangeRateService,
     private readonly featureToleranceService: FeatureToleranceService,
     private readonly blankModelService: BlankModelService,
     private readonly pmiReviewService: PmiReviewService,

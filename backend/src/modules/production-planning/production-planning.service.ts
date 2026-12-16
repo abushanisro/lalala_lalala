@@ -450,28 +450,11 @@ export class ProductionPlanningService {
 
     this.logger.log(`Successfully fetched lot ${id} with ${selectedBomItems.length} selected BOM items`);
 
-    // Fetch related data separately and handle gracefully if they don't exist
-    let processes: any[] = [];
-    let vendorAssignments: any[] = [];
-
-    // Temporarily disable production processes query due to schema relationship error
-    // try {
-    //   processes = await this.getProductionProcessesByLotId(id);
-    // } catch (error) {
-    //   this.logger.warn('No production processes found for lot', { lotId: id, error: error.message });
-    // }
-
-    // Temporarily disable vendor assignments query due to potential schema issues
-    // try {
-    //   vendorAssignments = await this.getLotVendorAssignments(id);
-    // } catch (error) {
-    //   this.logger.warn('No vendor assignments found for lot', { lotId: id, error: error.message });
-    // }
-
+    // Production processes and vendor assignments are not read for a lot: the lot carries none.
     return this.mapToProductionLotResponse({
       ...data,
-      processes,
-      vendor_assignments: vendorAssignments
+      processes: [],
+      vendor_assignments: []
     });
   }
 
@@ -1539,114 +1522,6 @@ export class ProductionPlanningService {
 
     const cost = typeof bomCost === 'number' ? bomCost : Number(bomCost) || 0;
     return cost * quantity;
-  }
-
-  private async getProductionProcessesByLotId(lotId: string): Promise<any[]> {
-    // NOTE: This method was causing schema relationship errors due to missing foreign key constraints
-    // A migration (073_fix_production_processes_foreign_key.sql) has been created to fix this
-    // Once the migration is applied, you can uncomment the code below
-
-    try {
-      const database = this.databaseService.getUserClient();
-
-      // Try a simple query first to check if the relationship works
-      const { data, error } = await database
-        .from('production_processes')
-        .select(`
-          id,
-          process_sequence,
-          process_name,
-          description,
-          status,
-          planned_start_date,
-          planned_end_date,
-          actual_start_date,
-          actual_end_date,
-          completion_percentage,
-          assigned_department,
-          responsible_person,
-          quality_status,
-          remarks
-        `)
-        .eq('production_lot_id', lotId)
-        .order('process_sequence');
-
-      if (error) {
-        this.logger.warn('Error fetching production processes - schema relationship issue', {
-          error: error.message,
-          lotId,
-          hint: 'Run migration 073_fix_production_processes_foreign_key.sql to fix this'
-        });
-        return [];
-      }
-
-      return data || [];
-    } catch (error) {
-      this.logger.warn('Production processes query failed - returning empty array', {
-        error: error instanceof Error ? error.message : String(error),
-        lotId,
-        hint: 'This is likely due to missing foreign key constraints. Run migration 073.'
-      });
-      return [];
-    }
-  }
-
-  private async getLotVendorAssignments(lotId: string): Promise<any[]> {
-    const database = this.databaseService.getUserClient();
-
-    const { data, error } = await database
-      .from('lot_vendor_assignments')
-      .select(`
-        id,
-        bom_item_id,
-        vendor_id,
-        required_quantity,
-        unit_cost,
-        total_cost,
-        delivery_status,
-        expected_delivery_date,
-        actual_delivery_date,
-        quality_status,
-        remarks
-      `)
-      .eq('production_lot_id', lotId);
-
-    if (error) {
-      this.logger.warn('Error fetching vendor assignments', { error: error.message, lotId });
-      return [];
-    }
-
-    // If we have vendor assignments, fetch the related vendor and BOM item data separately
-    if (data && data.length > 0) {
-      for (const assignment of data) {
-        try {
-          // Fetch vendor data
-          const { data: vendorData } = await database
-            .from('vendors')
-            .select('id, name, company_email, contact_person')
-            .eq('id', assignment.vendor_id)
-            .single();
-
-          (assignment as any).vendor = vendorData;
-
-          // Fetch BOM item data
-          const { data: bomItemData } = await database
-            .from('bom_items')
-            .select('id, name, part_number, description')
-            .eq('id', assignment.bom_item_id)
-            .single();
-
-          (assignment as any).bom_item = bomItemData;
-        } catch (relatedDataError) {
-          this.logger.warn('Error fetching related data for vendor assignment', {
-            assignmentId: assignment.id,
-            error: relatedDataError instanceof Error ? relatedDataError.message : String(relatedDataError)
-          });
-        }
-      }
-    }
-
-    return data || [];
   }
 
   private mapToProductionLotResponse(data: any): ProductionLotResponseDto {

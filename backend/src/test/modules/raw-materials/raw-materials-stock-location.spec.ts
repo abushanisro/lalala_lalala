@@ -54,7 +54,7 @@ describe('the stock prices of a material', () => {
       },
     });
     const client = { from: (table: string) => (table === 'raw_materials' ? material : prices) };
-    const listed = await new MaterialStockPricesService({ getUserClient: () => client } as never, logger).listForMaterial('m1', 'token');
+    const listed = await new MaterialStockPricesService({ getUserClient: () => client } as never).listForMaterial('m1', 'token');
     expect(selected[0]).toContain('price_as_of, stale_since');
     expect(listed).toEqual([
       { stockForm: 'plate', location: 'India', pricePerKg: 5.184, currencyCode: 'USD', source: rows[0].source, priceAsOf: '2026-11-01', staleSince: '2027-01-15' },

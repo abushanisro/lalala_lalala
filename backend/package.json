@@ -23,7 +23,6 @@
     "prebuild": "rimraf dist tsconfig.tsbuildinfo",
     "prestart:dev": "rimraf dist tsconfig.tsbuildinfo",
     "db:migrate": "ts-node -r tsconfig-paths/register scripts/migrate.ts",
-    "organization-files": "ts-node --transpile-only -r tsconfig-paths/register src/cli/organization-files.ts",
     "audit:plastic-data": "ts-node -r tsconfig-paths/register scripts/plastic-data-audit.ts",
     "should-cost:calibrate": "ts-node -r tsconfig-paths/register scripts/should-cost-calibrate.ts",
     "migrations:inventory": "ts-node -r tsconfig-paths/register scripts/migration-inventory.ts",
@@ -49,6 +48,8 @@
     "engine-build": "ts-node -r tsconfig-paths/register scripts/engine-build-id.ts",
     "engine-build:check": "ts-node -r tsconfig-paths/register scripts/engine-build-id.ts --check",
     "openapi:check": "ts-node -r tsconfig-paths/register scripts/openapi.ts --check",
+    "api-reference": "bash scripts/api-reference.sh",
+    "api-reference:check": "bash scripts/api-reference.sh --check",
     "auth0:check": "ts-node -r tsconfig-paths/register scripts/auth0-check.ts",
     "eval:copilot-injection": "ts-node -r tsconfig-paths/register scripts/copilot-injection-eval.ts",
     "test:local": "bash test/local-data/run.sh"

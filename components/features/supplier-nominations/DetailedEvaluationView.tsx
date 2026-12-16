@@ -27,7 +27,6 @@ import {
 import {
   useSupplierNomination
 } from '@/lib/api/hooks/useSupplierNominations';
-// import { useVendors } from '@/lib/api/hooks/useVendors';
 import {
   Recommendation,
   getRiskLevelColor,
@@ -44,8 +43,6 @@ import { CostCompetencyAnalysis } from './CostCompetencyAnalysis';
 import { SupplierEvaluationDashboard } from './SupplierEvaluationDashboard';
 import { toneClasses } from './tone';
 import { VendorRatingEngine } from './VendorRatingEngine';
-
-
 
 interface DetailedEvaluationViewProps {
   evaluation: VendorEvaluation;
@@ -75,8 +72,6 @@ export function DetailedEvaluationView({
 }: DetailedEvaluationViewProps) {
   const [activeTab, setActiveTab] = useState<'dashboard' | 'capability' | 'rating' | 'cost'>('dashboard');
 
-  // State removed - approval functionality has been removed
-
   // Capability scores state - populated from API
   const [capabilityScores, setCapabilityScores] = useState<CapabilityTabState>({
     criteria: [],
@@ -98,8 +93,6 @@ export function DetailedEvaluationView({
     totalRecords: 0
   });
   const [costAnalysisScore, setCostAnalysisScore] = useState(0);
-
-  // updateEvaluationMutation removed with approval functionality
 
   // Fetch full nomination data to get all vendors
   const { data: fullNomination } = useSupplierNomination(nominationId);
@@ -153,18 +146,6 @@ export function DetailedEvaluationView({
       }
     }
   }, [fullNomination?.vendorEvaluations, evaluation.vendorId]);
-
-  // Fetch all vendors to get names
-  // const { data: allVendors } = useVendors();
-
-  // Create scores map for easy access
-  // const scoresMap = useMemo(() => {
-  //   const map = new Map();
-  //   evaluation.scores.forEach(score => {
-  //     map.set(score.criteriaId, score);
-  //   });
-  //   return map;
-  // }, [evaluation.scores]);
 
   // Load rating engine scores for real-time display
   useEffect(() => {
@@ -239,48 +220,6 @@ export function DetailedEvaluationView({
 
     loadCapabilityScores();
   }, [fullNomination, nominationId]);
-
-  // Group criteria by category
-  // const categorizedCriteria = useMemo(() => {
-  //   const categories = new Map<string, NominationCriteria[]>();
-  //   criteria.forEach(criterion => {
-  //     const category = criterion.criteriaCategory;
-  //     if (!categories.has(category)) {
-  //       categories.set(category, []);
-  //     }
-  //     categories.get(category)?.push(criterion);
-  //   });
-  //   return categories;
-  // }, [criteria]);
-
-  // const handleScoreChange = (criteriaId: string, score: number) => {
-  //   setEditingScores(prev => ({
-  //     ...prev,
-  //     [criteriaId]: score
-  //   }));
-  // };
-
-  // const handleSaveScores = async () => {
-  //   const scores: CreateEvaluationScoreData[] = Object.entries(editingScores).map(([criteriaId, score]) => ({
-  //     criteriaId,
-  //     score,
-  //     evidenceText: '',
-  //     assessorNotes: ''
-  //   }));
-
-  //   try {
-  //     await updateScoresMutation.mutateAsync({
-  //       evaluationId: evaluation.id,
-  //       scores
-  //     });
-  //     setEditingScores({});
-  //     toast.success('Scores updated successfully');
-  //   } catch (error) {
-  //     console.error('Save scores error:', error);
-  //   }
-  // };
-
-  // const hasUnsavedScores = Object.keys(editingScores).length > 0;
 
   // Handle capability score local updates (no API call) - for current vendor only
   const updateCapabilityScoreLocal = (criteriaIndex: number, newScore: number) => {

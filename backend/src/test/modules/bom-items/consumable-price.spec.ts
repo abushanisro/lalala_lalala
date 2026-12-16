@@ -24,8 +24,8 @@ function serviceReturning(rowsByLocation: Record<string, Row>) {
       },
     }),
   };
-  const deps = Array.from({ length: 16 }, () => ({}));
-  const service = new (BomItemCostingService as any)({}, {}, {}, {}, {}, db, ...deps) as BomItemCostingService;
+  const deps = Array.from({ length: 14 }, () => ({}));
+  const service = new (BomItemCostingService as any)({}, {}, {}, {}, db, ...deps) as BomItemCostingService;
   return { service: service as any, asked };
 }
 
@@ -73,8 +73,8 @@ describe('BomItemCostingService.resolveConsumablePrice', () => {
 describe('BomItemCostingService.waterjetNozzleRate', () => {
   function serviceWithNozzle(nozzle: { costPerHr: number; dataFound: boolean }) {
     const smLookup = { getWaterjetNozzleCostPerHr: async () => nozzle };
-    const deps = Array.from({ length: 15 }, () => ({}));
-    return new (BomItemCostingService as any)({}, {}, {}, {}, {}, {}, {}, smLookup, ...deps) as any;
+    const deps = Array.from({ length: 13 }, () => ({}));
+    return new (BomItemCostingService as any)({}, {}, {}, {}, {}, {}, smLookup, ...deps) as any;
   }
 
   it("converts the nozzle's USD rate into the costing currency", async () => {

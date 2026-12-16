@@ -1,10 +1,22 @@
 #!/usr/bin/env bash
 # Writes docs/API-REFERENCE.md from the reviewed route inventory (the snapshot
 # route-policies.spec.ts keeps current). Run after `npx jest route-policies -u`.
+# With --check it writes nothing and fails when the file is not what it would write.
+#
+# The file holds one line a route and nothing counted over all of them: a total
+# at its foot was rewritten by every change of a route, so any two such changes
+# conflicted on that one line, and the conflicts resolved by hand left it wrong.
+# A conflict in this file is never merged by hand: take either side and run this.
 set -euo pipefail
+export LC_ALL=C   # one sort order on every machine
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 snap="$root/backend/src/test/common/authz/__snapshots__/route-policies.spec.ts.snap"
-out="$root/docs/API-REFERENCE.md"
+doc="$root/docs/API-REFERENCE.md"
+out="$doc"
+if [ "${1:-}" = "--check" ]; then
+  out="$(mktemp)"
+  trap 'rm -f "$out"' EXIT
+fi
 {
 cat <<'HEAD'
 # eMithran API reference
@@ -29,13 +41,21 @@ grep -E '^"?(org:|public|authenticated|platform)' "$snap" | sed 's/^"//' | awk '
 {
   lvl=$1; sub(/^org:/,"",lvl)
   m=$2; p=$3; h=$4
+  sub(/"$/,"",h)   # the closing quote of the snapshot, on its last route
   sub(/_/,"-",lvl)
   if (p ~ /^\/api\/v1\//) { sub(/^\/api\/v1\//,"",p); full="/api/v1/" p; res=p; sub(/\/.*/,"",res) }
   else { full=p; res="(unversioned: liveness and health)" }
   printf "%s\t%s\t%s\t%s\t%s\n", res, full, m, lvl, h
 }' | sort -t$'\t' -k1,1 -k2,2 -k3,3 | awk -F'\t' '
-{ if($1!=cur){ if(cur!="") print ""; cur=$1; n++; printf "## %s\n\n| Method | Path | Access | Handler |\n|---|---|---|---|\n", $1 }
-  printf "| %s | `%s` | %s | %s |\n", $3, $2, $4, $5; total++ }
-END { print "\n---\n\n" total " routes in " n " resources." }'
+{ if($1!=cur){ if(cur!="") print ""; cur=$1; printf "## %s\n\n| Method | Path | Access | Handler |\n|---|---|---|---|\n", $1 }
+  printf "| %s | `%s` | %s | %s |\n", $3, $2, $4, $5 }'
 } > "$out"
-echo "wrote $out"
+if [ "$out" = "$doc" ]; then
+  echo "wrote $doc"
+elif cmp -s "$out" "$doc"; then
+  echo "docs/API-REFERENCE.md is up to date"
+else
+  echo "docs/API-REFERENCE.md is not what the route inventory gives. Run: npm run api-reference (in backend/)" >&2
+  diff "$doc" "$out" | head -20 >&2 || true
+  exit 1
+fi

@@ -48,7 +48,7 @@ python-dotenv==1.2.3
 # Apache-2.0 / BSD-3-Clause. Replaced PyMuPDF (AGPL-3.0); test/test_dependency_licences.py keeps copyleft out.
 pypdfium2==5.15.2
 
-# SolidWorks COM automation (Windows only — silently skipped on Linux/Railway)
+# SolidWorks COM automation (Windows only — silently skipped on Linux)
 pywin32>=306; sys_platform == "win32"
 
 # 2D polygon geometry (flat-pattern outline union, true nesting placement/collision)

@@ -2,13 +2,6 @@
 // reuse, the path-only file lookup, clearing a stale thumbnail, and the
 // memoised reference lookups. Mocked-dependency pattern as in
 // bom-items.currency.spec.ts.
-import { type PlasticCatalogOperationsService } from '../../../modules/bom-items/costing/plastic-molding/operation/plastic-catalog-operations.service';
-import type { SecondaryProcessService } from '../../../modules/bom-items/services/secondary-process.service';
-import type { PlasticReferenceService } from '../../../modules/bom-items/costing/plastic-molding/lookup/plastic-reference.service';
-import type { CastingReferenceService } from '../../../modules/bom-items/costing/casting/casting-reference.service';
-import type { SandCostService } from '../../../modules/bom-items/costing/casting/sand/sand-cost.service';
-import type { FeatureToleranceService } from '../../../modules/bom-items/services/feature-tolerance.service';
-import type { SheetMetalCatalogOperationsService } from '../../../modules/bom-items/costing/sheet-metal/operation/catalog-operations.service';
 import { NotFoundException } from '@nestjs/common';
 import { BOMItemsService } from '../../../modules/bom-items/bom-items.service';
 import { MachiningLookupService } from '../../../modules/bom-items/costing/machining/lookup/machining-lookup.service';
