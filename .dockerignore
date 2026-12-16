@@ -27,13 +27,10 @@ logs
 backend
 cad-engine
 memory
-database
-supabase
 docs
 
 # Tests, reports and local artifacts
 e2e
 test
 test-results
-playwright-report
 *.zip
