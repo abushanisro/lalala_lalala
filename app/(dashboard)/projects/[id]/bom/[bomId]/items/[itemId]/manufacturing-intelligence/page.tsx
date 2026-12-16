@@ -185,7 +185,7 @@ import { costGeometryText } from '@/lib/api/drawing-models';
 import { useApplyScenario, type AppliedScenarioState, type ScenarioApplicationResult } from '@/lib/api/hooks/useApplyScenario';
 import { useMachiningNeed } from '@/lib/api/hooks/useFeatureTolerances';
 import { useMHRPickerRows, useMHRRecord, useMHRRegions } from '@/lib/api/hooks/useMHR';
-import { partSetupSeconds } from '@/lib/cam/nc-programs';
+import { camPlanOf, partSetupSeconds } from '@/lib/cam/nc-programs';
 import { routeMachineDrift } from '@/lib/costing/applied-route';
 import { isMultiSpindleItem } from '@/lib/costing/multi-spindle-view';
 import { isRollFormingItem } from '@/lib/costing/roll-forming-view';
@@ -7492,6 +7492,7 @@ function AnalysisTabsPanel({
               <NcProgramsSection itemId={item.id} onToolpath={onToolpath} autoGenerate
                 routeSetups={fmtSetups(summaryForPartTab?.setupCount, summaryForPartTab?.setupsByMachine)}
                 routeMachines={summaryForPartTab?.setupsByMachine ?? null}
+                setupPlan={camPlanOf(summaryForPartTab?.setupsByMachine)}
                 partSetupS={partSetupSeconds(summaryForPartTab?.processLines)} />
             </div>
           ) : (

@@ -1,4 +1,5 @@
 import { useQuery, useMutation, useQueryClient, type QueryClient } from '@tanstack/react-query';
+import type { CamSetupPlan } from '@/lib/cam/nc-programs';
 import type { SandGatingLayout } from '@/lib/casting/gating-layout';
 import type { CalculatorRun } from '@/lib/costing/sand-calculations';
 import { apiClient, ApiError } from '../client';
@@ -1204,7 +1205,7 @@ export interface CostSummaryDto {
   /** Machining: the quoted route's setups, each a clamping of the part on its machine. */
   setupCount?: number;
   /** The quoted route's machines in the order they work, each with the setups it takes: a mill's clampings, a lathe's chuckings. */
-  setupsByMachine?: { machineClass: string; label: string; setups: number }[];
+  setupsByMachine?: { machineClass: string; label: string; setups: number; plan?: CamSetupPlan }[];
   materialRemoval?: {
     billetWeightKg: number;
     finishedWeightKg: number;
@@ -2088,7 +2089,7 @@ export interface RouteResultDto {
   /** The route's setups: each a clamping of the part on its machine. */
   setupCount?: number;
   /** The route's machines in the order they work, each with the setups it takes (a mill's clampings, a lathe's chuckings); two entries for a route made on two mills. */
-  setupsByMachine?: { machineClass: string; label: string; setups: number }[];
+  setupsByMachine?: { machineClass: string; label: string; setups: number; plan?: CamSetupPlan }[];
   machineCapabilityWarnings?: string[];
   routeComplexityScore?: number;
   /** Real clamp-tonnage/shot-capacity sizing detail — set only on IM tonnage-tier routes. */
