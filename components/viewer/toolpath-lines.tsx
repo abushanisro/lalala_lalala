@@ -15,9 +15,46 @@ const TO_COME_PX = 1.5;
 const RAPID_PX = 1.5;
 const RING_PX = 2;
 const FOCUS_PX = 5;
+/**
+ * A dark edge under every bright line of the path, this much wider on each side. A cut is drawn in its operation's colour, and the
+ * faces that operation makes are lit up in the same colour when it is picked (the viewer's selection): without an edge of its own the
+ * path cannot be told from the face it lies on. The edge is the path's, so it is there whatever the model is coloured.
+ */
+const CASING_PX = 1.5;
+const CASING_COLOUR = "#0f172a";
+/** The edge under the path still to come: faint, as that path is, so it is found on any colour and still stands back. */
+const TO_COME_CASING_OPACITY = 0.4;
+/**
+ * The viewer lights a selection up as a see-through layer with no depth test, at this render order (FaceHighlight). The path is drawn
+ * above it: every line of it is above this order, and in the same (see-through) pass, since the renderer draws every solid thing
+ * before any see-through one whatever their orders.
+ */
+export const SELECTION_RENDER_ORDER = 100;
+/** The render order of each layer of the path, lowest first: an edge is just under the line it edges. */
+export const TOOLPATH_ORDER = { ringAll: 108, ringDone: 109, cutAllCasing: 110, cutAll: 111, rapidCasing: 112, rapidDone: 113, cutCasing: 114, cutDone: 115, focusCasing: 119, focus: 120 } as const;
+
+/** One layer of the path as thick lines. Always in the see-through pass, with no depth test: see SELECTION_RENDER_ORDER. */
+export function toolpathLine(
+  geometry: LineSegmentsGeometry, width: number, order: number,
+  opts: { vertexColours?: boolean; colour?: string; opacity?: number; dashed?: { dash: number; gap: number } } = {},
+): LineSegments2 {
+  const material = new LineMaterial({
+    linewidth: width, vertexColors: !!opts.vertexColours, color: new THREE.Color(opts.colour ?? "#ffffff").getHex(),
+    transparent: true, opacity: opts.opacity ?? 1, depthTest: false,
+    dashed: !!opts.dashed, ...(opts.dashed ? { dashSize: opts.dashed.dash, gapSize: opts.dashed.gap } : {}),
+  });
+  material.userData.opacity = opts.opacity ?? 1;
+  const line = new LineSegments2(geometry, material);
+  if (opts.dashed) line.computeLineDistances();
+  line.renderOrder = order;
+  return line;
+}
+/** The dark edge of a layer: the same segments (so it grows with the layer as the program plays), wider, just under it. */
+const casingOf = (line: LineSegments2, width: number, order: number, opacity = 0.9): LineSegments2 => toolpathLine(line.geometry, width + 2 * CASING_PX, order, { colour: CASING_COLOUR, opacity });
 
 /**
- * An NC program's toolpath drawn over the part (a backplot): cuts coloured by operation, rapids dashed grey, as thick lines. The path up to
+ * An NC program's toolpath drawn over the part (a backplot): cuts coloured by operation, rapids dashed and light, as thick lines with a
+ * dark edge, so both read on any colour of the model under them, a selection included. The path up to
  * the machine time shown is bright and thick, the rest faint; a lathe program is also swept round its turning axis. The tool is drawn as
  * the cutter it is (an end mill, face mill or drill of its operation's diameter standing along the spindle, or a lathe's insert on its
  * holder) with its tip on the path. Everything that changes with time is changed in place every frame from the playback's clock, so playing
@@ -56,28 +93,21 @@ export function ToolpathLines({ overlay, modelCentre }: { overlay: ToolpathOverl
     const box = toolpath.bounds;
     const extent = box ? Math.max(box.max[0] - box.min[0], box.max[1] - box.min[1], box.max[2] - box.min[2]) : 100;
 
-    const thick = (positions: number[], colours: number[] | null, width: number, opts: { colour?: string; opacity?: number; dashed?: boolean }) => {
+    const segments = (positions: number[], colours: number[] | null = null) => {
       const g = new LineSegmentsGeometry();
       g.setPositions(positions);
       if (colours) g.setColors(colours);
-      const m = new LineMaterial({
-        linewidth: width, vertexColors: !!colours, color: new THREE.Color(opts.colour ?? "#ffffff").getHex(),
-        transparent: (opts.opacity ?? 1) < 1, opacity: opts.opacity ?? 1, depthTest: false,
-        dashed: !!opts.dashed, dashSize: Math.max(extent / 150, 0.6), gapSize: Math.max(extent / 250, 0.4),
-      });
-      m.userData.opacity = opts.opacity ?? 1;
-      const line = new LineSegments2(g, m);
-      if (opts.dashed) line.computeLineDistances();
-      return line;
+      return g;
     };
     // The whole path faint and thin (where the tool will go), the path so far bright and thick: separate geometries, as each has its own
     // number of segments drawn.
-    const cutAll = thick(cut, cutColour, TO_COME_PX, { opacity: 0.35 });
-    const cutDone = thick(cut, cutColour, DONE_PX, {});
-    const rapidDone = thick(rapid, null, RAPID_PX, { colour: "#6b7280", opacity: 0.9, dashed: true });
-    cutAll.renderOrder = 110;
-    rapidDone.renderOrder = 111;
-    cutDone.renderOrder = 112;
+    const cutAll = toolpathLine(segments(cut, cutColour), TO_COME_PX, TOOLPATH_ORDER.cutAll, { vertexColours: true, opacity: 0.35 });
+    const cutAllCasing = casingOf(cutAll, TO_COME_PX, TOOLPATH_ORDER.cutAllCasing, TO_COME_CASING_OPACITY);
+    const cutDone = toolpathLine(segments(cut, cutColour), DONE_PX, TOOLPATH_ORDER.cutDone, { vertexColours: true });
+    const cutCasing = casingOf(cutDone, DONE_PX, TOOLPATH_ORDER.cutCasing);
+    const rapidDone = toolpathLine(segments(rapid), RAPID_PX, TOOLPATH_ORDER.rapidDone,
+      { colour: "#e5e7eb", opacity: 0.95, dashed: { dash: Math.max(extent / 150, 0.6), gap: Math.max(extent / 250, 0.4) } });
+    const rapidCasing = casingOf(rapidDone, RAPID_PX, TOOLPATH_ORDER.rapidCasing);
 
     // A lathe program swept round its axis: every surface it turns, faint, and what it has turned so far, amber and thick.
     const swept = sweptRings(toolpath);
@@ -85,13 +115,11 @@ export function ToolpathLines({ overlay, modelCentre }: { overlay: ToolpathOverl
     for (let i = 0; i < swept.positions.length; i += 3) {
       ringPositions.push(...toViewer([swept.positions[i] ?? 0, swept.positions[i + 1] ?? 0, swept.positions[i + 2] ?? 0], modelCentre, shift));
     }
-    const ringAll = ringPositions.length > 0 ? thick(ringPositions, null, 1, { colour: "#0ea5e9", opacity: 0.18 }) : null;
-    const ringDone = ringPositions.length > 0 ? thick(ringPositions, null, RING_PX, { colour: "#f59e0b", opacity: 0.9 }) : null;
-    if (ringAll) ringAll.renderOrder = 108;
-    if (ringDone) ringDone.renderOrder = 109;
+    const ringAll = ringPositions.length > 0 ? toolpathLine(segments(ringPositions), 1, TOOLPATH_ORDER.ringAll, { colour: "#0ea5e9", opacity: 0.18 }) : null;
+    const ringDone = ringPositions.length > 0 ? toolpathLine(segments(ringPositions), RING_PX, TOOLPATH_ORDER.ringDone, { colour: "#f59e0b", opacity: 0.9 }) : null;
 
-    return { lines: [cutAll, cutDone, rapidDone, ringAll, ringDone].filter((l): l is LineSegments2 => l != null),
-      cutDone, rapidDone, ringDone, cutEnd, rapidEnd, ringEnd: swept.ends, extent };
+    return { lines: [cutAllCasing, cutAll, rapidCasing, rapidDone, cutCasing, cutDone, ringAll, ringDone].filter((l): l is LineSegments2 => l != null),
+      cutDone, rapidDone, rapidCasing, ringDone, cutEnd, rapidEnd, ringEnd: swept.ends, extent };
   }, [toolpath, modelCentre, shift]);
 
   // The operation picked in the table: its cuts and plunges drawn thick and bright over everything, every other cut faint.
@@ -111,21 +139,18 @@ export function ToolpathLines({ overlay, modelCentre }: { overlay: ToolpathOverl
     if (positions.length === 0) return null;
     const g = new LineSegmentsGeometry();
     g.setPositions(positions);
-    const m = new LineMaterial({ linewidth: FOCUS_PX, color: new THREE.Color(operationColour(focus)).getHex(), depthTest: false });
-    const line = new LineSegments2(g, m);
-    line.renderOrder = 120;
-    return line;
+    const line = toolpathLine(g, FOCUS_PX, TOOLPATH_ORDER.focus, { colour: operationColour(focus) });
+    return [casingOf(line, FOCUS_PX, TOOLPATH_ORDER.focusCasing), line];
   }, [focus, toolpath, modelCentre, shift]);
-  useEffect(() => () => { focused?.geometry.dispose(); focused?.material.dispose(); }, [focused]);
-  useEffect(() => { focused?.material.resolution.set(size.width, size.height); }, [focused, size.width, size.height]);
+  useEffect(() => () => { for (const line of focused ?? []) { line.geometry.dispose(); line.material.dispose(); } }, [focused]);
+  useEffect(() => { for (const line of focused ?? []) line.material.resolution.set(size.width, size.height); }, [focused, size.width, size.height]);
   useEffect(() => {
     // With an operation picked the rest steps back.
     const faint = focus != null;
     for (const line of built.lines) {
-      if (line === built.rapidDone) { line.visible = !faint; continue; }
+      if (line === built.rapidDone || line === built.rapidCasing) { line.visible = !faint; continue; }
       const own = (line.material.userData.opacity as number | undefined) ?? 1;
       line.material.opacity = faint ? Math.min(own, 0.12) : own;
-      line.material.transparent = faint || line.material.opacity < 1;
     }
   }, [built, focus]);
 
@@ -225,8 +250,9 @@ export function ToolpathLines({ overlay, modelCentre }: { overlay: ToolpathOverl
   return (
     <group>
       {built.lines.map((line) => <primitive key={line.uuid} object={line} />)}
-      {focused && <primitive object={focused} />}
-      {/* The tool's parts, unit size, placed and scaled to the tool every frame. */}
+      {focused?.map((line) => <primitive key={line.uuid} object={line} />)}
+      {/* The tool's parts, unit size, placed and scaled to the tool every frame; see-through in name where they are solid, so they
+          are drawn in the same pass as the path and the selection, above both. */}
       <mesh ref={bodyRef} visible={false} renderOrder={130}>
         <cylinderGeometry args={[1, 1, 1, 32]} />
         <meshStandardMaterial color="#cbd5e1" metalness={0.7} roughness={0.3} transparent opacity={0.9} depthTest={false} />
@@ -237,11 +263,11 @@ export function ToolpathLines({ overlay, modelCentre }: { overlay: ToolpathOverl
       </mesh>
       <mesh ref={bandRef} visible={false} renderOrder={131}>
         <cylinderGeometry args={[1, 1, 1, 32]} />
-        <meshStandardMaterial color="#ef4444" emissive="#991b1b" depthTest={false} />
+        <meshStandardMaterial color="#ef4444" emissive="#991b1b" depthTest={false} transparent />
       </mesh>
       <mesh ref={pointRef} visible={false} renderOrder={131}>
         <coneGeometry args={[1, 1, 32]} />
-        <meshStandardMaterial color="#ef4444" emissive="#991b1b" depthTest={false} />
+        <meshStandardMaterial color="#ef4444" emissive="#991b1b" depthTest={false} transparent />
       </mesh>
     </group>
   );
