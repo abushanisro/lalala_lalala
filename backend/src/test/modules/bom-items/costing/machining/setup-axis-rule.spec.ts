@@ -5,6 +5,8 @@
  */
 import {
   clampingsOnMill,
+  planSetups,
+  UNSTATED_TILT_DEG,
   featuresBySetups,
   MAX_SETUP_AXES,
   MAX_SETUPS,
@@ -252,7 +254,7 @@ describe('the clampings a mill needs for a part\'s sides', () => {
 
   it('a 5 axis mill turns the part over once when every side carries work', () => {
     expect(clampingsOnMill(ALL_SIX, '5_axis_mill', 0)).toEqual({
-      clampings: 2, basis: '6 sides to cut, on every side of the part: a 5 axis mill reaches all but the side it is held on, so the part is turned over once',
+      clampings: 2, basis: '6 sides to cut on a 5 axis mill that tilts its tool 90 degrees from the table: 5 are reached in one clamping and 1 after the part is turned over',
     });
   });
 
@@ -280,6 +282,79 @@ describe('the clampings a mill needs for a part\'s sides', () => {
     expect(clampingsOnMill([TOP, BOTTOM], '2_axis_lathe', 0)).toBeNull();
     expect(clampingsOnMill([], '3_axis_mill', 0)).toBeNull();
     expect(clampingsOnMill([side(0, 0, 0)], '5_axis_mill', 0)).toBeNull();
+  });
+});
+
+// A mill's setups read from its own axes (planSetups): which sides each clamping cuts, so their operations are one setup's.
+describe('a mill\'s setups, each with the sides cut in it', () => {
+  const side = (x: number, y: number, z: number, principal = false) => ({ axis: [x, y, z] as [number, number, number], principal });
+  // A part as its CAM plans it, 26 directions in program order: top, bottom, four sides, two more turned between the sides, and tilts of
+  // 30, 45 and 60 degrees from the top and of 150 degrees (30 from the bottom).
+  const TOP = side(0, 0, 1, true), BOTTOM = side(0, 0, -1, true);
+  const PLANNED = [
+    TOP, BOTTOM, side(0, 1, 0, true), side(-1, 0, 0, true), side(0, -1, 0, true), side(1, 0, 0, true),
+    side(-0.906106, -0.42305, 0), side(0.707107, -0.707107, 0),
+    side(0, 0.5, 0.866025), side(0, 0.707107, 0.707107), side(0, 0.5, -0.866025), side(-0.866025, 0, 0.5),
+    side(-0.25, 0.433013, 0.866025), side(-0.433013, 0.25, 0.866025), side(-0.433013, -0.25, 0.866025), side(-0.25, -0.433013, 0.866025),
+    side(0.25, -0.433013, 0.866025), side(0.433013, -0.25, 0.866025), side(0.433013, 0.25, 0.866025), side(0.25, 0.433013, 0.866025),
+    side(-0.5, 0, 0.866025), side(0.5, 0, 0.866025), side(0.866025, 0, 0.5), side(0, -0.5, 0.866025),
+    side(-0.433013, -0.25, -0.866025), side(0, -0.5, -0.866025),
+  ];
+  const sizes = (cls: string, maxTiltDeg?: number | null) => planSetups(PLANNED, cls, 0.01, { maxTiltDeg })?.setups.map((s) => s.planes.length);
+
+  it('a 5 axis mill that tilts 120 degrees cuts 22 of the 26 in one clamping and the other 4 after turning the part over', () => {
+    const plan = planSetups(PLANNED, '5_axis_mill', 0.01, { maxTiltDeg: 120 })!;
+    expect(plan.setups.map((s) => s.planes.length)).toEqual([22, 4]);
+    // Turned over: the bottom and the three sides that lean 150 degrees from the top.
+    expect(plan.setups[1]!.planes).toEqual([1, 10, 24, 25]);
+    expect(plan.setups.map((s) => s.hold)).toEqual([[0, 0, 1], [0, 0, -1]]);
+    expect(plan.basis).toBe('26 sides to cut on a 5 axis mill that tilts its tool 120 degrees from the table: 22 are reached in one clamping and 4 after the part is turned over');
+    expect(plan.assumed).toBeNull();
+  });
+
+  it('the setups are counted from the tilt, not from the number of directions', () => {
+    expect(sizes('5_axis_mill', 110)).toEqual([22, 4]);
+    // Sides square to the table are within a tilt of 90 degrees and no more: the same two clampings.
+    expect(sizes('5_axis_mill', 90)).toEqual([22, 4]);
+  });
+
+  it('a 5 axis mill that tilts only 40 degrees is clamped on each side it must face, and once more for a side none of them reaches', () => {
+    const plan = planSetups(PLANNED, '5_axis_mill', 0.01, { maxTiltDeg: 40 })!;
+    // From the top: itself and the twelve that lean 30 degrees. The sides lean 45 degrees from every side of the part: a clamping each.
+    expect(plan.setups.map((s) => s.planes.length)).toEqual([13, 4, 1, 3, 1, 2, 1, 1]);
+    expect(plan.setups.filter((s) => s.oblique).map((s) => s.planes)).toEqual([[7], [9]]);
+    expect(plan.basis).toBe('26 sides to cut on a 5 axis mill that tilts its tool 40 degrees from the table: 13, 4, 1, 3, 1 and 2 are reached in 6 clampings; 2 more are held square to the spindle, a clamping each');
+  });
+
+  it('a record that states no tilt is given 90 degrees, and the plan says so', () => {
+    const plan = planSetups(PLANNED, '5_axis_mill', 0.01)!;
+    expect(plan.setups.map((s) => s.planes.length)).toEqual([22, 4]);
+    expect(plan.assumed).toBe(`the machine record states no tilt limit: ${String(UNSTATED_TILT_DEG)} degrees is taken, a side being reached unless it looks into the fixture`);
+    expect(planSetups(PLANNED, '5_axis_mill', 0.01, { maxTiltDeg: 0 })?.assumed).not.toBeNull();
+  });
+
+  it('every side is in one setup and one only, and the setups are in the order of the first side each cuts', () => {
+    for (const [cls, tilt] of [['3_axis_mill', null], ['4_axis_mill', null], ['5_axis_mill', 120], ['5_axis_mill', 40]] as const) {
+      const plan = planSetups(PLANNED, cls, 0.01, { maxTiltDeg: tilt })!;
+      expect(plan.setups.flatMap((s) => s.planes).sort((a, b) => a - b)).toEqual(PLANNED.map((_, at) => at));
+      const firsts = plan.setups.map((s) => s.planes[0]!);
+      expect(firsts).toEqual([...firsts].sort((a, b) => a - b));
+    }
+  });
+
+  it('a 3 axis mill takes each side alone, a 4 axis mill the sides square to its rotary axis together', () => {
+    expect(sizes('3_axis_mill')).toEqual(PLANNED.map(() => 1));
+    // Laid along the line through two of its sides: top, bottom, the other two sides and the six that tilt about that line index together.
+    const four = planSetups(PLANNED, '4_axis_mill', 0.01)!;
+    expect(four.setups[0]!.planes).toEqual([0, 1, 2, 4, 8, 9, 10, 23, 25]);
+    expect(four.setups.length).toBe(1 + 26 - 9);
+    expect(clampingsOnMill(PLANNED, '4_axis_mill', 0.01)).toEqual({ clampings: 18, basis: four.basis });
+  });
+
+  it('one clamping when every side is within the tilt of one hold, whatever the tilt', () => {
+    expect(sizes('5_axis_mill', 40)?.length).toBe(8);
+    const gentle = [TOP, side(0, 0.5, 0.866025), side(0.5, 0, 0.866025)];
+    expect(planSetups(gentle, '5_axis_mill', 0.01, { maxTiltDeg: 40 })?.setups).toEqual([{ planes: [0, 1, 2], hold: [0, 0, 1], oblique: false }]);
   });
 });
 
