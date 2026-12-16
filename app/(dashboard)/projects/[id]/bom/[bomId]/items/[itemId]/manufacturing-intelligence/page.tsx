@@ -188,7 +188,7 @@ import { useMachiningNeed } from '@/lib/api/hooks/useFeatureTolerances';
 import { useMHRPickerRows, useMHRRecord, useMHRRegions } from '@/lib/api/hooks/useMHR';
 import { camPlanOf, partSetupSeconds } from '@/lib/cam/nc-programs';
 import { routeMachineDrift } from '@/lib/costing/applied-route';
-import { machineRuns } from '@/lib/costing/machine-runs';
+import { isMachineOwnLine, machineRuns, ownLineOfRuns } from '@/lib/costing/machine-runs';
 import { isMultiSpindleItem } from '@/lib/costing/multi-spindle-view';
 import { isRollFormingItem } from '@/lib/costing/roll-forming-view';
 import { isStockMachiningItem } from '@/lib/costing/stock-machining-view';
@@ -1068,11 +1068,14 @@ function CostSummaryTab({
 
         // The rows next to each other that one machine makes sit under one header that names the machine once, with what they take
         // together (lib/costing/machine-runs.ts). A row of a machine with one row, or with no machine, is listed as it always was.
+        // Where the machine has a line of its own among them (the row named "5 Axis Mill" on the 5 axis mill), that row is the top of
+        // its group, with its own Edit and Remove: a header above it would only say its name a second time.
         // What this list reads of a saved row to find its machine and to name it.
         type SavedRow = Parameters<typeof ProcessHierarchyLabel>[0]['proc'] & Parameters<typeof machineDisplayLabel>[0]
           & { id: string | number; machineClass?: string | null };
         const savedOf = (r: Row): SavedRow => r.proc as SavedRow;
         const runs = machineRuns(rows.map((r) => savedOf(r).mhrId ?? null));
+        const ownLines = ownLineOfRuns(runs, (rowAt) => { const r = rows[rowAt]; return !!r && isMachineOwnLine(savedOf(r)); });
         // How many times the part is held for each line, as its engine line states it (step-setups.ts): the applied route's machines.
         const routeMachines = appliedRoute?.setupsByMachine ?? cost?.setupsByMachine;
         const heldOf = rows.map((r) => stepSetups(storedLineById.get(String(savedOf(r).id))?.matchedEngineLine ?? undefined, routeMachines));
@@ -1090,6 +1093,9 @@ function CostSummaryTab({
         const listed = rows.map((row, rowAt) => {
           const run = runs[rowAt];
           const inGroup = (run?.size ?? 1) > 1;
+          // The machine's own line stands on top of its group: named in full, with the machine, as a row on its own is.
+          const isTop = !!run && inGroup && ownLines.get(run.start) === rowAt;
+          const underHeader = inGroup && !isTop;
           // The saved row's REAL op number, never a render-position relabel —
           // the previous (rowIdx + 1) * 10 printed 40 next to an operation
           // stored as op 10, so the Cost tab and the Process tree disagreed
@@ -1166,14 +1172,14 @@ function CostSummaryTab({
         const isExpanded   = expandedProcs.has(`stored:${proc.id}`);
         // What the row says under its name: the machine (its header says it where it has one), the cycle, the setups.
         const rowFacts: { key: string; node: ReactNode }[] = [
-          ...(inGroup ? [] : [{ key: 'machine', node: <span className="truncate">{liveMachineName ?? machineDisplayLabel(proc)}</span> }]),
+          ...(underHeader ? [] : [{ key: 'machine', node: <span className="truncate">{liveMachineName ?? machineDisplayLabel(proc)}</span> }]),
           ...(cycleMin ? [{ key: 'cycle', node: <span>{cycleMin}</span> }] : []),
           ...(held ? [{ key: 'setups', node: <span data-testid="line-setups" title={held.why}>{held.text}</span> }] : []),
         ];
         const node = (
           <div key={proc.id} className="group/storedrow">
             {/* Row header — click to expand */}
-            <div className="flex items-stretch border-b border-border/20 hover:bg-muted/10 transition-colors">
+            <div className={`flex items-stretch border-b border-border/20 transition-colors ${isTop ? 'bg-muted/30 hover:bg-muted/40' : 'hover:bg-muted/10'}`}>
               <button
                 type="button"
                 onClick={() => { toggleProc(`stored:${proc.id}`); }}
@@ -1182,13 +1188,13 @@ function CostSummaryTab({
                 <div className="flex-1 min-w-0 pr-2">
                   <div className="flex items-baseline gap-1.5">
                     <span className="text-[10px] tabular-nums text-muted-foreground/50 font-mono w-5 shrink-0 text-right">{opNbr}</span>
-                    <span className="text-sm text-foreground min-w-0">
+                    <span className={`text-sm text-foreground min-w-0 ${isTop ? 'font-medium' : ''}`}>
                       {/* Full Process › Category › Operation chain, matching the
                           edit dialog's three pickers — never collapsed to one
                           level (a manually-added line leaves operation blank, an
                           engine line may leave category blank; showing only one
                           level hid which of the three it was). */}
-                      {isExpanded ? '▾' : '▸'} <ProcessHierarchyLabel proc={proc} part={inGroup ? 'operation' : 'all'} />
+                      {isExpanded ? '▾' : '▸'} <ProcessHierarchyLabel proc={proc} part={underHeader ? 'operation' : 'all'} />
                     </span>
                   </div>
                   <div className="text-xs text-muted-foreground mt-0.5 flex items-center gap-1.5 flex-wrap pl-[26px]">
@@ -1535,7 +1541,7 @@ function CostSummaryTab({
             )}
           </div>
         );
-        return { node, cost: procCost, cycleSec, machineName: liveMachineName ?? machineDisplayLabel(savedOf(row)) };
+        return { node, isTop, cost: procCost, cycleSec, setups: held?.text ?? null, machineName: liveMachineName ?? machineDisplayLabel(savedOf(row)) };
         });
 
         return listed.flatMap((entry, rowAt) => {
@@ -1547,18 +1553,24 @@ function CostSummaryTab({
           const seconds = members.reduce((sum, m) => sum + m.cycleSec, 0);
           const first = rows[rowAt];
           if (!first) return [entry.node];
+          const top = members.find((m) => m.isTop);
+          const together = {
+            operations: run.size,
+            time: seconds > 0 ? formatCycleMin(seconds / 60) : null,
+            setups: machineSetupsOf(run.start, run.size),
+            cost: fmtL(cost),
+            share: grandTotal > 0 ? ((cost / grandTotal) * 100).toFixed(1) : '0.0',
+          };
           return [(
             <div key={`machine:${first.key}`} role="group" aria-label={`${entry.machineName}: ${String(run.size)} operations`}>
-              <MachineGroupHeader
-                label={<ProcessHierarchyLabel proc={savedOf(first)} part="machine" />}
-                machineName={entry.machineName}
-                operations={run.size}
-                time={seconds > 0 ? formatCycleMin(seconds / 60) : null}
-                setups={machineSetupsOf(run.start, run.size)}
-                cost={fmtL(cost)}
-                share={grandTotal > 0 ? ((cost / grandTotal) * 100).toFixed(1) : '0.0'}
-              />
-              <div className="ml-2 border-l-2 border-border/60">{members.map((m) => m.node)}</div>
+              {top ? (
+                // The machine's own line names the machine: it is the top row, and what all its operations take stands under it
+                // (the machine's setups only where the row above does not already say the same).
+                <>{top.node}<MachineGroupHeader {...together} setups={together.setups === top.setups ? null : together.setups} /></>
+              ) : (
+                <MachineGroupHeader label={<ProcessHierarchyLabel proc={savedOf(first)} part="machine" />} machineName={entry.machineName} {...together} />
+              )}
+              <div className="ml-2 border-l-2 border-border/60">{members.filter((m) => !m.isTop).map((m) => m.node)}</div>
             </div>
           )];
         });

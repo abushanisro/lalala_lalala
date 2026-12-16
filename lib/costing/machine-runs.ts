@@ -25,3 +25,24 @@ export function machineRuns(keys: readonly (string | null | undefined)[]): Machi
   }
   return runs;
 }
+
+/**
+ * A saved row is its machine's own line when it names no operation of its own: its operation is blank, or is the machine's category
+ * itself ("5 Axis Mill" on the 5 axis mill). Under a header naming the machine such a row would only say the header again, so it
+ * stands as the group's top row instead, with its own Edit and Remove, and the machine's other operations beneath it.
+ */
+export function isMachineOwnLine(row: { operation?: string | null; category?: string | null; processRoute?: string | null }): boolean {
+  const operation = (row.operation ?? '').trim().toLowerCase();
+  // The category a row shows: its own, else its process route (for Machining, the machine category), whichever is not blank.
+  const category = ([row.category, row.processRoute].find((name) => (name ?? '').trim() !== '') ?? '').trim().toLowerCase();
+  return category !== '' && (operation === '' || operation === category);
+}
+
+/** The place of each run's own line (isMachineOwnLine), by the run's first row: the first such row of a run of two or more. */
+export function ownLineOfRuns(runs: readonly MachineRun[], isOwn: (rowAt: number) => boolean): Map<number, number> {
+  const tops = new Map<number, number>();
+  runs.forEach((run, rowAt) => {
+    if (run.size > 1 && !tops.has(run.start) && isOwn(rowAt)) tops.set(run.start, rowAt);
+  });
+  return tops;
+}
