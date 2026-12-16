@@ -26,10 +26,6 @@ export interface ComboboxOption {
   // aliases like "AL6101" for a row labelled "Generic Aluminum, ANSI 6101")
   // -- matched by cmdk's fuzzy filter alongside value/label, never displayed.
   keywords?: string[]
-  // A heading the option is listed under ("Suggested", "Others"). Groups come
-  // in the order their first option does, and options keep their order within
-  // a group; with no group on any option the list is one unheaded group.
-  group?: string
 }
 
 interface ComboboxProps {
@@ -64,15 +60,6 @@ export function Combobox({
   const [open, setOpen] = React.useState(false)
 
   const selectedOption = options.find((option) => option.value === value)
-  const groups = React.useMemo(() => {
-    const out: { name: string | undefined; options: ComboboxOption[] }[] = []
-    for (const option of options) {
-      const group = out.find((g) => g.name === option.group)
-      if (group) group.options.push(option)
-      else out.push({ name: option.group, options: [option] })
-    }
-    return out
-  }, [options])
 
   return (
     <Popover open={open} onOpenChange={setOpen} modal={modal}>
@@ -119,9 +106,8 @@ export function Combobox({
               (minus the ~44px search box), so the list is never clipped. */}
           <CommandList className="max-h-[min(300px,calc(var(--radix-popover-content-available-height)-44px))]">
             <CommandEmpty>{emptyText}</CommandEmpty>
-            {groups.map((group) => (
-            <CommandGroup key={group.name ?? ""} {...(group.name ? { heading: group.name } : {})}>
-              {group.options.map((option) => {
+            <CommandGroup>
+              {options.map((option) => {
                 const isSelected = option.value === value
                 return (
                   <CommandItem
@@ -144,7 +130,6 @@ export function Combobox({
                 )
               })}
             </CommandGroup>
-            ))}
           </CommandList>
         </Command>
       </PopoverContent>

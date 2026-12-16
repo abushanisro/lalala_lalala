@@ -2,7 +2,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 
-import { QuestionCard, listOptions } from '@/components/features/intake/QuestionCard';
+import { QuestionCard, listOrder } from '@/components/features/intake/QuestionCard';
 import type { Answer, Entry, Question } from '@/lib/intake/conversation';
 
 type Asked = Extract<Entry, { kind: 'question' }>;
@@ -37,29 +37,27 @@ describe('a question of a build, with its answers', () => {
     expect(markup).not.toContain('<details');
   });
 
-  it('heads the list with what it holds and how many, and shows the chosen answer in it', () => {
+  it('has one search row for the whole list, named for what the list holds, with no heading and no count over it', () => {
     const named = text(html({ list: 'Stock Machining materials' }));
-    expect(named).toContain('|Stock Machining materials|4|');
-    // The recommended answer is chosen, and the list says so: it does not read as if nothing were chosen.
-    expect(named).toContain('|4|Aluminum 6061|');
-    expect(text(html())).toContain('|Materials|4|');                                     // a question kept before lists were named
-    expect(text(html({ need: { kind: 'process', part: 'bracket.pdf' } }))).toContain('|Processes|4|');
+    expect(named).toContain('|Search Stock Machining materials|');
+    expect(named).not.toContain('|Stock Machining materials|4|');
+    expect(text(html())).toContain('|Search materials|');                                  // a question kept before lists were named
+    expect(text(html({ need: { kind: 'process', part: 'bracket.pdf' } }))).toContain('|Search processes|');
     expect(html({ choices: [] })).not.toContain('data-testid="question-list"');
   });
 
-  it('shows the placeholder in the list only when nothing of the list is chosen', () => {
-    expect(text(html({ pick: null }))).toContain('|Search or choose|');
-    expect(text(html())).not.toContain('Search or choose');
+  it('shows what is chosen as the marked row, never in the search row', () => {
+    const markup = html();
+    const search = markup.slice(markup.indexOf('data-testid="question-list"'), markup.indexOf('</button>', markup.indexOf('data-testid="question-list"')));
+    expect(search).not.toContain('Aluminum 6061');
+    expect(text(markup).match(/Aluminum 6061/g)).toHaveLength(1);
   });
 
   it('lists the suggested answers first, in their order, then the others in the order of the list', () => {
-    expect(listOptions(QUESTION)).toEqual([
-      { value: 'Aluminum 6061', label: 'Aluminum 6061', group: 'Suggested' }, { value: 'Steel 1045', label: 'Steel 1045', group: 'Suggested' },
-      { value: 'Aluminum 7075', label: 'Aluminum 7075', group: 'Others' }, { value: 'Stainless 304', label: 'Stainless 304', group: 'Others' },
-    ]);
-    // Nothing suggested: the list as it is, with no headings. A suggestion the list does not hold is not put in it.
-    expect(listOptions({ options: [], choices: ['A', 'B'] })).toEqual([{ value: 'A', label: 'A' }, { value: 'B', label: 'B' }]);
-    expect(listOptions({ options: [{ value: 'Not in the list' }], choices: ['A'] })).toEqual([{ value: 'A', label: 'A' }]);
+    expect(listOrder(QUESTION)).toEqual({ suggested: ['Aluminum 6061', 'Steel 1045'], others: ['Aluminum 7075', 'Stainless 304'] });
+    expect(listOrder({ options: [], choices: ['A', 'B'] })).toEqual({ suggested: [], others: ['A', 'B'] });
+    // A suggestion the list does not hold is not put in it.
+    expect(listOrder({ options: [{ value: 'Not in the list' }], choices: ['A'] })).toEqual({ suggested: [], others: ['A'] });
   });
 
   it('puts the whole list first, above the suggested answers', () => {
