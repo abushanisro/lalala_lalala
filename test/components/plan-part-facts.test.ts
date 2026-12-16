@@ -62,11 +62,12 @@ describe('what was read of a part of the plan', () => {
     expect(markup).not.toContain('<details open');
   });
 
-  it('lists the reader\'s points to check, each as its first sentence', () => {
-    const toCheck = fold(html({ unsure: ['The depth of the pocket is not dimensioned. It is taken as through.'] }), 'plan-to-check');
-    expect(text(toCheck)).toContain('|To check on the drawing |1|');
-    expect(text(toCheck)).toContain('|The depth of the pocket is not dimensioned.');
-    expect(text(toCheck)).not.toContain('It is taken as through.');
+  it('gives the reader\'s notes in full, in two lists: what the drawing does not give, then how it was read', () => {
+    const toCheck = fold(html({ unsure: ['The depth of the pocket is not dimensioned. It is taken as through.', 'The bore is read as drilled from the back.'] }), 'plan-to-check');
+    expect(text(toCheck)).toContain('|To check on the drawing |2|');
+    expect(text(toCheck)).toContain('|Not given on the drawing |1|The depth of the pocket is not dimensioned. It is taken as through.|');
+    expect(text(toCheck)).toContain('|How it was read |1|The bore is read as drilled from the back.|');
+    expect(toCheck).not.toContain('>more<');
   });
 
   it('has no list where there is nothing to list, and names the 3D model when there is one', () => {

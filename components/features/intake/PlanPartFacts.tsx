@@ -1,5 +1,5 @@
-import { ConciseNote } from '@/components/ui/concise-note';
 import type { DrawingTolerance } from '@/lib/api/drawing-readings';
+import { noteGroups } from '@/lib/intake/plain-note';
 import { shapeSummary, type PlanPart } from '@/lib/intake/plan';
 
 /** One fact of a part: its name in a column of its own, so every value starts at the same place. */
@@ -83,22 +83,38 @@ function Tolerances({ tolerances }: { tolerances: readonly DrawingTolerance[] })
   );
 }
 
-/** The reader's own points to check, each as its first sentence with the rest one click away, folded under their count. */
+/** One list of the reader's notes, each in full and in plain words. */
+function Notes({ name, notes }: { name: string; notes: readonly string[] }) {
+  if (notes.length === 0) return null;
+  return (
+    <div className="px-3 pb-3">
+      <p className="pb-1 text-xs font-medium text-muted-foreground">{name} <span className="font-normal tabular-nums">{notes.length}</span></p>
+      <ul className="list-disc space-y-1.5 pl-5 text-sm leading-relaxed text-foreground marker:text-muted-foreground">
+        {notes.map((note, i) => <li key={`${i.toString()}:${note}`} className="break-words">{note}</li>)}
+      </ul>
+    </div>
+  );
+}
+
+/**
+ * The reader's notes to check, folded under their count: first what the drawing does not give, then how the reader took what it
+ * does give. Every note is there in full, in plain words (lib/intake/plain-note.ts).
+ */
 function ToCheck({ points }: { points: readonly string[] }) {
   if (points.length === 0) return null;
+  const { missing, assumed } = noteGroups(points);
   return (
     <details data-testid="plan-to-check" className={FOLD}>
       <summary className={FOLD_NAME}>To check on the drawing <span className="font-normal tabular-nums text-muted-foreground">{points.length}</span></summary>
-      <ul className="list-disc space-y-1 px-3 pb-3 pl-8 text-sm text-foreground marker:text-muted-foreground">
-        {points.map((point, i) => <li key={`${i.toString()}:${point}`} className="break-words"><ConciseNote as="span" text={point} /></li>)}
-      </ul>
+      <Notes name="Not given on the drawing" notes={missing} />
+      <Notes name="How it was read" notes={assumed} />
     </details>
   );
 }
 
 /**
  * What was read of one part of the plan, under its four fields: the short facts as an aligned list, then its tolerances as a table
- * and the points a person should check as a list, both folded. Nothing of the reading is left out.
+ * and the points a person should check as two lists, both folded. Nothing of the reading is left out.
  */
 export function PlanPartFacts({ part }: { part: PlanPart }) {
   return (
