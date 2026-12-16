@@ -142,6 +142,26 @@ export const CAM_CATALOG_OPERATIONS = [
 ] as const;
 export type CamCatalogOperation = (typeof CAM_CATALOG_OPERATIONS)[number];
 const KNOWN_OPERATION: ReadonlySet<string> = new Set(CAM_CATALOG_OPERATIONS);
+/**
+ * The family of cost lines a catalog operation's time is in: the mill's own, its drilling, its tapping. What a stated operation is
+ * decides it; the words of an operation's label decide it only for a program that states none (lineOfOperation).
+ */
+export const CAM_OPERATION_FAMILY: Record<CamCatalogOperation, CamLineKind> = {
+  'Facing': 'mill', 'Rough Milling': 'mill', 'General Mill Finishing': 'mill', 'Corner Picking': 'mill', 'Contouring': 'mill',
+  'Chamfer Milling': 'mill', 'Rounding': 'mill', 'Finish Dovetail Milling': 'mill', 'Rough Boring': 'mill', 'Finish Boring': 'mill',
+  'Reaming': 'mill',
+  'Center Drilling': 'drill', 'Drilling': 'drill', 'Pecking': 'drill',
+  'Tapping': 'tap',
+};
+
+/**
+ * A cost line is one of a mill's milling lines by the catalog: its CAM operations state a milling operation (Rough Milling,
+ * Contouring, ...). Such a mill has no line named after the machine: these lines are its milling.
+ */
+export function isCamMillingLine(line: { camTime?: { operations: readonly { operation?: string }[] } | null }): boolean {
+  return (line.camTime?.operations ?? []).some((o) => o.operation !== undefined && KNOWN_OPERATION.has(o.operation)
+    && CAM_OPERATION_FAMILY[o.operation as CamCatalogOperation] === 'mill');
+}
 
 /**
  * What a program's planner states of its operations, by their place in the program: used only when it states one for each timed
@@ -297,10 +317,10 @@ export function camTimeOf(rows: readonly StoredNcProgram[]): CamTime | null {
     const stated = statedOf(result);
     for (const [at, o] of (result.operations ?? []).entries()) {
       const name = (o.label ?? '').trim() || (o.tool ? `Tool ${o.tool}` : 'Operation');
-      const line = lineOfOperation(name);
+      const said = stated[at];
+      const line = said?.operation ? CAM_OPERATION_FAMILY[said.operation] : lineOfOperation(name);
       const timeSec = seconds(o.total_s);
       inOps += timeSec;
-      const said = stated[at];
       operations.push({
         name, program: p.file_name, line, timeSec, holes: Math.max(0, Math.round(Number(o.holes) || 0)), ...cutOf(result, o),
         ...(said ? { operation: said.operation, faceIds: said.faceIds } : {}),

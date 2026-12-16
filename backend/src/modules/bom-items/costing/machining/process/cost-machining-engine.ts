@@ -45,7 +45,7 @@ import {
   groovingLookupSeeds, rechuckLookupSeeds, wireEdmLookupSeeds, type LookupSeeds, type KeywayBroachReference, type SurfaceGrindingParams, type HobbingReference, type RotaryBroachReference,
 } from '../calculators/machining-lookup-seeds';
 import { rememberedMaterialClass } from '../material-class';
-import { LATHE_CAM_LINES, type CamOperation, type CamTime, type LatheCamLine, type LatheCamTime } from '../../cam/cam-time';
+import { LATHE_CAM_LINES, type CamCatalogOperation, type CamOperation, type CamTime, type LatheCamLine, type LatheCamTime } from '../../cam/cam-time';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -2087,6 +2087,109 @@ function camSteps(cam: CamTime, kind: CamOperation['line'], lineMin: number, pro
     : 'The CAM programs\' operations of this line')];
 }
 
+/**
+ * The CAM operations of one line family by the catalog operation each states (cad-engine cam/catalog.py), in the order each first
+ * runs. Null unless every one of them states one: programs that state none (the shop's own, which name no catalog operation) are
+ * costed as one line of the family, as before.
+ */
+function catalogGroupsOf(cam: CamTime, kind: CamOperation['line']): { operation: CamCatalogOperation; operations: CamOperation[] }[] | null {
+  const ops = camOperationsOf(cam, kind);
+  if (ops.length === 0) return null;
+  const groups = new Map<CamCatalogOperation, CamOperation[]>();
+  for (const o of ops) {
+    if (!o.operation) return null;
+    const list = groups.get(o.operation);
+    if (list) list.push(o); else groups.set(o.operation, [o]);
+  }
+  return [...groups].map(([operation, operations]) => ({ operation, operations }));
+}
+
+/**
+ * A cost line for each catalog operation the part's CAM programs state, on the route's own machine: the operation's machine time as
+ * the programs give it, the wear of the tools its own operations cut with, and the model's faces it cuts. A line is then an operation
+ * of the machining catalog (Rough Milling, Center Drilling, ...), never a name made here.
+ *
+ * `outsideMin`: the family's program time outside any operation (start, end, the last retract), which the first line carries.
+ * `estimates`: milling the programs leave uncut that the generation estimated, each under the operation it states: in that
+ * operation's line, or a line of its own where nothing of the operation is cut. One that states none (kept before it was stated) is
+ * the first line's. The machine's setup for the batch goes to the first line that takes it (`take`), as it did.
+ * `jobs`, `jobsScale`: the calculators' runs of the family and the family's time over theirs. A CAM line wears its programs' own
+ * tools, so of the calculators' it keeps only a figure no tool data stands behind (withToolCost): the first line carries it, in the
+ * proportion the family's one line carried it, so the lines together cost what that line cost.
+ */
+function catalogCamLines(args: {
+  cam: CamTime; groups: NonNullable<ReturnType<typeof catalogGroupsOf>>; outsideMin: number; estimates: CamEstimates;
+  rate: MHRRateInput; machineClass: string; input: MachiningCostInput; warnings: string[]; take: TakeMachineSetup;
+  jobs: readonly ToolWearJob[]; jobsScale: number;
+}): ProcessLineCost[] {
+  const { cam, input, rate } = args;
+  const what = cam.source === 'uploaded' ? 'the shop\'s NC program' : 'the NC program generated from the 3D model';
+  // On this machine: Machining > the mill > the operation, as Drilling and Tapping on the mill are.
+  const hosted = { ...rate, hostMachineClass: rate.hostMachineClass ?? rate.machineClass };
+  const first = args.groups[0]?.operation ?? null;
+  const cut = new Set(args.groups.map((g) => g.operation));
+  const estimatedAs = (operation: CamCatalogOperation) => args.estimates.filter((e) => (e.operation ?? first) === operation);
+  // Operations that are only estimated (nothing of them is cut) follow the ones that are cut, each once.
+  const onlyEstimated = [...new Set(args.estimates.flatMap((e) => (e.operation && !cut.has(e.operation) ? [e.operation] : [])))];
+  const lines: ProcessLineCost[] = [];
+  let jobsCarried = false;
+  for (const group of [...args.groups, ...onlyEstimated.map((operation) => ({ operation, operations: [] as CamOperation[] }))]) {
+    const estimates = estimatedAs(group.operation);
+    const outsideMin = group.operation === first ? Math.max(0, args.outsideMin) : 0;
+    const cutMin = group.operations.reduce((s, o) => s + o.timeSec, 0) / 60;
+    const min = cutMin + outsideMin + estimatedMinutes(estimates);
+    if (min <= 0) continue;
+    const setup = args.take(min);
+    const line = makeLine(
+      resolveOperationName(args.machineClass, group.operation, input.realOperationCategories, args.warnings),
+      setup?.cost ?? 0, (min / 60) * rate.rate, min, hosted, input.processIdentityByMachineClass, setup?.disclosure,
+    );
+    const steps: CalculationTraceStep[] = [
+      ...group.operations.map((o) => inputStep(
+        `${o.program} · ${o.name}`, 's', o.timeSec,
+        `CAM: ${what}${o.holes > 0 ? `, ${o.holes} hole${o.holes === 1 ? '' : 's'}` : ''}${cam.machineName ? `, timed on ${cam.machineName}` : ''}`,
+      )),
+      ...(outsideMin > 0 ? [inputStep('Program time outside any operation', 's', outsideMin * 60, 'CAM: the programs\' start, end and last retract')] : []),
+      ...estimateSteps(estimates),
+      traceCalc(`${line.process} cycle time`, min * 60, 's', estimates.length > 0
+        ? 'The CAM programs\' operations of this catalog operation and the estimates of what they leave uncut of it, added'
+        : 'The CAM programs\' operations of this catalog operation'),
+    ];
+    const faceIds = [...new Set(group.operations.flatMap((o) => o.faceIds ?? []))].sort((a, b) => a - b);
+    // A line some program cuts carries its operations (its CAM time). One that is only estimated has no program: its steps are the
+    // estimates and their bases, which is what its row opens on.
+    const costed: ProcessLineCost = group.operations.length === 0 ? withTrace(line, steps) : {
+      ...withTrace(line, steps),
+      camTime: {
+        source: cam.source, programs: [...new Set(group.operations.map((o) => o.program))], machineName: cam.machineName,
+        operations: group.operations.map(({ name, program, timeSec, holes, cutSec, tool, operation, faceIds: faces }) => ({
+          name, program, timeSec, holes, cutSec, tool, ...(operation ? { operation } : {}), ...(faces?.length ? { faceIds: faces } : {}),
+        })),
+        // No calculator times one catalog operation of a part: there is none to set beside the programs' time.
+        calculatorMin: null, unreachedPct: cam.unreachedPct,
+      },
+    };
+    // The faces it cuts are the line's row whoever times it: the process tree lights them. Counted in holes where its operations are
+    // drilling cycles (a hole's wall may be more than one face), else in faces.
+    const holes = group.operations.reduce((n, o) => n + o.holes, 0);
+    const count = holes > 0 ? holes : faceIds.length;
+    const rows: FeatureOp[] = [
+      ...(faceIds.length > 0 ? [{
+        name: `${count} ${holes > 0 ? 'hole' : 'face'}${count === 1 ? '' : 's'}`, timeSec: cutMin * 60, featureType: 'cam_operation', count, faceIds,
+      }] : []),
+      ...estimateFeatures(estimates),
+    ];
+    // The first line the programs cut carries the calculators' runs (see `jobs`); every line wears its own operations' tools.
+    const carries = !jobsCarried && group.operations.length > 0;
+    if (carries) jobsCarried = true;
+    const worn = carries
+      ? withToolCost(costed, args.jobs, input.workbook, rate, args.warnings, args.jobsScale)
+      : withToolCost(costed, [], input.workbook, rate, args.warnings);
+    lines.push(withFeatureGroups(worn, rows));
+  }
+  return lines;
+}
+
 export const CAM_ESTIMATED_EDM = 'EDM Electrode Burn, estimated';   // the reference's own name for the burn (cmToolMachiningRates)
 export const CAM_WIRE_EDM_CORNERS = 'Wire EDM, inside corners';
 /** Whether a line is the EDM work the CAM programs leave: the sinker estimate, or the corners a wire cuts. */
@@ -3113,14 +3216,27 @@ function millingCostSummary(
       ? (input.featureOps ?? []).filter((o) => !MILLING_DOUBLE_BILLED_ELSEWHERE.has(o.name) && !MILLING_DRILLING_OPERATIONS.has(o.name))
         .flatMap((o) => o.toolJobs ?? [])
       : fallbackJobs;
+    // The programs state the catalog operation of each of their operations: each is a line of its own (catalogCamLines), the
+    // machine's setup on the first of them. Programs that state none keep the one line named after the machine.
+    const millGroups = cam ? catalogGroupsOf(cam, 'mill') : null;
     if (cam) {
-      const steps = leftToMill.length === 0 ? camSteps(cam, 'mill', cncMillingMin, millLine.process) : [
-        ...camSteps(cam, 'mill', cncMillingMin, `${millLine.process}, CAM programs`),
-        ...estimateSteps(leftToMill),
-        traceCalc(`${millLine.process} cycle time`, millLineMin * 60, 's', 'The CAM programs\' time and the estimates of what they leave uncut, added'),
-      ];
-      const camLine = withFeatureGroups({ ...withTrace(millLine, steps), camTime: camTimeOfLine(cam, 'mill', calcMillMin) }, estimateFeatures(leftToMill));
-      processLines.push(withToolCost(camLine, millJobs, input.workbook, mhrRate, warnings, camWearScale(cncMillingMin, calcMillMin)));
+      if (millGroups) {
+        const inOperations = millGroups.reduce((s, g) => s + g.operations.reduce((t, o) => t + o.timeSec, 0), 0) / 60;
+        processLines.push(...catalogCamLines({
+          cam, groups: millGroups, outsideMin: cncMillingMin - inOperations, estimates: leftToMill, rate: mhrRate, machineClass, input, warnings,
+          jobs: millJobs, jobsScale: camWearScale(cncMillingMin, calcMillMin),
+          // The setup taken above for the machine's first line is the first catalog line's.
+          take: (() => { let given = false; return () => { if (given) return null; given = true; return setup; }; })(),
+        }));
+      } else {
+        const steps = leftToMill.length === 0 ? camSteps(cam, 'mill', cncMillingMin, millLine.process) : [
+          ...camSteps(cam, 'mill', cncMillingMin, `${millLine.process}, CAM programs`),
+          ...estimateSteps(leftToMill),
+          traceCalc(`${millLine.process} cycle time`, millLineMin * 60, 's', 'The CAM programs\' time and the estimates of what they leave uncut, added'),
+        ];
+        const camLine = withFeatureGroups({ ...withTrace(millLine, steps), camTime: camTimeOfLine(cam, 'mill', calcMillMin) }, estimateFeatures(leftToMill));
+        processLines.push(withToolCost(camLine, millJobs, input.workbook, mhrRate, warnings, camWearScale(cncMillingMin, calcMillMin)));
+      }
       // What the generated programs leave uncut: a line of its own at no cost, named as not costed, so the part's total says it is
       // incomplete instead of reading as whole (user decision 2026-12-10).
       if (cam.notGenerated.length > 0) {
@@ -3145,7 +3261,15 @@ function millingCostSummary(
       setup?.cost ?? 0, (drillingLineMin / 60) * mhrRate.rate, drillingLineMin, drillRate, input.processIdentityByMachineClass, setup?.disclosure,
     );
     if (drillingLacks.length > 0) warnings.push(`${drillLine.process} not priced — missing real input: ${drillingLacks.join('; ')}.`);
-    if (cam && camDrills) {
+    const drillGroups = cam && camDrills ? catalogGroupsOf(cam, 'drill') : null;
+    if (cam && drillGroups) {
+      // Spotting, drilling and peck drilling are three operations of the catalog: a line each, with the holes each makes.
+      processLines.push(...catalogCamLines({
+        cam, groups: drillGroups, outsideMin: 0, estimates: [], rate: mhrRate, machineClass, input, warnings,
+        jobs: drillingJobs, jobsScale: camWearScale(drillingLineMin, calcDrillMin),
+        take: (() => { let given = false; return () => { if (given) return null; given = true; return setup; }; })(),
+      }));
+    } else if (cam && camDrills) {
       const camLine = { ...withTrace(drillLine, camSteps(cam, 'drill', drillingLineMin, drillLine.process)), camTime: camTimeOfLine(cam, 'drill', calcDrillMin) };
       // The holes it drills are the line's rows whoever times it: which features a line makes is the part's, not the timing's.
       processLines.push(withFeatureGroups(withToolCost(camLine, drillingJobs, input.workbook, mhrRate, warnings, camWearScale(drillingLineMin, calcDrillMin)), drillingRows));
