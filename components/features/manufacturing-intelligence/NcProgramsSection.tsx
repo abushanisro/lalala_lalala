@@ -400,7 +400,7 @@ function AllSetupsCard({ all, groups, unit, plan, fromDrawing, routeSetups, unre
           {groups && plan && (
             <p className="mt-0.5 leading-snug" data-testid="cam-setup-plan">
               <span className="font-medium" data-testid="cam-route-setups">{plural(groups.length, "setup")}: </span>{plan.basis}.
-              {plan.assumed ? <span className="text-amber-600 dark:text-amber-400"> Assumed: {plan.assumed}.</span> : null}
+              {plan.assumed ? <span className="text-amber-800 dark:text-amber-300"> Assumed: {plan.assumed}.</span> : null}
             </p>
           )}
         </div>
@@ -470,7 +470,7 @@ function AllSetupsCard({ all, groups, unit, plan, fromDrawing, routeSetups, unre
                   onKeyDown={(k) => { if (k.key === "Enter" || k.key === " ") { k.preventDefault(); onShowSetup(id); } }}
                 >
                   <td className="py-0.5 pr-2 text-muted-foreground">{ofSetup ? "" : "n" in row ? row.n : ""}</td>
-                  <td className={`max-w-[16rem] truncate pr-2 ${groups && !ofSetup ? "pl-3" : ""}`} title={name}>{name}</td>
+                  <td className={`max-w-[14rem] truncate pr-2 ${groups && !ofSetup ? "pl-3" : ""}`} title={name}>{name}</td>
                   <td className="pr-2 text-right">{x.operations.length}</td>
                   <td className="pr-2 text-right">{mm(x.cuttingMm)}</td>
                   <td className="pr-2 text-right">{formatSeconds(x.cuttingS)}</td>
@@ -551,7 +551,7 @@ function SetupCard({ group, of, shown, canPlay, focus, onPick, onShow, playback,
         <dd className="text-right">{planes.length.toString()} · {r.operations.length.toString()} · {(r.generated?.tools.length ?? 0).toString()}</dd>
       </dl>
       <Collapsible open={ops} onOpenChange={setOps}>
-        <CollapsibleTrigger className="mt-1 flex items-center gap-1 text-muted-foreground hover:text-foreground">
+        <CollapsibleTrigger className="mt-1 flex min-h-6 items-center gap-1 text-muted-foreground hover:text-foreground">
           {ops ? <ChevronDown className="h-3 w-3" /> : <ChevronRight className="h-3 w-3" />}
           {r.operations.length.toString()} operations and {(r.generated?.tools.length ?? 0).toString()} tools in this setup
         </CollapsibleTrigger>
@@ -561,7 +561,7 @@ function SetupCard({ group, of, shown, canPlay, focus, onPick, onShow, playback,
         </CollapsibleContent>
       </Collapsible>
       <Collapsible open={open || holdsShown} onOpenChange={setOpen}>
-        <CollapsibleTrigger className="mt-1 flex items-center gap-1 text-muted-foreground hover:text-foreground">
+        <CollapsibleTrigger className="flex min-h-6 items-center gap-1 text-muted-foreground hover:text-foreground">
           {open || holdsShown ? <ChevronDown className="h-3 w-3" /> : <ChevronRight className="h-3 w-3" />}
           Its {planes.length.toString()} work plane{planes.length === 1 ? "" : "s"}, each with its own program
         </CollapsibleTrigger>
