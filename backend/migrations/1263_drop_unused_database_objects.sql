@@ -31,6 +31,11 @@ DROP VIEW IF EXISTS
   public.rfq_email_stats,                -- 056
   public.vendor_quote_comparison;        -- 068
 
+-- The trigger 004 created on bom_items for update_bom_total_items. Migrations 061 and 062 drop it, but databases created from the
+-- baseline (QA, production, the local stack) still carry it, so its function could not be dropped there and this migration failed
+-- and rolled back. It kept boms.total_items, which nothing reads: the BOM list and detail count their items live (boms.service.ts).
+DROP TRIGGER IF EXISTS trigger_update_bom_total_items ON public.bom_items;
+
 -- Functions, every overload, no CASCADE.
 DO $$
 DECLARE

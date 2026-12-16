@@ -10,6 +10,10 @@ BEGIN
                      WHERE n.nspname = 'public' AND p.proname IN ('update_bom_items_sort_order', 'upsert_lookup_coverage_gap', 'get_bom_child_parts_total_cost')),
     'every overload of a listed function is dropped';
   ASSERT to_regprocedure('public.update_bom_items_sort_order_keep()') IS NOT NULL, 'a function that is not listed stays';
+  ASSERT to_regprocedure('public.update_bom_total_items()') IS NULL
+     AND NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'trigger_update_bom_total_items'),
+    'the leftover bom_items trigger of the baseline goes first, so its function can be dropped';
+  ASSERT to_regclass('public.bom_items') IS NOT NULL, 'the table the trigger was on stays';
   ASSERT to_regclass('public.calculator_executions') IS NULL AND to_regclass('public.capability_vendor_scores') IS NULL
      AND to_regclass('public.machining_parameters') IS NULL AND to_regclass('public.laser_cutting_parameters') IS NULL, 'empty tables are dropped';
   ASSERT to_regclass('public.machine_tool_matrix') IS NULL, 'an empty child table is dropped';
