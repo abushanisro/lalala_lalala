@@ -117,7 +117,7 @@ import { ScenarioFactoryField } from '@/components/features/manufacturing-intell
 import { SelectedFacesList } from '@/components/features/manufacturing-intelligence/SelectedFacesList';
 import { SelectionPmiList } from '@/components/features/manufacturing-intelligence/SelectionPmiList';
 import { TimeActualsSection } from '@/components/features/manufacturing-intelligence/TimeActualsSection';
-import { useBOMItem, useDFMScores, useMaterialDensity, useUpdateBOMItem, usePatchScenarioOverrides, useCostSummary, useRouteComparison, useCostOverride, useApplyRoute, useMachineOverride, type BlankSpecDto, type DieToolingDto, type InjectionMoldingBreakdown, type ProcessLineCost, type CostSummaryDto, type RouteResultDto, type ResolvedCostingInputs , type BOMItem, type DriverImpact, usePlasticDfm, useMachiningDfm, useForgingDfm } from '@/lib/api/hooks/useBOMItems';
+import { useBOMItem, useDFMScores, useMaterialDensity, useUpdateBOMItem, usePatchScenarioOverrides, useCostSummary, useRouteComparison, useCostOverride, useMachineOverride, type BlankSpecDto, type DieToolingDto, type InjectionMoldingBreakdown, type ProcessLineCost, type CostSummaryDto, type RouteResultDto, type ResolvedCostingInputs , type BOMItem, type DriverImpact, usePlasticDfm, useMachiningDfm, useForgingDfm } from '@/lib/api/hooks/useBOMItems';
 import { usePmiRecords, useReviewPmiRecord, type ReviewablePmiRecord } from '@/lib/api/hooks/usePmiReview';
 import { usePrefetchProcessDialogData } from '@/lib/api/hooks/usePrefetchProcessDialog';
 import { mhrCategoryOf } from '@/lib/utils/mhrCategoryOf';
@@ -162,12 +162,11 @@ import { useCreateProcessCost, useUpdateProcessCost, useDeleteProcessCost, usePr
 import { usePackagingLogisticsCosts } from '@/lib/api/hooks/usePackagingLogisticsCosts';
 import { useProcuredPartsCosts } from '@/lib/api/hooks/useProcuredPartsCosts';
 import { useToolingCosts } from '@/lib/api/hooks/useToolingCosts';
-import { isBend, isExtrudedHole, isPlainHole, type FeatureGraphEntryLike } from '@/lib/features/feature-graph';
+import { isBend, isPlainHole } from '@/lib/features/feature-graph';
 import { cutLengthHighlight } from '@/lib/features/cut-length-highlight';
 import { CadEvidencePanel, type CadEvidence } from '@/components/features/process-planning/CadEvidencePanel';
 import { ConciseNote } from '@/components/ui/concise-note';
-import { ArrowLeft, Maximize2, Minimize2, ChevronDown, ChevronRight, AlertCircle, GripVertical, GripHorizontal, Calculator, Loader2, Activity, Edit, X, Search, Database, Zap, XCircle, AlertTriangle, Info, CheckCircle2 } from '@/components/ui/icons';
-import { ListSkeleton } from '@/components/ui/loading-skeleton';
+import { ArrowLeft, Maximize2, Minimize2, ChevronDown, ChevronRight, AlertCircle, GripVertical, GripHorizontal, Calculator, Loader2, Activity, Edit, X, Search, Database, XCircle, AlertTriangle, Info, CheckCircle2 } from '@/components/ui/icons';
 import { modelViewerMessage } from '@/lib/cad-uploads/model-viewer-message';
 import { DrawingModelPanel } from '@/components/features/workspace/DrawingModelPanel';
 import { calculationOfLine, calculationOfRecord, calculatorChangedSince, NO_CALCULATION, seedOfCalculation, tracedLineOf, type LineCalculation } from '@/lib/calculators/calculator-run';
@@ -400,7 +399,7 @@ function CostSummaryTab({
   const { data: existingProcRecords, isLoading: isLoadingProcRecords } = useProcessCosts({ bomItemId: item.id, isActive: true, enabled: !!item.id });
   // The caller never actually passes appliedRouteId (see <CostSummaryTab .../>
   // call site) -- it's a leftover prop from when route selection lived only in
-  // RouteComparisonCard's own local useState, which resets to null on every
+  // a route card's own local useState (since removed), which reset to null on every
   // reload/navigation and was never wired to this tab at all. That meant
   // `eff.lines` below always fell back to cost.processLines (the cost engine's
   // OWN default-recommended route), so any process class that only exists in
@@ -1732,430 +1731,6 @@ function CostSummaryTab({
         </div>
       )}
     </div>
-  );
-}
-
-function RouteComparisonCard({
-  item, batchSize, appliedRouteId, onAppliedRouteChange, factory = DEFAULT_FACTORY, onSelectHighlight,
-}: {
-  item: BOMItem; batchSize: number | undefined;
-  appliedRouteId: string | null;
-  onAppliedRouteChange: (id: string | null) => void;
-  factory?: string;
-  onSelectHighlight?: (node: FeatureNodeV2 | null) => void;
-}) {
-  const { data: comparison, isLoading } = useRouteComparison(item.id, batchSize, factory);
-  const [selectedRouteId, setSelectedRouteId] = useState<string | null>(null);
-  const sym = comparison?.currencySymbol ?? '$';
-  // Persists the applied route to process_cost_records — same mutation the
-  // removed Candidate Routes panel used, so "Apply Route" here now actually
-  // commits the change server-side instead of only updating local UI state.
-  const applyRoute = useApplyRoute(item.id);
-  // Apply never starts an analysis (it starts by itself): it waits while the part is analysed, and after a failed analysis points at the status (top bar).
-  const analysisStatus = useAnalysisStatus(item.id);
-  const gate = applyGate(analysisStatus.data);
-
-  if (isLoading) return (
-    <ListSkeleton rows={2} label="Comparing routes…" />
-  );
-  if (!comparison?.routes?.length) return null;
-
-  const appliedRoute = comparison.routes.find((r) => r.routeId === appliedRouteId) ?? null;
-  const feasibleCosts = comparison.routes
-    .filter((r) => (r.capability?.overallCapable) && r.totalCost != null)
-    .map((r) => r.totalCost);
-  const minCost = feasibleCosts.length > 0 ? Math.min(...feasibleCosts) : 0;
-  const maxCost = feasibleCosts.length > 0 ? Math.max(...feasibleCosts) : 0;
-
-  // "Detected Geometry" + "Derived Manufacturing Operations" — real, CAD-
-  // derived counts shown directly (never aggregated into a fabricated
-  // combined metric — an earlier version summed sharp corners + small holes
-  // into a "burr regions" count that came out ~10x any real notion of
-  // distinct regions, since 15 raw sharp-corner flags on 2-3 physical zones
-  // of a part are not 15 "regions"), plus a second section explaining WHICH
-  // raw counts justify WHICH operation, so the reasoning is inspectable
-  // rather than opaque. Every number traces to real data: item.featureGraph.
-  // summary (cad-engine/feature_extractors.py) for bends/holes/corners/
-  // extrusions, item.drawingIntelligence for taps — never fabricated, and
-  // each row (and each section) only renders when its real count is > 0.
-  const fg = item.featureGraph;
-  const summary = fg?.summary;
-  const tapCount = item.drawingIntelligence?.threads?.reduce((s, t) => s + t.count, 0) ?? 0;
-  // Click-to-highlight for the "Detected Geometry" rows below (FeatureNodeV2 /
-  // mergeFeaturesToHL). Only feature
-  // types that carry real OCC face_ids in feature_graph_v2 are clickable:
-  // plain holes, bends, extruded-collar holes (geo_v40+), and internal cut-outs
-  // via the cut path's internal_profiles occurrence (geo_v51+).
-  const v2Features = fg?.feature_graph_v2?.features ?? [];
-  const highlightFor = (key: string, match: (f: FeatureGraphEntryLike) => boolean): FeatureNodeV2 | null =>
-    onSelectHighlight ? mergeFeaturesToHL(`detected_${key}`, v2Features.filter(match)) : null;
-  const bendHL = highlightFor('bend', isBend);
-  const holeHL = highlightFor('hole', isPlainHole);
-  const extrusionHL = highlightFor('extruded', isExtrudedHole);
-  const internalProfileHL = onSelectHighlight
-    ? cutLengthHighlight(v2Features)?.parts.find((p) => p.category === 'internal_profiles')?.highlight ?? null
-    : null;
-  const detectedRow = (label: string, highlight: FeatureNodeV2 | null) => (
-    <button
-      type="button"
-      disabled={!highlight}
-      onClick={() => highlight && onSelectHighlight?.(highlight)}
-      title={highlight ? 'Click to highlight in the 3D view' : undefined}
-      className={cn(
-        'w-full flex items-center justify-between py-0.5 pl-3 border-l-2 text-left transition-colors',
-        highlight
-          ? 'border-primary/20 hover:border-primary/60 hover:bg-primary/5 cursor-pointer'
-          : 'border-transparent cursor-default',
-      )}
-    >
-      <p className="text-[10px] text-muted-foreground"><Mark kind="ok" /> {label}</p>
-      {highlight && <span className="text-[9px] text-primary/70 shrink-0">show in 3D</span>}
-    </button>
-  );
-  const hasDetected = !!summary && (
-    (summary.bendCount ?? 0) > 0 || tapCount > 0 || (summary.holeCount ?? 0) > 0 ||
-    (summary.internalProfileCount ?? 0) > 0 || (summary.sharpCornerCount ?? 0) > 0 ||
-    (summary.smallHoleCount ?? 0) > 0 || (summary.extrudedFlangeCount ?? 0) > 0
-  );
-  const opReasons: { op: string; reasons: string[] }[] = summary ? [
-    ...((summary.bendCount ?? 0) > 0
-      ? [{ op: 'Press Brake', reasons: [`${summary.bendCount} bend line${summary.bendCount === 1 ? '' : 's'}`] }]
-      : []),
-    // Hole Extrusion (Burring) must physically happen before Tapping (the
-    // collar is formed, then threaded) — its own operation, not a footnote
-    // under Tapping, since it's now separately costed (see cost-engine.ts).
-    ...((summary.extrudedFlangeCount ?? 0) > 0
-      ? [{ op: 'Hole Extrusion (Burring)', reasons: [`${summary.extrudedFlangeCount ?? 0} hole extrusion${summary.extrudedFlangeCount === 1 ? '' : 's'}`] }]
-      : []),
-    ...(tapCount > 0
-      ? [{ op: 'Tapping', reasons: [`${tapCount} tap${tapCount === 1 ? '' : 's'}`] }]
-      : []),
-    ...(((summary.sharpCornerCount ?? 0) > 0 || (summary.smallHoleCount ?? 0) > 0)
-      ? [{
-          op: 'Deburring',
-          reasons: [
-            ...((summary.sharpCornerCount ?? 0) > 0 ? [`${summary.sharpCornerCount ?? 0} sharp corner${summary.sharpCornerCount === 1 ? '' : 's'}`] : []),
-            ...((summary.smallHoleCount ?? 0) > 0 ? [`${summary.smallHoleCount ?? 0} small hole${summary.smallHoleCount === 1 ? '' : 's'}`] : []),
-          ],
-        }]
-      : []),
-  ] : [];
-  // Self-validating check: if the CAD engine detected hole extrusions but the
-  // currently-displayed route has no matching operation, surface it as a rule
-  // violation rather than silently under-costing (catches a stale pre-fix
-  // cache, a manually-edited route that dropped the line, etc.).
-  const burringExpected = (summary?.extrudedFlangeCount ?? 0) > 0;
-  const routeForViolationCheck = appliedRoute ?? comparison.routes[0] ?? null;
-  const burringPresent = (routeForViolationCheck?.processLines ?? []).some(
-    (l) => l.process === 'Hole Extrusion (Burring)',
-  );
-  const burringRuleViolation = burringExpected && !burringPresent;
-
-  return (
-    <>
-      {hasDetected && summary && (
-        <Section title="Detected Geometry" defaultOpen>
-          <div className="space-y-0.5 pt-1">
-            {(summary.bendCount ?? 0) > 0 &&
-              detectedRow(`${summary.bendCount} bend line${summary.bendCount === 1 ? '' : 's'}`, bendHL)}
-            {tapCount > 0 && (
-              <p className="text-[10px] text-muted-foreground py-0.5"><Mark kind="ok" /> {tapCount} tap{tapCount === 1 ? '' : 's'}</p>
-            )}
-            {(summary.holeCount ?? 0) > 0 &&
-              detectedRow(`${summary.holeCount} hole${summary.holeCount === 1 ? '' : 's'}`, holeHL)}
-            {(summary.internalProfileCount ?? 0) > 0 &&
-              detectedRow(`${summary.internalProfileCount ?? 0} internal profile${summary.internalProfileCount === 1 ? '' : 's'}`, internalProfileHL)}
-            {(summary.sharpCornerCount ?? 0) > 0 && (
-              <p className="text-[10px] text-muted-foreground py-0.5"><Mark kind="ok" /> {summary.sharpCornerCount} sharp internal corner{summary.sharpCornerCount === 1 ? '' : 's'}</p>
-            )}
-            {(summary.smallHoleCount ?? 0) > 0 && (
-              <p className="text-[10px] text-muted-foreground py-0.5"><Mark kind="ok" /> {summary.smallHoleCount} small hole{summary.smallHoleCount === 1 ? '' : 's'}</p>
-            )}
-            {(summary.extrudedFlangeCount ?? 0) > 0 &&
-              detectedRow(`${summary.extrudedFlangeCount ?? 0} hole extrusion${summary.extrudedFlangeCount === 1 ? '' : 's'}`, extrusionHL)}
-          </div>
-        </Section>
-      )}
-      {opReasons.length > 0 && (
-        <Section title="Derived Manufacturing Operations" defaultOpen>
-          <div className="space-y-2 pt-1">
-            {opReasons.map(({ op, reasons }) => (
-              <div key={op}>
-                <p className="text-[11px] font-semibold text-foreground">{op}</p>
-                {reasons.map((r) => (
-                  <p key={r} className="text-[10px] text-muted-foreground pl-2">• {r}</p>
-                ))}
-              </div>
-            ))}
-          </div>
-        </Section>
-      )}
-      {burringRuleViolation && (
-        <div className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 space-y-0.5">
-          <p className="text-[11px] font-semibold text-amber-600 dark:text-amber-400"><Mark kind="warn" /> Manufacturing Rule Violation</p>
-          <p className="text-[10px] text-muted-foreground">Detected: {summary?.extrudedFlangeCount} hole extrusion{summary?.extrudedFlangeCount === 1 ? '' : 's'}</p>
-          <p className="text-[10px] text-muted-foreground">Expected operation: Hole Extrusion (Burring)</p>
-          <p className="text-[10px] text-muted-foreground">Current route: Missing</p>
-        </div>
-      )}
-    <Section title="Route Comparison" defaultOpen>
-      <div className="space-y-2.5 pt-1">
-        {comparison.routes.filter((r) => r.capability?.overallCapable).map((route) => {
-          const isSelected = selectedRouteId === route.routeId;
-          const isApplied = appliedRouteId === route.routeId;
-          const incapable = false;
-          const costBarPct = maxCost > 0 && route.totalCost != null ? (route.totalCost / maxCost) * 100 : 0;
-          const savings = route.totalCost != null ? route.totalCost - minCost : 0;
-
-          return (
-            <div
-              key={route.routeId}
-              onClick={() => { if (!incapable) setSelectedRouteId(isSelected ? null : route.routeId); }}
-              className={cn(
-                'rounded-lg border transition-all cursor-pointer overflow-hidden',
-                incapable ? 'border-red-200/40 opacity-60 cursor-default' :
-                isApplied ? 'border-primary/60 ring-1 ring-primary/20' :
-                isSelected ? 'border-primary/50' :
-                'border-border/50 hover:border-border',
-              )}
-            >
-              {/* Route header */}
-              <div className={cn('px-3 py-2.5', isApplied ? 'bg-primary/8' : 'bg-muted/10')}>
-                <div className="flex items-start justify-between gap-2">
-                  <div className="flex-1 min-w-0">
-                    <p className="text-xs font-semibold text-foreground">{route.routeLabel}</p>
-                    <div className="flex flex-wrap gap-1 mt-1">
-                      {route.badges.lowestCost && (
-                        <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-emerald-500/10 text-emerald-700 border border-emerald-500/20 font-medium">↓ Lowest Cost</span>
-                      )}
-                      {route.badges.fastest && (
-                        <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-primary/10 text-primary border border-primary/20 font-medium inline-flex items-center gap-0.5"><Zap className="h-3 w-3" /> Fastest</span>
-                      )}
-                      {route.badges.bestQuality && (
-                        <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-primary/10 text-primary border border-primary/20 font-medium"><Mark kind="star" /> Best Quality</span>
-                      )}
-                      {isApplied && (
-                        <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-primary/20 text-primary border border-primary/30 font-semibold"><Mark kind="ok" /> Applied</span>
-                      )}
-                    </div>
-                  </div>
-                  <div className="text-right shrink-0">
-                    {incapable ? (
-                      <p className="text-sm font-bold text-red-500">INFEASIBLE</p>
-                    ) : (
-                      <>
-                        <p className="text-sm font-bold tabular-nums text-foreground">
-                          {sym}{fmt(route.totalCost ?? 0, 2)}
-                        </p>
-                        {savings > 0.01 && (
-                          <p className="text-[10px] text-muted-foreground tabular-nums">+{sym}{fmt(savings, 2)}</p>
-                        )}
-                        {route.badges.lowestCost && (
-                          <p className="text-[10px] text-emerald-600 font-medium">Lowest</p>
-                        )}
-                      </>
-                    )}
-                  </div>
-                </div>
-
-                {/* Cost bar */}
-                {!incapable && (
-                  <div className="mt-2.5 h-1.5 w-full bg-border/30 rounded-full overflow-hidden">
-                    <div
-                      className={cn('h-full rounded-full transition-all', isApplied ? 'bg-brand-500' : 'bg-border')}
-                      style={{ width: `${costBarPct}%` }}
-                    />
-                  </div>
-                )}
-              </div>
-
-              {/* Metrics row */}
-              {!incapable && (
-                <div className="px-3 py-2 border-t border-border/30 grid grid-cols-3 gap-2 bg-background">
-                  <div>
-                    <p className="text-[10px] text-muted-foreground">Cycle</p>
-                    <p className="text-xs font-medium tabular-nums text-foreground">{fmt(route.cycleTimes.totalMin, 1)} min</p>
-                  </div>
-                  {route.sustainability && (
-                    <div>
-                      <p className="text-[10px] text-muted-foreground">CO₂</p>
-                      <p className="text-xs font-medium tabular-nums text-foreground">{route.sustainability.totalCo2Kg} kg</p>
-                    </div>
-                  )}
-                  {route.abrasiveCost > 0 && (
-                    <div>
-                      <p className="text-[10px] text-muted-foreground">Abrasive</p>
-                      <p className="text-xs font-medium tabular-nums text-foreground">{sym}{fmt(route.abrasiveCost, 2)}</p>
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {/* Clamp tonnage / shot capacity — real per-part sizing math for
-                  injection-molding tonnage-tier routes only (evaluateIMCandidate,
-                  machine-selector-im.ts). Required = projected area × cavities ×
-                  material clamp factor × 1.15 safety margin, checked against this
-                  tier's real (or, absent a DB machine, synthetic) machine rating —
-                  never a fixed number per route, it changes with the part. */}
-              {!incapable && route.injectionMolding && (
-                <div className="px-3 py-2 border-t border-border/30 grid grid-cols-2 gap-2 bg-background">
-                  <div>
-                    <p className="text-[10px] text-muted-foreground">Clamp Tonnage</p>
-                    <p className="text-xs font-medium tabular-nums text-foreground">
-                      {route.injectionMolding.clampRequiredT != null
-                        ? `${fmt(route.injectionMolding.clampRequiredT, 0)}T req / ${fmt(route.injectionMolding.clampMachineT ?? 0, 0)}T machine`
-                        : `${fmt(route.injectionMolding.clampMachineT ?? 0, 0)}T machine`}
-                    </p>
-                    {route.injectionMolding.clampUtilPct != null && (
-                      <p className="text-[10px] text-muted-foreground tabular-nums">
-                        {fmt(route.injectionMolding.clampUtilPct, 0)}% utilization
-                        {route.injectionMolding.machineDataSource === 'synthetic' ? ' · class estimate' : ''}
-                      </p>
-                    )}
-                  </div>
-                  <div>
-                    <p className="text-[10px] text-muted-foreground">Shot / Cavities</p>
-                    <p className="text-xs font-medium tabular-nums text-foreground">
-                      {route.injectionMolding.shotRequiredG != null && route.injectionMolding.shotMachineG != null
-                        ? `${fmt(route.injectionMolding.shotRequiredG, 0)}g / ${fmt(route.injectionMolding.shotMachineG, 0)}g`
-                        : '—'}
-                      {' · '}{route.injectionMolding.cavityCount}-cavity
-                    </p>
-                    {route.injectionMolding.shotUtilPct != null && (
-                      <p className="text-[10px] text-muted-foreground tabular-nums">
-                        {fmt(route.injectionMolding.shotUtilPct, 0)}% shot util · {route.injectionMolding.gateType} gate
-                      </p>
-                    )}
-                  </div>
-                </div>
-              )}
-
-              {/* Warnings */}
-              {incapable && (
-                <div className="px-3 py-2 border-t border-red-200/30 bg-red-50/10 space-y-0.5">
-                  {route.capability.warnings.map((w, i) => (
-                    <p key={i} className="text-[11px] text-red-500 flex items-start gap-1.5">
-                      <span className="shrink-0"><Mark kind="warn" /></span>{w}
-                    </p>
-                  ))}
-                </div>
-              )}
-              {!incapable && (route.machineCapabilityWarnings?.length ?? 0) > 0 && (
-                <div className="px-3 py-1.5 border-t border-amber-400/20 bg-amber-500/5 flex flex-wrap gap-1">
-                  {route.machineCapabilityWarnings!.map((w, i) => (
-                    <span key={i} className="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/10 text-amber-700 border border-amber-400/20"><Mark kind="warn" /> {w}</span>
-                  ))}
-                </div>
-              )}
-
-              {/* Apply button — shown when selected but not yet applied */}
-              {isSelected && !isApplied && !incapable && (
-                <div className="px-3 py-2 border-t border-primary/20 bg-primary/5 flex justify-end">
-                  <button
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      if (gate.kind === 'blocked') { cueAnalysisStatus(); toast.warning(gate.reason); return; }
-                      if (route.routeId) {
-                        applyRoute.mutate({ routeId: route.routeId, batchSize: comparison.resolvedInputs.batchSize, location: factory });
-                        onAppliedRouteChange(route.routeId);
-                        setSelectedRouteId(null);
-                        return;
-                      }
-                      onAppliedRouteChange(route.routeId);
-                      setSelectedRouteId(null);
-                    }}
-                    disabled={applyRoute.isPending || gate.kind === 'wait'}
-                    title={gate.kind === 'ok' ? undefined : gate.reason}
-                    className="text-xs px-3 py-1.5 rounded-md bg-brand-600 text-white hover:bg-brand-700 font-medium transition-colors disabled:opacity-50"
-                  >
-                    {applyRoute.isPending ? 'Applying…' : 'Apply Route'}
-                  </button>
-                </div>
-              )}
-              {isApplied && (
-                <div className="px-3 py-2 border-t border-primary/20 bg-primary/5 flex justify-end">
-                  <button
-                    onClick={(e) => { e.stopPropagation(); onAppliedRouteChange(null); }}
-                    className="text-[11px] text-muted-foreground hover:text-foreground transition-colors"
-                  >
-                    Remove
-                  </button>
-                </div>
-              )}
-            </div>
-          );
-        })}
-
-        {comparison.comparisonWarnings.map((w, i) => (
-          <p key={i} className="text-[11px] text-amber-500/80 flex items-start gap-1.5 px-1">
-            <span className="shrink-0"><Mark kind="warn" /></span>{w}
-          </p>
-        ))}
-
-        {/* ── Applied route cost breakdown ── */}
-        {appliedRoute && (
-          <div className="rounded-lg border border-primary/30 overflow-hidden">
-            <div className="flex items-center justify-between px-3 py-2.5 bg-primary/8 border-b border-primary/20">
-              <div>
-                <p className="text-[10px] font-semibold uppercase tracking-widest text-primary">Cost Breakdown</p>
-                <p className="text-xs font-medium text-primary mt-0.5">{appliedRoute.routeLabel}</p>
-              </div>
-              <button onClick={() => { onAppliedRouteChange(null); }}
-                className="text-xs text-muted-foreground hover:text-foreground w-6 h-6 flex items-center justify-center rounded hover:bg-muted/40 transition-colors">
-                <X className="h-3.5 w-3.5" />
-              </button>
-            </div>
-            <div className="divide-y divide-border/30">
-              <div className="flex items-center justify-between px-3 py-2.5">
-                <div>
-                  <p className="text-xs font-medium text-foreground">{item.materialGrade ?? comparison.materialGrade}</p>
-                  <p className="text-[11px] text-muted-foreground mt-0.5">
-                    {fmt(comparison.grossWeightKg, 3)} kg × {sym}{fmt(comparison.materialCostPerKg, 0)}/kg
-                  </p>
-                </div>
-                <span className="text-xs font-semibold tabular-nums shrink-0 ml-2">{sym}{fmt(comparison.materialCost, 2)}</span>
-              </div>
-              {appliedRoute.processLines.map((line, lineIndex) => (
-                // A process can run on several lines (an assembly's screw sizes): the line's place in the route identifies it.
-                <div key={`${lineIndex}-${line.process}`} className="px-3 py-2.5">
-                  <div className="flex items-center justify-between">
-                    <p className="text-xs font-medium text-foreground">{line.process}</p>
-                    <span className="text-xs font-semibold tabular-nums shrink-0 ml-2">{sym}{fmt(line.totalCost, 2)}</span>
-                  </div>
-                  <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-[11px] text-muted-foreground mt-1">
-                    {line.machineName && <span>{line.machineName}</span>}
-                    <span className="tabular-nums">{fmt(line.cycleTimeMin, 1)} min</span>
-                    <span className="tabular-nums">{sym}{fmt(line.hourlyRate, 0)}/hr</span>
-                    <span className={line.rateSource === 'mhr_database' ? 'text-emerald-600' : line.rateSource === 'no_db_rate' ? 'text-red-600' : 'text-muted-foreground'}>
-                      {line.rateSource === 'mhr_database' ? 'HR Rates machine'
-                        : line.rateSource === 'no_db_rate' ? 'no machine in HR Rates'
-                        : line.rateSource === 'tooling_amortization' ? 'tooling'
-                        : 'allowance'}
-                    </span>
-                  </div>
-                </div>
-              ))}
-              <div className="flex items-center justify-between px-3 py-3 bg-muted/20">
-                <div>
-                  <p className="text-xs font-bold text-foreground">Total</p>
-                  <p className="text-[11px] text-muted-foreground mt-0.5">
-                    1 pc · batch {comparison.batchSize} · {fmt(appliedRoute.cycleTimes.totalMin, 1)} min
-                  </p>
-                </div>
-                <span className="text-sm font-bold tabular-nums shrink-0 ml-2">{sym}{fmt(appliedRoute.totalCost, 2)}</span>
-              </div>
-              {appliedRoute.sustainability && (
-                <div className="flex items-center justify-between px-3 py-2 text-[11px] text-muted-foreground">
-                  <span>CO₂ footprint</span>
-                  <span className="tabular-nums">{appliedRoute.sustainability.totalCo2Kg} kg CO₂e</span>
-                </div>
-              )}
-            </div>
-          </div>
-        )}
-      </div>
-    </Section>
-    </>
   );
 }
 
@@ -4043,9 +3618,8 @@ function CostGuidePanel({
 }) {
   // The project and BOM of this page: an assembly's components (its BOM children) open on their own pages.
   const cgpParams = useParams();
-  type LeftTab = 'scenario' | 'geo' | 'gdt' | 'features' | 'machine';
+  type LeftTab = 'scenario' | 'geo' | 'gdt' | 'features';
   const [tab, setTab] = useState<LeftTab>('scenario');
-  const [leftAppliedRouteId, setLeftAppliedRouteId] = useState<string | null>(null);
   // Apply needs an analysed part: it never starts an analysis (that starts by itself), waits while one runs, and after a failed analysis points
   // at the status in the top bar (the reason and Retry) instead of applying.
   const analysisStatus = useAnalysisStatus(item.id);
@@ -4335,7 +3909,6 @@ function CostGuidePanel({
       <div className="flex flex-wrap border-b shrink-0 bg-muted/20">
         {([
           ['scenario', 'Scenario'], ['geo', 'Drawing'], ['gdt', 'GD&T'], ['features', 'Features'],
-          ['machine', 'Process'],
         ] as [LeftTab, string][]).map(([key, label]) => (
           <button key={key} onClick={() => { setTab(key); }}
             className={`px-2.5 py-1.5 text-[11px] font-medium border-b-2 whitespace-nowrap transition-colors ${
@@ -5101,16 +4674,6 @@ function CostGuidePanel({
         )}
 
 
-        {tab === 'machine' && (
-          <RouteComparisonCard
-            item={item}
-            batchSize={batchSize}
-            appliedRouteId={leftAppliedRouteId}
-            onAppliedRouteChange={setLeftAppliedRouteId}
-            factory={factory}
-            {...(onSelectHighlight ? { onSelectHighlight } : {})}
-          />
-        )}
 
       </div>
 

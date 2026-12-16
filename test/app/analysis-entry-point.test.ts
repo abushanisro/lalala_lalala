@@ -29,10 +29,12 @@ describe("the analysis has one entry point, and nobody presses it", () => {
     expect(callers("useAutoAnalysis", "useAutoAnalysis.ts")).toEqual(["/components/features/analysis/AnalysisStatusChip.tsx"]);
   });
 
-  it("the manufacturing-intelligence page shows the chip once, gates both Apply buttons, and applies a scenario as one backend request", () => {
+  it("the manufacturing-intelligence page shows the chip once, gates its Apply button, and applies a scenario as one backend request", () => {
     const page = readFileSync(join(ROOT, PAGE), "utf8");
     expect(page.match(/<AnalysisStatusChip /g)?.length).toBe(1);
-    expect(page.match(/cueAnalysisStatus\(\)/g)?.length).toBe(2);
+    // One Apply: the Cost Guide's. The second was the Process tab's own "Apply route", removed with the tab.
+    expect(page.match(/cueAnalysisStatus\(\)/g)?.length).toBe(1);
+    expect(page).not.toContain("RouteComparisonCard");
     expect(page).toContain("useApplyScenario(item?.id)");
     const removed = ["autoAddMaterialCost", "reapplyExistingOrDefaultRoute", "autoAddProcessCosts", "useCreateRawMaterialCost"];
     expect(removed.filter((text) => page.includes(text))).toEqual([]);
