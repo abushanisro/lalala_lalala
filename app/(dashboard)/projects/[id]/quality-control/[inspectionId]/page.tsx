@@ -10,9 +10,6 @@ declare global {
 
 
 
-// useBOMItems and useBOMs imported but unused - kept for future use
-// import { useBOMItems } from '@/lib/api/hooks/useBOMItems';
-// import { useBOMs } from '@/lib/api/hooks/useBOM';
 import { useQuery } from '@tanstack/react-query';
 import { useParams, useRouter } from 'next/navigation';
 import { useState, useEffect, useMemo, useRef } from 'react';
@@ -72,11 +69,6 @@ function toleranceLimits(row: { nominal?: unknown; plusTol?: unknown; minusTol?:
   if (nominal === null || plusTol === null || minusTol === null) return null;
   return { lower: nominal + minusTol, upper: nominal + plusTol };
 }
-
-// InteractiveBalloonAnnotator unused - commented out
-// import InteractiveBalloonAnnotator from '@/components/features/quality-control/InteractiveBalloonAnnotator';
-
-
 
 // Display Field Component (read-only with edit mode toggle)
 interface DisplayFieldProps {
@@ -1327,12 +1319,7 @@ export default function QualityInspectionPage() {
         if (parsed.generalRemarks) {
           setGeneralRemarks(parsed.generalRemarks);
         }
-        // Status is now managed by database only - do not load from localStorage
-        // if (parsed.status) {
-        //   // Convert legacy uppercase status values to lowercase for backend compatibility
-        //   const normalizedStatus = parsed.status.toLowerCase();
-        //   setStatus(normalizedStatus);
-        // }
+        // The status is not restored from the local draft: the database holds it.
         if (parsed.sampleCount) {
           setSampleCount(parsed.sampleCount);
         }
