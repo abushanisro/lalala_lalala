@@ -1638,9 +1638,47 @@ export function componentLoadRow(rows: any[] | null | undefined, weightKg: numbe
 }
 
 /**
+ * A Part Setup line's steps: the setups the machine needs, the average time one takes, and their product (user decision
+ * 2026-12-16: the line says "setups x the average of a setup", not the reference calculator's ten fields).
+ *
+ * The time is the reference's own: its Part Setup arithmetic (`run`) loads, unloads, turns the piece over between setups and
+ * clamps it each time, by the piece's weight and size. The average is that time over the setups, and that arithmetic opens
+ * from the average's own source (its ref), field by field, so nothing of it is lost. A value of the part's own on one of those
+ * fields still counts, and is named beside the average.
+ */
+function partSetupSteps(run: Pick<CalcRun, 'trace' | 'sec'>, sized: string | null): CalculationTraceStep[] {
+  const counted = run.trace.find((s) => s.kind === 'input' && s.fieldName === 'Setups');
+  const setups = typeof counted?.value === 'number' ? counted.value : Number(counted?.value);
+  // No time, or no count of setups to average it over: the line's gap says what is missing, and no figure is made up.
+  if (!counted || run.sec == null || !(setups > 0)) return counted ? [counted] : [];
+  const average = run.sec / setups;
+  const own = run.trace.filter((s) => s.override).map((s) => s.fieldName);
+  const basis = `${sized ?? 'The piece\'s weight and size'}: loading it, unloading the part, turning it over between setups and clamping it each time `
+    + `take ${durationText(run.sec)} in all, over ${setups} setup${setups === 1 ? '' : 's'}`
+    + (own.length > 0 ? `; with this part's own value for ${own.join(', ')}` : '');
+  // What stands behind the average: the reference arithmetic as it ran. Its fields are read here, not set here.
+  const behind = run.trace.map(({ settable: _settable, ...step }) => step);
+  return [
+    counted,
+    inputStep('Average Time per Setup', 's', average, basis, calculationRef('Average Time per Setup', [
+      ...behind, resultStep('Average Time per Setup', 's', average, '{Cycle Time} / {Setups}'),
+    ])),
+    traceCalc('Cycle Time', run.sec, 's', '{Setups} * {Average Time per Setup}'),
+  ];
+}
+
+/** A time in words a person reads: "8 min 13 s", "45 s". */
+function durationText(seconds: number): string {
+  const whole = Math.round(seconds);
+  const min = Math.floor(whole / 60);
+  return min > 0 ? `${min} min ${String(whole % 60).padStart(2, '0')} s` : `${whole} s`;
+}
+
+/**
  * The time the operator spends on each part at the machine besides cutting: loading the stock, unloading the part,
- * and turning it over between setups (the "Part Setup" calculator). Billed at the machine's rate, in its setup.
+ * and turning it over between setups (the reference's "Part Setup" arithmetic). Billed at the machine's rate, in its setup.
  * The row is chosen by the stock weight, the heavier of what is loaded and unloaded.
+ * The line states it as the setups times the average of one (partSetupSteps).
  */
 function computePartSetupLine(
   input: MachiningCostInput, rate: MHRRateInput, stockWeightKg: number, warnings: string[], hostSetup: TakeMachineSetup, clamp: MillClampings | null = null,
@@ -1650,6 +1688,8 @@ function computePartSetupLine(
   const sides = sidesToCut(input);
   const maxDim = Math.max(input.maxLength, input.maxWidth, input.maxHeight);
   const row = stockWeightKg > 0 && maxDim > 0 ? componentLoadRow(ps.loadTable, stockWeightKg, maxDim) : null;
+  // How the piece is handled, by its weight and size: the reference's loading table row, in words.
+  let sized: string | null = null;
   // The setups the feature tool axes need (setup-axis-rule.ts): the features the part is cut on, as the analysis counts them.
   const setupsRef = (value: number, why: string): SourceRef => calculationRef('Setups', [
     inputStep('Feature tool axes', null, why, 'CAD: the tool axes of the part\'s machined features (setup-axis-rule.ts)'),
@@ -1671,6 +1711,7 @@ function computePartSetupLine(
   };
   if (row) {
     const src = `componentLoadTime: ${row.equipment === 'None' ? 'by hand' : row.equipment}, up to ${row.weight_kg} kg and ${row.part_max_dimension_mm} mm (stock ${r3(stockWeightKg)} kg, ${r2(maxDim)} mm)`;
+    sized = `A ${r3(stockWeightKg)} kg, ${r2(maxDim)} mm piece is handled ${row.equipment === 'None' ? 'by hand' : `with ${row.equipment}`} (componentLoadTime: up to ${row.weight_kg} kg and ${row.part_max_dimension_mm} mm)`;
     const key = { equipment: row.equipment, weight_kg: row.weight_kg, part_max_dimension_mm: row.part_max_dimension_mm };
     const match = { table: 'componentLoadTime', row: key };
     const loadRef = (column: string): SourceRef => ({ kind: 'lookup', domain: MACHINING_REFERENCE_DOMAIN, table: 'componentLoadTime', column, row: key });
@@ -1686,12 +1727,23 @@ function computePartSetupLine(
   if (ps.blowDownSec != null) seeds['Blow-down Time'] = variableSeed(ps.blowDownSec, 'workHolderBlowDownTime');
   const run = runMachiningCalculator(input.machiningCalculators, 'Part Setup', seeds);
   const extraMissing = row ? [] : [`a componentLoadTime row for a ${r3(stockWeightKg)} kg, ${r2(maxDim)} mm part`];
-  // On the part's own machine: no second setup, and the line is named for the operation, not the station.
+  const missing = [...extraMissing, ...run.missing];
+  if (missing.length > 0) warnings.push(`Part Setup not priced — missing real input: ${missing.join('; ')}.`);
+  // On the part's own machine: no second setup (it takes that machine's, when it is its first line with a time), and the line is
+  // named for the operation, not the station.
+  const runMin = (run.sec ?? 0) / 60;
+  const setup = hostSetup(runMin);
+  const line = withTrace(
+    makeLine('Part Setup', setup?.cost ?? 0, (runMin / 60) * rate.rate, runMin, { ...rate, hostMachineClass: rate.hostMachineClass ?? rate.machineClass },
+      input.processIdentityByMachineClass, setup?.disclosure),
+    partSetupSteps(run, sized), missing,
+  );
+  // The reference arithmetic behind the average says how sure the time is and which reference rows it read, as when its fields
+  // were the line's own steps.
+  if (line.confidence === 'verified' && traceHasAssumption(run.trace)) line.confidence = 'derived';
+  if (run.lookups && Object.keys(run.lookups).length > 0) line.lookupMatches = run.lookups;
   // The part is loaded and clamped whole: the step is of no one feature, and its row in the process tree lights the whole part.
-  return {
-    ...secondaryLine('Part Setup', run, { ...rate, hostMachineClass: rate.hostMachineClass ?? rate.machineClass }, input.batchSize, warnings, input.processIdentityByMachineClass, extraMissing, false, hostSetup),
-    actsOnWholePart: true,
-  };
+  return { ...line, actsOnWholePart: true };
 }
 
 function computeDeburringLine(
