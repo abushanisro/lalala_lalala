@@ -108,7 +108,6 @@ async function bootstrap() {
         isAllowedCorsOrigin(requestOrigin, {
           nodeEnv: process.env.NODE_ENV,
           corsOrigin: configService.get<string>('CORS_ORIGIN'),
-          railwayPublicDomain: process.env.RAILWAY_PUBLIC_DOMAIN,
         }),
       );
     },
@@ -169,13 +168,11 @@ async function bootstrap() {
     SwaggerModule.setup('docs', app, document);
   }
 
-  // Railway provides PORT environment variable automatically
   const configuredPort = process.env.BACKEND_PORT ?? process.env.PORT; // BACKEND_PORT in the shared local .env; PORT in containers
   const port = configuredPort ? parseInt(configuredPort, 10) : configService.get<number>('PORT', 4000);
   await app.listen(port, '0.0.0.0');
 
-  const publicDomain = process.env.RAILWAY_PUBLIC_DOMAIN;
-  const baseUrl = publicDomain ? `https://${publicDomain}` : `http://0.0.0.0:${port}`;
+  const baseUrl = `http://0.0.0.0:${port}`;
   
   logger.log(`Environment: ${configService.get<string>('APP_ENV', 'local')} | ${backends((name) => configService.get<string>(name))}`, 'Bootstrap');
   logger.log(`API Gateway running on: ${baseUrl}`, 'Bootstrap');
