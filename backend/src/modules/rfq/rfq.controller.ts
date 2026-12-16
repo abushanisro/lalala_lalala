@@ -24,7 +24,6 @@ import {
 import { RfqService } from './rfq.service';
 import { CreateRfqDto } from './dto/create-rfq.dto';
 import { RfqRecord, RfqSummary } from './dto/rfq-response.dto';
-import { RfqTrackingService } from './services/rfq-tracking.service';
 import { RequestAuthGuard } from '../../common/guards/request-auth.guard';
 import { OrganizationContextGuard } from '../../common/guards/organization-context.guard';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
@@ -43,7 +42,6 @@ export class RfqController {
 
   constructor(
     private readonly rfqService: RfqService,
-    private readonly rfqTrackingService: RfqTrackingService,
     private readonly audit: AuditService,
   ) {}
 

@@ -1,6 +1,5 @@
 import { Injectable, InternalServerErrorException, NotFoundException } from '@nestjs/common';
 import { DatabaseService } from '../../../common/database/database.service';
-import { Logger } from '../../../common/logger/logger.service';
 import { STOCK_FORMS } from '../dto/material-stock-price.dto';
 
 export interface MaterialStockPrice {
@@ -20,10 +19,7 @@ export interface MaterialStockPrice {
 // edit here is therefore the price every row of that alloy is costed with.
 @Injectable()
 export class MaterialStockPricesService {
-  constructor(
-    private readonly database: DatabaseService,
-    private readonly logger: Logger,
-  ) {}
+  constructor(private readonly database: DatabaseService) {}
 
   stockForms(): readonly string[] {
     return STOCK_FORMS;

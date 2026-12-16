@@ -1,6 +1,5 @@
 import { Injectable, Logger, ServiceUnavailableException, UnprocessableEntityException } from '@nestjs/common';
 import { DatabaseService } from '../../../common/database/database.service';
-import { StepConverterService } from './step-converter.service';
 import axios from 'axios';
 import { cadEngineHttp, engineMayAnswerLater } from '../../../common/resilience/engine-http';
 import * as path from 'path';
@@ -329,7 +328,6 @@ export class AutoFillService {
 
   constructor(
     private readonly databaseService: DatabaseService,
-    private readonly stepConverterService: StepConverterService,
     private readonly machiningLookup: MachiningLookupService,
   ) {
     this.cadEngineUrl = process.env.CAD_ENGINE_URL || DEFAULT_CAD_ENGINE_URL;

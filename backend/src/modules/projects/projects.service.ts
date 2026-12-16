@@ -5,7 +5,6 @@ import { CreateProjectDto, UpdateProjectDto, QueryProjectsDto } from './dto/proj
 import { ProjectResponseDto, ProjectListResponseDto } from './dto/project-response.dto';
 import { AddTeamMemberDto, UpdateTeamMemberDto, TeamMemberResponseDto, TeamMembersListResponseDto, TeamMemberRole } from './dto/project-team-member.dto';
 import { ProjectsRepository } from './projects.repository';
-import { Logger as CustomLogger } from '@/common/logger/logger.service';
 import { ExchangeRateService } from '../../common/exchange-rate/exchange-rate.service';
 import { ROLLUP_REPORTING_CURRENCY } from '../bom-items/costing/shared/core/persisted-currency-contract';
 import { loadBomTotals, readAllRows } from '../boms/bom-totals';
@@ -22,7 +21,6 @@ export class ProjectsService {
   constructor(
     private readonly database: DatabaseService,
     private readonly projectsRepository: ProjectsRepository,
-    private readonly customLogger: CustomLogger,
     private readonly exchangeRates: ExchangeRateService,
     private readonly directory: UserDirectory,
   ) {}
