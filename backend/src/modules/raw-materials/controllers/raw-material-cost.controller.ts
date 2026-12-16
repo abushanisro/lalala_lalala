@@ -70,26 +70,6 @@ export class RawMaterialCostController {
   }
 
   /**
-   * Get single raw material cost by ID
-   */
-  @OrgRole('viewer')
-  @Get(':id')
-  @ApiOperation({ summary: 'Get raw material cost by ID' })
-  @ApiResponse({
-    status: 200,
-    description: 'Returns single raw material cost',
-    type: RawMaterialCostResponseDto,
-  })
-  @ApiResponse({ status: 404, description: 'Raw material cost not found' })
-  async findOne(
-    @Param('id') id: string,
-    @CurrentUser('id') userId: string,
-    @AccessToken() accessToken: string,
-  ): Promise<RawMaterialCostResponseDto> {
-    return this.rawMaterialCostService.findOne(id, userId, accessToken);
-  }
-
-  /**
    * Create new raw material cost
    */
   @Post()

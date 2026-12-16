@@ -10,7 +10,7 @@ import { CostTableService } from '../bom-items/services/cost-table.service';
 import { FeatureToleranceService } from '../bom-items/services/feature-tolerance.service';
 import { ScenarioApplicationService } from '../bom-items/services/scenario-application.service';
 
-import { CheckpointStore, type Checkpoint } from './checkpoint.store';
+import { CheckpointStore } from './checkpoint.store';
 import {
   appliedRevision, changedFields, changedRows, isEmpty, keptScenario, restorePlan, routeMoved, totalsOf,
   type CostChange, type CostInputs, type CostRowChange, type CostTotals,
@@ -38,9 +38,6 @@ export interface CostChangeResult {
 
 /** How a part's cost is shown after its currency was set, and the stored cost it shows. */
 export interface ShownCost { asked: string; display: CostDisplay; totals: CostTotals }
-
-/** A checkpoint as the page lists it: what can be undone, without the kept inputs. */
-export interface CheckpointView { id: string; bomItemId: string; createdAt: string; summary: string; revisionBefore: number; revisionAfter: number | null; restoredAt: string | null }
 
 const text = (value: unknown): string => (typeof value === 'string' ? value.trim() : '');
 const count = (value: unknown): number | null => (typeof value === 'number' && Number.isFinite(value) ? value : null);
@@ -211,12 +208,6 @@ export class CostChangeService {
       if (chosen === factory) return { patch: {}, warnings: [] };
       return { patch: {}, warnings: [`There is no exchange rate to ${chosen} for ${location}: the cost is shown in ${factory}, the factory's own currency.`] };
     }
-  }
-
-  /** The changes of the part that can be undone or were, the newest first. */
-  async checkpoints(bomItemId: string, caller: Pick<Caller, 'userId' | 'token'>): Promise<CheckpointView[]> {
-    await this.bomItems.findOne(bomItemId, caller.userId, caller.token);
-    return (await this.store.list(bomItemId, caller.token)).map(({ snapshot: _kept, createdBy: _by, ...shown }: Checkpoint) => shown);
   }
 
   /** The inputs the part's cost is applied with, as they are now. */

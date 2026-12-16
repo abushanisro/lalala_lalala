@@ -125,13 +125,11 @@ org:viewer      GET /api/v1/casting-analyses  SandCastingController.list
 org:viewer      GET /api/v1/casting-analyses/:id  SandCastingController.get
 org:viewer      GET /api/v1/casting-analyses/:id/meshes  SandCastingController.mesh
 org:viewer      GET /api/v1/child-part-costs  ChildPartCostController.findAll
-org:viewer      GET /api/v1/child-part-costs/:id  ChildPartCostController.findOne
 org:viewer      GET /api/v1/copilot/memory  CopilotController.getMemory
 org:viewer      GET /api/v1/cost-analysis/bom-item/:bomItemId  CostAnalysisController.getBomItemCost
 org:viewer      GET /api/v1/cost-analysis/bom-item/:bomItemId/excel  CostAnalysisController.downloadBomItemExcel
 org:viewer      GET /api/v1/cost-analysis/bom-item/:bomItemId/location-comparison  CostAnalysisController.getLocationComparison
 org:viewer      GET /api/v1/cost-analytics  CostAnalyticsController.summary
-org:viewer      GET /api/v1/cost-studio-checkpoints  CostStudioCheckpointsController.list
 org:viewer      GET /api/v1/cost-studio-features  CostStudioFeaturesController.list
 org:viewer      GET /api/v1/currencies  FxController.listCurrencies
 org:viewer      GET /api/v1/drawing-readings/parts/:id/geometry  DrawingReadingsController.partGeometry
@@ -170,7 +168,6 @@ org:viewer      GET /api/v1/packaging-logistics-costs  PackagingLogisticsCostCon
 org:viewer      GET /api/v1/packaging-logistics-costs/:id  PackagingLogisticsCostController.findOne
 org:viewer      GET /api/v1/packaging-logistics-costs/freight-rate-benchmarks  PackagingLogisticsCostController.getFreightRateBenchmarks
 org:viewer      GET /api/v1/process-costs  ProcessCostController.findAll
-org:viewer      GET /api/v1/process-costs/:id  ProcessCostController.findOne
 org:viewer      GET /api/v1/processes  ProcessesController.findAll
 org:viewer      GET /api/v1/processes/:id  ProcessesController.findOne
 org:viewer      GET /api/v1/processes/:processId/reference-tables  ProcessesController.getReferenceTables
@@ -190,7 +187,6 @@ org:viewer      GET /api/v1/processes/turret-machines-table  ProcessesController
 org:viewer      GET /api/v1/processes/variables  ProcessesController.getDomainVariables
 org:viewer      GET /api/v1/processes/waterjet-machines-table  ProcessesController.getWaterjetMachinesTable
 org:viewer      GET /api/v1/procured-parts-costs  ProcuredPartsCostController.findAll
-org:viewer      GET /api/v1/procured-parts-costs/:id  ProcuredPartsCostController.findOne
 org:viewer      GET /api/v1/production-entries/weekly-summary/:lotId  ProductionEntryController.getWeeklySummary
 org:viewer      GET /api/v1/production-lots  ProductionPlanningController.getProductionLots
 org:viewer      GET /api/v1/production-lots/:id  ProductionPlanningController.getProductionLotById
@@ -217,7 +213,6 @@ org:viewer      GET /api/v1/quality-inspections/:id  QualityControlController.ge
 org:viewer      GET /api/v1/quality-inspections/:id/detailed-report  QualityControlController.getDetailedInspectionReport
 org:viewer      GET /api/v1/quote-rates  QuoteRatesController.list
 org:viewer      GET /api/v1/raw-material-costs  RawMaterialCostController.findAll
-org:viewer      GET /api/v1/raw-material-costs/:id  RawMaterialCostController.findOne
 org:viewer      GET /api/v1/raw-materials  RawMaterialsController.findAll
 org:viewer      GET /api/v1/raw-materials/:id  RawMaterialsController.findOne
 org:viewer      GET /api/v1/raw-materials/:id/editor  RawMaterialsController.getEditor
@@ -255,7 +250,6 @@ org:viewer      GET /api/v1/time-actuals/accuracy  TimeAccuracyController.study
 org:viewer      GET /api/v1/tooling-catalogs  ToolingCatalogController.list
 org:viewer      GET /api/v1/tooling-catalogs/:domain  ToolingCatalogController.findOne
 org:viewer      GET /api/v1/tooling-costs  ToolingCostController.findAll
-org:viewer      GET /api/v1/tooling-costs/:id  ToolingCostController.findOne
 org:viewer      GET /api/v1/vave-projects  VaveController.listProjects
 org:viewer      GET /api/v1/vave-projects/:id  VaveController.getProject
 org:viewer      GET /api/v1/vave-projects/:id/bom  VaveController.listBomItems
@@ -321,9 +315,7 @@ org:member      POST /api/v1/copilot/memory-proposals/:id/confirm  CopilotContro
 org:member      POST /api/v1/cost-studio-changes  CostStudioChangesController.change
 org:member      POST /api/v1/cost-studio-checkpoints/:id/restorations  CostStudioCheckpointsController.restore
 org:member      POST /api/v1/cost-studio-turns  CostStudioTurnsController.turn
-org:member      POST /api/v1/drawing-dfm-reports  DfmController.drawingReports
 org:member      POST /api/v1/drawing-readings  DrawingReadingsController.read
-org:member      POST /api/v1/drawing-readings/parts/:id/interpretation  DrawingReadingsController.interpretPart
 org:member      POST /api/v1/drawing-readings/parts/:id/machining  DrawingReadingsController.readPartMachining
 org:member      POST /api/v1/drawing-readings/parts/:id/model  DrawingReadingsController.buildPartModel
 org:member      POST /api/v1/drawing-readings/parts/:id/model-approvals  DrawingReadingsController.approvePartModel

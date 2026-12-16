@@ -76,30 +76,6 @@ export class ChildPartCostController {
   }
 
   /**
-   * Get a single child part cost record by ID
-   */
-  @OrgRole('viewer')
-  @Get(':id')
-  @ApiOperation({
-    summary: 'Get child part cost by ID',
-    description: 'Retrieve a single child part cost record with recalculated values',
-  })
-  @ApiParam({ name: 'id', description: 'Child part cost record ID (UUID)' })
-  @ApiResponse({
-    status: 200,
-    description: 'Child part cost retrieved successfully',
-    type: ChildPartCostResponseDto,
-  })
-  @ApiResponse({ status: 404, description: 'Child part cost not found' })
-  @ApiResponse({ status: 401, description: 'Unauthorized' })
-  async findOne(@Param('id') id: string, @Request() req: any): Promise<ChildPartCostResponseDto> {
-    const userId = req.user?.id;
-    const accessToken = req.headers.authorization?.replace('Bearer ', '');
-    return this.childPartCostService.findOne(id, userId, accessToken);
-  }
-
-
-  /**
    * Create or update a child part cost record
    * Due to the unique constraint (one cost record per BOM item per user),
    * this endpoint will update an existing record if one already exists for the BOM item.
