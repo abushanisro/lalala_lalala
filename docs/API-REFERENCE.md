@@ -823,4 +823,3 @@ Every route of the public API, grouped by resource. Generated from the reviewed 
 | PUT | `/api/v1/vendors/equipment/:id` | member | VendorsController.updateEquipment |
 | POST | `/api/v1/vendors/imports` | member | VendorsController.uploadCsv |
 | POST | `/api/v1/vendors/matches` | member | VendorsController.matchForPart |
-
