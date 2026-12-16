@@ -15,6 +15,7 @@ import {
 } from '../../../../../../modules/bom-items/costing/machining/process/cost-machining-engine';
 import { matchSurfaceTreatmentCallout } from '../../../../../../modules/bom-items/costing/surface/surface-treatment-engine';
 import { specAsCalculators } from '../../../../../../modules/bom-items/costing/machining/calculators/machining-calculator-spec';
+import { forPart } from '../../../../../../modules/bom-items/costing/shared/calculators/reference-calculator';
 
 const CALCS = specAsCalculators();
 const REMOVAL_RATE: Record<string, number> = {
@@ -2794,7 +2795,8 @@ describe('Part Setup: loading, clamping, unclamping, unloading and reorienting e
     expect(l.cycleTimeMin).toBeCloseTo(34 / 60, 4);
     expect(l.setupCost).toBe(0);
     expect(l.runCost).toBeCloseTo((34 / 3600) * 900, 2);
-    expect(l.calculatorId).toBe('Machining - Part Setup');
+    // The line is stated as setups x the average of one: it opens no calculator of its own.
+    expect(l.calculatorId).toBeUndefined();
     // The part is loaded and clamped whole: the step is of no one feature, and its row in the process tree lights the whole part.
     expect(l.actsOnWholePart).toBe(true);
   });
@@ -2803,8 +2805,48 @@ describe('Part Setup: loading, clamping, unclamping, unloading and reorienting e
     expect(line({ partSetup: partSetup(3) })!.cycleTimeMin).toBeCloseTo(82 / 60, 4);
   });
 
+  it('is stated as the setups times the average time of one, and the time is the reference arithmetic\'s own (user decision 2026-12-16)', () => {
+    const l = line({ partSetup: partSetup(3) })!;
+    const steps = l.calculationTrace ?? [];
+    // Three setups: 20 s + 2 x 10 s + 3 x 14 s = 82 s, as before: 3 x 27.33 s.
+    expect(steps.map((st) => [st.fieldName, st.kind, st.unit ?? null])).toEqual([
+      ['Setups', 'input', null], ['Average Time per Setup', 'input', 's'], ['Cycle Time', 'calculated', 's'],
+    ]);
+    expect(steps[0].value).toBe(3);
+    expect(Number(steps[1].value)).toBeCloseTo(82 / 3, 3);
+    expect(steps[2]).toMatchObject({ value: 82, formula: '{Setups} * {Average Time per Setup}' });
+    expect(l.cycleTimeMin).toBeCloseTo(82 / 60, 4);
+    // The average says what it is of: how a piece of this weight and size is handled, and the time it is an average of.
+    expect(steps[1].source).toContain('handled by hand (componentLoadTime: up to');
+    expect(steps[1].source).toContain('take 1 min 22 s in all, over 3 setups');
+    // Behind it, the reference arithmetic as it ran, ending in the average: read there, not set there.
+    const behind = (steps[1].ref as { kind: string; steps: { fieldName: string; value: unknown; formula?: string; settable?: unknown }[] });
+    expect(behind.kind).toBe('calculation');
+    expect(behind.steps.map((st) => st.fieldName)).toEqual(expect.arrayContaining(['Load Time', 'Unload Time', 'Reorientation Time', 'Clamping Time', 'Cycle Time']));
+    expect(behind.steps[behind.steps.length - 1]).toMatchObject({ fieldName: 'Average Time per Setup', formula: '{Cycle Time} / {Setups}' });
+    expect(behind.steps.some((st) => st.settable !== undefined)).toBe(false);
+  });
+
+  it('one setup: the average is the whole time', () => {
+    const steps = line({ partSetup: partSetup(null) })!.calculationTrace!;
+    expect(steps.map((st) => Number(st.value))).toEqual([1, 34, 34]);
+    expect(steps[1].source).toContain('over 1 setup');
+  });
+
+  it('a value of the part\'s own on one of the fields behind the average still counts, and is named beside it', () => {
+    const own = forPart(milledInput().machiningCalculators, { 'Machining - Part Setup': { 'Clamping Time': { value: 20, reason: 'a fixture that takes longer to clamp' } } });
+    const l = line({ partSetup: partSetup(3), machiningCalculators: own })!;
+    // 20 s + 2 x 10 s + 3 x (20 + 2 + 10) s = 136 s.
+    expect(l.cycleTimeMin).toBeCloseTo(136 / 60, 4);
+    const average = l.calculationTrace!.find((st) => st.fieldName === 'Average Time per Setup')!;
+    expect(average.source).toContain('with this part\'s own value for Clamping Time');
+    // No step of the line itself can be set for the part: the fields are no longer the line's.
+    expect(l.calculationTrace!.some((st) => st.settable !== undefined)).toBe(false);
+  });
+
   it('the clamping times are the reference\'s own variables, each with its source', () => {
-    const steps = line({ partSetup: partSetup(3) })?.calculationTrace ?? [];
+    const shown = line({ partSetup: partSetup(3) })?.calculationTrace ?? [];
+    const steps = (shown.find((st) => st.fieldName === 'Average Time per Setup')?.ref as { steps: typeof shown } | undefined)?.steps ?? [];
     const step = (name: string) => steps.find((st) => st.fieldName === name);
     expect([step('Clamping Time')?.value, step('Unclamping Time')?.value, step('Blow-down Time')?.value]).toEqual([2, 2, 10]);
     expect(step('Clamping Time')?.ref).toEqual({ kind: 'variable', domain: 'machining', name: 'clampingTime' });
