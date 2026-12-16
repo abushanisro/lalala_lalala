@@ -2,7 +2,7 @@
 
 import dynamic from 'next/dynamic';
 import { useParams, useRouter } from 'next/navigation';
-import { useState, useEffect, useMemo, useCallback, useRef, Fragment } from 'react';
+import { useState, useEffect, useMemo, useCallback, useRef, Fragment, type ReactNode } from 'react';
 import { Panel, PanelGroup, PanelResizeHandle } from 'react-resizable-panels';
 import { toast } from 'sonner';
 
@@ -103,6 +103,7 @@ import { ExWorksQuoteHeadline, ExWorksQuoteSection } from '@/components/features
 import { FacesInNoFeatureHint, FacesInNoFeatureToggle } from '@/components/features/manufacturing-intelligence/FacesInNoFeatureToggle';
 import { InspectionPlanSection } from '@/components/features/manufacturing-intelligence/InspectionPlanSection';
 import { CamTimePanel } from '@/components/features/manufacturing-intelligence/CamTimePanel';
+import { MachineGroupHeader } from '@/components/features/manufacturing-intelligence/MachineGroupHeader';
 import { NcProgramsSection, type ToolpathOverlay } from '@/components/features/manufacturing-intelligence/NcProgramsSection';
 import { NearNetBlankSection } from '@/components/features/manufacturing-intelligence/NearNetBlankSection';
 import { PlasticDfmFindings } from '@/components/features/manufacturing-intelligence/PlasticDfmFindings';
@@ -187,6 +188,7 @@ import { useMachiningNeed } from '@/lib/api/hooks/useFeatureTolerances';
 import { useMHRPickerRows, useMHRRecord, useMHRRegions } from '@/lib/api/hooks/useMHR';
 import { camPlanOf, partSetupSeconds } from '@/lib/cam/nc-programs';
 import { routeMachineDrift } from '@/lib/costing/applied-route';
+import { machineRuns } from '@/lib/costing/machine-runs';
 import { isMultiSpindleItem } from '@/lib/costing/multi-spindle-view';
 import { isRollFormingItem } from '@/lib/costing/roll-forming-view';
 import { isStockMachiningItem } from '@/lib/costing/stock-machining-view';
@@ -258,8 +260,12 @@ const VENDORS_TAB_SHOWN = isRightTabShown('vendor_network');
 // actually does the work) first, then the row's own saved catalog values
 // (process_group, category, and process_route — which for Machining is the
 // machine category). A level with no real value is omitted, never guessed.
-function ProcessHierarchyLabel({ proc }: {
+//
+// `part`: under a machine's header (MachineGroupHeader) the chain is split in two so the machine is named once: the header states
+// 'machine' (Process › Category), each of its rows 'operation' (the operation, or the last level a line has). 'all' is the whole chain.
+function ProcessHierarchyLabel({ proc, part = 'all' }: {
   proc: { processGroup?: string | null; category?: string | null; processRoute?: string | null; operation?: string | null; mhrId?: string | null; machineId?: string | null };
+  part?: 'all' | 'machine' | 'operation';
 }) {
   const mhrId = proc.mhrId || proc.machineId || '';
   const { data: machine } = useMHRRecord(mhrId, { enabled: !!mhrId });
@@ -270,8 +276,12 @@ function ProcessHierarchyLabel({ proc }: {
   const operation = proc.operation || '';
   // A level identical to the one before it says nothing new (a casting line's
   // saved operation is its own process name, equal to its category): shown once.
-  const levels = [group, category, operation].filter(Boolean)
+  const chain = [group, category, operation].filter(Boolean)
     .filter((lvl, i, all) => i === 0 || lvl.toLowerCase() !== all[i - 1]!.toLowerCase());
+  const machineLevels = [group, category].filter(Boolean);
+  const levels = part === 'machine' ? (machineLevels.length > 0 ? machineLevels : chain)
+    : part === 'operation' ? chain.slice(-1)
+      : chain;
   if (levels.length === 0) return <>Process</>;
   return (
     <>
@@ -1056,7 +1066,30 @@ function CostSummaryTab({
           .map((r): Row => ({ key: `stored:${String(r.item.id)}`, kind: 'stored', proc: r.item, opNbr: r.opNbr }));
 
 
-        return rows.map((row) => {
+        // The rows next to each other that one machine makes sit under one header that names the machine once, with what they take
+        // together (lib/costing/machine-runs.ts). A row of a machine with one row, or with no machine, is listed as it always was.
+        // What this list reads of a saved row to find its machine and to name it.
+        type SavedRow = Parameters<typeof ProcessHierarchyLabel>[0]['proc'] & Parameters<typeof machineDisplayLabel>[0]
+          & { id: string | number; machineClass?: string | null };
+        const savedOf = (r: Row): SavedRow => r.proc as SavedRow;
+        const runs = machineRuns(rows.map((r) => savedOf(r).mhrId ?? null));
+        // How many times the part is held for each line, as its engine line states it (step-setups.ts): the applied route's machines.
+        const routeMachines = appliedRoute?.setupsByMachine ?? cost?.setupsByMachine;
+        const heldOf = rows.map((r) => stepSetups(storedLineById.get(String(savedOf(r).id))?.matchedEngineLine ?? undefined, routeMachines));
+        // A machine's setups for the whole part, as the route states them (setupsByMachine): said on its header. Each row keeps its own.
+        const machineSetupsOf = (start: number, size: number): string | null => {
+          for (const r of rows.slice(start, start + size)) {
+            const line = storedLineById.get(String(savedOf(r).id))?.matchedEngineLine;
+            const machineClass = line?.machineClass ?? savedOf(r).machineClass;
+            const machine = (routeMachines ?? []).find((m) => m.machineClass === machineClass);
+            if (machine) return fmtSetups(machine.setups);
+          }
+          return null;
+        };
+
+        const listed = rows.map((row, rowAt) => {
+          const run = runs[rowAt];
+          const inGroup = (run?.size ?? 1) > 1;
           // The saved row's REAL op number, never a render-position relabel —
           // the previous (rowIdx + 1) * 10 printed 40 next to an operation
           // stored as op 10, so the Cost tab and the Process tree disagreed
@@ -1129,10 +1162,15 @@ function CostSummaryTab({
         // unconditionally can only ever match what's already displayed.
         const procCost     = (setupPerPart + cyclePerPart + otherPerPart) * (1 + scrap / 100) * fromUsd;
         const cycleMin     = cycleSec ? formatCycleMin(cycleSec / 60) : null;
-        // How many times the part is held for this line, as its engine line states it (step-setups.ts): the applied route's machines.
-        const held         = stepSetups(matchedEngineLine, appliedRoute?.setupsByMachine ?? cost?.setupsByMachine);
+        const held         = heldOf[rowAt] ?? null;
         const isExpanded   = expandedProcs.has(`stored:${proc.id}`);
-        return (
+        // What the row says under its name: the machine (its header says it where it has one), the cycle, the setups.
+        const rowFacts: { key: string; node: ReactNode }[] = [
+          ...(inGroup ? [] : [{ key: 'machine', node: <span className="truncate">{liveMachineName ?? machineDisplayLabel(proc)}</span> }]),
+          ...(cycleMin ? [{ key: 'cycle', node: <span>{cycleMin}</span> }] : []),
+          ...(held ? [{ key: 'setups', node: <span data-testid="line-setups" title={held.why}>{held.text}</span> }] : []),
+        ];
+        const node = (
           <div key={proc.id} className="group/storedrow">
             {/* Row header — click to expand */}
             <div className="flex items-stretch border-b border-border/20 hover:bg-muted/10 transition-colors">
@@ -1150,13 +1188,13 @@ function CostSummaryTab({
                           level (a manually-added line leaves operation blank, an
                           engine line may leave category blank; showing only one
                           level hid which of the three it was). */}
-                      {isExpanded ? '▾' : '▸'} <ProcessHierarchyLabel proc={proc} />
+                      {isExpanded ? '▾' : '▸'} <ProcessHierarchyLabel proc={proc} part={inGroup ? 'operation' : 'all'} />
                     </span>
                   </div>
                   <div className="text-xs text-muted-foreground mt-0.5 flex items-center gap-1.5 flex-wrap pl-[26px]">
-                    <span className="truncate">{liveMachineName ?? machineDisplayLabel(proc)}</span>
-                    {cycleMin && <span>· {cycleMin}</span>}
-                    {held && <span data-testid="line-setups" title={held.why}>· {held.text}</span>}
+                    {rowFacts.map((fact, factAt) => (
+                      <Fragment key={fact.key}>{factAt > 0 && <span aria-hidden>·</span>}{fact.node}</Fragment>
+                    ))}
                     {calculatorChanged && (
                       <span
                         className="rounded bg-amber-500/10 px-1.5 py-px text-[10px] font-medium text-amber-700 dark:text-amber-300"
@@ -1497,6 +1535,32 @@ function CostSummaryTab({
             )}
           </div>
         );
+        return { node, cost: procCost, cycleSec, machineName: liveMachineName ?? machineDisplayLabel(savedOf(row)) };
+        });
+
+        return listed.flatMap((entry, rowAt) => {
+          const run = runs[rowAt];
+          if (!run || run.size < 2) return [entry.node];
+          if (run.start !== rowAt) return [];                 // drawn with its run's first row
+          const members = listed.slice(run.start, run.start + run.size);
+          const cost = members.reduce((sum, m) => sum + m.cost, 0);
+          const seconds = members.reduce((sum, m) => sum + m.cycleSec, 0);
+          const first = rows[rowAt];
+          if (!first) return [entry.node];
+          return [(
+            <div key={`machine:${first.key}`} role="group" aria-label={`${entry.machineName}: ${String(run.size)} operations`}>
+              <MachineGroupHeader
+                label={<ProcessHierarchyLabel proc={savedOf(first)} part="machine" />}
+                machineName={entry.machineName}
+                operations={run.size}
+                time={seconds > 0 ? formatCycleMin(seconds / 60) : null}
+                setups={machineSetupsOf(run.start, run.size)}
+                cost={fmtL(cost)}
+                share={grandTotal > 0 ? ((cost / grandTotal) * 100).toFixed(1) : '0.0'}
+              />
+              <div className="ml-2 border-l-2 border-border/60">{members.map((m) => m.node)}</div>
+            </div>
+          )];
         });
       })()}
 
