@@ -12,7 +12,7 @@ export function ConciseNote({ text, className, as: Tag = 'p' }: { text: string; 
     <Tag className={className} title={rest && !open ? text : undefined}>
       {open || !rest ? text : lead}
       {rest && (
-        <button type="button" className="ml-1 underline underline-offset-2 opacity-70 hover:opacity-100" onClick={() => { setOpen(!open); }}>
+        <button type="button" aria-expanded={open} className="ml-1 underline underline-offset-2 hover:text-foreground" onClick={() => { setOpen(!open); }}>
           {open ? 'less' : 'more'}
         </button>
       )}
