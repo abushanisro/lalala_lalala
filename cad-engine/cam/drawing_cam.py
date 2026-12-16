@@ -24,9 +24,10 @@ import numpy as np
 from cam.generate import (AP_MAX_MM, ASSUMED_SPINDLE_KW, CLEARANCE_MM, CUTTING, END_MILLS, FINISH_FZ, LEAVE_XY_MM, LEAVE_Z_MM,
                           MAX_LEVELS, RIGID_TAP_MAX_RPM, SPINDLE_EFFICIENCY, STOCK_SIDE_MM, STOCK_TOP_MM, UNIT_POWER_KW_MIN_CM3,
                           Hole, Op, Planner, Thread, Tool, _by_diameter, _corner_paths, _cut_paths, _emit, _facing, _near, _rest,
-                          _retract, _rings, _rough_cutter, _shapely, _tap_depth)
+                          _retract, _rings, _rough_cutter, _shapely, _stated, _tap_depth)
+from cam.catalog import CENTER_DRILLING, CORNER_PICKING, DRILLING, GENERAL_MILL_FINISHING, PECKING, REAMING, ROUGH_MILLING, TAPPING
 
-VERSION = "cam-draw-3"            # 3: a pocket or slot drawn many times is planned once and copied to each place (a pattern), and a
+VERSION = "cam-draw-4"            # 4: each operation states which catalog operation it is (cam/catalog.py). 3: a pocket or slot drawn many times is planned once and copied to each place (a pattern), and a
 #                                    face's features no longer overlap in the plan; 2: a slot and a round pocket (a bore) are cut
 DRAWING_BANNER = "(ESTIMATED FROM THE 2D DRAWING - FEATURE POSITIONS ASSUMED - NOT FOR A MACHINE)"
 
@@ -344,7 +345,7 @@ def _plan_face(fp: FacePlan, feats: List[Feature], planner: Planner, cut: Dict[s
                             *floors}, reverse=True) if d_corner else []
     stock = fp.stock
 
-    rough = Op(planner.tool("end", d_rough), "ROUGH Z-LEVEL")
+    rough = Op(planner.tool("end", d_rough), "ROUGH Z-LEVEL", ROUGH_MILLING)
     r = d_rough / 2.0
     pos = np.array([-r - 5.0, -r - 5.0])
     prev, prev_block = 0.0, shapely.Polygon()
@@ -357,7 +358,7 @@ def _plan_face(fp: FacePlan, feats: List[Feature], planner: Planner, cut: Dict[s
     _retract(rough, safe)
     ops.append(rough)
 
-    rest = Op(planner.tool("end", d_finish), "REST ROUGH Z-LEVEL")
+    rest = Op(planner.tool("end", d_finish), "REST ROUGH Z-LEVEL", ROUGH_MILLING)
     ap_rest = min(cut["ap"] * d_finish, AP_MAX_MM)
     pos = np.array([-5.0, -5.0])
     prev, prev_sh = 0.0, shapely.Polygon()
@@ -373,7 +374,7 @@ def _plan_face(fp: FacePlan, feats: List[Feature], planner: Planner, cut: Dict[s
     _retract(rest, safe)
     ops.append(rest)
 
-    fin = Op(planner.tool("finish", d_finish), "FINISH WALLS AND FLOORS")
+    fin = Op(planner.tool("finish", d_finish), "FINISH WALLS AND FLOORS", GENERAL_MILL_FINISHING)
     pos = np.array([-rf - 5.0, -rf - 5.0])
     for z in walls:
         sh = shadow(z)
@@ -391,7 +392,7 @@ def _plan_face(fp: FacePlan, feats: List[Feature], planner: Planner, cut: Dict[s
     _retract(fin, safe)
     ops.append(fin)
     if d_corner:
-        corners = Op(planner.tool("finish", d_corner), "REST FINISH CORNERS")
+        corners = Op(planner.tool("finish", d_corner), "REST FINISH CORNERS", CORNER_PICKING)
         pos = np.array([-5.0, -5.0])
         for z in corner_levels:
             sh = shadow(z)
@@ -432,17 +433,22 @@ def _drill_ops(placed: List[Placed], planner: Planner, safe: float, info: Dict[s
     if not placed:
         return []
     order = _nearest(placed)
-    spot = Op(planner.tool("spot", 10.0), "SPOT DRILL")
+    spot = Op(planner.tool("spot", 10.0), "SPOT DRILL", CENTER_DRILLING)
     ops = [spot]
     for p in order:
         f = p.feature
         spot.moves.append(("drill", p.centre[0], p.centre[1], 0.0, -min(max(f.diameter, f.thread.nominal if f.thread else 0.0), 10.0) / 2.0,
                            0.0, safe))
     for size in sorted({_drill_of(p.feature) for p in order}):
-        op = Op(planner.tool("drill", size), f"DRILL D{size:g}")
+        op = Op(planner.tool("drill", size), f"DRILL D{size:g}", DRILLING)
+        pecked: List[bool] = []
         for p in [p for p in order if _drill_of(p.feature) == size]:
             depth = p.depth + (BREAKTHROUGH_MM if p.through else 0.0)
+            pecked.append(depth > 3.0 * size)
             op.moves.append(("drill", p.centre[0], p.centre[1], 0.0, -depth, round(size, 3) if depth > 3.0 * size else 0.0, safe))
+        # Every hole of it deeper than 3 x the drill: the operation is the catalog's peck drilling (as the model's planner states it).
+        if pecked and all(pecked):
+            op.operation = PECKING
         ops.append(op)
     info["drilled"] = len(order)
     reamed = [p for p in order if p.feature.ream]
@@ -454,14 +460,14 @@ def _drill_ops(placed: List[Placed], planner: Planner, safe: float, info: Dict[s
         tool = Tool(len(planner.tools) + 1, "drill", d, 6, f"REAMER D{d:g}", rpm, feed, feed, vc=round(rpm * math.pi * d / 1000.0, 1),
                     fz=round(per_rev / 6.0, 3))
         planner.tools[f"ream{d:g}"] = tool
-        op = Op(tool, f"REAM D{d:g}")
+        op = Op(tool, f"REAM D{d:g}", REAMING)
         for p in [p for p in reamed if p.feature.diameter == d]:
             op.moves.append(("drill", p.centre[0], p.centre[1], 0.0, -p.depth - (BREAKTHROUGH_MM if p.through else 0.0), 0.0, safe, "ream"))
         ops.append(op)
     info["reamed"] = len(reamed)
     threads = {p.feature.thread.size: p.feature.thread for p in order if p.feature.thread}
     for t in sorted(threads.values(), key=lambda t: (t.nominal, t.pitch)):
-        op = Op(planner.tool("tap", t.nominal, t.pitch, f"TAP {t.size}"), f"TAP {t.size}")
+        op = Op(planner.tool("tap", t.nominal, t.pitch, f"TAP {t.size}"), f"TAP {t.size}", TAPPING)
         for p in [p for p in order if p.feature.thread is not None and p.feature.thread.size == t.size]:
             h = Hole(np.zeros(3), np.zeros(3), p.depth, p.feature.diameter, p.through, BREAKTHROUGH_MM, t)
             op.moves.append(("drill", p.centre[0], p.centre[1], 0.0, -_tap_depth(h, t), 0.0, safe, "tap"))
@@ -574,7 +580,7 @@ def generate_from_drawing(form: Dict[str, Any], features: List[Dict[str, Any]], 
         n += 1
         title = ("SETUP 1 - TOP" if top else "SETUP 2 - BOTTOM, FLIPPED" if name == "bottom" else f"SETUP {n} - SIDE {name.upper()}")
         programs.append({"name": title, "frame": name, "axis": FACE_AXIS[name],
-                         "gcode": _emit(n, title, None, ops, lambda x, y, z: (x, y, z), DRAWING_BANNER)})
+                         "gcode": _emit(n, title, None, ops, lambda x, y, z: (x, y, z), DRAWING_BANNER), "operations": _stated(ops)})
     assumptions += notes
     assumptions.append(f"the top setup cuts the part's outside to its full {H:g} mm height, as for a model")
 
@@ -634,7 +640,7 @@ def _pattern_ops(face: str, f: Feature, places: List[Placed], thick: float, plan
     for op in one_ops:
         if not op.moves:
             continue
-        copy = Op(op.tool, f"{op.label} - PATTERN x{len(ordered)}")
+        copy = Op(op.tool, f"{op.label} - PATTERN x{len(ordered)}", op.operation)
         for p, quarter in zip(ordered, turned):
             copy.moves.extend(moved(m, p.centre, quarter) for m in op.moves)
         ops.append(copy)

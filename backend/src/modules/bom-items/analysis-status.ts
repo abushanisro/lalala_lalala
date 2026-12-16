@@ -136,9 +136,12 @@ export function camRequired(family: string | null | undefined, processGroup: str
  * cam-gen-21: the same plans, made sooner (a housing of 1,900 faces: 169 s to 139 s, its programs byte for byte the same): the planner
  * asks the solid about a point once, and works a face's normals and a pass's thinning in plain arithmetic. The version steps because
  * the planner's code changed; a part's programs are planned again once and come out as they were.
+ * cam-gen-22: each operation of a generated program states which operation of the machining catalog it is and the faces of the model
+ * it cuts (cad-engine cam/catalog.py), kept with the program (result.generated.operations). The paths are the same; programs kept
+ * before it state neither, so a part's programs are planned again once.
  * The engine's cam/planner.lock.json ties each planner's version to its code, and a test here keeps this one equal to the engine's.
  */
-export const CAM_PLANNING_VERSION = 'cam-gen-21';
+export const CAM_PLANNING_VERSION = 'cam-gen-22';
 
 /** What a part's CAM programs are generated from. Programs kept with another one are stale: the next run generates them again. */
 export function camFingerprint(item: {

@@ -65,7 +65,10 @@ const GENERATION = {
   version: 'cam-gen-1', material_group: 'aluminium', tools: [{ number: 1 }], stock_mm: [104, 84, 33],
   volumes_mm3: { stock: 1, part: 1, to_remove: 1, reached: 1 }, unreached_pct: 2.5, holes: { drilled: 5, found: 5 },
   assumptions: ['cutting data for aluminium'], warnings: ['threads are not modelled'],
-  programs: [{ name: 'SETUP 1 - TOP', frame: 'top', gcode: '%\nO0001\n%\n' }, { name: 'SETUP 2 - BOTTOM, FLIPPED', frame: 'bottom', gcode: '%\nO0002\n%\n' }],
+  programs: [
+    { name: 'SETUP 1 - TOP', frame: 'top', gcode: '%\nO0001\n%\n', operations: [{ operation: 'Rough Milling', faces: [] }, { operation: 'Drilling', faces: [4, 6] }] },
+    { name: 'SETUP 2 - BOTTOM, FLIPPED', frame: 'bottom', gcode: '%\nO0002\n%\n' },
+  ],
 };
 const input = { id: 'item-1', userId: 'user-1', organizationId: 'org-1', token: 'token' };
 
@@ -89,6 +92,9 @@ describe('NC programs generated from a part\'s 3D model', () => {
     const inserts = writes.filter((w) => w.op === 'insert').map((w) => w.value as { file_name: string; result: { generated: Record<string, unknown> } });
     expect(inserts.map((r) => r.file_name)).toEqual([`${GENERATED_PREFIX}1-top.nc`, `${GENERATED_PREFIX}2-bottom-flipped.nc`]);
     expect(inserts[0].result.generated).toMatchObject({ setup: 'SETUP 1 - TOP', setupIndex: 1, setups: 2, materialGroup: 'aluminium', unreachedPct: 2.5 });
+    // What the planner states of each operation is kept with its own program; a program that states none keeps none.
+    expect(inserts[0].result.generated).toMatchObject({ operations: [{ operation: 'Rough Milling', faces: [] }, { operation: 'Drilling', faces: [4, 6] }] });
+    expect(inserts[1].result.generated).toMatchObject({ operations: null });
     expect(inserts[0].result.generated.assumptions).toContain("spindle held to Test Mill's 8,000 rpm (machine record: spindle_speed_rpm)");
     expect(kept).toHaveLength(2);
   });

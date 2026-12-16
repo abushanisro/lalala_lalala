@@ -218,6 +218,44 @@ describe('the CAM time sets the milled part\'s machining cost on every capable m
       .some((l) => l.process === 'Not cut by the CAM programs')).toBe(false);
   });
 
+  it('reads what the planner states of each operation: the catalog operation it is and the model faces it cuts', () => {
+    const p = program('model-setup-1.nc', 600, [['ROUGH Z-LEVEL - END MILL D25', 400], ['SPOT DRILL', 20, 4], ['DRILL D8 LONG 4XD', 180, 4]]);
+    resultOf(p).generated = { operations: [
+      { operation: 'Rough Milling', faces: [] }, { operation: 'Center Drilling', faces: [7, 9, 11, 13] }, { operation: 'Pecking', faces: [7, 9, 11, 13] },
+    ] };
+    const cam = must(camTimeOf([p]), 'the CAM time');
+    expect(cam.operations.map((o) => [o.name, o.operation, o.faceIds])).toEqual([
+      ['ROUGH Z-LEVEL - END MILL D25', 'Rough Milling', []], ['SPOT DRILL', 'Center Drilling', [7, 9, 11, 13]], ['DRILL D8 LONG 4XD', 'Pecking', [7, 9, 11, 13]],
+    ]);
+    // The line the cost lists it under carries both.
+    const mill = must(computeMillingCostSummary(input(1000, cam), '3_axis_mill' as MachineClassId).processLines.find((l) => l.camTime && l.process !== 'Drilling'), 'the milling line');
+    expect(mill.camTime?.operations.map((o) => o.operation)).toEqual(['Rough Milling']);
+  });
+
+  it('a milled estimate carries the catalog operation its planner states; a name that is not the catalog\'s is not taken', () => {
+    const p = program('model-setup-1.nc', 600, [['ROUGH', 600]]);
+    resultOf(p).generated = { estimated: [
+      { what: 'inside corners the D4 corner cutter cannot reach', minutes: 2, process: 'mill', basis: 'x', operation: 'Corner Picking' },
+      { what: '3 rounds that no edge tool reaches', minutes: 1, process: 'mill', basis: 'x', operation: 'Polishing' },
+      { what: 'corners burned', minutes: 4, process: 'edm', basis: 'x' },
+    ] as unknown as NonNullable<NonNullable<StoredNcProgram['result']>['generated']>['estimated'] };
+    expect(must(camTimeOf([p]), 'the CAM time').estimated.map((e) => e.operation)).toEqual(['Corner Picking', undefined, undefined]);
+  });
+
+  it('takes nothing from a list that is not this program\'s, a name that is not the catalog\'s, or a program that states none', () => {
+    const p = program('model-setup-1.nc', 600, [['ROUGH', 400], ['DRILL D8', 200, 4]]);
+    // One entry short: not this program's operations.
+    resultOf(p).generated = { operations: [{ operation: 'Rough Milling', faces: [] }] };
+    expect(must(camTimeOf([p]), 'the CAM time').operations.map((o) => o.operation)).toEqual([undefined, undefined]);
+    // A name the catalog does not have is not taken; a face that is no face number is dropped.
+    resultOf(p).generated = { operations: [{ operation: 'Hogging', faces: [3] }, { operation: 'Drilling', faces: [4, -1, 2.5] }] };
+    expect(must(camTimeOf([p]), 'the CAM time').operations.map((o) => [o.operation, o.faceIds])).toEqual([[null, [3]], ['Drilling', [4]]]);
+    // The shop's own program, and one generated before operations were stated: neither field.
+    const shop = must(camTimeOf([program('shop.nc', 600, [['ROUGH', 600]])]), 'the shop CAM time').operations[0];
+    expect(shop).not.toHaveProperty('operation');
+    expect(shop).not.toHaveProperty('faceIds');
+  });
+
   it('says the side each generated setup is cut from, and none when a setup does not state its own', () => {
     const top = program('model-setup-1.nc', 600, [['ROUGH', 600]]);
     const side = program('model-setup-2.nc', 60, [['DRILL', 60]]);

@@ -556,10 +556,13 @@ export interface ProcessLineCost {
     /**
      * `cutSec`: of the operation's time, the seconds its tool is at feed. `tool`: the tool it is cut with, as the program's generation
      * lists it; null for the shop's own program, which names none. The line's tool wear is these tools', each for its seconds at feed.
+     * `operation`: the machining catalog's operation it is, as its planner states it (costing/cam/cam-time.ts CAM_CATALOG_OPERATIONS);
+     * `faceIds`: the model's faces it cuts, where the planner states them. Absent for a program that states neither.
      */
     operations: Array<{
       name: string; program: string; timeSec: number; holes: number;
       cutSec?: number; tool?: { kind: string; label: string; diameterMm: number | null; teeth: number | null } | null;
+      operation?: string; faceIds?: number[];
     }>;
     /** The calculators' time for the same line, for comparison (min); null when they had none. */
     calculatorMin: number | null;

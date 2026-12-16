@@ -54,10 +54,12 @@ from typing import Any, Callable, Dict, Iterable, Iterator, List, Optional, Sequ
 
 import numpy as np
 
+from cam.catalog import (CENTER_DRILLING, CHAMFER_MILLING, CONTOURING, CORNER_PICKING, DRILLING, FACING, FINISH_BORING,
+                         FINISH_DOVETAIL_MILLING, GENERAL_MILL_FINISHING, PECKING, REAMING, ROUGH_BORING, ROUGH_MILLING, ROUNDING, TAPPING)
 from cam.undercut_groove import CUT_EFFICIENCY, DOVETAIL_MILLS, cutter_paths, dovetail_cutter, feed_per_tooth, passes_a_side, tool_direction
 from machining.undercut_groove import ModelFaces, find_undercut_grooves, floor_directions
 
-VERSION = "cam-gen-21"  # 21: the same plans, made sooner: a point is asked of the solid once, a face's normals and a pass's thinning are plain arithmetic
+VERSION = "cam-gen-22"  # 22: each operation states which catalog operation it is and the faces of the model it cuts
 
 # Practical metric cutting data for solid carbide end mills, carbide drills, an indexable face mill and machine taps, by material group,
 # from tool makers' published speed and feed tables (Haas Tooling metric sheets by ISO / VDI 3323 material group; Helical HVTI-6 for
@@ -233,8 +235,15 @@ class Tool:
 class Op:
     tool: Tool
     label: str
+    # The machining catalog's operation it is (cam/catalog.py), stated by the strategy that plans it: what the part's cost lists it
+    # under. It has no default: an operation cannot be planned without saying what it is.
+    operation: str
     # ("rapid"|"feed", x, y, z, feed[, spindle share]) in the setup's top-frame coordinates, or ("drill", x, y, z_entry, z_bottom, peck)
     moves: List[Tuple] = field(default_factory=list)
+    # The model's faces it cuts, each by its place in the model (the order a face explorer visits them, from 0, as the part's analysis
+    # numbers them): a hole's wall, a 3D surface, an edge, a groove's faces. Empty where the operation is of no one face (roughing the
+    # stock away, finishing the walls and floors a level at a time).
+    faces: set = field(default_factory=set)
 
 
 @dataclass
@@ -266,6 +275,7 @@ class Hole:
     through: bool
     breakthrough: float = 0.0   # how far past a through hole's far end the drill may go and stay out of the material
     thread: Optional[Thread] = None
+    faces: Tuple[int, ...] = ()  # its wall's faces, each by its place in the model (as an operation's `faces`)
 
     @property
     def drill(self) -> float:
@@ -399,6 +409,7 @@ def find_holes(shape: Any, directions: Sequence[np.ndarray], outside: Optional[_
     from OCC.Core.TopExp import TopExp_Explorer  # type: ignore
     from OCC.Core.TopoDS import topods  # type: ignore
 
+    number_of = _face_number(shape)
     groups: Dict[Tuple, Dict[str, Any]] = {}
     skew = 0
     exp = TopExp_Explorer(shape, TopAbs_FACE)
@@ -425,21 +436,23 @@ def find_holes(shape: Any, directions: Sequence[np.ndarray], outside: Optional[_
         key = (tuple(np.round(axis, 4)), tuple(np.round(foot, 2)), round(cyl.Radius(), 3))
         g = groups.setdefault(key, {"axis": axis, "foot": foot, "r": cyl.Radius(), "spans": []})
         base = float(np.dot(o, axis))
-        g["spans"].append((base + v0, base + v1, u1 - u0))
+        g["spans"].append((base + v0, base + v1, u1 - u0, number_of(face)))
 
     # Coaxial faces of one diameter are one hole only where they meet: two holes on one axis line (a bore each side of a web) stay two.
     pieces: List[Dict[str, Any]] = []
     for g in groups.values():
         spans = sorted(g["spans"])
-        lo, hi, swept = spans[0][0], spans[0][1], 0.0
-        for a, b, turn in [*spans, (math.inf, math.inf, 0.0)]:
+        lo, hi, swept, wall = spans[0][0], spans[0][1], 0.0, []
+        for a, b, turn, number in [*spans, (math.inf, math.inf, 0.0, -1)]:
             if a > hi + 0.05:
                 # Its wall goes more than half a turn round the axis, on average along it: else a slot's rounded end.
                 if swept > (math.pi + 1e-3) * (hi - lo):
-                    pieces.append({**g, "lo": lo, "hi": hi})
-                lo, hi, swept = a, b, 0.0
+                    pieces.append({**g, "lo": lo, "hi": hi, "faces": tuple(sorted(wall))})
+                lo, hi, swept, wall = a, b, 0.0, []
             hi = max(hi, b)
             swept += turn * (b - a) if math.isfinite(a) else 0.0
+            if number >= 0:
+                wall.append(number)
 
     holes: List[Hole] = []
     for g in pieces:
@@ -477,9 +490,9 @@ def find_holes(shape: Any, directions: Sequence[np.ndarray], outside: Optional[_
 
         into = angled if is_angled and angled is not None else holes
         if open_top and reach(top, axis):
-            into.append(Hole(axis, top, hi - lo, diameter, through, past(bottom, -axis) if through else 0.0))
+            into.append(Hole(axis, top, hi - lo, diameter, through, past(bottom, -axis) if through else 0.0, faces=g["faces"]))
         elif open_bottom and reach(bottom, -axis):
-            into.append(Hole(-axis, bottom, hi - lo, diameter, through, past(top, axis) if through else 0.0))
+            into.append(Hole(-axis, bottom, hi - lo, diameter, through, past(top, axis) if through else 0.0, faces=g["faces"]))
         elif not is_angled:
             unreachable += 1
     return holes, skew, unreachable
@@ -1159,6 +1172,14 @@ def _approach(frame: Frame) -> List[float]:
     return [round(float(v), 6) for v in frame.axes[2]]
 
 
+def _stated(ops: Sequence[Op]) -> List[Dict[str, Any]]:
+    """
+    What each operation of a program is, in the order the program runs them (the ones that move, as _emit writes them: a program's
+    n-th tool call is its n-th entry here): the machining catalog's operation, and the model's faces it cuts where it is of faces.
+    """
+    return [{"operation": op.operation, "faces": sorted(op.faces)} for op in ops if op.moves]
+
+
 def _emit(number: int, title: str, frame: Optional[Frame], ops: List[Op], to_setup, banner: str = MODEL_BANNER) -> str:
     """
     Fanuc-style G-code of one setup. `to_setup` maps a planning point (x, y, z) to the setup's own coordinates. `frame` None: the program
@@ -1452,6 +1473,7 @@ def generate(shape: Any, material: str = "steel", max_rpm: float = 12000.0, max_
     groove_dirs += [n for n in floor_directions(shape) if not any(float(n @ v) > 0.9995 for v in groove_dirs)]
     grooves = find_undercut_grooves(shape, groove_dirs)
     in_groove = _numbered_faces(shape, {f for g in grooves for f in g.faces})
+    face_no = _face_number(shape).of       # the faces an operation cuts are stated by their numbers in the model
     # What the lathe makes that is no surface of revolution (the flanks of a thread it turns): its work, as a turned face is.
     lathe_made = _numbered_faces(shape, {int(f) for f in (turned or {}).get("faces", ())})
     inside_corners = [c for c in _inside_corners(shape, z_axis, {round(h.diameter / 2, 3) for h in holes} | lathe_radii, outside)
@@ -1520,7 +1542,7 @@ def generate(shape: Any, material: str = "steel", max_rpm: float = 12000.0, max_
     def roughing_op(ops: Dict[float, Op], d: float, title: str) -> Op:
         if d not in ops:
             ops[d] = Op(planner.tool("end", d, label="" if d in END_MILLS else f"INDEXABLE END MILL D{d:g}"),
-                        title if d == d_rough else f"{title} - LONG REACH D{d:g}")
+                        title if d == d_rough else f"{title} - LONG REACH D{d:g}", ROUGH_MILLING)
         return ops[d]
 
     corners_left = 0                 # corner-cleaning levels no corner cutter reaches from either setup
@@ -1528,7 +1550,7 @@ def generate(shape: Any, material: str = "steel", max_rpm: float = 12000.0, max_
 
     def finishing_op(ops: Dict[float, Op], d: float, title: str) -> Op:
         if d not in ops:
-            ops[d] = Op(planner.tool("finish", d), title if d == d_finish else f"{title} - LONG REACH D{d:g}")
+            ops[d] = Op(planner.tool("finish", d), title if d == d_finish else f"{title} - LONG REACH D{d:g}", GENERAL_MILL_FINISHING)
         return ops[d]
 
     def cut_groups(op: Op, groups: List[Tuple[int, List[np.ndarray]]], z: float, slab_from: float, safe: float, up: float,
@@ -1733,7 +1755,7 @@ def generate(shape: Any, material: str = "steel", max_rpm: float = 12000.0, max_
         prev, prev_sh = cut_z, sh
     rest_pos: Dict[float, np.ndarray] = {}
     for d, z, groups, z_from, above_sh in rest_paths:
-        op = rests.get(d) or Op(planner.tool("end", d), "REST ROUGH Z-LEVEL" + ("" if d == d_finish else f" - D{d:g}"))
+        op = rests.get(d) or Op(planner.tool("end", d), "REST ROUGH Z-LEVEL" + ("" if d == d_finish else f" - D{d:g}"), ROUGH_MILLING)
         rests[d] = op
         rest_pos[d] = cut_groups(op, groups, z, z_from, safe_top, 1.0, above_sh.buffer(d / 2.0 + LEAVE_XY_MM * 0.5),
                                  rest_pos.get(d, np.array([-5.0, -5.0])))
@@ -1769,7 +1791,7 @@ def generate(shape: Any, material: str = "steel", max_rpm: float = 12000.0, max_
         ops1.append(fins[d])
     corners_far: List[Tuple[float, List[np.ndarray]]] = []    # corner passes the top cannot reach: the bottom's to try
     if d_corner:
-        corners = Op(planner.tool("finish", d_corner), "REST FINISH CORNERS")
+        corners = Op(planner.tool("finish", d_corner), "REST FINISH CORNERS", CORNER_PICKING)
         pos = np.array([-5.0, -5.0])
         for z in corner_levels:
             sh = shadow_top(z)
@@ -1801,7 +1823,7 @@ def generate(shape: Any, material: str = "steel", max_rpm: float = 12000.0, max_
     prev_block = prev_sh = shapely.Polygon()
     fins2: Dict[float, Op] = {}
     fin2_pos: Dict[float, np.ndarray] = {}
-    corners2 = Op(planner.tool("finish", d_corner), "REST FINISH CORNERS FROM THE BOTTOM") if d_corner else None
+    corners2 = Op(planner.tool("finish", d_corner), "REST FINISH CORNERS FROM THE BOTTOM", CORNER_PICKING) if d_corner else None
     corners2_paths: List[Tuple[float, List[Tuple[int, List[np.ndarray]]]]] = []
 
     def hidden_at(z: float, slab_low: Optional[float] = None) -> Any:
@@ -1861,7 +1883,7 @@ def generate(shape: Any, material: str = "steel", max_rpm: float = 12000.0, max_
         prev, prev_sh = z, sh
     rest_pos = {}
     for d, z, groups, z_from, below_sh in rest2_paths:
-        op = rests2.get(d) or Op(planner.tool("end", d), "REST ROUGH FROM THE BOTTOM Z-LEVEL" + ("" if d == d_finish else f" - D{d:g}"))
+        op = rests2.get(d) or Op(planner.tool("end", d), "REST ROUGH FROM THE BOTTOM Z-LEVEL" + ("" if d == d_finish else f" - D{d:g}"), ROUGH_MILLING)
         rests2[d] = op
         rest_pos[d] = cut_groups(op, groups, z, z_from, safe_bottom, -1.0, below_sh.buffer(d / 2.0 + LEAVE_XY_MM * 0.5),
                                  rest_pos.get(d, np.array([-5.0, -5.0])))
@@ -1962,8 +1984,10 @@ def generate(shape: Any, material: str = "steel", max_rpm: float = 12000.0, max_
         fine = [h for h in hs if id(h) in precise]
         for size in sorted({round(h.diameter, 3) for h in fine}):
             kind = "ream" if size <= REAM_MAX_MM else "bore"
-            op = Op(planner.tool(kind, size), f"REAM D{size:g}" if kind == "ream" else f"FINE BORE D{size:g}")
+            op = Op(planner.tool(kind, size), f"REAM D{size:g}" if kind == "ream" else f"FINE BORE D{size:g}",
+                    REAMING if kind == "ream" else FINISH_BORING)
             for h in _order_holes([h for h in fine if round(h.diameter, 3) == size], plan):
+                op.faces.update(h.faces)
                 p = plan.to_local(h.entry)
                 depth = h.depth + (min(h.breakthrough, 1.0) if h.through else 0.0)
                 op.moves.append(("drill", p[0], p[1], p[2], p[2] + down * depth, 0.0, safe, "ream"))
@@ -1989,10 +2013,11 @@ def generate(shape: Any, material: str = "steel", max_rpm: float = 12000.0, max_
         """The holes' spot, pilot, drill and tap cycles; `down` the way into the material along the plan frame's Z (+1: drilled upwards)."""
         if not hs:
             return []
-        spot = Op(planner.tool("spot", 10.0), "SPOT DRILL")
+        spot = Op(planner.tool("spot", 10.0), "SPOT DRILL", CENTER_DRILLING)
         sizes = sorted({round(drill_d(h), 2) for h in hs})
         ops = [spot]
         for h in _order_holes(hs, plan):
+            spot.faces.update(h.faces)
             p = plan.to_local(h.entry)
             # A tapped hole's spot goes to the thread's major diameter: the 90 degree spot drill leaves the countersink the tap starts in.
             # The entry is the hole's own top: under a countersink, its narrow end. The 90 degree spot drill sunk the hole's radius below
@@ -2008,26 +2033,34 @@ def generate(shape: Any, material: str = "steel", max_rpm: float = 12000.0, max_
             rows = sorted({deep_drill(depth_of(h), drill_d(h))[0] for h in of_size})
             pilots = [h for h in of_size if depth_of(h) >= DEEP_PILOT_XD * drill_d(h)]
             if pilots:
-                op = Op(planner.tool("drill", size), f"PILOT DRILL D{size:g} - 2XD")
+                op = Op(planner.tool("drill", size), f"PILOT DRILL D{size:g} - 2XD", DRILLING)
                 for h in _order_holes(pilots, plan):
+                    op.faces.update(h.faces)
                     p = plan.to_local(h.entry)
                     op.moves.append(("drill", p[0], p[1], p[2], p[2] + down * 2.0 * drill_d(h), 0.0, safe))
                 ops.append(op)
             for row in rows:
                 tool = planner.tool("drill", size, depth_xd=row)
-                op = Op(tool, tool.label)
+                op = Op(tool, tool.label, DRILLING)
+                pecked: List[bool] = []
                 for h in _order_holes([h for h in of_size if deep_drill(depth_of(h), drill_d(h))[0] == row], plan):
+                    op.faces.update(h.faces)
                     p = plan.to_local(h.entry)
                     depth = depth_of(h)
                     peck = round(drill_d(h), 3) if depth > 3.0 * drill_d(h) else 0.0
+                    pecked.append(peck > 0.0)
                     # From a pilot the long drill feeds down to it at rapid-like feed (the cycle's R plane is the pilot's bottom less 1 mm).
                     start = p[2] + down * (2.0 * drill_d(h) - 1.0) if depth >= DEEP_PILOT_XD * drill_d(h) else p[2]
                     op.moves.append(("drill", p[0], p[1], start, p[2] + down * depth, peck, safe))
+                # Every hole of it deeper than 3 x the drill: the operation is the catalog's peck drilling.
+                if pecked and all(pecked):
+                    op.operation = PECKING
                 ops.append(op)
         ops.extend(fine_ops(hs, plan, safe, down))
         for t in sorted({h.thread.size: h.thread for h in hs if h.thread}.values(), key=lambda t: (t.nominal, t.pitch)):
-            op = Op(planner.tool("tap", t.nominal, t.pitch, f"TAP {t.size}"), f"TAP {t.size}")
+            op = Op(planner.tool("tap", t.nominal, t.pitch, f"TAP {t.size}"), f"TAP {t.size}", TAPPING)
             for h in _order_holes([h for h in hs if h.thread is t], plan):
+                op.faces.update(h.faces)
                 p = plan.to_local(h.entry)
                 op.moves.append(("drill", p[0], p[1], p[2], p[2] + down * _tap_depth(h, t), 0.0, safe, "tap"))
             ops.append(op)
@@ -2112,7 +2145,7 @@ def generate(shape: Any, material: str = "steel", max_rpm: float = 12000.0, max_
                 swept_all = swept_all.union(swept)
                 remaining = remaining.difference(swept)
                 op = s_roughs.get(d) or Op(planner.tool("end", d, label="" if d in END_MILLS else f"INDEXABLE END MILL D{d:g}"),
-                                            "ROUGH FROM THE SIDE Z-LEVEL" + ("" if d == d_rough else f" - D{d:g}"))
+                                            "ROUGH FROM THE SIDE Z-LEVEL" + ("" if d == d_rough else f" - D{d:g}"), ROUGH_MILLING)
                 s_roughs[d] = op
                 rings = _rings(sh, rd + LEAVE_XY_MM, d * 0.5, piece.buffer(rd - 0.05), piece)
                 groups, _lost = hold_s.split([q for _, q in rings], z, d)
@@ -2125,7 +2158,8 @@ def generate(shape: Any, material: str = "steel", max_rpm: float = 12000.0, max_
                         break
                     groups, walls = hold_s.split(walls, z, df)
                     if groups:
-                        fop = s_fins.get(df) or Op(planner.tool("finish", df), "FINISH FROM THE SIDE" + ("" if df == d_finish else f" - D{df:g}"))
+                        fop = s_fins.get(df) or Op(planner.tool("finish", df), "FINISH FROM THE SIDE" + ("" if df == d_finish else f" - D{df:g}"),
+                                                           GENERAL_MILL_FINISHING)
                         s_fins[df] = fop
                         s_pos[-df] = cut_groups(fop, groups, z, z, side_safe, 1.0, sh.buffer(df / 2.0 + LEAVE_XY_MM + 0.1),
                                                 s_pos.get(-df, np.array([-5.0, -5.0])), layers=False)
@@ -2207,8 +2241,9 @@ def generate(shape: Any, material: str = "steel", max_rpm: float = 12000.0, max_
             share = reach(bore_stick(depth, d, h.diameter), d)
             spin = reach_spin(bore_stick(depth, d, h.diameter), d)
             op = rough_ops.get(d) or Op(planner.tool("end", d, label="" if d in END_MILLS else f"INDEXABLE END MILL D{d:g}"),
-                                        f"HELICAL BORE - ROUGH D{d:g}")
+                                        f"HELICAL BORE - ROUGH D{d:g}", ROUGH_BORING)
             rough_ops[d] = op
+            op.faces.update(h.faces)
             p = frame.to_local(h.entry)
             radii, radius = [], h.diameter / 2.0 - d / 2.0 - LEAVE_XY_MM
             while True:
@@ -2219,8 +2254,9 @@ def generate(shape: Any, material: str = "steel", max_rpm: float = 12000.0, max_
             for radius in reversed(radii):
                 pitch = max(0.02 * d, min(op.tool.ap * share[1], 2.0 * math.pi * radius * math.tan(math.radians(HELIX_RAMP_DEG))))  # type: ignore[index]
                 _helix(op, p[:2], radius, p[2] + 1.0, p[2] - depth, pitch, 0.6 * op.tool.feed * share[0], safe, op.tool.plunge * share[0], spin)  # type: ignore[index]
-            fop = fin_ops.get(d) or Op(planner.tool("finish", d), f"HELICAL BORE - FINISH D{d:g}")
+            fop = fin_ops.get(d) or Op(planner.tool("finish", d), f"HELICAL BORE - FINISH D{d:g}", FINISH_BORING)
             fin_ops[d] = fop
+            fop.faces.update(h.faces)
             _helix(fop, p[:2], h.diameter / 2.0 - d / 2.0, p[2] + 1.0, p[2] - depth, 0.5 * d, fop.tool.feed * share[0], safe, fop.tool.plunge, spin)  # type: ignore[index]
             made.append(h)
         return [*rough_ops.values(), *fin_ops.values()], made
@@ -2248,8 +2284,8 @@ def generate(shape: Any, material: str = "steel", max_rpm: float = 12000.0, max_
     # A through bore deeper than any cutter reaches from one end is milled half from each end (they meet 1 mm past the middle).
     for h in [h for h in big_side if h.through and all(h is not b for b in bored)]:
         half = h.depth / 2.0 + 1.0
-        near = Hole(h.axis, h.entry, half, h.diameter, False)
-        far = Hole(-h.axis, h.entry - h.axis * h.depth, half, h.diameter, False)
+        near = Hole(h.axis, h.entry, half, h.diameter, False, faces=h.faces)
+        far = Hole(-h.axis, h.entry - h.axis * h.depth, half, h.diameter, False, faces=h.faces)
         if id(h) in precise:
             precise.update({id(near), id(far)})
         widest_c = next((c for c in sorted({*END_MILLS, *LONG_REACH_MILLS}, reverse=True) if c <= 0.8 * h.diameter), 0.0) or 1e-9
@@ -2420,9 +2456,13 @@ def generate(shape: Any, material: str = "steel", max_rpm: float = 12000.0, max_
                     continue
                 label = "" if ball in BALL_NOSES else f"INDEXABLE BALL NOSE D{ball:g}"
                 ops = surf_ops.setdefault(name, {})
-                semi = ops.get(("semi", ball)) or Op(planner.tool("ball", ball, label=label), f"SEMI-FINISH 3D SURFACES - BALL NOSE D{ball:g}")
-                fin = ops.get(("fin", ball)) or Op(planner.tool("ball", ball, label=label), f"FINISH 3D SURFACES - BALL NOSE D{ball:g}")
+                semi = ops.get(("semi", ball)) or Op(planner.tool("ball", ball, label=label), f"SEMI-FINISH 3D SURFACES - BALL NOSE D{ball:g}",
+                                                     CONTOURING)
+                fin = ops.get(("fin", ball)) or Op(planner.tool("ball", ball, label=label), f"FINISH 3D SURFACES - BALL NOSE D{ball:g}",
+                                                   CONTOURING)
                 ops[("semi", ball)], ops[("fin", ball)] = semi, fin
+                for o in (semi, fin):
+                    o.faces.update(face_no(face))
                 layers = max(1, int(math.ceil(max(residue - LEAVE_XY_MM, 0.0) / (0.5 * ball))))
                 for k in sorted(set(rows[rows >= 0].tolist())):
                     f, spin = _share(k)[0], _spin(k)
@@ -2463,8 +2503,8 @@ def generate(shape: Any, material: str = "steel", max_rpm: float = 12000.0, max_
         n = np.array(n_key) / np.linalg.norm(n_key)
         name = tilted_name(n)
         frame, hold, _safe = approach(name, n)
-        op = Op(planner.tool("finish", d_finish), f"FACE THE INCLINED PLANE - FINISH END MILL D{d_finish:g}")
-        op_r = Op(planner.tool("finish", d_rough), f"FACE THE INCLINED PLANE - FINISH END MILL D{d_rough:g}")
+        op = Op(planner.tool("finish", d_finish), f"FACE THE INCLINED PLANE - FINISH END MILL D{d_finish:g}", FACING)
+        op_r = Op(planner.tool("finish", d_rough), f"FACE THE INCLINED PLANE - FINISH END MILL D{d_rough:g}", FACING)
         for face in faces:
             grid = _face_grid(face, 0.6 * d_finish)
             passes, covered = _grid_passes(grid, n, frame.to_local, 0.6 * d_finish, 0.0) if grid is not None else ([], 0.0)
@@ -2476,6 +2516,7 @@ def generate(shape: Any, material: str = "steel", max_rpm: float = 12000.0, max_
                 if (rows >= 0).all():
                     f, spin = _share(int(rows.max()))[0], _spin(int(rows.max()))
                     _raster_moves(o, passes, side_safe, o.tool.feed * f, o.tool.plunge * f, 0.6 * d_finish * 1.5, spin)
+                    o.faces.update(face_no(face))
                     surf_mm2 += covered
                     if grid is not None:
                         stock_model.bands(top.to_local(grid["pos"][grid["ok"]]), ap_full, (grid["nor"][grid["ok"]] @ z_axis) >= 0,
@@ -2508,8 +2549,9 @@ def generate(shape: Any, material: str = "steel", max_rpm: float = 12000.0, max_
     edge_ops: Dict[str, Dict[Tuple[str, float], Op]] = {}
     edge_frames = approach_frames
     slow_feed = REACH_STEPS[-1][1] * REACH_STEPS[-1][2]      # a cutter's feed share at its slowest reach step: the estimates' rate
-    edge_left = 0
-    edge_left_min = 0.0              # the edges no way in reaches, at their tool's slowest reach step: the estimate
+    # The edges no way in reaches, by kind: how many, and their minutes at their tool's slowest reach step (the estimate). A chamfer
+    # and a round are different operations of the catalog, so each is estimated under its own.
+    edge_left: Dict[str, List[float]] = {"chamfer": [0, 0.0], "round": [0, 0.0]}
     edge_mm = {"chamfer": 0.0, "round": 0.0}
     edge_count = {"chamfer": 0, "round": 0, "fillet": 0}
     for i, (face, kind, w) in enumerate(edges):
@@ -2544,18 +2586,20 @@ def generate(shape: Any, material: str = "steel", max_rpm: float = 12000.0, max_
             if best is not None:
                 break
         if best is None:
-            edge_left += 1
             d_e = next((d for d in sizes if d >= need), sizes[-1])
             passes_e = max(1, math.ceil(w / EDGE_LEG_MM)) if kind == "chamfer" else 1
-            edge_left_min += _face_area(face) / max(w, 0.1) * passes_e / (planner.rates("finish", d_e).feed * slow_feed)
+            left_of_kind = edge_left["chamfer" if kind == "chamfer" else "round"]
+            left_of_kind[0] += 1
+            left_of_kind[1] += _face_area(face) / max(w, 0.1) * passes_e / (planner.rates("finish", d_e).feed * slow_feed)
             continue
         name, passes, d_e, row = best
         f, spin = _share(row)[0], _spin(row)
         label = f"CHAMFER MILL D{d_e:g} 90 DEG" if kind == "chamfer" else f"CORNER ROUNDING END MILL R{w:g} D{d_e:g}"
         title = (f"CHAMFER EDGES - CHAMFER MILL D{d_e:g}" if kind == "chamfer" else f"ROUND EDGES - CORNER ROUNDING R{w:g}")
         ops_e = edge_ops.setdefault(name, {})
-        op = ops_e.get((title, d_e)) or Op(planner.tool("finish", d_e, label=label), title)
+        op = ops_e.get((title, d_e)) or Op(planner.tool("finish", d_e, label=label), title, CHAMFER_MILLING if kind == "chamfer" else ROUNDING)
         ops_e[(title, d_e)] = op
+        op.faces.update(face_no(face))
         safe = safe_top if name == "top" else safe_bottom if name == "bottom" else side_safe
         times = max(1, int(math.ceil(w / EDGE_LEG_MM - 1e-9))) if kind == "chamfer" else 1
         _raster_moves(op, passes * times, safe, op.tool.feed * f, op.tool.plunge * f, 2.0 * d_e, spin)
@@ -2582,8 +2626,10 @@ def generate(shape: Any, material: str = "steel", max_rpm: float = 12000.0, max_
         times = passes_a_side(g.depth, neck)
         title = f"FINISH DOVETAIL MILLING - DOVETAIL MILL D{head:g}"
         ops_e = edge_ops.setdefault(name, {})
-        op = ops_e.get((title, head)) or Op(planner.tool("dovetail", head, label=f"DOVETAIL MILL D{head:g} NECK D{neck:.2f}", neck=neck), title)
+        op = ops_e.get((title, head)) or Op(planner.tool("dovetail", head, label=f"DOVETAIL MILL D{head:g} NECK D{neck:.2f}", neck=neck), title,
+                                            FINISH_DOVETAIL_MILLING)
         ops_e[(title, head)] = op
+        op.faces.update(int(f) for f in g.faces)
         # In at the hole on the groove (or the first wall), then wall after wall, the nearest next, each passed `times` times to and fro.
         at = frame.to_local(g.entry_point) if g.entry_point is not None else paths[0][0]
         passes: List[np.ndarray] = []
@@ -2667,18 +2713,20 @@ def generate(shape: Any, material: str = "steel", max_rpm: float = 12000.0, max_
             if op.label.startswith(("FINISH WALLS AND FLOORS", "FINISH FROM THE BOTTOM", "FINISH FROM THE SIDE")) and op.moves:
                 moves = [(m[0], m[1], m[2], m[3], min(planner.max_feed, m[4] / FINISH_FZ), *m[5:]) if m[0] == "feed" and len(m) > 4 else m
                          for m in op.moves]
-                out.append(Op(op.tool, "SEMI-" + op.label, moves))
+                out.append(Op(op.tool, "SEMI-" + op.label, op.operation, moves, set(op.faces)))
             out.append(op)
         return out
 
     programs = []
     title_top = "SETUP 1 - TOP"
-    programs.append({"name": title_top, "frame": "top", "axis": _approach(top), "gcode": _emit(1, title_top, top, semi(ops1) + drill_ops(hole_ops["top"], top, top, safe_top)
-                                                                       + fine_top + edge_lists.get("top", []), ident)})
+    ops_top = semi(ops1) + drill_ops(hole_ops["top"], top, top, safe_top) + fine_top + edge_lists.get("top", [])
+    programs.append({"name": title_top, "frame": "top", "axis": _approach(top), "gcode": _emit(1, title_top, top, ops_top, ident),
+                     "operations": _stated(ops_top)})
     if any(op.moves for op in ops2[1:]) or bottom_hole_ops or top_allow > 0 or edge_lists.get("bottom") or fine_bottom:
         title = "SETUP 2 - BOTTOM, FLIPPED"
-        programs.append({"name": title, "frame": "bottom", "axis": _approach(bottom_frame), "gcode": _emit(2, title, bottom_frame, semi(ops2) + bottom_hole_ops
-                                                                           + fine_bottom + edge_lists.get("bottom", []), to_bottom)})
+        ops_bottom = semi(ops2) + bottom_hole_ops + fine_bottom + edge_lists.get("bottom", [])
+        programs.append({"name": title, "frame": "bottom", "axis": _approach(bottom_frame),
+                         "gcode": _emit(2, title, bottom_frame, ops_bottom, to_bottom), "operations": _stated(ops_bottom)})
     n = len(programs)
     side_names = {k for k in edge_lists if k in ("+X", "-X", "+Y", "-Y")}
     for name in sorted({*side_frames, *side_work, *side_names}):
@@ -2688,11 +2736,13 @@ def generate(shape: Any, material: str = "steel", max_rpm: float = 12000.0, max_
                  *edge_lists.get(name, [])]
         n += 1
         title = f"SETUP {n} - SIDE {name}"
-        programs.append({"name": title, "frame": f"side {name}", "axis": _approach(frame), "gcode": _emit(n, title, frame, ops_n, ident)})
+        programs.append({"name": title, "frame": f"side {name}", "axis": _approach(frame), "gcode": _emit(n, title, frame, ops_n, ident),
+                         "operations": _stated(ops_n)})
     for label, frame, ops_i in indexed_programs:
         n += 1
         title = f"SETUP {n} - INDEXED, {label}"
-        programs.append({"name": title, "frame": "indexed", "axis": _approach(frame), "gcode": _emit(n, title, frame, ops_i, ident)})
+        programs.append({"name": title, "frame": "indexed", "axis": _approach(frame), "gcode": _emit(n, title, frame, ops_i, ident),
+                         "operations": _stated(ops_i)})
 
     to_remove = max(stock_mm3 - part_mm3, 1e-9)
     # What the programs leave (the faced allowances are outside the stock model, so counted as reached), measured on the stock model: every drilled and bored hole cleared, then what no cut marked.
@@ -2753,11 +2803,16 @@ def generate(shape: Any, material: str = "steel", max_rpm: float = 12000.0, max_
     slow = f"at the slowest reach step ({REACH_MAX_XD:g} x D, {slow_feed:.0%} of the feed) on an extended holder"
 
     def estimate(what: str, minutes: float, process: str, basis: str, face_ids: Sequence[int] = (),
-                 wire: Optional[Dict[str, Any]] = None) -> None:
+                 wire: Optional[Dict[str, Any]] = None, operation: str = "") -> None:
         """`face_ids`: the model's faces the work is on, where it is of faces (the part's view lights them). `wire`: the cut a wire
-        EDM makes of it (_wire_cuts), for the wire machine's own table to time."""
+        EDM makes of it (_wire_cuts), for the wire machine's own table to time. `operation`: the catalog's operation a milled
+        estimate is (cam/catalog.py), as a planned operation states its own: milling that is estimated is costed under the same
+        operation as milling that is cut. An EDM's burn is another machine's work and states none."""
+        if process == "mill" and not operation:
+            raise ValueError(f"a milling estimate must say which catalog operation it is: {what}")
         if round(minutes, 2) > 0.0:     # nothing to make is no estimate: a line of no time reads as work that could not be costed
             estimated.append({"what": what, "minutes": round(minutes, 2), "process": process, "basis": basis,
+                              **({"operation": operation} if operation else {}),
                               **({"face_ids": sorted(face_ids)} if face_ids else {}), **({"wire": wire} if wire else {})})
 
     if unreached_pct >= 2.0:
@@ -2772,7 +2827,8 @@ def generate(shape: Any, material: str = "steel", max_rpm: float = 12000.0, max_
             mill_min += v / max(t.ap * REACH_STEPS[-1][3] * t.ae * t.feed * slow_feed, 1e-9)
             parts.append(f"{v / 1000.0:,.1f} cm3 with a D{d_fit:g}")
         if parts:
-            estimate(what, mill_min, "mill", "roughed " + ", ".join(parts) + f" (the cutter that fits the space around it) {slow}")
+            estimate(what, mill_min, "mill", "roughed " + ", ".join(parts) + f" (the cutter that fits the space around it) {slow}",
+                     operation=ROUGH_MILLING)
         if edm_mm3 > 0.0:
             estimate(f"{edm_mm3 / 1000.0:,.2f} cm3 of it in spaces narrower than the smallest end mill (D{SMALL_MILLS[-1]:g}), or "
                      f"deeper than a small one reaches ({REACH_MAX_XD:g} x its diameter)",
@@ -2832,7 +2888,7 @@ def generate(shape: Any, material: str = "steel", max_rpm: float = 12000.0, max_
                 estimate(f"inside corners of R{min(c[0] for c, _d in milled):.2f}, tighter than the D{END_MILLS[-1]:g} "
                          f"({len(milled)} corners, {sum(c[1] for c, _d in milled):,.0f} mm long)", mins, "mill",
                          f"the {left([c for c, _d in milled]):,.0f} mm3 the D{END_MILLS[-1]:g} leaves in them, milled by the small end "
-                         f"mill as tight as each corner ({sizes}) {slow}", [c[2] for c, _d in milled])
+                         f"mill as tight as each corner ({sizes}) {slow}", [c[2] for c, _d in milled], operation=CORNER_PICKING)
             if burned:
                 estimate(f"inside corners of R{min(c[0] for c in burned):.2f}, tighter than the smallest end mill that reaches them "
                          f"({len(burned)} corners, {sum(c[1] for c in burned):,.0f} mm long)", left(burned) / EDM_BURN_MM3_MIN, "edm",
@@ -2844,14 +2900,16 @@ def generate(shape: Any, material: str = "steel", max_rpm: float = 12000.0, max_
         area = sum(a for a, _b in surf_left_mm2)
         estimate(f"{len(surf_left)} 3D surfaces, in part, that no ball nose reaches from any setup or tilt, or tighter than one fits",
                  mins, "mill", f"{area:,.0f} mm2 finished by the ball nose that fits its curvature (D{BALL_NOSES[-1]:g} where none "
-                 f"does) at the finish's stepover {slow}")
-    if edge_left:
-        estimate(f"{edge_left} chamfers or rounds that no edge tool reaches from any setup or tilt", edge_left_min, "mill",
-                 f"their length with the edge tool their size needs {slow}")
+                 f"does) at the finish's stepover {slow}", operation=CONTOURING)
+    for edge_kind_left, (count, mins) in edge_left.items():
+        if count:
+            estimate(f"{int(count)} {'chamfers' if edge_kind_left == 'chamfer' else 'rounds'} that no edge tool reaches from any setup or tilt",
+                     mins, "mill", f"their length with the edge tool their size needs {slow}",
+                     operation=CHAMFER_MILLING if edge_kind_left == "chamfer" else ROUNDING)
     if corners_left and d_corner:
         estimate(f"inside corners the D{d_corner:g} corner cutter cannot reach: more than {REACH_MAX_XD * d_corner:g} mm below where "
                  "its holder clears the part", corners_missed_mm / (planner.rates("finish", d_corner).feed * slow_feed), "mill",
-                 f"{corners_missed_mm:,.0f} mm of corner passes with the D{d_corner:g} {slow}")
+                 f"{corners_missed_mm:,.0f} mm of corner passes with the D{d_corner:g} {slow}", operation=CORNER_PICKING)
 
     return {
         "version": VERSION,
@@ -4071,7 +4129,7 @@ def _stock_face(planner: "Planner", d_rough: float, sx: float, sy: float, z: flo
         return []
     tool = planner.tool("end", d_rough)
     passes = max(1, math.ceil(excess / max(tool.ap, 0.1) - 1e-9))
-    op = Op(tool, "ROUGH THE STOCK'S FACE")
+    op = Op(tool, "ROUGH THE STOCK'S FACE", FACING)
     for k in range(1, passes + 1):
         level = z + up * (allowance - excess * k / passes)
         face = _facing(tool, sx, sy, level, excess / passes, safe, up, step=tool.ae or 0.5 * d_rough)
@@ -4081,7 +4139,7 @@ def _stock_face(planner: "Planner", d_rough: float, sx: float, sy: float, z: flo
 
 def _facing(tool: Tool, sx: float, sy: float, z: float, stock: float, safe: float, up: float, step: Optional[float] = None) -> Op:
     """Zig-zag across the stock in X, a 70% stepover in Y (or `step`), in one pass (the facing allowance is under the face mill's depth)."""
-    op = Op(tool, "FACE")
+    op = Op(tool, "FACE", FACING)
     r = tool.diameter / 2.0
     step = step or 0.7 * tool.diameter
     ys = list(np.arange(r * 0.6, sy + r * 0.4, step)) or [sy / 2.0]
@@ -4160,6 +4218,26 @@ def _wire_cuts(shape: Any, axis: np.ndarray, faces: Sequence[int], r_cutter: flo
             left -= joined
             stack.extend(joined)
     return {"paths": paths, "starts": starts}
+
+
+class _face_number:
+    """A face's number in the model: its place among the model's faces as an explorer visits them, from 0 (as the part's analysis
+    numbers them, and as `made_elsewhere` names them). -1 for a face that is not the model's."""
+
+    def __init__(self, shape: Any):
+        from OCC.Core.TopAbs import TopAbs_FACE  # type: ignore
+        from OCC.Core.TopExp import topexp  # type: ignore
+        from OCC.Core.TopTools import TopTools_IndexedMapOfShape  # type: ignore
+        self._faces = TopTools_IndexedMapOfShape()
+        topexp.MapShapes(shape, TopAbs_FACE, self._faces)
+
+    def __call__(self, face: Any) -> int:
+        return self._faces.FindIndex(face) - 1
+
+    def of(self, face: Any) -> Tuple[int, ...]:
+        """The face's number as the faces an operation cuts are stated: none for a face that is not the model's."""
+        number = self(face)
+        return (number,) if number >= 0 else ()
 
 
 class _numbered_faces:

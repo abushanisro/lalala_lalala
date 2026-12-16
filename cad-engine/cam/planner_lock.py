@@ -34,9 +34,11 @@ LOCK = Path(__file__).resolve().parent / "planner.lock.json"
 _TIMING = ("cam/gcode.py", "cam/motion.py", "cam/nc_time.py", "cam/toolpath.py")
 # Each versioned module and the files a change of which must step its VERSION.
 PLANNERS: Dict[str, Tuple[str, ...]] = {
-    "cam.generate": ("cam/generate.py", "cam/undercut_groove.py", "machining/undercut_groove.py", "cam/turning.py", "cam/drawing_cam.py"),
+    # cam/catalog.py: the catalog operations the planners state. A name changed there changes what every stored program says it is.
+    "cam.generate": ("cam/generate.py", "cam/catalog.py", "cam/undercut_groove.py", "machining/undercut_groove.py", "cam/turning.py",
+                     "cam/drawing_cam.py"),
     "cam.turning": ("cam/turning.py",),
-    "cam.drawing_cam": ("cam/drawing_cam.py",),
+    "cam.drawing_cam": ("cam/drawing_cam.py", "cam/catalog.py"),
     "cam.nc_time": _TIMING,
     "machining": tuple(sorted(f"machining/{p.name}" for p in (_ROOT / "machining").glob("*.py"))),
 }
