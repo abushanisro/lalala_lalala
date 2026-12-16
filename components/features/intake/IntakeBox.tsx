@@ -7,6 +7,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { FilePreview } from '@/components/features/intake/FilePreview';
 import { ImportedPartsCard } from '@/components/features/intake/ImportedPartsCard';
 import { ProcessReviewCard } from '@/components/features/intake/ProcessReviewCard';
+import { QuestionCard } from '@/components/features/intake/QuestionCard';
 import { ReportCard } from '@/components/features/intake/ReportCard';
 import { WorkPicker } from '@/components/features/intake/WorkPicker';
 import { BomPanel } from '@/components/features/workspace/BomPanel';
@@ -38,7 +39,7 @@ import { useDictation } from '@/lib/hooks/useDictation';
 import { earlierPartsOf, intakeApi, madeStillThere } from '@/lib/intake/api';
 import { planForPart } from '@/lib/intake/assembly';
 import { answerQuestion, approveProcesses, askQuestion, costPartsAgain, createPlanned, sayOnce, startBuild, stopBuild, tellPlan, type BuildDeps } from '@/lib/intake/build';
-import type { Answer, Entry, Option } from '@/lib/intake/conversation';
+import type { Answer, Entry } from '@/lib/intake/conversation';
 import { withDictation } from '@/lib/intake/dictation';
 import { chatTitle, intakeChats, intakeDraft } from '@/lib/intake/draft';
 import { before, dropsBuild, whyNotEditable, type UserEntry } from '@/lib/intake/edit';
@@ -1041,78 +1042,6 @@ function Conversation({ thread, busy, planWaits, onAnswer, onApprove, onUndo, on
  * each with why; a line for the person's own answer; Skip and Next. While the person types, the answers their words match are
  * offered. Once answered it is one line.
  */
-function QuestionCard({ entry, onAnswer }: { entry: Extract<Entry, { kind: 'question' }>; onAnswer: (answer: Answer) => Promise<string | null> }) {
-  const { question, answer } = entry;
-  const [chosen, setChosen] = useState<string | null>(question.pick);
-  const [own, setOwn] = useState('');
-  const [why, setWhy] = useState<string | null>(null);
-  const [sending, setSending] = useState(false);
-  if (answer) {
-    return (
-      <p className="flex items-start gap-3 text-sm text-muted-foreground">
-        <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-success" />
-        <span><span className="font-medium text-foreground">{question.text}</span> {answer.action === 'skip' ? 'Skipped.' : answer.value}</span>
-      </p>
-    );
-  }
-  // What is typed searches the answers; words that find none leave the question's own offers in place (the build may have put there
-  // the answers those words could mean).
-  const words = own.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  const found = words.length > 0 ? question.choices.filter(choice => words.every(word => choice.toLowerCase().includes(word))).slice(0, 5) : [];
-  const offered: Option[] = found.length > 0 ? found.map(value => ({ value })) : question.options;
-  const typed = chosen === null && own.trim() !== '';
-  const value = chosen ?? own.trim();
-  const submit = async (given: Answer) => {
-    setSending(true);
-    setWhy(null);
-    const refused = await onAnswer(given);
-    setSending(false);
-    if (refused) setWhy(refused);
-  };
-  const ROW = 'flex items-start gap-3 rounded-xl border px-3 py-2.5 text-sm transition-colors';
-  const MARK = 'mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-md border text-xs font-medium tabular-nums';
-  return (
-    <form aria-label={question.text} className="rounded-2xl border border-border bg-card shadow-sm" onSubmit={event => { event.preventDefault(); if (value !== '') void submit({ action: 'accept', value }); }}>
-      <div className="px-4 pt-4">
-        <p className="font-medium text-foreground">{question.text}</p>
-        <p className="mt-0.5 text-sm text-muted-foreground">{question.hint}</p>
-      </div>
-      <div className="space-y-1 p-2 pt-3">
-        {offered.map((option, i) => {
-          const on = chosen === option.value;
-          // `relative`: the hidden radio is placed in its own row. Placed by the page's wrapper instead, it sat below the chat's scroll
-          // area, and focusing it on a click scrolled the whole page past the conversation (a blank screen).
-          return (
-            <label key={option.value} className={`${ROW} relative cursor-pointer has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring ${on ? 'border-primary bg-primary/5' : 'border-transparent hover:bg-muted/60'}`}>
-              <input type="radio" name={`question-${entry.id}`} className="sr-only" checked={on} onChange={() => { setChosen(option.value); }} />
-              <span aria-hidden className={`${MARK} ${on ? 'border-primary bg-primary text-primary-foreground' : 'border-border text-muted-foreground'}`}>{i + 1}</span>
-              <span className="min-w-0">
-                <span className="font-medium text-foreground">{option.value}</span>
-                {question.pick === option.value && <span className="ml-2 text-xs font-medium text-primary">Recommended</span>}
-                {option.why && <span className="block text-muted-foreground">{option.why}</span>}
-              </span>
-            </label>
-          );
-        })}
-        <div className={`${ROW} items-center py-1.5 focus-within:border-primary ${typed ? 'border-primary bg-primary/5' : 'border-transparent'}`}>
-          <span aria-hidden className={`${MARK} mt-0 ${typed ? 'border-primary bg-primary text-primary-foreground' : 'border-border text-muted-foreground'}`}><Pencil className="h-3 w-3" /></span>
-          <Input value={own} aria-label="Your own answer" placeholder={question.choices.length > 0 ? 'Something else: type to search, or write your own' : question.options.length > 0 ? 'Something else: type your own' : 'Type your answer'}
-            className="h-8 border-none bg-transparent px-0 shadow-none focus-visible:ring-0 focus-visible:ring-offset-0"
-            onChange={event => { setOwn(event.target.value); setChosen(null); }} />
-        </div>
-        {why && <p className="px-3 text-sm text-destructive" role="alert">{why}</p>}
-      </div>
-      <div className="flex items-center justify-between gap-3 border-t border-border px-4 py-3">
-        <p className="text-xs text-muted-foreground">{question.skip}</p>
-        <div className="flex shrink-0 items-center gap-2">
-          <Button type="button" variant="ghost" size="sm" disabled={sending} onClick={() => { void submit({ action: 'skip' }); }}>Skip</Button>
-          <Button type="submit" size="sm" disabled={sending || value === ''}>Next</Button>
-        </div>
-      </div>
-    </form>
-  );
-}
-
 /**
  * An added file the page cannot draw (a zip of CAD files, a STEP model, a PDF drawing), as a tile the size of a picture's: its
  * kind's icon, its whole name, and under it what it is and how large. A name alone in a small pill was easy to miss.
