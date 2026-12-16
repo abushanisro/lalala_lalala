@@ -67,6 +67,10 @@ export interface StoredNcProgram {
       setup?: string | null;
       /** The side of the part the setup is cut from: its tool axis, from the part to the spindle (cad-engine cam/generate.py _approach). */
       axis?: number[] | null;
+      /** Which of the planner's frames it is cut in: top, bottom, "side +X", "side TURNED 45 DEG", indexed; a drawing's: top, front, left... */
+      frame?: string | null;
+      /** Its place among the part's generated programs, from 1, in the order they are run. */
+      setupIndex?: number | null;
     } | null;
     byMachine?: Partial<Record<string, MachineTiming>> | null;
   } | null;
@@ -132,17 +136,46 @@ export interface CamTime {
   /** Uploaded programs left out: the engine could not read them completely. */
   skipped: string[];
   /**
-   * The sides of the part the generated setups cut from, one per setup: what a mill's clampings are counted from (setup-axis-rule.ts
-   * clampingsOnMill). Empty for uploaded programs, and when a setup states none (kept before it was recorded).
+   * The sides of the part the generated programs cut from, one per program, in the order they are run: what a mill's setups are
+   * planned from (setup-axis-rule.ts planSetups). Empty for uploaded programs, and when a program states none (kept before it was
+   * recorded).
    */
-  approaches: SetupApproach[];
+  approaches: CamApproach[];
 }
 
-/** The sides the generated setups cut from, when every one states its side; none otherwise (a count from some of them would be short). */
-function approachesOf(generated: readonly { axis?: number[] | null }[]): SetupApproach[] {
-  const sides = generated.map((g) => g.axis).filter((a): a is [number, number, number] => Array.isArray(a) && a.length === 3 && a.every(Number.isFinite));
-  if (sides.length === 0 || sides.length !== generated.length) return [];
-  return sides.map((axis) => ({ axis, principal: axis.some((v) => Math.abs(Math.abs(v) - 1) < 1e-6) }));
+/** A side of the part a generated program cuts from, with the program that cuts it: a mill's setup holds the programs of its sides. */
+export interface CamApproach extends SetupApproach {
+  /** The program's file name. */
+  program: string;
+  /** The program's name as generated ("SETUP 3 - SIDE +X"). */
+  name: string | null;
+}
+
+/** The planner's frames that are the part's own perpendicular sides: the model planner's top, bottom and four sides, a drawing's six faces. */
+const OWN_SIDE_FRAME = /^(?:top|bottom|front|back|left|right|side [+-][XY])$/;
+
+/**
+ * The sides the generated programs cut from, when every one states its side; none otherwise (a plan from some of them would be short).
+ * A side is one of the part's own perpendicular sides when its frame says so; a program kept before frames were named, when it lies
+ * along an axis of the model.
+ */
+function approachesOf(programs: readonly StoredNcProgram[]): CamApproach[] {
+  const sides = programs.flatMap((p): CamApproach[] => {
+    const g = p.result?.generated;
+    const axis = g?.axis;
+    if (!Array.isArray(axis) || axis.length !== 3 || !axis.every(Number.isFinite)) return [];
+    const principal = g?.frame ? OWN_SIDE_FRAME.test(g.frame) : axis.some((v) => Math.abs(Math.abs(v) - 1) < 1e-6);
+    return [{ axis: axis as [number, number, number], principal, program: p.file_name, name: g?.setup ?? null }];
+  });
+  return sides.length === 0 || sides.length !== programs.length ? [] : sides;
+}
+
+/**
+ * Programs in the order they are run: a generation's by their place in it (file names sort setup 10 before setup 2), then by name.
+ */
+function inRunOrder<P extends StoredNcProgram>(programs: readonly P[]): P[] {
+  const place = (p: P) => { const n = Number(p.result?.generated?.setupIndex); return Number.isFinite(n) && n > 0 ? n : Number.MAX_SAFE_INTEGER; };
+  return [...programs].sort((a, b) => place(a) - place(b) || a.file_name.localeCompare(b.file_name));
 }
 
 const TAP = /\bTAP|TAPPING|\bG84\b/i;
@@ -207,12 +240,13 @@ export function camTimeOf(rows: readonly StoredNcProgram[]): CamTime | null {
   const chosen = usable.length > 0 ? usable : mill.filter((r) => isGeneratedProgram(r.file_name));
   if (chosen.length === 0) return null;
   const source = usable.length > 0 ? 'uploaded' : 'generated';
+  const run = inRunOrder(chosen);
 
   const operations: CamOperation[] = [];
   let millSec = 0;
   let drillSec = 0;
   let tapSec = 0;
-  for (const p of [...chosen].sort((a, b) => a.file_name.localeCompare(b.file_name))) {
+  for (const p of run) {
     const result = p.result;
     if (!result) continue;
     let inOps = 0;
@@ -232,7 +266,7 @@ export function camTimeOf(rows: readonly StoredNcProgram[]): CamTime | null {
   const generated = chosen.map((p) => p.result?.generated).filter((g) => g != null);
   return {
     source,
-    programs: chosen.map((p) => p.file_name).sort(),
+    programs: run.map((p) => p.file_name),
     machineName: chosen[0]?.machine?.name ?? null,
     millMin: millSec / 60,
     drillMin: drillSec / 60,
@@ -244,7 +278,7 @@ export function camTimeOf(rows: readonly StoredNcProgram[]): CamTime | null {
     // One generation's: each of its setups' programs carries the same list.
     estimated: source === 'generated' ? estimatesOf(generated[0]?.estimated) : [],
     skipped,
-    approaches: source === 'generated' ? approachesOf(generated) : [],
+    approaches: source === 'generated' ? approachesOf(run) : [],
   };
 }
 

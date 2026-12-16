@@ -88,6 +88,8 @@ const BASE_COLUMNS =
   'spindle_power_kw:specs->spindle_power_kw, ' +
   // A wire EDM's technology table (migration 1245): its cutting rate by thickness, skim feeds and threading time (wire-edm-time.ts).
   'wire_edm_tech:specs->wire_edm_tech, ' +
+  // How far a 5 axis mill leans its tool from the table's normal (migration 1265): what its setups are planned from (setup-axis-rule.ts).
+  'max_tilt_angle_deg:specs->max_tilt_angle_deg, ' +
   // The two components the canonical MHR is DEFINED as (migration 581:
   // MHR = Direct Overhead + Indirect Overhead). Carried so the benchmark
   // override guard can tell a real, self-consistent machine rate apart from
@@ -159,6 +161,7 @@ interface RawMachineRow {
   is_virtual_machine?: boolean | string | null;
   spindle_power_kw?: number | string | null;
   wire_edm_tech?: unknown;
+  max_tilt_angle_deg?: number | string | null;
   setup_time_hr?: number | string | null;
   machine_power_kw?: number | string | null;
   direct_overhead_rate?: number | string | null;
@@ -538,6 +541,7 @@ async function readMachines(client: DbClient, location: string, kind: 'own' | 'r
       own: kind === 'own',
       spindlePowerKw: num(raw.spindle_power_kw),
       wireEdmTech: wireEdmTechOf(raw.wire_edm_tech),
+      maxTiltDeg: num(raw.max_tilt_angle_deg),
       directOverheadRate: num(raw.direct_overhead_rate),
       indirectOverheadRate: num(raw.indirect_overhead_rate),
     });

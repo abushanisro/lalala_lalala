@@ -77,7 +77,7 @@ import { machineSpindleSeed, spindleColumn, spindleLimitSeed } from './costing/m
 import { timeOperations } from './costing/machining/operation/time-operations';
 import { WORKBOOK_TABLES } from './costing/machining/lookup/workbook-cutting-data';
 import { machiningFeatureCounts } from './costing/machining/operation/machining-feature-counts';
-import { lineMembers, lineSetups } from './costing/machining/process/line-setups';
+import { camLineSetups, lineMembers, lineSetups } from './costing/machining/process/line-setups';
 import { featuresBySetups, partSetups, placeFaces, requiredMilledClassFromToolAxes, setupAngleToleranceDeg, setupsBeyondClass, type FaceDirection, type PartSetup, type SetupApproach } from './costing/machining/setup-axis-rule';
 import { drawingFaceDirections, higherMillClass, oneSetupRequirement, positionTolerancesOf, type PositionTolerance, drawingSetupApproaches } from './costing/machining/one-setup-rule';
 import { automationReadyRecords, resolvePmiRecords } from './costing/shared/tolerance/pmi-records';
@@ -1987,9 +1987,12 @@ export class BomItemCostingService {
       }
       const machine = machines.find((m) => m.machineClass === machineClass);
       if (!machine || !machineClass) continue;
-      const said = lineSetups({
+      // A line its CAM programs time is cut in the setups that hold those programs (the machine's plan): said before its features are asked,
+      // which a CAM-timed line does not list by the side they are reached from.
+      const said = camLineSetups(line.camTime?.operations.map((o) => o.program), machine.plan) ?? lineSetups({
         members: lineMembers(line.featureBreakdown, ctx.occurrencesOf), partSetups: ctx.setups, machineClass,
         machineSetups: machine.setups, machineApproaches: approachesOf?.get(machineClass) ?? null,
+        machineAxes: { maxTiltDeg: machine.plan?.maxTiltDeg ?? null },
         turningAxis: ctx.turningAxis, toleranceDeg: ctx.toleranceDeg,
       });
       if (said) line.setups = said;
@@ -3222,7 +3225,7 @@ export class BomItemCostingService {
         // A route names its machines with the setups each takes: the pair's two, or its one.
         // The machine's setups for the part: a mill's clampings, a lathe's chuckings.
         const cost: CostSummaryDto = pair?.cost ?? withMill?.cost ?? (alone.setupCount != null
-          ? { ...alone, setupsByMachine: [{ machineClass: cls, label: this.humanizeMachineClass(cls), setups: alone.setupCount }] }
+          ? { ...alone, setupsByMachine: [{ machineClass: cls, label: this.humanizeMachineClass(cls), setups: alone.setupCount, ...(alone.setupPlan ? { plan: alone.setupPlan } : {}) }] }
           : alone);
         const capability = lathe ?? checkMachiningCapability(
           cls, baseCncInput.maxLength, baseCncInput.maxWidth, baseCncInput.maxHeight,
@@ -8519,8 +8522,8 @@ export class BomItemCostingService {
       const lines = ownMachineLines(quote.processLines, cls);
       return {
         cls, lines, cost: lines.reduce((t, l) => t + l.totalCost, 0), gaps: lines.filter((l) => l.physicsGap).length,
-        // The clampings this machine needs for the sides it is given, by its own axes.
-        setupCount: quote.setupCount ?? 1,
+        // The clampings this machine needs for the sides it is given, by its own axes, and the plan they are counted from.
+        setupCount: quote.setupCount ?? 1, setupPlan: quote.setupPlan ?? null,
         workholding: quote.machiningWorkholding ?? null, tooling: quote.machiningTooling ?? [],
       };
     }).filter((offer) => offer.lines.length > 0);
@@ -8597,7 +8600,8 @@ export class BomItemCostingService {
       const lines = [...ownMachineLines(quote.processLines.filter((l) => !leftToEdm(l)), cls).map(withMilled), ...quote.processLines.filter(leftToEdm)];
       return lines.length === 0 ? [] : [{
         cls, lines, cam, cost: lines.reduce((t, l) => t + l.totalCost, 0), gaps: lines.filter((l) => l.physicsGap).length,
-        setupCount: quote.setupCount ?? 1, workholding: quote.machiningWorkholding ?? null, tooling: quote.machiningTooling ?? [],
+        setupCount: quote.setupCount ?? 1, setupPlan: quote.setupPlan ?? null,
+        workholding: quote.machiningWorkholding ?? null, tooling: quote.machiningTooling ?? [],
       }];
     });
     const offer = offers.sort((a, b) => a.gaps - b.gaps || a.cost - b.cost)[0];
@@ -8645,8 +8649,8 @@ export class BomItemCostingService {
       // The route's setups: each machine's own clampings for the sides it is given.
       setupCount: (ownCost.setupCount ?? 1) + offer.setupCount,
       setupsByMachine: [
-        { machineClass: cls, label: own, setups: ownCost.setupCount ?? 1 },
-        { machineClass: offer.cls, label: away, setups: offer.setupCount },
+        { machineClass: cls, label: own, setups: ownCost.setupCount ?? 1, ...(ownCost.setupPlan ? { plan: ownCost.setupPlan } : {}) },
+        { machineClass: offer.cls, label: away, setups: offer.setupCount, ...(offer.setupPlan ? { plan: offer.setupPlan } : {}) },
       ],
       ...(kind ? { machiningWorkholding: { machineKind: kind, setups: [...ownHeld, ...awayHeld] } } : {}),
       ...(tooling.length > 0 ? { machiningTooling: tooling } : {}),
@@ -9796,7 +9800,8 @@ export class BomItemCostingService {
       ].map((reason) => ({ process: this.humanizeMachineClass(mc), machineClass: mc, reason }));
       // Each machine's own clampings for the sides it is given: the pair's when work is made on another machine.
       const routeSetups = composed?.cost.setupCount ?? ownCost.setupCount ?? 1;
-      const setupsByMachine = composed?.cost.setupsByMachine ?? [{ machineClass: mc, label: this.humanizeMachineClass(mc), setups: routeSetups }];
+      const setupsByMachine = composed?.cost.setupsByMachine
+        ?? [{ machineClass: mc, label: this.humanizeMachineClass(mc), setups: routeSetups, ...(ownCost.setupPlan ? { plan: ownCost.setupPlan } : {}) }];
       this.attachLineSetups(cost.processLines, lineSetupsCtx, setupsByMachine, split && transfer
         ? new Map([[mc as string, split.stayApproaches], [transfer.cls as string, split.awayApproaches]])
         : undefined);

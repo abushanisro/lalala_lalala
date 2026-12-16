@@ -88,6 +88,8 @@ export interface MHRRateInput {
   liveToolingMaxRpm?: number | null;
   // The selected wire EDM's technology table (mhr_records.specs.wire_edm_tech, migration 1245): the Wire EDM line's time from it.
   wireEdmTech?: WireEdmTech | null;
+  // The selected 5 axis mill's tilt limit (degrees, mhr_records.specs.max_tilt_angle_deg, migration 1265): its setups are planned from it.
+  maxTiltDeg?: number | null;
   // The selected machine's rapid traverse rate (mm/min, mhr_records.specs, migration 1141): the milling line's rapids between features.
   rapidTraverseMmPerMin?: number | null;
   // The selected machine's time to replace a worn cutting tool (s, mhr_records.specs, migration 1183): what each tool life used costs the machine.

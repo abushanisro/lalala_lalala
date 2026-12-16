@@ -76,6 +76,9 @@ export interface MachineCandidate {
   liveToolingMaxRpm: number | null;
   // mhr_records.specs wire_edm_tech (migration 1245): a wire EDM's technology table, read by wire-edm-time.ts. null on other machines.
   wireEdmTech?: WireEdmTech | null;
+  // mhr_records.specs max_tilt_angle_deg (migration 1265; source memory/machining/machine/machiningusa.csv limits.maxTiltAngleDeg): how
+  // far a 5 axis mill leans its tool from the table's normal, which decides the sides one clamping reaches. null or absent: not staged.
+  maxTiltDeg?: number | null;
   // mhr_records.specs rapid_traverse_mm_per_min (migration 1141; source memory/machining/machine/*.csv): the rate the machine moves
   // between the features it cuts. null when not staged.
   rapidTraverseMmPerMin: number | null;

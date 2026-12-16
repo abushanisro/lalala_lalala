@@ -4,7 +4,9 @@
  * two ends of the part. A line whose features state no approach has no count of its own.
  */
 import { BomItemCostingService, DEBURR_SETUPS_BASIS } from '../../../../../../modules/bom-items/bom-item-costing.service';
-import { lineMembers, lineSetups, setupsText } from '../../../../../../modules/bom-items/costing/machining/process/line-setups';
+import { camLineSetups, lineMembers, lineSetups, setupsText } from '../../../../../../modules/bom-items/costing/machining/process/line-setups';
+
+import type { MachineSetupPlan } from '../../../../../../modules/bom-items/dto/cost-breakdown.dto';
 import { partSetups, type SetupAxisRule } from '../../../../../../modules/bom-items/costing/machining/setup-axis-rule';
 
 const RULE: SetupAxisRule = { perpendicularCountFor3AM: 4, maxOblique4AMSetups: 0, allowedAngleDeviationDeg: 0 };
@@ -155,3 +157,66 @@ describe('each line of a route says its own setups (BomItemCostingService.attach
     expect(unstaged[3]?.setups).toBeUndefined();
   });
 });
+
+// A line its CAM programs time: the setups of its machine's plan that hold those programs (camLineSetups).
+describe('a CAM-timed line: the setups that hold the programs its operations are in', () => {
+  // A 5 axis mill's plan for a part of five programs: the top, two sides and a leaning side in one clamping, the bottom after turning over.
+  const PLAN: MachineSetupPlan = {
+    from: 'cam', basis: '5 sides to cut', assumed: null, maxTiltDeg: 120,
+    setups: [
+      { sides: 4, oblique: false, programs: ['model-setup-1-top.nc', 'model-setup-3-side-x.nc', 'model-setup-4-side-y.nc', 'model-setup-5-indexed.nc'] },
+      { sides: 1, oblique: false, programs: ['model-setup-2-bottom.nc'] },
+    ],
+  };
+
+  it('milling cut from both clampings is in both; tapping done from one side is in that side\'s setup only', () => {
+    expect(camLineSetups(['model-setup-1-top.nc', 'model-setup-1-top.nc', 'model-setup-2-bottom.nc', 'model-setup-5-indexed.nc'], PLAN)).toEqual({
+      count: 2, basis: 'Its CAM operations run in each of the machine\'s 2 setups: the setups that hold the programs they are in',
+    });
+    expect(camLineSetups(['model-setup-3-side-x.nc', 'model-setup-5-indexed.nc'], PLAN)).toEqual({
+      count: 1, basis: 'Its CAM operations run in setup 1 of the machine\'s 2: the setups that hold the programs they are in',
+    });
+    expect(camLineSetups(['model-setup-2-bottom.nc'], PLAN)?.basis).toContain('setup 2 of the machine\'s 2');
+  });
+
+  it('a machine of one setup says so', () => {
+    const one: MachineSetupPlan = { ...PLAN, setups: [{ sides: 5, oblique: false, programs: PLAN.setups.flatMap((s) => s.programs) }] };
+    expect(camLineSetups(['model-setup-2-bottom.nc'], one)).toEqual({
+      count: 1, basis: 'Its CAM operations run in the machine\'s one setup: the setups that hold the programs they are in',
+    });
+  });
+
+  it('says nothing for a line no program times, for programs the plan does not hold, and for a plan made from the features\' tool axes', () => {
+    expect(camLineSetups([], PLAN)).toBeNull();
+    expect(camLineSetups(undefined, PLAN)).toBeNull();
+    expect(camLineSetups(['shop-program.nc'], PLAN)).toBeNull();
+    expect(camLineSetups(['model-setup-1-top.nc'], { ...PLAN, from: 'features' })).toBeNull();
+    expect(camLineSetups(['model-setup-1-top.nc'], undefined)).toBeNull();
+  });
+});
+
+// On a route, a CAM-timed line takes its count from the machine's plan, and a line with no program still from its features.
+describe('a route\'s lines: the CAM-timed ones by the plan, the others by their features', () => {
+  const service = Object.create(BomItemCostingService.prototype) as {
+    attachLineSetups: (lines: unknown[], ctx: unknown, machines: unknown) => void;
+  };
+  const PLAN: MachineSetupPlan = {
+    from: 'cam', basis: '3 sides to cut', assumed: null, maxTiltDeg: 120,
+    setups: [{ sides: 2, oblique: false, programs: ['model-setup-1-top.nc', 'model-setup-3-side-x.nc'] }, { sides: 1, oblique: false, programs: ['model-setup-2-bottom.nc'] }],
+  };
+  const ctx = { setups: SETUPS, toleranceDeg: TOL, turningAxis: null, occurrencesOf, deburrSetups: null };
+  const cam = (...programs: string[]) => ({ operations: programs.map((program) => ({ name: 'OP', program, timeSec: 60, holes: 0 })) });
+
+  it('milling and drilling say their own setups, where they said "up to" the machine\'s before', () => {
+    const route: { process: string; machineClass: string; camTime?: unknown; featureBreakdown?: unknown; setups?: { count: number; basis: string } }[] = [
+      { process: '5 Axis Mill', machineClass: '5_axis_mill', camTime: cam('model-setup-1-top.nc', 'model-setup-2-bottom.nc', 'model-setup-3-side-x.nc') },
+      { process: 'Drilling', machineClass: '5_axis_mill', camTime: cam('model-setup-3-side-x.nc') },
+      { process: 'Tapping', machineClass: '5_axis_mill', featureBreakdown: [{ featureIds: ['top-holes'] }] },
+      { process: 'Part Setup', machineClass: '5_axis_mill' },
+    ];
+    service.attachLineSetups(route, ctx, [{ machineClass: '5_axis_mill', label: '5 Axis Mill', setups: 2, plan: PLAN }]);
+    expect(route.map((l) => l.setups?.count ?? null)).toEqual([2, 1, 1, null]);
+    expect(route[1]?.setups?.basis).toContain('setup 1 of the machine\'s 2');
+  });
+});
+

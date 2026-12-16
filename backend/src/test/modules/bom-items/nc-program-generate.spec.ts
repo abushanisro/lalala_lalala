@@ -423,7 +423,7 @@ describe('the machine a part is programmed on', () => {
 describe("all the part's setups' toolpaths, read together", () => {
   const LIMITS = { rapid_mm_min: 30000, max_feed_mm_min: 10000, accel_mm_s2: 2000, junction_deviation_mm: 0.01, tool_change_s: 1.8 };
   const row = (id: string, file: string, setup: number | null, kind = 'mill') => ({
-    id, file_name: file, storage_path: `stored/${file}`, kind, machine: { name: 'Test Mill', limits: LIMITS }, result: setup == null ? {} : { generated: { setup_index: setup } },
+    id, file_name: file, storage_path: `stored/${file}`, kind, machine: { name: 'Test Mill', limits: LIMITS }, result: setup == null ? {} : { generated: { setupIndex: setup } },
   });
 
   it('asks the engine once for every generated mill setup, in setup order, each on its own machine, and names each by its program', async () => {
