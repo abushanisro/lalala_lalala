@@ -30,3 +30,10 @@ CREATE TABLE public.lookup_table_user (id int PRIMARY KEY, lt int REFERENCES pub
 -- a table that is not on the list: untouched
 CREATE TABLE public.unrelated_table (id int);
 INSERT INTO public.unrelated_table VALUES (1);
+
+-- As databases created from the baseline have it (QA, production, the local stack): the trigger 004 put on bom_items for
+-- update_bom_total_items, which 061 and 062 drop on a database built from the migrations alone. Without it gone first, the
+-- function could not be dropped and the migration failed there.
+CREATE TABLE IF NOT EXISTS public.bom_items (id uuid);
+CREATE FUNCTION public.update_bom_total_items() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN RETURN COALESCE(NEW, OLD); END';
+CREATE TRIGGER trigger_update_bom_total_items AFTER INSERT OR DELETE ON public.bom_items FOR EACH ROW EXECUTE FUNCTION public.update_bom_total_items();
