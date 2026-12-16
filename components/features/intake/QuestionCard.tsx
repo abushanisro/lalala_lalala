@@ -20,7 +20,7 @@ const rowOf = (on: boolean): string => (on ? 'border-primary bg-primary/5' : 'bo
 
 /**
  * One question of a build, with its answers. The few suggested answers are named and nothing more, the recommended one marked and
- * chosen; why each is suggested is folded under them. Any other answer of the list the question draws on (every material of the
+ * chosen; why each is suggested is not shown. Any other answer of the list the question draws on (every material of the
  * database for the part's process, say) is found in the picker, by search; an answer the list does not hold can still be typed.
  */
 export function QuestionCard({ entry, onAnswer }: { entry: Extract<Entry, { kind: 'question' }>; onAnswer: (answer: Answer) => Promise<string | null> }) {
@@ -43,7 +43,6 @@ export function QuestionCard({ entry, onAnswer }: { entry: Extract<Entry, { kind
   const words = own.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const found = words.length > 0 ? question.choices.filter(choice => words.every(word => choice.toLowerCase().includes(word))).slice(0, 5) : [];
   const offered: Option[] = found.length > 0 ? found.map(value => ({ value })) : question.options;
-  const reasons = offered.filter(option => option.why);
   const typed = chosen === null && own.trim() !== '';
   // An answer taken from the whole list that is not one of the rows above: the picker then shows it as what is chosen.
   const picked = chosen !== null && !offered.some(option => option.value === chosen) ? chosen : null;
@@ -76,14 +75,6 @@ export function QuestionCard({ entry, onAnswer }: { entry: Extract<Entry, { kind
             </label>
           );
         })}
-        {reasons.length > 0 && (
-          <details className="px-3" data-testid="question-reasons">
-            <summary className="cursor-pointer select-none py-1.5 text-xs font-medium text-foreground/80 hover:text-foreground hover:underline">Why these</summary>
-            <ul className="space-y-1 pb-1 text-xs text-muted-foreground">
-              {reasons.map(option => <li key={option.value}><span className="font-medium text-foreground">{option.value}:</span> {option.why}</li>)}
-            </ul>
-          </details>
-        )}
         {question.choices.length > 0 && (
           <div className={`${ROW} py-1.5 ${rowOf(picked !== null)}`} data-testid="question-list">
             <span aria-hidden className={marked(picked !== null)}><Search className="h-3 w-3" /></span>

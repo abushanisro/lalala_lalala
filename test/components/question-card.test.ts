@@ -30,17 +30,11 @@ describe('a question of a build, with its answers', () => {
     expect(/<input[^>]*checked=""[^>]*>/.test(markup.slice(0, markup.indexOf('Steel 1045')))).toBe(true);
   });
 
-  it('keeps why each is suggested folded under the answers, not beside each one', () => {
+  it('shows no reason for a suggestion, beside it or folded: the names and the recommended mark are the whole of it', () => {
     const markup = html();
-    const fold = markup.slice(markup.indexOf('<details'), markup.indexOf('</details>'));
-    expect(fold).toContain('Why these');
-    expect(fold).toContain('A milled block with tapped holes.');
-    expect(markup).not.toContain('<details open');
-    expect(markup.replace(fold, '')).not.toContain('A milled block with tapped holes.');
-  });
-
-  it('has no fold when no answer comes with a reason', () => {
-    expect(html({ options: [{ value: 'Aluminum 6061' }] })).not.toContain('<details');
+    expect(markup).not.toContain('A milled block with tapped holes.');
+    expect(markup).not.toContain('Why these');
+    expect(markup).not.toContain('<details');
   });
 
   it('offers the whole list the question draws on, named for what it holds', () => {
