@@ -17,6 +17,7 @@ import pytest
 
 pytest.importorskip("shapely")
 
+from cam.catalog import MILL_OPERATIONS  # noqa: E402
 from cam.drawing_cam import DRAWING_BANNER, generate_from_drawing, read_request  # noqa: E402
 from cam.generate import read_frame  # noqa: E402
 from cam.motion import MachineLimits  # noqa: E402
@@ -234,3 +235,14 @@ class TestRoute:
         bad = test_client.post("/cam/generate-from-drawing", json={**body, "form": {"kind": "cone"}}, headers=key)
         assert bad.status_code == 422 and "form.kind" in bad.text
         assert test_client.post("/cam/generate-from-drawing", json={**body, "material": "wood"}, headers=key).status_code == 422
+
+
+def test_a_drawings_programs_state_the_catalog_operation_of_every_operation_too(block):
+    stated = [o for p in block["programs"] for o in p["operations"]]
+    assert stated and all(o["operation"] in MILL_OPERATIONS for o in stated), stated
+    for p in block["programs"]:
+        timed = nc_program_time(p["gcode"], MILL, "mill")["operations"]
+        assert len(p["operations"]) == len(timed), (p["name"], len(p["operations"]), len(timed))
+    # A drawing has no model: its operations state no faces.
+    assert all(o["faces"] == [] for o in stated)
+
