@@ -97,7 +97,7 @@ import { isWorkbookField, specLookupSeeds, type KeywayBroachReference, type Look
 const SPEC_RESOLVED_TABLES: ReadonlySet<string> = new Set(['tblRotarySurfaceGrinding', 'tblStraightBevelGearCutting', 'tblSpiralBevelGearCutting', 'tblShaping', 'tblChamfering', 'tblCornerRoundingMill', 'tblChemicalMilling', 'tblChemicalMillingEtchingRates']);
 import { NcProgramService } from './services/nc-program.service';
 import { DEFAULT_COSTING_LOCATION } from './costing/shared/core/default-rates.constants';
-import { camTimeOf, camTimeOn, latheAndMillCam, latheCamTimeOf, latheCamTimeOn, type CamTime, type LatheCamTime, type StoredNcProgram } from './costing/cam/cam-time';
+import { camTimeOf, camTimeOn, isCamMillingLine, latheAndMillCam, latheCamTimeOf, latheCamTimeOn, type CamTime, type LatheCamTime, type StoredNcProgram } from './costing/cam/cam-time';
 import { chemicalMillingCallout, splitChemicallyMilledPockets } from './costing/chemical-milling/chemical-milling-engine';
 import { resolveGearRoute } from './costing/machining/operation/gear-routing';
 import { polygonCallout, resolvePolygons, splitPolygonPockets } from './costing/machining/operation/polygon-routing';
@@ -2023,8 +2023,11 @@ export class BomItemCostingService {
     const drillBreakdown = this.buildMachiningFeatureBreakdown(timedOps.filter(isDrilling), cls, ctx.realOperationCategories, ctx.warnings);
     const millLine = lines.find((l) => l.machineClass === cls && !l.hostMachineClass);
     const drillLine = lines.find((l) => l.hostMachineClass === cls && l.process === 'Drilling');
-    // A line its CAM program times lists the program's operations (camTime), not the calculators' features.
-    if (millLine && !millLine.camTime && millBreakdown.length > 0) millLine.featureBreakdown = millBreakdown;
+    // A line its CAM program times lists the program's operations (camTime), not the calculators' features. Where the programs state
+    // their catalog operations the mill has no line named after it: its milling is those lines, each with the faces it cuts, and the
+    // calculators' features are not put on whatever other line of the machine comes first (what the programs leave uncut).
+    const camMilled = lines.some((l) => l.hostMachineClass === cls && isCamMillingLine(l));
+    if (millLine && !millLine.camTime && !camMilled && millBreakdown.length > 0) millLine.featureBreakdown = millBreakdown;
     if (drillLine && !drillLine.camTime && drillBreakdown.length > 0) drillLine.featureBreakdown = drillBreakdown;
   }
 
@@ -8595,9 +8598,14 @@ export class BomItemCostingService {
       // Its milling line lists the keyways, slots and flats it mills for the lathe, as a live-tool lathe's milling line does (each with
       // its calculator's time on this mill's spindle, as the engine times them).
       const milled = milledFeatureRows(timeOperations(args.input.latheMilling ?? [], args.input.machiningCalculators, spindleLimitSeed(rate, args.input.location)) as typeof args.input.latheMilling);
-      const withMilled = (l: ProcessLineCost): ProcessLineCost => (milled.length > 0 && l.camTime && l.process === realProcessName(cls)
+      // The mill's first milling line takes them: the one line named after the machine, or, where its programs state their catalog
+      // operations, the first line of its milling family (Rough Milling, ...).
+      const milling = (l: ProcessLineCost): boolean => !!l.camTime && (l.process === realProcessName(cls) || isCamMillingLine(l));
+      const own = ownMachineLines(quote.processLines.filter((l) => !leftToEdm(l)), cls);
+      const firstMilling = own.findIndex(milling);
+      const withMilled = (l: ProcessLineCost, at: number): ProcessLineCost => (milled.length > 0 && at === firstMilling
         ? { ...l, featureBreakdown: [...(l.featureBreakdown ?? []), ...milled] } : l);
-      const lines = [...ownMachineLines(quote.processLines.filter((l) => !leftToEdm(l)), cls).map(withMilled), ...quote.processLines.filter(leftToEdm)];
+      const lines = [...own.map(withMilled), ...quote.processLines.filter(leftToEdm)];
       return lines.length === 0 ? [] : [{
         cls, lines, cam, cost: lines.reduce((t, l) => t + l.totalCost, 0), gaps: lines.filter((l) => l.physicsGap).length,
         setupCount: quote.setupCount ?? 1, setupPlan: quote.setupPlan ?? null,
