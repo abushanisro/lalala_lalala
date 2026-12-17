@@ -24,6 +24,8 @@ export interface NcMachine {
     tool_change_s: number;
     block_rate_per_s: number | null;
     spindle_start_s: number;
+    /** The table's turn to another side of the part inside a setup (cad-engine cam/setup_program.py); absent on a machine kept before it was read. */
+    index_s?: number;
   };
   /** The machine's top spindle speed (specs.spindle_speed_rpm): a program written for a faster spindle is timed at it. Null when unstated. */
   spindleLimitRpm: number | null;
@@ -39,6 +41,7 @@ export interface NcMachine {
  *  - junction deviation 0.01 mm: the published default of the junction-deviation cornering model (grbl), which the engine uses.
  *  - no block-rate limit.
  *  - tool change 5 s when the machine record states no index time.
+ *  - table turn 5 s when it states none: the record's index time is the one figure it has for an index (user decision 2026-12-17).
  */
 export const NC_MACHINE_DEFAULTS = {
   accel_mm_s2: { value: 2000, source: 'Assumption: about 0.2 g, a quarter of the one maker\'s figure found (DMG MORI NVD1500 DCG: 0.8 g on X and Y); no machine record states its acceleration. Enter the machine\'s own.' },
@@ -46,6 +49,7 @@ export const NC_MACHINE_DEFAULTS = {
   junction_deviation_mm: { value: 0.01, source: 'Assumption: 0.01 mm, the published default of the junction-deviation cornering model (grbl) the engine uses.' },
   block_rate_per_s: { value: null, source: 'Assumption: no limit on blocks a second; no machine record states one.' },
   tool_change_s: { value: 5, source: 'Assumption: 5 s a tool change; this machine record states no tool index time.' },
+  index_s: { value: 5, source: 'Assumption: 5 s a turn of the table to another side; this machine record states no index time.' },
 } as const;
 
 interface MachineRecordLike {
@@ -79,6 +83,7 @@ export function ncMachineOf(record: MachineRecordLike): NcMachine | null {
     jerk_mm_s3: assumed(NC_MACHINE_DEFAULTS.jerk_mm_s3),
     junction_deviation_mm: assumed(NC_MACHINE_DEFAULTS.junction_deviation_mm),
     tool_change_s: index != null ? fromRecord('index_time_s', index) : assumed(NC_MACHINE_DEFAULTS.tool_change_s),
+    index_s: index != null ? fromRecord('index_time_s', index) : assumed(NC_MACHINE_DEFAULTS.index_s),
     block_rate_per_s: assumed(NC_MACHINE_DEFAULTS.block_rate_per_s),
   };
   return {
@@ -94,6 +99,7 @@ export function ncMachineOf(record: MachineRecordLike): NcMachine | null {
       tool_change_s: index ?? NC_MACHINE_DEFAULTS.tool_change_s.value,
       block_rate_per_s: NC_MACHINE_DEFAULTS.block_rate_per_s.value,
       spindle_start_s: 0,
+      index_s: index ?? NC_MACHINE_DEFAULTS.index_s.value,
     },
     spindleLimitRpm: maxSpindleRpm(specs),
     sources,
@@ -133,11 +139,19 @@ export function ncKindOf(machineClass: string | null | undefined, wanted?: NcKin
 /** The NC program file names taken: the extensions CAM posts write. */
 export const NC_PROGRAM_EXTENSIONS = ['.nc', '.tap', '.txt', '.mpf', '.min', '.eia', '.ngc', '.gcode', '.cnc', '.ptp', '.iso', '.h', '.spf'];
 
+/** The engine's rule for the order a setup's operations run in, and the program written for it (cad-engine cam/setup_program.py VERSION). */
+export const CAM_SETUP_ORDER = 'cam-setup-1';
+
 /**
  * What a program's kept time on a machine depends on: the machine's dynamics and top spindle speed, the engine's timing model
  * (cam/nc_time.py), and what of the engine's answer is kept (`keeps`: each operation's seconds at feed since 2026-12-12, which the
- * tools' wear is costed by; a time kept without them is asked again).
+ * tools' wear is costed by; a time kept without them is asked again). `setups`: for a part's planned sides run in the machine's setups
+ * (cam-setups.ts), the sides each setup holds: a side's time is its operations' in its setup's program, so it follows from which sides
+ * share the setup, and from the rule that orders them.
  */
-export function ncMachineFingerprint(machine: Pick<NcMachine, 'limits' | 'spindleLimitRpm'>): string {
-  return JSON.stringify({ timing: 'nc-time-4', keeps: 'cutting_s', ...machine.limits, spindleLimitRpm: machine.spindleLimitRpm });
+export function ncMachineFingerprint(machine: Pick<NcMachine, 'limits' | 'spindleLimitRpm'>, setups: readonly (readonly number[])[] | null = null): string {
+  return JSON.stringify({
+    timing: 'nc-time-5', keeps: 'cutting_s', ...machine.limits, spindleLimitRpm: machine.spindleLimitRpm,
+    ...(setups ? { order: CAM_SETUP_ORDER, setups } : {}),
+  });
 }

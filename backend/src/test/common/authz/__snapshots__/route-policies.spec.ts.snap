@@ -101,6 +101,9 @@ org:viewer      GET /api/v1/bom-items/:id/material-strengths  BOMItemsController
 org:viewer      GET /api/v1/bom-items/:id/material-usage  BOMItemsController.getMaterialUsage
 org:viewer      GET /api/v1/bom-items/:id/model-preview  ModelPreviewsController.get
 org:viewer      GET /api/v1/bom-items/:id/nc-programs  NcProgramsController.list
+org:viewer      GET /api/v1/bom-items/:id/nc-setups  NcSetupsController.list
+org:viewer      GET /api/v1/bom-items/:id/nc-setups/:number/program  NcSetupsController.program
+org:viewer      GET /api/v1/bom-items/:id/nc-setups/toolpaths  NcSetupsController.toolpaths
 org:viewer      GET /api/v1/bom-items/:id/nc-toolpaths  NcToolpathsController.list
 org:viewer      GET /api/v1/bom-items/:id/nre  BOMItemsController.getNre
 org:viewer      GET /api/v1/bom-items/:id/part-summary  BOMItemsController.getPartSummary

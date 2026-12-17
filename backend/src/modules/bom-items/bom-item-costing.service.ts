@@ -1761,14 +1761,18 @@ export class BomItemCostingService {
    * and blow-down times), with the setups the part's tool axes need.
    */
   private async partSetupInput(sides: Awaited<ReturnType<BomItemCostingService['partSetupSides']>>): Promise<NonNullable<MachiningCostInput['partSetup']>> {
-    const [loadTable, variables] = await Promise.all([
+    const [loadTable, variables, axisRule] = await Promise.all([
       this.machiningLookup.getComponentLoadTime(),
       this.machiningLookup.getVariables(['partSetupTimeAdjustmentFactor', 'repetitionsOfIndividualPartSetup', 'clampingTime', 'unclampingTime', 'workHolderBlowDownTime']),
+      this.machiningLookup.getSetupAxisRule(),
     ]);
     return {
       loadTable, setups: sides?.setups ?? null,
       // A mill's clampings are read from these by its own axes (clampingsOnMill); a lathe takes the count.
-      ...(sides ? { approaches: sides.approaches, angleToleranceDeg: sides.angleToleranceDeg } : {}),
+      ...(sides ? { approaches: sides.approaches } : {}),
+      // The angle within which two sides are one is the reference's, whether the sides are the features' or the CAM programs': the
+      // programs are timed in the setups planned with it (NcProgramService.setupToleranceDeg), and the cost plans the same ones.
+      ...(axisRule.rule ? { angleToleranceDeg: setupAngleToleranceDeg(axisRule.rule) } : {}),
       adjustmentFactor: variables['partSetupTimeAdjustmentFactor'] ?? null,
       repetitions: variables['repetitionsOfIndividualPartSetup'] ?? null,
       clampingSec: variables.clampingTime ?? null,

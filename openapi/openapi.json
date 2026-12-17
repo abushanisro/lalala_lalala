@@ -15516,6 +15516,101 @@
         ]
       }
     },
+    "/api/v1/bom-items/{id}/nc-setups": {
+      "get": {
+        "operationId": "NcSetupsController_list_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The part's setups on its applied machine, or on `machineId`, in the order they are run: each with the sides it cuts and the time of its one NC program by operation and by tool. None when the part's programs are not planned from its 3D model",
+        "tags": [
+          "BOM Items"
+        ]
+      }
+    },
+    "/api/v1/bom-items/{id}/nc-setups/toolpaths": {
+      "get": {
+        "operationId": "NcSetupsController_toolpaths_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The toolpaths of the part's setups for the 3D viewer, one a setup in the order they are run, in the model's coordinates: one engine call for all of them",
+        "tags": [
+          "BOM Items"
+        ]
+      }
+    },
+    "/api/v1/bom-items/{id}/nc-setups/{number}/program": {
+      "get": {
+        "operationId": "NcSetupsController_program_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "number",
+            "required": true,
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "One setup's NC program as text, written from the sides it cuts when it is asked for: every operation of the setup in the order it runs, with the table's turns between sides",
+        "tags": [
+          "BOM Items"
+        ]
+      }
+    },
     "/api/v1/bom-items/{id}/nc-toolpaths": {
       "get": {
         "operationId": "NcToolpathsController_list_v1",

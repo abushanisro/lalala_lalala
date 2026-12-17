@@ -1305,6 +1305,55 @@ async def cam_setup_programs(
         raise _internal_error("Writing the setup programs")
 
 
+@app.post("/cam/setup-toolpaths")
+@limiter.limit(f"{config.rate_limit_per_minute}/minute")
+async def cam_setup_toolpaths(
+    request: Request,
+    programs: List[UploadFile] = File(...),
+    setups: str = Form(...),
+    machine: str = Form(...),
+    stated: str = Form(""),
+    peck_clearance_mm: float = Form(0.5),
+    tapping_reverse_s: float = Form(0.0),
+    _auth: None = Security(require_api_key),
+) -> Dict[str, Any]:
+    """
+    The toolpaths of a machine's setup programs for the 3D viewer, one a setup in the order they are run, each as /cam/nc-toolpath
+    gives one and in the model's own coordinates: a run cut on a turned side is placed by that side's frame and says the way the
+    spindle stands for it. `programs`, `setups`, `stated`: as /cam/setup-programs takes them. `machine`: the machine's dynamics
+    (NcMachine). The setups share NC_TOOLPATHS_MAX_POINTS points between them.
+    """
+    from cam.gcode import parse  # type: ignore
+    from cam.generate import read_frame  # type: ignore
+    from cam.motion import MachineLimits  # type: ignore
+    from cam.setup_program import assemble  # type: ignore
+    from cam.toolpath import toolpath  # type: ignore
+
+    sides = await _side_programs(programs, stated)
+    try:
+        import json as _json
+        grouped = _setups_of(_json.loads(setups), len(sides))
+        limits = MachineLimits(**NcMachine.model_validate(_json.loads(machine)).model_dump())
+    except HTTPException:
+        raise
+    except Exception:
+        raise HTTPException(status_code=422, detail="setups: a JSON list of setups; machine: the machine's dynamics (rapid_mm_min, max_feed_mm_min, accel_mm_s2, junction_deviation_mm, tool_change_s)")
+    if min(limits.rapid_mm_min, limits.max_feed_mm_min, limits.accel_mm_s2) <= 0:
+        raise HTTPException(status_code=422, detail="machine: speeds and acceleration must be positive")
+    each = max(1000, NC_TOOLPATHS_MAX_POINTS // len(grouped))
+
+    def run() -> List[Dict[str, Any]]:
+        return [toolpath(parse(s["gcode"], "mill", peck_clearance_mm, tapping_reverse_s), limits, "mill", each, read_frame(s["gcode"]))
+                for s in assemble(sides, grouped)]
+
+    try:
+        return {"toolpaths": await run_in_threadpool(run)}
+    except ValueError as err:
+        raise HTTPException(status_code=422, detail=f"The side programs could not be put together: {err}")
+    except Exception:
+        raise _internal_error("Reading the setup programs' toolpaths")
+
+
 @app.post("/cam/setup-times")
 @limiter.limit(f"{config.rate_limit_per_minute}/minute")
 async def cam_setup_times(

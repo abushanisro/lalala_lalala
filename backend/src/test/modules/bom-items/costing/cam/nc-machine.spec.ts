@@ -1,4 +1,4 @@
-import { NC_MACHINE_DEFAULTS, NC_PROGRAM_EXTENSIONS, ncKindOf, ncKindsOf, ncMachineOf } from '../../../../../modules/bom-items/costing/cam/nc-machine';
+import { NC_MACHINE_DEFAULTS, NC_PROGRAM_EXTENSIONS, ncKindOf, ncKindsOf, ncMachineFingerprint, ncMachineOf } from '../../../../../modules/bom-items/costing/cam/nc-machine';
 
 describe('the machine an NC program is timed on', () => {
   const record = (specs: Record<string, unknown>) => ({ machine_name: 'Virtual 3 Axis Mill - Medium', machine_class: '3_axis_mill', location: 'India', specs });
@@ -18,6 +18,30 @@ describe('the machine an NC program is timed on', () => {
       expect(m?.sources[key]?.source).toMatch(/^Assumption: /);
     }
     expect(NC_MACHINE_DEFAULTS.accel_mm_s2.source).toContain('0.8 g');
+  });
+
+  it("the table's turn to another side takes the record's index time, and an assumed one when it states none", () => {
+    const stated = ncMachineOf(record({ rapid_traverse_mm_per_min: 24000, index_time_s: 1.1 }));
+    expect(stated?.limits.index_s).toBe(1.1);
+    expect(stated?.sources.index_s).toEqual({ value: 1.1, source: 'Machine record: Virtual 3 Axis Mill - Medium (index_time_s)', assumed: false });
+    const unstated = ncMachineOf(record({ rapid_traverse_mm_per_min: 24000 }));
+    expect(unstated?.limits.index_s).toBe(5);
+    expect(unstated?.sources.index_s).toMatchObject({ assumed: true, source: expect.stringMatching(/^Assumption: 5 s a turn of the table/) });
+  });
+
+  it("a kept time is of the machine as it is, of the timing model, and of the setups its sides are run in", () => {
+    const m = ncMachineOf(record({ rapid_traverse_mm_per_min: 24000, index_time_s: 1.1 }))!;
+    const alone = ncMachineFingerprint(m);
+    expect(alone).toContain('"timing":"nc-time-5"');
+    expect(alone).not.toContain('setups');
+    const inSetups = ncMachineFingerprint(m, [[0, 2], [1]]);
+    expect(inSetups).toContain('"order":"cam-setup-1"');
+    expect(inSetups).not.toBe(alone);
+    // Other setups for the same sides, another index time, another top speed: each is another time.
+    expect(ncMachineFingerprint(m, [[0], [1], [2]])).not.toBe(inSetups);
+    expect(ncMachineFingerprint({ ...m, limits: { ...m.limits, index_s: 2 } }, [[0, 2], [1]])).not.toBe(inSetups);
+    expect(ncMachineFingerprint({ ...m, spindleLimitRpm: 6000 }, [[0, 2], [1]])).not.toBe(inSetups);
+    expect(ncMachineFingerprint(m, [[0, 2], [1]])).toBe(inSetups);
   });
 
   it('a record with no rapid traverse cannot time a program: none is guessed', () => {

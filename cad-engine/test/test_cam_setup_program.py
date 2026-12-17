@@ -365,6 +365,19 @@ class TestSetupRoutes:
         assert len(five["operations"]) == len(five["times"]["operations"]) == sum(len(p["operations"]) for p in block["programs"])
         assert all(s["times"]["complete"] for key in on for s in on[key]["setups"])
 
+    def test_the_toolpaths_of_the_setups_are_in_the_models_coordinates_one_a_setup(self, client, block):
+        setups = [[0, 2], [1]]
+        r = self._send(client, "/cam/setup-toolpaths", block["programs"], setups=setups, machine=self.LIMITS)
+        assert r.status_code == 200, r.text
+        paths = r.json()["toolpaths"]
+        assert len(paths) == 2 and all(p["frame"] == "model" for p in paths)
+        # The operations of a path are its setup's, in the order they run; the first setup turns to its second side.
+        written = assemble(block["programs"], setups)
+        assert [len(p["operations"]) for p in paths] == [len(s["operations"]) for s in written]
+        assert len({tuple(run["tool_axis"]) for run in paths[0]["runs"] if "tool_axis" in run}) == 2
+        assert self._send(client, "/cam/setup-toolpaths", block["programs"], setups=setups, machine={"rapid_mm_min": 1}).status_code == 422
+        assert self._send(client, "/cam/setup-toolpaths", block["programs"], setups=[[0]], machine=self.LIMITS).status_code == 422
+
     def test_refuses_setups_that_do_not_hold_every_side_once(self, client, block):
         n = len(block["programs"])
         for wrong in ([[0]], [list(range(n)), [0]], [[0, 1, 9]], [], "not json", [[0, "1", 2]]):
