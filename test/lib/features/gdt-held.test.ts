@@ -11,14 +11,14 @@ const roughness: HeldTolerance = { category: "roughness", best: 1.6, worst: 6.3,
 
 describe("what Auto amounts to in the Tolerance Editor", () => {
   it("is what the feature's process holds, written with the category's sign and unit and the grades behind it", () => {
-    expect(heldText(meta("diamTolerance"), diameter, "Drilling")).toBe("±0.0375 to ±0.24 mm (Drilling holds IT11 to IT15)");
-    expect(heldText(meta("positionTolerance"), position, "Drilling")).toBe("0.075 to 0.48 mm (Drilling holds IT11 to IT15)");
-    expect(heldText(meta("roughness"), roughness, "Drilling")).toBe("1.6 to 6.3 µm (Drilling holds it)");
+    expect(heldText(meta("diamTolerance"), diameter, "Drilling")).toBe("±0.24 mm (Drilling, IT15; down to ±0.0375 needs no other operation)");
+    expect(heldText(meta("positionTolerance"), position, "Drilling")).toBe("0.48 mm (Drilling, IT15; down to 0.075 needs no other operation)");
+    expect(heldText(meta("roughness"), roughness, "Drilling")).toBe("6.3 µm (Drilling; down to 1.6 needs no other operation)");
   });
 
   it("is one value where the finest and the coarsest are the same, and keeps a figure to four digits", () => {
-    expect(heldText(meta("flatness"), { category: "flatness", best: 0.05, worst: 0.05, unit: "mm", grade: { best: 9, worst: 9 } }, "Milling Fine")).toBe("0.05 mm (Milling Fine holds IT9)");
-    expect(heldText(meta("roughnessRz"), { category: "roughnessRz", best: 7.2, worst: 28.349999, unit: "um", grade: null }, "Drilling")).toBe("7.2 to 28.35 µm (Drilling holds it)");
+    expect(heldText(meta("flatness"), { category: "flatness", best: 0.05, worst: 0.05, unit: "mm", grade: { best: 9, worst: 9 } }, "Milling Fine")).toBe("0.05 mm (Milling Fine, IT9)");
+    expect(heldText(meta("roughnessRz"), { category: "roughnessRz", best: 7.2, worst: 28.349999, unit: "um", grade: null }, "Drilling")).toBe("28.35 µm (Drilling; down to 7.2 needs no other operation)");
   });
 
   it("gives a Manual field the coarsest value the process holds to start from", () => {

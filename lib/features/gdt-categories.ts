@@ -60,9 +60,11 @@ const written = (value: number): string => String(Number(value.toPrecision(4)));
 /** What the process holds in one category, in words: "±0.0375 to ±0.24 mm (Drilling holds IT11 to IT15)". */
 export function heldText(meta: GdtCategoryMeta, held: HeldTolerance, process: string): string {
   const sign = meta.plusMinus ? '±' : '';
-  const range = held.best === held.worst ? `${sign}${written(held.best)}` : `${sign}${written(held.best)} to ${sign}${written(held.worst)}`;
-  const grades = held.grade ? (held.grade.best === held.grade.worst ? ` IT${held.grade.best}` : ` IT${held.grade.best} to IT${held.grade.worst}`) : ' it';
-  return `${range} ${meta.unit} (${process} holds${grades})`;
+  // The one value Auto assumes: the coarsest the process holds, which is what the feature is taken to come out as (heldStart).
+  const assumed = `${sign}${written(held.worst)} ${meta.unit}`;
+  const grade = held.grade ? `, IT${held.grade.worst}` : '';
+  if (held.best === held.worst) return `${assumed} (${process}${grade})`;
+  return `${assumed} (${process}${grade}; down to ${sign}${written(held.best)} needs no other operation)`;
 }
 
 /** What a Manual field starts from when it is chosen with nothing in it: the coarsest value the process holds, which is what Auto assumes. */
