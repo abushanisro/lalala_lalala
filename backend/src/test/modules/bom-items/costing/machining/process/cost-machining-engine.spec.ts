@@ -413,8 +413,8 @@ describe('inspection line — by what there is to measure; the workbook\'s Inspe
     expect(stepOf(insp, 'Toleranced Characteristics').value).toBe(6);
     expect(stepOf(insp, 'Toleranced Check Time').value).toBeCloseTo(toleranced, 3);
     expect(stepOf(insp, 'First Article Time').value).toBeCloseTo(firstArticle, 2);
-    // 5 parts of the batch of 50 are sampled.
-    expect(Number(stepOf(insp, 'Cycle Time').value)).toBeCloseTo((firstArticle + 5 * toleranced) / 50, 3);
+    // 5 parts of the batch of 50 are sampled, the first article one of them.
+    expect(Number(stepOf(insp, 'Cycle Time').value)).toBeCloseTo((firstArticle + 4 * toleranced) / 50, 3);
   });
 
   it('says its check times are provisional, and opens the row of the table each came from', () => {
@@ -444,7 +444,7 @@ describe('inspection line — by what there is to measure; the workbook\'s Inspe
     const insp = inspOf(computeMillingCostSummary(milledInput({ batchSize: 50, workbook: workbookFixture(), inspection: { ...WORK, drawingDimensions: null } }), mc('3_axis_mill')));
     expect(stepOf(insp, 'Dimensions on the Drawing').value).toBe(6);
     expect(stepOf(insp, 'Dimensions on the Drawing').source).toBe("The drawing's dimensions are not counted: the first part of a batch is measured on its 6 toleranced characteristics alone");
-    expect(Number(stepOf(insp, 'Cycle Time').value)).toBeCloseTo((6 * (4 * 5.76 + 2 * 15)) / 50, 3);
+    expect(Number(stepOf(insp, 'Cycle Time').value)).toBeCloseTo((5 * (4 * 5.76 + 2 * 15)) / 50, 3);
   });
 
   it('a part that states nothing to measure keeps the workbook\'s time: 12 s a sampled part', () => {

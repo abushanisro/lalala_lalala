@@ -24,7 +24,7 @@ describe('machining calculator spec ↔ migration ↔ engine', () => {
     expect(committed).toContain('tblInspection');
     // The engine sees only the current entry.
     expect(spec.calculators.filter((c) => c.name === 'Machining - Inspection').map((c) => c.fields.map((f) => f.name))).toEqual([
-      ['Dimensions on the Drawing', 'Toleranced Characteristics', 'General Check Time', 'Toleranced Check Time', 'First Article Time', 'Batch Inspection Time', 'Sample Quantity', 'Sample Lot Size', 'Batch Size', 'Sampled Parts', 'Time per Sampled Part', 'Tool Price', 'Tool Life', 'Tool Cost per Part', 'Cycle Time'],
+      ['Dimensions on the Drawing', 'Toleranced Characteristics', 'General Check Time', 'Toleranced Check Time', 'Batch Inspection Time', 'Sample Quantity', 'Sample Lot Size', 'Batch Size', 'Sampled Parts', 'Time per Sampled Part', 'First Article Time', 'Tool Price', 'Tool Life', 'Tool Cost per Part', 'Cycle Time'],
     ]);
     expect(buildMachiningCalculatorsMigrationSql()).toContain('Positioning Time');
   });
@@ -304,7 +304,7 @@ describe('machining calculator spec ↔ migration ↔ engine', () => {
     expect(readFileSync(join(ROOT, 'migrations/1270_machining_inspection_by_dimensions.sql'), 'utf-8')).toBe(buildMachiningCalculatorMigrationSql(1270, spec));
     expect(readFileSync(join(ROOT, 'migrations/1151_machining_inspection_workbook.sql'), 'utf-8')).toBe(buildMachiningCalculatorMigrationSql(1151, spec));
     expect(readFileSync(join(ROOT, 'migrations/1146_machining_inspection_gauge_and_xrf.sql'), 'utf-8')).toBe(buildMachiningCalculatorMigrationSql(1146, spec));
-    expect(calcs['Inspection']?.fields.map((f) => f.field_name)).toEqual(['Dimensions on the Drawing', 'Toleranced Characteristics', 'General Check Time', 'Toleranced Check Time', 'First Article Time', 'Batch Inspection Time', 'Sample Quantity', 'Sample Lot Size', 'Batch Size', 'Sampled Parts', 'Time per Sampled Part', 'Tool Price', 'Tool Life', 'Tool Cost per Part', 'Cycle Time']);
+    expect(calcs['Inspection']?.fields.map((f) => f.field_name)).toEqual(['Dimensions on the Drawing', 'Toleranced Characteristics', 'General Check Time', 'Toleranced Check Time', 'Batch Inspection Time', 'Sample Quantity', 'Sample Lot Size', 'Batch Size', 'Sampled Parts', 'Time per Sampled Part', 'First Article Time', 'Tool Price', 'Tool Life', 'Tool Cost per Part', 'Cycle Time']);
   });
 
   // A part that states nothing to measure: no dimension counted, no tolerance. The workbook's time for a sampled part stands.
@@ -317,7 +317,16 @@ describe('machining calculator spec ↔ migration ↔ engine', () => {
     expect(r.value('First Article Time')).toBeCloseTo(24 * 5.76 + 70, 9);
     expect(r.value('Sampled Parts')).toBe(5);
     expect(r.value('Time per Sampled Part')).toBe(70);
-    expect(r.sec).toBeCloseTo((24 * 5.76 + 70 + 5 * 70) / 50, 9);
+    // The first article is one of the 5 sampled parts: 4 more are checked on the toleranced characteristics.
+    expect(r.sec).toBeCloseTo((24 * 5.76 + 70 + 4 * 70) / 50, 9);
+  });
+
+  it('a batch smaller than its sample is inspected whole, the first article once: 3 parts are 3 inspections, not 4', () => {
+    const r = sheet('Inspection', { 'Dimensions on the Drawing': 30, 'Toleranced Characteristics': 6, 'General Check Time': 5.76, 'Toleranced Check Time': 70, 'Batch Size': 3, 'Tool Price': 3500, 'Tool Life': 10000 });
+    expect(r.value('Sampled Parts')).toBe(3);
+    expect(r.sec).toBeCloseTo((24 * 5.76 + 70 + 2 * 70) / 3, 9);
+    const one = sheet('Inspection', { 'Dimensions on the Drawing': 30, 'Toleranced Characteristics': 6, 'General Check Time': 5.76, 'Toleranced Check Time': 70, 'Batch Size': 1, 'Tool Price': 3500, 'Tool Life': 10000 });
+    expect(one.sec).toBeCloseTo(24 * 5.76 + 70, 9);
   });
 
   it('a count below the toleranced characteristics never takes time away: the first article is the toleranced checks', () => {
@@ -328,12 +337,12 @@ describe('machining calculator spec ↔ migration ↔ engine', () => {
   it('toleranced characteristics none of which has a time: the workbook\'s time for a sampled part stands, never zero', () => {
     const r = sheet('Inspection', { 'Dimensions on the Drawing': 20, 'Toleranced Characteristics': 6, 'General Check Time': 5.76, 'Toleranced Check Time': 0, 'Batch Size': 50, 'Tool Price': 3500, 'Tool Life': 10000 });
     expect(r.value('Time per Sampled Part')).toBe(12);
-    expect(r.sec).toBeCloseTo((14 * 5.76 + 5 * 12) / 50, 9);
+    expect(r.sec).toBeCloseTo((14 * 5.76 + 5 * 12) / 50, 9);   // the first article: its 14 other dimensions and the workbook's 12 s
   });
 
   it('a drawing with no tolerance: every dimension on the first article, and the workbook\'s time for a sampled part', () => {
     const r = sheet('Inspection', { ...NOTHING_STATED, 'Dimensions on the Drawing': 20, 'General Check Time': 5.76, 'Batch Size': 50, 'Tool Price': 3500, 'Tool Life': 10000 });
-    expect(r.value('First Article Time')).toBeCloseTo(20 * 5.76, 9);
+    expect(r.value('First Article Time')).toBeCloseTo(20 * 5.76 + 12, 9);
     expect(r.value('Time per Sampled Part')).toBe(12);
     expect(r.sec).toBeCloseTo((20 * 5.76 + 5 * 12) / 50, 9);
   });

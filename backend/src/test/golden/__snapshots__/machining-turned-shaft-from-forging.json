@@ -3857,15 +3857,6 @@
           }
         },
         {
-          "fieldName": "First Article Time",
-          "displayLabel": "First Article Time (s)",
-          "kind": "calculated",
-          "value": 0,
-          "unit": "s",
-          "formula": "max({Dimensions on the Drawing} - {Toleranced Characteristics}, 0) * {General Check Time} + {Toleranced Check Time}",
-          "stepType": "physics"
-        },
-        {
           "fieldName": "Sampled Parts",
           "displayLabel": "Sampled Parts (parts)",
           "kind": "calculated",
@@ -3884,6 +3875,15 @@
           "stepType": "physics"
         },
         {
+          "fieldName": "First Article Time",
+          "displayLabel": "First Article Time (s)",
+          "kind": "calculated",
+          "value": 12,
+          "unit": "s",
+          "formula": "max({Dimensions on the Drawing} - {Toleranced Characteristics}, 0) * {General Check Time} + {Time per Sampled Part}",
+          "stepType": "physics"
+        },
+        {
           "fieldName": "Tool Cost per Part",
           "displayLabel": "Tool Cost per Part (INR)",
           "kind": "calculated",
@@ -3898,7 +3898,7 @@
           "kind": "calculated",
           "value": 1.2,
           "unit": "s",
-          "formula": "({First Article Time} + {Sampled Parts} * {Time per Sampled Part}) / {Batch Size}",
+          "formula": "({First Article Time} + max({Sampled Parts} - 1, 0) * {Time per Sampled Part}) / {Batch Size}",
           "stepType": "physics"
         },
         {
