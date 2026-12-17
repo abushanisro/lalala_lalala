@@ -29,7 +29,10 @@ describe('buildSelectedFeatureCard', () => {
     const card = buildSelectedFeatureCard(tapped, features, null, lines);
     expect(card).toMatchObject({ title: 'Simple holes', variant: 'threaded', count: 2, faceCount: 4, operations: ['Tapping'] });
     const facts = Object.fromEntries((card?.facts ?? []).map((f) => [f.label, f.value]));
-    expect(facts).toMatchObject({ 'Ø': '3.20 mm', Thread: 'M3×0.5', Depth: '6.00 – 8.00 mm', 'Min wall': '1.25 mm', 'Tool axis': '0, -1, 0' });
+    expect(facts).toMatchObject({ 'Ø': '3.20 mm', Thread: 'M3×0.5', Depth: '6.00 – 8.00 mm', 'Min wall': '1.25 mm' });
+    // What follows from the diameter and the depth, and the tool's direction, say nothing the cost needs: not on the card.
+    expect(facts).not.toHaveProperty('Depth : Ø');
+    expect(facts).not.toHaveProperty('Tool axis');
     // A hole's bounding box repeats its diameter: no length or width for it.
     expect(facts).not.toHaveProperty('Length');
     expect(card?.cost).toEqual({ timeSec: 20, cost: 0.2, allInstances: 2 });
@@ -54,8 +57,7 @@ describe('buildSelectedFeatureCard', () => {
     const card = buildSelectedFeatureCard(pocket, features, null, lines);
     const labels = (card?.facts ?? []).map((f) => f.label);
     expect(card).toMatchObject({ title: 'Pockets', variant: null, count: 2, operations: ['Rough Milling'] });
-    // Two tool axes stay apart: each is itself "x, y, z".
-    expect(card?.facts.find((f) => f.label === 'Tool axis')?.value).toBe('0, -1, 0; 0, 1, 0');
+    expect(labels).not.toContain('Tool axis');
     expect(labels).toEqual(expect.arrayContaining(['Length', 'Width', 'Depth', 'Corner R', 'Removed']));
     expect(labels).not.toContain('Ø');
     expect(labels).not.toContain('Thread');
