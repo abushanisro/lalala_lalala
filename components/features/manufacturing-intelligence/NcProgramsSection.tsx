@@ -10,7 +10,7 @@ import { ChevronDown, ChevronRight, Download, EyeOff, Loader2, Play, Trash2, Upl
 import { ApiError } from "@/lib/api/client";
 import { fetchSetupProgram, useAddNcProgram, useGenerateNcPrograms, useNcPrograms, useNcSetups, useNcSetupToolpaths, useNcToolpath, useNcToolpaths, useRemoveNcProgram } from "@/lib/api/hooks/useNcPrograms";
 import {
-  allSetups, assumedValues, type CamSetupPlan, formatSeconds, generatedTotal, hasModelMillPlan, isCurrentGenerated, joinToolpaths, machineOverCam, type NcProgram, operationColour, operationName, operationStart, pointReadout, programOnRoute, type SetupEntry, type SetupGroup, setupJobs, setupsFollow, type Toolpath, type ToolpathOverlay, toolSheet, toolSpeedText, workPlaneName,
+  allSetups, assumedValues, type CamSetupPlan, machineValueRows, formatSeconds, generatedTotal, hasModelMillPlan, isCurrentGenerated, joinToolpaths, machineOverCam, type NcProgram, operationColour, operationName, operationStart, pointReadout, programOnRoute, type SetupEntry, type SetupGroup, setupJobs, setupsFollow, type Toolpath, type ToolpathOverlay, toolSheet, toolSpeedText, workPlaneName,
 } from "@/lib/cam/nc-programs";
 
 export type { ToolpathOverlay } from "@/lib/cam/nc-programs";
@@ -382,6 +382,7 @@ function AllSetupsCard({ all, groups, unit, plan, machine, fromDrawing, routeSet
     : all.setups.map((entry, at) => ({ entry, n: at + 1 }));
   // The table's turns between a setup's sides: timed where the setups are the machine's own programs.
   const turns = r.indexS !== undefined;
+  const travel = r.retractS !== undefined;
   const why = plan ? `${plan.basis}${plan.assumed ? `. Assumed: ${plan.assumed}` : ""}` : undefined;
   return (
     <section aria-label="All setups" className="rounded-md border border-primary/40 bg-primary/5 px-2.5 py-2">
@@ -450,7 +451,7 @@ function AllSetupsCard({ all, groups, unit, plan, machine, fromDrawing, routeSet
             <tr className="border-b border-border text-left text-muted-foreground">
               <th className="py-0.5 pr-2 font-normal">#</th><th className="pr-2 font-normal">{unit === "work plane" ? "Work plane" : "Setup"}</th><th className="pr-2 text-right font-normal">Ops</th>
               <th className="pr-2 text-right font-normal">Cut length</th><th className="pr-2 text-right font-normal">Cutting</th>
-              <th className="pr-2 text-right font-normal">Rapid</th><th className="pr-2 text-right font-normal">Tool change</th>
+              <th className="pr-2 text-right font-normal">Rapid</th>{travel && <th className="pr-2 text-right font-normal">To tool change</th>}<th className="pr-2 text-right font-normal">Tool change</th>
               {turns && <th className="pr-2 text-right font-normal">Table turn</th>}
               <th className="pr-2 text-right font-normal">Total</th>{!groups && <th className="w-20 font-normal">Share</th>}
             </tr>
@@ -479,6 +480,7 @@ function AllSetupsCard({ all, groups, unit, plan, machine, fromDrawing, routeSet
                   <td className="pr-2 text-right">{mm(x.cuttingMm)}</td>
                   <td className="pr-2 text-right">{formatSeconds(x.cuttingS)}</td>
                   <td className="pr-2 text-right">{formatSeconds(x.rapidS)}</td>
+                  {travel && <td className="pr-2 text-right">{formatSeconds(x.retractS ?? 0)}</td>}
                   <td className="pr-2 text-right">{formatSeconds(x.toolChangeS)}</td>
                   {turns && <td className="pr-2 text-right">{formatSeconds(x.indexS ?? 0)}</td>}
                   <td className="pr-2 text-right font-medium">{formatSeconds(x.totalS)}</td>
@@ -492,7 +494,7 @@ function AllSetupsCard({ all, groups, unit, plan, machine, fromDrawing, routeSet
             <tr className="font-medium">
               <td colSpan={2} className="pt-1">{unit === "setup" ? "All setups" : "All work planes"}</td><td className="pt-1 pr-2 text-right">{r.operations.length}</td>
               <td className="pt-1 pr-2 text-right">{mm(r.cuttingMm)}</td><td className="pt-1 pr-2 text-right">{formatSeconds(r.cuttingS)}</td>
-              <td className="pt-1 pr-2 text-right">{formatSeconds(r.rapidS)}</td><td className="pt-1 pr-2 text-right">{formatSeconds(r.toolChangeS)}</td>
+              <td className="pt-1 pr-2 text-right">{formatSeconds(r.rapidS)}</td>{travel && <td className="pt-1 pr-2 text-right">{formatSeconds(r.retractS ?? 0)}</td>}<td className="pt-1 pr-2 text-right">{formatSeconds(r.toolChangeS)}</td>
               {turns && <td className="pt-1 pr-2 text-right">{formatSeconds(r.indexS ?? 0)}</td>}
               <td className="pt-1 pr-2 text-right">{formatSeconds(r.totalS)}</td>{!groups && <td />}
             </tr>
@@ -519,10 +521,11 @@ function AllSetupsCard({ all, groups, unit, plan, machine, fromDrawing, routeSet
  */
 function TimeSplit({ result: r }: { result: NcProgram["result"] }) {
   const turns = r.indexS !== undefined;
+  const travel = r.retractS !== undefined;
   return (
     <>
-      <dt className="text-muted-foreground">Cutting · rapid · tool change{turns ? " · table turn" : ""}</dt>
-      <dd className="text-right">{formatSeconds(r.cuttingS)} · {formatSeconds(r.rapidS)} · {formatSeconds(r.toolChangeS)}{turns ? ` · ${formatSeconds(r.indexS ?? 0)}` : ""}</dd>
+      <dt className="text-muted-foreground">Cutting · rapid{travel ? " · to tool change" : ""} · tool change{turns ? " · table turn" : ""}</dt>
+      <dd className="text-right">{formatSeconds(r.cuttingS)} · {formatSeconds(r.rapidS)}{travel ? ` · ${formatSeconds(r.retractS ?? 0)}` : ""} · {formatSeconds(r.toolChangeS)}{turns ? ` · ${formatSeconds(r.indexS ?? 0)}` : ""}</dd>
       <dt className="text-muted-foreground">Cut length · tool changes{turns ? " · table turns" : ""}</dt>
       <dd className="text-right" data-testid="cam-changes">{mm(r.cuttingMm)} · {r.counts.toolChanges.toString()}{turns ? ` · ${(r.counts.tableTurns ?? 0).toString()}` : ""}</dd>
     </>
@@ -638,8 +641,8 @@ function ProgramCard({ program: p, plane, shown, focus, onPick, onShow, onRemove
         <dt className="text-muted-foreground">Machine time (CAM)</dt><dd className="text-right font-semibold">{formatSeconds(r.totalS)}</dd>
         <dt className="text-muted-foreground">Length / feed (CAM screen)</dt>
         <dd className="text-right">{formatSeconds(r.nominalS)}{over != null ? ` (${over >= 0 ? "+" : ""}${over.toString()}% on the machine)` : ""}</dd>
-        <dt className="text-muted-foreground">Cutting · rapid · tool change</dt>
-        <dd className="text-right">{formatSeconds(r.cuttingS)} · {formatSeconds(r.rapidS)} · {formatSeconds(r.toolChangeS)}</dd>
+        <dt className="text-muted-foreground">Cutting · rapid{r.retractS !== undefined ? " · to tool change" : ""} · tool change</dt>
+        <dd className="text-right">{formatSeconds(r.cuttingS)} · {formatSeconds(r.rapidS)}{r.retractS !== undefined ? ` · ${formatSeconds(r.retractS)}` : ""} · {formatSeconds(r.toolChangeS)}</dd>
       </dl>
       {!r.complete && (
         <p className="mt-1 leading-snug text-amber-600 dark:text-amber-400">
@@ -647,9 +650,25 @@ function ProgramCard({ program: p, plane, shown, focus, onPick, onShow, onRemove
         </p>
       )}
       {assumed.length > 0 && (
-        <p className="mt-1 leading-snug text-muted-foreground" title={assumed.map((k) => p.machine.sources[k]?.source ?? k).join("\n")}>
-          {assumed.length.toString()} machine values are defaults, not this machine&apos;s own (acceleration and cornering among them): hover to read them.
-        </p>
+        <details className="mt-1 text-muted-foreground" data-testid="nc-machine-values">
+          <summary className="cursor-pointer leading-snug">{assumed.length.toString()} machine values are assumptions, not this machine&apos;s own</summary>
+          <table className="mt-1 w-full tabular-nums">
+            <thead>
+              <tr className="border-b border-border text-left">
+                <th className="py-0.5 pr-2 font-normal">Value</th><th className="pr-2 text-right font-normal">Figure</th><th className="pr-2 font-normal">Rests on</th>
+              </tr>
+            </thead>
+            <tbody>
+              {machineValueRows(p).map((v) => (
+                <tr key={v.key} className="border-b border-border/50 align-top">
+                  <td className="py-0.5 pr-2 text-foreground">{v.name}<span className="block leading-snug text-muted-foreground">{v.source}</span></td>
+                  <td className="pr-2 text-right text-foreground">{v.value}</td>
+                  <td className={`pr-2 ${v.assumed ? "text-amber-600 dark:text-amber-400" : "text-foreground"}`}>{v.basis}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </details>
       )}
       {r.generated && r.generated.warnings.length > 0 && (
         <ul className="mt-1 list-disc space-y-0.5 pl-4 leading-snug text-amber-600 dark:text-amber-400">
@@ -689,6 +708,7 @@ function OperationTable({ result: r, focus, onPick, totalLabel = "Setup total" }
   const opensSetup = (n: number) => { const o = r.operations[n]; return !!o?.setup && o.setup !== r.operations[n - 1]?.setup; };
   // A machine's setup turns its table between the sides it cuts: that time is the operation's it turns for.
   const turns = r.indexS !== undefined;
+  const travel = r.retractS !== undefined;
   return (
     <div className="mt-1.5 overflow-x-auto">
       <table className="w-full min-w-[34rem] border-collapse text-[11px] tabular-nums">
@@ -699,7 +719,7 @@ function OperationTable({ result: r, focus, onPick, totalLabel = "Setup total" }
             <th className="pr-2 text-right font-normal" title="The feed the operation cuts most of its length at, as its program writes it: slower than the tool's base feed where the cutter reaches deep, faster on a semi-finish">Feed mm/min</th>
             <th className="pr-2 text-right font-normal" title="The spindle speed the operation cuts most of its length at: slower than the tool's base speed where the cutter reaches deep">rpm</th>
             <th className="pr-2 text-right font-normal">Cut length</th><th className="pr-2 text-right font-normal">Cutting</th>
-            <th className="pr-2 text-right font-normal">Rapid</th><th className="pr-2 text-right font-normal">Tool change</th>
+            <th className="pr-2 text-right font-normal">Rapid</th>{travel && <th className="pr-2 text-right font-normal">To tool change</th>}<th className="pr-2 text-right font-normal">Tool change</th>
             {turns && <th className="pr-2 text-right font-normal">Table turn</th>}
             <th className="pr-2 text-right font-normal">Total</th><th className="w-20 font-normal">Share</th>
           </tr>
@@ -730,7 +750,8 @@ function OperationTable({ result: r, focus, onPick, totalLabel = "Setup total" }
               <td className="pr-2 text-right">{mm(o.cuttingMm)}</td>
               <td className="pr-2 text-right">{formatSeconds(o.cuttingS)}</td>
               <td className="pr-2 text-right">{formatSeconds(o.rapidS)}</td>
-              <td className="pr-2 text-right">{formatSeconds(o.toolChangeS)}</td>
+              {travel && <td className="pr-2 text-right">{formatSeconds(o.retractS ?? 0)}</td>}
+                  <td className="pr-2 text-right">{formatSeconds(o.toolChangeS)}</td>
               {turns && <td className="pr-2 text-right">{formatSeconds(o.indexS ?? 0)}</td>}
               <td className="pr-2 text-right font-medium">{formatSeconds(o.totalS)}</td>
               <td>
@@ -743,7 +764,7 @@ function OperationTable({ result: r, focus, onPick, totalLabel = "Setup total" }
           <tr className="font-medium">
             <td colSpan={5} className="pt-1">{totalLabel}</td>
             <td className="pt-1 pr-2 text-right">{mm(r.cuttingMm)}</td><td className="pt-1 pr-2 text-right">{formatSeconds(r.cuttingS)}</td>
-            <td className="pt-1 pr-2 text-right">{formatSeconds(r.rapidS)}</td><td className="pt-1 pr-2 text-right">{formatSeconds(r.toolChangeS)}</td>
+            <td className="pt-1 pr-2 text-right">{formatSeconds(r.rapidS)}</td>{travel && <td className="pt-1 pr-2 text-right">{formatSeconds(r.retractS ?? 0)}</td>}<td className="pt-1 pr-2 text-right">{formatSeconds(r.toolChangeS)}</td>
             {turns && <td className="pt-1 pr-2 text-right">{formatSeconds(r.indexS ?? 0)}</td>}
             <td className="pt-1 pr-2 text-right">{formatSeconds(r.totalS)}</td><td />
           </tr>

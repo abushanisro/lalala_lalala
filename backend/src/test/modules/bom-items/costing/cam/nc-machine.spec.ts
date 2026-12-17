@@ -1,35 +1,66 @@
 import { readFileSync } from 'fs';
 import { join } from 'path';
 
-import { CAM_SETUP_ORDER, NC_MACHINE_DEFAULTS, NC_PROGRAM_EXTENSIONS, NC_TIMING_VERSION, ncKindOf, ncKindsOf, ncMachineFingerprint, ncMachineOf } from '../../../../../modules/bom-items/costing/cam/nc-machine';
+import { CAM_SETUP_ORDER, CHANGE_TRAVEL_SHARE, NC_MACHINE_DEFAULTS, NC_PROGRAM_EXTENSIONS, NC_TIMING_VERSION, ncKindOf, ncKindsOf, ncMachineFingerprint, ncMachineOf } from '../../../../../modules/bom-items/costing/cam/nc-machine';
 
 describe('the machine an NC program is timed on', () => {
-  const record = (specs: Record<string, unknown>) => ({ machine_name: 'Virtual 3 Axis Mill - Medium', machine_class: '3_axis_mill', location: 'India', specs });
+  const record = (specs: Record<string, unknown>, more: Record<string, unknown> = {}) =>
+    ({ machine_name: 'Virtual 3 Axis Mill - Medium', machine_class: '3_axis_mill', location: 'India', specs, ...more });
 
   it('takes its rapid traverse and tool index time from the machine record, and says so', () => {
     const m = ncMachineOf(record({ rapid_traverse_mm_per_min: 24000, index_time_s: 1.8 }));
     expect(m?.limits).toMatchObject({ rapid_mm_min: 24000, max_feed_mm_min: 24000, tool_change_s: 1.8 });
-    expect(m?.sources.rapid_mm_min).toEqual({ value: 24000, source: 'Machine record: Virtual 3 Axis Mill - Medium (rapid_traverse_mm_per_min)', assumed: false });
-    expect(m?.sources.tool_change_s).toMatchObject({ value: 1.8, assumed: false });
+    expect(m?.sources.rapid_mm_min).toEqual({
+      value: 24000, source: 'Machine record: Virtual 3 Axis Mill - Medium (rapid_traverse_mm_per_min)', assumed: false, basis: 'machine_data',
+    });
+    expect(m?.sources.tool_change_s).toMatchObject({ value: 1.8, assumed: false, basis: 'machine_data' });
+    expect(m?.sources.tool_change_s.source).toContain('tool to tool');
   });
 
   it('what no record states is a default, each marked as an assumption with its basis', () => {
     const m = ncMachineOf(record({ rapid_traverse_mm_per_min: '24000' }));
     expect(m?.limits).toMatchObject({ accel_mm_s2: 2000, jerk_mm_s3: null, junction_deviation_mm: 0.01, block_rate_per_s: null, tool_change_s: 5 });
     for (const key of ['accel_mm_s2', 'jerk_mm_s3', 'junction_deviation_mm', 'block_rate_per_s', 'tool_change_s']) {
-      expect(m?.sources[key]?.assumed).toBe(true);
+      expect(m?.sources[key]).toMatchObject({ assumed: true, basis: 'assumption' });
       expect(m?.sources[key]?.source).toMatch(/^Assumption: /);
     }
     expect(NC_MACHINE_DEFAULTS.accel_mm_s2.source).toContain('0.8 g');
   });
 
-  it("the table's turn to another side takes the record's index time, and an assumed one when it states none", () => {
+  it("the table's turn to another side takes the record's tool index time as an assumption, and an assumed 5 s when it states none", () => {
     const stated = ncMachineOf(record({ rapid_traverse_mm_per_min: 24000, index_time_s: 1.1 }));
     expect(stated?.limits.index_s).toBe(1.1);
-    expect(stated?.sources.index_s).toEqual({ value: 1.1, source: 'Machine record: Virtual 3 Axis Mill - Medium (index_time_s)', assumed: false });
+    // The record's index time is its tool index: for the table it is a stand-in, and says so.
+    expect(stated?.sources.index_s).toMatchObject({ value: 1.1, assumed: true, basis: 'assumption' });
+    expect(stated?.sources.index_s.source).toContain('no table index time');
     const unstated = ncMachineOf(record({ rapid_traverse_mm_per_min: 24000 }));
     expect(unstated?.limits.index_s).toBe(5);
     expect(unstated?.sources.index_s).toMatchObject({ assumed: true, source: expect.stringMatching(/^Assumption: 5 s a turn of the table/) });
+  });
+
+  it("a mill's way to its tool-change position is half of its own Z travel each way, marked as an assumption", () => {
+    const m = ncMachineOf(record({ rapid_traverse_mm_per_min: 24000, index_time_s: 1.8 }, { max_z_mm: '635.00' }));
+    expect(m?.limits.change_travel_mm).toBe(635 * CHANGE_TRAVEL_SHARE);
+    expect(m?.sources.change_travel_mm).toMatchObject({ value: 317.5, assumed: true, basis: 'assumption' });
+    expect(m?.sources.change_travel_mm.source).toContain('635 mm');
+  });
+
+  it('with no Z travel on its record, or on a machine that is not a mill, that way is not timed and says so', () => {
+    const none = ncMachineOf(record({ rapid_traverse_mm_per_min: 24000 }));
+    expect(none?.limits.change_travel_mm).toBe(0);
+    expect(none?.sources.change_travel_mm).toMatchObject({ value: 0, assumed: true });
+    expect(none?.sources.change_travel_mm.source).toMatch(/^Not timed: /);
+    const lathe = ncMachineOf({ machine_name: 'A lathe', machine_class: '2_axis_lathe', location: 'India', max_z_mm: 500, specs: { rapid_traverse_mm_per_min: 24000 } });
+    expect(lathe?.limits.change_travel_mm).toBe(0);
+    const millTurn = ncMachineOf({ machine_name: 'A mill-turn', machine_class: 'machining_millturn', location: 'India', max_z_mm: 500, specs: { rapid_traverse_mm_per_min: 24000 } });
+    expect(millTurn?.limits.change_travel_mm).toBe(0);
+  });
+
+  it('the spindle run-up is not timed, and says so', () => {
+    const m = ncMachineOf(record({ rapid_traverse_mm_per_min: 24000 }));
+    expect(m?.limits.spindle_start_s).toBe(0);
+    expect(m?.sources.spindle_start_s).toMatchObject({ value: 0, assumed: true });
+    expect(m?.sources.spindle_start_s.source).toMatch(/^Not timed: /);
   });
 
   it("a kept time is of the machine as it is, of the timing model, and of the setups its sides are run in", () => {

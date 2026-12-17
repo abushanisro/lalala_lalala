@@ -40,6 +40,9 @@ class MachineLimits:
     rapid_per_axis_mm_min: Optional[Tuple[float, float, float]] = None
     # The table's turn to another work plane (a 3+2 program's index, gcode.py): the machine's index time. 0: not timed.
     index_s: float = 0.0
+    # How far the spindle travels in Z between the part and where it changes its tool (gcode.py: a G28, a G53, the M6 itself).
+    # 0: that travel is not timed.
+    change_travel_mm: float = 0.0
 
 
 @dataclass
@@ -123,6 +126,15 @@ def time_feed_chain(moves: List[Move], m: MachineLimits) -> List[Timed]:
         nominal = mv.length / (min(mv.feed, m.max_feed_mm_min) / 60.0) if mv.feed else 0.0
         out.append(Timed(max(t, floor), nominal))
     return out
+
+
+def time_to_change_position(m: MachineLimits) -> float:
+    """One way between the part and the tool-change position: the Z axis at its rapid rate, from rest to rest. 0 when the machine
+    states no such travel."""
+    if m.change_travel_mm <= 0:
+        return 0.0
+    rate = (m.rapid_per_axis_mm_min or (m.rapid_mm_min, m.rapid_mm_min, m.rapid_mm_min))[2]
+    return trapezoid_time(m.change_travel_mm, 0.0, 0.0, rate / 60.0, m.accel_mm_s2, m.jerk_mm_s3)
 
 
 def time_rapid(mv: Move, m: MachineLimits) -> Timed:

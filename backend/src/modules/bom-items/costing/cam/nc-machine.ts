@@ -2,13 +2,20 @@
 // each value comes from. Pure: no database, no I/O.
 //
 // The machine record (HR Rates, mhr_records.specs) states a machine's rapid traverse (rapid_traverse_mm_per_min) and its tool index
-// time (index_time_s, migration 1216). It states no acceleration, jerk, cornering tolerance or block rate: the machine reference data
-// has none, and few makers publish them. Those are the defaults below until the machine's own are entered, and the time says so.
+// time (index_time_s, migration 1216), and the record itself its axis travels (max_z_mm). It states no acceleration, jerk, cornering
+// tolerance or block rate: the machine reference data has none, and few makers publish them. Those are the defaults below until the
+// machine's own are entered, and the time says so.
+//
+// Every value says which of four things it is (`basis`): the machine's own data, a maker's published figure, an engineering assumption,
+// or a figure calculated from the others. An assumption is uncertain, and the time that rests on it says so.
 
 import { maxSpindleRpm } from './cutting-group';
 
-/** One value of the machine, with where it came from. */
-export interface MachineValue { value: number | null; source: string; assumed: boolean }
+/** What a machine value rests on. */
+export type MachineValueBasis = 'machine_data' | 'manufacturer' | 'assumption' | 'calculated';
+
+/** One value of the machine, with where it came from. `assumed`: it is not the machine's own (an assumption, uncertain). */
+export interface MachineValue { value: number | null; source: string; assumed: boolean; basis: MachineValueBasis }
 
 /** The machine's dynamics as the engine takes them (cad-engine main.py NcMachine), and each value's source. */
 export interface NcMachine {
@@ -26,6 +33,8 @@ export interface NcMachine {
     spindle_start_s: number;
     /** The table's turn to another side of the part inside a setup (cad-engine cam/setup_program.py); absent on a machine kept before it was read. */
     index_s?: number;
+    /** A mill's Z travel between the part and where it changes its tool, each way (cad-engine cam/motion.py); 0 or absent: not timed. */
+    change_travel_mm?: number;
   };
   /** The machine's top spindle speed (specs.spindle_speed_rpm): a program written for a faster spindle is timed at it. Null when unstated. */
   spindleLimitRpm: number | null;
@@ -52,10 +61,19 @@ export const NC_MACHINE_DEFAULTS = {
   index_s: { value: 5, source: 'Assumption: 5 s a turn of the table to another side; this machine record states no index time.' },
 } as const;
 
+/**
+ * Where the part's retract plane is taken to be in a mill's Z travel when its spindle goes up to change its tool: half way. The travel
+ * is the machine's own (max_z_mm); the part's height on the table, its fixture and the tool's length are not modelled, so the share is
+ * an assumption until a shop gives the machine's measured cut-to-cut time (ISO 10791-9).
+ */
+export const CHANGE_TRAVEL_SHARE = 0.5;
+
 interface MachineRecordLike {
   machine_name?: string | null;
   machine_class?: string | null;
   location?: string | null;
+  /** The Z axis travel, mm (mhr_records.max_z_mm). */
+  max_z_mm?: number | string | null;
   specs?: Record<string, unknown> | null;
 }
 
@@ -74,16 +92,33 @@ export function ncMachineOf(record: MachineRecordLike): NcMachine | null {
   const rapid = positive(specs.rapid_traverse_mm_per_min);
   if (rapid == null) return null;
   const index = positive(specs.index_time_s);
-  const fromRecord = (field: string, value: number): MachineValue => ({ value, source: `Machine record: ${name} (${field})`, assumed: false });
-  const assumed = (d: { value: number | null; source: string }): MachineValue => ({ value: d.value, source: d.source, assumed: true });
+  // Only a mill's spindle goes up to a tool-change position: a lathe indexes its turret where it stands.
+  const travelZ = ncKindOf(record.machine_class) === 'mill' ? positive(record.max_z_mm) : null;
+  const changeTravel = travelZ != null ? Math.round(travelZ * CHANGE_TRAVEL_SHARE * 100) / 100 : 0;
+  const fromRecord = (field: string, value: number, what = ''): MachineValue =>
+    ({ value, source: `Machine record: ${name} (${field})${what}`, assumed: false, basis: 'machine_data' });
+  const assumed = (d: { value: number | null; source: string }): MachineValue => ({ value: d.value, source: d.source, assumed: true, basis: 'assumption' });
   const sources: Record<string, MachineValue> = {
     rapid_mm_min: fromRecord('rapid_traverse_mm_per_min', rapid),
-    max_feed_mm_min: { value: rapid, source: `Machine record: ${name} (rapid_traverse_mm_per_min): no cutting feed limit is stated, so no feed above the rapid rate`, assumed: false },
+    max_feed_mm_min: {
+      value: rapid, assumed: false, basis: 'machine_data',
+      source: `Machine record: ${name} (rapid_traverse_mm_per_min): no cutting feed limit is stated, so no feed above the rapid rate`,
+    },
     accel_mm_s2: assumed(NC_MACHINE_DEFAULTS.accel_mm_s2),
     jerk_mm_s3: assumed(NC_MACHINE_DEFAULTS.jerk_mm_s3),
     junction_deviation_mm: assumed(NC_MACHINE_DEFAULTS.junction_deviation_mm),
-    tool_change_s: index != null ? fromRecord('index_time_s', index) : assumed(NC_MACHINE_DEFAULTS.tool_change_s),
-    index_s: index != null ? fromRecord('index_time_s', index) : assumed(NC_MACHINE_DEFAULTS.index_s),
+    tool_change_s: index != null ? fromRecord('index_time_s', index, ': its tool index time, tool to tool') : assumed(NC_MACHINE_DEFAULTS.tool_change_s),
+    // The record's one index time is its tool index (a lathe and a 3 axis mill state it too). It stands in for a turn of the table.
+    index_s: index != null
+      ? assumed({ value: index, source: `Assumption: a turn of the table takes the machine's tool index time (${name}, index_time_s); the record states no table index time.` })
+      : assumed(NC_MACHINE_DEFAULTS.index_s),
+    change_travel_mm: travelZ != null
+      ? assumed({
+        value: changeTravel,
+        source: `Assumption: the spindle travels half of the machine's Z travel (${travelZ} mm, ${name}, max_z_mm) each way to change its tool; where the part sits in that travel is not modelled.`,
+      })
+      : assumed({ value: 0, source: 'Not timed: this machine record states no Z travel, so the way to its tool-change position is not known.' }),
+    spindle_start_s: assumed({ value: 0, source: 'Not timed: no machine record states how long its spindle takes to reach speed.' }),
     block_rate_per_s: assumed(NC_MACHINE_DEFAULTS.block_rate_per_s),
   };
   return {
@@ -100,6 +135,7 @@ export function ncMachineOf(record: MachineRecordLike): NcMachine | null {
       block_rate_per_s: NC_MACHINE_DEFAULTS.block_rate_per_s.value,
       spindle_start_s: 0,
       index_s: index ?? NC_MACHINE_DEFAULTS.index_s.value,
+      change_travel_mm: changeTravel,
     },
     spindleLimitRpm: maxSpindleRpm(specs),
     sources,
@@ -144,7 +180,7 @@ export const NC_PROGRAM_EXTENSIONS = ['.nc', '.tap', '.txt', '.mpf', '.min', '.e
  * program written for it (cam/setup_program.py VERSION). Kept times carry both: a step in the engine with none here would leave every
  * kept time as it is, so a test keeps each equal to the engine's planner lock.
  */
-export const NC_TIMING_VERSION = 'nc-time-5';
+export const NC_TIMING_VERSION = 'nc-time-6';
 export const CAM_SETUP_ORDER = 'cam-setup-2';
 
 /**

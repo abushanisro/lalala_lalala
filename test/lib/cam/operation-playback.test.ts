@@ -95,7 +95,14 @@ describe("where a line's operation runs", () => {
 
 describe("what an operation's seconds are made of", () => {
   it('splits its time into cutting, rapid, tool change and table turn, and what is in none of them', () => {
-    expect(timeSplit(op(0, { totalS: 12, cuttingS: 6, rapidS: 2, toolChangeS: 1.1, indexS: 1.1, dwellS: 1.8 }))).toEqual({ cuttingS: 6, rapidS: 2, toolChangeS: 1.1, turnS: 1.1, otherS: expect.closeTo(1.8, 6) as number, totalS: 12 });
+    expect(timeSplit(op(0, { totalS: 12, cuttingS: 6, rapidS: 2, toolChangeS: 1.1, indexS: 1.1, dwellS: 1.8 }))).toEqual({ cuttingS: 6, rapidS: 2, retractS: 0, toolChangeS: 1.1, turnS: 1.1, otherS: expect.closeTo(1.8, 6) as number, totalS: 12 });
+  });
+
+  it("counts the way to the tool change and back in its own figure, not in what is left over", () => {
+    const s = timeSplit(op(0, { totalS: 14, cuttingS: 6, rapidS: 2, toolChangeS: 1.8, retractS: 2.2, dwellS: 2 }));
+    expect(s.retractS).toBe(2.2);
+    expect(s.otherS).toBeCloseTo(2, 9);
+    expect(s.cuttingS + s.rapidS + s.retractS + s.toolChangeS + s.turnS + s.otherS).toBeCloseTo(s.totalS, 9);
   });
 
   it('adds up to the total, with no table turn on a program timed before turns were', () => {

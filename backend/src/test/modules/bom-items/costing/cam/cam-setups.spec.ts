@@ -39,7 +39,7 @@ function answer(groups: number[][], each = 90, outside = 2): EngineSetupTimes {
         sides: group.map((index) => ({ index })),
         operations: run,
         times: {
-          version: 'nc-time-5', total_s: each * run.length + outside, complete: true, warnings: [], machine: { rapid_mm_min: 1 },
+          version: 'nc-time-6', total_s: each * run.length + outside, complete: true, warnings: [], machine: { rapid_mm_min: 1 },
           counts: { tool_changes: run.length, table_turns: group.length - 1 },
           operations: run.map(({ side, index }, r) => ({ index: r, label: SIDES[side]!.operations[index]![0], tool: SIDES[side]!.operations[index]![1], total_s: each, cutting_s: 80, holes: 0 })),
         },

@@ -358,7 +358,7 @@ export class NcProgramService {
 
   /** The machines of those records that can time a program (a record with no rapid traverse cannot), each with its dynamics and its axes. */
   private async machinesOf(token: string, ids: readonly string[]): Promise<TimedMachine[]> {
-    const { data } = await this.database.getUserClient(token).from('mhr_records').select('id, machine_name, machine_class, location, specs').in('id', [...ids]);
+    const { data } = await this.database.getUserClient(token).from('mhr_records').select('id, machine_name, machine_class, location, max_z_mm, specs').in('id', [...ids]);
     return ((data ?? []) as MachineRecord[])
       .map((r) => ({ id: r.id, machine: ncMachineOf(r), axes: millAxesOf(r) }))
       .filter((m): m is TimedMachine => m.machine != null);
@@ -854,7 +854,7 @@ export class NcProgramService {
     // No cost of the part is saved yet: the machine of the route an Apply would write, so its first cost has its cutting time.
     mhrId ??= await this.routeMachine(input, wanted);
     if (!mhrId) throw new BadRequestException(`Choose the machine to time the program on: this part's applied route has no ${what}.`);
-    const { data, error } = await db.from('mhr_records').select('id, machine_name, machine_class, location, specs').eq('id', mhrId).maybeSingle();
+    const { data, error } = await db.from('mhr_records').select('id, machine_name, machine_class, location, max_z_mm, specs').eq('id', mhrId).maybeSingle();
     if (error) throw new InternalServerErrorException(`The machine could not be read: ${error.message}`);
     if (!data) throw new NotFoundException('Machine not found');
     const row = data as MachineRecord;

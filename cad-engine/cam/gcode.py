@@ -59,8 +59,9 @@ class Move:
 
 @dataclass
 class Event:
-    """Something the machine does that is not a move: dwell (seconds), tool_change, spindle_start, spindle_stop, stop, and index
-    (the table's turn to another work plane)."""
+    """Something the machine does that is not a move: dwell (seconds), tool_change, spindle_start, spindle_stop, stop, index
+    (the table's turn to another work plane), and to_change / from_change (a mill's spindle going up to where it changes its tool,
+    and coming back down to the part: the program states no distance for either, the machine does)."""
     kind: str
     line: int
     seconds: float = 0.0
@@ -176,6 +177,8 @@ class _State:
         self.cycle_p: float = 0.0
         self.work_plane = 0              # the work plane the tool is in (Program.planes)
         self.called: Optional[Tuple[float, ...]] = None     # a plane called by G68.2, until G53.1 turns the table to it
+        # A mill's spindle is up at its tool-change position: where a program starts, and after a G28, a G53 or a tool change.
+        self.at_change = not lathe
 
 
 LIVE_TOOL_TITLE = "LIVE TOOL"      # a lathe's program whose title starts so is its live tools' work (cam/turning.py live_tool_work)
@@ -219,6 +222,14 @@ def parse(text: str, kind: str = "mill", peck_clearance_mm: float = 0.5, tapping
     def ensure_operation(line: int) -> None:
         if op_index < 0:
             start_operation(line)
+
+    def to_change(line: int) -> None:
+        """The spindle goes up to the tool-change position, in the operation it leaves. Already there: no travel."""
+        if lathe or s.at_change:
+            return
+        ensure_operation(line)
+        prog.steps.append(Event("to_change", line, 0.0, op_index))
+        s.at_change = True
 
     def turn_to(frame: Optional[Tuple[float, ...]], line: int) -> None:
         """The table turns to a work plane. The tool is where it was on the part, now read in the new plane's own coordinates
@@ -485,6 +496,8 @@ def parse(text: str, kind: str = "mill", peck_clearance_mm: float = 0.5, tapping
                 # still starts an operation: a CAM post writes one for each, the same tool or not.
                 tool = s.pending_tool or s.tool
                 changed = s.tool is None or tool != s.tool
+                if changed:
+                    to_change(n)        # the M6 takes the spindle up itself where the program did not (no G28 before it)
                 s.tool = tool
                 start_operation(n)
                 if changed:
@@ -505,6 +518,17 @@ def parse(text: str, kind: str = "mill", peck_clearance_mm: float = 0.5, tapping
         has_axis = any(k in words for k in ("X", "Y", "Z", "U", "W"))
         if not has_axis or 4 in gs:
             continue
+        if not lathe and (28 in gs or 53 in gs):
+            # A return to the machine's own reference (G28) or a move in its own coordinates (G53): with a Z word the spindle goes
+            # up to the tool-change position. Its words are the machine's, not a place on the part, so no move is read from them.
+            if "Z" in words:
+                to_change(n)
+            continue
+        if s.at_change and "Z" in words:
+            # The first move in Z after the tool-change position: the spindle comes back down to the part, in the operation it starts.
+            ensure_operation(n)
+            prog.steps.append(Event("from_change", n, 0.0, op_index))
+            s.at_change = False
         target = list(s.pos)
         for axis, key, inc_key in ((0, "X", "U"), (1, "Y", "V"), (2, "Z", "W")):
             if lathe and axis == 0:
