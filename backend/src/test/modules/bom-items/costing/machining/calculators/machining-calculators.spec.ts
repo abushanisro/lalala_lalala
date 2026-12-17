@@ -79,6 +79,15 @@ describe('machining calculator spec ↔ migration ↔ engine', () => {
     expect(calcs['Part Setup']?.name).toBe('Machining - Part Setup');
   });
 
+  it('part setup is the setups times the average time of one (handling, clamping, unclamping, blow-down), shipped in 1267', () => {
+    const committed = readFileSync(join(ROOT, 'migrations/1267_machining_part_setup_average.sql'), 'utf-8');
+    expect(committed).toBe(buildMachiningCalculatorMigrationSql(1267, spec));
+    const names = calcs['Part Setup']?.fields.map((f) => f.field_name);
+    // The reference calculator's load, unload, reorientation, adjustment factor and repetitions are no longer offered.
+    expect(names).toEqual(['Setups', 'Handling Time', 'Clamping Time', 'Unclamping Time', 'Blow-down Time', 'Average Time per Setup', 'Cycle Time']);
+    expect(calcs['Part Setup']?.fields.at(-1)?.default_value).toBe('{Setups} * {Average Time per Setup}');
+  });
+
   it('the finishing passes as tool paths replace their 1031 entries, shipped in 1038', () => {
     const committed = readFileSync(join(ROOT, 'migrations/1038_machining_finishing_calculators.sql'), 'utf-8');
     expect(committed).toBe(buildMachiningCalculatorMigrationSql(1038, spec));

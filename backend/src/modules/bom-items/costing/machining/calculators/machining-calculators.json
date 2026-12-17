@@ -9542,6 +9542,59 @@
           "unit": "s",
           "formula": "({Load Time} + {Unload Time} + ({Setups} - 1) * {Reorientation Time} + {Setups} * ({Clamping Time} + {Unclamping Time} + {Blow-down Time})) * {Adjustment Factor} * {Repetitions}"
         }
+      ],
+      "supersededBy": 1267
+    },
+    {
+      "name": "Machining - Part Setup",
+      "operation": "Part Setup",
+      "machineClasses": "lathes+mills",
+      "migration": 1267,
+      "description": "The time the operator spends on each part at the machine besides cutting: the setups the machine needs times the average time of one. One setup is one handling of the piece (the reference loading table's time for its weight and largest dimension, componentLoadTime) and, each setup, clamping it, unclamping it and blowing the chips off the workholder (the machining centre's own variables clampingTime, unclampingTime, workHolderBlowDownTime, seconds). No factor and no repetitions.",
+      "fields": [
+        {
+          "name": "Setups",
+          "unit": null,
+          "source": "engine"
+        },
+        {
+          "name": "Handling Time",
+          "unit": "s",
+          "source": "lookup",
+          "table": "componentLoadTime",
+          "column": "load_time_s"
+        },
+        {
+          "name": "Clamping Time",
+          "unit": "s",
+          "source": "lookup",
+          "table": "variables",
+          "column": "clampingTime"
+        },
+        {
+          "name": "Unclamping Time",
+          "unit": "s",
+          "source": "lookup",
+          "table": "variables",
+          "column": "unclampingTime"
+        },
+        {
+          "name": "Blow-down Time",
+          "unit": "s",
+          "source": "lookup",
+          "table": "variables",
+          "column": "workHolderBlowDownTime"
+        },
+        {
+          "name": "Average Time per Setup",
+          "unit": "s",
+          "formula": "{Handling Time} + {Clamping Time} + {Unclamping Time} + {Blow-down Time}"
+        },
+        {
+          "name": "Cycle Time",
+          "unit": "s",
+          "formula": "{Setups} * {Average Time per Setup}"
+        }
       ]
     },
     {
