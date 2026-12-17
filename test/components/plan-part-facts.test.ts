@@ -2,7 +2,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 
-import { PlanPartFacts } from '@/components/features/intake/PlanPartFacts';
+import { PlanPartFacts, tightestFirst, toleranceRow } from '@/components/features/intake/PlanPartFacts';
 import type { DrawingTolerance } from '@/lib/api/drawing-readings';
 import type { PlanPart } from '@/lib/intake/plan';
 
@@ -13,7 +13,12 @@ const tolerance = (stated: string, over: Partial<DrawingTolerance> = {}): Drawin
 const PART = {
   file: 'bracket.pdf', name: 'Bracket', partNumber: 'B-1', quantity: 2, grade: null, processGroup: 'Stock Machining', processReason: 'A milled block with tapped holes.',
   shape: { kind: 'block', lengthMm: 120, widthMm: 60, heightMm: 12 }, holes: [{ diameterMm: 6, depthMm: null, count: 4, thread: null }],
-  materialRead: null, tolerances: [tolerance('Ø6 H7', { count: 4 }), tolerance('12 ±0.05'), tolerance('⏥ 0.02', { unsure: true })],
+  materialRead: null,
+  tolerances: [
+    tolerance('Ø6 H7', { count: 4, nominalMm: 6, diameter: true, fit: 'H7' }), tolerance('12 ±0.05', { nominalMm: 12, bandMm: 0.1 }),
+    tolerance('⏥ 0.02', { kind: 'geometric', characteristic: 'flatness', bandMm: 0.02, unsure: true }),
+    tolerance('⌖ Ø.001 A', { kind: 'geometric', characteristic: 'position', nominalMm: 60.36, diameter: true, bandMm: 0.0254, count: 2 }),
+  ],
   generalTolerance: 'ISO 2768-mK', unsure: ['The depth of the pocket is not dimensioned.'],
 } as unknown as PlanPart;
 
@@ -34,19 +39,35 @@ describe('what was read of a part of the plan', () => {
     expect(facts).not.toContain('no CAD file was added');
   });
 
-  it('gives the tolerances as points under their count, one tolerance a point, folded until asked for', () => {
+  it('reads a tolerance in words and millimetres: what it controls, the size it is on, the band and how many', () => {
+    expect(toleranceRow(tolerance('⌖ Ø.001 A', { kind: 'geometric', characteristic: 'position', nominalMm: 60.36, diameter: true, bandMm: 0.0254, count: 2 })))
+      .toEqual({ controls: 'Position', on: 'Ø60.36 mm', within: '0.025 mm', count: 2 });
+    expect(toleranceRow(tolerance('Ø6 H7', { nominalMm: 6, diameter: true, fit: 'H7', count: 4 }))).toEqual({ controls: 'Size', on: 'Ø6 mm', within: 'H7', count: 4 });
+    expect(toleranceRow(tolerance('⏥ 0.02', { kind: 'geometric', characteristic: 'flatness', bandMm: 0.02 }))).toEqual({ controls: 'Flatness', on: '', within: '0.02 mm', count: 1 });
+  });
+
+  it('puts the tightest tolerance first, and one with no band last', () => {
+    expect(tightestFirst(PART.tolerances ?? []).map(t => t.stated)).toEqual(['⏥ 0.02', '⌖ Ø.001 A', '12 ±0.05', 'Ø6 H7']);
+  });
+
+  it('gives the tolerances as a table under their count and the tightest band, folded, with no symbol of the drawing in view', () => {
     const markup = html();
     const tolerances = fold(markup, 'plan-tolerances');
-    expect(text(tolerances)).toContain('|Tolerances |2|');
-    expect(tolerances).toContain('<li class="break-words">Ø6 H7 (×4)</li><li class="break-words">12 ±0.05</li>');
+    expect(text(tolerances)).toContain('|Tolerances |4 · tightest 0.02 mm|');
+    expect(text(tolerances)).toContain('|Controls|On|Within|Features|');
+    expect(text(tolerances)).toContain('|Flatness|check|0.02 mm|1|');
+    expect(text(tolerances)).toContain('|Position|Ø60.36 mm|0.025 mm|2|');
+    expect(text(tolerances)).not.toContain('⌖');
+    expect(tolerances).toContain('title="⌖ Ø.001 A"');                         // as the drawing writes it, for who wants it
     expect(markup).not.toContain('<details open');
   });
 
-  it('puts what is not clear in one list to check: the unclear tolerances, then the points of the reader', () => {
-    const toCheck = fold(html(), 'plan-to-check');
+  it('gives the reader\'s notes in full, in two lists: what the drawing does not give, then how it was read', () => {
+    const toCheck = fold(html({ unsure: ['The depth of the pocket is not dimensioned. It is taken as through.', 'The bore is read as drilled from the back.'] }), 'plan-to-check');
     expect(text(toCheck)).toContain('|To check on the drawing |2|');
-    expect(toCheck.indexOf('⏥ 0.02')).toBeGreaterThan(-1);
-    expect(toCheck.indexOf('⏥ 0.02')).toBeLessThan(toCheck.indexOf('The depth of the pocket is not dimensioned.'));
+    expect(text(toCheck)).toContain('|Not given on the drawing |1|The depth of the pocket is not dimensioned. It is taken as through.|');
+    expect(text(toCheck)).toContain('|How it was read |1|The bore is read as drilled from the back.|');
+    expect(toCheck).not.toContain('>more<');
   });
 
   it('has no list where there is nothing to list, and names the 3D model when there is one', () => {
