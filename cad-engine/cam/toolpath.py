@@ -1,7 +1,8 @@
 """
 An NC program's toolpath, to draw over the part in the 3D viewer and play back in machine time (a backplot).
 
-The path is a list of runs: unbroken stretches of one kind of motion (rapid or cut) within one operation. Each run is its points and the
+The path is a list of runs: unbroken stretches of one kind of motion (rapid or cut) within one operation, and on a wire EDM the
+wire's threading (thread): where the wire stands while it is threaded through the part, for the time that takes. Each run is its points and the
 machine time at which the tool reaches the end of it, from the same motion model the program is timed with (nc_time.timed_steps), so a
 slider over time shows where the tool is. Arcs are broken into chords no further than CHORD_TOLERANCE_MM from the arc. A long program
 is thinned to at most `max_points` points: the run boundaries and every corner over a few degrees are kept first.
@@ -51,8 +52,13 @@ def toolpath(prog: Program, m: MachineLimits, kind: str = "mill", max_points: in
     t = 0.0
     current: Dict[str, Any] | None = None
     untimed = 0
+    at: Tuple[float, float, float] | None = None       # where the tool (or the wire) is
     for step, seconds, _ in timed_steps(prog, m):
         if isinstance(step, Event):
+            if step.kind == "thread" and at is not None and seconds > 0:
+                # The wire threaded where it stands: a run of its own, so the playback shows it and its time is not a gap.
+                runs.append({"kind": "thread", "op": step.op, "plane": current["plane"] if current else 0, "points": [at, at],
+                             "t_start": round(t, 3), "times": [t + seconds]})
             t += max(seconds, 0.0)
             current = None
             continue
@@ -72,6 +78,7 @@ def toolpath(prog: Program, m: MachineLimits, kind: str = "mill", max_points: in
         for k, p in enumerate(pts, start=1):
             current["points"].append(p)
             current["times"].append(t0 + seconds * k / len(pts))
+        at = step.end
 
     total_points = sum(len(r["points"]) for r in runs)
     thinned = total_points > max_points

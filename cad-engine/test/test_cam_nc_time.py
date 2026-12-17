@@ -229,7 +229,7 @@ class TestRoute:
         r = self.post(client)
         assert r.status_code == 200
         assert r.json()["cutting_s"] == approx(20.01, abs_=1e-3)
-        assert r.json()["version"] == "nc-time-6"
+        assert r.json()["version"] == "nc-time-7"
 
     def test_refuses_without_the_key(self, client):
         assert self.post(client, headers={}).status_code in (401, 403)

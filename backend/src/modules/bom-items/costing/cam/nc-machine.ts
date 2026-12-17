@@ -35,6 +35,8 @@ export interface NcMachine {
     index_s?: number;
     /** A mill's Z travel between the part and where it changes its tool, each way (cad-engine cam/motion.py); 0 or absent: not timed. */
     change_travel_mm?: number;
+    /** A wire EDM's time to thread its wire through the part (cad-engine cam/motion.py thread_s); absent on a mill or a lathe. */
+    thread_s?: number;
   };
   /** The machine's top spindle speed (specs.spindle_speed_rpm): a program written for a faster spindle is timed at it. Null when unstated. */
   spindleLimitRpm: number | null;
@@ -143,6 +145,12 @@ export function ncMachineOf(record: MachineRecordLike): NcMachine | null {
 }
 
 export type NcKind = 'mill' | 'lathe';
+/**
+ * The kinds of program kept with a part: a mill's and a lathe's (the part's route machine runs them, ncKindsOf), and a wire EDM's,
+ * written for the slots its route cuts by wire and read by its own path (wire-program.ts). A wire EDM is not one of the machines a
+ * part's milling or turning programs are planned for, so it is no NcKind.
+ */
+export type ProgramKind = NcKind | 'wire';
 
 // The machine classes that run an NC program, and which kind (a lathe reads X as a diameter and G98 / G99 as feed modes). The CNC milling
 // and turning machines' files (memory/machining/machine) give each a rapid traverse rate, what a program is timed with. A saw, a grinder,
@@ -155,6 +163,49 @@ const NC_LATHE_CLASSES: ReadonlySet<string> = new Set([
 const NC_MILL_CLASSES: ReadonlySet<string> = new Set(['3_axis_mill', '4_axis_mill', '5_axis_mill', '3_axis_router', '5_axis_router', 'stock_prep_mill']);
 /** A mill-turn runs both; a program written for it without saying is a turning program, as before. */
 const NC_MILL_TURN_CLASSES: ReadonlySet<string> = new Set(['machining_millturn']);
+
+/** How fast a wire EDM moves between cuts where its record does not say: it only times the few millimetres from one slot to the next. */
+export const NC_WIRE_RAPID_DEFAULT = {
+  value: 1000,
+  source: 'Assumption: a wire EDM positions at 1000 mm/min; this machine record states no rapid traverse. It times only the moves between slots.',
+} as const;
+
+/**
+ * A wire EDM's dynamics for timing its program: the feeds are the program's own (a few mm/min, from the technology table), so what
+ * the machine adds is its wire threading time (specs.wire_edm_tech.threading_s) and its positioning rate. Null for a machine that is
+ * no wire EDM or states no technology table: no wire program is written for it.
+ */
+export function ncWireMachineOf(record: MachineRecordLike): NcMachine | null {
+  if ((record.machine_class ?? '').trim().toLowerCase() !== 'wire_edm') return null;
+  const specs = record.specs ?? {};
+  const tech = (specs as { wire_edm_tech?: { threading_s?: unknown } | null }).wire_edm_tech;
+  const threading = positive(tech?.threading_s);
+  if (threading == null) return null;
+  const name = record.machine_name ?? 'the wire EDM';
+  const stated = positive(specs.rapid_traverse_mm_per_min);
+  const rapid = stated ?? NC_WIRE_RAPID_DEFAULT.value;
+  const assumed = (d: { value: number | null; source: string }): MachineValue => ({ value: d.value, source: d.source, assumed: true, basis: 'assumption' });
+  return {
+    name,
+    machineClass: record.machine_class ?? '',
+    location: record.location ?? null,
+    limits: {
+      rapid_mm_min: rapid, max_feed_mm_min: rapid,
+      accel_mm_s2: NC_MACHINE_DEFAULTS.accel_mm_s2.value, jerk_mm_s3: NC_MACHINE_DEFAULTS.jerk_mm_s3.value,
+      junction_deviation_mm: NC_MACHINE_DEFAULTS.junction_deviation_mm.value,
+      tool_change_s: 0, block_rate_per_s: NC_MACHINE_DEFAULTS.block_rate_per_s.value, spindle_start_s: 0, index_s: 0, change_travel_mm: 0,
+      thread_s: threading,
+    },
+    spindleLimitRpm: null,
+    sources: {
+      rapid_mm_min: stated != null
+        ? { value: stated, source: `Machine record: ${name} (rapid_traverse_mm_per_min)`, assumed: false, basis: 'machine_data' }
+        : assumed(NC_WIRE_RAPID_DEFAULT),
+      thread_s: { value: threading, source: `Machine record: ${name} (wire_edm_tech.threading_s): its wire threading time`, assumed: false, basis: 'machine_data' },
+      accel_mm_s2: assumed(NC_MACHINE_DEFAULTS.accel_mm_s2),
+    },
+  };
+}
 
 /** The kinds of NC program a machine class runs, its own kind first; none for a machine that runs no NC program. */
 export function ncKindsOf(machineClass: string | null | undefined): NcKind[] {
@@ -180,7 +231,7 @@ export const NC_PROGRAM_EXTENSIONS = ['.nc', '.tap', '.txt', '.mpf', '.min', '.e
  * program written for it (cam/setup_program.py VERSION). Kept times carry both: a step in the engine with none here would leave every
  * kept time as it is, so a test keeps each equal to the engine's planner lock.
  */
-export const NC_TIMING_VERSION = 'nc-time-6';
+export const NC_TIMING_VERSION = 'nc-time-7';
 export const CAM_SETUP_ORDER = 'cam-setup-3';
 
 /**

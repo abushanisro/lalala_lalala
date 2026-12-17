@@ -95,7 +95,14 @@ describe("where a line's operation runs", () => {
 
 describe("what an operation's seconds are made of", () => {
   it('splits its time into cutting, rapid, tool change and table turn, and what is in none of them', () => {
-    expect(timeSplit(op(0, { totalS: 12, cuttingS: 6, rapidS: 2, toolChangeS: 1.1, indexS: 1.1, dwellS: 1.8 }))).toEqual({ cuttingS: 6, rapidS: 2, retractS: 0, toolChangeS: 1.1, turnS: 1.1, otherS: expect.closeTo(1.8, 6) as number, totalS: 12 });
+    expect(timeSplit(op(0, { totalS: 12, cuttingS: 6, rapidS: 2, toolChangeS: 1.1, indexS: 1.1, dwellS: 1.8 }))).toEqual({ cuttingS: 6, rapidS: 2, retractS: 0, toolChangeS: 1.1, turnS: 1.1, threadS: 0, otherS: expect.closeTo(1.8, 6) as number, totalS: 12 });
+  });
+
+  it("counts a wire EDM's wire threading in its own figure: a slot is its cuts, its positioning and its threading", () => {
+    const s = timeSplit(op(0, { totalS: 2200, cuttingS: 2180, rapidS: 8, toolChangeS: 0, threadS: 12 }));
+    expect(s.threadS).toBe(12);
+    expect(s.otherS).toBeCloseTo(0, 9);
+    expect(s.cuttingS + s.rapidS + s.threadS).toBeCloseTo(s.totalS, 9);
   });
 
   it("counts the way to the tool change and back in its own figure, not in what is left over", () => {

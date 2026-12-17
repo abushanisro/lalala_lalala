@@ -74,6 +74,20 @@ describe('the toolpath over a selection of the model', () => {
     expect(source.match(/operationColour\(/g)?.length).toBe(3);
   });
 
+  it("marks where a wire EDM threads its wire above the cuts made and below a picked operation, on an edge of its own", () => {
+    expect(TOOLPATH_ORDER.thread).toBeGreaterThan(TOOLPATH_ORDER.cutDone);
+    expect(TOOLPATH_ORDER.thread).toBeLessThan(TOOLPATH_ORDER.focusAllCasing);
+    expect(TOOLPATH_ORDER.threadCasing).toBeGreaterThan(TOOLPATH_ORDER.cutDone);
+    expect(TOOLPATH_ORDER.threadCasing).toBeLessThan(TOOLPATH_ORDER.thread);
+    const source = readFileSync(join(process.cwd(), 'components/viewer/toolpath-lines.tsx'), 'utf8');
+    // A threading is no move: it is neither drawn as a cut nor as a rapid, and the wire is red only while it cuts.
+    expect(source).toContain('if (run.kind === "thread") {');
+    expect(source).toContain('const cutting = toolpath.runs[at.run]?.kind === "cut";');
+    const colour = /const THREAD_COLOUR = "(#[0-9a-f]{6})"/.exec(source)?.[1];
+    expect(colour).toMatch(/^#/);
+    expect(colour).not.toBe('#e5e7eb');   // the rapid's
+  });
+
   it('keeps a dashed line dashed', () => {
     const line = toolpathLine(segment(), 1.5, TOOLPATH_ORDER.rapidDone, { dashed: { dash: 1, gap: 0.5 } });
     expect(line.material.dashed).toBe(true);

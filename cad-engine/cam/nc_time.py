@@ -14,18 +14,20 @@ from typing import Any, Dict, Iterator, List, Optional, Tuple
 from cam.gcode import Event, Move, Program, UNREAD_MOTION, parse
 from cam.motion import MachineLimits, time_feed_chain, time_rapid, time_to_change_position
 
-VERSION = "nc-time-6"  # 2: a G96 move that changes the diameter is timed at every radius (gcode.py CSS_PIECE_MM)
+VERSION = "nc-time-7"  # 2: a G96 move that changes the diameter is timed at every radius (gcode.py CSS_PIECE_MM)
 # 3: an M6 that calls the tool already in the spindle takes no tool change time
 # 4: each operation states the feed and the spindle speed it cuts most of its length at (feed_mm_min, rpm)
 # 5: a work-plane call inside a program (G68.2 + G53.1) is read: the table's turn takes the machine's index time (index_s, and
 #    counts.table_turns), and the moves after it are in that plane
 # 6: a mill's travel between the part and its tool-change position is timed (retract_s): up at a G28, a G53 or a tool change, down
 #    at the first Z move after it, each the machine's change_travel_mm at its Z rapid. It was read as no move at all.
+# 7: a wire EDM's program is read (kind "wire"): each slot an operation, the wire's threading (M60) at the machine's threading time
+#    (thread_s), its own figure in every result. A mill's and a lathe's times are as they were.
 
 
 def _bucket() -> Dict[str, float]:
     return {"cutting_s": 0.0, "rapid_s": 0.0, "retract_s": 0.0, "tool_change_s": 0.0, "index_s": 0.0, "dwell_s": 0.0, "spindle_s": 0.0,
-            "cutting_mm": 0.0, "rapid_mm": 0.0, "nominal_s": 0.0}
+            "thread_s": 0.0, "cutting_mm": 0.0, "rapid_mm": 0.0, "nominal_s": 0.0}
 
 
 def timed_steps(prog: Program, m: MachineLimits) -> Iterator[Tuple[object, float, float]]:
@@ -68,6 +70,9 @@ def timed_steps(prog: Program, m: MachineLimits) -> Iterator[Tuple[object, float
                 yield step, step.seconds, step.seconds
             elif step.kind == "spindle_start":
                 yield step, m.spindle_start_s, 0.0
+            elif step.kind == "thread":
+                # A wire EDM threads its wire in the machine's own time: a program states none.
+                yield step, m.thread_s, m.thread_s
             else:
                 yield step, 0.0, 0.0
     yield from flush()
@@ -103,7 +108,7 @@ def time_program(prog: Program, m: MachineLimits) -> Dict[str, Any]:
             add(step.op, "nominal_s", nominal)
         elif isinstance(step, Event):
             key = {"tool_change": "tool_change_s", "index": "index_s", "dwell": "dwell_s", "spindle_start": "spindle_s",
-                   "to_change": "retract_s", "from_change": "retract_s"}.get(step.kind)
+                   "to_change": "retract_s", "from_change": "retract_s", "thread": "thread_s"}.get(step.kind)
             if key:
                 add(step.op, key, seconds)
                 add(step.op, "nominal_s", nominal)
@@ -111,7 +116,7 @@ def time_program(prog: Program, m: MachineLimits) -> Dict[str, Any]:
     def finish(b: Dict[str, float]) -> Dict[str, float]:
         out = {k: round(v, 3) for k, v in b.items()}
         out["total_s"] = round(b["cutting_s"] + b["rapid_s"] + b["retract_s"] + b["tool_change_s"] + b["index_s"] + b["dwell_s"]
-                               + b["spindle_s"], 3)
+                               + b["spindle_s"] + b["thread_s"], 3)
         return out
 
     def most(lengths: Optional[Dict[float, float]]) -> Optional[float]:

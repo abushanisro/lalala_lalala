@@ -26,11 +26,13 @@ export function useLineCam(
   route: { machines: readonly { label: string }[] | null | undefined; plan: CamSetupPlan | null | undefined }, play: boolean,
 ): LineCam {
   const programs = useNcPrograms(itemId);
-  const kept = programs.data;
+  const every = programs.data;
+  // The machine's setups are of its milling programs: a wire EDM's program, kept beside them, is none of them (as on the CAM tab).
+  const kept = useMemo(() => every?.filter((p) => p.kind !== 'wire'), [every]);
   const inSetups = rows.some((r) => r.setup !== undefined);
   const follows = setupsFollow(kept, route.machines, route.plan);
   const setups = useNcSetups(itemId, follows, inSetups && hasModelMillPlan(kept));
-  const located = useMemo(() => locateOperations(rows, setups.data?.setups, kept), [rows, setups.data, kept]);
+  const located = useMemo(() => locateOperations(rows, setups.data?.setups, every), [rows, setups.data, every]);
 
   // The paths of every program a row runs in, in the order the programs are listed.
   const setupIds = useMemo(() => (setups.data?.setups ?? []).map((s) => s.id), [setups.data]);

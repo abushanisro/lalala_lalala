@@ -2417,6 +2417,81 @@ describe('Wire EDM — new operation, real hardened-slot trigger', () => {
     expect(line.calculationTrace?.some((s) => s.fieldName === 'Wire EDM cycle time')).toBe(true);
   });
 
+  // A recorded wire program (costing/cam/wire-program.ts): two closed slots 20 x 6 through 6 mm, each one occurrence on the model.
+  const WIRE_TECH = {
+    source: 'published typical', material: 'hardened tool steel', wire: '0.25 mm brass',
+    areaRate: [[6, 24]] as [number, number][], skimFeedRatio: [0.5], threadingS: 12,
+  };
+  const twoSlots = [{
+    lengthMm: 20, widthMm: 6, thicknessMm: 6, opening: 'closed', count: 2,
+    occurrences: [{ featureId: 'slot-1', occurrenceIndex: 0 }, { featureId: 'slot-1', occurrenceIndex: 1 }],
+  }];
+  const wireLine = (wireRecorded: MachiningCostInput['wireRecorded']) => {
+    const result = computeMillingCostSummary(
+      milledInput({ wireEdmCandidates: twoSlots, wireEdmParams: WIRE_EDM_PARAMS, wireEdmRate: rate(1400, { machineClass: 'wire_edm', wireEdmTech: WIRE_TECH }), wireRecorded }),
+      mc('3_axis_mill'),
+    );
+    const line = result.processLines.find((l) => l.process === 'Wire EDM');
+    if (!line) throw new Error('no Wire EDM line');
+    return { line, warnings: result.warnings };
+  };
+  // The table's time for one slot: outline 2 x (20 - 6) + pi x 6 = 46.85 mm at 24 / 6 = 4 mm/min, a skim at 2 mm/min, and its threading.
+  const outline = 2 * 14 + Math.PI * 6;
+  const tableEach = (outline / 4) * 60 + (outline / 2) * 60 + 12;
+  const slotRecorded = (place: number, over: Record<string, unknown> = {}) => ({
+    program: 'wire-edm-1-wire-1.nc', place, totalS: 2200, cuttingS: 2180, rapidS: 8, threadS: 12, pathMm: 46.85, thicknessMm: 6,
+    passes: [{ name: 'rough', feedMmMin: 4 }, { name: 'skim 1', feedMmMin: 2 }], ...over,
+  });
+  const recordedOf = (slots: [string, ReturnType<typeof slotRecorded>][], notGenerated: [string, string][] = []) =>
+    ({ slots: new Map(slots), notGenerated: new Map(notGenerated), programs: ['wire-edm-1-wire-1.nc'] });
+
+  it('states what its program is written from: each slot the model places, its wall, and its passes at the feeds of its time', () => {
+    const { line } = wireLine(null);
+    expect(line.wirePlan).toEqual({
+      machineName: expect.any(String) as string, wire: '0.25 mm brass', threadingS: 12,
+      slots: [0, 1].map((occurrenceIndex) => ({
+        key: `slot-1#${String(occurrenceIndex)}`, label: '20 mm slot x 6 mm through 6 mm', featureId: 'slot-1', occurrenceIndex, thicknessMm: 6,
+        passes: [{ name: 'rough', feedMmMin: 4 }, { name: 'skim 1', feedMmMin: 2 }],
+      })),
+    });
+    // With no program recorded the line is the table's time, as before, and names no program to play.
+    expect(line.cycleTimeMin).toBeCloseTo((2 * tableEach) / 60, 3);
+    expect(line.camTime?.programs).toEqual([]);
+    expect(line.camTime?.operations.every((o) => o.place === undefined)).toBe(true);
+  });
+
+  it('takes its time from the recorded program once each slot is recorded as it would be written now, the table\'s time beside it', () => {
+    const { line, warnings } = wireLine(recordedOf([['slot-1#0', slotRecorded(0)], ['slot-1#1', slotRecorded(1, { totalS: 2190, rapidS: 0 })]]));
+    expect(line.cycleTimeMin).toBeCloseTo((2200 + 2190) / 60, 3);
+    expect(line.camTime).toMatchObject({
+      source: 'generated', programs: ['wire-edm-1-wire-1.nc'],
+      operations: [
+        { name: '20 mm slot x 6 mm through 6 mm', program: 'wire-edm-1-wire-1.nc', place: 0, timeSec: 2200 },
+        { name: '20 mm slot x 6 mm through 6 mm', program: 'wire-edm-1-wire-1.nc', place: 1, timeSec: 2190 },
+      ],
+    });
+    const step = (name: string) => line.calculationTrace?.find((st) => st.fieldName === name);
+    expect(step('By the technology table, on the lengths the features state')?.value).toBeCloseTo(2 * tableEach, 1);
+    expect(step('Wire EDM cycle time')?.value).toBeCloseTo(4390, 2);
+    expect(step('Wire EDM cycle time')?.formula).toBe("The recorded program's moves: each slot's cutting, wire threading and positioning");
+    expect(warnings.some((w) => /no path is recorded|written for other feeds/.test(w))).toBe(false);
+  });
+
+  it('a slot the program could not be written for keeps the table\'s time, and the line says why it has no recorded path', () => {
+    const { line, warnings } = wireLine(recordedOf([['slot-1#0', slotRecorded(0)]], [['slot-1#1', 'the slot has a floor: a wire cuts through the part, not to a depth']]));
+    expect(line.cycleTimeMin).toBeCloseTo((2200 + tableEach) / 60, 3);
+    expect(line.camTime?.operations.map((o) => o.place)).toEqual([0, undefined]);
+    expect(warnings).toContain('Wire EDM: no path is recorded for 20 mm slot x 6 mm through 6 mm: the slot has a floor: a wire cuts through the part, not to a depth. It is timed on the length its feature states.');
+  });
+
+  it('a program written for other feeds (another machine, another finish) is not used, and the line says it is to be written again', () => {
+    const stale = slotRecorded(0, { passes: [{ name: 'rough', feedMmMin: 5.5 }, { name: 'skim 1', feedMmMin: 2.75 }] });
+    const { line, warnings } = wireLine(recordedOf([['slot-1#0', stale], ['slot-1#1', { ...stale, place: 1 }]]));
+    expect(line.cycleTimeMin).toBeCloseTo((2 * tableEach) / 60, 3);
+    expect(line.camTime?.programs).toEqual([]);
+    expect(warnings).toContain('Wire EDM: the recorded program was written for other feeds or another wall (another machine or finish): its time is not used until the program is written again.');
+  });
+
   it('keeps the calculator when a slot does not state the wall it goes through', () => {
     const wireEdmTech = { source: 'x', material: 'steel', wire: 'brass', areaRate: [[50, 130]] as [number, number][], skimFeedRatio: [0.5], threadingS: 12 };
     const result = computeMillingCostSummary(

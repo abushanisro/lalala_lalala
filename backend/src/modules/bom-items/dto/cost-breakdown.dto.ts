@@ -565,6 +565,17 @@ export interface ProcessLineCost {
     calculatorMin: number | null;
     unreachedPct: number;
   };
+  /**
+   * A Wire EDM line: what its NC program is written from (costing/cam/wire-program.ts). Each slot the model places, the wall the wire
+   * goes through and its passes in order (the rough cut, then each skim) with the feed along its outline, as the line's time worked
+   * them out from the machine's technology table: the program and the cost are of one set of operations.
+   */
+  wirePlan?: {
+    machineName: string | null;
+    wire: string;
+    threadingS: number;
+    slots: { key: string; label: string; featureId: string; occurrenceIndex: number; thicknessMm: number; passes: { name: string; feedMmMin: number }[] }[];
+  };
   // Casting: the catalog operation each detected feature receives on this
   // line ("As Cast // SimpleHole", "No Coring // SimpleHole", ...), from
   // casting-feature-operations.ts. operation null = undetermined, with why.

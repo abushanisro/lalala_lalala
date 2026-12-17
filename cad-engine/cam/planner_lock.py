@@ -50,6 +50,8 @@ PLANNERS: Dict[str, Tuple[str, ...]] = {
     "cam.nc_time": _TIMING,
     # The order a setup's operations run in, and the program written for it: what each machine's time is taken from.
     "cam.setup_program": ("cam/setup_program.py",),
+    # A wire EDM's program from a slot's own walls: its version is written in what it makes, and kept with each program.
+    "cam.wire_edm": ("cam/wire_edm.py",),
     "machining": tuple(sorted(f"machining/{p.name}" for p in (_ROOT / "machining").glob("*.py"))),
 }
 # The backend's constant that must step with each (the others' versions travel in what they make).

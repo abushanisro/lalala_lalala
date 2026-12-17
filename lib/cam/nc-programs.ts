@@ -25,6 +25,8 @@ export interface NcOperation {
   side?: string;
   /** A mill's way up to its tool-change position and back down to the part, in this operation (nc-time-6 on); absent before. */
   retractS?: number;
+  /** A wire EDM threading its wire for this operation (nc-time-7 on); absent before, 0 on a mill or a lathe. */
+  threadS?: number;
   /**
    * The feed (mm/min) and spindle speed (rpm) it cuts most of its length at, as its program writes them (nc-time-4 on): what it runs
    * at, where the tool sheet gives the tool's base data. Null with no cut; absent from a program timed before.
@@ -49,6 +51,8 @@ export interface NcTime {
   indexS?: number;
   /** A mill's way to its tool-change position and back, over the whole program (nc-time-6 on); absent from a program timed before. */
   retractS?: number;
+  /** A wire EDM's wire threading over the whole program (nc-time-7 on); absent from a program timed before. */
+  threadS?: number;
   nominalS: number;
   cuttingMm: number;
   rapidMm: number;
@@ -93,6 +97,14 @@ export interface NcGenerated {
   holes: { drilled: number; found: number };
   assumptions: string[];
   warnings: string[];
+  /**
+   * A wire EDM's program (kind "wire"): the slots it cuts in the order it runs them, and the slots no path could be written for with
+   * why (a floor, a taper, a wall of another thickness). Its other figures (tools, stock, holes) are a mill's and are absent.
+   */
+  wire?: {
+    operations: { slot: string; label: string; closed: boolean; pathMm: number; thicknessMm: number; passes: { name: string; feedMmMin: number }[] }[];
+    notGenerated: { slot: string; label: string; reason: string }[];
+  };
   /** "drawing": planned from the 2D drawing of a part with no 3D model, an estimate whose feature positions are assumed. Absent: from the model. */
   source?: 'drawing';
   /** On a machine's setup (NcSetup): the sides of the part cut in it. */
@@ -343,7 +355,8 @@ export interface NcMachineValue { value: number | null; source: string; assumed:
 export interface NcProgram {
   id: string;
   fileName: string;
-  kind: 'mill' | 'lathe';
+  /** wire: a wire EDM's program of the slots the part's route cuts by wire, written from the model beside its milling or turning programs. */
+  kind: 'mill' | 'lathe' | 'wire';
   machine: { name: string; machineClass: string; location: string | null; sources: Record<string, NcMachineValue> };
   result: NcTime;
   totalSeconds: number;
@@ -351,7 +364,8 @@ export interface NcProgram {
 }
 
 export interface ToolpathRun {
-  kind: 'rapid' | 'cut';
+  /** thread: a wire EDM's wire being threaded where it stands (its two points are one place), for the time that takes. */
+  kind: 'rapid' | 'cut' | 'thread';
   op: number;
   tStart: number;
   tEnd: number;
@@ -549,7 +563,7 @@ export function sweptRings(tp: Pick<Toolpath, 'runs' | 'revolve'>, maxRings = 12
 }
 
 /** The tool an operation cuts with, as the 3D view draws it: its kind and its diameter (mm). */
-export interface ToolShape { cutter: 'face' | 'end' | 'drill' | 'turn' | 'bore'; diameterMm: number }
+export interface ToolShape { cutter: 'face' | 'end' | 'drill' | 'turn' | 'bore' | 'wire'; diameterMm: number }
 
 /**
  * The tool of an operation from its label: a generated program names it ("END MILL D20", "DRILL D8", "FACE MILL D50", "ROUGH OD",
@@ -561,6 +575,8 @@ export function toolShape(label: string, lathe: boolean): ToolShape {
   const size = /(?:\bD|Ø|DIA\.?\s*|\bM)\s*(\d+(?:\.\d+)?)/.exec(text) ?? /(\d+(?:\.\d+)?)\s*MM/.exec(text);
   const d = size ? Number(size[1]) : 10;
   const diameterMm = Number.isFinite(d) && d > 0 && d < 400 ? d : 10;
+  // A wire EDM's operation names its wire (cad-engine cam/wire_edm.py: "WIRE D0.25 - ..."); a wire with no size stated is 0.25 mm.
+  if (/^WIRE\b/.test(text)) return { cutter: 'wire', diameterMm: /^WIRE\s+D\s*\d/.test(text) ? diameterMm : 0.25 };
   if (/DRILL|TAP|REAM/.test(text)) return { cutter: 'drill', diameterMm };
   if (lathe) return { cutter: /BORE|\bID\b/.test(text) ? 'bore' : 'turn', diameterMm };
   if (text.includes('FACE') && !text.includes('END')) return { cutter: 'face', diameterMm };
@@ -570,7 +586,7 @@ export function toolShape(label: string, lathe: boolean): ToolShape {
 /** What the tool is doing at machine time `t`: the readout a CAM backplot's point inspector gives. */
 export interface PointReadout {
   position: [number, number, number];
-  kind: 'rapid' | 'cut';
+  kind: 'rapid' | 'cut' | 'thread';
   /** The operation the path is in, with its tool (and its setup, on all the setups played together); null when the path names none. */
   operation: { index: number; tool: string | null; label: string; setup?: string } | null;
   /** How fast the tool moves here, in mm/min (a rapid's is the machine's own rapid speed along this move). */

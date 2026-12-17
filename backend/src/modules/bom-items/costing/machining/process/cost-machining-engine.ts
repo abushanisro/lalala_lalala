@@ -1,5 +1,6 @@
 import { latheMillingLines, milledFeatureRows, type LatheMillingOp } from './lathe-milling';
 import { prefixTrace, sumRuns, traceCalc, traceHasAssumption, traceInput } from './machining-trace';
+import { sameWireSlot, wirePlanOf, wireSlotKey, type RecordedWire } from '../../cam/wire-program';
 import { measuredFromDrawing } from '../../shared/core/measured-from-drawing';
 import { planSetups, type MillClampings, type SetupApproach, type SetupPlan } from '../setup-axis-rule';
 import { nominalThreadDiameterMm, unifiedThreadSize } from '../thread-size';
@@ -422,6 +423,8 @@ export interface MachiningCostInput {
     roughFeedRateMmPerMin: number; finishFeedRateMmPerMin: number; dataFound: boolean; materialCutCode?: string; toolType?: string;
   } | null;
   wireEdmRate?: MHRRateInput;
+  /** What the part's kept wire EDM programs recorded, by slot (costing/cam/wire-program.ts): a slot recorded as the line would write it now is timed by its recorded moves. */
+  wireRecorded?: RecordedWire | null;
   /** The machining workbook's cutting data and tool prices, for the workbook-form calculators (migration 1137). */
   workbook?: MachiningWorkbookInput | null;
   // Real, distinct operation names per machine class (new) --
@@ -1368,6 +1371,7 @@ function computeWireEdmLine(
   warnings: string[],
   identity: Identity,
   raUm?: number | null,
+  recorded: RecordedWire | null = null,
 ): ProcessLineCost | null {
   if (!candidates?.length || !rate) return null;
   const calculatorLine = computeWireEdmCalculatorLine(calculators, candidates, params, matClass, rate, batchSize, warnings, identity);
@@ -1400,18 +1404,74 @@ function computeWireEdmLine(
       resultStep(`${g.label}: x ${g.count}`, 's', g.eachS * g.count, `each ${Math.round(g.eachS)} s, ${g.count} slot${g.count === 1 ? '' : 's'}`),
     ]),
     ...(time.partThreadingS > 0 ? [inputStep('Wire threading, once for the part', 's', time.partThreadingS, `every slot is open at an edge: the wire is threaded once (${what})`)] : []),
-    resultStep('Wire EDM cycle time', 's', time.totalS, 'The slots\' cuts, skims and threading'),
   ];
-  const camRun = { sec: time.totalS, trace: steps, missing: [], calculatorId: null, calculatorVersion: null, lookups: {} };
+  // The table's own result: the line's time while no program is recorded (replaced below by the recorded one, with this beside it).
+  const tableResult = resultStep('Wire EDM cycle time', 's', time.totalS, 'The slots\' cuts, skims and threading');
+  // What the program is written from: each slot's passes at the feeds worked out above (the program and the cost are of one set of
+  // operations), and what was recorded of it. A slot recorded as it would be written now is timed by its recorded moves: its
+  // outline as the model has it. Any other keeps the table's time on the length its feature states, and the line says why.
+  const plan = wirePlanOf(time.groups, candidates.map((c) => c.occurrences), {
+    machineName: rate.machineName ?? null, wire: tech.wire, threadingS: tech.threadingS,
+  });
+  const operations: NonNullable<ProcessLineCost['camTime']>['operations'] = [];
+  const recordedSteps: CalculationTraceStep[] = [];
+  let totalS = 0;
+  let recordedSlots = 0;
+  let written = 0;
+  time.groups.forEach((g, i) => {
+    const slots = plan.slots.filter((slot) => candidates[i]?.occurrences?.some((o) => wireSlotKey(o.featureId, o.occurrenceIndex) === slot.key));
+    for (const slot of slots) {
+      const kept = recorded?.slots.get(slot.key);
+      if (kept) written += 1;
+      if (kept && sameWireSlot(kept, slot)) {
+        recordedSlots += 1;
+        totalS += kept.totalS;
+        operations.push({ name: g.label, program: kept.program, place: kept.place, timeSec: kept.totalS, holes: 0 });
+        recordedSteps.push(
+          inputStep(`${g.label}: recorded outline`, 'mm', kept.pathMm, `the wire EDM program ${kept.program}: the slot's own walls cut across the wire`),
+          inputStep(`${g.label}: recorded cutting`, 's', kept.cuttingS, `its ${String(kept.passes.length)} pass${kept.passes.length === 1 ? '' : 'es'} with their leads, at ${kept.passes.map((p) => `${String(p.feedMmMin)} mm/min`).join(', ')}`),
+          ...(kept.threadS > 0 ? [inputStep(`${g.label}: recorded wire threading`, 's', kept.threadS, `the wire threaded for this slot (${what})`)] : []),
+          ...(kept.rapidS > 0 ? [inputStep(`${g.label}: recorded positioning`, 's', kept.rapidS, 'the move to the slot, at the machine\'s rapid')] : []),
+        );
+      } else {
+        totalS += g.eachS;
+        operations.push({ name: g.label, program: 'wire EDM', timeSec: g.eachS, holes: 0 });
+        const why = recorded?.notGenerated.get(slot.key);
+        if (why) warnings.push(`Wire EDM: no path is recorded for ${g.label}: ${why}. It is timed on the length its feature states.`);
+      }
+    }
+    // Slots of the group the model does not place (no occurrence named): the table's time each.
+    const unplaced = Math.max(g.count - slots.length, 0);
+    if (unplaced > 0) {
+      totalS += g.eachS * unplaced;
+      operations.push({ name: g.label, program: 'wire EDM', timeSec: g.eachS * unplaced, holes: 0 });
+    }
+  });
+  // With no slot recorded, the wire is threaded once for a part whose slots are all open (a recorded program threads it itself).
+  if (recordedSlots === 0) totalS += time.partThreadingS;
+  if (recordedSlots === 0) steps.push(tableResult);
+  if (recordedSlots > 0) {
+    steps.push(
+      resultStep('By the technology table, on the lengths the features state', 's', time.totalS, 'the cuts, skims and threading above: what the recorded program is compared with'),
+      ...recordedSteps,
+      resultStep('Wire EDM cycle time', 's', totalS, recordedSlots === plan.slots.length && operations.length === recordedSlots
+        ? 'The recorded program\'s moves: each slot\'s cutting, wire threading and positioning'
+        : 'The recorded program\'s moves for the slots it cuts, the technology table\'s time for the others'),
+    );
+  } else if (written > 0) {
+    warnings.push('Wire EDM: the recorded program was written for other feeds or another wall (another machine or finish): its time is not used until the program is written again.');
+  }
+  const camRun = { sec: totalS, trace: steps, missing: [], calculatorId: null, calculatorVersion: null, lookups: {} };
   const line = secondaryLine('Wire EDM', camRun, rate, batchSize, warnings, identity);
   const calculatorMin = calculatorLine?.cycleTimeMin ?? 0;
   const camLine: ProcessLineCost = {
     ...line,
     camTime: {
-      source: 'generated', programs: [], machineName: rate.machineName ?? null,
-      operations: time.groups.map((g) => ({ name: g.label, program: 'wire EDM', timeSec: g.eachS * g.count, holes: 0 })),
+      source: 'generated', programs: recordedSlots > 0 ? [...new Set(operations.flatMap((o) => (o.place !== undefined ? [o.program] : [])))] : [],
+      machineName: rate.machineName ?? null, operations,
       calculatorMin: calculatorMin > 0 ? calculatorMin : null, unreachedPct: 0,
     },
+    ...(plan.slots.length > 0 ? { wirePlan: plan } : {}),
   };
   const rows: FeatureOp[] = candidates.flatMap((c, i) => (c.occurrences?.length ? [{
     name: `Wire EDM // ${time.groups[i]!.label} ×${c.count}`, timeSec: time.groups[i]!.eachS * c.count, featureType: 'wire_edm', count: c.count,
@@ -3277,7 +3337,7 @@ function millingCostSummary(
   // callout is present; see MachiningCostInput's own doc comment) ───────────────
   const wireEdmLine = computeWireEdmLine(
     input.machiningCalculators, input.wireEdmCandidates, input.wireEdmParams, matClass, input.wireEdmRate, batchSize, warnings, input.processIdentityByMachineClass,
-    input.tightestRaMicron,
+    input.tightestRaMicron, input.wireRecorded ?? null,
   );
   if (wireEdmLine) processLines.push(wireEdmLine);
 
@@ -4214,7 +4274,7 @@ function turningCostSummary(
   // real pre-filter/candidate shape as the milled path.
   const wireEdmLine = computeWireEdmLine(
     input.machiningCalculators, input.wireEdmCandidates, input.wireEdmParams, matClass, input.wireEdmRate, batchSize, warnings, input.processIdentityByMachineClass,
-    input.tightestRaMicron,
+    input.tightestRaMicron, input.wireRecorded ?? null,
   );
   if (wireEdmLine) processLines.push(wireEdmLine);
 
