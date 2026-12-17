@@ -443,7 +443,7 @@ describe("a milled part's planned sides timed in each machine's own setups", () 
   function setupTimes(form: unknown) {
     const text = (form as { getBuffer: () => Buffer }).getBuffer().toString('latin1');
     const machines = JSON.parse(/name="machines"\r\n\r\n(.*)\r\n/.exec(text)?.[1] ?? '[]') as { key: string; setups: number[][] }[];
-    return { data: { version: 'cam-setup-1', machines: Object.fromEntries(machines.map((m) => [m.key, { setups: m.setups.map((held, k) => {
+    return { data: { version: 'cam-setup-2', machines: Object.fromEntries(machines.map((m) => [m.key, { setups: m.setups.map((held, k) => {
       const run = [0, 1].flatMap((index) => held.map((s) => ({ side: s, index })));
       return {
         name: `SETUP ${String(k + 1)} OF ${String(m.setups.length)}`, sides: held.map((index) => ({ index })), operations: run,

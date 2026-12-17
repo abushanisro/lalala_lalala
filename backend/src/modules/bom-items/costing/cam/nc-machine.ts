@@ -139,8 +139,13 @@ export function ncKindOf(machineClass: string | null | undefined, wanted?: NcKin
 /** The NC program file names taken: the extensions CAM posts write. */
 export const NC_PROGRAM_EXTENSIONS = ['.nc', '.tap', '.txt', '.mpf', '.min', '.eia', '.ngc', '.gcode', '.cnc', '.ptp', '.iso', '.h', '.spf'];
 
-/** The engine's rule for the order a setup's operations run in, and the program written for it (cad-engine cam/setup_program.py VERSION). */
-export const CAM_SETUP_ORDER = 'cam-setup-1';
+/**
+ * The engine's timing model (cad-engine cam/nc_time.py VERSION) and its rule for the order a setup's operations run in, with the
+ * program written for it (cam/setup_program.py VERSION). Kept times carry both: a step in the engine with none here would leave every
+ * kept time as it is, so a test keeps each equal to the engine's planner lock.
+ */
+export const NC_TIMING_VERSION = 'nc-time-5';
+export const CAM_SETUP_ORDER = 'cam-setup-2';
 
 /**
  * What a program's kept time on a machine depends on: the machine's dynamics and top spindle speed, the engine's timing model
@@ -151,7 +156,7 @@ export const CAM_SETUP_ORDER = 'cam-setup-1';
  */
 export function ncMachineFingerprint(machine: Pick<NcMachine, 'limits' | 'spindleLimitRpm'>, setups: readonly (readonly number[])[] | null = null): string {
   return JSON.stringify({
-    timing: 'nc-time-5', keeps: 'cutting_s', ...machine.limits, spindleLimitRpm: machine.spindleLimitRpm,
+    timing: NC_TIMING_VERSION, keeps: 'cutting_s', ...machine.limits, spindleLimitRpm: machine.spindleLimitRpm,
     ...(setups ? { order: CAM_SETUP_ORDER, setups } : {}),
   });
 }
