@@ -473,15 +473,13 @@ describe('Counterbore — Step Drilling on the workbook', () => {
   const step = (matClass: 'aluminum' | 'stainless', workbook = workbookFixture()) =>
     buildOperationSequence([counterboreFeature(1, 10)], { matClass, workbook }).find((o) => o.name === 'Step Drilling')!;
 
-  it('is Step Drilling, timed from the workbook\'s drilling data, with the step drill\'s wear', () => {
+  it('is Step Drilling, timed from the workbook\'s drilling data; the calculator prices no tool', () => {
     const op = step('aluminum');
     expect(op.timeSec).toBe(2);
     expect(op.calculator?.id).toBe('Machining - Step Drilling');
-    // the step drill, as the job its wear is costed from by its minutes in cut: the calculator itself prices no tool (migration 1187)
+    // the calculator itself prices no tool (migration 1187), and no cutting tool is costed on a machining line
     expect(op.trace!.find((s) => s.fieldName === 'Tool Cost per Part')).toBeUndefined();
-    expect(op.toolJobs).toHaveLength(1);
-    expect(op.toolJobs?.[0]).toMatchObject({ calculator: 'Machining - Step Drilling', operation: 'Step Drilling' });
-    expect(op.toolJobs?.[0]?.run.inputs?.['Step Diameter']).toBe(10);
+    expect(op.trace!.find((s) => s.fieldName === 'Step Diameter')?.value).toBe(10);
   });
 
   it('without the workbook\'s tables it is a named gap, never a flat time', () => {
@@ -591,9 +589,8 @@ describe('inside fillets and grooves: a ball nose end mill of their radius along
     expect(step('Teeth').value).toBe(2);
     expect(step('Feed per Tooth').value).toBe(0.093);
     expect(step('Path Length').source).toMatch(/path_length_mm/);
-    expect(fillet.toolJobs?.[0]).toMatchObject({ calculator: 'Machining - Concave Fillet Milling' });
-    expect(fillet.toolJobs?.[0]?.run.outputs['Tool Cost per Part']).toBeUndefined();
-    expect(fillet.toolJobs?.[0]?.run.inputs?.['Cutter Diameter']).toBe(8);
+    expect(fillet.calculator?.id).toBe('Machining - Concave Fillet Milling');
+    expect(fillet.trace!.find((t) => t.fieldName === 'Tool Cost per Part')).toBeUndefined();
   });
 
   it('the arc, not the circle: the CANNULA HOLDER\'s fillets were 7.5 x too long at pi x D', () => {

@@ -142,7 +142,7 @@ describe('where the library is wired in', () => {
     return name.endsWith('.ts') ? [path] : [];
   });
 
-  it('is read by the machining engine and what feeds it: the costing service builds its input, the two readers hand it its data', () => {
+  it('is read by what still needs it: the costing service builds the tooling input, the lookup reads its tables, the catalog lists its calculators', () => {
     const importers = sources(SRC)
       .filter((file) => !file.includes('/costing/machining/tooling/'))
       .filter((file) => /from '[^']*\/tooling\/(tool-|material-key)/.test(readFileSync(file, 'utf8')))
@@ -151,10 +151,9 @@ describe('where the library is wired in', () => {
     expect(importers).toEqual([
       'bom-items/bom-item-costing.service.ts',
       'bom-items/costing/machining/lookup/machining-lookup.service.ts',
-      'bom-items/costing/machining/operation/operation-sequencer.ts',
-      'bom-items/costing/machining/operation/time-operations.ts',
+      // the type of the tooling input only: no machining line is charged a tool's wear (owner decision 2026-12-17), so nothing times a
+      // tool's minutes in cut any more; the input still carries what the workholding items are priced from
       'bom-items/costing/machining/process/cost-machining-engine.ts',
-      'bom-items/costing/machining/process/lathe-milling.ts',
       // the price region only (which rows of a price table a location reads): the workholding items are priced the same way
       'bom-items/costing/machining/workholding/workholding-tooling.ts',
       'bom-items/dto/cost-breakdown.dto.ts',
