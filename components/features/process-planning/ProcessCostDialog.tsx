@@ -67,6 +67,7 @@ import { mhrCategoryOf } from '@/lib/utils/mhrCategoryOf';
 import { LineGroupsWorking, WorkingSteps } from './CalculationWorking';
 import { CalculatorInputField, type TonnageCheck } from './CalculatorInputField';
 import { CycleTimeInput } from './CycleTimeInput';
+import { ManualRateField, isOwnRate } from './ManualRateField';
 import { ReferenceTable } from './ReferenceTable';
 
 import type { CadEvidence } from './CadEvidencePanel';
@@ -377,6 +378,11 @@ export function ProcessCostDialog({
   const [partsPerCycle, setPartsPerCycle] = useState<number | string>('');
   const [scrap, setScrap] = useState<number | string>('');
   const [machineValue, setMachineValue] = useState<number | string>('');
+  // The person's own hourly rates for this line (USD an hour), set with the pencils; null: the rate HR Rates gives applies. A line
+  // saved with a rate that is not its machine's HR rate opens with it as theirs (below, once the machine's rate is known).
+  const [ownMachineRate, setOwnMachineRate] = useState<number | null>(null);
+  const [ownLabourRate, setOwnLabourRate] = useState<number | null>(null);
+  const ownRatesReadFor = useRef<string | null>(null);
 
   // Track whether the engineer explicitly chose a rate — prevents auto-select from overriding a manual pick
   const [userOverrodeMHR, setUserOverrodeMHR] = useState(false);
@@ -2801,6 +2807,10 @@ export function ProcessCostDialog({
       // Never coerce an unresolved/never-set value to 0 — that's indistinguishable
       // from a genuinely saved zero rate. Keep it blank (renders the placeholder)
       setMachineValue(editData.machineValue ?? '');
+      // The line's own rates are read again for the line that is loaded (below, once its machine's rates are known).
+      setOwnMachineRate(null);
+      setOwnLabourRate(null);
+      ownRatesReadFor.current = null;
       setFacilityId(editData.facilityId);
       setFacilityRateId(editData.facilityRateId);
       const seed: EngineCalculatorSeed | undefined = editData.engineCalculator;
@@ -2839,22 +2849,27 @@ export function ProcessCostDialog({
       setPartsPerCycle('');
       setScrap('');
       setMachineValue('');
+      setOwnMachineRate(null);
+      setOwnLabourRate(null);
+      ownRatesReadFor.current = null;
       setFacilityId(undefined);
       setFacilityRateId(undefined);
       setUserOverrodeMHR(false);
     }
   }, [editData, open, autoOpenCalculator]);
 
-  // Effective rates come only from a real HR Rates machine: the selected one,
-  // else the line's saved one. No manual entry and no stale saved-rate
-  // snapshot — with no machine the rate is 0 and the field says it is not
-  // costed. Non-machine operations never carry a machine cost.
+  // The HR rates come only from a real HR Rates machine: the selected one,
+  // else the line's saved one, never a stale saved-rate snapshot: with no
+  // machine the rate is 0 and the field says it is not costed. Non-machine
+  // operations never carry a machine cost. A person may set their own rate
+  // for this line with the pencil beside each (the owner's ask of 2026-12-16):
+  // the line is then costed with it, and HR Rates' own is shown beside it.
   // A line costed on a resource HR Rates does not hold (the molding engine's reference bench scale or dryer, an inspection operator): its
   // saved name and the rate the engine costed it at. Without it the dialog took the rate as 0 and warned that nothing could be costed.
   const referenceResource = !selectedMHR && !savedMHRId && editData?.machineName && Number.isFinite(Number(editData?.machineRate)) && Number(editData?.machineRate) >= 0
     ? { name: String(editData.machineName), rate: Number(editData.machineRate) }
     : null;
-  const effectiveMachineRate = isNonMachineOperation
+  const hrMachineRate = isNonMachineOperation
     ? 0
     : selectedMHR
       // calculations.totalMachineHourRate is the rate AS STORED, in whatever
@@ -2879,7 +2894,22 @@ export function ProcessCostDialog({
   // What the saved line charges beyond machine and crew time (a melt's energy, USD per part; process_cost_records.other_cost_per_part):
   // part of its total, kept when the line is saved, so the preview below shows it too.
   const lineOtherCostUsd = Number(editData?.otherCostPerPart) > 0 ? Number(editData.otherCostPerPart) : 0;
-  const effectiveLaborRate = machineLabour ? machineLabour.rate : (lineOnlyLabourRate ?? 0);
+  const hrLabourRate = machineLabour ? machineLabour.rate : (lineOnlyLabourRate ?? 0);
+  // A saved line opens with the rates it was saved with where they are the person's own (not its machine's HR rates): read once for
+  // the line, when its machine's rates are known.
+  useEffect(() => {
+    const saved = (editData ?? null) as { id?: string | number; isOverride?: boolean; machineRate?: number | null; laborRate?: number | null } | null;
+    const lineId = saved?.id != null ? String(saved.id) : null;
+    if (!open || !saved || !lineId || ownRatesReadFor.current === lineId || !(hrMachineRate > 0 || hrLabourRate > 0)) return;
+    ownRatesReadFor.current = lineId;
+    if (saved.isOverride) {
+      if (isOwnRate(saved.machineRate, hrMachineRate)) setOwnMachineRate(Number(saved.machineRate));
+      if (isOwnRate(saved.laborRate, hrLabourRate)) setOwnLabourRate(Number(saved.laborRate));
+    }
+  }, [open, editData, hrMachineRate, hrLabourRate]);
+  // The rates the line is costed with: the person's own where they set one, else HR Rates'.
+  const effectiveMachineRate = isNonMachineOperation ? 0 : (ownMachineRate ?? hrMachineRate);
+  const effectiveLaborRate = ownLabourRate ?? hrLabourRate;
 
   // Cost preview: calls the exact same eMithranTerms()-based engine that computes the
   // saved record server-side (POST /process-costs/calculate → ProcessCostCalculationEngine),
@@ -3353,8 +3383,11 @@ export function ProcessCostDialog({
                         <Label>Machine</Label>
                         {filteredMHR.length > 0 ? (
                           <>
-                          <Select value={selectedMHRId} onValueChange={(v) => { setSelectedMHRId(v); setUserOverrodeMHR(true); }}>
-                            <SelectTrigger>
+                          {/* The machine and, on the same row, the rate the line is costed with and its pencil (as the labour rate below):
+                              HR Rates' own, or the person's for this line. */}
+                          <div className="flex flex-wrap items-center gap-2">
+                          <Select value={selectedMHRId} onValueChange={(v) => { setSelectedMHRId(v); setUserOverrodeMHR(true); setOwnMachineRate(null); setOwnLabourRate(null); }}>
+                            <SelectTrigger className="min-w-48 flex-1">
                               <SelectValue placeholder="Select machine" />
                             </SelectTrigger>
                             <SelectContent>
@@ -3366,6 +3399,12 @@ export function ProcessCostDialog({
                               ))}
                             </SelectContent>
                           </Select>
+                          {!isNonMachineOperation && hrMachineRate > 0 && (
+                            <span className="shrink-0 text-sm">
+                              <ManualRateField name="machine rate" hrRateUsd={hrMachineRate} ownRateUsd={ownMachineRate} onChange={setOwnMachineRate} currencySymbol={currencySymbol} conversionRate={conversionRate} />
+                            </span>
+                          )}
+                          </div>
                           {/* Where the applied rate comes from, stated plainly — so a
                               reference machine literally named "Default" reads as the
                               category's real work center, not as a system fallback. */}
@@ -3473,7 +3512,7 @@ export function ProcessCostDialog({
                                 {machineLabour.wageGrade ? ` · wage grade ${machineLabour.wageGrade}` : ''}
                                 {machineLabour.isBenchmark ? ' ★' : ''}
                               </span>
-                              <span className="font-semibold">{currencySymbol}{(machineLabour.rate * conversionRate).toFixed(2)}/hr</span>
+                              <ManualRateField name="labour rate" hrRateUsd={machineLabour.rate} ownRateUsd={ownLabourRate} onChange={setOwnLabourRate} currencySymbol={currencySymbol} conversionRate={conversionRate} />
                             </div>
                             <p className="text-xs text-muted-foreground">
                               This machine&apos;s own labour rate from HR Rates
@@ -3487,7 +3526,7 @@ export function ProcessCostDialog({
                           <>
                             <div className="flex items-center justify-between gap-2 rounded-md border bg-muted/40 px-3 py-2 text-sm">
                               <span>This line&apos;s labour</span>
-                              <span className="font-semibold">{currencySymbol}{(lineOnlyLabourRate * conversionRate).toFixed(2)}/hr</span>
+                              <ManualRateField name="labour rate" hrRateUsd={lineOnlyLabourRate} ownRateUsd={ownLabourRate} onChange={setOwnLabourRate} currencySymbol={currencySymbol} conversionRate={conversionRate} />
                             </div>
                             <p className="text-xs text-muted-foreground">
                               The labour rate the cost engine used for this line. It has no machine rate; pick a machine above to use that machine&apos;s own labour rate instead.
@@ -4191,7 +4230,7 @@ export function ProcessCostDialog({
               if (lookupPicksMachine) {
                 // The machine selects its speed: choosing it changes the line's machine; choosing the one in use reads its speed again.
                 if (String(row.id) === selectedMHRId) readMachineFields();
-                else { setSelectedMHRId(String(row.id)); setUserOverrodeMHR(true); }
+                else { setSelectedMHRId(String(row.id)); setUserOverrodeMHR(true); setOwnMachineRate(null); setOwnLabourRate(null); }
               } else if (selectedLookupField) setCalculatorInputs((prev: Record<string, any>) => ({ ...prev, [selectedLookupField.fieldName]: value }));
               // Close only the reference table, after the input update has been queued.
               setTimeout(() => {
