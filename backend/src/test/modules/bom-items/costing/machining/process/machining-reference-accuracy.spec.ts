@@ -10,6 +10,7 @@ import {
   type MachiningCostInput,
 } from '../../../../../../modules/bom-items/costing/machining/process/cost-machining-engine';
 import { specAsCalculators } from '../../../../../../modules/bom-items/costing/machining/calculators/machining-calculator-spec';
+import { DEBURR } from '../deburr-fixture';
 import type { MHRRateInput } from '../../../../../../modules/bom-items/costing/shared/core/cost-engine';
 import {
   realCapabilityRules, realPartoffTable, realRotaryBroachReference, } from '../real-reference-tables';
@@ -152,7 +153,7 @@ const milled = (batchSize: number) => input({
   batchSize, blankResult: billet(104, 54, 24), volume: 40_000,
   holeCount: 6, holeGroups: [{ diameter_mm: 8, count: 4, depth_mm: 20 }, { diameter_mm: 5, count: 2, depth_mm: 12 }],
   threads: [{ size: 'M6', count: 2, depthMm: 10 }],
-  tightestToleranceMm: 0.1, sharpEdgeLengthMm: 900, deburrLinearSpeedMmPerSec: 5,
+  tightestToleranceMm: 0.1, sharpEdgeLengthMm: 900, deburr: DEBURR, deburrLinearSpeedMmPerSec: 5,
   workbook: workbookFixture(),
   mhrRate: rate(600, { setupTimeHr: 0.5 }),
   inspectionRate: rate(450, { machineClass: 'cmm', setupTimeHr: 0.25, machineName: 'CMM' }),
@@ -163,7 +164,7 @@ const milled = (batchSize: number) => input({
 const turned = (batchSize: number) => input({
   batchSize, family: 'turned', maxLength: 80, maxWidth: 32, maxHeight: 32, volume: 50_000,
   holeCount: 1, holeGroups: [{ diameter_mm: 8, count: 1, depth_mm: 30 }],
-  workbook: workbookFixture(), partoffTable: realPartoffTable(), sharpEdgeLengthMm: 400, deburrLinearSpeedMmPerSec: 5,
+  workbook: workbookFixture(), partoffTable: realPartoffTable(), sharpEdgeLengthMm: 400, deburr: DEBURR, deburrLinearSpeedMmPerSec: 5,
   mhrRate: rate(900, { machineClass: '2_axis_lathe', setupTimeHr: 0.5, maxSpindleRpm: 4000 }),
   inspectionRate: rate(450, { machineClass: 'cmm', setupTimeHr: 0.25, machineName: 'CMM' }),
   blankResult: { form: 'round_bar', sizeLabel: 'Ø40', barDiameterMm: 40, billetVolMm3: Math.PI * 20 ** 2 * 80, utilizationPct: 50, endAllowanceMm: 0.5 },

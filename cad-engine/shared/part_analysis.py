@@ -94,12 +94,15 @@ def analyze_part(
             # Real sharp-edge length (deburring path) measured from the
             # B-Rep — replaces the backend estimating it from surface area.
             try:
-                from shared.edge_length import sharp_edge_faces, sharp_edge_length  # type: ignore
-                _edges = sharp_edge_length(shape, detail=True)
+                from shared.edge_length import burr_edges, sharp_edge_faces, sharp_edge_length  # type: ignore
+                _edges = sharp_edge_length(shape, detail=True, concavity=True, angle=True)
                 machining_features_result["edges"] = {
                     "sharp_edge_count": _edges["sharp_edge_count"],
                     "sharp_edge_length_mm": _edges["sharp_edge_length_mm"],
                     "total_edge_length_mm": _edges["total_edge_length_mm"],
+                    # The edges that carry a burr (outside edges, by the angle their faces meet at) apart from the inside corners,
+                    # which carry none: what the deburring line travels.
+                    **burr_edges(_edges),
                     # The faces meeting at those edges: the deburring line's edge length is lit on them.
                     "sharp_edge_face_ids": sharp_edge_faces(_edges),
                 }

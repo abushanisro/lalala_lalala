@@ -1391,12 +1391,12 @@
     {
       "process": "Deburring",
       "setupCost": 0.5,
-      "runCost": 10.833333333333332,
-      "totalCost": 11.333333333333332,
-      "machineCostPerPart": 10.833333333333332,
+      "runCost": 9.499999999999998,
+      "totalCost": 9.999999999999998,
+      "machineCostPerPart": 9.499999999999998,
       "laborCostPerPart": 0,
       "operators": null,
-      "cycleTimeMin": 2.1666666666666665,
+      "cycleTimeMin": 1.9,
       "hourlyRate": 300,
       "rateSource": "mhr_database",
       "machineClass": "deburring",
@@ -1407,12 +1407,12 @@
       "setupTimeSource": "machine",
       "calculationTrace": [
         {
-          "fieldName": "Sharp Edge Length",
-          "displayLabel": "Sharp Edge Length (mm)",
+          "fieldName": "Burr Edge Length",
+          "displayLabel": "Burr Edge Length (mm)",
           "kind": "input",
-          "value": 2444,
+          "value": 1955.2,
           "unit": "mm",
-          "source": "CAD: total length of sharp B-Rep edges (seams and tangent edges excluded)"
+          "source": "CAD: outside edges whose faces meet at up to 150° (variables: deburrEdgeAngleCutOff); 366.6 mm of inside corners and 122.2 mm of edges blunter than 150° carry no burr"
         },
         {
           "fieldName": "Edge Speed",
@@ -1431,12 +1431,60 @@
           }
         },
         {
+          "fieldName": "Passes",
+          "displayLabel": "Passes",
+          "kind": "input",
+          "value": 1,
+          "unit": null,
+          "source": "variables: defaultNumDeburrPassesEdge",
+          "stepType": "lookup",
+          "ref": {
+            "kind": "variable",
+            "domain": "machining",
+            "name": "defaultNumDeburrPassesEdge"
+          }
+        },
+        {
+          "fieldName": "Handling Time",
+          "displayLabel": "Handling Time (s)",
+          "kind": "input",
+          "value": 10,
+          "unit": "s",
+          "source": "componentLoadTime: by hand, up to 5 kg and 915 mm (part 0.27 kg, 83 mm)",
+          "stepType": "lookup",
+          "ref": {
+            "kind": "lookup",
+            "domain": "machining",
+            "table": "componentLoadTime",
+            "column": "load_time_s",
+            "row": {
+              "equipment": "None",
+              "weight_kg": 5,
+              "part_max_dimension_mm": 915
+            }
+          }
+        },
+        {
+          "fieldName": "Deburr Setups",
+          "displayLabel": "Deburr Setups",
+          "kind": "input",
+          "value": 1,
+          "unit": null,
+          "source": "variables: defaultNumberDeburrSetups",
+          "stepType": "lookup",
+          "ref": {
+            "kind": "variable",
+            "domain": "machining",
+            "name": "defaultNumberDeburrSetups"
+          }
+        },
+        {
           "fieldName": "Cycle Time",
           "displayLabel": "Cycle Time (s)",
           "kind": "calculated",
-          "value": 130,
+          "value": 114,
           "unit": "s",
-          "formula": "{Sharp Edge Length} / {Edge Speed}",
+          "formula": "{Burr Edge Length} * {Passes} / {Edge Speed} + {Deburr Setups} * {Handling Time}",
           "stepType": "physics"
         },
         {
@@ -1496,10 +1544,32 @@
       "confidence": "verified",
       "calculatorId": "Machining - Deburring",
       "calculatorVersion": 1,
+      "lookupMatches": {
+        "Passes": {
+          "table": "variables",
+          "row": {
+            "key": "defaultNumDeburrPassesEdge"
+          }
+        },
+        "Handling Time": {
+          "table": "componentLoadTime",
+          "row": {
+            "equipment": "None",
+            "weight_kg": 5,
+            "part_max_dimension_mm": 915
+          }
+        },
+        "Deburr Setups": {
+          "table": "variables",
+          "row": {
+            "key": "defaultNumberDeburrSetups"
+          }
+        }
+      },
       "featureBreakdown": [
         {
-          "name": "Sharp edges (2444 mm)",
-          "timeSec": 130,
+          "name": "Burr edges (1955 mm)",
+          "timeSec": 114,
           "featureType": "deburring",
           "count": 1
         }
@@ -2028,14 +2098,14 @@
       }
     }
   ],
-  "totalProcessCost": 247.1612998187203,
-  "totalCost": 402.9112998187203,
+  "totalProcessCost": 245.82796648538695,
+  "totalCost": 401.5779664853869,
   "cycleTimes": {
     "laserMin": 6.97,
     "pressBrakeMin": 0.75,
     "tappingMin": 0.4,
-    "deburrMin": 2.17,
-    "totalMin": 16.71
+    "deburrMin": 1.9,
+    "totalMin": 16.44
   },
   "batchSize": 60,
   "family": "milled",
@@ -2078,8 +2148,8 @@
       {
         "process": "Deburring",
         "machineClass": "deburring",
-        "energyKwh": 0.027,
-        "co2Kg": 0.019,
+        "energyKwh": 0.024,
+        "co2Kg": 0.017,
         "energySource": "lookup"
       },
       {
@@ -2097,35 +2167,35 @@
         "energySource": "lookup"
       }
     ],
-    "totalProcessEnergyKwh": 1.8,
-    "totalProcessCo2Kg": 1.288,
-    "totalCo2Kg": 2.178,
-    "co2PerKgPart": 8.067,
+    "totalProcessEnergyKwh": 1.797,
+    "totalProcessCo2Kg": 1.286,
+    "totalCo2Kg": 2.176,
+    "co2PerKgPart": 8.059,
     "co2Contributors": [
       {
         "label": "Material Production",
         "co2Kg": 0.89,
-        "pct": 40.86
+        "pct": 40.9
       },
       {
         "label": "3 Axis Mill",
         "co2Kg": 0.624,
-        "pct": 28.65
+        "pct": 28.68
       },
       {
         "label": "Drilling",
         "co2Kg": 0.319,
-        "pct": 14.65
+        "pct": 14.66
       },
       {
         "label": "Reaming",
         "co2Kg": 0.319,
-        "pct": 14.65
+        "pct": 14.66
       },
       {
         "label": "Deburring",
-        "co2Kg": 0.019,
-        "pct": 0.87
+        "co2Kg": 0.017,
+        "pct": 0.78
       },
       {
         "label": "Tapping",

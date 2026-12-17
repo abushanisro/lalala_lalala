@@ -3,6 +3,7 @@
 // record, the CAD faces or features it was measured on, the calculation it was worked out by, the part's costing inputs, or the
 // calculator's own table of input defaults with the source of each (calculatorField). An input with no ref has no eye: this guard runs the
 // machining engines on rich fixtures and lists every input step that has none.
+import { DEBURR } from './deburr-fixture';
 import { splitExternalThreads } from '../../../../../modules/bom-items/costing/machining/external-threads';
 import { specAsCalculators } from '../../../../../modules/bom-items/costing/machining/calculators/machining-calculator-spec';
 import { buildOperationSequence, type MillingFinishingRow } from '../../../../../modules/bom-items/costing/machining/operation/operation-sequencer';
@@ -85,7 +86,7 @@ function milled(over: Partial<MachiningCostInput> = {}): MachiningCostInput {
     blankResult: { form: 'rectangular_bar', sizeLabel: '4" x 3-1/4" rectangular bar', billetVolMm3: PIECE_MM3, utilizationPct: 60, sizeSource: 'Stock Machining stock (tblPreferredSizes): 4" x 3-1/4" rectangular bar' },
     featureOps,
     partSetup: { loadTable: LOAD_TABLE, setups: null, clampingSec: 2, unclampingSec: 2, blowDownSec: 10 },
-    sharpEdgeLengthMm: 600, sharpEdgeFaceIds: [3, 5, 8], deburrLinearSpeedMmPerSec: 22.7,
+    sharpEdgeLengthMm: 600, deburr: DEBURR, sharpEdgeFaceIds: [3, 5, 8], deburrLinearSpeedMmPerSec: 22.7,
     deburrMatch: { table: 'tblDeburring', row: { material_cut_code_name: '1.0', deburr_type: 'Edge', tool_series: 'Virtual Debuiring Wire Wheel Brush' } },
     inspectedFeatures: [{ featureId: 'SimpleHole-through_d6.0_c4', occurrenceIndex: 0 }],
     ...over,

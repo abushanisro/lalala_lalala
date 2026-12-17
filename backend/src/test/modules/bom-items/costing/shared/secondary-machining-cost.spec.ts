@@ -374,19 +374,28 @@ describe('deburring after machining', () => {
   const ctx = { ...lookupContext, deburrParams: { linearSpeedMmPerSec: 10, dataFound: true } };
 
   it('deburrs only the sharp edges touching machined features', () => {
-    const r = priceSecondaryMachining({ need: n, instances: ins, calculators, lookupContext: ctx, machineFor, batchSize: 100, costContext, deburr: { machine: deburrMachine } });
+    const r = priceSecondaryMachining({ need: n, instances: ins, calculators, lookupContext: ctx, machineFor, batchSize: 100, costContext, deburr: { machine: deburrMachine, passes: 1 } });
     const line = r.lines.find((l) => l.process === 'Deburring')!;
     expect(line.machineName).toBe('Bench C');
     expect(line.featureBreakdown!.map((b) => b.name)).toEqual(['SimpleHole:1']);
     // 2 x 18.85 mm of hole edges (the 40 mm part edge excluded), timed by the Deburring calculator.
     const expected = runMachiningCalculator(calculators, 'Deburring', {
-      'Sharp Edge Length': { value: 2 * 18.85, source: 't' },
+      'Burr Edge Length': { value: 2 * 18.85, source: 't' }, Passes: { value: 1, source: 't' },
+      'Deburr Setups': { value: 0, source: 't' }, 'Handling Time': { value: 0, source: 't' },
       ...machiningLookupSeeds('Deburring', ctx, {})!.seeds,
     }).sec!;
+    // The edges at the brush's speed, once: the part is handled for the machining this follows, so no handling of its own.
+    expect(expected).toBeCloseTo(2 * 18.85 / 10, 6);
     expect(line.featureBreakdown![0]!.timeSec).toBeCloseTo(expected, 2);
     // The Deburring calculator's run is on the line: its edge length is the machined feature's.
     expect(line.calculatorId).toBeTruthy();
-    expect(line.calculationTrace?.find((st) => st.fieldName === 'Sharp Edge Length')?.value).toBeCloseTo(2 * 18.85, 2);
+    expect(line.calculationTrace?.find((st) => st.fieldName === 'Burr Edge Length')?.value).toBeCloseTo(2 * 18.85, 2);
+  });
+
+  it('with the reference\'s passes not on file the line is a named gap', () => {
+    const r = priceSecondaryMachining({ need: n, instances: ins, calculators, lookupContext: ctx, machineFor, batchSize: 100, costContext, deburr: { machine: deburrMachine } });
+    expect(r.lines.find((l) => l.process === 'Deburring')).toBeUndefined();
+    expect(r.warnings.join(' ')).toContain('Deburring after machining not fully priced');
   });
 });
 

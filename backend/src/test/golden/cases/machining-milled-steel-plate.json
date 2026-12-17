@@ -77,7 +77,12 @@
       "surfaceTreatment": null,
       "location": "USA",
       "millingRemovalRateMm3PerMin": 12000,
-      "millingFinishing": { "toolDiameterMm": 10, "teeth": 4, "cuttingSpeedMPerMin": 76, "feedPerToothPerDiameter": 0.008 },
+      "millingFinishing": {
+        "toolDiameterMm": 10,
+        "teeth": 4,
+        "cuttingSpeedMPerMin": 76,
+        "feedPerToothPerDiameter": 0.008
+      },
       "rapidTransferDistanceFactor": 0.5,
       "blankResult": {
         "form": "billet",
@@ -86,7 +91,50 @@
         "utilizationPct": null
       },
       "sharpEdgeLengthMm": 2656.0,
-      "deburrLinearSpeedMmPerSec": 18.8
+      "deburrLinearSpeedMmPerSec": 18.8,
+      "burrEdges": {
+        "outsideByAngleMm": {
+          "30": 0,
+          "60": 0,
+          "90": 1992.0,
+          "120": 132.8,
+          "150": 0,
+          "180": 132.8,
+          "unknown": 0
+        },
+        "insideCornerMm": 398.4
+      },
+      "deburr": {
+        "passes": 1,
+        "setups": 1,
+        "angleCutOffDeg": 150,
+        "loadTable": [
+          {
+            "equipment": "None",
+            "weight_kg": 5,
+            "part_max_dimension_mm": 915,
+            "load_time_s": 10,
+            "unload_time_s": 10,
+            "reorientation_time_s": 10
+          },
+          {
+            "equipment": "None",
+            "weight_kg": 20,
+            "part_max_dimension_mm": 915,
+            "load_time_s": 15,
+            "unload_time_s": 15,
+            "reorientation_time_s": 15
+          },
+          {
+            "equipment": "Lifting Aid 1",
+            "weight_kg": 5000,
+            "part_max_dimension_mm": 5000,
+            "load_time_s": 20,
+            "unload_time_s": 20,
+            "reorientation_time_s": 20
+          }
+        ]
+      }
     }
   }
 }

@@ -3293,6 +3293,56 @@
           "unit": "s",
           "formula": "{Sharp Edge Length} / {Edge Speed}"
         }
+      ],
+      "supersededBy": 1268
+    },
+    {
+      "name": "Machining - Deburring",
+      "operation": "Deburring",
+      "machineClasses": [
+        "manual_deburr"
+      ],
+      "migration": 1268,
+      "description": "Deburring by hand: the part's outside edges (a hole's rims among them) whose faces meet at no more than the reference's burr angle (variables deburrEdgeAngleCutOff), travelled the reference's number of passes (defaultNumDeburrPassesEdge) at the tblDeburring edge speed for the material, and the part picked up and put down once for each deburring setup (defaultNumberDeburrSetups; the reference loading table's time for its weight and largest dimension, componentLoadTime). An inside corner carries no burr and is not travelled.",
+      "fields": [
+        {
+          "name": "Burr Edge Length",
+          "unit": "mm",
+          "source": "cad"
+        },
+        {
+          "name": "Edge Speed",
+          "unit": "mm/s",
+          "source": "lookup",
+          "table": "tblDeburring",
+          "column": "linear_speed_mm_s"
+        },
+        {
+          "name": "Passes",
+          "unit": null,
+          "source": "lookup",
+          "table": "variables",
+          "column": "defaultNumDeburrPassesEdge"
+        },
+        {
+          "name": "Handling Time",
+          "unit": "s",
+          "source": "lookup",
+          "table": "componentLoadTime",
+          "column": "load_time_s"
+        },
+        {
+          "name": "Deburr Setups",
+          "unit": null,
+          "source": "lookup",
+          "table": "variables",
+          "column": "defaultNumberDeburrSetups"
+        },
+        {
+          "name": "Cycle Time",
+          "unit": "s",
+          "formula": "{Burr Edge Length} * {Passes} / {Edge Speed} + {Deburr Setups} * {Handling Time}"
+        }
       ]
     },
     {

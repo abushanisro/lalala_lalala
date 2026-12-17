@@ -39,7 +39,11 @@ from OCC.Core.TopTools import (
 SMOOTH_ANGLE_TOLERANCE_RAD = math.radians(1.0)
 
 
-def sharp_edge_length(shape: Any, detail: bool = False, concavity: bool = False) -> Dict[str, Any]:
+# The width of the bands a burr edge's length is reported in, by the angle its two faces meet at (burr_edges).
+ANGLE_BAND_DEG = 30
+
+
+def sharp_edge_length(shape: Any, detail: bool = False, concavity: bool = False, angle: bool = False) -> Dict[str, Any]:
     """Returns {"sharp_edge_length_mm", "sharp_edge_count", "total_edge_length_mm"}.
 
     detail=True (additive, existing aggregate-only callers unaffected) also
@@ -51,6 +55,9 @@ def sharp_edge_length(shape: Any, detail: bool = False, concavity: bool = False)
     concavity=True (with detail) adds "concavity" to each edge: "external" where the two faces meet in a convex crease (an outside corner),
     "internal" where they meet in a concave one (an inside corner), "unknown" where OCC cannot tell (ChFi3d.DefineConnectType). Plastic design
     rules give the two different minimum radii.
+
+    angle=True (with detail and concavity) adds "angle_deg" to each outside edge: the angle of the material between its two faces
+    at the edge's middle (90 at a block's edge, towards 180 as the two faces flatten out), None where it cannot be measured.
     """
     breplib.EncodeRegularity(shape, SMOOTH_ANGLE_TOLERANCE_RAD)
     edge_faces = TopTools_IndexedDataMapOfShapeListOfShape()
@@ -105,6 +112,8 @@ def sharp_edge_length(shape: Any, detail: bool = False, concavity: bool = False)
                 "midpoint_mm": midpoint,
                 **({"concavity": _concavity(edge, f1, f2)} if concavity else {}),
             })
+            if angle and concavity and edges_detail[-1]["concavity"] != "internal":
+                edges_detail[-1]["angle_deg"] = _material_angle(edge, f1, f2)
 
     result: Dict[str, Any] = {
         "sharp_edge_length_mm": round(sharp_len, 3),
@@ -125,6 +134,59 @@ def _concavity(edge: Any, f1: Any, f2: Any) -> str:
     except Exception:
         return "unknown"
     return "external" if kind == ChFiDS_Convex else "internal" if kind == ChFiDS_Concave else "unknown"
+
+
+def _material_angle(edge: Any, f1: Any, f2: Any) -> Any:
+    """The angle of the material between two faces at an outside edge's middle, in degrees: 180 less the angle between their
+    outward normals there. None where a normal cannot be read."""
+    try:
+        from OCC.Core.BRepAdaptor import BRepAdaptor_Curve
+        from OCC.Core.GeomAPI import GeomAPI_ProjectPointOnSurf
+        from OCC.Core.GeomLProp import GeomLProp_SLProps
+        from OCC.Core.TopAbs import TopAbs_REVERSED
+        curve = BRepAdaptor_Curve(edge)
+        middle = curve.Value((curve.FirstParameter() + curve.LastParameter()) / 2.0)
+        normals = []
+        for face in (f1, f2):
+            surface = BRep_Tool.Surface(face)
+            u, v = GeomAPI_ProjectPointOnSurf(middle, surface).LowerDistanceParameters()
+            props = GeomLProp_SLProps(surface, u, v, 1, 1e-6)
+            if not props.IsNormalDefined():
+                return None
+            n = props.Normal()
+            sign = -1.0 if face.Orientation() == TopAbs_REVERSED else 1.0
+            normals.append((sign * n.X(), sign * n.Y(), sign * n.Z()))
+        dot = sum(a * b for a, b in zip(*normals))
+        return round(180.0 - math.degrees(math.acos(max(-1.0, min(1.0, dot)))), 1)
+    except Exception:
+        return None
+
+
+def burr_edges(detailed: Dict[str, Any]) -> Dict[str, Any]:
+    """
+    The edges of a part that carry a burr, from sharp_edge_length(..., detail=True, concavity=True, angle=True): its outside edges
+    (a hole's rims among them), by the angle their faces meet at. An inside corner (a pocket's floor against its wall) carries none:
+    a burr forms where a cutter leaves the material, at an outside edge.
+
+    {"outside_edge_length_mm", "inside_corner_length_mm", "outside_edge_length_by_angle_mm": {"30": mm, ..., "180": mm, "unknown": mm}}:
+    each band holds the edges whose faces meet at up to that many degrees and more than the band before; "unknown" the edges whose
+    angle could not be measured. A blunt edge carries no burr either: where that starts is the costing's reference value, not the
+    engine's, so the lengths are given by band.
+    """
+    bands = {str(top): 0.0 for top in range(ANGLE_BAND_DEG, 181, ANGLE_BAND_DEG)}
+    bands["unknown"] = 0.0
+    outside = inside = 0.0
+    for e in detailed.get("edges", []):
+        length = float(e.get("length_mm") or 0.0)
+        if e.get("concavity") == "internal":
+            inside += length
+            continue
+        outside += length
+        a = e.get("angle_deg")
+        key = "unknown" if a is None else str(min(180, max(ANGLE_BAND_DEG, int(math.ceil(float(a) / ANGLE_BAND_DEG - 1e-9)) * ANGLE_BAND_DEG)))
+        bands[key] += length
+    return {"outside_edge_length_mm": round(outside, 3), "inside_corner_length_mm": round(inside, 3),
+            "outside_edge_length_by_angle_mm": {k: round(v, 3) for k, v in bands.items()}}
 
 
 def sharp_edge_faces(detailed: Dict[str, Any]) -> list:

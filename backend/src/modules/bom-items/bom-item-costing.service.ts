@@ -2,6 +2,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 
 import { referenceCuttingOf, type ReferenceCutting } from './costing/cam/reference-cutting';
 import { buildHydroformingCostSummary } from './costing/hydroforming/hydroforming-cost-summary';
+import { burrEdgeLength, burrEdgesOfGraph } from './costing/machining/deburr-edges';
 import { camOperationFeatures } from './costing/machining/operation/cam-operation-features';
 import { measuredFromDrawing } from './costing/shared/core/measured-from-drawing';
 import { HydroformingCostService } from './costing/hydroforming/hydroforming-cost.service';
@@ -1761,6 +1762,24 @@ export class BomItemCostingService {
    * The reference's individual part setup inputs (componentLoadTime, its two variables, and the machining centre's clamping, unclamping
    * and blow-down times), with the setups the part's tool axes need.
    */
+  /**
+   * What a deburring line is timed with besides the part's edges and the brush's speed (MachiningCostInput.deburr): the reference's
+   * passes over an edge, its deburring setups, the angle from which an edge carries no burr, and the loading table its handling
+   * time is read from.
+   */
+  private async deburrInput(): Promise<NonNullable<MachiningCostInput['deburr']>> {
+    const [loadTable, variables] = await Promise.all([
+      this.machiningLookup.getComponentLoadTime(),
+      this.machiningLookup.getVariables(['defaultNumDeburrPassesEdge', 'defaultNumberDeburrSetups', 'deburrEdgeAngleCutOff']),
+    ]);
+    return {
+      loadTable,
+      passes: variables.defaultNumDeburrPassesEdge ?? null,
+      setups: variables.defaultNumberDeburrSetups ?? null,
+      angleCutOffDeg: variables.deburrEdgeAngleCutOff ?? null,
+    };
+  }
+
   private async partSetupInput(sides: Awaited<ReturnType<BomItemCostingService['partSetupSides']>>): Promise<NonNullable<MachiningCostInput['partSetup']>> {
     const [loadTable, variables, axisRule] = await Promise.all([
       this.machiningLookup.getComponentLoadTime(),
@@ -3028,6 +3047,8 @@ export class BomItemCostingService {
         holeGroups: this.resolveMachiningHoleGroups(fg, summary),
         sharpEdgeLengthMm: (fg?.machining_features?.edges?.sharp_edge_length_mm ?? null) as number | null,
         sharpEdgeFaceIds: (fg?.machining_features?.edges?.sharp_edge_face_ids ?? null) as number[] | null,
+        burrEdges: burrEdgesOfGraph(fg),
+        deburr: await this.deburrInput(),
         pocketCount: machiningFeatureCounts(fg?.machining_features)?.pockets ?? 0,
         materialGrade: grade,
         materialCostPerKg,
@@ -3772,7 +3793,7 @@ export class BomItemCostingService {
           calculators: pricing.calculators,
           lookupContext: pricing.lookupContext,
           identityFor: (machineClass) => (machiningIdentities as Record<string, { processGroup: string; processRoute: string; operation: string }>)[machineClass],
-          deburr: { machine: deburrMachine },
+          deburr: { machine: deburrMachine, passes: (await this.deburrInput()).passes },
           bench: { machine: mhrRates.manualBenchCell, steps: benchSteps, referenceSetupTimeHr: await this.rates.machiningReferenceSetupHr(mhrRates.manualBenchCell, accessToken) },
           machineFor: pricing.machineFor(mill),
           batchSize,
@@ -8959,9 +8980,15 @@ export class BomItemCostingService {
     }
     if (operation === 'Deburring' || operation === 'Automated Deburring') {
       const edgeFaces = fg?.machining_features?.edges?.sharp_edge_face_ids as number[] | undefined;
-      set('Sharp Edge Length', Number(fg?.machining_features?.edges?.sharp_edge_length_mm),
-        'CAD: total length of sharp B-Rep edges (seams and tangent edges excluded)',
-        edgeFaces?.length ? { kind: 'faces', label: 'sharp edges', faceIds: [...edgeFaces] } : undefined);
+      const onModel = edgeFaces?.length ? { kind: 'faces' as const, label: 'sharp edges', faceIds: [...edgeFaces] } : undefined;
+      // The edges that carry a burr (deburr-edges.ts), as the cost line travels them; every crease on an analysis made before they
+      // were measured apart. The automated deburring calculator calls the same length its sharp edge length.
+      const burr = burrEdgesOfGraph(fg);
+      const deburr = burr ? await this.deburrInput() : null;
+      const travelled = burr ? burrEdgeLength(burr, deburr?.angleCutOffDeg ?? null).deburredMm : Number(fg?.machining_features?.edges?.sharp_edge_length_mm);
+      const said = burr ? 'CAD: outside edges that carry a burr (inside corners and blunt edges left out)' : 'CAD: total length of sharp B-Rep edges (seams and tangent edges excluded)';
+      set('Burr Edge Length', travelled, said, onModel);
+      set('Sharp Edge Length', travelled, said, onModel);
     }
     // What the cost engine itself used for this part (same costing as the
     // page): this calculator's own line, verbatim; and the engine-derived
@@ -9643,6 +9670,8 @@ export class BomItemCostingService {
       holeGroups:           this.resolveMachiningHoleGroups(fg, summary),
       sharpEdgeLengthMm:    (fg?.machining_features?.edges?.sharp_edge_length_mm ?? null) as number | null,
       sharpEdgeFaceIds:     (fg?.machining_features?.edges?.sharp_edge_face_ids ?? null) as number[] | null,
+      burrEdges: burrEdgesOfGraph(fg),
+      deburr: await this.deburrInput(),
       pocketCount:          machiningFeatureCounts(fg?.machining_features)?.pockets ?? 0,
       materialGrade:        grade,
       materialCostPerKg,
@@ -10441,6 +10470,8 @@ export class BomItemCostingService {
       holeGroups:           this.resolveMachiningHoleGroups(fg, summary),
       sharpEdgeLengthMm:    (fg?.machining_features?.edges?.sharp_edge_length_mm ?? null) as number | null,
       sharpEdgeFaceIds:     (fg?.machining_features?.edges?.sharp_edge_face_ids ?? null) as number[] | null,
+      burrEdges: burrEdgesOfGraph(fg),
+      deburr: await this.deburrInput(),
       pocketCount:          0,
       materialGrade:        grade,
       materialCostPerKg,
