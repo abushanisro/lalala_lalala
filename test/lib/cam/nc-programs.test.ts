@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { allSetups, assumedValues, camPlanOf, type CamSetupPlan, isSetup, type NcSetup, setupJobs, setupTitle, workPlaneName, partSetupSeconds, formatSeconds, generatedTotal, isCurrentGenerated, isGeneratedProgram, joinToolpaths, machineOverCam, type NcProgram, operationColour, programOnRoute, toViewer, toolAt, type Toolpath } from '@/lib/cam/nc-programs';
+import { allSetups, assumedValues, machineValueRows, camPlanOf, type CamSetupPlan, isSetup, type NcSetup, setupJobs, setupTitle, workPlaneName, partSetupSeconds, formatSeconds, generatedTotal, isCurrentGenerated, isGeneratedProgram, joinToolpaths, machineOverCam, type NcProgram, operationColour, programOnRoute, toViewer, toolAt, type Toolpath } from '@/lib/cam/nc-programs';
 
 describe('an NC program on the part page', () => {
   it('times read as people read them', () => {
@@ -24,6 +24,24 @@ describe('an NC program on the part page', () => {
       toolChangeS: { value: 1.8, source: 'Machine record', assumed: false },
     } };
     expect(assumedValues({ machine })).toEqual(['accelMmS2']);
+  });
+
+  it('says of every machine value what it is, its figure and what it rests on', () => {
+    const machine = { name: 'M', machineClass: '3_axis_mill', location: 'India', sources: {
+      rapidMmMin: { value: 40000, source: 'Machine record: M (rapid_traverse_mm_per_min)', assumed: false, basis: 'machine_data' as const },
+      changeTravelMm: { value: 317.5, source: 'Assumption: half of the Z travel', assumed: true, basis: 'assumption' as const },
+      jerkMmS3: { value: null, source: 'Assumption: no jerk limit', assumed: true, basis: 'assumption' as const },
+      // A program timed before the basis was said: read from whether it was assumed.
+      toolChangeS: { value: 1.8, source: 'Machine record', assumed: false },
+      accelMmS2: { value: 2000, source: 'Assumption: ...', assumed: true },
+    } };
+    expect(machineValueRows({ machine }).map((r) => [r.name, r.value, r.basis])).toEqual([
+      ['Rapid rate', '40,000 mm/min', 'Machine data'],
+      ['Way to tool change', '317.5 mm', 'Assumption'],
+      ['Jerk limit', 'none', 'Assumption'],
+      ['Tool change', '1.8 s', 'Machine data'],
+      ['Acceleration', '2,000 mm/s²', 'Assumption'],
+    ]);
   });
 
   it('gives each operation its own colour, cycling', () => {

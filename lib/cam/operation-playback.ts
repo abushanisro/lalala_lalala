@@ -52,14 +52,15 @@ export function locateOperations(
 }
 
 /** What an operation's machine time is made of, in seconds: the parts add up to its total. */
-export interface TimeSplit { cuttingS: number; rapidS: number; toolChangeS: number; turnS: number; otherS: number; totalS: number }
+export interface TimeSplit { cuttingS: number; rapidS: number; retractS: number; toolChangeS: number; turnS: number; otherS: number; totalS: number }
 
 /** An operation's time as its program's timing splits it; what is in the total and in none of the four (a dwell, the spindle) is `otherS`. */
-export function timeSplit(o: Pick<NcOperation, 'totalS' | 'cuttingS' | 'rapidS' | 'toolChangeS' | 'indexS'>): TimeSplit {
+export function timeSplit(o: Pick<NcOperation, 'totalS' | 'cuttingS' | 'rapidS' | 'toolChangeS' | 'indexS' | 'retractS'>): TimeSplit {
   const turnS = o.indexS ?? 0;
+  const retractS = o.retractS ?? 0;
   return {
-    cuttingS: o.cuttingS, rapidS: o.rapidS, toolChangeS: o.toolChangeS, turnS,
-    otherS: Math.max(0, o.totalS - o.cuttingS - o.rapidS - o.toolChangeS - turnS), totalS: o.totalS,
+    cuttingS: o.cuttingS, rapidS: o.rapidS, retractS, toolChangeS: o.toolChangeS, turnS,
+    otherS: Math.max(0, o.totalS - o.cuttingS - o.rapidS - retractS - o.toolChangeS - turnS), totalS: o.totalS,
   };
 }
 

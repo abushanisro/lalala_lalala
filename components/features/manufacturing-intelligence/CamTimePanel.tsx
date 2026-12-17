@@ -31,7 +31,7 @@ export interface LineCamView {
 }
 
 const NO_SHIFT: [number, number, number] = [0, 0, 0];
-const COLUMNS = [['Cutting', 'cuttingS'], ['Rapid', 'rapidS'], ['Tool change', 'toolChangeS'], ['Table turn', 'turnS']] as const;
+const COLUMNS = [['Cutting', 'cuttingS'], ['Rapid', 'rapidS'], ['To tool change', 'retractS'], ['Tool change', 'toolChangeS'], ['Table turn', 'turnS']] as const;
 const part = (seconds: number): string => (seconds > 0 ? formatSeconds(seconds) : '—');
 
 /**

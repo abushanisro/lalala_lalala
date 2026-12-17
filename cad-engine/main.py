@@ -1107,6 +1107,8 @@ class NcMachine(BaseModel):
     spindle_start_s: float = 0.0
     # The table's turn to another work plane inside a program (a setup's program, cam/setup_program.py): the machine's index time.
     index_s: float = 0.0
+    # The spindle's Z travel between the part and its tool-change position; 0: not timed (cam/motion.py change_travel_mm).
+    change_travel_mm: float = Field(default=0.0, ge=0.0, le=20_000.0)
 
 
 # The largest NC program read in one request: a long 3D finishing program runs to tens of megabytes of text.

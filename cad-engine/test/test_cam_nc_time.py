@@ -229,7 +229,7 @@ class TestRoute:
         r = self.post(client)
         assert r.status_code == 200
         assert r.json()["cutting_s"] == approx(20.01, abs_=1e-3)
-        assert r.json()["version"] == "nc-time-5"
+        assert r.json()["version"] == "nc-time-6"
 
     def test_refuses_without_the_key(self, client):
         assert self.post(client, headers={}).status_code in (401, 403)
@@ -419,3 +419,64 @@ def test_a_constant_surface_speed_face_is_timed_at_every_radius_not_at_the_centr
     exact_min = math.pi * (50.0 ** 2 - rc ** 2) / (0.2 * 1000.0 * 100.0) + rc / (0.2 * 4000.0)
     face = next(o for o in timed["operations"] if o["label"] == "FACE")
     assert face["cutting_s"] == pytest.approx(exact_min * 60.0, rel=0.02)
+
+
+class TestToolChangeTravel:
+    """A mill's spindle goes up to where it changes its tool and comes back down to the part. The program states no distance for it,
+    the machine does (change_travel_mm): each way is the Z rapid from rest to rest, in its own figure, counted once."""
+    AT = MachineLimits(rapid_mm_min=6000.0, max_feed_mm_min=10000.0, accel_mm_s2=1000.0, jerk_mm_s3=None, junction_deviation_mm=0.01,
+                       tool_change_s=2.0, block_rate_per_s=None, change_travel_mm=200.0)
+    ONE_WAY = 200.0 / 100.0 + 100.0 / 1000.0      # 200 mm at 100 mm/s, from rest to rest at 1000 mm/s^2
+    TWO_TOOLS = "\n".join([
+        "G21 G90", "G91 G28 Z0.", "G90",
+        "T1 M06", "S1000 M03", "G00 G54 X0. Y0.", "G43 H1 Z5.", "G01 Z-1. F600.", "G01 X60.", "G00 Z5.", "M05", "G91 G28 Z0.", "G90",
+        "T2 M06", "S1000 M03", "G00 G54 X0. Y0.", "G43 H2 Z5.", "G01 Z-1. F600.", "G01 X60.", "G00 Z5.", "M05", "G91 G28 Z0.", "G90",
+        "M30",
+    ])
+
+    def test_each_way_is_timed_in_the_operation_it_belongs_to(self):
+        r = nc_program_time(self.TWO_TOOLS, self.AT)
+        first, second = r["operations"]
+        # The first tool comes down from the change position and goes back up; so does the second. The program's own first G28
+        # finds the spindle already there, and takes no time.
+        assert first["retract_s"] == approx(2 * self.ONE_WAY)
+        assert second["retract_s"] == approx(2 * self.ONE_WAY)
+        assert r["retract_s"] == approx(4 * self.ONE_WAY)
+
+    def test_the_total_is_every_figure_once(self):
+        r = nc_program_time(self.TWO_TOOLS, self.AT)
+        parts = ("cutting_s", "rapid_s", "retract_s", "tool_change_s", "index_s", "dwell_s", "spindle_s")
+        assert r["total_s"] == approx(sum(r[k] for k in parts), abs_=0.01)
+        assert r["tool_change_s"] == approx(4.0)
+        # The moves the program writes are as they were: the travel is beside them, not in them.
+        without = nc_program_time(self.TWO_TOOLS, MILL)
+        assert (r["rapid_s"], r["cutting_s"]) == (without["rapid_s"], without["cutting_s"])
+        assert r["total_s"] == approx(without["total_s"] - without["tool_change_s"] + r["tool_change_s"] + 4 * self.ONE_WAY, abs_=0.01)
+
+    def test_a_machine_that_states_no_travel_is_timed_as_before(self):
+        r = nc_program_time(self.TWO_TOOLS, MILL)
+        assert r["retract_s"] == 0.0 and all(op["retract_s"] == 0.0 for op in r["operations"])
+
+    def test_a_tool_change_with_no_return_written_takes_the_spindle_up_itself(self):
+        text = self.TWO_TOOLS.replace("G91 G28 Z0.\nG90\n", "")
+        assert "G28" not in text
+        r = nc_program_time(text, self.AT)
+        # Down for the first tool, up and down at the change; nothing sends the spindle up at the end.
+        assert r["retract_s"] == approx(3 * self.ONE_WAY)
+
+    def test_a_return_between_two_operations_of_the_same_tool_is_travel_with_no_tool_change(self):
+        text = self.TWO_TOOLS.replace("T2 M06", "T1 M06").replace("H2", "H1")
+        r = nc_program_time(text, self.AT)
+        assert r["counts"]["tool_changes"] == 1
+        assert r["retract_s"] == approx(4 * self.ONE_WAY)
+
+    def test_a_move_in_machine_coordinates_is_the_same_travel_and_not_a_move_on_the_part(self):
+        text = self.TWO_TOOLS.replace("G91 G28 Z0.\nG90", "G53 G00 Z0.")
+        r = nc_program_time(text, self.AT)
+        assert r["retract_s"] == approx(4 * self.ONE_WAY)
+        # Read as a rapid to Z0 of the part it would add a plunge to the part's top and back: the rapids are those of the G28 program.
+        assert r["rapid_s"] == nc_program_time(self.TWO_TOOLS, self.AT)["rapid_s"]
+
+    def test_a_lathe_has_no_such_travel(self):
+        r = nc_program_time("G21\nG28 U0 W0\nT0101\nG97 S1000 M03\nG00 X20. Z2.\nG01 Z-10. F0.2\nG28 U0 W0\nM30", self.AT, kind="lathe")
+        assert r["retract_s"] == 0.0

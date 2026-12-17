@@ -23,6 +23,8 @@ export interface NcOperation {
   /** In a setup's program: the seconds the table takes to turn to this operation's side, and the side of the part it is cut on. */
   indexS?: number;
   side?: string;
+  /** A mill's way up to its tool-change position and back down to the part, in this operation (nc-time-6 on); absent before. */
+  retractS?: number;
   /**
    * The feed (mm/min) and spindle speed (rpm) it cuts most of its length at, as its program writes them (nc-time-4 on): what it runs
    * at, where the tool sheet gives the tool's base data. Null with no cut; absent from a program timed before.
@@ -45,6 +47,8 @@ export interface NcTime {
   spindleS: number;
   /** The table's turns between the sides of a setup (nc-time-5 on); absent from a program timed before. */
   indexS?: number;
+  /** A mill's way to its tool-change position and back, over the whole program (nc-time-6 on); absent from a program timed before. */
+  retractS?: number;
   nominalS: number;
   cuttingMm: number;
   rapidMm: number;
@@ -170,11 +174,13 @@ export function allSetups(programs: readonly NcProgram[], routeMachines?: readon
     for (const t of p.result.generated?.tools ?? []) if (!tools.has(t.number)) tools.set(t.number, t);
     setups.push({ program: p, title, ops });
   }
-  const sum = (key: 'totalS' | 'cuttingS' | 'rapidS' | 'toolChangeS' | 'dwellS' | 'spindleS' | 'indexS' | 'nominalS' | 'cuttingMm' | 'rapidMm') =>
+  const sum = (key: 'totalS' | 'cuttingS' | 'rapidS' | 'retractS' | 'toolChangeS' | 'dwellS' | 'spindleS' | 'indexS' | 'nominalS' | 'cuttingMm' | 'rapidMm') =>
     generated.reduce((n, p) => n + (p.result[key] ?? 0), 0);
   const count = (key: keyof NcTime['counts']) => generated.reduce((n, p) => n + (p.result.counts[key] ?? 0), 0);
   // The table's turns are stated only where a program has them timed (a machine's setups): absent otherwise, not zero.
   const turns = generated.some((p) => p.result.indexS !== undefined);
+  // The way to the tool-change position likewise: stated only where it was timed.
+  const travel = generated.some((p) => p.result.retractS !== undefined);
   const unique = (lists: readonly (readonly string[])[]) => [...new Set(lists.flat())];
   return {
     setups,
@@ -183,7 +189,7 @@ export function allSetups(programs: readonly NcProgram[], routeMachines?: readon
       complete: generated.every((p) => p.result.complete),
       units: first.units,
       totalS: sum('totalS'), cuttingS: sum('cuttingS'), rapidS: sum('rapidS'), toolChangeS: sum('toolChangeS'), dwellS: sum('dwellS'),
-      spindleS: sum('spindleS'), ...(turns ? { indexS: sum('indexS') } : {}), nominalS: sum('nominalS'), cuttingMm: sum('cuttingMm'), rapidMm: sum('rapidMm'),
+      spindleS: sum('spindleS'), ...(turns ? { indexS: sum('indexS') } : {}), ...(travel ? { retractS: sum('retractS') } : {}), nominalS: sum('nominalS'), cuttingMm: sum('cuttingMm'), rapidMm: sum('rapidMm'),
       counts: {
         blocks: count('blocks'), moves: count('moves'), arcs: count('arcs'), toolChanges: count('toolChanges'), holes: count('holes'),
         ...(turns ? { tableTurns: count('tableTurns') } : {}),
@@ -323,7 +329,10 @@ export function partSetupSeconds(lines: readonly { process: string; cycleTimeMin
   return setup.length > 0 ? setup.reduce((s, l) => s + (l.cycleTimeMin ?? 0) * 60, 0) : null;
 }
 
-export interface NcMachineValue { value: number | null; source: string; assumed: boolean }
+/** What a machine value rests on (backend costing/cam/nc-machine.ts MachineValueBasis); absent on a program timed before it was said. */
+export type NcMachineValueBasis = 'machine_data' | 'manufacturer' | 'assumption' | 'calculated';
+
+export interface NcMachineValue { value: number | null; source: string; assumed: boolean; basis?: NcMachineValueBasis }
 
 export interface NcProgram {
   id: string;
@@ -379,6 +388,30 @@ export function formatSeconds(s: number): string {
 /** How much longer (positive) or shorter the machine takes than the CAM-style estimate, as a whole percentage; null without both. */
 export function machineOverCam(t: Pick<NcTime, 'totalS' | 'nominalS'>): number | null {
   return t.nominalS > 0 ? Math.round(((t.totalS - t.nominalS) / t.nominalS) * 100) : null;
+}
+
+const MACHINE_VALUE_NAMES: Readonly<Record<string, readonly [name: string, unit: string]>> = {
+  rapidMmMin: ['Rapid rate', 'mm/min'], maxFeedMmMin: ['Top feed', 'mm/min'], accelMmS2: ['Acceleration', 'mm/s²'],
+  jerkMmS3: ['Jerk limit', 'mm/s³'], junctionDeviationMm: ['Cornering tolerance', 'mm'], toolChangeS: ['Tool change', 's'],
+  indexS: ['Table turn', 's'], changeTravelMm: ['Way to tool change', 'mm'], spindleStartS: ['Spindle run-up', 's'],
+  blockRatePerS: ['Block rate', '/s'],
+};
+const BASIS_NAMES: Readonly<Record<NcMachineValueBasis, string>> = {
+  machine_data: 'Machine data', manufacturer: "Maker's figure", assumption: 'Assumption', calculated: 'Calculated',
+};
+
+export interface MachineValueRow { key: string; name: string; value: string; basis: string; source: string; assumed: boolean }
+
+/** Every value the machine was timed with, in words: its name, its figure, what it rests on and where it comes from. */
+export function machineValueRows(p: Pick<NcProgram, 'machine'>): MachineValueRow[] {
+  return Object.entries(p.machine.sources).map(([key, v]) => {
+    const [name, unit] = MACHINE_VALUE_NAMES[key] ?? [key, ''];
+    return {
+      key, name, source: v.source, assumed: v.assumed,
+      value: v.value == null ? 'none' : `${v.value.toLocaleString('en-US', { maximumFractionDigits: 2 })}${unit ? ` ${unit}` : ''}`,
+      basis: BASIS_NAMES[v.basis ?? (v.assumed ? 'assumption' : 'machine_data')],
+    };
+  });
 }
 
 /** The machine values that are defaults, not the machine's own: what a person should check. */

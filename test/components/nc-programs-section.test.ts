@@ -59,8 +59,26 @@ describe('the NC Programs section of the part page', () => {
     expect(out).toContain('|Machine time (CAM)|1 min 03 s|');
     expect(out).toContain('|Length / feed (CAM screen)|54.4 s (+16% on the machine)|');
     expect(out).not.toContain('Calculators');
-    expect(out).toContain('2 machine values are defaults');
+    expect(out).toContain('2 machine values are assumptions');
     expect(out).toContain('3 operations');
+  });
+
+  it("shows the way to the tool change beside the other figures once a program is timed with it, and not before", () => {
+    expect(html([PROGRAM])).not.toContain('to tool change');
+    const timed: NcProgram = {
+      ...PROGRAM,
+      result: { ...PROGRAM.result, version: 'nc-time-6', retractS: 4.4, operations: PROGRAM.result.operations.map((o) => ({ ...o, retractS: 1.467 })) },
+    };
+    const out = html([timed]);
+    expect(out).toContain('|Cutting · rapid · to tool change · tool change|47.2 s · 10.3 s · 4.4 s · 5.4 s|');
+    expect(out).toContain('To tool change');
+  });
+
+  it('lists every machine value with what it rests on, the assumed ones marked', () => {
+    const out = html([PROGRAM]);
+    expect(out).toContain('|Value|Figure|Rests on|');
+    expect(out).toContain('|Rapid rate|Machine record: Test Mill (rapid_traverse_mm_per_min)|40,000 mm/min|Machine data|');
+    expect(out).toContain('|Acceleration|Assumption: about 0.2 g|2,000 mm/s²|Assumption|');
   });
 
   it('lists each operation at the feed and speed its program runs it at, and the tool sheet\'s as the tool\'s base data', () => {
