@@ -67,6 +67,13 @@ def _closed_slot(depth=T + 2.0, z0=-1.0):
     return part, walls
 
 
+def _through_slit():
+    """A plate cut right across by a slit 2 mm wide, open at both its ends: two walls 60 mm long that do not meet."""
+    part = BRepAlgoAPI_Cut(_plate(), BRepPrimAPI_MakeBox(gp_Pnt(49.0, -1.0, -1.0), 2.0, 62.0, T + 2.0).Shape()).Shape()
+    walls = _faces(part, lambda x, y, z: 48.9 < x < 51.1 and 0.1 < y < 59.9 and 0.1 < z < T - 0.1)
+    return part, walls
+
+
 def _timed(gcode):
     prog = parse(gcode, "wire")
     return prog, time_program(prog, WIRE)
@@ -93,10 +100,12 @@ class TestOpenSlot:
         prog, r = _timed(self.out["programs"][0]["gcode"])
         assert [o.label for o in prog.operations][-1] == "WIRE D0.25 - 8 MM SLOT X 2 MM THROUGH 6 MM"
         (op,) = r["operations"]
-        # Each pass: the 18 mm outline and the two 3 mm leads at the mouth, 24 mm. Rough at 4, skims at 8 and 12 mm/min.
-        each = 18.0 + 2 * LEAD_MM
+        # Each pass cuts the 18 mm outline: rough at 4, skims at 8 and 12 mm/min. The 3 mm outside the part at each end of a pass
+        # cuts no metal: it is a move at the positioning rate, in the rapid figure.
+        each = 18.0
         assert op["cutting_mm"] == pytest.approx(3 * each, abs=1e-2)
         assert op["cutting_s"] == pytest.approx(60.0 * each * (1 / 4.0 + 1 / 8.0 + 1 / 12.0), rel=2e-3)
+        assert op["rapid_mm"] >= 6 * LEAD_MM - 1e-6
         assert op["thread_s"] == 12.0
         assert r["total_s"] == pytest.approx(op["cutting_s"] + op["rapid_s"] + 12.0, abs=0.01)
         assert r["warnings"] == [] or all(w["code"] != "no_feed" for w in r["warnings"])
@@ -107,9 +116,12 @@ class TestOpenSlot:
         assert [line for line in gcode.splitlines() if line.startswith("(")][-3:] == ["(ROUGH)", "(SKIM 1)", "(SKIM 2)"]
         prog = parse(gcode, "wire")
         cuts = [s for s in prog.steps if getattr(s, "kind", "") == "feed"]
-        # The wire comes in 3 mm outside the front edge (y = -3) on one wall and leaves 3 mm outside on the other.
-        assert min(c.start[1] for c in cuts) == pytest.approx(-LEAD_MM, abs=1e-3)
-        assert cuts[0].start[1] == pytest.approx(-LEAD_MM, abs=1e-3) and cuts[-1].end[1] == pytest.approx(-LEAD_MM, abs=1e-3)
+        rapids = [s for s in prog.steps if getattr(s, "kind", "") == "rapid"]
+        # The wire comes in from 3 mm outside the front edge (y = -3) and leaves to 3 mm outside it: moves in the open. Every cut
+        # starts and ends at the edge itself (y = 0).
+        assert min(r.end[1] for r in rapids) == pytest.approx(-LEAD_MM, abs=1e-3)
+        assert min(c.start[1] for c in cuts) == pytest.approx(0.0, abs=1e-3)
+        assert cuts[0].start[1] == pytest.approx(0.0, abs=1e-3) and cuts[-1].end[1] == pytest.approx(0.0, abs=1e-3)
         # Three passes: in along one wall and out along the other, back, and in again: it ends outside the other wall, 2 mm across.
         assert abs(cuts[0].start[0] - cuts[-1].end[0]) == pytest.approx(2.0, abs=1e-3)
 
@@ -128,9 +140,42 @@ class TestOpenSlot:
         pts = np.array([p for r in cut for p in zip(r["points"][0::3], r["points"][1::3], r["points"][2::3])])
         # Every cut point is on the slot's walls or its leads: x between 49 and 51, y from 3 mm outside the edge to the slot's end, z the top.
         assert pts[:, 0].min() == pytest.approx(49.0, abs=1e-3) and pts[:, 0].max() == pytest.approx(51.0, abs=1e-3)
-        assert pts[:, 1].min() == pytest.approx(-LEAD_MM, abs=1e-3) and pts[:, 1].max() == pytest.approx(8.0, abs=1e-3)
+        assert pts[:, 1].min() == pytest.approx(0.0, abs=1e-3) and pts[:, 1].max() == pytest.approx(8.0, abs=1e-3)
         assert np.allclose(pts[:, 2], T)
         assert tp["total_s"] == pytest.approx(nc_program_time(gcode, WIRE, "wire")["total_s"], abs=0.02)
+
+
+class TestThroughSlit:
+    def setup_method(self):
+        part, walls = _through_slit()
+        assert len(walls) == 2
+        self.out = generate_wire(part, [WireSlot("t1", "60 mm slot x 2 mm through 6 mm", walls, T, PASSES[:2])])
+
+    def test_its_two_walls_are_each_cut_from_end_to_end_the_wire_going_through_the_6_mm_wall(self):
+        assert self.out["not_generated"] == []
+        (program,) = self.out["programs"]
+        # Its walls are 60 x 6: the wire goes the way that measures the 6 mm wall its passes were worked out for.
+        assert program["axis"] == [0.0, 0.0, 1.0]
+        (op,) = program["operations"]
+        assert op["closed"] is False and op["walls"] == 2
+        assert op["path_mm"] == pytest.approx(120.0, abs=1e-3)
+
+    def test_the_second_wall_is_cut_back_the_other_way_and_the_move_between_them_is_outside_the_part(self):
+        gcode = self.out["programs"][0]["gcode"]
+        prog, r = _timed(gcode)
+        (op,) = r["operations"]
+        # Two passes over two walls of 60 mm: 120 mm at 4 mm/min and 120 mm at 8 mm/min; the wire threaded once.
+        assert op["cutting_mm"] == pytest.approx(240.0, abs=1e-2)
+        assert op["cutting_s"] == pytest.approx(60.0 * 120.0 * (1 / 4.0 + 1 / 8.0), rel=2e-3)
+        assert op["thread_s"] == 12.0 and gcode.count("M60") == 1
+        cuts = [s for s in prog.steps if getattr(s, "kind", "") == "feed"]
+        assert len(cuts) == 4
+        # The first wall is cut one way, the second back: each cut starts at the edge where the one before ended.
+        assert cuts[0].end[1] == pytest.approx(cuts[1].start[1], abs=1e-3)
+        assert abs(cuts[0].start[0] - cuts[1].start[0]) == pytest.approx(2.0, abs=1e-3)
+        # Between the walls the wire is moved outside the part: never across the plate between its edges.
+        for move in (s for s in prog.steps if getattr(s, "kind", "") == "rapid"):
+            assert not (0.0 < move.start[1] < 60.0 and 0.0 < move.end[1] < 60.0)
 
 
 class TestClosedSlot:
@@ -196,12 +241,25 @@ class TestWhatAWireCannotCut:
         out = generate_wire(part, [WireSlot("n1", "slit", walls, T, PASSES)])
         assert out["programs"] == [] and "slit narrower than two kerfs" in out["not_generated"][0]["reason"]
 
-    def test_walls_that_are_all_parallel_give_no_wire_direction(self):
+    def test_a_slot_named_without_its_end_wall_is_not_cut_through_the_metal_past_it(self):
+        # The open slot's two side walls alone: they read as a slit open at both ends, but past their inner end there is metal.
         part, walls = _open_slot()
         side = tuple(f for f in walls if abs(_normal_x(part, f)) > 0.9)
         assert len(side) == 2
         out = generate_wire(part, [WireSlot("p1", "two walls", side, T, PASSES)])
-        assert out["not_generated"][0]["reason"] == "its walls are all parallel: they give no one direction for the wire"
+        assert out["programs"] == []
+        assert out["not_generated"][0]["reason"] == "a wall of it ends inside the part: the slot's outline is not whole in the faces named for it"
+
+    def test_parallel_walls_that_measure_the_stated_wall_both_ways_or_neither_way_give_no_wire_direction(self):
+        # A slit right across a 6 mm plate 6 mm wide: its walls are 6 x 6, so the 6 mm wall is found both ways.
+        square = BRepAlgoAPI_Cut(BRepPrimAPI_MakeBox(100.0, 6.0, T).Shape(), BRepPrimAPI_MakeBox(gp_Pnt(49.0, -1.0, -1.0), 2.0, 8.0, T + 2.0).Shape()).Shape()
+        walls = _faces(square, lambda x, y, z: 48.9 < x < 51.1 and 0.1 < y < 5.9 and 0.1 < z < T - 0.1)
+        assert len(walls) == 2
+        both = generate_wire(square, [WireSlot("q", "square slit", walls, T, PASSES)])
+        assert both["not_generated"][0]["reason"] == "its walls are all parallel and measure 6.00 mm both ways: they give no one direction for the wire"
+        part, slit = _through_slit()
+        neither = generate_wire(part, [WireSlot("q", "slit", slit, 20.0, PASSES)])
+        assert neither["not_generated"][0]["reason"] == "its walls are all parallel and measure 20.00 mm neither way: the wall its passes were worked out for is not found"
 
     def test_a_face_that_is_not_the_model_s_and_a_slot_with_no_pass(self):
         part, walls = _open_slot()
