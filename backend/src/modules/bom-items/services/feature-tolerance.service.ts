@@ -283,11 +283,12 @@ export class FeatureToleranceService {
 
   /** What the reading of the part's drawing states of its tolerances (drawingReadingView). A reading made before tolerances were read states none. */
   /**
-   * Every dimension the part's drawing shows, as its reading counted them: what a first article is measured on. Null when the part has
-   * no read drawing, or its reading was made before dimensions were counted.
+   * What the part's drawing states for its inspection: every dimension it shows, as its reading counted them (what a first article is
+   * measured on; null for a reading made before dimensions were counted), and the tolerances it states. Null: the part has no read drawing.
    */
-  async drawingDimensions(id: string, accessToken: string): Promise<number | null> {
-    return (await this.latestReading(await this.loadItem(id, accessToken), accessToken))?.dimensionCount ?? null;
+  async drawingInspection(id: string, accessToken: string): Promise<{ dimensionCount: number | null; tolerances: ReadTolerance[] } | null> {
+    const view = await this.latestReading(await this.loadItem(id, accessToken), accessToken);
+    return view ? { dimensionCount: view.dimensionCount, tolerances: view.tolerances } : null;
   }
 
   private async drawingReadingOf(item: { id: string; drawing_reading: unknown }, accessToken: string): Promise<{ tolerances: ReadTolerance[]; generalTolerance: string | null } | null> {

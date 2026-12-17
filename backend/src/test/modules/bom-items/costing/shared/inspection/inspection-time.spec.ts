@@ -4,7 +4,7 @@ import * as path from 'path';
 import { stagedRows } from './staged-instruments';
 import { resolveGaugeRule, resolveInstruments } from '../../../../../../modules/bom-items/costing/shared/inspection/gauge-selection';
 import {
-  characteristicChecks, generalInstrument, inspectionTime, resolveCheckTimes, type CharacteristicCheck, type CheckTimeRow,
+  characteristicChecks, drawingOnlyChecks, generalInstrument, inspectionTime, resolveCheckTimes, type CharacteristicCheck, type CheckTimeRow, type StatedTolerance,
 } from '../../../../../../modules/bom-items/costing/shared/inspection/inspection-time';
 
 import type { FeatureInstance, ResolvedRequirement } from '../../../../../../modules/bom-items/costing/shared/tolerance/feature-tolerances';
@@ -73,6 +73,74 @@ describe('the toleranced characteristics of a part, each with its instrument', (
     if (!rule) throw new Error('the rule is staged');
     const [only] = characteristicChecks([{ instance: instance({}), requirements: [requirement(0.0001)] }], instruments, rule);
     expect(only.instrument).toBeNull();
+  });
+});
+
+describe('a requirement the drawing states of every machined surface in one note', () => {
+  const surface = (n: number): FeatureInstance => ({
+    key: `k${String(n)}`, featureId: `face-${String(n)}`, occurrenceIndex: 0, featureType: 'PlanarFace', variant: null, label: `PlanarFace:${String(n)}`, faceIds: [n], stableFaceIds: [`s${String(n)}`],
+    sizeMm: null, sizeSource: null,
+  } as FeatureInstance);
+  const note: ResolvedRequirement = { category: 'roughness', value: 1.6, source: 'auto_detected', origin: { recordId: 'r', annotationRef: 'note', basis: 'drawing_note', stated: 'Ra 1.6 µm' } };
+
+  it('is one characteristic, checked once, however many features it reaches', () => {
+    if (!rule) throw new Error('the rule is staged');
+    const checks = characteristicChecks([1, 2, 3, 4].map((n) => ({ instance: surface(n), requirements: [note] })), instruments, rule);
+    expect(checks).toHaveLength(1);
+    expect(checks[0]?.instrument).toBe('Surface roughness tester');
+  });
+
+  it('two different notes are two characteristics, and a feature\'s own tolerance is still its own check', () => {
+    if (!rule) throw new Error('the rule is staged');
+    const finer: ResolvedRequirement = { ...note, value: 0.8, origin: { recordId: 'r2', annotationRef: 'note', basis: 'drawing_note', stated: 'Ra 0.8 µm' } };
+    const own: ResolvedRequirement = { category: 'roughness', value: 0.4, source: 'manual' };
+    const checks = characteristicChecks([
+      { instance: surface(1), requirements: [note] }, { instance: surface(2), requirements: [finer, own] }, { instance: surface(3), requirements: [note, own] },
+    ], instruments, rule);
+    expect(checks).toHaveLength(4);
+  });
+});
+
+describe('the tolerances a drawing states that no feature of the model carries', () => {
+  const stated = (over: Partial<StatedTolerance>): StatedTolerance => ({ kind: 'size', stated: '4X Ø10 ±0.25', characteristic: null, nominalMm: 10, diameter: true, bandMm: 0.5, count: 4, ...over });
+  const hole = (n: number): FeatureInstance => ({
+    key: `h${String(n)}`, featureId: 'hole-1', occurrenceIndex: n, featureType: 'SimpleHole', variant: null, label: `SimpleHole:${String(n)}`, faceIds: [n], stableFaceIds: [`s${String(n)}`],
+    sizeMm: 10, sizeSource: 'diameter_mm',
+  } as FeatureInstance);
+  const fromDrawing = (callout: string): ResolvedRequirement => ({ category: 'diamTolerance', value: 0.25, source: 'auto_detected', origin: { recordId: 'r', annotationRef: 't', basis: 'drawing_reading', stated: callout } });
+
+  it('are checked all the same: one check for every feature the callout counts', () => {
+    if (!rule) throw new Error('the rule is staged');
+    const checks = drawingOnlyChecks([stated({})], [], instruments, rule);
+    expect(checks).toHaveLength(4);
+    expect(checks[0]).toEqual({ instrument: 'Digital caliper', label: '4X Ø10 ±0.25', featureId: null, occurrenceIndex: 0 });
+  });
+
+  it('less those the model\'s features already carry: a callout is never checked twice', () => {
+    if (!rule) throw new Error('the rule is staged');
+    const onModel = [{ instance: hole(0), requirements: [fromDrawing('4X Ø10 ±0.25')] }, { instance: hole(1), requirements: [fromDrawing('4X Ø10 ±0.25')] }, { instance: hole(2), requirements: [fromDrawing('2X Ø6 H7')] }];
+    expect(drawingOnlyChecks([stated({})], onModel, instruments, rule)).toHaveLength(2);
+    expect(drawingOnlyChecks([stated({ count: 2 })], onModel, instruments, rule)).toEqual([]);
+  });
+
+  it('a length takes a length instrument, a geometric tolerance one that measures position and form', () => {
+    if (!rule) throw new Error('the rule is staged');
+    expect(drawingOnlyChecks([stated({ stated: '50 ±0.5', diameter: false, nominalMm: 50, bandMm: 1, count: 1 })], [], instruments, rule)[0]?.instrument).toBe('Digital caliper');
+    expect(drawingOnlyChecks([stated({ kind: 'geometric', stated: '⌖ 0.2 A B', characteristic: 'position', nominalMm: 10, bandMm: 0.2, count: 1 })], [], instruments, rule)[0]?.instrument).toBe('Coordinate measuring machine');
+  });
+
+  it('a tight diameter whose side the model does not show takes the more capable of the two instruments', () => {
+    if (!rule) throw new Error('the rule is staged');
+    // 0.03 mm on a 10 mm diameter: an outside micrometer if it is a boss (rank 2), a three-point internal micrometer if a bore (rank 2).
+    const [only] = drawingOnlyChecks([stated({ stated: 'Ø10 ±0.015', bandMm: 0.03, count: 1 })], [], instruments, rule);
+    expect(['Outside micrometer', 'Three-point internal micrometer']).toContain(only.instrument);
+  });
+
+  it('a tolerance with no stated width (a fit class alone) has no instrument here, and is still a characteristic', () => {
+    if (!rule) throw new Error('the rule is staged');
+    expect(drawingOnlyChecks([stated({ stated: 'Ø10 H7', bandMm: null, count: 2 })], [], instruments, rule)).toEqual([
+      { instrument: null, label: 'Ø10 H7', featureId: null, occurrenceIndex: 0 }, { instrument: null, label: 'Ø10 H7', featureId: null, occurrenceIndex: 0 },
+    ]);
   });
 });
 

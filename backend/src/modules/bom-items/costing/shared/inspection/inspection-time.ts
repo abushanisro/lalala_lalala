@@ -10,9 +10,8 @@
  * A check takes the time of the instrument it is made with (inspection_check_times, migration 1269). An instrument with no time
  * on file, and a tolerance no instrument is fine enough for, are named as not timed: neither is given another instrument's figure.
  */
-import { measureKindOf, selectGauge, toleranceUm, type GaugeChoice, type GaugeRule, type Instrument } from './gauge-selection';
-
-import type { FeatureInstance, ResolvedRequirement } from '../tolerance/feature-tolerances';
+import { measureKindOf, selectGauge, toleranceUm, type GaugeChoice, type GaugeRule, type Instrument, type MeasureKind } from './gauge-selection';
+import { PMI_CATEGORY, type FeatureInstance, type ResolvedRequirement } from '../tolerance/feature-tolerances';
 
 /** The time of one check with an instrument. `status`: a published work-measurement value, or an engineering estimate. */
 export interface CheckTime {
@@ -57,17 +56,83 @@ export interface CharacteristicCheck {
   occurrenceIndex: number;
 }
 
-/** Every toleranced characteristic of a part with its instrument: what the inspection plan lists, one check a tolerance. */
+/**
+ * Every toleranced characteristic of a part with its instrument: what the inspection plan lists, one check a tolerance. A requirement
+ * the drawing states of every machined surface in one note (a general surface finish) is one characteristic, checked once, however
+ * many features it reaches: it is not measured feature by feature.
+ */
 export function characteristicChecks(
   instances: readonly { instance: FeatureInstance; requirements: readonly ResolvedRequirement[] }[],
   instruments: readonly Instrument[],
   rule: GaugeRule,
 ): CharacteristicCheck[] {
-  return instances.flatMap(({ instance, requirements }) => requirements.map((requirement) => {
+  const notes = new Set<string>();
+  return instances.flatMap(({ instance, requirements }) => requirements.flatMap((requirement) => {
+    if (requirement.origin?.basis === 'drawing_note') {
+      const note = `${requirement.category}|${requirement.origin.stated}`;
+      if (notes.has(note)) return [];
+      notes.add(note);
+    }
     const gauge = gaugeFor(instance, requirement, instruments, rule);
     const usable = gauge.verdict === 'recommended' || gauge.verdict === 'review';
-    return { instrument: usable ? gauge.instrument : null, label: instance.label, featureId: instance.featureId, occurrenceIndex: instance.occurrenceIndex };
+    return [{ instrument: usable ? gauge.instrument : null, label: instance.label, featureId: instance.featureId, occurrenceIndex: instance.occurrenceIndex }];
   }));
+}
+
+/** A tolerance as the drawing's reading states it (auto-detect.ts ReadTolerance): what an unmatched one is checked from. */
+export interface StatedTolerance {
+  kind: 'size' | 'geometric';
+  stated: string;
+  characteristic: string | null;
+  nominalMm: number | null;
+  diameter: boolean;
+  bandMm: number | null;
+  count: number;
+}
+
+/**
+ * The checks of the tolerances the drawing states that no feature of the model carries: a drawing's toleranced dimension is measured
+ * whether or not the model's feature for it was found. Each is one check for every feature the callout counts, less those already on
+ * the model's features (`resolved`: the requirements read from the same callout). The instrument is chosen as a feature's is, by the
+ * tolerance's width and size; a diameter whose side (a bore or a boss) the model does not show takes the more capable of the two
+ * instruments. A tolerance with no stated width (a fit class alone) has no instrument here.
+ */
+export function drawingOnlyChecks(
+  stated: readonly StatedTolerance[],
+  resolved: readonly { instance: FeatureInstance; requirements: readonly ResolvedRequirement[] }[],
+  instruments: readonly Instrument[],
+  rule: GaugeRule,
+): CharacteristicCheck[] {
+  const onModel = new Map<string, number>();
+  for (const { requirements } of resolved) {
+    for (const requirement of requirements) {
+      if (requirement.origin?.basis === 'drawing_reading') onModel.set(requirement.origin.stated, (onModel.get(requirement.origin.stated) ?? 0) + 1);
+    }
+  }
+  const rankOf = new Map(instruments.map((instrument) => [instrument.name, instrument.rank]));
+  const pick = (kind: MeasureKind, toleranceUmHeld: number, sizeMm: number | null): string | null => {
+    const gauge = selectGauge(instruments, rule, { kind, toleranceUm: toleranceUmHeld, sizeMm });
+    return gauge.verdict === 'recommended' || gauge.verdict === 'review' ? gauge.instrument : null;
+  };
+  return stated.flatMap((tolerance) => {
+    const left = Math.max(Math.round(tolerance.count) - (onModel.get(tolerance.stated) ?? 0), 0);
+    if (left === 0) return [];
+    let instrument: string | null = null;
+    if (tolerance.bandMm != null && tolerance.bandMm > 0) {
+      const held = tolerance.bandMm * 1000;
+      if (tolerance.kind === 'geometric') {
+        const category = tolerance.characteristic ? PMI_CATEGORY[tolerance.characteristic] ?? null : null;
+        const kind = category ? measureKindOf(category, '') : 'position_form';
+        instrument = kind ? pick(kind, held, tolerance.nominalMm) : null;
+      } else if (!tolerance.diameter) {
+        instrument = pick('length', held, tolerance.nominalMm);
+      } else {
+        const sides = [pick('outside_size', held, tolerance.nominalMm), pick('inside_size', held, tolerance.nominalMm)].filter((name): name is string => name != null);
+        instrument = sides.sort((x, y) => (rankOf.get(y) ?? 0) - (rankOf.get(x) ?? 0))[0] ?? null;
+      }
+    }
+    return Array.from({ length: left }, () => ({ instrument, label: tolerance.stated, featureId: null, occurrenceIndex: 0 }));
+  });
 }
 
 /**

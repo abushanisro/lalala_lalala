@@ -4,7 +4,7 @@ import { referenceCuttingOf, type ReferenceCutting } from './costing/cam/referen
 import { buildHydroformingCostSummary } from './costing/hydroforming/hydroforming-cost-summary';
 import { camOperationFeatures } from './costing/machining/operation/cam-operation-features';
 import { measuredFromDrawing } from './costing/shared/core/measured-from-drawing';
-import { characteristicChecks, generalInstrument, type InspectionWork } from './costing/shared/inspection/inspection-time';
+import { characteristicChecks, drawingOnlyChecks, generalInstrument, type InspectionWork } from './costing/shared/inspection/inspection-time';
 import { HydroformingCostService } from './costing/hydroforming/hydroforming-cost.service';
 import { HYDROFORMING_KEYS, HYDROFORMING_ROUTES, type HydroformingRouteKey } from './costing/hydroforming/hydroforming-route';
 import { hydroformingRouteFor, hydroformingRouteId } from './costing/hydroforming/hydroforming-route-comparison';
@@ -2631,11 +2631,17 @@ export class BomItemCostingService {
     const general = generalInstrument(reference.instruments)?.name ?? null;
     if (!accessToken) return { drawingDimensions: null, checks: [], times: reference.times, general };
     try {
-      const [resolved, drawingDimensions] = await Promise.all([
-        this.featureToleranceService.get(id, accessToken), this.featureToleranceService.drawingDimensions(id, accessToken),
+      const [resolved, drawing] = await Promise.all([
+        this.featureToleranceService.get(id, accessToken), this.featureToleranceService.drawingInspection(id, accessToken),
       ]);
-      const checks = reference.rule ? characteristicChecks(resolved.instances, reference.instruments, reference.rule) : [];
-      return { drawingDimensions, checks, times: reference.times, general };
+      // The tolerances on the model's features, then those the drawing states that no feature of the model carries.
+      const checks = reference.rule
+        ? [
+            ...characteristicChecks(resolved.instances, reference.instruments, reference.rule),
+            ...drawingOnlyChecks(drawing?.tolerances ?? [], resolved.instances, reference.instruments, reference.rule),
+          ]
+        : [];
+      return { drawingDimensions: drawing?.dimensionCount ?? null, checks, times: reference.times, general };
     } catch (error) {
       this.logger.warn(`The tolerances of part ${id} could not be read for its inspection: ${error instanceof Error ? error.message : String(error)}`);
       return { drawingDimensions: null, checks: [], times: reference.times, general };

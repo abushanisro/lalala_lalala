@@ -66,13 +66,13 @@ describe("what the reading of a part's drawing states of its tolerances, kept wi
     await fresh.tolerances.keepDrawingReading('item-1', { tolerances: [], dimensionCount: 42 }, 'their-token');
     expect(fresh.db.calls.find((call) => call.op === 'update')?.payload).toMatchObject({ drawing_reading: { dimensionCount: 42 } });
     const counted = service({ id: 'item-1', organization_id: 'org-1', drawing_reading: { reader: '8', tolerances: [], keptAt: '2026-12-17T00:00:00Z', dimensionCount: 42 } });
-    await expect(counted.tolerances.drawingDimensions('item-1', 'their-token')).resolves.toBe(42);
+    await expect(counted.tolerances.drawingInspection('item-1', 'their-token')).resolves.toEqual({ dimensionCount: 42, tolerances: [] });
     await expect(counted.tolerances.drawingReadingView('item-1', 'their-token')).resolves.toMatchObject({ dimensionCount: 42 });
   });
 
   it('a reading made before dimensions were counted states none, and one kept again without its count keeps the count it had', async () => {
     const earlier = service({ id: 'item-1', organization_id: 'org-1', drawing_reading: { reader: '7', tolerances: [], keptAt: '2026-12-15T00:00:00Z' } });
-    await expect(earlier.tolerances.drawingDimensions('item-1', 'their-token')).resolves.toBeNull();
+    await expect(earlier.tolerances.drawingInspection('item-1', 'their-token')).resolves.toEqual({ dimensionCount: null, tolerances: [] });
     const counted = service({ id: 'item-1', organization_id: 'org-1', drawing_reading: { reader: '8', tolerances: [], keptAt: '2026-12-17T00:00:00Z', dimensionCount: 42 } });
     await counted.tolerances.keepDrawingReading('item-1', { tolerances: [] }, 'their-token');
     expect(counted.db.calls.find((call) => call.op === 'update')?.payload).toMatchObject({ drawing_reading: { dimensionCount: 42 } });

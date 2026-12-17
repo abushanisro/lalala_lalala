@@ -3690,7 +3690,7 @@
         "special_inspection"
       ],
       "migration": 1270,
-      "description": "Inspecting a batch by what there is to measure. The first part of a batch is a first article: every dimension the drawing shows is measured once, a toleranced one with the instrument its tolerance needs and every other with the general instrument (the simplest that measures a length). The batch's sampled parts (the workbook's 5 of every 50 it starts; the whole batch when smaller) are each checked on the toleranced characteristics alone, the dimensions and geometric tolerances the inspection plan lists. A check takes its instrument's time (inspection_check_times: provisional figures, the sheet-metal check table's, until the costing engineer gives a machined part's own). A part with no toleranced characteristic keeps the workbook's time for a sampled part (60 s a batch over its 5 sampled parts). Where the drawing's dimensions were not counted, the first article measures the toleranced characteristics alone, and the line says so. The times are shared over the parts the batch makes. The inspection gauge's wear is the line's tool cost: its price over its life, from the workbook's Inspection sheet (Rs 3500 over 10 000 parts). Replaces the batch-only time of migration 1151 (the project owner's decision of 2026-12-17).",
+      "description": "Inspecting a batch by what there is to measure. The first part of a batch is a first article: every dimension the drawing shows is measured once, a toleranced one with the instrument its tolerance needs and every other with the general instrument (the simplest that measures a length). The batch's sampled parts (the workbook's 5 of every 50 it starts; the whole batch when smaller) are each checked on the toleranced characteristics alone, the dimensions and geometric tolerances the inspection plan lists. A check takes its instrument's time (inspection_check_times: provisional figures, the sheet-metal check table's, until the costing engineer gives a machined part's own). A part none of whose toleranced checks has a time (it states no tolerance, or its instruments have no time on file) keeps the workbook's time for a sampled part (60 s a batch over its 5 sampled parts). Where the drawing's dimensions were not counted, the first article measures the toleranced characteristics alone, and the line says so. The times are shared over the parts the batch makes. The inspection gauge's wear is the line's tool cost: its price over its life, from the workbook's Inspection sheet (Rs 3500 over 10 000 parts). Replaces the batch-only time of migration 1151 (the project owner's decision of 2026-12-17).",
       "fields": [
         {
           "name": "Dimensions on the Drawing",
@@ -3751,7 +3751,7 @@
         {
           "name": "Time per Sampled Part",
           "unit": "s",
-          "formula": "IF({Toleranced Characteristics} > 0, {Toleranced Check Time}, {Batch Inspection Time} / {Sample Quantity})"
+          "formula": "IF({Toleranced Check Time} > 0, {Toleranced Check Time}, {Batch Inspection Time} / {Sample Quantity})"
         },
         {
           "name": "Tool Price",

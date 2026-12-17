@@ -325,6 +325,12 @@ describe('machining calculator spec ↔ migration ↔ engine', () => {
     expect(r.value('First Article Time')).toBe(70);
   });
 
+  it('toleranced characteristics none of which has a time: the workbook\'s time for a sampled part stands, never zero', () => {
+    const r = sheet('Inspection', { 'Dimensions on the Drawing': 20, 'Toleranced Characteristics': 6, 'General Check Time': 5.76, 'Toleranced Check Time': 0, 'Batch Size': 50, 'Tool Price': 3500, 'Tool Life': 10000 });
+    expect(r.value('Time per Sampled Part')).toBe(12);
+    expect(r.sec).toBeCloseTo((14 * 5.76 + 5 * 12) / 50, 9);
+  });
+
   it('a drawing with no tolerance: every dimension on the first article, and the workbook\'s time for a sampled part', () => {
     const r = sheet('Inspection', { ...NOTHING_STATED, 'Dimensions on the Drawing': 20, 'General Check Time': 5.76, 'Batch Size': 50, 'Tool Price': 3500, 'Tool Life': 10000 });
     expect(r.value('First Article Time')).toBeCloseTo(20 * 5.76, 9);

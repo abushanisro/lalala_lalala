@@ -1796,7 +1796,7 @@
           "kind": "calculated",
           "value": 12,
           "unit": "s",
-          "formula": "IF({Toleranced Characteristics} > 0, {Toleranced Check Time}, {Batch Inspection Time} / {Sample Quantity})",
+          "formula": "IF({Toleranced Check Time} > 0, {Toleranced Check Time}, {Batch Inspection Time} / {Sample Quantity})",
           "stepType": "physics"
         },
         {
