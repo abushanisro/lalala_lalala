@@ -15,7 +15,6 @@ import {
 } from '../../../../../../modules/bom-items/costing/machining/process/cost-machining-engine';
 import { matchSurfaceTreatmentCallout } from '../../../../../../modules/bom-items/costing/surface/surface-treatment-engine';
 import { specAsCalculators } from '../../../../../../modules/bom-items/costing/machining/calculators/machining-calculator-spec';
-import { forPart } from '../../../../../../modules/bom-items/costing/shared/calculators/reference-calculator';
 
 const CALCS = specAsCalculators();
 const REMOVAL_RATE: Record<string, number> = {
@@ -2784,64 +2783,72 @@ const LOAD_TABLE = [
 ];
 // The machining centre's own times for each setup (memory/Machining/variables.csv: clampingTime 2 s, unclampingTime 2 s, workHolderBlowDownTime 10 s).
 const CLAMPING = { clampingSec: 2, unclampingSec: 2, blowDownSec: 10 };
-const partSetup = (setups: number | null, loadTable: any[] | null = LOAD_TABLE) => ({ loadTable, setups, adjustmentFactor: 1, repetitions: 1, ...CLAMPING });
+const partSetup = (setups: number | null, loadTable: any[] | null = LOAD_TABLE) => ({ loadTable, setups, ...CLAMPING });
 
-describe('Part Setup: loading, clamping, unclamping, unloading and reorienting each part is part of the machining time', () => {
+describe('Part Setup: the setups the machine needs times the average time of one', () => {
   const line = (over: Partial<MachiningCostInput>) =>
     computeMillingCostSummary(milledInput(over), mc('3_axis_mill')).processLines.find((l) => l.process === 'Part Setup');
+  const priced = (over: Partial<MachiningCostInput>) => {
+    const l = line(over);
+    if (!l) throw new Error('no Part Setup line');
+    return l;
+  };
+  const stepOf = <T extends { fieldName: string }>(steps: readonly T[] | undefined, name: string): T => {
+    const found = (steps ?? []).find((st) => st.fieldName === name);
+    if (!found) throw new Error(`no ${name} step`);
+    return found;
+  };
 
-  it('a small part handled by hand: load 10 s + unload 10 s, and its one setup clamps 2 s, unclamps 2 s and blows the holder down 10 s', () => {
-    const l = line({ partSetup: partSetup(null) })!;
-    expect(l.cycleTimeMin).toBeCloseTo(34 / 60, 4);
+  it('a small part handled by hand: one handling of 10 s, and its one setup clamps 2 s, unclamps 2 s and blows the holder down 10 s', () => {
+    const l = priced({ partSetup: partSetup(null) });
+    expect(l.cycleTimeMin).toBeCloseTo(24 / 60, 4);
     expect(l.setupCost).toBe(0);
-    expect(l.runCost).toBeCloseTo((34 / 3600) * 900, 2);
+    expect(l.runCost).toBeCloseTo((24 / 3600) * 900, 2);
     // The line is stated as setups x the average of one: it opens no calculator of its own.
     expect(l.calculatorId).toBeUndefined();
     // The part is loaded and clamped whole: the step is of no one feature, and its row in the process tree lights the whole part.
     expect(l.actsOnWholePart).toBe(true);
   });
 
-  it('each setup after the first adds a reorientation, and every setup its clamping (three setups: 20 s + 2 x 10 s + 3 x 14 s)', () => {
-    expect(line({ partSetup: partSetup(3) })!.cycleTimeMin).toBeCloseTo(82 / 60, 4);
+  it('every setup takes the same average: three setups are three times one (3 x 24 s)', () => {
+    expect(priced({ partSetup: partSetup(3) }).cycleTimeMin).toBeCloseTo(72 / 60, 4);
   });
 
-  it('is stated as the setups times the average time of one, and the time is the reference arithmetic\'s own (user decision 2026-12-16)', () => {
-    const l = line({ partSetup: partSetup(3) })!;
+  it('is stated as the setups times the average time of one: one handling of the piece, clamping, unclamping and blow-down (user decision 2026-12-17)', () => {
+    const l = priced({ partSetup: partSetup(3) });
     const steps = l.calculationTrace ?? [];
-    // Three setups: 20 s + 2 x 10 s + 3 x 14 s = 82 s, as before: 3 x 27.33 s.
     expect(steps.map((st) => [st.fieldName, st.kind, st.unit ?? null])).toEqual([
       ['Setups', 'input', null], ['Average Time per Setup', 'input', 's'], ['Cycle Time', 'calculated', 's'],
     ]);
-    expect(steps[0].value).toBe(3);
-    expect(Number(steps[1].value)).toBeCloseTo(82 / 3, 3);
-    expect(steps[2]).toMatchObject({ value: 82, formula: '{Setups} * {Average Time per Setup}' });
-    expect(l.cycleTimeMin).toBeCloseTo(82 / 60, 4);
-    // The average says what it is of: how a piece of this weight and size is handled, and the time it is an average of.
+    expect(steps.map((st) => Number(st.value))).toEqual([3, 24, 72]);
+    expect(steps[2]).toMatchObject({ formula: '{Setups} * {Average Time per Setup}' });
+    // The average says what it is of: how a piece of this weight and size is handled.
     expect(steps[1].source).toContain('handled by hand (componentLoadTime: up to');
-    expect(steps[1].source).toContain('take 1 min 22 s in all, over 3 setups');
-    // Behind it, the reference arithmetic as it ran, ending in the average: read there, not set there.
+    // Behind it, the four times it is the sum of: read there, not set there.
     const behind = (steps[1].ref as { kind: string; steps: { fieldName: string; value: unknown; formula?: string; settable?: unknown }[] });
     expect(behind.kind).toBe('calculation');
-    expect(behind.steps.map((st) => st.fieldName)).toEqual(expect.arrayContaining(['Load Time', 'Unload Time', 'Reorientation Time', 'Clamping Time', 'Cycle Time']));
-    expect(behind.steps[behind.steps.length - 1]).toMatchObject({ fieldName: 'Average Time per Setup', formula: '{Cycle Time} / {Setups}' });
-    expect(behind.steps.some((st) => st.settable !== undefined)).toBe(false);
+    expect(behind.steps.map((st) => [st.fieldName, Number(st.value)])).toEqual([
+      ['Handling Time', 10], ['Clamping Time', 2], ['Unclamping Time', 2], ['Blow-down Time', 10], ['Average Time per Setup', 24],
+    ]);
+    expect(behind.steps[behind.steps.length - 1]).toMatchObject({ formula: '{Handling Time} + {Clamping Time} + {Unclamping Time} + {Blow-down Time}' });
+    expect([...steps, ...behind.steps].some((st) => st.settable !== undefined)).toBe(false);
   });
 
   it('one setup: the average is the whole time', () => {
-    const steps = line({ partSetup: partSetup(null) })!.calculationTrace!;
-    expect(steps.map((st) => Number(st.value))).toEqual([1, 34, 34]);
-    expect(steps[1].source).toContain('over 1 setup');
+    expect((priced({ partSetup: partSetup(null) }).calculationTrace ?? []).map((st) => Number(st.value))).toEqual([1, 24, 24]);
   });
 
-  it('a value of the part\'s own on one of the fields behind the average still counts, and is named beside it', () => {
-    const own = forPart(milledInput().machiningCalculators, { 'Machining - Part Setup': { 'Clamping Time': { value: 20, reason: 'a fixture that takes longer to clamp' } } });
-    const l = line({ partSetup: partSetup(3), machiningCalculators: own })!;
-    // 20 s + 2 x 10 s + 3 x (20 + 2 + 10) s = 136 s.
-    expect(l.cycleTimeMin).toBeCloseTo(136 / 60, 4);
-    const average = l.calculationTrace!.find((st) => st.fieldName === 'Average Time per Setup')!;
-    expect(average.source).toContain('with this part\'s own value for Clamping Time');
-    // No step of the line itself can be set for the part: the fields are no longer the line's.
-    expect(l.calculationTrace!.some((st) => st.settable !== undefined)).toBe(false);
+  it('the handling time is the loading table\'s row for the piece, and the line names the row it read', () => {
+    const l = priced({ partSetup: partSetup(3) });
+    const average = stepOf(l.calculationTrace, 'Average Time per Setup');
+    const handling = stepOf((average.ref as { steps: { fieldName: string; ref?: unknown }[] }).steps, 'Handling Time');
+    expect(handling.ref).toMatchObject({ kind: 'lookup', table: 'componentLoadTime', column: 'load_time_s' });
+    expect(l.lookupMatches?.['Handling Time']).toMatchObject({ table: 'componentLoadTime' });
+  });
+
+  it('the reference calculator\'s own arithmetic is not run: no turn-over counted apart, no factor, no repetitions', () => {
+    const named = JSON.stringify(priced({ partSetup: partSetup(3) }).calculationTrace);
+    for (const gone of ['Reorientation Time', 'Unload Time', 'Adjustment Factor', 'Repetitions']) expect(named).not.toContain(gone);
   });
 
   it('the clamping times are the reference\'s own variables, each with its source', () => {
@@ -2860,19 +2867,18 @@ describe('Part Setup: loading, clamping, unclamping, unloading and reorienting e
   });
 
   it('with no tool axes the line is costed as one setup and says so', () => {
-    const steps = line({ partSetup: partSetup(null) })!.calculationTrace!;
-    expect(steps.find((st) => st.fieldName === 'Setups')!.source).toContain('one setup');
+    expect(stepOf(priced({ partSetup: partSetup(null) }).calculationTrace, 'Setups').source).toContain('one setup');
   });
 
   it('a heavier stock takes the row that holds it, lifting aid included', () => {
     // 300 x 300 x 100 mm of aluminium = 24.3 kg: the first row that holds it is the lifting aid's.
-    const l = line({ maxLength: 300, maxWidth: 300, maxHeight: 100, volume: 5_000_000, finishedWeightKg: 13.5, partSetup: partSetup(null) })!;
-    expect(l.cycleTimeMin).toBeCloseTo(54 / 60, 4);
+    const l = priced({ maxLength: 300, maxWidth: 300, maxHeight: 100, volume: 5_000_000, finishedWeightKg: 13.5, partSetup: partSetup(null) });
+    expect(l.cycleTimeMin).toBeCloseTo(34 / 60, 4);
     expect(JSON.stringify(l.calculationTrace)).toContain('Lifting Aid 1');
   });
 
   it('a part the table has no row for is a named gap, not a time', () => {
-    const l = line({ partSetup: partSetup(null, []) })!;
+    const l = priced({ partSetup: partSetup(null, []) });
     expect(l.cycleTimeMin).toBe(0);
     expect((l.physicsGap as { reason?: string } | undefined)?.reason).toContain('componentLoadTime row');
   });

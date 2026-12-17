@@ -23,7 +23,7 @@ const SIX = [TOP, BOTTOM, FRONT, BACK, LEFT, RIGHT];
 // componentLoadTime, the row for a part handled by hand (memory/Machining/lookup), and the machining centre's own clamping times.
 const PART_SETUP = {
   loadTable: [{ equipment: 'None', weight_kg: 5, part_max_dimension_mm: 915, load_time_s: 10, unload_time_s: 10, reorientation_time_s: 10 }],
-  adjustmentFactor: 1, repetitions: 1, clampingSec: 2, unclampingSec: 2, blowDownSec: 10,
+  clampingSec: 2, unclampingSec: 2, blowDownSec: 10,
 };
 
 // The part's generated CAM programs, 10 min of milling, each setup stating the side it is cut from (cam-time.ts CamTime.approaches).

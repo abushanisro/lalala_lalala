@@ -1763,7 +1763,7 @@ export class BomItemCostingService {
   private async partSetupInput(sides: Awaited<ReturnType<BomItemCostingService['partSetupSides']>>): Promise<NonNullable<MachiningCostInput['partSetup']>> {
     const [loadTable, variables, axisRule] = await Promise.all([
       this.machiningLookup.getComponentLoadTime(),
-      this.machiningLookup.getVariables(['partSetupTimeAdjustmentFactor', 'repetitionsOfIndividualPartSetup', 'clampingTime', 'unclampingTime', 'workHolderBlowDownTime']),
+      this.machiningLookup.getVariables(['clampingTime', 'unclampingTime', 'workHolderBlowDownTime']),
       this.machiningLookup.getSetupAxisRule(),
     ]);
     return {
@@ -1773,8 +1773,6 @@ export class BomItemCostingService {
       // The angle within which two sides are one is the reference's, whether the sides are the features' or the CAM programs': the
       // programs are timed in the setups planned with it (NcProgramService.setupToleranceDeg), and the cost plans the same ones.
       ...(axisRule.rule ? { angleToleranceDeg: setupAngleToleranceDeg(axisRule.rule) } : {}),
-      adjustmentFactor: variables['partSetupTimeAdjustmentFactor'] ?? null,
-      repetitions: variables['repetitionsOfIndividualPartSetup'] ?? null,
       clampingSec: variables.clampingTime ?? null,
       unclampingSec: variables.unclampingTime ?? null,
       blowDownSec: variables.workHolderBlowDownTime ?? null,
