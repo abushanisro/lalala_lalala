@@ -25,7 +25,6 @@ import { specAsCalculators } from '../../../../../../modules/bom-items/costing/m
 import { calculatorInputSteps } from '../../../../../../modules/bom-items/costing/machining/process/machining-trace';
 import { lineDataGap } from '../../../../../../modules/bom-items/costing/shared/core/engine-kernel';
 import { realPartoffTable } from '../real-reference-tables';
-import { realMachiningTooling } from '../tooling/tool-wear-reference';
 import { workbookFixture } from '../workbook-fixture';
 
 import type { TurnedRing } from '../../../../../../modules/bom-items/costing/machining/process/turned-diameters';

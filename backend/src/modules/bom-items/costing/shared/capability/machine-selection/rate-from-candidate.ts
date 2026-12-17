@@ -68,7 +68,6 @@ export function mhrRateFromCandidate(
     wireEdmTech: cand.wireEdmTech ?? null,
     maxTiltDeg: cand.maxTiltDeg ?? null,
     rapidTraverseMmPerMin: cand.rapidTraverseMmPerMin,
-    wornToolChangeSec: cand.wornToolChangeSec,
     setupTimeHr: cand.setupTimeHr,
     directOverheadRate: cand.directOverheadRate,
     indirectOverheadRate: cand.indirectOverheadRate,

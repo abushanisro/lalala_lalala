@@ -33,7 +33,6 @@ import { cutterRunSeeds, finishingTableSeed, meanStockDepthSeed, removalRateSeed
 import type { TurnedGroove } from '../operation/turned-grooves';
 import { timeOperations } from '../operation/time-operations';
 import { runMachiningCalculator, runPlanned, type CalcRun, type CalcSeed, type MachiningCalculators, type PlannedRun } from '../calculators/machining-calculator';
-import type { ToolWearContext } from '../tooling/tool-wear';
 import { CURRENCY_SYMBOLS } from '../../shared/core/default-rates.constants';
 import { calculationRef, inputStep, resultStep, seedStep } from '../calculators/machining-source-refs';
 import { calculatorDefaultSeed, type ReferenceCalcRun } from '../../shared/calculators/reference-calculator';
@@ -1829,8 +1828,6 @@ export interface MachiningWorkbookInput {
   /** The line's currency per rupee, and US dollars per rupee: the workbook prices its tools in INR. Null when the rate is not on file. */
   inrToLocal: number | null;
   inrToUsd: number | null;
-  /** What tool wear is costed from, by the minutes each tool cuts. Absent: each calculator's own workbook figure (a tool price over a life in parts), as before. */
-  tooling?: MachiningToolingInput | null;
 }
 
 /** An amount in a currency as a person reads it beside a line's total: its symbol and two places (₹9,880.12), four under one (₹0.0123). */
@@ -1838,17 +1835,6 @@ export function moneyIn(code: string, value: number): string {
   const symbol = CURRENCY_SYMBOLS[code] ?? `${code} `;
   const places = Math.abs(value) < 1 ? 4 : 2;
   return `${symbol}${value.toLocaleString('en-US', { minimumFractionDigits: places, maximumFractionDigits: places })}`;
-}
-
-/**
- * What a machined route's tool wear is costed from, by the minutes each tool cuts (tooling/tool-wear.ts): the reference tool rows and
- * the researched prices, the Tool Wear calculators, the part's material key and the costing location. The machine is each line's own.
- */
-export interface MachiningToolingInput extends Omit<ToolWearContext, 'machine'> {
-  /** The line's currency per US dollar: tool wear is costed in USD. Null when the rate is not on file. */
-  usdToLocal: number | null;
-  /** The line's currency (ISO code), the one its tool-wear note is written in. Absent: the note says US dollars. */
-  localCurrency?: string | null;
 }
 
 /**
@@ -2086,8 +2072,8 @@ function catalogCamLines(args: {
       ...withTrace(line, steps),
       camTime: {
         source: cam.source, programs: [...new Set(group.operations.map((o) => o.program))], machineName: cam.machineName,
-        operations: group.operations.map(({ name, program, timeSec, holes, cutSec, tool, operation, faceIds: faces }) => ({
-          name, program, timeSec, holes, cutSec, tool, ...(operation ? { operation } : {}), ...(faces?.length ? { faceIds: faces } : {}),
+        operations: group.operations.map(({ name, program, timeSec, holes, operation, faceIds: faces }) => ({
+          name, program, timeSec, holes, ...(operation ? { operation } : {}), ...(faces?.length ? { faceIds: faces } : {}),
         })),
         // No calculator times one catalog operation of a part: there is none to set beside the programs' time.
         calculatorMin: null, unreachedPct: cam.unreachedPct,
@@ -2196,8 +2182,8 @@ function camTimeOfLine(cam: CamTime, kind: CamOperation['line'], calculatorMin: 
     source: cam.source,
     programs: [...cam.programs],
     machineName: cam.machineName,
-    operations: camOperationsOf(cam, kind).map(({ name, program, timeSec, holes, cutSec, tool, operation, faceIds }) => ({
-      name, program, timeSec, holes, cutSec, tool,
+    operations: camOperationsOf(cam, kind).map(({ name, program, timeSec, holes, operation, faceIds }) => ({
+      name, program, timeSec, holes,
       // What the planner states of it: the catalog's operation, and the model's faces it cuts (a program that states none: neither).
       ...(operation ? { operation } : {}), ...(faceIds?.length ? { faceIds } : {}),
     })),
@@ -2222,7 +2208,7 @@ function latheCamTimeOfLine(cam: LatheCamTime, line: LatheCamLine, calculatorMin
     source: cam.source,
     programs: [...cam.programs],
     machineName: cam.machineName,
-    operations: cam.operations.filter((o) => o.line === line).map(({ name, program, timeSec, cutSec, tool }) => ({ name, program, timeSec, holes: 0, cutSec, tool })),
+    operations: cam.operations.filter((o) => o.line === line).map(({ name, program, timeSec }) => ({ name, program, timeSec, holes: 0 })),
     calculatorMin: calculatorMin > 0 ? calculatorMin : null,
     unreachedPct: 0,
   };
@@ -2782,7 +2768,7 @@ export function millingOperationsCost(
 
 /**
  * The drilling of hole groups as one sequenced operation of a mill (featureOps): the Drilling calculator's time on them on that mill's
- * spindle, with their drills as its tool wear. For a mill that is given its holes by group and not by the operation sequence: the mill
+ * spindle. For a mill that is given its holes by group and not by the operation sequence: the mill
  * that follows a lathe with no live tool (the service's turnedWithMill). Null with no hole to drill.
  */
 export function drillingOperationOf(
@@ -2903,7 +2889,7 @@ function millingCostSummary(
 
   let cncMillingMin = 0;
   let millRun: CalcRun | null = null;
-  // The drilling line (MILLING_DRILLING_OPERATIONS): its time, run, steps, what it lacks and its tool wear.
+  // The drilling line (MILLING_DRILLING_OPERATIONS): its time, run, steps and what it lacks.
   let drillingLineMin = 0;
   let drillingRun: CalcRun | null = null;
   let drillingSteps: CalculationTraceStep[] = [];

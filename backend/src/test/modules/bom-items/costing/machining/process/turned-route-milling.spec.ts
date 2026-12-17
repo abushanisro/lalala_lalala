@@ -31,7 +31,6 @@ import { realPartoffTable } from '../real-reference-tables';
 import type { TurnedRing } from '../../../../../../modules/bom-items/costing/machining/process/turned-diameters';
 import type { MHRRateInput } from '../../../../../../modules/bom-items/costing/shared/core/cost-engine';
 import type { ProcessLineCost } from '../../../../../../modules/bom-items/dto/cost-breakdown.dto';
-import { realMachiningTooling } from '../tooling/tool-wear-reference';
 import { workbookFixture } from '../workbook-fixture';
 import type { MachiningWorkbookInput } from '../../../../../../modules/bom-items/costing/machining/process/cost-machining-engine';
 

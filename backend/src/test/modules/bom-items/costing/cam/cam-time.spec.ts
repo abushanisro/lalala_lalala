@@ -6,7 +6,6 @@ import {
   computeMillingCostSummary, type MachiningCostInput, type MachineClassId,
 } from '../../../../../modules/bom-items/costing/machining/process/cost-machining-engine';
 
-import { realMachiningTooling } from '../machining/tooling/tool-wear-reference';
 import { workbookFixture } from '../machining/workbook-fixture';
 
 import type { CalcSeed } from '../../../../../modules/bom-items/costing/machining/calculators/machining-calculator';
@@ -137,8 +136,7 @@ describe('the CAM time sets the milled part\'s machining cost on every capable m
     const all = lines(1000, cam);
     const drill = line(all, 'Drilling');
     expect(drill.cycleTimeMin).toBeCloseTo(1, 6);
-    // a program that states neither its time at feed nor its tools says so
-    expect(must(drill.camTime, 'the drilling CAM time').operations).toEqual([{ name: 'DRILL D6.8', program: 'model-setup-1.nc', timeSec: 60, holes: 4, cutSec: 0, tool: null }]);
+    expect(must(drill.camTime, 'the drilling CAM time').operations).toEqual([{ name: 'DRILL D6.8', program: 'model-setup-1.nc', timeSec: 60, holes: 4 }]);
     const tap = line(all, 'Tapping');
     expect(tap.cycleTimeMin).toBeCloseTo(1, 6);
     expect(tap.camTime).toBeDefined();
@@ -482,7 +480,7 @@ describe('a CAM-timed line: its programs\' operations and the holes it drills', 
     tightestToleranceMm: null, gdtFeatureCount: 0, batchSize: 10, family: 'milled', finishedWeightKg: 0.1,
     mhrRate: rate, tappingRate: rate, deburrRate: rate, inspectionRate: rate, surfaceTreatment: null,
     machiningCalculators: CALCS, featureOps: [], rapidTransferDistanceFactor: 0.5, cam,
-    workbook: workbookFixture({ tooling: realMachiningTooling('aluminum') }),
+    workbook: workbookFixture(),
   }) as unknown as MachiningCostInput;
   /** A generated setup as it is kept: each operation's tool number and seconds at feed, and the generation's tool list. */
   const generated = (tools: boolean): StoredNcProgram => ({
@@ -503,15 +501,6 @@ describe('a CAM-timed line: its programs\' operations and the holes it drills', 
         ] } : {}),
       },
     },
-  });
-  const lineOf = (cam: CamTime | null, process: string): ProcessLineCost =>
-    must(computeMillingCostSummary(input(cam), '3_axis_mill' as MachineClassId).processLines.find((l) => l.process === process), `the ${process} line`);
-
-  it('each operation carries its seconds at feed and the tool its generation lists under its number', () => {
-    const cam = must(camTimeOf([generated(true)]), 'the CAM time');
-    expect(cam.operations.map((o) => [o.name, o.cutSec, o.tool?.kind, o.tool?.diameterMm])).toEqual([
-      ['ROUGH Z-LEVEL - END MILL D10', 240, 'end', 10], ['SPOT DRILL', 6, 'spot', 10], ['DRILL D6.8', 30, 'drill', 6.8],
-    ]);
   });
 
   it('the drilling line the programs time still lists the holes it drills', () => {

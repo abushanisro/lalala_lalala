@@ -20,7 +20,6 @@ import { calculatorInputSteps } from '../../../../../../modules/bom-items/costin
 import { multiSpindleWork } from '../../../../../../modules/bom-items/costing/multi-spindle/multi-spindle-work';
 import { lineDataGap } from '../../../../../../modules/bom-items/costing/shared/core/engine-kernel';
 import { realPartoffTable } from '../real-reference-tables';
-import { realMachiningTooling } from '../tooling/tool-wear-reference';
 import { TEST_INR_PER_USD, workbookFixture } from '../workbook-fixture';
 
 import type { TurnedRing } from '../../../../../../modules/bom-items/costing/machining/process/turned-diameters';
@@ -63,11 +62,7 @@ function shaft(overrides: Partial<MachiningCostInput> = {}): MachiningCostInput 
 const cost = (input: MachiningCostInput) => computeTurningCostSummary(input, LATHE as MachineClassId);
 const lineOf = (lines: ProcessLineCost[], process: string) => lines.find((l) => l.process === process);
 const sec = (l: ProcessLineCost | undefined) => (l ? l.cycleTimeMin * 60 : null);
-// Rs 100 a thread turning tool or a knurling tool, over 300 parts (the workbook's tool cost table).
-const TOOL_USD = 100 / 300 / TEST_INR_PER_USD;
 
-// The same workbook data with what tool wear is costed from, by the minutes each tool cuts (the real reference tables and prices).
-const TOOLED = workbookFixture({ tooling: realMachiningTooling('aluminum') });
 
 // The drawing calls "M12x1.75" (a drawing analysed before the class was read: no class), the CAD taps no M12 hole.
 const DRAWN_M12 = [{ size: 'M12', count: 1, pitchMm: 1.75 }];

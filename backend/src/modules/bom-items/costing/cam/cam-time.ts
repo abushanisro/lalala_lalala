@@ -65,16 +65,6 @@ export interface SetupProgramTiming {
 /** One operation of a program as the engine times it (cad-engine cam/nc_time.py): its tool by number, its machine time, and of that the time at feed. */
 export interface StoredNcOperation { label?: string | null; tool?: string | null; total_s?: number | null; cutting_s?: number | null; holes?: number | null }
 
-/** A tool of a generated program, as the generation lists it (cad-engine cam/generate.py `tools`, cam/turning.py lathe_tools). */
-export interface CamTool {
-  /** What the tool is, as its planner says: end, drill, tap, turning... (tooling/tool-wear-operations.ts CAM_TOOLS). */
-  kind: string;
-  /** The tool as the setup sheet names it. */
-  label: string;
-  diameterMm: number | null;
-  teeth: number | null;
-}
-
 /** One NC program as kept (bom_item_nc_programs): the engine's answer is snake case, the generation's own block camel case. */
 export interface StoredNcProgram {
   file_name: string;
@@ -146,10 +136,6 @@ export interface CamOperation {
   timeSec: number;
   /** The holes a drilling or tapping operation makes. */
   holes: number;
-  /** Of its time, the seconds its tool is at feed: what the tool's wear is costed by. */
-  cutSec?: number;
-  /** The tool it is cut with, where the program's generation lists its tools; null for the shop's own program, which names none. */
-  tool?: CamTool | null;
   /**
    * The machining catalog's operation it is, as its planner states it (CAM_CATALOG_OPERATIONS); null for a program that states none (the
    * shop's own, or one generated before cam-gen-22).
@@ -308,20 +294,6 @@ function wireCutOf(raw: unknown): CamEstimate['wire'] | null {
 
 const seconds = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : 0);
 
-/** What an operation's tool wears by: its seconds at feed, and the tool its program's generation lists under the operation's tool number. */
-function cutOf(result: NonNullable<StoredNcProgram['result']>, o: StoredNcOperation): { cutSec: number; tool: CamTool | null } {
-  const listed = o.tool == null ? undefined : (result.generated?.tools ?? []).find((t) => t.number != null && String(t.number) === String(o.tool));
-  const size = Number(listed?.diameter_mm);
-  const teeth = Number(listed?.teeth);
-  return {
-    cutSec: seconds(o.cutting_s),
-    tool: listed?.kind ? {
-      kind: listed.kind, label: (listed.label ?? '').trim() || `Tool ${String(listed.number)}`,
-      diameterMm: Number.isFinite(size) && size > 0 ? size : null, teeth: Number.isFinite(teeth) && teeth > 0 ? teeth : null,
-    } : null,
-  };
-}
-
 /** The part's time by its mill programs, or null when it has none to cost by. */
 export function camTimeOf(rows: readonly StoredNcProgram[]): CamTime | null {
   const mill = rows.filter((r) => r.kind === 'mill' && r.result && seconds(r.result.total_s) > 0);
@@ -349,7 +321,7 @@ export function camTimeOf(rows: readonly StoredNcProgram[]): CamTime | null {
       const timeSec = seconds(o.total_s);
       inOps += timeSec;
       operations.push({
-        name, program: p.file_name, line, timeSec, holes: Math.max(0, Math.round(Number(o.holes) || 0)), ...cutOf(result, o),
+        name, program: p.file_name, line, timeSec, holes: Math.max(0, Math.round(Number(o.holes) || 0)),
         ...(said ? { operation: said.operation, faceIds: said.faceIds } : {}),
       });
       if (line === 'tap') tapSec += timeSec;
@@ -450,9 +422,6 @@ export interface LatheCamOperation {
   /** The line it times; null: an operation no lathe line of the engine is (its time is named, not used). */
   line: LatheCamLine | null;
   timeSec: number;
-  /** As a mill program's operation states them (CamOperation). */
-  cutSec?: number;
-  tool?: CamTool | null;
 }
 
 export interface LatheCamTime {
@@ -504,7 +473,7 @@ export function latheCamTimeOf(rows: readonly StoredNcProgram[]): LatheCamTime |
       const line = latheLineOf(name, liveTool);
       const timeSec = seconds(o.total_s);
       inOps += timeSec;
-      operations.push({ name, program: p.file_name, line, timeSec, ...cutOf(result, o) });
+      operations.push({ name, program: p.file_name, line, timeSec });
       if (line) {
         add(line, timeSec);
         first ??= line;

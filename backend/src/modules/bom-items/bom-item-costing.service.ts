@@ -6,7 +6,7 @@ import { HydroformingCostService } from './costing/hydroforming/hydroforming-cos
 import { HYDROFORMING_KEYS, HYDROFORMING_ROUTES, type HydroformingRouteKey } from './costing/hydroforming/hydroforming-route';
 import { hydroformingRouteFor, hydroformingRouteId } from './costing/hydroforming/hydroforming-route-comparison';
 import { measuredWalls } from './costing/machining/dfm/machining-dfm';
-import { toolPriceRegion } from './costing/machining/tooling/tool-price';
+import { priceRegion } from './costing/machining/workholding/price-region';
 import { blankCostComparisonOf, nearNetBlankOf, nearNetBlankResult, withNearNetBlank, type BlankCostComparison, type NearNetBlank } from './costing/near-net/near-net-blank';
 import { buildRollFormingCostSummary } from './costing/roll-forming/roll-forming-cost-summary';
 import { RollFormingCostService, type RollFormingCostResult } from './costing/roll-forming/roll-forming-cost.service';
@@ -71,8 +71,7 @@ import {
   meetsRequiredMilledClass, hasMachineRate, machiningRouteStanding,
   detectMaterialClass, materialClassFromName, MILLING_DOUBLE_BILLED_ELSEWHERE, MILLING_DRILLING_OPERATIONS, realProcessName, resolveOperationName,
 } from './costing/machining/process/cost-machining-engine';
-import type { MachiningCostInput, MachineClassId, MachiningRouteStanding, MachiningToolingInput, MachiningWorkbookInput, MachiningWorkholdingInput, SpindleMachine } from './costing/machining/process/cost-machining-engine';
-import { machiningMaterialKey } from './costing/machining/tooling/material-key';
+import type { MachiningCostInput, MachineClassId, MachiningRouteStanding, MachiningWorkbookInput, MachiningWorkholdingInput, SpindleMachine } from './costing/machining/process/cost-machining-engine';
 import { machineSpindleSeed, spindleColumn, spindleLimitSeed } from './costing/machining/process/cost-machining-engine';
 import { timeOperations } from './costing/machining/operation/time-operations';
 import { WORKBOOK_TABLES } from './costing/machining/lookup/workbook-cutting-data';
@@ -2945,7 +2944,7 @@ export class BomItemCostingService {
         this.machiningLookup.getFinishBoringTable(),
         this.machiningLookup.getKeywayBroachReference(),
         this.machiningLookup.getWireEdmParams(matClass),
-        this.machiningWorkbookInput(rates, locInfo.code, { accessToken, grade, family, location }),
+        this.machiningWorkbookInput(rates, locInfo.code),
         this.machiningLookup.getSurfaceGrindingParams(matClass),
         this.machiningLookup.getCapabilityRules(),
       ]);
@@ -7306,7 +7305,7 @@ export class BomItemCostingService {
         this.machiningLookup.getFinishBoringTable(),
         this.machiningLookup.getKeywayBroachReference(),
         this.machiningLookup.getWireEdmParams(routeMatClass),
-        this.machiningWorkbookInput(rates, locInfo.code, { accessToken, grade, family, location }),
+        this.machiningWorkbookInput(rates, locInfo.code),
       ]);
       const routeDeburrLinearSpeed = routeDeburrParams.dataFound ? routeDeburrParams.linearSpeedMmPerSec : null;
       // What the part's stock is priced from, for every route builder below.
@@ -9275,18 +9274,14 @@ export class BomItemCostingService {
   /** The machining workbook's tables (migration 1137) and the rupee rates its tool prices are converted with, for the turning engine. */
   private async machiningWorkbookInput(
     rates: { convertStrict(from: string, to: string): number }, localCode: string,
-    /** The part whose tool wear is costed by the minutes its tools cut: its material and where it is made. Absent: no such costing. */
-    wear?: { accessToken: string; grade: string | null | undefined; family: string; location: string },
   ): Promise<MachiningWorkbookInput> {
     const { tables } = await this.machiningWorkbookTables();
-    // A rate not on file is null: the line then names the tool cost it could not convert (withToolCost), it is never taken as 1.
+    // A rate not on file is null: it is never taken as 1.
     const to = (from: string, code: string): number | null => {
       if (code === from) return 1;
       try { return rates.convertStrict(from, code); } catch { return null; }
     };
-    const inrToUsd = to('INR', 'USD');
-    const tooling = wear ? await this.machiningToolingInput(wear, inrToUsd, to('USD', localCode), localCode) : null;
-    return { tables, inrToLocal: to('INR', localCode), inrToUsd, ...(tooling ? { tooling } : {}) };
+    return { tables, inrToLocal: to('INR', localCode), inrToUsd: to('INR', 'USD') };
   }
 
   /**
@@ -9342,7 +9337,7 @@ export class BomItemCostingService {
       };
     };
     const [buildRate, mandrelBar, stock] = await Promise.all([
-      toolPriceRegion(made.location) === 'India' ? indiaRate() : this.machiningLookup.getFixtureBuildRate(),
+      priceRegion(made.location) === 'India' ? indiaRate() : this.machiningLookup.getFixtureBuildRate(),
       this.materialResolutionService.cheapestStockOfType(made.accessToken, made.location, 'round_bar', 'Steel'),
       usesStockModel(made.item, made.family) ? this.stockMachiningChoice(made.item, made.fg, made.family as MachiningFamily, made.location) : null,
     ]);
@@ -9353,28 +9348,6 @@ export class BomItemCostingService {
       inrToUsd: to('INR', 'USD'),
       amortizationParts: made.annualVolume && made.productionLifeYears ? made.annualVolume * made.productionLifeYears : null,
     };
-  }
-
-  /**
-   * What a machined part's tool wear is costed from, by the minutes each tool cuts (costing/machining/tooling): the reference tool
-   * rows and researched prices, the Tool Wear calculators, and the part's material as the tool rows are keyed (its own cut code and
-   * hardness when its record has them, else its class). Null while the Tool Wear calculators are not in the database (migration 1185):
-   * each calculator's own workbook figure is then charged, as before, never nothing.
-   */
-  private async machiningToolingInput(
-    wear: { accessToken: string; grade: string | null | undefined; family: string; location: string }, inrToUsd: number | null, usdToLocal: number | null,
-    localCurrency: string,
-  ): Promise<MachiningToolingInput | null> {
-    const matClass = detectMaterialClass(wear.grade ?? null);
-    const [reference, calculators, record, classCutCode, endMill] = await Promise.all([
-      this.machiningLookup.getToolWearReference(),
-      this.calculatorCatalogService.loadMachiningToolWearCalculators(wear.accessToken),
-      wear.grade ? this.materialResolutionService.resolveCutCode(wear.accessToken, wear.grade, wear.family) : null,
-      this.machiningLookup.getMaterialCutCode(matClass),
-      this.machiningLookup.getMillingFinishing(matClass),
-    ]);
-    if (Object.keys(calculators).length === 0) return null;
-    return { reference, calculators, material: machiningMaterialKey(matClass, record, classCutCode), location: wear.location, inrToUsd, usdToLocal, localCurrency, standardEndMillMm: endMill?.toolDiameterMm ?? null };
   }
 
   /**

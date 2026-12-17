@@ -1,4 +1,3 @@
-import type { MachiningToolUse } from '../costing/machining/tooling/tool-wear';
 import type { WorkholdingSelection } from '../costing/machining/workholding/workholding-selection';
 import type { MachiningWorkholdingItem } from '../costing/machining/workholding/workholding-tooling';
 import type { NearNetBlankSummary } from '../costing/near-net/near-net-blank';
@@ -479,9 +478,6 @@ export interface ProcessLineCost {
   otherCostPerPart?: number;
   /** What `otherCostPerPartUsd` is, e.g. "energy 0.0029 USD per casting". */
   otherCostDetail?: string;
-  /** The cutting tools a machining line's time is cut with, each with its life, the cost of one life, its minutes in cut and its wear
-   *  (costing/machining/tooling): what the line's tool wear in `otherCostPerPartUsd` is made of. */
-  tools?: MachiningToolUse[];
   // local currency/hr — the MACHINE hour rate, and only that.
   //
   // This said "fully burdened MHR (machine + labour)", which is not what any
@@ -554,14 +550,11 @@ export interface ProcessLineCost {
     programs: string[];
     machineName: string | null;
     /**
-     * `cutSec`: of the operation's time, the seconds its tool is at feed. `tool`: the tool it is cut with, as the program's generation
-     * lists it; null for the shop's own program, which names none. The line's tool wear is these tools', each for its seconds at feed.
      * `operation`: the machining catalog's operation it is, as its planner states it (costing/cam/cam-time.ts CAM_CATALOG_OPERATIONS);
      * `faceIds`: the model's faces it cuts, where the planner states them. Absent for a program that states neither.
      */
     operations: Array<{
       name: string; program: string; timeSec: number; holes: number;
-      cutSec?: number; tool?: { kind: string; label: string; diameterMm: number | null; teeth: number | null } | null;
       operation?: string; faceIds?: number[];
     }>;
     /** The calculators' time for the same line, for comparison (min); null when they had none. */

@@ -20,7 +20,7 @@
 import { isStockOption, stockOption, type StockPart } from '../../stock/stock-selection';
 import { MACHINING_REFERENCE_DOMAIN, inputStep, resultStep } from '../calculators/machining-source-refs';
 import { MACHINING_REFERENCE_SOURCE_VERSION } from '../lookup/machining-lookup-tables';
-import { toolPriceRegion } from '../tooling/tool-price';
+import { priceRegion } from './price-region';
 
 import type { ChargedWorkholdingItem, WorkholdingSelection } from './workholding-selection';
 import type { CalculationTraceStep, SourceRef } from '../../../dto/cost-breakdown.dto';
@@ -128,7 +128,7 @@ function notCosted(
 function priceRow(
   prices: readonly WorkholdingItemPrice[], item: string, location: string, sizeMm: number,
 ): { row: WorkholdingItemPrice; basis: 'regional' | 'reference_converted' } | { largestMm: number | null } {
-  const region = toolPriceRegion(location);
+  const region = priceRegion(location);
   const rows = prices.filter((r) => r.Item === item);
   const holds = (r: WorkholdingItemPrice) => sizeMm >= r.SizeMinMm && sizeMm <= r.SizeMaxMm;
   const own = rows.find((r) => r.Region === region && holds(r));
@@ -176,7 +176,7 @@ function softJaws(input: WorkholdingToolingInput, setup: number): MachiningWorkh
     ...(row.Currency === 'USD' ? [] : [inputStep(`US dollars per ${row.Currency}`, null, toUsd, 'Today\'s exchange rate on file')]),
     resultStep('Soft jaws', 'USD', costUsd, row.Currency === 'USD' ? 'Price of one set' : `Price of one set x US dollars per ${row.Currency}`),
   ];
-  const converted = basis === 'reference_converted' ? ` No ${toolPriceRegion(input.location)} price is on file for it: the USA price, converted.` : '';
+  const converted = basis === 'reference_converted' ? ` No ${priceRegion(input.location)} price is on file for it: the USA price, converted.` : '';
   const boring = onMill
     ? 'Milling the part\'s shape into the jaws is not costed: the reference gives the vise no time for it.'
     : 'Boring the jaws to the diameter they grip is inside the holder\'s install time (3 Jaw Chuck with Soft Jaw), not charged here again.';

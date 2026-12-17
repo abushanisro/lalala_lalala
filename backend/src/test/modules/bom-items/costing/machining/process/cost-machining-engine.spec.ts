@@ -33,7 +33,6 @@ function expectGapLine(result: { processLines: any[]; warnings: string[] }, proc
 }
 import { realCapabilityRules, realGrindingParams, realGroovingTable, realKeywayBroachReference, realPartoffTable, realSurfaceGrindingParams } from '../real-reference-tables';
 import type { TurnedGroove } from '../../../../../../modules/bom-items/costing/machining/operation/turned-grooves';
-import { realMachiningTooling } from '../tooling/tool-wear-reference';
 import { TEST_INR_PER_USD, workbookFixture } from '../workbook-fixture';
 import { timeOperations } from '../../../../../../modules/bom-items/costing/machining/operation/time-operations';
 
@@ -640,7 +639,7 @@ describe('a turned groove is plunged on the lathe (Plunging, tblGrooving)', () =
   } as any), mc('2_axis_lathe'));
 
   it('one Plunging line after Finish Turning, 2 s a groove, its grooves as rows, the grooving insert\'s wear charged', () => {
-    const result = run([groove()], { workbook: workbookFixture({ tooling: realMachiningTooling('mild_steel') }) });
+    const result = run([groove()], { workbook: workbookFixture() });
     const names = result.processLines.map((l) => l.process);
     const line = result.processLines.find((l) => l.process === 'Plunging')!;
     expect(line).toBeDefined();

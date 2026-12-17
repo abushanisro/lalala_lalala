@@ -79,8 +79,6 @@ const BASE_COLUMNS =
   // specs object.
   'spindle_speed_rpm:specs->spindle_speed_rpm, live_tooling_speed_rpm:specs->live_tooling_speed_rpm, ' +
   'rapid_traverse_mm_per_min:specs->rapid_traverse_mm_per_min, ' +
-  // The time the machine stands while a worn tool is replaced (migration 1183): each tool life used costs it (machining tool wear).
-  'time_to_replace_dull_tool_s:specs->time_to_replace_dull_tool_s, ' +
   // The machine file's own flags (every family's seed; migration 1164 for machining and sheet metal): the reference data chooses a virtual
   // and a preferred machine first (selection-policy.ts).
   'is_preferred:specs->is_preferred, is_virtual_machine:specs->is_virtual_machine, ' +
@@ -156,7 +154,6 @@ interface RawMachineRow {
   spindle_speed_rpm?: number | string | null;
   live_tooling_speed_rpm?: number | string | null;
   rapid_traverse_mm_per_min?: number | string | null;
-  time_to_replace_dull_tool_s?: number | string | null;
   is_preferred?: boolean | string | null;
   is_virtual_machine?: boolean | string | null;
   spindle_power_kw?: number | string | null;
@@ -533,7 +530,6 @@ async function readMachines(client: DbClient, location: string, kind: 'own' | 'r
       maxSpindleRpm: num(raw.spindle_speed_rpm),
       liveToolingMaxRpm: num(raw.live_tooling_speed_rpm),
       rapidTraverseMmPerMin: num(raw.rapid_traverse_mm_per_min),
-      wornToolChangeSec: num(raw.time_to_replace_dull_tool_s),
       setupTimeHr: num(raw.setup_time_hr),
       machinePowerKw: num(raw.machine_power_kw),
       preferred: flag(raw.is_preferred),
@@ -1187,7 +1183,6 @@ function makeNoMachineCandidate(cls: MachineClass): MachineCandidate {
     maxSpindleRpm: null,
     liveToolingMaxRpm: null,
     rapidTraverseMmPerMin: null,
-    wornToolChangeSec: null,
     setupTimeHr: null,
     machinePowerKw: null,
     preferred: null,
