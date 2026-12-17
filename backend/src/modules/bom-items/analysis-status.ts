@@ -1,6 +1,7 @@
 import { castingProcessOfFamily } from './costing/casting/casting-cost-summary';
 import { DRAWING_MEASURE_VERSION, knownWeightChanged } from '../drawing-readings/drawing-measure';
 import { HYDROFORM_EXTRACTION_VERSION } from './costing/hydroforming/hydroforming-part';
+import { materialClassFromName } from './costing/machining/process/cost-machining-engine';
 import { PCB_GEOMETRY_VERSION } from './costing/pcb/board-graph/pcb-geometry';
 import { ROLL_FORM_EXTRACTION_VERSION } from './costing/roll-forming/roll-forming-part';
 import { familiesAnalysedForHint } from './costing/shared/core/part-family-process-group';
@@ -139,9 +140,12 @@ export function camRequired(family: string | null | undefined, processGroup: str
  * cam-gen-22: each operation of a generated program states which operation of the machining catalog it is and the faces of the model
  * it cuts (cad-engine cam/catalog.py), kept with the program (result.generated.operations). The paths are the same; programs kept
  * before it state neither, so a part's programs are planned again once.
+ * cam-gen-23: a ball nose runs at the tool maker's own ball nose table, a finishing pass feeds for its thin chip, two operations of
+ * the same tool have no return to the tool change between them, and each cutting figure states its source with the reference
+ * workbook's range beside it (cad-engine cam/cutting_data.py).
  * The engine's cam/planner.lock.json ties each planner's version to its code, and a test here keeps this one equal to the engine's.
  */
-export const CAM_PLANNING_VERSION = 'cam-gen-22';
+export const CAM_PLANNING_VERSION = 'cam-gen-23';
 
 /** What a part's CAM programs are generated from. Programs kept with another one are stale: the next run generates them again. */
 export function camFingerprint(item: {
@@ -168,6 +172,8 @@ export function camFingerprint(item: {
     model, model ? item.featureGraph?.feature_graph_version ?? null : null,
     model ? null : item.file2dPath ?? null, measured?.extractionVersion ?? null, measured?.volumeMm3 ?? null,
     cuttingGroupOf(item.materialGrade, item.material), typeof group === 'string' ? group : null,
+    // The machining class picks the reference workbook's rows shown beside the cutting data, and a ball nose's own (a tool steel is not a mild steel).
+    materialClassFromName(item.materialGrade ?? item.material ?? null),
     ...(threads?.length ? [threads] : []),
     ...(precision ? [[precision.ra_um ?? null, precision.tightest_mm ?? null, precision.holes.map((h) => `${h.diameter}:${h.span}`)]] : []),
     ...(calls.length ? [calls] : []),

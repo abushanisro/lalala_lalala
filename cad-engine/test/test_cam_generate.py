@@ -164,7 +164,8 @@ def test_it_says_what_it_assumed_and_what_it_does_not_generate(block):
 def test_unknown_material_is_cut_as_steel_and_said():
     out = generate(BRepPrimAPI_MakeBox(60, 40, 20).Shape(), "unobtainium")
     assert out["material_group"] == "steel"
-    assert any("unobtainium" in a for a in out["assumptions"])
+    # Said as a warning, where a person sees it, not among the assumptions.
+    assert any("unobtainium" in w and "assumption" in w for w in out["warnings"])
     assert [p["name"] for p in out["programs"]] == ["SETUP 1 - TOP", "SETUP 2 - BOTTOM, FLIPPED"]
 
 
@@ -223,7 +224,7 @@ class TestRoute:
         r = self.post(client, self.step_bytes(tmp_path_factory))
         assert r.status_code == 200, r.text
         body = r.json()
-        assert body["version"] == planner.VERSION == "cam-gen-22"
+        assert body["version"] == planner.VERSION == "cam-gen-23"
         # What each operation is travels with its program through the route, one entry for each tool call.
         assert all(o["operation"] in MILL_OPERATIONS for p in body["programs"] for o in p["operations"])
         assert all(len(p["operations"]) == p["gcode"].count(" M06") for p in body["programs"])
@@ -1346,3 +1347,20 @@ def test_an_operation_cannot_be_planned_without_saying_what_it_is():
     with pytest.raises(TypeError):
         planner.Op(planner.Tool(1, "end", 10.0, 3, "END MILL D10"), "ROUGH")  # type: ignore[call-arg]
 
+
+
+def test_two_operations_of_the_same_tool_are_written_with_no_return_to_the_tool_change_between_them():
+    from cam.catalog import ROUGH_MILLING
+    from cam.generate import Op, Tool, _emit
+    from cam.setup_program import TOOL_AWAY
+    one, two = Tool(1, "end", 10.0, 3, "END MILL D10", rpm=3000, feed=600), Tool(2, "end", 6.0, 3, "END MILL D6", rpm=5000, feed=400)
+    cut = [("rapid", 0.0, 0.0, 5.0), ("feed", 0.0, 0.0, -1.0, 300.0), ("feed", 20.0, 0.0, -1.0, 600.0), ("rapid", 20.0, 0.0, 5.0)]
+    ops = [Op(one, "A", ROUGH_MILLING, list(cut)), Op(one, "B", ROUGH_MILLING, list(cut)), Op(two, "C", ROUGH_MILLING, list(cut)),
+           Op(two, "EMPTY", ROUGH_MILLING, [])]
+    text = _emit(1, "T", None, ops, lambda x, y, z: (x, y, z), "")
+    lines = text.splitlines()
+    assert text.count("G91 G28 Z0.") == 2 and text.count("M05") == 2          # after B (the tool changes) and after C (the end)
+    a, b = lines.index("(A - END MILL D10)"), lines.index("(B - END MILL D10)")
+    assert not set(TOOL_AWAY) & set(lines[a:b])
+    assert lines[-6:-2] == list(TOOL_AWAY)                                    # an operation with no move is not what follows C
+    assert sum(1 for line in lines if line.endswith("M06")) == 3              # each operation still calls its tool: it is its own

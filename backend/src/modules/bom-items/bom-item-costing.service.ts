@@ -1,5 +1,6 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 
+import { referenceCuttingOf, type ReferenceCutting } from './costing/cam/reference-cutting';
 import { buildHydroformingCostSummary } from './costing/hydroforming/hydroforming-cost-summary';
 import { camOperationFeatures } from './costing/machining/operation/cam-operation-features';
 import { measuredFromDrawing } from './costing/shared/core/measured-from-drawing';
@@ -9950,6 +9951,24 @@ export class BomItemCostingService {
    * (the programs neither mill nor estimate them: the Wire EDM and Keyway Broaching lines cost them), and for a lathe the external threads it turns and the knurls it rolls, which
    * only the drawing states.
    */
+  /**
+   * What the reference workbook states about cutting the part's material (costing/cam/reference-cutting.ts): the ranges shown beside
+   * the tool makers' figures a mill's NC programs are planned with. The material's machining class is the costing's own (detectMaterialClass).
+   * Null when the workbook has no row for the class.
+   */
+  async camReferenceCuttingOf(id: string, userId: string, token: string): Promise<ReferenceCutting | null> {
+    const item = await this.items.findOne(id, userId, token);
+    const grade = (item.materialGrade ?? (item as { material?: string | null }).material ?? null);
+    const [tblCuttingMaterialGroup, tblMillingConditions, tblDrillReamData, tblHssHoleSpeeds, tblBallNoseCutData] = await Promise.all([
+      this.machiningLookup.getWorkbookTable<Record<string, unknown>>('tblCuttingMaterialGroup'),
+      this.machiningLookup.getWorkbookTable<Record<string, unknown>>('tblMillingConditions'),
+      this.machiningLookup.getWorkbookTable<Record<string, unknown>>('tblDrillReamData'),
+      this.machiningLookup.getWorkbookTable<Record<string, unknown>>('tblHssHoleSpeeds'),
+      this.machiningLookup.getWorkbookTable<Record<string, unknown>>('tblBallNoseCutData'),
+    ]);
+    return referenceCuttingOf({ tblCuttingMaterialGroup, tblMillingConditions, tblDrillReamData, tblHssHoleSpeeds, tblBallNoseCutData }, detectMaterialClass(grade));
+  }
+
   async camRouteWorkOf(id: string, userId: string, token: string, kind: NcKind = 'mill'): Promise<CamRouteWork> {
     const item = await this.items.findOne(id, userId, token);
     const fg = item.featureGraph as any;

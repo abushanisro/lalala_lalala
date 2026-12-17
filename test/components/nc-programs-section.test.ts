@@ -114,6 +114,40 @@ describe('programs generated from the 3D model', () => {
     },
   });
 
+  it('lists each cutting figure with what it rests on, once the programs are planned inside the reference ranges', () => {
+    const before = html([generated(1, 60)]);
+    expect(before).toContain('starting values');
+    expect(before).not.toContain('|Cutting figure|Figure|Rests on|');
+    const one = generated(1, 60);
+    const made = one.result.generated;
+    if (!made) throw new Error('the fixture is a generated program');
+    const planned: NcProgram = {
+      ...one,
+      result: {
+        ...one.result,
+        generated: {
+          ...made, version: 'cam-gen-23',
+          cuttingSources: [
+            { value: 'Top spindle speed', figure: '10,000 rpm', basis: 'machine_data', source: 'Machine record: Test Mill (spindle_speed_rpm)' },
+            { value: 'End mill cutting speed', figure: '152 m/min', basis: 'manufacturer', check: true, source: "tool makers' tables; the reference's range is 60 to 120 m/min" },
+            { value: 'Tap cutting speed', figure: '12 m/min', basis: 'manufacturer', source: "tool makers' published tables for steel" },
+            { value: 'Spindle torque', figure: 'not checked', basis: 'assumption', source: 'No machine record states its spindle torque' },
+          ],
+        },
+      },
+    };
+    const out = html([planned]);
+    expect(out).toContain('published values, held to this machine and to each feature');
+    expect(out).toContain('|Cutting figure|Figure|Rests on|');
+    expect(out).toContain('|Top spindle speed|Machine record: Test Mill (spindle_speed_rpm)|10,000 rpm|Machine data|');
+    // A figure above the reference workbook's range says so, where a person reads what it rests on.
+    expect(out).toContain('|152 m/min|Maker&#x27;s figure, above the reference range|');
+    expect(out).toContain('|12 m/min|Maker&#x27;s figure|');
+    expect(out).toContain('|not checked|Assumption|');
+    // What was assumed is in the list too, readable without a pointer.
+    expect(out).toContain('cutting data for cast_iron: general carbide starting values');
+  });
+
   it('offers the generation, adds up the generated setups and says what they do not reach', () => {
     const out = html([generated(1, 600), generated(2, 120), PROGRAM]);
     expect(out).toContain('Generate again from 3D model');

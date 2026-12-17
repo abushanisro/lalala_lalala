@@ -1,4 +1,4 @@
-import { cuttingGroupOf, maxSpindleRpm } from '../../../../../modules/bom-items/costing/cam/cutting-group';
+import { cuttingGroupMatch, cuttingGroupOf, maxSpindleRpm } from '../../../../../modules/bom-items/costing/cam/cutting-group';
 
 describe('the cutting-data group a generated NC program cuts a material with', () => {
   it.each([
@@ -16,6 +16,23 @@ describe('the cutting-data group a generated NC program cuts a material with', (
     expect(cuttingGroupOf('6082', undefined)).toBe('aluminium');
     expect(cuttingGroupOf(undefined, '')).toBe('steel');
     expect(cuttingGroupOf('Unobtainium')).toBe('steel');
+  });
+
+  it.each(['EN8', 'EN24', 'EN1A', '42CrMo4', '16MnCr5', 'C45', 'Ck45', 'Mild Steel', 'AISI 4140', 'SAE 1018', 'S355', 'IS 2062 E250', 'Tool steel H13', 'ST52'])(
+    '%s is named as a steel: the steel group is a match, not a guess', (text) => {
+      expect(cuttingGroupMatch(text)).toEqual({ group: 'steel', recognised: true });
+    });
+
+  it.each([['', 'no material'], ['Unobtainium', 'an unknown name'], ['Brass C360', 'a material with no group of its own'], ['POM', 'a plastic']])(
+    '"%s" (%s) is cut as steel and said to be a guess', (text) => {
+      expect(cuttingGroupMatch(text)).toEqual({ group: 'steel', recognised: false });
+    });
+
+  it('a stainless or cast grade is not taken for a plain steel by its number', () => {
+    expect(cuttingGroupMatch('Stainless Steel 304')).toEqual({ group: 'stainless', recognised: true });
+    expect(cuttingGroupMatch('EN 1.4301')).toEqual({ group: 'steel', recognised: false });
+    expect(cuttingGroupMatch('S304')).toEqual({ group: 'steel', recognised: false });
+    expect(cuttingGroupMatch('EN-GJS-400-15')).toEqual({ group: 'cast_iron', recognised: true });
   });
 
   it('the top spindle speed is the machine record\'s own, or none', () => {

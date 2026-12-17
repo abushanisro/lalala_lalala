@@ -431,7 +431,7 @@ describe("a milled part's planned sides timed in each machine's own setups", () 
     result: {
       total_s: 200, complete: true, operations: [{ label: 'ROUGH', tool: '1', total_s: 100 }, { label: 'DRILL D8', tool: '3', total_s: 100 }],
       generated: {
-        version: 'cam-gen-22', setup: `SETUP ${String(at + 1)} - ${AXES[at]![0]}`, frame: AXES[at]![1], axis: AXES[at]![2], setupIndex: at + 1,
+        version: 'cam-gen-23', setup: `SETUP ${String(at + 1)} - ${AXES[at]![0]}`, frame: AXES[at]![1], axis: AXES[at]![2], setupIndex: at + 1,
         operations: [{ operation: 'Rough Milling', faces: [] }, { operation: 'Drilling', faces: [at] }], tools: [{ number: 1, kind: 'end' }, { number: 3, kind: 'drill' }],
       },
       ...(byMachine ? { byMachine } : {}),
@@ -443,7 +443,7 @@ describe("a milled part's planned sides timed in each machine's own setups", () 
   function setupTimes(form: unknown) {
     const text = (form as { getBuffer: () => Buffer }).getBuffer().toString('latin1');
     const machines = JSON.parse(/name="machines"\r\n\r\n(.*)\r\n/.exec(text)?.[1] ?? '[]') as { key: string; setups: number[][] }[];
-    return { data: { version: 'cam-setup-2', machines: Object.fromEntries(machines.map((m) => [m.key, { setups: m.setups.map((held, k) => {
+    return { data: { version: 'cam-setup-3', machines: Object.fromEntries(machines.map((m) => [m.key, { setups: m.setups.map((held, k) => {
       const run = [0, 1].flatMap((index) => held.map((s) => ({ side: s, index })));
       return {
         name: `SETUP ${String(k + 1)} OF ${String(m.setups.length)}`, sides: held.map((index) => ({ index })), operations: run,

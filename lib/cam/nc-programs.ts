@@ -76,6 +76,12 @@ export interface NcGenerated {
   setups: number;
   materialGroup: string;
   /**
+   * Each cutting figure the programs were planned with and what it rests on (cad-engine cam/cutting_data.py): a tool maker's table, the
+   * machine's data, an assumption or a calculation, with the reference workbook's range in its source. `check`: the figure is above
+   * that range. Absent from a program generated before cam-gen-23.
+   */
+  cuttingSources?: { value: string; figure: string; basis: string; source: string; check?: boolean }[];
+  /**
    * The cutters, with the cutting data they run at (cam-gen-2 on): vc m/min at the rpm used, fz the feed a tooth (a drill or a tap: a
    * revolution) mm, ap the roughing depth and ae the stepover mm, a tap's pitch mm. A generation before cam-gen-2 has none of them.
    */
@@ -401,6 +407,15 @@ const BASIS_NAMES: Readonly<Record<NcMachineValueBasis, string>> = {
 };
 
 export interface MachineValueRow { key: string; name: string; value: string; basis: string; source: string; assumed: boolean }
+
+const CUTTING_BASIS_NAMES: Readonly<Record<string, string>> = {
+  manufacturer: "Maker's figure", machine_data: 'Machine data', assumption: 'Assumption', calculated: 'Calculated',
+};
+
+/** What a cutting figure rests on, in words (the engine's basis; an unknown one is shown as it is). */
+export function cuttingBasisName(basis: string): string {
+  return CUTTING_BASIS_NAMES[basis] ?? basis;
+}
 
 /** Every value the machine was timed with, in words: its name, its figure, what it rests on and where it comes from. */
 export function machineValueRows(p: Pick<NcProgram, 'machine'>): MachineValueRow[] {

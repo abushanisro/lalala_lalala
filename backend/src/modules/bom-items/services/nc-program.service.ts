@@ -12,9 +12,11 @@ import { camThreadsOf, type CamRouteWork, type CamThread } from '../costing/cam/
 import { camPrecisionOf, type CamPrecision } from '../costing/cam/cam-precision';
 import { camSetupGroups, camSetupsOn, millAxesOf, plannedSides, setupResultOf, sideTimings, workPlaneOf, type EngineSetupTimes, type MillSetupAxes, type PlannedSides } from '../costing/cam/cam-setups';
 import { GENERATED_PREFIX, isGeneratedProgram, type MachineTiming, type StoredNcProgram } from '../costing/cam/cam-time';
-import { cuttingGroupOf, maxSpindleRpm, spindlePowerKw } from '../costing/cam/cutting-group';
+import { cuttingGroupMatch, maxSpindleRpm, spindlePowerKw } from '../costing/cam/cutting-group';
 import { NC_PROGRAM_EXTENSIONS, ncKindOf, ncMachineFingerprint, ncMachineOf, type NcKind, type NcMachine } from '../costing/cam/nc-machine';
 import { setupAngleToleranceDeg } from '../costing/machining/setup-axis-rule';
+
+import type { ReferenceCutting } from '../costing/cam/reference-cutting';
 
 /** A long 3D finishing program is tens of megabytes of text: reading and timing it takes the engine a minute at most. */
 const ENGINE_TIMEOUT_MS = 180_000;
@@ -44,6 +46,8 @@ const ASSUMED_MAX_RPM = 12_000;
 interface EngineGeneration {
   version: string;
   material_group: string;
+  /** Each cutting figure with what it rests on (cad-engine cam/cutting_data.py); absent from an engine before cam-gen-23. */
+  cutting_sources?: { value: string; figure: string; basis: string; source: string; check?: boolean }[];
   tools: unknown[];
   /** Each setup's program, with the side of the part it is cut from (its tool axis, from the part to the spindle; a lathe op states none). */
   /** `operations`: what each operation of the program is, in the order it runs them (cad-engine cam/generate.py _stated). */
@@ -217,7 +221,7 @@ export class NcProgramService {
     const record = await this.machineRecord(input, machineId);
     const machine = this.machineOf(record);
     const kind = ncKindOf(machine.machineClass)!;
-    const group = cuttingGroupOf(item.materialGrade, item.material);
+    const { group, recognised } = cuttingGroupMatch(item.materialGrade, item.material);
     const statedRpm = maxSpindleRpm(record.specs);
     // The programs tap the part's threads (its drawing's and its model's tapped holes, as its costing taps them): a mill's, and a
     // lathe's live tools on the holes off its axis. Milling holds roughing to the spindle's power; the lathe programs do not.
@@ -232,9 +236,15 @@ export class NcProgramService {
     // Milling holds what the drawing asks (camPrecisionOf): reamed holes, semi-finished walls, the 3D surfaces' finish.
     // The jig-boring limit only decides the Reaming rule, which a tightest tolerance starts.
     const precision = kind === 'mill' ? camPrecisionOf(item, (item.tightestToleranceMm ?? 0) > 0 ? await this.jigBoreLimitMm() : null) : null;
+    // The reference workbook's ranges for the part's material (BomItemCostingService.camReferenceCuttingOf): shown beside each of the
+    // tool makers' figures a mill is planned with, and its ball nose rows are what a ball nose runs at. Not reachable, or no row for
+    // the material: no range is shown.
+    const reference = kind === 'mill'
+      ? await this.fromCosting(input, 'reference cutting data', (costing) => costing.camReferenceCuttingOf(input.id, input.userId, input.token))
+      : null;
     const model = await this.download(modelPath, "the part's 3D model");
     const generation = await this.generateOnEngine(model, modelPath.split('/').pop() ?? 'model.step', group, statedRpm ?? ASSUMED_MAX_RPM,
-      machine.limits.max_feed_mm_min, kind, called?.threads ?? null, kw, stock ?? null, precision, routeWork);
+      machine.limits.max_feed_mm_min, kind, called?.threads ?? null, kw, stock ?? null, precision, routeWork, reference, !recognised);
     const assumptions = [
       ...generation.assumptions,
       statedRpm == null
@@ -242,6 +252,11 @@ export class NcProgramService {
         : `spindle held to ${machine.name}'s ${statedRpm.toLocaleString('en-US')} rpm (machine record: spindle_speed_rpm)`,
       ...(called?.unread.length ? [`threads whose size could not be read, not tapped: ${called.unread.join(', ')}`] : []),
     ];
+
+    // The spindle speed every tool maker's figure is held to on this machine.
+    const spindle = statedRpm == null
+      ? { value: 'Top spindle speed', figure: `${ASSUMED_MAX_RPM.toLocaleString('en-US')} rpm`, basis: 'assumption', source: `${machine.name}'s record states no top spindle speed.` }
+      : { value: 'Top spindle speed', figure: `${statedRpm.toLocaleString('en-US')} rpm`, basis: 'machine_data', source: `Machine record: ${machine.name} (spindle_speed_rpm)` };
 
     // Each program is timed before anything is replaced: a failure leaves the part's earlier programs as they were.
     const files = generation.programs.map((program, i) => this.programFile(program, i, GENERATED_PREFIX));
@@ -255,6 +270,9 @@ export class NcProgramService {
       result.generated = {
         version: generation.version, setup: program.name, frame: program.frame, axis: program.axis ?? null, setupIndex: i + 1, setups: generation.programs.length,
         materialGroup: generation.material_group, tools: generation.tools, stockMm: generation.stock_mm, volumesMm3: generation.volumes_mm3,
+        // Each cutting figure with what it rests on (a tool maker's table, the machine's data, an assumption, a calculation) and the
+        // reference workbook's range beside it; the machine's top spindle speed first. None before cam-gen-23.
+        cuttingSources: generation.cutting_sources ? [spindle, ...generation.cutting_sources] : [],
         unreachedPct: generation.unreached_pct, holes: generation.holes, assumptions, warnings: generation.warnings,
         notGenerated: generation.not_generated ?? [],
         estimated: generation.estimated ?? [],
@@ -797,6 +815,7 @@ export class NcProgramService {
     model: Buffer, fileName: string, group: string, maxRpm: number, maxFeed: number, kind: 'mill' | 'lathe',
     threads: CamThread[] | null = null, spindleKw: number | null = null, stock: { sizesMm: readonly number[]; boreMm?: number } | null = null,
     precision: CamPrecision | null = null, routeWork: CamRouteWork | null = null,
+    reference: ReferenceCutting | null = null, materialAssumed = false,
   ): Promise<EngineGeneration> {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     const FormData = require('form-data') as new () => { append(name: string, value: unknown, options?: unknown): void; getHeaders(): Record<string, string> };
@@ -813,6 +832,8 @@ export class NcProgramService {
     if (stock?.boreMm != null) form.append('stock_bore_mm', String(stock.boreMm));
     // No precision field: the drawing gave no finish or tolerance, and the engine says it finished to its defaults.
     if (precision) form.append('precision', JSON.stringify(precision));
+    if (reference) form.append('reference', JSON.stringify(reference));
+    if (materialAssumed) form.append('material_assumed', 'true');
     if (routeWork?.madeElsewhere.length) form.append('made_elsewhere', JSON.stringify(routeWork.madeElsewhere.slice(0, 2000)));
     if (kind === 'lathe' && routeWork?.turned.length) form.append('turned', JSON.stringify(routeWork.turned.slice(0, 200)));
     try {
