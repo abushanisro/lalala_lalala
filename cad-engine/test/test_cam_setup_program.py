@@ -308,6 +308,34 @@ def test_a_program_with_no_work_plane_call_is_timed_as_before():
     assert timed["counts"]["table_turns"] == 0 and timed["index_s"] == 0 and len(timed["operations"]) == 1
 
 
+def _cuts(text: str):
+    return [(m.kind, round(m.length, 3), m.feed) for m in parse(text).steps if isinstance(m, Move)]
+
+
+def test_a_safety_line_that_cancels_the_work_plane_still_sets_its_units_and_modes():
+    """A post writes G69 on its safety line, beside the units and the modes: only the G69 is the work plane's."""
+    body = "T1 M06\nS1000 M03\nG00 X0 Y0 Z1.\nG01 Z-1. F10.\nG01 X4.\nM30\n%\n"
+    plain = _cuts("%\nO0001 (INCH)\nG20 G17 G40 G49 G80 G90\n" + body)
+    assert plain == [("rapid", 25.4, None), ("feed", 50.8, 254.0), ("feed", 101.6, 254.0)]
+    assert _cuts("%\nO0001 (INCH)\nG20 G17 G40 G49 G69 G80 G90\n" + body) == plain
+
+
+def test_a_mode_set_beside_a_work_plane_word_is_kept():
+    """G91 on a line with G69: the moves after it are incremental."""
+    text = "%\nO0001 (STEPS)\nG21 G90\nT1 M06\nS1000 M03\nG00 X0 Y0 Z10.\nG91 G69\nG01 X10. F100\nG01 X10.\nM30\n%\n"
+    assert [length for kind, length, _ in _cuts(text) if kind == "feed"] == [10.0, 10.0]
+
+
+def test_a_move_on_the_line_that_turns_the_table_is_read_and_the_planes_own_values_are_not():
+    """G68.2's X Y Z I J K are the plane's, never a place to go to; a move written beside G53.1 or G69 is a move."""
+    head = "%\nO0001 (ANOTHER POST)\nG21 G90\nT1 M06\nS1000 M03\nG00 X0 Y0 Z50.\n"
+    called = parse(head + "G68.2 P1 Q123 X100. Y0 Z0 I0 J90. K0\nG53.1 P1\nG01 X10. F100\nM30\n%\n")
+    assert [(m.kind, m.length) for m in called.steps if isinstance(m, Move)] == [("rapid", 50.0), ("feed", 10.0)]
+    assert [e.kind for e in called.steps if isinstance(e, Event) and e.kind == "index"] == ["index"]
+    beside = parse(head + "G68.2 X100. Y0 Z0 I0 J90. K0\nG53.1 G00 X20.\nG69 G00 Z80.\nM30\n%\n")
+    assert [(m.kind, m.length) for m in beside.steps if isinstance(m, Move)] == [("rapid", 50.0), ("rapid", 20.0), ("rapid", 30.0)]
+
+
 # ------------------------------------------------------------------------------------------------------------------ the routes
 
 class TestSetupRoutes:
@@ -394,6 +422,9 @@ class TestSetupRoutes:
         assert self._send(client, "/cam/setup-times", block["programs"], machines=negative).status_code == 422
         assert self._send(client, "/cam/setup-times", block["programs"], machines=[{"key": "a", "limits": self.LIMITS, "setups": one}],
                           stated="[1]").status_code == 422
+        # What is stated of an operation is an object: a list of anything else is refused, not an internal error.
+        words = [["Rough Milling"] * len(p["operations"]) for p in block["programs"]]
+        assert self._send(client, "/cam/setup-programs", block["programs"], setups=one, stated=words).status_code == 422
         shop = [{"gcode": "%\nO0001 (SHOP PROGRAM)\nG21 G90\nT1 M06\nG01 X10 F100\nM30\n%\n", "operations": None}]
         refused = self._send(client, "/cam/setup-programs", shop, setups=[[0]])
         assert refused.status_code == 422 and "model frame" in refused.json()["detail"]

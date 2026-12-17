@@ -105,6 +105,19 @@ UNREAD_MOTION = {
 
 _FRAME = re.compile(r"MODEL FRAME((?:\s+[-+]?\d+(?:\.\d*)?(?:[eE][-+]?\d+)?){12})")
 _PLANE_CALL = re.compile(r"G(?:68\.2|53\.1|69)(?![\d.])")
+# A G68.2 line's own values: the plane's zero (X Y Z), its vectors or angles (I J K R) and which way it is stated (P Q). G53.1 may
+# carry a P (which of two ways the table turns to the plane).
+_PLANE_VALUE = {"G68.2": re.compile(r"[XYZIJKPQR]\s*[-+]?(?:\d+\.?\d*|\.\d+)"), "G53.1": re.compile(r"P\s*[-+]?(?:\d+\.?\d*|\.\d+)")}
+
+
+def _without_plane_call(line: str) -> str:
+    """A line without its work-plane call: the call's word and the values that are the call's own. What else the line says stays
+    (a safety line's G20, G80 and G90 beside its G69), to be read as on any other line."""
+    upper = line.upper()
+    for word, values in _PLANE_VALUE.items():
+        if word in upper:
+            upper = values.sub(" ", upper)
+    return _PLANE_CALL.sub(" ", upper).strip()
 
 
 def plane_frame(comments: List[str]) -> Optional[Tuple[float, ...]]:
@@ -372,7 +385,8 @@ def parse(text: str, kind: str = "mill", peck_clearance_mm: float = 0.5, tapping
         if re.match(r"^O\d", line.strip().upper()):
             prog.planes[0] = plane_frame(comments)
         # A work-plane call (G68.2, G53.1, G69) is no move, and its comments name the plane, not an operation. G68.2 states the
-        # plane (its X Y Z I J K are the plane's, not a position to go to); G53.1 turns the table to it.
+        # plane (its X Y Z I J K are the plane's, not a position to go to); G53.1 turns the table to it. Only the call is taken
+        # out of the line: a post's safety line holds G69 beside the units and the modes, and those are read as ever.
         elif _PLANE_CALL.search(line.upper()):
             upper = line.upper()
             if "G68.2" in upper:
@@ -380,8 +394,10 @@ def parse(text: str, kind: str = "mill", peck_clearance_mm: float = 0.5, tapping
             if "G53.1" in upper:
                 turn_to(s.called, n)
                 s.called = None
-            prog.blocks += 1
-            continue
+            line = _without_plane_call(line)
+            if not line:
+                prog.blocks += 1
+                continue
         else:
             pending_comments.extend(c.strip() for c in comments if c.strip())
         code = line.upper().strip()

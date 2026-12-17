@@ -1248,8 +1248,9 @@ async def _side_programs(programs: List[UploadFile], stated: str) -> List[Dict[s
         raise HTTPException(status_code=422, detail=f"programs: 1 to {NC_SETUP_MAX_SIDES} side programs")
     try:
         said = _json.loads(stated) if stated else [None] * len(programs)
-        if not isinstance(said, list) or len(said) != len(programs) or any(x is not None and not isinstance(x, list) for x in said):
-            raise ValueError("not a list for each program")
+        if (not isinstance(said, list) or len(said) != len(programs)
+                or any(x is not None and (not isinstance(x, list) or any(not isinstance(o, dict) for o in x)) for x in said)):
+            raise ValueError("not a list of operations for each program")
     except Exception:
         raise HTTPException(status_code=422, detail="stated: a JSON list with, for each program in order, its operations or null")
     sides = []
