@@ -20,6 +20,9 @@ export interface NcOperation {
   holes?: number;
   /** The setup it is cut in: set on the operations of all the part's setups listed together (allSetups), absent on one program's. */
   setup?: string;
+  /** In a setup's program: the seconds the table takes to turn to this operation's side, and the side of the part it is cut on. */
+  indexS?: number;
+  side?: string;
   /**
    * The feed (mm/min) and spindle speed (rpm) it cuts most of its length at, as its program writes them (nc-time-4 on): what it runs
    * at, where the tool sheet gives the tool's base data. Null with no cut; absent from a program timed before.
@@ -40,10 +43,12 @@ export interface NcTime {
   toolChangeS: number;
   dwellS: number;
   spindleS: number;
+  /** The table's turns between the sides of a setup (nc-time-5 on); absent from a program timed before. */
+  indexS?: number;
   nominalS: number;
   cuttingMm: number;
   rapidMm: number;
-  counts: { blocks: number; moves: number; arcs: number; toolChanges: number; holes: number };
+  counts: { blocks: number; moves: number; arcs: number; toolChanges: number; holes: number; tableTurns?: number };
   operations: NcOperation[];
   assumptions: string[];
   warnings: NcWarning[];
@@ -80,6 +85,8 @@ export interface NcGenerated {
   warnings: string[];
   /** "drawing": planned from the 2D drawing of a part with no 3D model, an estimate whose feature positions are assumed. Absent: from the model. */
   source?: 'drawing';
+  /** On a machine's setup (NcSetup): the sides of the part cut in it. */
+  sides?: number;
 }
 
 /** The file-name prefix of programs generated from the model (backend GENERATED_PREFIX). */
@@ -114,6 +121,24 @@ export function generatedTotal(programs: readonly NcProgram[]): { setups: number
   };
 }
 
+/** Whether what is listed is a machine's setup (NcSetup), not a kept program. */
+export const isSetup = (p: NcProgram): p is NcSetup => typeof (p as Partial<NcSetup>).number === 'number' && Array.isArray((p as Partial<NcSetup>).sides);
+
+/**
+ * What the part's setups on its machine follow: the kept programs, the route's machines and the route's setup plan. Another plan or
+ * another machine is another key, so the setups are read anew; every place that reads them (the CAM tab, a cost line's own run) uses
+ * this one key, so they are read once.
+ */
+export function setupsFollow(
+  kept: readonly Pick<NcProgram, 'id'>[] | null | undefined, routeMachines: readonly { label: string }[] | null | undefined, plan: CamSetupPlan | null | undefined,
+): string {
+  return `${(kept ?? []).map((p) => p.id.slice(0, 8)).join('')}|${(routeMachines ?? []).map((m) => m.label).join('+')}|${(plan?.setups ?? []).map((x) => x.sides.toString()).join(',')}`;
+}
+
+/** Whether the part has a mill plan from its 3D model, which a mill runs in setups (the shop's own programs and a drawing's are run as they are). */
+export const hasModelMillPlan = (kept: readonly NcProgram[] | null | undefined): boolean =>
+  !!kept && kept.some((p) => p.kind === 'mill' && !!p.result.generated && p.result.generated.source !== 'drawing');
+
 /** One of the part's generated setups as allSetups lists it: its program, its title, and where its operations start in the joined list. */
 export interface SetupEntry {
   program: NcProgram;
@@ -136,7 +161,7 @@ export function allSetups(programs: readonly NcProgram[], routeMachines?: readon
   const operations: NcOperation[] = [];
   const tools = new Map<number, NcGenerated['tools'][number]>();
   for (const p of generated) {
-    const title = programOnRoute(p.result.generated?.setup ?? p.fileName, routeMachines).title;
+    const title = isSetup(p) ? setupTitle(p.number, p.of) : programOnRoute(p.result.generated?.setup ?? p.fileName, routeMachines).title;
     const ops = new Map<number, number>();
     for (const o of p.result.operations) {
       ops.set(o.index, operations.length);
@@ -145,9 +170,11 @@ export function allSetups(programs: readonly NcProgram[], routeMachines?: readon
     for (const t of p.result.generated?.tools ?? []) if (!tools.has(t.number)) tools.set(t.number, t);
     setups.push({ program: p, title, ops });
   }
-  const sum = (key: 'totalS' | 'cuttingS' | 'rapidS' | 'toolChangeS' | 'dwellS' | 'spindleS' | 'nominalS' | 'cuttingMm' | 'rapidMm') =>
-    generated.reduce((n, p) => n + (p.result[key] || 0), 0);
-  const count = (key: keyof NcTime['counts']) => generated.reduce((n, p) => n + (p.result.counts[key] || 0), 0);
+  const sum = (key: 'totalS' | 'cuttingS' | 'rapidS' | 'toolChangeS' | 'dwellS' | 'spindleS' | 'indexS' | 'nominalS' | 'cuttingMm' | 'rapidMm') =>
+    generated.reduce((n, p) => n + (p.result[key] ?? 0), 0);
+  const count = (key: keyof NcTime['counts']) => generated.reduce((n, p) => n + (p.result.counts[key] ?? 0), 0);
+  // The table's turns are stated only where a program has them timed (a machine's setups): absent otherwise, not zero.
+  const turns = generated.some((p) => p.result.indexS !== undefined);
   const unique = (lists: readonly (readonly string[])[]) => [...new Set(lists.flat())];
   return {
     setups,
@@ -156,8 +183,11 @@ export function allSetups(programs: readonly NcProgram[], routeMachines?: readon
       complete: generated.every((p) => p.result.complete),
       units: first.units,
       totalS: sum('totalS'), cuttingS: sum('cuttingS'), rapidS: sum('rapidS'), toolChangeS: sum('toolChangeS'), dwellS: sum('dwellS'),
-      spindleS: sum('spindleS'), nominalS: sum('nominalS'), cuttingMm: sum('cuttingMm'), rapidMm: sum('rapidMm'),
-      counts: { blocks: count('blocks'), moves: count('moves'), arcs: count('arcs'), toolChanges: count('toolChanges'), holes: count('holes') },
+      spindleS: sum('spindleS'), ...(turns ? { indexS: sum('indexS') } : {}), nominalS: sum('nominalS'), cuttingMm: sum('cuttingMm'), rapidMm: sum('rapidMm'),
+      counts: {
+        blocks: count('blocks'), moves: count('moves'), arcs: count('arcs'), toolChanges: count('toolChanges'), holes: count('holes'),
+        ...(turns ? { tableTurns: count('tableTurns') } : {}),
+      },
       operations,
       assumptions: unique(generated.map((p) => p.result.assumptions)),
       warnings: generated.flatMap((p) => p.result.warnings),
@@ -173,6 +203,76 @@ export function allSetups(programs: readonly NcProgram[], routeMachines?: readon
     },
   };
 }
+
+/**
+ * A mill's setups for the part as its cost plans them from the machine's own axes (the cost summary's setupsByMachine[].plan, backend
+ * setup-axis-rule.ts planSetups): each clamping with the generated programs run in it. A generated program cuts the part from one side (a
+ * work plane); a setup holds the work planes its machine reaches in one clamping, so their operations are that setup's.
+ */
+export interface CamSetupPlan {
+  /** Where the sides were read from: the part's generated programs, or its features' tool axes (then no program is named). */
+  from: 'cam' | 'features';
+  setups: { sides: number; programs: string[]; oblique: boolean }[];
+  /** Why there are that many setups, in words. */
+  basis: string;
+  /** What was taken of the machine that its record does not state; null when nothing was. */
+  assumed: string | null;
+  maxTiltDeg: number | null;
+}
+
+/** The plan among a route's machines that names the part's generated programs, or null: nothing is then said of setups from the programs. */
+export function camPlanOf(machines: readonly { plan?: CamSetupPlan | null }[] | null | undefined): CamSetupPlan | null {
+  return (machines ?? []).map((m) => m.plan).find((plan): plan is CamSetupPlan => plan?.from === 'cam') ?? null;
+}
+
+/** A work plane's name: its program's without the number it was generated under ("SETUP 7 - INDEXED, TILTED 90.0 DEG" is "INDEXED, TILTED 90.0 DEG"). */
+export function workPlaneName(title: string): string {
+  return title.replace(/^(?:.*\b)?SETUP \d+\s*-\s*/i, '').trim() || title;
+}
+
+/**
+ * One setup of the part on its machine (backend NcSetupView): the one program the machine runs in that clamping, written from the sides
+ * the part is planned from, with all their operations in the order they run. It is shown as a program is; it is no kept program, and
+ * `id` is its place among the setups ("setup-1").
+ */
+export interface NcSetup extends NcProgram {
+  number: number;
+  of: number;
+  /** The sides of the part it cuts: the planned programs it is written from. */
+  sides: { programId: string; fileName: string; name: string }[];
+}
+
+/** One setup of the machine as the CAM tab lists it. */
+export interface SetupGroup {
+  /** What plays the setup alone: its own id among the part's setups. */
+  id: string;
+  /** The setup's number on its machine, from 1. */
+  index: number;
+  /** Held on an angle fixture, as the cost's plan of the same setups says. */
+  oblique: boolean;
+  /** The sides of the part cut in it. */
+  sides: number;
+  /** The setup as one job: its own program's result, as the engine timed it. */
+  job: { result: NcTime; setups: SetupEntry[] };
+}
+
+/**
+ * The machine's setups as the CAM tab lists them, in the order they are run. `plan`: the cost's plan of the same machine, which says
+ * which setups stand on an angle fixture; it is read only when it is of as many setups.
+ */
+export function setupJobs(setups: readonly NcSetup[], plan?: CamSetupPlan | null): SetupGroup[] {
+  const same = plan?.setups.length === setups.length ? plan : null;
+  return [...setups].sort((a, b) => a.number - b.number).map((setup) => ({
+    id: setup.id,
+    index: setup.number,
+    oblique: same?.setups[setup.number - 1]?.oblique ?? false,
+    sides: setup.sides.length,
+    job: { result: setup.result, setups: [{ program: setup, title: setupTitle(setup.number, setup.of), ops: new Map(setup.result.operations.map((o) => [o.index, o.index])) }] },
+  }));
+}
+
+/** A setup's name among the machine's setups ("Setup 1 of 2"). */
+export const setupTitle = (number: number, of: number): string => `Setup ${number.toString()} of ${of.toString()}`;
 
 /**
  * The toolpaths of all the setups as one, played one setup after another in machine time: each setup's runs start where the one before

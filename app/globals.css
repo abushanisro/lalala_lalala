@@ -522,8 +522,9 @@
     --popover: 0 0% 100%;
     --popover-foreground: 216 50% 12%;
 
-    /* #0d9488, the brand's darker teal: white labels on it stay readable */
-    --primary: 175 84% 32%;
+    /* #0f766e, brand-700. White labels on it are 5.5:1, and it is 4.8:1 or more as small text on white, the canvas and its own tints
+       (WCAG 2.2 asks 4.5:1). brand-600 (#0d9488), used here before, was 3.7:1 and 3.3:1 on hover. */
+    --primary: 175 77% 26%;
     --primary-foreground: 0 0% 100%;
 
     --secondary: 220 16% 95%;
@@ -540,19 +541,19 @@
 
     --border: 220 14% 90%;             /* soft hairline on white */
     --input: 220 13% 85%;
-    --ring: 173 66% 50%;
+    --ring: 175 77% 26%;               /* a focus ring is 3:1 or more against the page: the bright teal was 1.9:1 */
 
     --chart-1: 175 84% 32%;
     --chart-2: 173 66% 50%;
 
     --sidebar-background: 0 0% 100%;
     --sidebar-foreground: 216 50% 12%;
-    --sidebar-primary: 175 84% 32%;
+    --sidebar-primary: 175 77% 26%;
     --sidebar-primary-foreground: 0 0% 100%;
     --sidebar-accent: 220 16% 94%;
     --sidebar-accent-foreground: 216 50% 12%;
     --sidebar-border: 220 14% 90%;
-    --sidebar-ring: 173 66% 50%;
+    --sidebar-ring: 175 77% 26%;
 
     --shadow-sm: 0 1px 2px 0 rgba(0, 0, 0, 0.05);
     --shadow-md: 0 2px 16px rgba(0, 0, 0, 0.07);

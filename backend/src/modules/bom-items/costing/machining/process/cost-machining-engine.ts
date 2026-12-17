@@ -1,7 +1,7 @@
 import { latheMillingLines, milledFeatureRows, type LatheMillingOp } from './lathe-milling';
 import { prefixTrace, sumRuns, traceCalc, traceHasAssumption, traceInput } from './machining-trace';
 import { measuredFromDrawing } from '../../shared/core/measured-from-drawing';
-import { clampingsOnMill, type MillClampings, type SetupApproach } from '../setup-axis-rule';
+import { planSetups, type MillClampings, type SetupApproach, type SetupPlan } from '../setup-axis-rule';
 import { nominalThreadDiameterMm, unifiedThreadSize } from '../thread-size';
 import { cylindersToTurn, cylindersToTurnFromBlank, ringLabel, type BlankTurningStock, type TurnedCylinder, type TurnedRing } from './turned-diameters';
 import { selectWorkholding, type WorkholdingReference, type WorkholdingSelection } from '../workholding/workholding-selection';
@@ -22,7 +22,7 @@ import type { MachineCapability } from '../../shared/capability/machine-selectio
 import { liveToolingVerdict, type LiveToolWork } from '../capability/live-tooling';
 import type { MHRRateInput } from '../../shared/core/cost-engine';
 import { computeSustainability } from '../../shared/core/cost-engine';
-import type { CalculationTraceStep, CostSummaryDto, FeatureOp, ProcessLineCost, SourceRef } from '../../../dto/cost-breakdown.dto';
+import type { CalculationTraceStep, CostSummaryDto, FeatureOp, MachineSetupPlan, ProcessLineCost, SourceRef } from '../../../dto/cost-breakdown.dto';
 import type { MachiningCapabilityRules } from '../capability-rules';
 import { surfaceGrindTime, traverseGrindTime, type GrindingCamRules } from '../operation/grinding-time';
 import { MACHINING_REFERENCE_DOMAIN, variableSeed } from '../calculators/machining-source-refs';
@@ -33,8 +33,6 @@ import { cutterRunSeeds, finishingTableSeed, meanStockDepthSeed, removalRateSeed
 import type { TurnedGroove } from '../operation/turned-grooves';
 import { timeOperations } from '../operation/time-operations';
 import { runMachiningCalculator, runPlanned, type CalcRun, type CalcSeed, type MachiningCalculators, type PlannedRun } from '../calculators/machining-calculator';
-import { camToolWearOf, toolWearOf, toolWearTotal, type CamToolCut, type MachiningToolUse, type ToolWearContext, type ToolWearJob } from '../tooling/tool-wear';
-import { NO_TOOL_DATA } from '../tooling/tool-wear-operations';
 import { CURRENCY_SYMBOLS } from '../../shared/core/default-rates.constants';
 import { calculationRef, inputStep, resultStep, seedStep } from '../calculators/machining-source-refs';
 import { calculatorDefaultSeed, type ReferenceCalcRun } from '../../shared/calculators/reference-calculator';
@@ -45,7 +43,7 @@ import {
   groovingLookupSeeds, rechuckLookupSeeds, wireEdmLookupSeeds, type LookupSeeds, type KeywayBroachReference, type SurfaceGrindingParams, type HobbingReference, type RotaryBroachReference,
 } from '../calculators/machining-lookup-seeds';
 import { rememberedMaterialClass } from '../material-class';
-import { LATHE_CAM_LINES, type CamOperation, type CamTime, type LatheCamLine, type LatheCamTime } from '../../cam/cam-time';
+import { LATHE_CAM_LINES, type CamCatalogOperation, type CamOperation, type CamTime, type LatheCamLine, type LatheCamTime } from '../../cam/cam-time';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -143,11 +141,6 @@ export interface MachiningCostInput {
   tappingRate: MHRRateInput;
   deburrRate: MHRRateInput;
   inspectionRate: MHRRateInput; // CMM / inspection station — carries amortized MHR when a DB record exists
-  /**
-   * The XRF analyzer that checks each raw material lot's composition (class xrf_analyzer, migration 1145): the RM Composition Analysis
-   * line. Absent: a caller that quotes no raw material lot of its own (a sheet metal part's inspection), and no such line.
-   */
-  xrfRate?: MHRRateInput;
   // Surface treatment callout from the drawing / coating field ("Type III Hardcoat
   // Black Anodize"); null when the part has none.
   surfaceTreatment: string | null;
@@ -231,12 +224,12 @@ export interface MachiningCostInput {
    * derived, costed as one setup). Unset = the caller does not price it (no line).
    */
   partSetup?: {
-    loadTable: any[] | null; adjustmentFactor: number | null; repetitions: number | null; setups: number | null;
+    loadTable: any[] | null; setups: number | null;
     /**
      * The approach directions this machine is given to cut along (setup-axis-rule.ts partSetups), with the angle within which two
-     * directions are one. A mill's clampings are read from them by its own axes (clampingsOnMill): a 3 axis mill clamps once per side,
-     * a 4 axis mill once for all the sides square to its rotary axis, a 5 axis mill once or twice. Absent, or on a machine the rule
-     * does not rank: `setups` is the number of clampings.
+     * directions are one. A mill's setups are planned from them by its own axes (planSetups): a 3 axis mill clamps once per side, a
+     * 4 axis mill once for all the sides square to its rotary axis, a 5 axis mill once for every side within its tilt of the side it
+     * is held on. Absent, or on a machine the rule does not rank: `setups` is the number of clampings.
      */
     approaches?: readonly SetupApproach[] | null; angleToleranceDeg?: number | null;
     /**
@@ -703,8 +696,6 @@ interface DrillCycle {
   lookups: CalcRun['lookups'];
   /** The calculator's outputs (its Tool Cost per Part, INR, among them); absent when it did not run. */
   outputs?: Record<string, number>;
-  /** The tool the run is cut with, as the job its wear is costed from; none for a run that was not timed. */
-  toolJobs?: ToolWearJob[];
 }
 
 /**
@@ -734,7 +725,7 @@ export function workbookCycle(
 ): DrillCycle {
   const lookup = workbookSeeds(workbook, operation, null, matClass, seeds);
   const plan: PlannedRun = { operation, seeds: { ...seeds, ...lookup.seeds }, ...(lookup.missing.length > 0 ? { lookupMissing: lookup.missing } : {}) };
-  return cycleOf(runPlanned(calculators, plan, machine), plan, calculators);
+  return cycleOf(runPlanned(calculators, plan, machine), plan);
 }
 
 /** The largest hole the workbook's drills reach for the material (its drilling table's top band); null when it has none for it. */
@@ -789,31 +780,11 @@ export function computeBoreCycle(
 }
 
 /** A planned run's result as a hole cycle: its time, steps, missing inputs and calculator, with the plan to time it again. */
-function cycleOf(run: ReferenceCalcRun, plan: PlannedRun, calculators: MachiningCalculators | null | undefined): DrillCycle {
+function cycleOf(run: ReferenceCalcRun, plan: PlannedRun): DrillCycle {
   return {
     sec: run.sec, trace: run.trace, missing: run.missing, calculatorId: run.calculatorId, calculatorVersion: run.calculatorVersion, lookups: run.lookups, plan,
-    outputs: run.outputs, toolJobs: toolJobsOf(plan.calculators ?? calculators, plan.operation, run, plan.label),
+    outputs: run.outputs,
   };
-}
-
-/**
- * The tool a timing run is cut with, as the job its wear is costed from (tooling/tool-wear.ts): the run itself, under the name of the
- * calculator that timed it. None for a run that was not timed, or of no calculator.
- */
-export function toolJobsOf(
-  calculators: MachiningCalculators | null | undefined, operation: string, run: CalcRun & { outputs?: Record<string, number>; inputs?: Record<string, number> },
-  label?: string | null, featureIds?: readonly string[],
-): ToolWearJob[] {
-  const calculator = calculators?.[operation]?.name;
-  if (!calculator || run.sec == null || !run.outputs) return [];
-  const timed = { sec: run.sec, trace: run.trace, outputs: run.outputs, ...(run.inputs ? { inputs: run.inputs } : {}) };
-  return [{ calculator, operation, run: timed, ...(label ? { label } : {}), ...(featureIds?.length ? { featureIds } : {}) }];
-}
-
-/** A group's tool jobs under the group's own name, with the features it cuts. */
-function namedJobs(jobs: readonly ToolWearJob[] | undefined, label: string, occurrences?: readonly FeatureOccurrenceRef[]): ToolWearJob[] {
-  const featureIds = [...new Set((occurrences ?? []).map((o) => o.featureId))];
-  return (jobs ?? []).map((job) => ({ ...job, label, ...(featureIds.length > 0 ? { featureIds } : {}) }));
 }
 
 /** The hole open in an end of the piece when it is faced: the facing tool travels from the outside to it, not to the centre. */
@@ -899,7 +870,7 @@ function drillHoleGroups(
   workbook: MachiningWorkbookInput | null | undefined,
   calculators: MachiningCalculators | null | undefined,
   machine: Record<string, CalcSeed>,
-): { min: number; trace: CalculationTraceStep[]; missing: string[]; calculatorId: string | null; calculatorVersion: number | null; lookups: CalcRun['lookups']; toolJobs: ToolWearJob[]; oversize: HoleGroup[]; largestDrillMm: number | null; rows: FeatureOp[] } {
+): { min: number; trace: CalculationTraceStep[]; missing: string[]; calculatorId: string | null; calculatorVersion: number | null; lookups: CalcRun['lookups']; oversize: HoleGroup[]; largestDrillMm: number | null; rows: FeatureOp[] } {
   const trace: CalculationTraceStep[] = [];
   // One row per hole size drilled, naming the holes and lighting exactly them (the line's breakdown in the process tree and the feature card).
   const rows: FeatureOp[] = [];
@@ -910,17 +881,15 @@ function drillHoleGroups(
   let calculatorVersion: number | null = null;
   const largest = largestDrillMm(workbook, detectMaterialClass(materialGrade ?? null));
   const oversize = largest == null ? [] : holeGroups.filter((g) => g.diameter_mm > largest);
-  const toolJobs: ToolWearJob[] = [];
   if (holeGroups.length === 0) {
     if (holeCount > 0) missing.push(`per-diameter CAD hole data (${holeCount} hole${holeCount === 1 ? '' : 's'} counted, no diameters/depths)`);
-    return { min: 0, trace, missing, calculatorId, calculatorVersion, lookups, toolJobs, oversize, largestDrillMm: largest, rows };
+    return { min: 0, trace, missing, calculatorId, calculatorVersion, lookups, oversize, largestDrillMm: largest, rows };
   }
   const multi = holeGroups.length > 1;
   for (const g of holeGroups) {
     // A hole the drills do not reach is drilled at the largest of them (and bored to size on its own line).
     const drillMm = oversize.includes(g) ? largest! : g.diameter_mm;
     const cycle = computeDrillCycle(drillMm, materialGrade, g.depth_mm, workbook, calculators, g.count, g.occurrences, machine);
-    toolJobs.push(...namedJobs(cycle.toolJobs, `Ø${drillMm} mm ×${g.count}`, g.occurrences));
     calculatorId = cycle.calculatorId ?? calculatorId;
     calculatorVersion = cycle.calculatorVersion ?? calculatorVersion;
     Object.assign(lookups, cycle.lookups);
@@ -939,14 +908,14 @@ function drillHoleGroups(
     }
   }
   if (multi && trace.length > 0) trace.push(traceCalc('Drilling cycle time', totalSec, 's', 'Sum of every hole-diameter group Cycle Time'));
-  return { min: totalSec / 60, trace, missing, calculatorId, calculatorVersion, lookups, toolJobs, oversize, largestDrillMm: largest, rows };
+  return { min: totalSec / 60, trace, missing, calculatorId, calculatorVersion, lookups, oversize, largestDrillMm: largest, rows };
 }
 
 /** The holes the drills do not reach, bored from the largest drill to size (Internal Boring on a lathe, Boring on a mill): one run per diameter. */
 function boreHoleGroups(
   operation: 'ID Turning' | 'Boring', groups: readonly (HoleGroup & { fromBlank?: { source: string; stockMm: number } })[], largestDrillMm: number | null, matClass: MaterialClass,
   workbook: MachiningWorkbookInput | null | undefined, calculators: MachiningCalculators | null | undefined, machine: Record<string, CalcSeed>,
-): { run: CalcRun; rows: FeatureOp[]; toolJobs: ToolWearJob[] } {
+): { run: CalcRun; rows: FeatureOp[] } {
   // A hole the blank carries is bored from the blank's own bore; any other from the largest drill's hole.
   const runs = groups.map((g) => ({
     g,
@@ -956,13 +925,12 @@ function boreHoleGroups(
     ),
   }));
   const summed = sumRuns(runs.map(({ g, cycle }) => ({ label: `Ø${g.diameter_mm} mm`, run: cycle })), `${operation} cycle time`);
-  const toolJobs = runs.flatMap(({ g, cycle }) => namedJobs(cycle.toolJobs, `Ø${g.diameter_mm} mm ×${g.count}`, g.occurrences));
   const rows: FeatureOp[] = runs.filter(({ cycle }) => cycle.sec != null && cycle.sec > 0).map(({ g, cycle }) => ({
     name: `${operation} // Hole Ø${g.diameter_mm} mm ×${g.count}`, timeSec: cycle.sec!, featureType: 'boring', count: g.count,
     ...((g.occurrences ?? []).length > 0
       ? { featureIds: [...new Set(g.occurrences!.map((o) => o.featureId))], occurrenceRefs: g.occurrences!.map((o) => ({ ...o })) } : {}),
   }));
-  return { run: summed, rows, toolJobs };
+  return { run: summed, rows };
 }
 
 // Same disclosed depth-to-diameter assumption as drilling (DRILL_DEPTH_TO_DIAMETER_RATIO)
@@ -1605,13 +1573,36 @@ function sidesToCut(input: MachiningCostInput): { approaches: readonly SetupAppr
 }
 
 /**
- * The clampings this mill needs for the part, read from the sides it is cut from (sidesToCut) and its own axes (setup-axis-rule.ts
- * clampingsOnMill). Null when they are not known or the machine is not a mill the rule ranks: SETUP_COUNT and `partSetup.setups` stand.
+ * This mill's setups for the part, planned from the sides it is cut from (sidesToCut) and the machine's own axes: its class and, on a
+ * 5 axis mill, the tilt its record states (setup-axis-rule.ts planSetups). Null when the sides are not known or the machine is not a
+ * mill the rule ranks: SETUP_COUNT and `partSetup.setups` stand.
  */
-function millClampings(input: MachiningCostInput, machineClass: string): MillClampings | null {
+function millSetupPlan(input: MachiningCostInput, rate: MHRRateInput): { plan: SetupPlan; sides: NonNullable<ReturnType<typeof sidesToCut>> } | null {
   const sides = sidesToCut(input);
-  return sides ? clampingsOnMill(sides.approaches, machineClass, input.partSetup?.angleToleranceDeg ?? 0) : null;
+  const plan = sides ? planSetups(sides.approaches, rate.machineClass, input.partSetup?.angleToleranceDeg ?? 0, { maxTiltDeg: rate.maxTiltDeg }) : null;
+  return sides && plan ? { plan, sides } : null;
 }
+
+/** The plan as the route states it: each setup with the generated programs run in it (when the sides are the CAM programs'). */
+function setupPlanOf(planned: NonNullable<ReturnType<typeof millSetupPlan>>, rate: MHRRateInput): MachineSetupPlan {
+  const { plan, sides } = planned;
+  const programOf = (at: number): string | null => (sides.approaches[at] as { program?: string } | undefined)?.program ?? null;
+  return {
+    from: sides.from,
+    setups: plan.setups.map((s) => ({
+      sides: s.planes.length, oblique: s.oblique,
+      programs: s.planes.map(programOf).filter((name): name is string => name !== null),
+    })),
+    basis: plan.basis,
+    assumed: plan.assumed,
+    maxTiltDeg: rate.maxTiltDeg ?? null,
+  };
+}
+
+/** The clampings of a plan and why, with what was taken of the machine said after the reason. */
+const clampingsOf = (plan: SetupPlan): MillClampings => (
+  { clampings: plan.setups.length, basis: plan.assumed ? `${plan.basis} (${plan.assumed})` : plan.basis }
+);
 
 export function componentLoadRow(rows: any[] | null | undefined, weightKg: number, maxDimMm: number): any | null {
   return [...(rows ?? [])]
@@ -1620,9 +1611,40 @@ export function componentLoadRow(rows: any[] | null | undefined, weightKg: numbe
 }
 
 /**
- * The time the operator spends on each part at the machine besides cutting: loading the stock, unloading the part,
- * and turning it over between setups (the "Part Setup" calculator). Billed at the machine's rate, in its setup.
- * The row is chosen by the stock weight, the heavier of what is loaded and unloaded.
+ * A Part Setup line's steps (owner decisions 2026-12-16 and 2026-12-17): the setups the machine needs, the average time one takes, and
+ * their product. The average is one handling of the piece (the reference's loading table, by the piece's weight and size) and, each
+ * setup, clamping it, unclamping it and blowing the chips off the workholder (the machining centre's own three times). The
+ * reference calculator's arithmetic (a load, an unload and a turn-over counted apart, an adjustment factor, repetitions) is not used.
+ *
+ * A value that is not on file is not assumed: the line is then not priced and its gap names what is missing.
+ */
+function partSetupSteps(
+  setups: CalcSeed, handling: CalcSeed | null, each: readonly { name: string; seed: CalcSeed | null }[], sized: string | null,
+): { steps: CalculationTraceStep[]; sec: number | null; missing: string[] } {
+  const counted = seedStep('Setups', null, setups);
+  const parts = [{ name: 'Handling Time', seed: handling }, ...each];
+  const missing = parts.flatMap((p) => (p.seed ? [] : [p.name]));
+  if (missing.length > 0 || !(setups.value > 0)) return { steps: [counted], sec: null, missing };
+  const average = parts.reduce((sum, p) => sum + (p.seed?.value ?? 0), 0);
+  const sec = setups.value * average;
+  const basis = `${sized ?? 'The piece\'s weight and size'}: one handling of the piece, and clamping it, unclamping it and blowing the workholder down, each setup`;
+  return {
+    sec, missing,
+    steps: [
+      counted,
+      inputStep('Average Time per Setup', 's', average, basis, calculationRef('Average Time per Setup', [
+        ...parts.flatMap((p) => (p.seed ? [seedStep(p.name, 's', p.seed)] : [])),
+        resultStep('Average Time per Setup', 's', average, parts.map((p) => `{${p.name}}`).join(' + ')),
+      ])),
+      traceCalc('Cycle Time', sec, 's', '{Setups} * {Average Time per Setup}'),
+    ],
+  };
+}
+
+/**
+ * The time the operator spends on each part at the machine besides cutting: the setups the machine needs times the average time of
+ * one (partSetupSteps). Billed at the machine's rate, in its setup. The handling row is chosen by the stock weight, the heavier of
+ * what is loaded and unloaded, and the piece's largest dimension.
  */
 function computePartSetupLine(
   input: MachiningCostInput, rate: MHRRateInput, stockWeightKg: number, warnings: string[], hostSetup: TakeMachineSetup, clamp: MillClampings | null = null,
@@ -1632,48 +1654,62 @@ function computePartSetupLine(
   const sides = sidesToCut(input);
   const maxDim = Math.max(input.maxLength, input.maxWidth, input.maxHeight);
   const row = stockWeightKg > 0 && maxDim > 0 ? componentLoadRow(ps.loadTable, stockWeightKg, maxDim) : null;
+  // How the piece is handled, by its weight and size: the reference's loading table row, in words.
+  let sized: string | null = null;
   // The setups the feature tool axes need (setup-axis-rule.ts): the features the part is cut on, as the analysis counts them.
   const setupsRef = (value: number, why: string): SourceRef => calculationRef('Setups', [
     inputStep('Feature tool axes', null, why, 'CAD: the tool axes of the part\'s machined features (setup-axis-rule.ts)'),
     resultStep('Setups', null, value, 'One setup per side the tool axes need, at least one'),
   ]);
-  // On a mill the rule ranks, the clampings its own axes need for those sides (clampingsOnMill): what the operator loads and turns over.
+  // On a mill the rule ranks, the clampings its own axes need for those sides (planSetups): what the operator loads and turns over.
   const clampingsRef = (found: MillClampings): SourceRef => calculationRef('Setups', [
     inputStep('Sides to cut', null, sides?.approaches.length ?? found.clampings, sides?.from === 'cam'
-      ? 'CAM: the side each of the part\'s generated setups is cut from'
+      ? 'CAM: the side each of the part\'s generated programs is cut from'
       : 'CAD: the approach directions of the part\'s machined features given to this machine (setup-axis-rule.ts)'),
     resultStep('Setups', null, found.clampings, found.basis),
   ]);
-  const seeds: Record<string, CalcSeed> = {
-    'Setups': clamp
-      ? { value: clamp.clampings, source: `${sides?.from === 'cam' ? 'CAM setups' : 'CAD'} and the machine's axes: ${clamp.basis}`, ref: clampingsRef(clamp) }
-      : ps.setups != null && ps.setups > 0
-        ? { value: ps.setups, source: 'CAD: setups the feature tool axes need', ref: setupsRef(ps.setups, `${ps.setups} side${ps.setups === 1 ? '' : 's'} to cut`) }
-        : { value: 1, source: 'Assumption: one setup (the CAD analysis carries no feature tool axes)', ref: setupsRef(1, 'none on the analysis (re-analyse the part for its tool axes)') },
-  };
+  const setups: CalcSeed = clamp
+    ? { value: clamp.clampings, source: `${sides?.from === 'cam' ? 'CAM programs' : 'CAD'} and the machine's axes: ${clamp.basis}`, ref: clampingsRef(clamp) }
+    : ps.setups != null && ps.setups > 0
+      ? { value: ps.setups, source: 'CAD: setups the feature tool axes need', ref: setupsRef(ps.setups, `${ps.setups} side${ps.setups === 1 ? '' : 's'} to cut`) }
+      : { value: 1, source: 'Assumption: one setup (the CAD analysis carries no feature tool axes)', ref: setupsRef(1, 'none on the analysis (re-analyse the part for its tool axes)') };
+  // One handling of the piece: the loading table's time for its weight and size.
+  let handling: CalcSeed | null = null;
   if (row) {
-    const src = `componentLoadTime: ${row.equipment === 'None' ? 'by hand' : row.equipment}, up to ${row.weight_kg} kg and ${row.part_max_dimension_mm} mm (stock ${r3(stockWeightKg)} kg, ${r2(maxDim)} mm)`;
     const key = { equipment: row.equipment, weight_kg: row.weight_kg, part_max_dimension_mm: row.part_max_dimension_mm };
-    const match = { table: 'componentLoadTime', row: key };
-    const loadRef = (column: string): SourceRef => ({ kind: 'lookup', domain: MACHINING_REFERENCE_DOMAIN, table: 'componentLoadTime', column, row: key });
-    seeds['Load Time'] = { value: Number(row.load_time_s), source: src, lookup: true, match, ref: loadRef('load_time_s') };
-    seeds['Unload Time'] = { value: Number(row.unload_time_s), source: src, lookup: true, match, ref: loadRef('unload_time_s') };
-    seeds['Reorientation Time'] = { value: Number(row.reorientation_time_s), source: src, lookup: true, match, ref: loadRef('reorientation_time_s') };
+    sized = `A ${r3(stockWeightKg)} kg, ${r2(maxDim)} mm piece is handled ${row.equipment === 'None' ? 'by hand' : `with ${row.equipment}`} (componentLoadTime: up to ${row.weight_kg} kg and ${row.part_max_dimension_mm} mm)`;
+    handling = {
+      value: Number(row.load_time_s), lookup: true, match: { table: 'componentLoadTime', row: key },
+      source: `componentLoadTime: ${row.equipment === 'None' ? 'by hand' : row.equipment}, up to ${row.weight_kg} kg and ${row.part_max_dimension_mm} mm (stock ${r3(stockWeightKg)} kg, ${r2(maxDim)} mm)`,
+      ref: { kind: 'lookup', domain: MACHINING_REFERENCE_DOMAIN, table: 'componentLoadTime', column: 'load_time_s', row: key },
+    };
   }
-  if (ps.adjustmentFactor != null) seeds['Adjustment Factor'] = variableSeed(ps.adjustmentFactor, 'partSetupTimeAdjustmentFactor');
-  if (ps.repetitions != null) seeds['Repetitions'] = variableSeed(ps.repetitions, 'repetitionsOfIndividualPartSetup');
   // Each setup clamps the part, unclamps it and leaves chips on the workholder: the machining centre's own times for the three.
-  if (ps.clampingSec != null) seeds['Clamping Time'] = variableSeed(ps.clampingSec, 'clampingTime');
-  if (ps.unclampingSec != null) seeds['Unclamping Time'] = variableSeed(ps.unclampingSec, 'unclampingTime');
-  if (ps.blowDownSec != null) seeds['Blow-down Time'] = variableSeed(ps.blowDownSec, 'workHolderBlowDownTime');
-  const run = runMachiningCalculator(input.machiningCalculators, 'Part Setup', seeds);
-  const extraMissing = row ? [] : [`a componentLoadTime row for a ${r3(stockWeightKg)} kg, ${r2(maxDim)} mm part`];
-  // On the part's own machine: no second setup, and the line is named for the operation, not the station.
+  const variable = (value: number | null | undefined, key: string): CalcSeed | null => (value != null ? variableSeed(value, key) : null);
+  const each = [
+    { name: 'Clamping Time', seed: variable(ps.clampingSec, 'clampingTime') },
+    { name: 'Unclamping Time', seed: variable(ps.unclampingSec, 'unclampingTime') },
+    { name: 'Blow-down Time', seed: variable(ps.blowDownSec, 'workHolderBlowDownTime') },
+  ];
+  const stated = partSetupSteps(setups, handling, each, sized);
+  const missing = stated.missing.map((name) => (name === 'Handling Time'
+    ? `a componentLoadTime row for a ${r3(stockWeightKg)} kg, ${r2(maxDim)} mm part` : `${name} (machining variables)`));
+  if (missing.length > 0) warnings.push(`Part Setup not priced — missing real input: ${missing.join('; ')}.`);
+  // On the part's own machine: no second setup (it takes that machine's, when it is its first line with a time), and the line is
+  // named for the operation, not the station.
+  const runMin = (stated.sec ?? 0) / 60;
+  const setup = hostSetup(runMin);
+  const line = withTrace(
+    makeLine('Part Setup', setup?.cost ?? 0, (runMin / 60) * rate.rate, runMin, { ...rate, hostMachineClass: rate.hostMachineClass ?? rate.machineClass },
+      input.processIdentityByMachineClass, setup?.disclosure),
+    stated.steps, missing,
+  );
+  // An assumed count of setups makes the time derived; the reference rows the average read are the line's own.
+  if (line.confidence === 'verified' && /^Assumption/.test(setups.source)) line.confidence = 'derived';
+  const read = [{ name: 'Handling Time', seed: handling }, ...each].flatMap((p) => (p.seed?.match ? [[p.name, p.seed.match] as const] : []));
+  if (read.length > 0) line.lookupMatches = Object.fromEntries(read);
   // The part is loaded and clamped whole: the step is of no one feature, and its row in the process tree lights the whole part.
-  return {
-    ...secondaryLine('Part Setup', run, { ...rate, hostMachineClass: rate.hostMachineClass ?? rate.machineClass }, input.batchSize, warnings, input.processIdentityByMachineClass, extraMissing, false, hostSetup),
-    actsOnWholePart: true,
-  };
+  return { ...line, actsOnWholePart: true };
 }
 
 function computeDeburringLine(
@@ -1785,8 +1821,6 @@ export interface MachiningWorkbookInput {
   /** The line's currency per rupee, and US dollars per rupee: the workbook prices its tools in INR. Null when the rate is not on file. */
   inrToLocal: number | null;
   inrToUsd: number | null;
-  /** What tool wear is costed from, by the minutes each tool cuts. Absent: each calculator's own workbook figure (a tool price over a life in parts), as before. */
-  tooling?: MachiningToolingInput | null;
 }
 
 /** An amount in a currency as a person reads it beside a line's total: its symbol and two places (₹9,880.12), four under one (₹0.0123). */
@@ -1794,17 +1828,6 @@ export function moneyIn(code: string, value: number): string {
   const symbol = CURRENCY_SYMBOLS[code] ?? `${code} `;
   const places = Math.abs(value) < 1 ? 4 : 2;
   return `${symbol}${value.toLocaleString('en-US', { minimumFractionDigits: places, maximumFractionDigits: places })}`;
-}
-
-/**
- * What a machined route's tool wear is costed from, by the minutes each tool cuts (tooling/tool-wear.ts): the reference tool rows and
- * the researched prices, the Tool Wear calculators, the part's material key and the costing location. The machine is each line's own.
- */
-export interface MachiningToolingInput extends Omit<ToolWearContext, 'machine'> {
-  /** The line's currency per US dollar: tool wear is costed in USD. Null when the rate is not on file. */
-  usdToLocal: number | null;
-  /** The line's currency (ISO code), the one its tool-wear note is written in. Absent: the note says US dollars. */
-  localCurrency?: string | null;
 }
 
 /**
@@ -1955,103 +1978,6 @@ function setupWithWorkholder(resolution: SetupTimeResolution, held: WorkholdingS
   return { ...resolution, setupMin: first.installMin, source: 'workholder', workholder: { name: first.workholder, table: first.installTable, machineSetupMin: resolution.setupMin } };
 }
 
-/**
- * The machine a tapping line's worn taps are replaced on. Tapping on the route's own machine is priced at that machine's rate
- * (inheritCncTappingRate), and the tap is replaced there: its record and its time to replace a worn tool are that machine's.
- */
-function tapMachine(tappingRate: MHRRateInput, host: MHRRateInput): MHRRateInput {
-  if (!tappingRate.hostMachineClass) return tappingRate;
-  return { ...tappingRate, selection: host.selection, mhrRecordId: host.mhrRecordId, wornToolChangeSec: host.wornToolChangeSec };
-}
-
-/**
- * A line's tool wear, from the tools its timing runs are cut with.
- *
- * With the tooling input, each tool's wear is costed by the minutes it cuts (toolWearOf: minutes in cut over tool life, times the cost
- * of one life, plus the time the machine stands for each worn tool), in US dollars, and the line carries the tools. A run that has no
- * cutting tool of its own (the inspection gauge), or whose tool no life is on file for (the knurling wheel), keeps the workbook's own
- * figure where its calculator still states one: a tool price over a life in parts, in rupees. Without the tooling input every run is
- * costed by that figure, as before. The wear is on the line's run and total cost in the line's currency, and in USD as its other cost.
- * A rate not on file is named, and nothing is charged at a rate of 1.
- *
- * A line timed by generated CAM programs is cut with the programs' own tools, not the calculators': each is costed for the time the
- * programs have it at feed (camToolCutsOf, camToolWearOf), and the calculators' cutting tools are left out. Only a workbook figure of a
- * run with no tool data (the knurling wheel) stays, in proportion to the line's time.
- */
-function withToolCost(
-  line: ProcessLineCost, jobs: readonly ToolWearJob[], workbook: MachiningWorkbookInput | null | undefined, rate: MHRRateInput, warnings: string[],
-  timeScale?: number,
-): ProcessLineCost {
-  const tooling = workbook?.tooling;
-  const rupeesOf = (job: ToolWearJob) => job.run.outputs['Tool Cost per Part'] ?? 0;
-  const tools: MachiningToolUse[] = [];
-  const camCuts = tooling ? camToolCutsOf(line) : null;
-  let inr = 0;
-  if (!tooling) inr = jobs.reduce((t, job) => t + rupeesOf(job), 0);
-  else {
-    const usdToLocal = tooling.usdToLocal;
-    const machine = {
-      id: machineRecordId(rate), name: rate.machineName, machineClass: rate.machineClass, wornToolChangeSec: rate.wornToolChangeSec ?? null,
-      rateUsdPerHr: usdToLocal != null && usdToLocal > 0 ? rate.rate / usdToLocal : null,
-    };
-    for (const job of jobs) {
-      const use = toolWearOf(job, { ...tooling, machine });
-      if (use === null || (use.notCosted && job.calculator in NO_TOOL_DATA && rupeesOf(job) > 0)) inr += rupeesOf(job);
-      else if (!camCuts) tools.push(use);
-    }
-    for (const cut of camCuts ?? []) {
-      const use = camToolWearOf(cut, { ...tooling, machine });
-      if (use) tools.push(use);
-    }
-  }
-  // A CAM-timed line whose programs name no tools: the calculators' tools cut for the CAM program's minutes, not their own (wear is per
-  // minute in cut). Unless the caller says, the line scales by its own minutes over the calculators' it carries.
-  const ownScale = line.camTime?.calculatorMin ? camWearScale(line.cycleTimeMin, line.camTime.calculatorMin) : 1;
-  const given = timeScale ?? ownScale;
-  const scale = Number.isFinite(given) && given > 0 ? given : 1;
-  const toolScale = camCuts ? 1 : scale;
-  const unscaled = toolWearTotal(tools);
-  const wear = { totalUsd: unscaled.totalUsd * toolScale, wearUsd: unscaled.wearUsd * toolScale, changeUsd: unscaled.changeUsd * toolScale };
-  inr *= scale;
-  const out: ProcessLineCost = tools.length > 0 ? { ...line, tools } : line;
-  let local = 0;
-  let usd = 0;
-  const said: string[] = [];
-  if (wear.totalUsd > 0) {
-    if (tooling?.usdToLocal == null) warnings.push(`${line.process}: tool wear (${wear.totalUsd.toFixed(4)} USD per part) not costed, no USD exchange rate on file.`);
-    else {
-      local += wear.totalUsd * tooling.usdToLocal;
-      usd += wear.totalUsd;
-      const costed = tools.filter((t) => !t.notCosted).length;
-      // Written in the line's own currency, the one its costs are shown in, to two places (a person reads it beside the line's total).
-      const rate = tooling.usdToLocal;
-      const inLocal = (v: number): string => moneyIn(tooling.localCurrency ?? 'USD', tooling.localCurrency ? v * rate : v);
-      said.push(`tool wear ${inLocal(wear.wearUsd)} per part (${costed} tool${costed === 1 ? '' : 's'})`);
-      if (wear.changeUsd > 0) said.push(`worn-tool changes ${inLocal(wear.changeUsd)}`);
-    }
-  }
-  if (inr > 0) {
-    if (workbook?.inrToLocal == null || workbook.inrToUsd == null) warnings.push(`${line.process}: tool cost (Rs ${inr.toFixed(2)} per part) not costed, no INR exchange rate on file.`);
-    else {
-      local += inr * workbook.inrToLocal;
-      usd += inr * workbook.inrToUsd;
-      said.push(`tool wear ${moneyIn(tooling?.localCurrency ?? 'INR', tooling?.localCurrency ? inr * workbook.inrToLocal : inr)} per part`);
-    }
-  }
-  if (!(local > 0)) return out;
-  if (camCuts && wear.totalUsd > 0) said.push('the CAM programs\' own tools, each for the time it is at feed');
-  else if (scale !== 1) said.push(`the tools' wear scaled to the CAM program's time (x${scale.toFixed(2)} of the calculators' minutes)`);
-  return {
-    ...out,
-    runCost: line.runCost + local,
-    totalCost: line.totalCost + local,
-    otherCostPerPart: local,
-    otherCostPerPartUsd: usd,
-    // Each tool's life, price and minutes in cut are the line's own tool steps; this names the charge they make.
-    otherCostDetail: said.join('; '),
-  };
-}
-
 /** The CAM operations of one line kind (milling, drilling, tapping). */
 function camOperationsOf(cam: CamTime, kind: CamOperation['line']): CamOperation[] {
   return cam.operations.filter((o) => o.line === kind);
@@ -2067,6 +1993,100 @@ function camSteps(cam: CamTime, kind: CamOperation['line'], lineMin: number, pro
   return [...steps, traceCalc(`${process} cycle time`, lineMin * 60, 's', kind === 'mill'
     ? 'The CAM programs\' milling operations, with the program time outside any operation'
     : 'The CAM programs\' operations of this line')];
+}
+
+/**
+ * The CAM operations of one line family by the catalog operation each states (cad-engine cam/catalog.py), in the order each first
+ * runs. Null unless every one of them states one: programs that state none (the shop's own, which name no catalog operation) are
+ * costed as one line of the family, as before.
+ */
+function catalogGroupsOf(cam: CamTime, kind: CamOperation['line']): { operation: CamCatalogOperation; operations: CamOperation[] }[] | null {
+  const ops = camOperationsOf(cam, kind);
+  if (ops.length === 0) return null;
+  const groups = new Map<CamCatalogOperation, CamOperation[]>();
+  for (const o of ops) {
+    if (!o.operation) return null;
+    const list = groups.get(o.operation);
+    if (list) list.push(o); else groups.set(o.operation, [o]);
+  }
+  return [...groups].map(([operation, operations]) => ({ operation, operations }));
+}
+
+/**
+ * A cost line for each catalog operation the part's CAM programs state, on the route's own machine: the operation's machine time as
+ * the programs give it, the wear of the tools its own operations cut with, and the model's faces it cuts. A line is then an operation
+ * of the machining catalog (Rough Milling, Center Drilling, ...), never a name made here.
+ *
+ * `outsideMin`: the family's program time outside any operation (start, end, the last retract), which the first line carries.
+ * `estimates`: milling the programs leave uncut that the generation estimated, each under the operation it states: in that
+ * operation's line, or a line of its own where nothing of the operation is cut. One that states none (kept before it was stated) is
+ * the first line's. The machine's setup for the batch goes to the first line that takes it (`take`), as it did.
+ */
+function catalogCamLines(args: {
+  cam: CamTime; groups: NonNullable<ReturnType<typeof catalogGroupsOf>>; outsideMin: number; estimates: CamEstimates;
+  rate: MHRRateInput; machineClass: string; input: MachiningCostInput; warnings: string[]; take: TakeMachineSetup;
+}): ProcessLineCost[] {
+  const { cam, input, rate } = args;
+  const what = cam.source === 'uploaded' ? 'the shop\'s NC program' : 'the NC program generated from the 3D model';
+  // On this machine: Machining > the mill > the operation, as Drilling and Tapping on the mill are.
+  const hosted = { ...rate, hostMachineClass: rate.hostMachineClass ?? rate.machineClass };
+  const first = args.groups[0]?.operation ?? null;
+  const cut = new Set(args.groups.map((g) => g.operation));
+  const estimatedAs = (operation: CamCatalogOperation) => args.estimates.filter((e) => (e.operation ?? first) === operation);
+  // Operations that are only estimated (nothing of them is cut) follow the ones that are cut, each once.
+  const onlyEstimated = [...new Set(args.estimates.flatMap((e) => (e.operation && !cut.has(e.operation) ? [e.operation] : [])))];
+  const lines: ProcessLineCost[] = [];
+  for (const group of [...args.groups, ...onlyEstimated.map((operation) => ({ operation, operations: [] as CamOperation[] }))]) {
+    const estimates = estimatedAs(group.operation);
+    const outsideMin = group.operation === first ? Math.max(0, args.outsideMin) : 0;
+    const cutMin = group.operations.reduce((s, o) => s + o.timeSec, 0) / 60;
+    const min = cutMin + outsideMin + estimatedMinutes(estimates);
+    if (min <= 0) continue;
+    const setup = args.take(min);
+    const line = makeLine(
+      resolveOperationName(args.machineClass, group.operation, input.realOperationCategories, args.warnings),
+      setup?.cost ?? 0, (min / 60) * rate.rate, min, hosted, input.processIdentityByMachineClass, setup?.disclosure,
+    );
+    const steps: CalculationTraceStep[] = [
+      ...group.operations.map((o) => inputStep(
+        `${o.program} · ${o.name}`, 's', o.timeSec,
+        `CAM: ${what}${o.holes > 0 ? `, ${o.holes} hole${o.holes === 1 ? '' : 's'}` : ''}${cam.machineName ? `, timed on ${cam.machineName}` : ''}`,
+      )),
+      ...(outsideMin > 0 ? [inputStep('Program time outside any operation', 's', outsideMin * 60, 'CAM: the programs\' start, end and last retract')] : []),
+      ...estimateSteps(estimates),
+      traceCalc(`${line.process} cycle time`, min * 60, 's', estimates.length > 0
+        ? 'The CAM programs\' operations of this catalog operation and the estimates of what they leave uncut of it, added'
+        : 'The CAM programs\' operations of this catalog operation'),
+    ];
+    const faceIds = [...new Set(group.operations.flatMap((o) => o.faceIds ?? []))].sort((a, b) => a - b);
+    // A line some program cuts carries its operations (its CAM time). One that is only estimated has no program: its steps are the
+    // estimates and their bases, which is what its row opens on.
+    const costed: ProcessLineCost = group.operations.length === 0 ? withTrace(line, steps) : {
+      ...withTrace(line, steps),
+      camTime: {
+        source: cam.source, programs: [...new Set(group.operations.map((o) => o.program))], machineName: cam.machineName,
+        operations: group.operations.map(({ name, program, timeSec, holes, operation, faceIds: faces, place, setup: runsIn }) => ({
+          name, program, timeSec, holes, ...(operation ? { operation } : {}), ...(faces?.length ? { faceIds: faces } : {}),
+          // Which operation of which program it is, and where it runs in the machine's setups: what plays it on the model.
+          place, ...(runsIn ? { setup: runsIn } : {}),
+        })),
+        // No calculator times one catalog operation of a part: there is none to set beside the programs' time.
+        calculatorMin: null, unreachedPct: cam.unreachedPct,
+      },
+    };
+    // The faces it cuts are the line's row whoever times it: the process tree lights them. Counted in holes where its operations are
+    // drilling cycles (a hole's wall may be more than one face), else in faces.
+    const holes = group.operations.reduce((n, o) => n + o.holes, 0);
+    const count = holes > 0 ? holes : faceIds.length;
+    const rows: FeatureOp[] = [
+      ...(faceIds.length > 0 ? [{
+        name: `${count} ${holes > 0 ? 'hole' : 'face'}${count === 1 ? '' : 's'}`, timeSec: cutMin * 60, featureType: 'cam_operation', count, faceIds,
+      }] : []),
+      ...estimateFeatures(estimates),
+    ];
+    lines.push(withFeatureGroups(costed, rows));
+  }
+  return lines;
 }
 
 export const CAM_ESTIMATED_EDM = 'EDM Electrode Burn, estimated';   // the reference's own name for the burn (cmToolMachiningRates)
@@ -2157,34 +2177,14 @@ function camTimeOfLine(cam: CamTime, kind: CamOperation['line'], calculatorMin: 
     source: cam.source,
     programs: [...cam.programs],
     machineName: cam.machineName,
-    operations: camOperationsOf(cam, kind).map(({ name, program, timeSec, holes, cutSec, tool }) => ({ name, program, timeSec, holes, cutSec, tool })),
+    operations: camOperationsOf(cam, kind).map(({ name, program, timeSec, holes, operation, faceIds, place, setup: runsIn }) => ({
+      name, program, timeSec, holes, place, ...(runsIn ? { setup: runsIn } : {}),
+      // What the planner states of it: the catalog's operation, and the model's faces it cuts (a program that states none: neither).
+      ...(operation ? { operation } : {}), ...(faceIds?.length ? { faceIds } : {}),
+    })),
     calculatorMin: calculatorMin > 0 ? calculatorMin : null,
     unreachedPct: cam.unreachedPct,
   };
-}
-
-/**
- * The tools a CAM-timed line is cut with, each with the operations it is at feed in: the programs' own tools (generated programs list
- * them). Null when the line is not cut by programs that say so: an operation at feed names no tool (the shop's own program), or the
- * line's time is a model's, not a program's (wire EDM, grinding). Its wear is then the calculators' tools', scaled to the line's time.
- */
-function camToolCutsOf(line: ProcessLineCost): CamToolCut[] | null {
-  const cutting = (line.camTime?.operations ?? []).filter((o) => (o.cutSec ?? 0) > 0);
-  if (cutting.length === 0 || cutting.some((o) => !o.tool)) return null;
-  const byTool = new Map<string, CamToolCut>();
-  for (const o of cutting) {
-    const tool = o.tool;
-    if (!tool) continue;
-    const key = `${tool.kind}|${tool.label}|${tool.diameterMm ?? ''}`;
-    const cut = byTool.get(key) ?? { operation: line.process, ...tool, cuts: [] };
-    byTool.set(key, { ...cut, cuts: [...cut.cuts, { program: o.program, name: o.name, cutSec: o.cutSec ?? 0 }] });
-  }
-  return [...byTool.values()];
-}
-
-/** The tools' wear on a CAM-timed line whose programs do not name their tools: the calculators' tools, for the CAM program's minutes. */
-function camWearScale(camMin: number, calculatorMin: number): number {
-  return calculatorMin > 0 && camMin > 0 ? camMin / calculatorMin : 1;
 }
 
 /** A lathe line timed by its lathe programs: each of its operations' machine time as the program states it, then the line's time. */
@@ -2203,7 +2203,7 @@ function latheCamTimeOfLine(cam: LatheCamTime, line: LatheCamLine, calculatorMin
     source: cam.source,
     programs: [...cam.programs],
     machineName: cam.machineName,
-    operations: cam.operations.filter((o) => o.line === line).map(({ name, program, timeSec, cutSec, tool }) => ({ name, program, timeSec, holes: 0, cutSec, tool })),
+    operations: cam.operations.filter((o) => o.line === line).map(({ name, program, timeSec, place }) => ({ name, program, timeSec, holes: 0, place })),
     calculatorMin: calculatorMin > 0 ? calculatorMin : null,
     unreachedPct: 0,
   };
@@ -2510,14 +2510,13 @@ function tapThreadGroups(
   workbook: MachiningWorkbookInput | null | undefined,
   calculators: MachiningCalculators | null | undefined,
   machine: Record<string, CalcSeed>,
-): { min: number; trace: CalculationTraceStep[]; missing: string[]; calculatorId: string | null; calculatorVersion: number | null; lookups: CalcRun['lookups']; groups: FeatureOp[]; toolJobs: ToolWearJob[] } {
+): { min: number; trace: CalculationTraceStep[]; missing: string[]; calculatorId: string | null; calculatorVersion: number | null; lookups: CalcRun['lookups']; groups: FeatureOp[] } {
   const trace: CalculationTraceStep[] = [];
   const missing: string[] = [];
   const lookups: CalcRun['lookups'] = {};
   const groups: FeatureOp[] = [];
   let totalSec = 0;
   // The taps' wear: one tap for each thread size.
-  const toolJobs: ToolWearJob[] = [];
   let calculatorId: string | null = null;
   let calculatorVersion: number | null = null;
   const multi = threads.length > 1;
@@ -2531,7 +2530,6 @@ function tapThreadGroups(
       continue;
     }
     totalSec += cycle.sec;
-    toolJobs.push(...namedJobs(cycle.toolJobs, `${t.size} ×${t.count}`, t.occurrences));
     trace.push(...(multi ? prefixTrace(`${t.size} ·`, cycle.trace) : cycle.trace));
     // The tapped holes of this size, for the Process tree (only when the threads came from the CAD, so they name real holes).
     if (t.occurrences?.length) {
@@ -2542,7 +2540,7 @@ function tapThreadGroups(
     }
   }
   if (multi && trace.length > 0) trace.push(traceCalc('Tapping cycle time', totalSec, 's', 'Sum of every thread-size group Cycle Time'));
-  return { min: totalSec / 60, trace, missing, calculatorId, calculatorVersion, lookups, groups, toolJobs };
+  return { min: totalSec / 60, trace, missing, calculatorId, calculatorVersion, lookups, groups };
 }
 
 
@@ -2597,30 +2595,7 @@ function computeInspectionLine(
     }];
   }
   // The inspection gauge's wear (the workbook's Rs 3500 over 10 000 parts), on the line as every workbook tool's.
-  return run.sec != null ? withToolCost(line, toolJobsOf(calculators, 'Inspection', run), workbook, inspectionRate, warnings) : line;
-}
-
-// ── RM Composition Analysis (the machining workbook's sheet of that name) ─────
-// Each raw material lot's composition checked on an XRF analyzer: 60 s a lot, shared over the parts the lot makes. The lot is the batch.
-// On the XRF work centre of HR Rates (class xrf_analyzer, migration 1145), its machine and labour rate; no setup of its own.
-function computeRmCompositionLine(
-  xrfRate: MHRRateInput,
-  batchSize: number,
-  calculators: MachiningCalculators | null | undefined,
-  warnings: string[],
-  processIdentityByMachineClass?: Record<string, { processGroup: string; processRoute: string; operation: string }>,
-): ProcessLineCost {
-  const batch = Math.max(batchSize, 1);
-  const run = runMachiningCalculator(calculators, 'RM Composition Analysis', {
-    'Lot Size': { value: batch, source: 'BOM: the batch size, one raw material lot (the workbook\'s lot is its part volume)', ref: BATCH_SIZE_REF },
-  });
-  if (run.missing.length > 0) warnings.push(`RM Composition Analysis not priced — missing real input: ${run.missing.join('; ')}.`);
-  const cycleMin = (run.sec ?? 0) / 60;
-  const line = makeLine('RM Composition Analysis', 0, (cycleMin / 60) * xrfRate.rate, cycleMin, xrfRate, processIdentityByMachineClass, {
-    setupTimeMin: 0, setupTimeSource: 'none',
-  });
-  // The material checked is the whole part's: the step is of no one feature, and its row in the process tree lights the whole part.
-  return { ...withRun(line, run, []), actsOnWholePart: true };
+  return run.sec != null ? line : line;
 }
 
 // Surface treatment is now in its own module to avoid circular dep with cost-engine.ts.
@@ -2788,7 +2763,7 @@ export function millingOperationsCost(
 
 /**
  * The drilling of hole groups as one sequenced operation of a mill (featureOps): the Drilling calculator's time on them on that mill's
- * spindle, with their drills as its tool wear. For a mill that is given its holes by group and not by the operation sequence: the mill
+ * spindle. For a mill that is given its holes by group and not by the operation sequence: the mill
  * that follows a lathe with no live tool (the service's turnedWithMill). Null with no hole to drill.
  */
 export function drillingOperationOf(
@@ -2800,7 +2775,7 @@ export function drillingOperationOf(
   const drilling = drillHoleGroups(holeGroups, count, input.materialGrade, input.workbook, input.machiningCalculators, spindleLimitSeed(rate, input.location));
   return {
     name: 'Drilling', timeSec: drilling.min * 60, source: 'feature', cadFeatureType: 'SimpleHole', count,
-    trace: drilling.trace, toolJobs: drilling.toolJobs, rows: drilling.rows,
+    trace: drilling.trace, rows: drilling.rows,
     ...(drilling.missing.length > 0 ? { missing: drilling.missing.join('; ') } : {}),
   };
 }
@@ -2874,9 +2849,10 @@ function millingCostSummary(
   // Real per-machine mhr_records.setup_time_hr, else not costed — see
   // resolveSetupMinutes() (no per-operation machining_reference_data table
   // analogous to Sheet Metal's sm_lookup_op_setup_time exists yet).
-  // The setups of the route: the clampings this mill's own axes need for the sides it is given, read from the part (millClampings).
+  // The setups of the route: the clampings this mill's own axes need for the sides it is given, read from the part (millSetupPlan).
   // SETUP_COUNT's figure per class stands only when the part's sides were not read.
-  const clamp = millClampings(input, machineClass);
+  const planned = millSetupPlan(input, mhrRate);
+  const clamp = planned ? clampingsOf(planned.plan) : null;
   const setupCount = clamp?.clampings ?? SETUP_COUNT[machineClass];
   // The workholder of each setup, chosen first: the batch's setup is the larger of the machine's own and the first holder's install.
   const held = workholdingOf(input, machineClass, mhrRate, clamp?.clampings ?? input.partSetup?.setups ?? setupCount, null);
@@ -2908,19 +2884,17 @@ function millingCostSummary(
 
   let cncMillingMin = 0;
   let millRun: CalcRun | null = null;
-  // The drilling line (MILLING_DRILLING_OPERATIONS): its time, run, steps, what it lacks and its tool wear.
+  // The drilling line (MILLING_DRILLING_OPERATIONS): its time, run, steps and what it lacks.
   let drillingLineMin = 0;
   let drillingRun: CalcRun | null = null;
   let drillingSteps: CalculationTraceStep[] = [];
   let drillingLacks: string[] = [];
-  let drillingJobs: ToolWearJob[] = [];
   // Without feature data: the Drilling calculator's rows, one per hole size (with feature data the service attaches the operations).
   let drillingRows: FeatureOp[] = [];
   // Without feature data: what the bulk milling and the drilling lack of their real inputs.
   const unpricedWithoutFeatures: string[] = [];
-  // Without feature data: the steps and the tool wear of the operations the line times (Facing, Bulk Milling, Drilling, Boring).
+  // Without feature data: the steps of the operations the line times (Facing, Bulk Milling, Drilling, Boring).
   let fallbackSteps: CalculationTraceStep[] = [];
-  let fallbackJobs: ToolWearJob[] = [];
   if (Array.isArray(input.featureOps) && input.featureOps.length > 0) {
     // Root-caused live (2026-09-18): buildOperationSequence() (the feature
     // sequencer) emits its OWN "Tapping" entry for every tapped hole (real
@@ -2949,7 +2923,6 @@ function millingCostSummary(
       drillingLineMin = (drillingRun.sec ?? 0) / 60;
       drillingSteps = sequencedSteps(drillOps);
       drillingLacks = [...new Set(drillOps.filter((o) => o.missing).map((o) => o.missing!))];
-      drillingJobs = drillOps.flatMap((o) => o.toolJobs ?? []);
       drillingRows = drillOps.flatMap((o) => o.rows ?? []);
     }
   } else {
@@ -3026,19 +2999,12 @@ function millingCostSummary(
       ...(bores ? prefixTrace('Boring ·', bores.run.trace) : []),
       traceCalc(`${realProcessName(machineClass)} cycle time`, cncMillingMin * 60, 's', 'Facing + Bulk Milling + Fine Finish Milling + Boring'),
     ];
-    fallbackJobs = [
-      ...(faced?.toolJobs ?? []),
-      ...(materialRemovalMm3 > 0 ? toolJobsOf(input.machiningCalculators, 'Bulk Milling', bulk) : []),
-      ...(finish && finish.sec != null ? toolJobsOf(input.machiningCalculators, 'Fine Finish Milling', finish) : []),
-      ...(bores?.toolJobs ?? []),
-    ];
     drillingLineMin = drillingMin;
     drillingSteps = [
       ...prefixTrace('Drilling ·', drilling.trace),
       traceCalc('Drilling cycle time', drillingMin * 60, 's', 'Each hole group drilled by the Drilling calculator'),
     ];
     drillingLacks = [...drilling.missing];
-    drillingJobs = drilling.toolJobs;
     drillingRows = drilling.rows;
   }
   // ── CAM: the part's NC programs time the milling and the drilling (user decisions 2026-12-07 "CAM sets cost" and 2026-12-08 "every
@@ -3095,6 +3061,8 @@ function millingCostSummary(
   // What the programs leave uncut that a cutter still fits is this machine's work too: its estimated time is in this line, each
   // estimate a step of its own after the programs' (one line for the mill, not a second one of estimates beside it).
   const leftToMill = estimatedMilling(cam);
+  // Where the mill's own lines start in the route: its Part Setup goes there, before everything cut in that setup (below).
+  const machiningStartsAt = processLines.length;
   const millLineMin = cncMillingMin + estimatedMinutes(leftToMill);
   if (millLineMin > 0 || millLacks.length > 0) {
     const setup = millSetup.take(cncMillingMin, true);
@@ -3105,20 +3073,26 @@ function millingCostSummary(
     if (millRun?.missing.length && !noCam) warnings.push(`${millLine.process} not priced — missing real input: ${millRun.missing.join('; ')}.`);
     // The line's own steps (the operation groups), then each sequenced operation's calculator steps under its name.
     const operationSteps = sequencedSteps((input.featureOps ?? []).filter((o) => !MILLING_DRILLING_OPERATIONS.has(o.name)));
-    // The tools of the operations the mill line times, on the mill line.
-    // No CAM program: no tool is worn by a time the calculators worked out either.
-    const millJobs = noCam ? [] : millRun
-      ? (input.featureOps ?? []).filter((o) => !MILLING_DOUBLE_BILLED_ELSEWHERE.has(o.name) && !MILLING_DRILLING_OPERATIONS.has(o.name))
-        .flatMap((o) => o.toolJobs ?? [])
-      : fallbackJobs;
+    // The programs state the catalog operation of each of their operations: each is a line of its own (catalogCamLines), the
+    // machine's setup on the first of them. Programs that state none keep the one line named after the machine.
+    const millGroups = cam ? catalogGroupsOf(cam, 'mill') : null;
     if (cam) {
-      const steps = leftToMill.length === 0 ? camSteps(cam, 'mill', cncMillingMin, millLine.process) : [
-        ...camSteps(cam, 'mill', cncMillingMin, `${millLine.process}, CAM programs`),
-        ...estimateSteps(leftToMill),
-        traceCalc(`${millLine.process} cycle time`, millLineMin * 60, 's', 'The CAM programs\' time and the estimates of what they leave uncut, added'),
-      ];
-      const camLine = withFeatureGroups({ ...withTrace(millLine, steps), camTime: camTimeOfLine(cam, 'mill', calcMillMin) }, estimateFeatures(leftToMill));
-      processLines.push(withToolCost(camLine, millJobs, input.workbook, mhrRate, warnings, camWearScale(cncMillingMin, calcMillMin)));
+      if (millGroups) {
+        const inOperations = millGroups.reduce((s, g) => s + g.operations.reduce((t, o) => t + o.timeSec, 0), 0) / 60;
+        processLines.push(...catalogCamLines({
+          cam, groups: millGroups, outsideMin: cncMillingMin - inOperations, estimates: leftToMill, rate: mhrRate, machineClass, input, warnings,
+          // The setup taken above for the machine's first line is the first catalog line's.
+          take: (() => { let given = false; return () => { if (given) return null; given = true; return setup; }; })(),
+        }));
+      } else {
+        const steps = leftToMill.length === 0 ? camSteps(cam, 'mill', cncMillingMin, millLine.process) : [
+          ...camSteps(cam, 'mill', cncMillingMin, `${millLine.process}, CAM programs`),
+          ...estimateSteps(leftToMill),
+          traceCalc(`${millLine.process} cycle time`, millLineMin * 60, 's', 'The CAM programs\' time and the estimates of what they leave uncut, added'),
+        ];
+        const camLine = withFeatureGroups({ ...withTrace(millLine, steps), camTime: camTimeOfLine(cam, 'mill', calcMillMin) }, estimateFeatures(leftToMill));
+        processLines.push(camLine);
+      }
       // What the generated programs leave uncut: a line of its own at no cost, named as not costed, so the part's total says it is
       // incomplete instead of reading as whole (user decision 2026-12-10).
       if (cam.notGenerated.length > 0) {
@@ -3129,7 +3103,7 @@ function millingCostSummary(
     } else {
       const millLineCosted = noCam ? withTrace(millLine, [], millLacks)
         : millRun ? withRun(millLine, millRun, operationSteps, unpricedOperations) : withTrace(millLine, fallbackSteps, millLacks);
-      processLines.push(withToolCost(millLineCosted, millJobs, input.workbook, mhrRate, warnings));
+      processLines.push(millLineCosted);
     }
   }
   // ── Drilling (on the mill, a line of its own: its time is out of the milling line above, not added to it) ──
@@ -3143,14 +3117,21 @@ function millingCostSummary(
       setup?.cost ?? 0, (drillingLineMin / 60) * mhrRate.rate, drillingLineMin, drillRate, input.processIdentityByMachineClass, setup?.disclosure,
     );
     if (drillingLacks.length > 0) warnings.push(`${drillLine.process} not priced — missing real input: ${drillingLacks.join('; ')}.`);
-    if (cam && camDrills) {
+    const drillGroups = cam && camDrills ? catalogGroupsOf(cam, 'drill') : null;
+    if (cam && drillGroups) {
+      // Spotting, drilling and peck drilling are three operations of the catalog: a line each, with the holes each makes.
+      processLines.push(...catalogCamLines({
+        cam, groups: drillGroups, outsideMin: 0, estimates: [], rate: mhrRate, machineClass, input, warnings,
+        take: (() => { let given = false; return () => { if (given) return null; given = true; return setup; }; })(),
+      }));
+    } else if (cam && camDrills) {
       const camLine = { ...withTrace(drillLine, camSteps(cam, 'drill', drillingLineMin, drillLine.process)), camTime: camTimeOfLine(cam, 'drill', calcDrillMin) };
       // The holes it drills are the line's rows whoever times it: which features a line makes is the part's, not the timing's.
-      processLines.push(withFeatureGroups(withToolCost(camLine, drillingJobs, input.workbook, mhrRate, warnings, camWearScale(drillingLineMin, calcDrillMin)), drillingRows));
+      processLines.push(withFeatureGroups(camLine, drillingRows));
     } else {
       const drillCosted = noCam ? withTrace(drillLine, [], drillingLacks)
         : drillingRun ? withRun(drillLine, drillingRun, drillingSteps, drillingLacks) : withTrace(drillLine, drillingSteps, drillingLacks);
-      processLines.push(withFeatureGroups(withToolCost(drillCosted, noCam ? [] : drillingJobs, input.workbook, mhrRate, warnings), noCam ? [] : drillingRows));
+      processLines.push(withFeatureGroups(drillCosted, noCam ? [] : drillingRows));
     }
   }
   if (cncMillingMin <= 0 && drillingLineMin <= 0 && !noCam) {
@@ -3158,8 +3139,10 @@ function millingCostSummary(
   }
 
   // ── Part Setup (load, unload, reorient: on the machine, in its setup) ─────
+  // The machine's first line (the owner's word, 2026-12-16): the part is loaded and clamped before anything is cut on it. It is
+  // worked out here, after the milling and drilling lines whose setup it shares, and placed before them.
   const partSetupLine = computePartSetupLine(input, mhrRate, billetWeightKg, warnings, millSetup.take, clamp);
-  if (partSetupLine) processLines.push(partSetupLine);
+  if (partSetupLine) processLines.splice(machiningStartsAt, 0, partSetupLine);
 
   // ── Tapping ───────────────────────────────────────────────────────────────
   const threadCount = threads.reduce((s, t) => s + t.count, 0);
@@ -3192,11 +3175,11 @@ function millingCostSummary(
     );
     if (cam != null && camTaps) {
       const camLine = { ...withTrace(tapLine, camSteps(cam, 'tap', tappingMin, tapLine.process)), camTime: camTimeOfLine(cam, 'tap', tapping.min) };
-      processLines.push(withFeatureGroups(withToolCost(camLine, tapping.toolJobs, input.workbook, tapMachine(tappingRate, mhrRate), warnings, camWearScale(tappingMin, tapping.min)), tapping.groups));
+      processLines.push(withFeatureGroups(camLine, tapping.groups));
     } else if (tapsWithoutCam) {
       processLines.push(withTrace(tapLine, [], [cam ? NO_CAM_TAPPING : NO_CAM_PROGRAM]));
     } else {
-      processLines.push(withFeatureGroups(withToolCost(withRun(tapLine, tapping), tapping.toolJobs, input.workbook, tapMachine(tappingRate, mhrRate), warnings), tapping.groups));
+      processLines.push(withFeatureGroups(withRun(tapLine, tapping), tapping.groups));
     }
   }
 
@@ -3307,8 +3290,6 @@ function millingCostSummary(
     input.inspectedFeatures ?? [], inspectionRate, batchSize,
     input.machiningCalculators, warnings, input.processIdentityByMachineClass, input.workbook, matClass,
   ));
-  // ── The raw material lot's composition check (XRF) ─────────────────────────
-  if (input.xrfRate) processLines.push(computeRmCompositionLine(input.xrfRate, batchSize, input.machiningCalculators, warnings, input.processIdentityByMachineClass));
 
   warnings.push(...missingOperatorLabourWarnings(processLines));
   // The sum of the unrounded lines (see r2). The minutes keep two decimals, the cost summary's time contract (applyPersistedRouteToSummary).
@@ -3355,6 +3336,7 @@ function millingCostSummary(
     ratesSource: RATES_SOURCE_LABEL,
     sustainability,
     setupCount,
+    ...(planned ? { setupPlan: setupPlanOf(planned, mhrRate) } : {}),
     ...held,
     materialRemoval: {
       billetWeightKg,
@@ -3792,8 +3774,7 @@ function turningCostSummary(
     const facingMin = (facing.sec ?? 0) / 60;
     if (facing.missing.length > 0) warnings.push(`End facing not priced — missing real input: ${facing.missing.join('; ')}.`);
     // The facing insert's wear: each run's own minutes in cut.
-    const facingJobs = facing.sec == null ? [] : runs.flatMap((r) => toolJobsOf(input.machiningCalculators, 'End Facing', r.run, runs.length > 1 ? r.label : null));
-    pushLathe(latheLine('End Facing', facingMin, facing), (line) => withToolCost(line, facingJobs, input.workbook, mhrRate, warnings));
+    pushLathe(latheLine('End Facing', facingMin, facing), (line) => line);
   }
 
   // Every turning gap once, whether the bar or a workbook input (a material with no turning row, a table not read, no spindle limit).
@@ -3801,16 +3782,14 @@ function turningCostSummary(
   if (turningGaps.length > 0) warnings.push(`Turning not priced — missing real input: ${turningGaps.join('; ')}.`);
   if (roughTurningMin > 0 || turningMissing.length > 0 || rough.run.missing.length > 0 || camCuts('Rough Turning')) {
     // The turning inserts' wear: each turned diameter's cut, whatever number of stations shares the roughing.
-    const roughJobs = turnedRuns.flatMap((r) => toolJobsOf(input.machiningCalculators, 'Rough Turning', r.rough, r.cylinder.label));
     pushLathe(latheLine('Rough Turning', roughTurningMin, rough.run, roughExtraTrace, turningMissing, true), (line) => withFeatureGroups(
-      withToolCost(line, roughJobs, input.workbook, mhrRate, warnings),
+      line,
       rough.rings.map((ring) => ({ ...ring, timeSec: ring.timeSec / roughStations })),
     ));
   }
   if (finishTurningMin > 0 || finish.run.missing.length > 0 || camCuts('Finish Turning')) {
-    const finishJobs = turnedRuns.flatMap((r) => toolJobsOf(input.machiningCalculators, 'Finish Turning', r.finish, r.cylinder.label));
     pushLathe(latheLine('Finish Turning', finishTurningMin, finish.run),
-      (line) => withFeatureGroups(withToolCost(line, finishJobs, input.workbook, mhrRate, warnings), finish.rings));
+      (line) => withFeatureGroups(line, finish.rings));
   }
 
   // ── Plunging ──────────────────────────────────────────────────────────────
@@ -3842,13 +3821,12 @@ function turningCostSummary(
     });
     const summed = sumRuns(runs.map(({ label, run }) => ({ label, run })), 'Plunging cycle time');
     if (summed.missing.length > 0) warnings.push(`Plunging not priced — missing real input: ${summed.missing.join('; ')}.`);
-    const toolJobs = runs.flatMap(({ label, run }) => toolJobsOf(input.machiningCalculators, 'Plunging', run, label));
     const rows: FeatureOp[] = runs.flatMap(({ g, label, run }) => (run.sec != null && run.sec > 0 ? [{
       name: `Plunging // ${label}`, timeSec: run.sec, featureType: 'Ring', count: g.grooves,
       ...(g.featureIds.length > 0 ? { featureIds: [...g.featureIds] } : {}),
       ...(g.faceIds.length > 0 ? { faceIds: [...g.faceIds] } : {}),
     }] : []));
-    pushLathe(latheLine('Plunging', (summed.sec ?? 0) / 60, summed), (line) => withFeatureGroups(withToolCost(line, toolJobs, input.workbook, mhrRate, warnings), rows));
+    pushLathe(latheLine('Plunging', (summed.sec ?? 0) / 60, summed), (line) => withFeatureGroups(line, rows));
   } else if (camCuts('Plunging')) {
     // The lathe programs plunge a groove the part's analysis lists none for (a neck between two shoulders, a recess in a bore).
     pushLathe(latheLine('Plunging', 0, EMPTY_RUN));
@@ -3872,12 +3850,11 @@ function turningCostSummary(
       }
       const summed = sumRuns(runs.map(({ label, run }) => ({ label, run })), `${operation} cycle time`);
       if (summed.missing.length > 0) warnings.push(`${operation} not priced — missing real input: ${summed.missing.join('; ')}.`);
-      const toolJobs = runs.flatMap(({ label, run }) => toolJobsOf(input.machiningCalculators, operation, run, label));
       const rows: FeatureOp[] = runs.flatMap(({ ring, count, run }) => (ring && run.sec != null && run.sec > 0 ? [{
         name: `${operation} // ${ringLabel(ring)}`, timeSec: run.sec, featureType: 'Ring', count,
         ...(ring.faceIds.length > 0 ? { faceIds: [...ring.faceIds] } : {}),
       }] : []));
-      pushLathe(latheLine(operation, (summed.sec ?? 0) / 60, summed), (line) => withFeatureGroups(withToolCost(line, toolJobs, input.workbook, mhrRate, warnings), rows));
+      pushLathe(latheLine(operation, (summed.sec ?? 0) / 60, summed), (line) => withFeatureGroups(line, rows));
     };
     ringOpLine('Thread Turning', (input.externalThreads ?? []).map((t) => {
       const ref = ringRef(t.ring);
@@ -3937,7 +3914,7 @@ function turningCostSummary(
   if (boringMin > 0 || drilling.missing.length > 0 || camCuts('Drilling')) {
     if (drilling.missing.length > 0 && !camCuts('Drilling')) warnings.push(`Drilling not priced for: ${drilling.missing.join('; ')}.`);
     pushLathe(latheLine('Drilling', boringMin, drilling),
-      (line) => withFeatureGroups(withToolCost(line, drilling.toolJobs, input.workbook, mhrRate, warnings), drilling.rows));
+      (line) => withFeatureGroups(line, drilling.rows));
   }
   // The holes the drills do not reach, bored on the lathe from the largest drill to size (catalog "ID Turning").
   const boredOversize = drilling.largestDrillMm != null ? drilling.oversize : [];
@@ -3945,7 +3922,7 @@ function turningCostSummary(
     const bores = boreHoleGroups('ID Turning', [...boredOversize, ...byBlank.bored], drilling.largestDrillMm, matClass, input.workbook, input.machiningCalculators, spindleLimitSeed(mhrRate, input.location));
     if (bores.run.missing.length > 0 && !camCuts('ID Turning')) warnings.push(`ID Turning not priced — missing real input: ${bores.run.missing.join('; ')}.`);
     pushLathe(latheLine('ID Turning', (bores.run.sec ?? 0) / 60, bores.run),
-      (line) => withFeatureGroups(withToolCost(line, bores.toolJobs, input.workbook, mhrRate, warnings), bores.rows));
+      (line) => withFeatureGroups(line, bores.rows));
   } else if (camCuts('ID Turning')) {
     // Bored by the programs where the calculators have no bore to turn (a hole they drill to size).
     pushLathe(latheLine('ID Turning', 0, EMPTY_RUN));
@@ -3970,11 +3947,10 @@ function turningCostSummary(
     // CAM: the live tools' programs mill the part's milled shape as one (cam-time.ts LatheCamLine), so it is one line, Bulk Milling,
     // at their time; the operations' calculators stay beside it for comparison and give the end mills' wear, for the programs' minutes.
     const calcMin = millingLines.reduce((sum, m) => sum + (m.run.sec ?? 0), 0) / 60;
-    const jobs = millingLines.flatMap((m) => m.toolJobs);
     if (camMillMin > 0 || leftToMillMin > 0 || millingLines.length > 0) {
       // Its rows are the keyways, slots and flats the live tools mill, each lighting the instances it is of, and what was estimated.
       pushLathe(latheLine('Bulk Milling', calcMin, EMPTY_RUN),
-        (line) => withFeatureGroups(withToolCost(line, camMillMin > 0 ? jobs : [], input.workbook, mhrRate, warnings, camWearScale(camMillMin, calcMin)),
+        (line) => withFeatureGroups(line,
           [...milledFeatureRows(latheMilled), ...estimateFeatures(leftToMill)]));
     }
   } else {
@@ -3982,7 +3958,7 @@ function turningCostSummary(
       if (milling.run.missing.length > 0) warnings.push(`${milling.operation} not priced — missing real input: ${milling.run.missing.join('; ')}.`);
       // The end mills' wear, on the line as the mill line charges it.
       pushLathe(latheLine(milling.operation, (milling.run.sec ?? 0) / 60, milling.run),
-        (line) => withFeatureGroups(withToolCost(line, milling.toolJobs, input.workbook, mhrRate, warnings), milling.rows));
+        (line) => withFeatureGroups(line, milling.rows));
     }
   }
   if (latheCam) {
@@ -4023,11 +3999,11 @@ function turningCostSummary(
     );
     if (latheCam && camTaps) {
       const camLine = { ...withTrace(tapLine, latheCamSteps(latheCam, 'Tapping', tappingMin, tapLine.process)), camTime: latheCamTimeOfLine(latheCam, 'Tapping', tapping.min) };
-      processLines.push(withFeatureGroups(withToolCost(camLine, tapping.toolJobs, input.workbook, tapMachine(tappingRate, mhrRate), warnings, camWearScale(tappingMin, tapping.min)), tapping.groups));
+      processLines.push(withFeatureGroups(camLine, tapping.groups));
     } else if (tapsWithoutCam) {
       processLines.push(withTrace(tapLine, [], [latheCam ? NO_CAM_TAPPING : NO_CAM_PROGRAM]));
     } else {
-      processLines.push(withFeatureGroups(withToolCost(withRun(tapLine, tapping), tapping.toolJobs, input.workbook, tapMachine(tappingRate, mhrRate), warnings), tapping.groups));
+      processLines.push(withFeatureGroups(withRun(tapLine, tapping), tapping.groups));
     }
   }
 
@@ -4084,7 +4060,7 @@ function turningCostSummary(
     const partingGap = [...partingMissing, ...partingRun.missing];
     if (partingGap.length > 0) warnings.push(`Parting not priced — missing real input: ${partingGap.join('; ')}.`);
     pushLathe(latheLine('Parting', partingMin, partingRun, [], partingMissing),
-      (line) => withToolCost(line, toolJobsOf(input.machiningCalculators, 'Parting', partingRun), input.workbook, mhrRate, warnings));
+      (line) => line);
   }
   // Nothing is turned, drilled or parted on the machine (a bar at the part's
   // own diameter, cut off by a saw): no line of these carries the setup, so
@@ -4255,8 +4231,6 @@ function turningCostSummary(
     input.inspectedFeatures ?? [], inspectionRate, batchSize,
     input.machiningCalculators, warnings, input.processIdentityByMachineClass, input.workbook, matClass,
   ));
-  // ── The raw material lot's composition check (XRF) ─────────────────────────
-  if (input.xrfRate) processLines.push(computeRmCompositionLine(input.xrfRate, batchSize, input.machiningCalculators, warnings, input.processIdentityByMachineClass));
 
   warnings.push(...missingOperatorLabourWarnings(processLines));
   // The sum of the unrounded lines (see r2). The minutes keep two decimals, the cost summary's time contract (applyPersistedRouteToSummary).

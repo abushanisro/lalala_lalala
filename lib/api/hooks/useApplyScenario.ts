@@ -4,7 +4,7 @@ import type { ApplyScenarioRequest } from '@/lib/scenario/build-apply-request';
 
 import { apiClient } from '../client';
 import { analysisStatusKey } from './useAnalysisStatus';
-import type { GeometryState } from '@/lib/api/drawing-models';
+import type { GeometryState } from '@/lib/api/geometry-state';
 
 /** The state the backend stores on the item and returns from an apply (backend AppliedScenarioState). */
 export interface AppliedScenarioState {

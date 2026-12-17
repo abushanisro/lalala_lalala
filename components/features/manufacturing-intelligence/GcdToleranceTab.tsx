@@ -18,13 +18,17 @@
 //
 // Everything shown is the backend's resolution; nothing is decided here.
 
+import { useQueryClient } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
+import { toast } from 'sonner';
 
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { ChevronDown, ChevronRight, CircleAlert, CircleCheck, CircleHelp, Loader2 } from '@/components/ui/icons';
+import { costStudioApi } from '@/lib/api/cost-studio';
 import { useGdtAnalysis } from '@/lib/api/hooks/useBOMItems';
 import {
+  useConfirmReading,
   useFeatureTolerances,
   useMachiningNeed,
   useSetFeatureTolerances,
@@ -39,6 +43,7 @@ import {
   type TolerancePolicy,
 } from '@/lib/api/hooks/useFeatureTolerances';
 import { GDT_CATEGORIES, finerEffect, formatRequirement, heldStart, heldText, typedAgainstHeld, type GdtCategoryMeta } from '@/lib/features/gdt-categories';
+import { toleranceCostChange, type ToleranceCostChange } from '@/lib/features/tolerance-cost-change';
 import type { FeatureGraph, FeatureNodeV2 } from '@/lib/types/manufacturing';
 
 const SOURCE_LABEL: Record<ResolvedRequirement['source'], string> = {
@@ -206,7 +211,8 @@ export function GcdToleranceTab({ itemId, fg, onSelectHighlight }: {
 
       {view && (
         <DetectedTolerances
-          view={view} need={need}
+          view={view} need={need} itemId={itemId}
+          selected={instances.find((i) => i.instance.label === selected)?.instance ?? null}
           onShow={(label) => {
             const inst = instances.find((i) => i.instance.label === label)?.instance;
             if (inst) { setSelected(label); highlight(inst); }
@@ -237,7 +243,12 @@ export function GcdToleranceTab({ itemId, fg, onSelectHighlight }: {
  * for review with the reason. Shown under every policy; only the Detect policy applies the requirements. Below it, the toleranced features the part's process
  * leaves for review (no cost is added for them).
  */
-function DetectedTolerances({ view, need, onShow }: { view: FeatureTolerancesView; need: MachiningNeedView | undefined; onShow: (label: string) => void }) {
+function DetectedTolerances({ view, need, itemId, selected, onShow }: {
+  view: FeatureTolerancesView; need: MachiningNeedView | undefined; itemId: string;
+  /** The feature selected in the list: what a callout of the drawing is confirmed on. */
+  selected: FeatureInstance | null;
+  onShow: (label: string) => void;
+}) {
   const { detected, general, conflicts } = view.detection;
   const applies = view.policy.mode === 'auto_detect';
   const readable = detected.filter((d) => d.status === 'interpretable');
@@ -275,6 +286,8 @@ function DetectedTolerances({ view, need, onShow }: { view: FeatureTolerancesVie
           {review.map((d) => (
             <div key={d.recordId} className="pl-2 text-[11px]">
               <span>{d.stated}</span> <span className="text-muted-foreground">({d.origin === 'drawing' ? 'drawing' : d.annotationRef}) — {d.reason}</span>
+              {/* A callout of the drawing's reading is confirmed here, once: on the feature selected in the list, at the value read or corrected. */}
+              {d.recordId.startsWith('reading:') && <ConfirmCallout itemId={itemId} callout={d} feature={selected} />}
             </div>
           ))}
         </div>
@@ -294,6 +307,9 @@ function DetectedTolerances({ view, need, onShow }: { view: FeatureTolerancesVie
     </section>
   );
 }
+
+/** Everything an Apply changes, read again after one: the part with its tolerances and what they need, and its cost lines. */
+const AFTER_A_COST_CHANGE = (itemId: string) => [['bom-items', 'detail', itemId], ['bom-items', itemId], ['process-costs'], ['raw-material-costs'], ['tooling-costs'], ['bom-item-cost']];
 
 function StatusIcon({ need }: { need: FeatureMachiningNeed | undefined }) {
   if (!need) return <span className="text-muted-foreground/50">—</span>;
@@ -316,6 +332,59 @@ function SelectedStatus({ need, instance }: { need: FeatureMachiningNeed | undef
           {need.reasons.map((r, i) => <p key={i} className="text-muted-foreground leading-tight">{r}</p>)}
         </>
       )}
+    </div>
+  );
+}
+
+/**
+ * Confirms one flagged callout of the drawing on the feature selected in the list: the value as read, or corrected, in the unit of
+ * what it is a requirement of. Saved with the part for this drawing and this model, it is applied from then on and not asked again;
+ * the part's cost is worked out again with it at once.
+ */
+export function ConfirmCallout({ itemId, callout, feature }: { itemId: string; callout: DetectedTolerance; feature: FeatureInstance | null }) {
+  const confirm = useConfirmReading(itemId);
+  const queryClient = useQueryClient();
+  const [category, setCategory] = useState<GtolCategory | ''>(callout.category ?? '');
+  const [value, setValue] = useState(callout.value != null ? String(callout.value) : '');
+  const [costing, setCosting] = useState(false);
+  const meta = GDT_CATEGORIES.find((c) => c.key === category);
+  const number = Number(value);
+  const featureKey = feature?.key ?? null;
+  const ready = !!featureKey && !!category && number > 0;
+  const submit = async () => {
+    if (!featureKey || !category || !(number > 0)) return;
+    await confirm.mutateAsync({ stated: callout.stated, category, value: number, featureKeys: [featureKey] });
+    // The requirement is the part's now: its cost is applied again with it. A part with no cost applied yet has none to apply.
+    setCosting(true);
+    try {
+      await costStudioApi.change({ bomItemId: itemId, reason: `Confirmed ${callout.stated} on ${feature?.label ?? 'a feature'}`, recalculate: true });
+      toast.success('Confirmed. The cost was worked out again with it.');
+      for (const queryKey of [['bom-items', 'detail', itemId], ['bom-items', itemId], ['process-costs'], ['raw-material-costs'], ['tooling-costs'], ['bom-item-cost']]) {
+        void queryClient.invalidateQueries({ queryKey });
+      }
+    } catch {
+      toast.success('Confirmed. It is applied the next time the cost is worked out.');
+    } finally {
+      setCosting(false);
+    }
+  };
+  const busy = confirm.isPending || costing;
+  return (
+    <div className="mt-0.5 flex flex-wrap items-center gap-1.5 pb-1">
+      {!callout.category && (
+        <select aria-label={`What ${callout.stated} is a tolerance of`} value={category} onChange={(e) => { setCategory(e.target.value as GtolCategory | ''); }}
+          className="h-6 rounded border border-border bg-background px-1 text-[11px]">
+          <option value="">Tolerance of…</option>
+          {GDT_CATEGORIES.map((c) => <option key={c.key} value={c.key}>{c.label}</option>)}
+        </select>
+      )}
+      <input type="number" min={0} step="any" value={value} onChange={(e) => { setValue(e.target.value); }} aria-label={`Value of ${callout.stated}`}
+        placeholder="value" className="h-6 w-20 rounded border border-border bg-background px-1.5 text-right text-[11px]" />
+      <span className="text-muted-foreground">{meta ? `${meta.plusMinus ? '± ' : ''}${meta.unit}` : ''}</span>
+      <Button type="button" size="sm" variant="outline" className="h-6 gap-1 px-2 text-[11px]" disabled={!ready || busy} onClick={() => { void submit(); }}>
+        {busy && <Loader2 className="h-3 w-3 animate-spin" aria-hidden />}
+        {feature ? `Confirm on ${feature.label}` : 'Select a feature to confirm it on'}
+      </Button>
     </div>
   );
 }
@@ -343,6 +412,10 @@ function EditTolerancesDialog({ itemId, instance, current, policy, assumed, cost
     : { mode: 'auto', value: '' }])) as Draft;
   const [draft, setDraft] = useState<Draft>(initial);
   const [error, setError] = useState<string | null>(null);
+  const [applying, setApplying] = useState(false);
+  /** What the last Apply did to the part's cost. */
+  const [change, setChange] = useState<ToleranceCostChange | null>(null);
+  const queryClient = useQueryClient();
 
   const heldOf = (c: GdtCategoryMeta) => assumed?.holds.find((h) => h.category === c.key) ?? null;
   const finer = finerEffect(costing);
@@ -368,8 +441,28 @@ function EditTolerancesDialog({ itemId, instance, current, policy, assumed, cost
       }
     }
     setError(null);
-    if (Object.keys(values).length > 0) await save.mutateAsync({ featureKey: instance.key!, values });
-    if (close) onClose();
+    const featureKey = instance.key;
+    const entries = Object.entries(values) as [GtolCategory, number | null][];
+    if (entries.length === 0 || !featureKey) { if (close) onClose(); return; }
+    // The tolerances are entered and the part's cost is applied with them in one change (the one the chat beside the part makes):
+    // the operation a finer tolerance selects and what it costs are then the stored cost's, shown here. It can be undone.
+    setApplying(true);
+    setChange(null);
+    try {
+      const result = await costStudioApi.change({
+        bomItemId: itemId, reason: `Tolerances of ${instance.label} set in the Tolerance Editor`,
+        tolerances: entries.map(([category, value]) => ({ featureKey, category, value })),
+      });
+      setChange(toleranceCostChange(result));
+      for (const queryKey of AFTER_A_COST_CHANGE(itemId)) void queryClient.invalidateQueries({ queryKey });
+    } catch (failure) {
+      // A part with no cost applied yet, or one whose route was built by hand, has no cost to apply here: the tolerances are still kept.
+      await save.mutateAsync({ featureKey, values });
+      setError(`Saved. The cost was not applied: ${failure instanceof Error ? failure.message : 'the change could not be made'}`);
+    } finally {
+      setApplying(false);
+    }
+    // The dialog stays open on what the change did to the cost; Close leaves it.
   };
 
   return (
@@ -424,10 +517,22 @@ function EditTolerancesDialog({ itemId, instance, current, policy, assumed, cost
           <ToleranceLegend />
         </div>
         <DialogFooter className="px-4 py-2 border-t items-center">
-          {error && <span className="text-xs text-destructive mr-auto">{error}</span>}
-          <Button size="sm" onClick={() => submit(true)} disabled={save.isPending}>OK</Button>
-          <Button size="sm" variant="outline" onClick={onClose}>Cancel</Button>
-          <Button size="sm" variant="outline" onClick={() => submit(false)} disabled={save.isPending}>Apply</Button>
+          <div className="mr-auto min-w-0 text-xs" aria-live="polite">
+            {applying && <span className="inline-flex items-center gap-1.5 text-muted-foreground"><Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />Applying the cost with these tolerances</span>}
+            {!applying && error && <span className="text-destructive">{error}</span>}
+            {!applying && !error && change && (
+              <div>
+                <p className="font-medium tabular-nums">
+                  {change.moved ? <>Cost per part {change.before} → {change.after}</> : <>Cost per part unchanged: {change.after}</>}
+                </p>
+                {change.rows.map((row) => <p key={row.name} className="tabular-nums text-muted-foreground">{row.name}: {row.text}</p>)}
+                {change.warnings.map((warning) => <p key={warning} className="text-amber-700 dark:text-amber-400">{warning}</p>)}
+              </div>
+            )}
+          </div>
+          <Button size="sm" onClick={() => submit(true)} disabled={save.isPending || applying}>OK</Button>
+          <Button size="sm" variant="outline" onClick={onClose}>{change ? 'Close' : 'Cancel'}</Button>
+          <Button size="sm" variant="outline" onClick={() => submit(false)} disabled={save.isPending || applying}>Apply</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

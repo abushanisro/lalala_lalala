@@ -15,9 +15,9 @@ WCAG 2.2 is the standard to meet. Each rule below names its success criterion.
   | `text-amber-600` | about 3.2:1, fails | passes |
   | `text-amber-700` | about 5.0:1, passes | about 4.0:1, fails |
   | `text-amber-400` | fails | passes |
-  | `text-primary` | about 3.6:1, fails for small text | passes |
+  | `text-primary`, and white on `bg-primary` | about 5.5:1, passes (brand-700) | passes |
 
-  So warning text is `text-amber-700 dark:text-amber-400`, and the primary colour is for underlines, borders and large text, not small text on the light theme.
+  So warning text is `text-amber-700 dark:text-amber-400`. The light theme's primary is brand-700 for this reason: brand-600 was 3.7:1 with white, and 3.3:1 on hover. A lighter teal (brand-400, brand-500) is for fills and decoration, never for text or a focus ring on a light surface.
 - **Borders, icons and focus rings that carry meaning are at least 3:1** against what is next to them (1.4.11).
 - **Colour is never the only signal** (1.4.1). An amber row also says "not sized"; an error also has an icon or words.
 
@@ -59,7 +59,6 @@ WCAG 2.2 is the standard to meet. Each rule below names its success criterion.
 Each is its own change, with the owner's decision:
 
 - ESLint runs only two `jsx-a11y` rules (`alt-text`, `anchor-is-valid`). The plugin's recommended set is not on.
-- The light theme's primary colour fails 4.5:1 as small text; it is used that way in places.
 - `axe-core` is in `node_modules` only as another package's dependency. A scan in the end-to-end tests needs it added on purpose.
 - No component uses `motion-reduce:` yet: the loading skeleton pulses whatever the person's setting.
 - No screen reader pass has been done on any page.

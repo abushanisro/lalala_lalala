@@ -1,6 +1,7 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 
 import { DrawingReadingsService, type DrawingSizesResult } from './drawing-readings.service';
+import { geometryStateOf, modelAgainstDrawing, type PartGeometry } from './geometry-state';
 import { BOMItemsService } from '../bom-items/bom-items.service';
 import { FeatureToleranceService } from '../bom-items/services/feature-tolerance.service';
 import { FileStorageService } from '../bom-items/services/file-storage.service';
@@ -22,6 +23,16 @@ export class PartDrawingReadService {
     private readonly tolerances: FeatureToleranceService,
     private readonly reanalysis: BomItemReanalysisService,
   ) {}
+
+  /** Where the part's geometry comes from (geometry-state.ts), from its own files. A part of another organization is "not found". */
+  async geometryOf(id: string, caller: Pick<AiCaller, 'userId' | 'accessToken'>): Promise<PartGeometry> {
+    const part = await this.items.findOne(id, caller.userId, caller.accessToken);
+    const state = geometryStateOf(part);
+    // Only a part with both has two sizes to compare: the drawing's is the form its kept reading states.
+    if (state.state !== 'native' || !part.file2dPath) return { ...state, modelAgainstDrawing: null };
+    const reading = await this.tolerances.drawingReadingView(id, caller.accessToken);
+    return { ...state, modelAgainstDrawing: modelAgainstDrawing(part, reading?.shape) };
+  }
 
   /** Both readings, kept, then the measurement: the part's Refresh when its drawing was never read, or was read by an older reader. */
   async readAndMeasure(id: string, caller: AiCaller): Promise<BOMItemResponseDto> {

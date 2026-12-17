@@ -4,9 +4,7 @@ import { ApiBearerAuth, ApiConsumes, ApiOperation, ApiTags } from '@nestjs/swagg
 import { memoryStorage } from 'multer';
 
 import { MAX_DRAWING_BYTES } from './drawing-reading';
-import type { DrawingModelView } from './drawing-model';
-import type { GeometryState } from './geometry-state';
-import { DrawingModelsService } from './drawing-models.service';
+import type { PartGeometry } from './geometry-state';
 import { DrawingReadingsService, ReaderLeftError, type DrawingReadingResult, type DrawingSizesResult } from './drawing-readings.service';
 import { PartDrawingReadService } from './part-drawing-read.service';
 import { IntakeAnswersService, type IntakeAnswer } from './intake-answers.service';
@@ -46,7 +44,7 @@ const eventLine = (event: unknown): string => `data: ${JSON.stringify(event).rep
 @UseGuards(OrganizationContextGuard)
 @Controller({ path: 'drawing-readings', version: '1' })
 export class DrawingReadingsController {
-  constructor(private readonly readings: DrawingReadingsService, private readonly partReads: PartDrawingReadService, private readonly models: DrawingModelsService) {}
+  constructor(private readonly readings: DrawingReadingsService, private readonly partReads: PartDrawingReadService) {}
 
   /** Reads the stored drawing of a part that has no 3D model, keeps the reading with it and measures the part from it. */
   @Post('parts/:id/readings')
@@ -81,61 +79,16 @@ export class DrawingReadingsController {
     return this.partReads.readMachiningAndMeasure(id, { userId: user.id, organizationId, accessToken: token, spentOn });
   }
 
-  /** Where the part's geometry comes from: its own CAD model, a solid built from its drawing (verified, or approved by whom and when), or its drawing alone. */
+  /** Where the part's geometry comes from: its own CAD model, or its drawing alone. */
   @Get('parts/:id/geometry')
   @OrgRole('viewer')
-  @ApiOperation({ summary: "Where a part's geometry comes from: native (its own CAD model), reconstructed (built from its drawing: verified or approved, with the build and the approver), or drawing_only." })
+  @ApiOperation({ summary: "Where a part's geometry comes from: native (its own CAD model or board files), drawing_only (read and costed from its drawing), or none." })
   partGeometry(
     @Param('id') id: string,
     @CurrentUser() user: { id: string },
     @AccessToken() token: string,
-  ): Promise<GeometryState> {
-    return this.models.geometryOf(id, { userId: user.id, accessToken: token });
-  }
-
-  /** The latest solid built from the part's PDF drawing: building, verified, waiting for an engineer, or why none was built. Null: none. */
-  @Get('parts/:id/model')
-  @OrgRole('viewer')
-  @ApiOperation({ summary: "The latest solid built from a part's PDF drawing: its status, what was checked against the drawing, what an engineer must look at, and a link to its STEP file." })
-  partModel(
-    @Param('id') id: string,
-    @CurrentUser() user: { id: string },
-    @AccessToken() token: string,
-    @CurrentOrganization() organizationId: string,
-  ): Promise<DrawingModelView | null> {
-    return this.models.latest(id, { userId: user.id, organizationId, accessToken: token });
-  }
-
-  /**
-   * Starts building the part's solid from its stored PDF drawing (its sheet read, interpreted by its ids, the body built and measured
-   * against the sheet); answers at once with the build `building`. A verified solid becomes the part's 3D model and the part is costed
-   * from it; any other waits for an engineer, and the part keeps its drawing-measured cost.
-   */
-  @Post('parts/:id/model')
-  @HttpCode(202)
-  @SpendsAi()
-  @ApiOperation({ summary: "Start building a part's solid from its stored PDF drawing; a verified solid becomes the part's 3D model, any other waits for an engineer's approval." })
-  buildPartModel(
-    @Param('id') id: string,
-    @CurrentUser() user: { id: string },
-    @AccessToken() token: string,
-    @CurrentOrganization() organizationId: string,
-    @SpentOn() spentOn: AiSubject,
-  ): Promise<DrawingModelView> {
-    return this.models.build(id, { userId: user.id, organizationId, accessToken: token, spentOn });
-  }
-
-  /** An engineer's approval of the part's latest solid from its drawing that waits for review: it becomes the part's 3D model (audited). */
-  @Post('parts/:id/model-approvals')
-  @HttpCode(200)
-  @ApiOperation({ summary: "Approve the solid built from a part's drawing that the verifier left for review: it becomes the part's 3D model and the part is costed from it." })
-  approvePartModel(
-    @Param('id') id: string,
-    @CurrentUser() user: { id: string },
-    @AccessToken() token: string,
-    @CurrentOrganization() organizationId: string,
-  ): Promise<DrawingModelView> {
-    return this.models.approve(id, { userId: user.id, organizationId, accessToken: token });
+  ): Promise<PartGeometry> {
+    return this.partReads.geometryOf(id, { userId: user.id, accessToken: token });
   }
 
   /** The overall size a 3D-less part most likely has, worked out from its stored drawing: costing it again offers these when its size is asked. */

@@ -10,6 +10,10 @@ export interface CostChangeResult {
   revision: number;
   before: CostTotals;
   after: CostTotals;
+  /** How the part's scenario shows its cost, before and after: the currency's symbol and what a dollar is in it. */
+  display?: { before: { symbol: string; fromUsd: number }; after: { symbol: string; fromUsd: number } };
+  /** The cost objects whose cost per part changed (an operation added, removed or re-timed), in USD; null where there was none. */
+  rows?: { id: string; name: string; kind: string; before: number | null; after: number | null }[];
   warnings: string[];
 }
 
@@ -18,6 +22,12 @@ export interface CostChangeRequest {
   reason: string;
   scenario?: { annualVolume?: number; batchSize?: number | null };
   calculatorInputs?: { calculator: string; field: string; value: number | null }[];
+  /** Operations to remove from the part's cost (excluded: true) or to put back, by the name each has in the cost. */
+  operations?: { operation: string; excluded: boolean }[];
+  /** What is required of the part's features, as the Tolerance Editor enters it; null returns one to Auto. */
+  tolerances?: { featureKey: string; category: string; value: number | null }[];
+  /** Cost the part again with its inputs as they are, on the route applied. */
+  recalculate?: boolean;
 }
 
 /**

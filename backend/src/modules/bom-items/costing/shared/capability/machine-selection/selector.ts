@@ -79,8 +79,6 @@ const BASE_COLUMNS =
   // specs object.
   'spindle_speed_rpm:specs->spindle_speed_rpm, live_tooling_speed_rpm:specs->live_tooling_speed_rpm, ' +
   'rapid_traverse_mm_per_min:specs->rapid_traverse_mm_per_min, ' +
-  // The time the machine stands while a worn tool is replaced (migration 1183): each tool life used costs it (machining tool wear).
-  'time_to_replace_dull_tool_s:specs->time_to_replace_dull_tool_s, ' +
   // The machine file's own flags (every family's seed; migration 1164 for machining and sheet metal): the reference data chooses a virtual
   // and a preferred machine first (selection-policy.ts).
   'is_preferred:specs->is_preferred, is_virtual_machine:specs->is_virtual_machine, ' +
@@ -88,6 +86,8 @@ const BASE_COLUMNS =
   'spindle_power_kw:specs->spindle_power_kw, ' +
   // A wire EDM's technology table (migration 1245): its cutting rate by thickness, skim feeds and threading time (wire-edm-time.ts).
   'wire_edm_tech:specs->wire_edm_tech, ' +
+  // How far a 5 axis mill leans its tool from the table's normal (migration 1265): what its setups are planned from (setup-axis-rule.ts).
+  'max_tilt_angle_deg:specs->max_tilt_angle_deg, ' +
   // The two components the canonical MHR is DEFINED as (migration 581:
   // MHR = Direct Overhead + Indirect Overhead). Carried so the benchmark
   // override guard can tell a real, self-consistent machine rate apart from
@@ -154,11 +154,11 @@ interface RawMachineRow {
   spindle_speed_rpm?: number | string | null;
   live_tooling_speed_rpm?: number | string | null;
   rapid_traverse_mm_per_min?: number | string | null;
-  time_to_replace_dull_tool_s?: number | string | null;
   is_preferred?: boolean | string | null;
   is_virtual_machine?: boolean | string | null;
   spindle_power_kw?: number | string | null;
   wire_edm_tech?: unknown;
+  max_tilt_angle_deg?: number | string | null;
   setup_time_hr?: number | string | null;
   machine_power_kw?: number | string | null;
   direct_overhead_rate?: number | string | null;
@@ -530,7 +530,6 @@ async function readMachines(client: DbClient, location: string, kind: 'own' | 'r
       maxSpindleRpm: num(raw.spindle_speed_rpm),
       liveToolingMaxRpm: num(raw.live_tooling_speed_rpm),
       rapidTraverseMmPerMin: num(raw.rapid_traverse_mm_per_min),
-      wornToolChangeSec: num(raw.time_to_replace_dull_tool_s),
       setupTimeHr: num(raw.setup_time_hr),
       machinePowerKw: num(raw.machine_power_kw),
       preferred: flag(raw.is_preferred),
@@ -538,6 +537,7 @@ async function readMachines(client: DbClient, location: string, kind: 'own' | 'r
       own: kind === 'own',
       spindlePowerKw: num(raw.spindle_power_kw),
       wireEdmTech: wireEdmTechOf(raw.wire_edm_tech),
+      maxTiltDeg: num(raw.max_tilt_angle_deg),
       directOverheadRate: num(raw.direct_overhead_rate),
       indirectOverheadRate: num(raw.indirect_overhead_rate),
     });
@@ -1183,7 +1183,6 @@ function makeNoMachineCandidate(cls: MachineClass): MachineCandidate {
     maxSpindleRpm: null,
     liveToolingMaxRpm: null,
     rapidTraverseMmPerMin: null,
-    wornToolChangeSec: null,
     setupTimeHr: null,
     machinePowerKw: null,
     preferred: null,

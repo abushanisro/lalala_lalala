@@ -329,6 +329,34 @@ describe('on the mill line, the Bulk Milling of the stock around the part', () =
     expect(bare[0]).toEqual({ process: '3 Axis Mill', machineClass: '3_axis_mill' });
   });
 
+  it('is not put on another line of the machine where the mill\'s milling is its CAM programs\' catalog operations', () => {
+    // Programs that state their catalog operations give the mill a line for each (Rough Milling, ...) and none named after the machine.
+    // The first line of the machine's class that is no hosted operation is then what the programs leave uncut: not the place for the
+    // calculators' milling features.
+    interface Line {
+      process: string; machineClass: string; hostMachineClass?: string; featureBreakdown?: FeatureOp[];
+      camTime?: { operations: { operation?: string }[] };
+    }
+    const service = Object.create(BomItemCostingService.prototype) as {
+      attachMilledFeatureBreakdown(lines: Line[], cls: string, ops: readonly OperationLine[], ctx: {
+        rate: undefined; location: string; calculators: typeof CALCS; realOperationCategories: Record<string, string[]> | null; warnings: string[];
+      }): void;
+    };
+    const roughing: Line = { process: 'Rough Milling', machineClass: '5_axis_mill', hostMachineClass: '5_axis_mill', camTime: { operations: [{ operation: 'Rough Milling' }] } };
+    const uncut: Line = { process: 'Not cut by the CAM programs', machineClass: '5_axis_mill' };
+    const ctx = {
+      rate: undefined, location: 'India', calculators: CALCS, warnings: [] as string[],
+      realOperationCategories: { '5_axis_mill': ['Facing', 'Bulk Milling', 'Rough Milling', 'Fine Finish Milling', 'Center Drilling', 'Drilling'] },
+    };
+    service.attachMilledFeatureBreakdown([roughing, uncut], '5_axis_mill', sequence(FEATURES, AROUND), ctx);
+    expect(uncut.featureBreakdown).toBeUndefined();
+    expect(roughing.featureBreakdown).toBeUndefined();
+    // A line the calculators time (no program) still takes them, as before.
+    const mill: Line = { process: '5 Axis Mill', machineClass: '5_axis_mill' };
+    service.attachMilledFeatureBreakdown([mill], '5_axis_mill', sequence(FEATURES, AROUND), ctx);
+    expect((mill.featureBreakdown ?? []).length).toBeGreaterThan(0);
+  });
+
   it('that could not be timed makes the mill line a named gap: the route is not fully costed', () => {
     const gap = millLineOf(milled(sequence([HOLES, FACE], stockExcess({ pieceMm3: PIECE_MM3, partMm3: PART_MM3, featureRemovedMm3: 1130.96 }), null)));
     expect((gap.physicsGap as { reason?: string } | undefined)?.reason).toContain('Bulk Milling: Material Removal Rate');

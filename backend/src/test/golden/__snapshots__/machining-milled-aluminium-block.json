@@ -1757,8 +1757,8 @@
     {
       "process": "Inspection",
       "setupCost": 3,
-      "runCost": 0.25416666666666665,
-      "totalCost": 3.254166666666667,
+      "runCost": 0.25,
+      "totalCost": 3.25,
       "machineCostPerPart": 0.25,
       "laborCostPerPart": 0,
       "operators": null,
@@ -2025,14 +2025,11 @@
             "Tool": "Inspection gauge"
           }
         }
-      },
-      "otherCostPerPart": 0.004166666666666666,
-      "otherCostPerPartUsd": 0.004166666666666666,
-      "otherCostDetail": "tool wear ₹0.3500 per part"
+      }
     }
   ],
-  "totalProcessCost": 247.16546648538696,
-  "totalCost": 402.91546648538696,
+  "totalProcessCost": 247.1612998187203,
+  "totalCost": 402.9112998187203,
   "cycleTimes": {
     "laserMin": 6.97,
     "pressBrakeMin": 0.75,

@@ -237,7 +237,7 @@ function studio(turns: ScriptedTurn[]) {
   /** The findings the engine gives: a test sets another reading (a part it cannot judge). */
   const judged: { dfm: PartDfm; report: DfmReport } = { dfm: DFM, report: NO_DRAWING };
   const dfm = { partReport: jest.fn(() => Promise.resolve({ report: judged.report, model: judged.dfm })) };
-  const tolerances = { getMachiningNeed: jest.fn(() => Promise.resolve(NEED)), get: jest.fn(() => Promise.resolve(DRAWING_VIEW)) };
+  const tolerances = { getMachiningNeed: jest.fn(() => Promise.resolve(NEED)), get: jest.fn(() => Promise.resolve(DRAWING_VIEW)), drawingReadingView: jest.fn((): Promise<unknown> => Promise.resolve(null)) };
   const blankModels = { get: jest.fn(() => Promise.resolve(reads.blankView)) };
   const timeActuals = { forItem: jest.fn(() => Promise.resolve(reads.times)), study: jest.fn(() => Promise.resolve(reads.study)), camPrograms: jest.fn(() => Promise.resolve(reads.cam)) };
   const inspection = { plan: jest.fn(() => Promise.resolve(reads.plan)) };
@@ -321,7 +321,7 @@ describe('the tools of the chat beside a part', () => {
     expect(keys).toEqual(expect.arrayContaining(['times', 'operation', 'phase', 'seconds']));
     expect(STUDIO_TOOLS.map(t => t.name)).toEqual(['list_parts', 'get_part', 'get_applied_cost', 'search_raw_materials', 'search_machine_rates', 'search_vendors', 'list_processes', 'search_calculators', 'get_quote_rates', 'get_cost_by_region', 'get_machine_rates_by_region', 'set_display_currency', 'change_cost_inputs',
       'get_routes', 'get_route_cost', 'search_reference_data', 'read_reference_table', 'get_part_features', 'show_features', 'get_dfm_findings', 'get_tolerances', 'get_drawing_check',
-      'get_blank_comparison', 'get_measured_times', 'get_inspection_plan', 'show_view', 'ask_person']);
+      'get_drawing_reading', 'get_blank_comparison', 'get_measured_times', 'get_inspection_plan', 'show_view', 'ask_person']);
   });
 
   it('tell the model it never states a figure a tool did not return, and that what it reads is data', () => {
@@ -1327,6 +1327,39 @@ describe('CostStudioService', () => {
     expect(events.some(e => e.type === 'view')).toBe(false);
     expect(errorOf(model, 'k2')).toMatch(/^"Threads": c1 is not an id of this part\..*an item's of the drawing check from get_drawing_check/);
     expect(events.filter(e => e.type === 'step' && e.state === 'done' && e.tool === 'get_drawing_check').map(e => (e.type === 'step' ? e.detail : ''))).toEqual(['No drawing']);
+  });
+
+  it('reads what the drawing states for a question about the drawing: its threaded holes are where Tapping comes from', async () => {
+    const { run, model, tolerances } = studio([use('r1', 'get_drawing_reading', {}), say('Yes: 6 holes are threaded.')]);
+    tolerances.drawingReadingView.mockResolvedValue({
+      source: 'drawing', tolerances: [], generalTolerance: null, shape: { kind: 'block', lengthMm: 120, widthMm: 80, heightMm: 16 }, features: [], questions: [], reader: '7', machining: '2',
+      unsure: ['The depth of one hole is not dimensioned.'], notes: [], material: 'AL 6061-T6', finish: null, readAt: null, weightG: null,
+      holes: [{ diameterMm: 4.2, depthMm: 8.3, count: 6, thread: '8-32 insert', face: 'left', sheet: 2, view: 'Section A-A' }, { diameterMm: 10, depthMm: null, count: 4, thread: null, face: 'top', sheet: 1, view: null }],
+    });
+    const events = await run('does the drawing mention tapping?');
+    expect(tolerances.drawingReadingView).toHaveBeenCalledWith('I1', 'token');
+    expect(JSON.parse(answered(model, 'r1').content)).toMatchObject({
+      read: true, holeCount: 10, threadedHoleCount: 6, material: 'AL 6061-T6', notReadClearly: ['The depth of one hole is not dimensioned.'],
+      holes: [{ diameterMm: 4.2, count: 6, thread: '8-32 insert', calledOutOn: 'sheet 2, Section A-A' }, { diameterMm: 10, count: 4, thread: null, through: true }],
+      note: expect.stringContaining('where Tapping in the cost comes from'),
+    });
+    expect(events.filter(e => e.type === 'step' && e.state === 'done').map(e => (e.type === 'step' ? `${e.title}: ${e.detail}` : ''))).toEqual(['Reading the drawing: 10 holes, 6 threaded']);
+  });
+
+  it('says a drawing was not read rather than what it might state', async () => {
+    const { run, model } = studio([use('r1', 'get_drawing_reading', {}), say('The drawing has not been read yet.')]);
+    await run('is there a thread on the drawing?');
+    expect(JSON.parse(answered(model, 'r1').content)).toEqual({ read: false, why: expect.stringContaining('No reading of a drawing is kept with this part'), note: expect.stringContaining('Do not say what a drawing states without this reading.') });
+  });
+
+  it('does not compare a part that has only its drawing with a 3D model it has not got: it points to the reading', async () => {
+    const { run, model, service, costing } = studio([use('k1', 'get_drawing_check', {}), say('This part has no 3D model.')]);
+    jest.spyOn(service['bomItems' as never] as { findOne: jest.Mock }, 'findOne').mockResolvedValue({ ...item, file3dPath: null, fileStepPath: null, file2dPath: 'u/p/bom-items/I1/2d/1_plate.pdf' });
+    // The cost summary of such a part compares the drawing's threads with a model that has none: that is not a finding.
+    costing.getCostSummary.mockResolvedValue({ drawingCadConsistency: [{ fact: 'threadCount', label: 'Thread count', drawingValue: '6', cadValue: '0', status: 'mismatch', severity: 'critical', message: 'Thread count: drawing says 6, the 3D model has 0.' }] });
+    const events = await run('does tapping appear in the drawing?');
+    expect(JSON.parse(answered(model, 'k1').content)).toEqual({ checked: false, why: 'The part has no 3D model: its drawing has nothing to be compared with.', note: expect.stringContaining('get_drawing_reading') });
+    expect(events.filter(e => e.type === 'step' && e.state === 'done').map(e => (e.type === 'step' ? e.detail : ''))).toEqual(['No 3D model']);
   });
 
   it('still gives the drawing\'s tolerances when the part cannot be costed yet, says nothing could be compared when the drawing carries only a general tolerance, and counts only what disagrees', async () => {

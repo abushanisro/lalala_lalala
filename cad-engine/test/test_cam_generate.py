@@ -29,6 +29,7 @@ from OCC.Core.gp import gp_Ax2, gp_Dir, gp_Pnt  # type: ignore  # noqa: E402
 
 from cam.gcode import Move, parse  # noqa: E402
 import cam.generate as planner  # noqa: E402
+from cam.catalog import MILL_OPERATIONS, ROUGH_MILLING  # noqa: E402
 from cam.generate import CUTTING, Thread, ball_stepover, deep_drill, generate, reach, read_frame, surface_faces  # noqa: E402
 from cam.motion import MachineLimits  # noqa: E402
 from cam.nc_time import nc_program_time  # noqa: E402
@@ -222,7 +223,10 @@ class TestRoute:
         r = self.post(client, self.step_bytes(tmp_path_factory))
         assert r.status_code == 200, r.text
         body = r.json()
-        assert body["version"] == "cam-gen-21"
+        assert body["version"] == planner.VERSION == "cam-gen-22"
+        # What each operation is travels with its program through the route, one entry for each tool call.
+        assert all(o["operation"] in MILL_OPERATIONS for p in body["programs"] for o in p["operations"])
+        assert all(len(p["operations"]) == p["gcode"].count(" M06") for p in body["programs"])
         assert [p["name"] for p in body["programs"]][:2] == ["SETUP 1 - TOP", "SETUP 2 - BOTTOM, FLIPPED"]
         assert all(read_frame(p["gcode"]) is not None for p in body["programs"])
 
@@ -1173,7 +1177,7 @@ class TestLongReachSpindle:
         from cam.generate import Op, Tool, _emit, _spin, REACH_STEPS
         slow = len(REACH_STEPS) - 1
         tool = Tool(6, "end", 3.0, 3, "END MILL D3", rpm=10000.0, feed=1140.0, plunge=342.0)
-        op = Op(tool, "ROUGH")
+        op = Op(tool, "ROUGH", ROUGH_MILLING)
         op.moves += [("rapid", 0.0, 0.0, 5.0), ("feed", 0.0, 0.0, -1.0, 400.0), ("feed", 5.0, 0.0, -1.0, 428.0, _spin(slow)),
                      ("feed", 5.0, 5.0, -1.0, 428.0, _spin(slow)), ("feed", 0.0, 5.0, -1.0, 1140.0)]
         text = _emit(1, "T", None, [op], lambda x, y, z: (x, y, z))
@@ -1185,7 +1189,7 @@ class TestLongReachSpindle:
     def test_a_program_at_full_reach_has_one_s_for_each_tool(self):
         from cam.generate import Op, Tool, _emit
         tool = Tool(2, "end", 16.0, 3, "END MILL D16", rpm=10000.0, feed=5040.0, plunge=1500.0)
-        op = Op(tool, "ROUGH", [("rapid", 0.0, 0.0, 5.0), ("feed", 0.0, 0.0, -1.0, 1500.0), ("feed", 50.0, 0.0, -1.0, 5040.0)])
+        op = Op(tool, "ROUGH", ROUGH_MILLING, [("rapid", 0.0, 0.0, 5.0), ("feed", 0.0, 0.0, -1.0, 1500.0), ("feed", 50.0, 0.0, -1.0, 5040.0)])
         assert [ln for ln in _emit(1, "T", None, [op], lambda x, y, z: (x, y, z)).splitlines() if ln.startswith("S")] == ["S10000 M03"]
 
 
@@ -1250,3 +1254,95 @@ def test_roughing_plans_only_what_material_keeps(monkeypatch, block):
     assert seen, "the roughing asks _material what there is to cut"
     assert cuts(out) > 0
     assert cuts(without) == 0
+
+
+# ---- each operation states which catalog operation it is and the faces of the model it cuts (cam/catalog.py, cam-gen-22) ----
+
+def _faces_like(shape, kind, radius=None):
+    """The numbers of the model's faces of a surface type (and radius), as the planner numbers faces: the order an explorer visits them."""
+    from OCC.Core.BRepAdaptor import BRepAdaptor_Surface  # type: ignore
+    from OCC.Core.GeomAbs import GeomAbs_Cylinder, GeomAbs_Sphere  # type: ignore
+    from OCC.Core.TopAbs import TopAbs_FACE  # type: ignore
+    from OCC.Core.TopExp import topexp  # type: ignore
+    from OCC.Core.TopTools import TopTools_IndexedMapOfShape  # type: ignore
+    from OCC.Core.TopoDS import topods  # type: ignore
+    faces = TopTools_IndexedMapOfShape()
+    topexp.MapShapes(shape, TopAbs_FACE, faces)
+    found = []
+    for i in range(1, faces.Size() + 1):
+        surf = BRepAdaptor_Surface(topods.Face(faces.FindKey(i)), True)
+        if kind == "cylinder" and surf.GetType() == GeomAbs_Cylinder and abs(surf.Cylinder().Radius() - radius) < 1e-6:
+            found.append(i - 1)
+        if kind == "sphere" and surf.GetType() == GeomAbs_Sphere:
+            found.append(i - 1)
+    return found
+
+
+def test_each_program_states_the_catalog_operation_of_every_operation_it_runs(block):
+    _shape, out = block
+    for p in out["programs"]:
+        timed = nc_program_time(p["gcode"], MACHINE, "mill")["operations"]
+        # A program's n-th tool call is its n-th stated operation: what times an operation and what names it line up one to one.
+        assert len(p["operations"]) == len(timed), (p["name"], len(p["operations"]), len(timed))
+        assert all(o["operation"] in MILL_OPERATIONS for o in p["operations"]), p["operations"]
+    # The block's top: faced, roughed and rest-roughed, its walls and floors finished, its four holes spotted and (4 x D deep) pecked.
+    assert [o["operation"] for o in out["programs"][0]["operations"]] == [
+        "Facing", "Rough Milling", "Rough Milling", "General Mill Finishing", "Center Drilling", "Pecking"]
+    # The side hole is 2.5 x D deep: drilled in one stroke.
+    assert [o["operation"] for o in out["programs"][2]["operations"]] == ["Center Drilling", "Drilling"]
+
+
+def test_a_holes_operations_state_the_faces_of_its_wall_and_cutting_a_level_at_a_time_states_none(block):
+    shape, out = block
+    through, side = _faces_like(shape, "cylinder", 4.0), _faces_like(shape, "cylinder", 3.0)
+    assert len(through) == 4 and len(side) == 1
+    top = {o["operation"]: o["faces"] for o in out["programs"][0]["operations"]}
+    assert top["Center Drilling"] == through and top["Pecking"] == through
+    assert top["Rough Milling"] == [] and top["General Mill Finishing"] == [] and top["Facing"] == []
+    assert [o["faces"] for o in out["programs"][2]["operations"]] == [side, side]
+
+
+def test_a_tapped_hole_is_tapped_on_the_faces_it_is_drilled_on():
+    # A D6.8 hole through a 12 mm plate: under 3 x its drill deep, so drilled in one stroke, then tapped M8.
+    part = _cut(BRepPrimAPI_MakeBox(60, 40, 12).Shape(), BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(30, 20, -1), gp_Dir(0, 0, 1)), 3.4, 14).Shape())
+    out = generate(part, "aluminium", 12000, 10000, [Thread("M8x1.25", 8.0, 1.25, 1)])
+    wall = _faces_like(part, "cylinder", 3.4)
+    stated = [o for p in out["programs"] for o in p["operations"] if o["faces"]]
+    assert [o["operation"] for o in stated] == ["Center Drilling", "Drilling", "Tapping"], stated
+    assert all(o["faces"] == wall for o in stated)
+
+
+def test_a_3d_surface_and_an_edge_are_stated_on_the_operations_that_cut_them():
+    block = BRepPrimAPI_MakeBox(gp_Pnt(-60, -60, 0), 120.0, 120.0, 60.0).Shape()
+    dish = BRepAlgoAPI_Cut(block, BRepPrimAPI_MakeSphere(gp_Pnt(0, 0, 90.0), 60.0).Shape()).Shape()
+    out = generate(dish, "aluminium", 12000, 10000, [], 30.0)
+    contoured = [o for o in out["programs"][0]["operations"] if o["operation"] == "Contouring"]
+    assert len(contoured) >= 2 and all(o["faces"] == _faces_like(dish, "sphere") for o in contoured), contoured
+    # A chamfered and a rounded edge: each edge tool's operation states the edge's own face.
+    edged = generate(_edged_block(), "aluminium", 12000, 10000, [], 30.0)
+    by_operation = {}
+    for p in edged["programs"]:
+        for o in p["operations"]:
+            by_operation.setdefault(o["operation"], set()).update(o["faces"])
+    assert by_operation.get("Chamfer Milling") and by_operation.get("Rounding"), sorted(by_operation)
+    assert not (by_operation["Chamfer Milling"] & by_operation["Rounding"])
+
+
+def test_milling_that_is_estimated_states_its_catalog_operation_and_an_edm_burn_states_none():
+    # R2 corners 60 deep: the corner cutter reaches half of them, the rest is estimated with it: corner picking, as the cut part is.
+    deep = generate(_pocket(2.0, 60.0, height=70.0), "aluminium")
+    milled = [e for e in deep["estimated"] if e["process"] == "mill"]
+    assert milled and all(e["operation"] in MILL_OPERATIONS for e in milled), deep["estimated"]
+    assert next(e for e in milled if "corner cutter cannot reach" in e["what"])["operation"] == "Corner Picking"
+    # R0.5 corners 10 deep are a small end mill's (corner picking); 25 deep no end mill as tight reaches: an electrode's burn, which
+    # is another machine's work and is no milling operation.
+    small = generate(_pocket(0.5, 10.0), "aluminium")
+    assert [e["operation"] for e in small["estimated"] if e["process"] == "mill" and "tighter than" in e["what"]] == ["Corner Picking"]
+    burned = [e for e in generate(_pocket(0.5, 25.0), "aluminium")["estimated"] if e["process"] == "edm"]
+    assert burned and all("operation" not in e for e in burned), burned
+
+
+def test_an_operation_cannot_be_planned_without_saying_what_it_is():
+    with pytest.raises(TypeError):
+        planner.Op(planner.Tool(1, "end", 10.0, 3, "END MILL D10"), "ROUGH")  # type: ignore[call-arg]
+

@@ -41,7 +41,7 @@ function moneyOf(code: string, symbol: string): Money {
 /**
  * The cost the screen shows, in the shape Sheet 1 is built from. A line's machine, labour and setup follow the engine's own rule
  * (labour = cycle x labour rate x operators; setup = setup time x (machine rate + labour rate x operators) / batch), and what the line
- * costs beyond those (tool wear, consumables, allowances) goes in its own row, so the sheet's total is the line's total exactly.
+ * costs beyond those (energy, consumables, allowances) goes in its own row, so the sheet's total is the line's total exactly.
  * Tooling, packaging and procured parts are stored in USD and are converted at the scenario's rate; the SG&A and profit rates are the
  * saved ones. Amounts are in the scenario's currency.
  */
@@ -487,7 +487,7 @@ export class ExcelReportService {
     subHeader(`Manufacturing Rates (${money.code} / hr)`);
     inputRow('machineRate', `Machine Rate (${money.symbol}/hr)`, (l) => l.machineRate, CURRENCY_FMT, false);
     inputRow('laborRate', `Labour Rate (${money.symbol}/hr)`, (l) => l.laborRate, CURRENCY_FMT, false);
-    inputRow('otherCost', 'Other per part (tool wear, consumables)', (l) => l.otherCostPerPart ?? 0, CURRENCY_FMT);
+    inputRow('otherCost', 'Other per part (energy, consumables)', (l) => l.otherCostPerPart ?? 0, CURRENCY_FMT);
     r++;
 
     subHeader(`Cost Summary (${money.code})`);

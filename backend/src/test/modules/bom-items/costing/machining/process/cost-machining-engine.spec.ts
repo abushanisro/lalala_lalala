@@ -32,7 +32,6 @@ function expectGapLine(result: { processLines: any[]; warnings: string[] }, proc
 }
 import { realCapabilityRules, realGrindingParams, realGroovingTable, realKeywayBroachReference, realPartoffTable, realSurfaceGrindingParams } from '../real-reference-tables';
 import type { TurnedGroove } from '../../../../../../modules/bom-items/costing/machining/operation/turned-grooves';
-import { realMachiningTooling } from '../tooling/tool-wear-reference';
 import { TEST_INR_PER_USD, workbookFixture } from '../workbook-fixture';
 import { timeOperations } from '../../../../../../modules/bom-items/costing/machining/operation/time-operations';
 
@@ -283,63 +282,43 @@ describe('a milled part with no feature data: faced, bulk milled, drilled and bo
     expect(step(line, 'Fine Finish Milling · Cycle Time')?.value ?? 0).toBe(0);
   });
 
-  it('a hole the drills do not reach is drilled at the largest drill and bored to size, with the tools\' wear on the line', () => {
+  it('a hole the drills do not reach is drilled at the largest drill and bored to size; no cutting tool is costed on either line', () => {
     const largest = largestDrillMm(workbookFixture(), 'aluminum')!;
-    // with what tool wear is costed from on file: each tool by the minutes it cuts
-    const over = { holeCount: 1, holeGroups: [{ diameter_mm: largest + 20, count: 1, depth_mm: 20 }], workbook: workbookFixture({ tooling: realMachiningTooling('aluminum') }) };
+    const over = { holeCount: 1, holeGroups: [{ diameter_mm: largest + 20, count: 1, depth_mm: 20 }] };
     const line = millOf(over);
     const drilling = drillOf(over);
     expect(step(line, 'Boring · Initial Diameter')!.value).toBe(largest);
     expect(step(line, 'Boring · Final Diameter')!.value).toBe(largest + 20);
     expect(step(drilling, 'Drilling · Hole Diameter')!.value).toBe(largest);
-    // The face mill's and the boring insert's wear on the milling line, the drill's on the Drilling line; bulk milling is the material's end mill, priced only where its diameter is given (this input gives none).
-    expect(line.tools?.map((t) => [t.operation, t.toolType, t.notCosted == null])).toEqual([
-      ['Facing', 'Face Mill', true], ['Bulk Milling', 'Flat End Mill', false], ['Fine Finish Milling', 'Flat End Mill', true], ['Boring', 'Turning Insert', true],
-    ]);
-    expect(line.otherCostPerPart).toBeGreaterThan(0);
-    expect(drilling.tools).toHaveLength(1);
-    expect(drilling.tools?.[0]).toMatchObject({ toolType: 'Straight Drill', toolMaterial: 'High Speed Steel', diameterMm: largest, toolLifeMin: 45 });
-    expect(drilling.otherCostPerPart).toBeGreaterThan(0);
-    // a tool that is not costed is a row of the line's tools, not a warning on the quote
-    expect(line.tools?.[1]?.notCosted).toMatch(/^Not costed: the material has no end mill on file \(tblMillingFinishing\)/);
-    expect(line.physicsGap).toBeUndefined();
-    expect(drilling.physicsGap).toBeUndefined();
+    // A machining line is its machine and crew time: no tool wear, no worn-tool change (owner decision 2026-12-17).
+    for (const made of [line, drilling]) {
+      expect(made.otherCostPerPart).toBeUndefined();
+      expect(made.otherCostPerPartUsd).toBeUndefined();
+      expect((made as { tools?: unknown }).tools).toBeUndefined();
+      expect(made.physicsGap).toBeUndefined();
+    }
   });
 });
 
-describe('RM Composition Analysis: the raw material lot\'s composition checked on the XRF work centre (the workbook\'s sheet)', () => {
-  const XRF = rate(15.2794, { machineClass: 'xrf_analyzer' as any, machineName: 'Handheld XRF Alloy Analyzer' });
-  const xrfOf = (r: ReturnType<typeof computeMillingCostSummary>) => r.processLines.find((l) => l.process === 'RM Composition Analysis');
-
-  it('is 60 s a lot shared over the batch, on the XRF analyzer\'s rate, with no setup', () => {
-    // 60 s over the batch of 60 = 1 s a part; at 15.2794 an hour, 0.004244.
-    const line = xrfOf(computeMillingCostSummary(milledInput({ xrfRate: XRF }), mc('3_axis_mill')))!;
-    expect(line.cycleTimeMin * 60).toBeCloseTo(1, 4); // a line keeps its cycle to the stored four decimals of a second
-    expect(line.runCost).toBeCloseTo(15.2794 / 3600, 6);
-    expect(line).toMatchObject({ setupCost: 0, machineClass: 'xrf_analyzer', machineName: 'Handheld XRF Alloy Analyzer' });
-    // The material checked is the whole part's: its row in the process tree lights the whole part.
-    expect(line.actsOnWholePart).toBe(true);
-    expect(line.calculationTrace!.find((s) => s.fieldName === 'Time per Lot')!.value).toBe(60);
+// The owner's word of 2026-12-16: a machined route holds the operations of the reference's operation lists only. A raw material lot's
+// composition check (the workbook's RM Composition Analysis sheet, on an XRF analyzer) is none of them, and is not a line.
+describe('a machined route has no RM Composition Analysis line', () => {
+  it('holds no such line', () => {
+    const r = computeMillingCostSummary(milledInput(), mc('3_axis_mill'));
+    expect(r.processLines.map((l) => l.process)).not.toContain('RM Composition Analysis');
+    expect(r.processLines.some((l) => l.machineClass === ('xrf_analyzer' as never))).toBe(false);
   });
+});
 
-  it('a large batch keeps its sub-second share: 60 s over 25 000 parts is 0.0024 s a part, costed and saved, never "no cycle time"', () => {
-    // FusionComponent (batch 25 000): four decimals of a minute (0.006 s) rounded 0.0024 s to 0, and Apply saved a not-costed line.
-    const r = computeMillingCostSummary(milledInput({ xrfRate: XRF, batchSize: 25000 }), mc('3_axis_mill'));
-    const line = xrfOf(r)!;
-    expect(line.cycleTimeMin * 60).toBeCloseTo(0.0024, 9);
-    expect(line.runCost).toBeCloseTo((0.0024 / 3600) * 15.2794, 9);
-    expect(line.totalCost).toBeGreaterThan(0);
-    expect(findRouteDataGaps([line])).toEqual([]);
-  });
-
-  it('a share below the stored precision (0.00005 s) is still too small to save, and says so', () => {
-    const r = computeMillingCostSummary(milledInput({ xrfRate: XRF, batchSize: 2_000_000 }), mc('3_axis_mill'));
-    // 60 / 2 000 000 = 0.00003 s rounds to 0.0000 s at the column's scale.
-    expect(findRouteDataGaps([xrfOf(r)!]).map((g) => g.reason)).toEqual(['no cycle time was resolved for this operation, so it cannot be costed or persisted']);
-  });
-
-  it('a quote given no XRF work centre (a sheet metal part\'s) has no such line', () => {
-    expect(xrfOf(computeMillingCostSummary(milledInput(), mc('3_axis_mill')))).toBeUndefined();
+// The part is loaded and clamped before anything is cut on it: Part Setup is the first line of the machine it is set up on.
+describe('Part Setup is the first line of the machine', () => {
+  it('comes before the milling, drilling and tapping lines of the same machine', () => {
+    const names = computeMillingCostSummary(milledInput(), mc('3_axis_mill')).processLines.map((l) => l.process);
+    const setup = names.indexOf('Part Setup');
+    if (setup < 0) return; // a route whose calculators give no part setup has no such line: nothing to order
+    const cut = names.findIndex((n) => /Mill|Drilling|Tapping/.test(n));
+    expect(cut).toBeGreaterThanOrEqual(0);
+    expect(setup).toBeLessThan(cut);
   });
 });
 
@@ -350,15 +329,15 @@ describe('inspection line — the machining workbook\'s Inspection sheet (60 s a
   // The calculator's own cycle (the line keeps its minutes to 4 decimals).
   const secPerPart = (batchSize: number) => Number(step(atBatch(batchSize), 'Cycle Time').value);
 
-  it('reproduces the sheet: a 50-part batch samples 5 parts at 12 s each, 60 s shared over 50 parts = 1.2 s a part, and the gauge\'s wear', () => {
+  it('reproduces the sheet: a 50-part batch samples 5 parts at 12 s each, 60 s shared over 50 parts = 1.2 s a part; the gauge is not costed', () => {
     const r = atBatch(50);
     expect(step(r, 'Sampled Parts').value).toBe(5);
     expect(step(r, 'Time per Sampled Part').value).toBe(12);
     expect(secPerPart(50)).toBeCloseTo(1.2, 6);
-    // The workbook's inspection gauge, Rs 3500 over 10 000 parts = Rs 0.35 a part, at the test's Rs 84 to the dollar.
+    // The line is the inspector's time at the station's rate: the sheet's gauge price is not charged (owner decision 2026-12-17).
     const insp = inspOf(r);
-    expect(insp.otherCostPerPart).toBeCloseTo(0.35 / TEST_INR_PER_USD, 9);
-    expect(insp.runCost).toBeCloseTo((1.2 / 3600) * 450 + 0.35 / TEST_INR_PER_USD, 6);
+    expect(insp.otherCostPerPart).toBeUndefined();
+    expect(insp.runCost).toBeCloseTo((1.2 / 3600) * 450, 6);
     expect([step(r, 'Tool Price').value, step(r, 'Tool Life').value]).toEqual([3500, 10000]);
     expect(insp.hourlyRate).toBe(450);
   });
@@ -491,27 +470,6 @@ describe('machining inputs light exactly the features they counted', () => {
       kind: 'calculation', name: 'M4 thread callout', steps: [expect.objectContaining({ fieldName: 'Thread size', value: 'M4' }), expect.objectContaining({ fieldName: 'Threads', value: 3 })],
     });
     expect(tap.featureBreakdown).toBeUndefined();
-  });
-
-  it('the Tapping line carries its taps\' wear: each tap by the minutes it cuts (the reference table\'s tap, 15 minutes at 6 USD a life)', () => {
-    const tapLine = (threads: Array<{ size: string; count: number; depthMm: number }>, tooled = true) =>
-      computeMillingCostSummary(milledInput({ threads, workbook: workbookFixture(tooled ? { tooling: realMachiningTooling('mild_steel') } : {}), materialGrade: 'AISI 1018' }), mc('3_axis_mill'))
-        .processLines.find((l) => l.process === 'Tapping')!;
-    const one = tapLine([{ size: 'M4', count: 3, depthMm: 8 }]);
-    const wearOf = (line: typeof one) => (line.tools ?? []).reduce((t, tool) => t + (tool.minutesInCut ?? Number.NaN) / 15 * 6, 0);
-    expect(one.tools?.map((t) => [t.label, t.toolType, t.toolLifeMin, t.toolLifeCostUsd])).toEqual([['M4 ×3', 'Tap', 15, 6]]);
-    expect(one.otherCostPerPartUsd).toBeCloseTo(wearOf(one), 10);
-    // One tap for each thread size: two sizes are two tools.
-    const two = tapLine([{ size: 'M2', count: 4, depthMm: 5 }, { size: 'M3', count: 4, depthMm: 6 }]);
-    expect(two.tools?.map((t) => t.label)).toEqual(['M2 ×4', 'M3 ×4']);
-    expect(two.otherCostPerPartUsd).toBeCloseTo(wearOf(two), 10);
-    // The wear is on the line's run and total cost, beside its machine time; the cycle time is the machine's alone.
-    const bare = tapLine([{ size: 'M4', count: 3, depthMm: 8 }], false);
-    expect(bare.otherCostPerPart).toBeUndefined();
-    expect(one.cycleTimeMin).toBe(bare.cycleTimeMin);
-    expect(one.runCost).toBeCloseTo(bare.runCost + wearOf(one), 9);
-    expect(one.totalCost).toBeCloseTo(bare.totalCost + wearOf(one), 9);
-    expect(one.physicsGap).toBeUndefined();
   });
 
   it('the sharp-edge length opens the faces meeting at those edges, and the Deburring line lists them', () => {
@@ -680,7 +638,7 @@ describe('a turned groove is plunged on the lathe (Plunging, tblGrooving)', () =
   } as any), mc('2_axis_lathe'));
 
   it('one Plunging line after Finish Turning, 2 s a groove, its grooves as rows, the grooving insert\'s wear charged', () => {
-    const result = run([groove()], { workbook: workbookFixture({ tooling: realMachiningTooling('mild_steel') }) });
+    const result = run([groove()], { workbook: workbookFixture() });
     const names = result.processLines.map((l) => l.process);
     const line = result.processLines.find((l) => l.process === 'Plunging')!;
     expect(line).toBeDefined();
@@ -695,9 +653,8 @@ describe('a turned groove is plunged on the lathe (Plunging, tblGrooving)', () =
     expect(line.featureBreakdown).toEqual([expect.objectContaining({
       name: 'Plunging // Ø30 groove 4 x 2 mm', timeSec: 4, featureType: 'Ring', count: 2, featureIds: ['Ring-groove_d30.0_c2'], faceIds: [11, 12],
     })]);
-    // the grooving insert by its minutes in cut: the reference table's 15 minutes an edge at 6 USD
-    expect(line.tools?.map((t) => [t.toolType, t.toolLifeMin, t.toolLifeCostUsd])).toEqual([['Grooving Insert', 15, 6]]);
-    expect(line.otherCostDetail).toMatch(/^tool wear \$0\.\d{4} per part \(1 tool\)/);
+    // no cutting tool is costed on a machining line (owner decision 2026-12-17)
+    expect(line.otherCostPerPart).toBeUndefined();
     if (names.includes('Finish Turning')) expect(names.indexOf('Plunging')).toBeGreaterThan(names.indexOf('Finish Turning'));
     expect(result.warnings.some((w) => w.includes('Plunging not priced'))).toBe(false);
   });
@@ -2797,28 +2754,77 @@ const LOAD_TABLE = [
 ];
 // The machining centre's own times for each setup (memory/Machining/variables.csv: clampingTime 2 s, unclampingTime 2 s, workHolderBlowDownTime 10 s).
 const CLAMPING = { clampingSec: 2, unclampingSec: 2, blowDownSec: 10 };
-const partSetup = (setups: number | null, loadTable: any[] | null = LOAD_TABLE) => ({ loadTable, setups, adjustmentFactor: 1, repetitions: 1, ...CLAMPING });
+const partSetup = (setups: number | null, loadTable: any[] | null = LOAD_TABLE) => ({ loadTable, setups, ...CLAMPING });
 
-describe('Part Setup: loading, clamping, unclamping, unloading and reorienting each part is part of the machining time', () => {
+describe('Part Setup: the setups the machine needs times the average time of one', () => {
   const line = (over: Partial<MachiningCostInput>) =>
     computeMillingCostSummary(milledInput(over), mc('3_axis_mill')).processLines.find((l) => l.process === 'Part Setup');
+  const priced = (over: Partial<MachiningCostInput>) => {
+    const l = line(over);
+    if (!l) throw new Error('no Part Setup line');
+    return l;
+  };
+  const stepOf = <T extends { fieldName: string }>(steps: readonly T[] | undefined, name: string): T => {
+    const found = (steps ?? []).find((st) => st.fieldName === name);
+    if (!found) throw new Error(`no ${name} step`);
+    return found;
+  };
 
-  it('a small part handled by hand: load 10 s + unload 10 s, and its one setup clamps 2 s, unclamps 2 s and blows the holder down 10 s', () => {
-    const l = line({ partSetup: partSetup(null) })!;
-    expect(l.cycleTimeMin).toBeCloseTo(34 / 60, 4);
+  it('a small part handled by hand: one handling of 10 s, and its one setup clamps 2 s, unclamps 2 s and blows the holder down 10 s', () => {
+    const l = priced({ partSetup: partSetup(null) });
+    expect(l.cycleTimeMin).toBeCloseTo(24 / 60, 4);
     expect(l.setupCost).toBe(0);
-    expect(l.runCost).toBeCloseTo((34 / 3600) * 900, 2);
-    expect(l.calculatorId).toBe('Machining - Part Setup');
+    expect(l.runCost).toBeCloseTo((24 / 3600) * 900, 2);
+    // The line is stated as setups x the average of one: it opens no calculator of its own.
+    expect(l.calculatorId).toBeUndefined();
     // The part is loaded and clamped whole: the step is of no one feature, and its row in the process tree lights the whole part.
     expect(l.actsOnWholePart).toBe(true);
   });
 
-  it('each setup after the first adds a reorientation, and every setup its clamping (three setups: 20 s + 2 x 10 s + 3 x 14 s)', () => {
-    expect(line({ partSetup: partSetup(3) })!.cycleTimeMin).toBeCloseTo(82 / 60, 4);
+  it('every setup takes the same average: three setups are three times one (3 x 24 s)', () => {
+    expect(priced({ partSetup: partSetup(3) }).cycleTimeMin).toBeCloseTo(72 / 60, 4);
+  });
+
+  it('is stated as the setups times the average time of one: one handling of the piece, clamping, unclamping and blow-down (user decision 2026-12-17)', () => {
+    const l = priced({ partSetup: partSetup(3) });
+    const steps = l.calculationTrace ?? [];
+    expect(steps.map((st) => [st.fieldName, st.kind, st.unit ?? null])).toEqual([
+      ['Setups', 'input', null], ['Average Time per Setup', 'input', 's'], ['Cycle Time', 'calculated', 's'],
+    ]);
+    expect(steps.map((st) => Number(st.value))).toEqual([3, 24, 72]);
+    expect(steps[2]).toMatchObject({ formula: '{Setups} * {Average Time per Setup}' });
+    // The average says what it is of: how a piece of this weight and size is handled.
+    expect(steps[1].source).toContain('handled by hand (componentLoadTime: up to');
+    // Behind it, the four times it is the sum of: read there, not set there.
+    const behind = (steps[1].ref as { kind: string; steps: { fieldName: string; value: unknown; formula?: string; settable?: unknown }[] });
+    expect(behind.kind).toBe('calculation');
+    expect(behind.steps.map((st) => [st.fieldName, Number(st.value)])).toEqual([
+      ['Handling Time', 10], ['Clamping Time', 2], ['Unclamping Time', 2], ['Blow-down Time', 10], ['Average Time per Setup', 24],
+    ]);
+    expect(behind.steps[behind.steps.length - 1]).toMatchObject({ formula: '{Handling Time} + {Clamping Time} + {Unclamping Time} + {Blow-down Time}' });
+    expect([...steps, ...behind.steps].some((st) => st.settable !== undefined)).toBe(false);
+  });
+
+  it('one setup: the average is the whole time', () => {
+    expect((priced({ partSetup: partSetup(null) }).calculationTrace ?? []).map((st) => Number(st.value))).toEqual([1, 24, 24]);
+  });
+
+  it('the handling time is the loading table\'s row for the piece, and the line names the row it read', () => {
+    const l = priced({ partSetup: partSetup(3) });
+    const average = stepOf(l.calculationTrace, 'Average Time per Setup');
+    const handling = stepOf((average.ref as { steps: { fieldName: string; ref?: unknown }[] }).steps, 'Handling Time');
+    expect(handling.ref).toMatchObject({ kind: 'lookup', table: 'componentLoadTime', column: 'load_time_s' });
+    expect(l.lookupMatches?.['Handling Time']).toMatchObject({ table: 'componentLoadTime' });
+  });
+
+  it('the reference calculator\'s own arithmetic is not run: no turn-over counted apart, no factor, no repetitions', () => {
+    const named = JSON.stringify(priced({ partSetup: partSetup(3) }).calculationTrace);
+    for (const gone of ['Reorientation Time', 'Unload Time', 'Adjustment Factor', 'Repetitions']) expect(named).not.toContain(gone);
   });
 
   it('the clamping times are the reference\'s own variables, each with its source', () => {
-    const steps = line({ partSetup: partSetup(3) })?.calculationTrace ?? [];
+    const shown = line({ partSetup: partSetup(3) })?.calculationTrace ?? [];
+    const steps = (shown.find((st) => st.fieldName === 'Average Time per Setup')?.ref as { steps: typeof shown } | undefined)?.steps ?? [];
     const step = (name: string) => steps.find((st) => st.fieldName === name);
     expect([step('Clamping Time')?.value, step('Unclamping Time')?.value, step('Blow-down Time')?.value]).toEqual([2, 2, 10]);
     expect(step('Clamping Time')?.ref).toEqual({ kind: 'variable', domain: 'machining', name: 'clampingTime' });
@@ -2832,19 +2838,18 @@ describe('Part Setup: loading, clamping, unclamping, unloading and reorienting e
   });
 
   it('with no tool axes the line is costed as one setup and says so', () => {
-    const steps = line({ partSetup: partSetup(null) })!.calculationTrace!;
-    expect(steps.find((st) => st.fieldName === 'Setups')!.source).toContain('one setup');
+    expect(stepOf(priced({ partSetup: partSetup(null) }).calculationTrace, 'Setups').source).toContain('one setup');
   });
 
   it('a heavier stock takes the row that holds it, lifting aid included', () => {
     // 300 x 300 x 100 mm of aluminium = 24.3 kg: the first row that holds it is the lifting aid's.
-    const l = line({ maxLength: 300, maxWidth: 300, maxHeight: 100, volume: 5_000_000, finishedWeightKg: 13.5, partSetup: partSetup(null) })!;
-    expect(l.cycleTimeMin).toBeCloseTo(54 / 60, 4);
+    const l = priced({ maxLength: 300, maxWidth: 300, maxHeight: 100, volume: 5_000_000, finishedWeightKg: 13.5, partSetup: partSetup(null) });
+    expect(l.cycleTimeMin).toBeCloseTo(34 / 60, 4);
     expect(JSON.stringify(l.calculationTrace)).toContain('Lifting Aid 1');
   });
 
   it('a part the table has no row for is a named gap, not a time', () => {
-    const l = line({ partSetup: partSetup(null, []) })!;
+    const l = priced({ partSetup: partSetup(null, []) });
     expect(l.cycleTimeMin).toBe(0);
     expect((l.physicsGap as { reason?: string } | undefined)?.reason).toContain('componentLoadTime row');
   });

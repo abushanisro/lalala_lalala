@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
-import { isGeneratedProgram, type NcProgram, type Toolpath } from '@/lib/cam/nc-programs';
+import { isGeneratedProgram, type NcProgram, type NcSetup, type Toolpath } from '@/lib/cam/nc-programs';
 
 import { ApiError, apiClient } from '../client';
 import { analysisStatusKey } from './useAnalysisStatus';
@@ -107,6 +107,53 @@ export function useNcToolpaths(itemId: string | undefined, programIds: readonly 
     retryDelay: busyDelay,
   });
   return { data: query.data, isLoading: query.isLoading, error: query.error, refetch: query.refetch, isFetching: query.isFetching };
+}
+
+/** What the part's setups on its machine are read from: its kept programs and its route's machine. A change to either is another key. */
+const setupsKey = (itemId: string | undefined, of: string) => [...programsKey(itemId), 'setups', of] as const;
+
+/**
+ * The part's setups on its route's machine (GET bom-items/:id/nc-setups): each the one program the machine runs in that clamping, all
+ * the operations of its sides in the order they run, timed by the engine. None for a part whose programs are not planned from its 3D
+ * model. `of`: what the setups follow (the kept programs and the route's machine), so a new plan or another machine is read anew. A
+ * part not yet timed in this machine's setups is timed before the answer: up to the engine's own minutes for a large part.
+ */
+export function useNcSetups(itemId: string | undefined, of: string, enabled = true) {
+  return useQuery({
+    queryKey: setupsKey(itemId, of),
+    queryFn: () => apiClient.get<{ machine: { id: string; name: string; machineClass: string } | null; setups: NcSetup[] }>(`/bom-items/${itemId ?? ''}/nc-setups`, { timeout: 200_000 }),
+    enabled: useAuthEnabledWith(!!itemId && enabled),
+    staleTime: 5 * 60 * 1000,
+    retry: busyRetry,
+    retryDelay: busyDelay,
+  });
+}
+
+/**
+ * The toolpaths of the part's setups, in the order of `setupIds`, read in one call (GET bom-items/:id/nc-setups/toolpaths): each
+ * setup's program is written from its sides and drawn in the model's coordinates. `data` is set once every setup asked for is answered.
+ */
+export function useNcSetupToolpaths(itemId: string | undefined, setupIds: readonly string[], of: string) {
+  const query = useQuery({
+    queryKey: [...setupsKey(itemId, of), 'toolpaths', setupIds.join(',')] as const,
+    queryFn: async () => {
+      const { toolpaths } = await apiClient.get<{ toolpaths: { programId: string; toolpath: Toolpath }[] }>(`/bom-items/${itemId ?? ''}/nc-setups/toolpaths`, { timeout: 300_000 });
+      const byId = new Map(toolpaths.map((t) => [t.programId, t.toolpath]));
+      const ordered = setupIds.flatMap((id) => { const tp = byId.get(id); return tp ? [tp] : []; });
+      if (ordered.length !== setupIds.length) throw new Error("The setups' toolpaths changed while they were read: read them again.");
+      return ordered;
+    },
+    enabled: useAuthEnabledWith(!!itemId && setupIds.length > 0),
+    staleTime: Infinity, // the key holds what they follow: other programs or another machine are another key
+    retry: busyRetry,
+    retryDelay: busyDelay,
+  });
+  return { data: query.data, isLoading: query.isLoading, error: query.error, refetch: query.refetch, isFetching: query.isFetching };
+}
+
+/** One setup's NC program as text (GET bom-items/:id/nc-setups/:number), written from its sides when it is asked for. */
+export function fetchSetupProgram(itemId: string, number: number): Promise<{ fileName: string; gcode: string }> {
+  return apiClient.get<{ fileName: string; gcode: string }>(`/bom-items/${itemId}/nc-setups/${number.toString()}`, { timeout: 200_000 });
 }
 
 /** A kept program's toolpath; asked for only when it is shown on the model. */

@@ -10,9 +10,11 @@ import { BOMItemsService } from '../bom-items.service';
 import { camFingerprint } from '../analysis-status';
 import { camThreadsOf, type CamRouteWork, type CamThread } from '../costing/cam/cam-threads';
 import { camPrecisionOf, type CamPrecision } from '../costing/cam/cam-precision';
+import { camSetupGroups, camSetupsOn, millAxesOf, plannedSides, setupResultOf, sideTimings, workPlaneOf, type EngineSetupTimes, type MillSetupAxes, type PlannedSides } from '../costing/cam/cam-setups';
 import { GENERATED_PREFIX, isGeneratedProgram, type MachineTiming, type StoredNcProgram } from '../costing/cam/cam-time';
 import { cuttingGroupOf, maxSpindleRpm, spindlePowerKw } from '../costing/cam/cutting-group';
 import { NC_PROGRAM_EXTENSIONS, ncKindOf, ncMachineFingerprint, ncMachineOf, type NcKind, type NcMachine } from '../costing/cam/nc-machine';
+import { setupAngleToleranceDeg } from '../costing/machining/setup-axis-rule';
 
 /** A long 3D finishing program is tens of megabytes of text: reading and timing it takes the engine a minute at most. */
 const ENGINE_TIMEOUT_MS = 180_000;
@@ -21,6 +23,9 @@ export const NC_PROGRAM_MAX_BYTES = 50 * 1024 * 1024;
 /** What one /cam/nc-times call takes (cad-engine main.py NC_TIMES_MAX_PROGRAMS, NC_TIMES_MAX_BYTES): more is timed in several calls. */
 export const NC_TIMES_MAX_PROGRAMS = 24;
 const NC_TIMES_MAX_BYTES = 4 * NC_PROGRAM_MAX_BYTES;
+/** The machines one timing call takes (cad-engine main.py NC_TIMES_MAX_MACHINES), and the sides one setup call takes (NC_SETUP_MAX_SIDES). */
+const NC_TIMES_MAX_MACHINES = 16;
+export const NC_SETUP_MAX_SIDES = 96;
 
 /** Reading the model and planning every setup: a large part is a few minutes of the engine's time. */
 const GENERATE_TIMEOUT_MS = 300_000;
@@ -28,7 +33,8 @@ export { GENERATED_PREFIX };
 /** A kept program as the setups' toolpaths are read from it (NcProgramService.toolpaths). */
 interface ToolpathRow {
   id: string; file_name: string; storage_path: string; kind: 'mill' | 'lathe'; machine: NcMachine;
-  result: { generated?: { setup_index?: number } | null } | null;
+  /** `setupIndex`: the program's place among the part's generated programs, as it is kept (generateNow). */
+  result: { generated?: { setupIndex?: number } | null } | null;
 }
 
 /** The spindle speed generated programs are held to when the machine record states none. */
@@ -40,7 +46,8 @@ interface EngineGeneration {
   material_group: string;
   tools: unknown[];
   /** Each setup's program, with the side of the part it is cut from (its tool axis, from the part to the spindle; a lathe op states none). */
-  programs: { name: string; frame: string; axis?: number[] | null; gcode: string }[];
+  /** `operations`: what each operation of the program is, in the order it runs them (cad-engine cam/generate.py _stated). */
+  programs: { name: string; frame: string; axis?: number[] | null; gcode: string; operations?: { operation?: string | null; faces?: number[] | null }[] | null }[];
   stock_mm: number[];
   volumes_mm3: Record<string, number>;
   unreached_pct: number;
@@ -76,10 +83,36 @@ interface NcProgramRow {
   id: string; file_name: string; kind: 'mill' | 'lathe'; machine: NcMachine; result: Record<string, unknown>; total_s: number | string; created_at: string;
 }
 
+/**
+ * One setup of a milled part on a machine, shown as a program is: the engine's time of the setup's one program, written from the sides
+ * the part is planned from (cam-setups.ts). It is no kept program: `id` is its place among the setups ("setup-1").
+ */
+export interface NcSetupView extends NcProgramView {
+  /** Its place among the machine's setups, from 1 in the order they are run, and how many the machine takes. */
+  number: number;
+  of: number;
+  /** The sides of the part it cuts: the planned programs it is written from, in the order they are planned. */
+  sides: { programId: string; fileName: string; name: string }[];
+}
+
+/** A milled part's setups on its machine; none when its programs are not sides planned from its 3D model, or it has no mill to run them. */
+export interface NcSetupsView {
+  machine: { id: string; name: string; machineClass: string } | null;
+  setups: NcSetupView[];
+}
+
+/** A kept program as it is read for timing. */
+type KeptRow = StoredNcProgram & { id: string; storage_path: string };
+/** A machine to time on: its record's id, its dynamics, and what of it decides its setups. */
+interface TimedMachine { id: string; machine: NcMachine; axes: MillSetupAxes }
+type MachineRecord = { id: string; machine_name: string | null; machine_class: string | null; location: string | null; specs: Record<string, unknown> | null };
+
 const COLUMNS = 'id, file_name, kind, machine, result, total_s, created_at';
-const view = (r: NcProgramRow): NcProgramView => ({
-  id: r.id, fileName: r.file_name, kind: r.kind, machine: r.machine, result: r.result, totalSeconds: Number(r.total_s), createdAt: r.created_at,
-});
+/** A kept program as the app shows it. Its times on the route's machines (result.byMachine) are the costing's and the setups' own record, not shown with it. */
+const view = (r: NcProgramRow): NcProgramView => {
+  const { byMachine: _kept, ...result } = r.result;
+  return { id: r.id, fileName: r.file_name, kind: r.kind, machine: r.machine, result, totalSeconds: Number(r.total_s), createdAt: r.created_at };
+};
 
 const setting = (value: string | undefined, fallback: string): string => (value === undefined || value === '' ? fallback : value);
 
@@ -225,6 +258,8 @@ export class NcProgramService {
         unreachedPct: generation.unreached_pct, holes: generation.holes, assumptions, warnings: generation.warnings,
         notGenerated: generation.not_generated ?? [],
         estimated: generation.estimated ?? [],
+        // What each operation of this program is: the catalog's operation and the model's faces it cuts, in the order it runs them.
+        operations: program.operations ?? null,
         fingerprint: camFingerprint(item),
       };
       timed.push({ file, result });
@@ -301,27 +336,130 @@ export class NcProgramService {
    * an engine that does not answer leaves that machine without a time: the costing then uses the programs' own machine and says so.
    */
   async timeOn(bomItemId: string, token: string, machineIds: readonly string[], kind: 'mill' | 'lathe' = 'mill'): Promise<StoredNcProgram[]> {
-    const db = this.database.getUserClient(token);
-    const { data, error } = await db.from('bom_item_nc_programs')
+    const rows = await this.kept(bomItemId, token);
+    // The programs of that kind: a mill's programs are timed on mills, a lathe's on lathes (each its own motion model in the engine).
+    const ofKind = rows.filter((r) => r.kind === kind && r.result && Number(r.result.total_s) > 0);
+    const ids = [...new Set(machineIds)];
+    if (ofKind.length === 0 || ids.length === 0) return rows;
+    const machines = await this.machinesOf(token, ids);
+    // A milled part's planned sides are timed as each machine runs them: in its own setups, one program a setup (cam-setups.ts).
+    const sides = kind === 'mill' ? plannedSides(rows) : null;
+    if (sides) await this.timeInSetups(bomItemId, sides, machines);
+    else await this.timeEach(bomItemId, ofKind, machines, kind);
+    return rows;
+  }
+
+  private async kept(bomItemId: string, token: string): Promise<KeptRow[]> {
+    const { data, error } = await this.database.getUserClient(token).from('bom_item_nc_programs')
       .select('id, file_name, kind, result, machine, created_at, storage_path').eq('bom_item_id', bomItemId);
     if (error) throw new InternalServerErrorException(`The part's NC programs could not be read: ${error.message}`);
-    const rows = data as (StoredNcProgram & { id: string; storage_path: string })[];
-    // The programs of that kind: a mill's programs are timed on mills, a lathe's on lathes (each its own motion model in the engine).
-    const mill = rows.filter((r) => r.kind === kind && r.result && Number(r.result.total_s) > 0);
-    const ids = [...new Set(machineIds)];
-    if (mill.length === 0 || ids.length === 0) return rows;
-    const { data: records } = await db.from('mhr_records').select('id, machine_name, machine_class, location, specs').in('id', ids);
-    const machines = ((records ?? []) as { id: string; machine_name: string | null; machine_class: string | null; location: string | null; specs: Record<string, unknown> | null }[])
-      .map((r) => ({ id: r.id, machine: ncMachineOf(r) }))
-      .filter((m): m is { id: string; machine: NcMachine } => m.machine != null);
+    return data as KeptRow[];
+  }
+
+  /** The machines of those records that can time a program (a record with no rapid traverse cannot), each with its dynamics and its axes. */
+  private async machinesOf(token: string, ids: readonly string[]): Promise<TimedMachine[]> {
+    const { data } = await this.database.getUserClient(token).from('mhr_records').select('id, machine_name, machine_class, location, specs').in('id', [...ids]);
+    return ((data ?? []) as MachineRecord[])
+      .map((r) => ({ id: r.id, machine: ncMachineOf(r), axes: millAxesOf(r) }))
+      .filter((m): m is TimedMachine => m.machine != null);
+  }
+
+  /**
+   * The angle within which two sides of a part are one, as the costing plans setups with it (the setup rule of the reference data):
+   * a machine's setups for the programs and for the cost are then the same ones. 0 where the rule is not on file.
+   */
+  private async setupToleranceDeg(): Promise<number> {
+    if (!this.moduleRef) return 0;
+    const { MachiningLookupService } = await import('../costing/machining/lookup/machining-lookup.service');
+    const rule = (await this.moduleRef.get(MachiningLookupService, { strict: false }).getSetupAxisRule()).rule;
+    return rule ? setupAngleToleranceDeg(rule) : 0;
+  }
+
+  /** Each machine with its setups for the part's planned sides, and what its kept times depend on (ncMachineFingerprint). */
+  private async inSetups<M extends TimedMachine>(sides: PlannedSides<KeptRow>, machines: readonly M[]): Promise<(M & { setups: number[][]; fingerprint: string })[]> {
+    const toleranceDeg = await this.setupToleranceDeg();
+    return machines.map((m) => {
+      const setups = camSetupGroups(sides.approaches, m.axes, toleranceDeg);
+      return { ...m, setups, fingerprint: ncMachineFingerprint(m.machine, setups) };
+    });
+  }
+
+  /** The planned sides' programs from the file store, in their order; null (and why, in the log) when one cannot be read or they are more than one call takes. */
+  private async sideFiles(sides: PlannedSides<KeptRow>): Promise<{ name: string; bytes: Buffer; stated: unknown }[] | null> {
+    if (sides.rows.length > NC_SETUP_MAX_SIDES) {
+      this.logger.warn(`A part of ${String(sides.rows.length)} planned sides is more than one setup call takes (${String(NC_SETUP_MAX_SIDES)}): its setups are not timed.`);
+      return null;
+    }
+    const files: { name: string; bytes: Buffer; stated: unknown }[] = [];
+    let total = 0;
+    for (const row of sides.rows) {
+      let bytes: Buffer | null = null;
+      try {
+        bytes = await this.files.download(row.storage_path);
+      } catch (err: unknown) {
+        this.logger.warn(`NC program ${row.file_name} not read for its setup: ${err instanceof Error ? err.message : String(err)}`);
+      }
+      if (!bytes) return null;
+      total += bytes.length;
+      files.push({ name: row.file_name, bytes, stated: row.result?.generated?.operations ?? null });
+    }
+    if (total > NC_TIMES_MAX_BYTES) {
+      this.logger.warn(`The planned sides are larger together than one setup call takes (${String(NC_TIMES_MAX_BYTES / (1024 * 1024))} MB): their setups are not timed.`);
+      return null;
+    }
+    return files;
+  }
+
+  /**
+   * The part's planned sides timed on each machine in that machine's own setups (cad-engine POST /cam/setup-times: one program a
+   * setup, its operations by stage then by tool, the table's turns between sides), all machines in one call. Each side keeps its
+   * operations' times on the machine, and the setup's first side the setup's program as the engine timed it (cam-setups.ts
+   * sideTimings). A machine already timed so, as it is now and with these setups, is not asked again.
+   */
+  private async timeInSetups(bomItemId: string, sides: PlannedSides<KeptRow>, machines: readonly TimedMachine[]): Promise<void> {
+    const on = await this.inSetups(sides, machines);
+    const stale = on.filter((m) => sides.rows.some((row) => row.result?.byMachine?.[m.id]?.fingerprint !== m.fingerprint));
+    if (stale.length === 0) return;
+    const files = await this.sideFiles(sides);
+    if (!files) return;
+    const counted = sides.rows.map((row) => ({ fileName: row.file_name, operations: row.result?.operations?.length ?? 0 }));
+    const timings = new Map<string, MachineTiming[]>();
+    try {
+      for (let at = 0; at < stale.length; at += NC_TIMES_MAX_MACHINES) {
+        const batch = stale.slice(at, at + NC_TIMES_MAX_MACHINES);
+        const answer = await this.sidesOnEngine<{ machines: Record<string, EngineSetupTimes | undefined> }>('/cam/setup-times', files, {
+          machines: batch.map((m) => ({ key: m.id, limits: m.machine.limits, spindle_limit_rpm: m.machine.spindleLimitRpm, setups: m.setups })),
+        }, 'time the setups of');
+        for (const m of batch) {
+          const timed = answer.machines[m.id];
+          const each = timed ? sideTimings(counted, timed, { fingerprint: m.fingerprint, name: m.machine.name }) : null;
+          if (each) timings.set(m.id, each);
+          else this.logger.warn(`The setups of ${bomItemId} on ${m.machine.name} were not timed: the engine's answer does not hold every operation once.`);
+        }
+      }
+    } catch (err: unknown) {
+      this.logger.warn(`The setups of ${bomItemId} were not timed on the route machines: ${err instanceof Error ? err.message : String(err)}`);
+    }
+    if (timings.size === 0) return;
+    for (const [at, row] of sides.rows.entries()) {
+      const byMachine: Partial<Record<string, MachineTiming>> = { ...(row.result?.byMachine ?? {}) };
+      for (const [id, each] of timings) byMachine[id] = each[at];
+      row.result = { ...row.result, byMachine };
+      const { error: kept } = await this.writer().from('bom_item_nc_programs').update({ result: row.result }).eq('id', row.id).eq('bom_item_id', bomItemId);
+      if (kept) this.logger.warn(`NC program ${row.file_name}: its times in the machines' setups were not kept (${kept.message}).`);
+    }
+  }
+
+  /** Programs that are run as they are written (a lathe's, the shop's own): each timed by itself on every machine it has no time on as the machine is now. */
+  private async timeEach(bomItemId: string, programs: readonly KeptRow[], machines: readonly TimedMachine[], kind: 'mill' | 'lathe'): Promise<void> {
     // The programs without a time on some machine as it is now, and those machines: all timed in one call (the engine allows the backend
     // a few calls a minute), each program read from the file store once.
-    const stale = (row: (typeof mill)[number]) =>
+    const stale = (row: KeptRow) =>
       machines.filter(({ id, machine }) => row.result?.byMachine?.[id]?.fingerprint !== ncMachineFingerprint(machine));
-    const todo = mill.filter((row) => stale(row).length > 0);
-    if (todo.length === 0) return rows;
+    const todo = programs.filter((row) => stale(row).length > 0);
+    if (todo.length === 0) return;
     const on = machines.filter(({ id }) => todo.some((row) => stale(row).some((m) => m.id === id)));
-    const read: { row: (typeof mill)[number]; bytes: Buffer }[] = [];
+    const read: { row: KeptRow; bytes: Buffer }[] = [];
     for (const row of todo) {
       try {
         const bytes = await this.files.download(row.storage_path);
@@ -330,13 +468,13 @@ export class NcProgramService {
         this.logger.warn(`NC program ${row.file_name} not read for re-timing: ${err instanceof Error ? err.message : String(err)}`);
       }
     }
-    if (read.length === 0) return rows;
+    if (read.length === 0) return;
     let times: Record<string, Record<string, unknown>>[];
     try {
       times = await this.timeMany(read.map(({ row, bytes }) => ({ name: row.file_name, bytes })), on.map(({ id, machine }) => ({ key: id, machine })), kind);
     } catch (err: unknown) {
       this.logger.warn(`NC programs of ${bomItemId} not timed on the route machines: ${err instanceof Error ? err.message : String(err)}`);
-      return rows;
+      return;
     }
     for (const [i, { row }] of read.entries()) {
       const byMachine: Partial<Record<string, MachineTiming>> = { ...(row.result?.byMachine ?? {}) };
@@ -355,7 +493,118 @@ export class NcProgramService {
       const { error: kept } = await this.writer().from('bom_item_nc_programs').update({ result: row.result }).eq('id', row.id).eq('bom_item_id', bomItemId);
       if (kept) this.logger.warn(`NC program ${row.file_name}: its times on other machines were not kept (${kept.message}).`);
     }
-    return rows;
+  }
+
+  /**
+   * A milled part's setups on its machine (the machine of its applied route, or `machineId`), in the order they are run: each the
+   * one program the machine runs in that clamping, with the engine's time of it. Its planned sides are timed in the machine's setups
+   * first when they are not yet (timeInSetups); the figures are the ones its cost lines are worked out from.
+   */
+  async setups(input: { id: string; userId: string; token: string }, machineId?: string): Promise<NcSetupsView> {
+    const found = await this.sidesOnMachine(input, machineId);
+    if (!found) return { machine: null, setups: [] };
+    const { sides, on, rows } = found;
+    await this.timeInSetups(input.id, sides, [on]);
+    const machine = { id: on.id, name: on.machine.name, machineClass: on.machine.machineClass };
+    const setups = camSetupsOn(rows, on.id, () => on.fingerprint) ?? [];
+    return {
+      machine,
+      setups: setups.map((setup): NcSetupView => {
+        const result = setupResultOf(setup);
+        const kept = setup.sides as KeptRow[];
+        return {
+          id: `setup-${String(setup.number)}`, number: setup.number, of: setup.of,
+          fileName: `setup-${String(setup.number)}-of-${String(setup.of)}.nc`, kind: 'mill', machine: on.machine, result,
+          totalSeconds: Number(result.total_s) || 0,
+          createdAt: kept.map((row) => row.created_at ?? '').sort().pop() ?? '',
+          sides: kept.map((row) => ({ programId: row.id, fileName: row.file_name, name: workPlaneOf(row) })),
+        };
+      }),
+    };
+  }
+
+  /**
+   * The toolpaths of the part's setups on its machine, one a setup in the order they are run, for the 3D viewer (cad-engine POST
+   * /cam/setup-toolpaths): each setup's program is written from its sides and read in the model's coordinates, so a setup plays on
+   * the part as the machine runs it, side after side as the table turns.
+   */
+  async setupToolpaths(input: { id: string; userId: string; token: string }, machineId?: string): Promise<{ toolpaths: { programId: string; toolpath: Record<string, unknown> }[] }> {
+    const found = await this.sidesOnMachine(input, machineId);
+    if (!found) return { toolpaths: [] };
+    const files = await this.sideFiles(found.sides);
+    if (!files) throw new ServiceUnavailableException("The part's planned programs could not be read from file storage. Try again in a moment.");
+    const answer = await this.sidesOnEngine<{ toolpaths: Record<string, unknown>[] }>('/cam/setup-toolpaths', files, {
+      setups: found.on.setups, machine: found.on.machine.limits,
+    }, 'read the toolpaths of the setups of');
+    if (answer.toolpaths.length !== found.on.setups.length) throw new ServiceUnavailableException('The CAD engine answered for another number of setups: try again.');
+    return { toolpaths: answer.toolpaths.map((toolpath, at) => ({ programId: `setup-${String(at + 1)}`, toolpath })) };
+  }
+
+  /** One setup's NC program on the part's machine, written from its sides when it is asked for (cad-engine POST /cam/setup-programs). */
+  async setupProgram(input: { id: string; userId: string; token: string }, number: number, machineId?: string): Promise<{ fileName: string; gcode: string }> {
+    const found = await this.sidesOnMachine(input, machineId);
+    if (!found || number < 1 || number > found.on.setups.length) throw new NotFoundException('The part has no such setup on its machine');
+    const files = await this.sideFiles(found.sides);
+    if (!files) throw new ServiceUnavailableException("The part's planned programs could not be read from file storage. Try again in a moment.");
+    const answer = await this.sidesOnEngine<{ setups: { gcode?: string }[] }>('/cam/setup-programs', files, { setups: found.on.setups }, 'write the setup programs of');
+    const gcode = answer.setups[number - 1]?.gcode;
+    if (!gcode) throw new ServiceUnavailableException('The CAD engine did not write the setup program: try again.');
+    return { fileName: `setup-${String(number)}-of-${String(found.on.setups.length)}.nc`, gcode };
+  }
+
+  /**
+   * The part's planned sides and the machine they are run on (the one asked for, else its applied route's mill), with that machine's
+   * setups for them. Null when its programs are not sides planned from its 3D model, or no mill is named for it: it then has no setups
+   * to show, and its programs are listed as they are.
+   */
+  private async sidesOnMachine(input: { id: string; userId: string; token: string }, machineId?: string): Promise<
+    { rows: KeptRow[]; sides: PlannedSides<KeptRow>; on: TimedMachine & { setups: number[][]; fingerprint: string } } | null
+  > {
+    await this.bomItems.findOne(input.id, input.userId, input.token); // a part of another organization is "not found"
+    const rows = await this.kept(input.id, input.token);
+    const sides = plannedSides(rows);
+    if (!sides) return null;
+    let record: MachineRecord;
+    try {
+      record = await this.machineRecord(input, machineId, 'mill');
+    } catch (err: unknown) {
+      // No mill on the part's route: nothing to lay setups over. A machine that was asked for and cannot run them is the caller's to hear.
+      if (!machineId && err instanceof BadRequestException) return null;
+      throw err;
+    }
+    const machine = ncMachineOf(record);
+    if (!machine) return null;
+    const [on] = await this.inSetups(sides, [{ id: record.id, machine, axes: millAxesOf(record) }]);
+    return on ? { rows, sides, on } : null;
+  }
+
+  /** A call of the engine with the part's planned side programs (multipart `programs`, what each states of its operations as `stated`) and `fields` as JSON. */
+  private async sidesOnEngine<T>(path: string, files: readonly { name: string; bytes: Buffer; stated: unknown }[], fields: Record<string, unknown>, what: string): Promise<T> {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const FormData = require('form-data') as new () => { append(name: string, value: unknown, options?: unknown): void; getHeaders(): Record<string, string> };
+    const form = new FormData();
+    for (const f of files) form.append('programs', f.bytes, { filename: f.name, contentType: 'text/plain' });
+    form.append('stated', JSON.stringify(files.map((f) => f.stated)));
+    for (const [name, value] of Object.entries(fields)) form.append(name, JSON.stringify(value));
+    try {
+      const response = await cadEngineHttp.post<T>(`${this.cadEngineUrl}${path}`, form, {
+        headers: { ...form.getHeaders(), ...(this.cadEngineApiKey && { 'X-API-Key': this.cadEngineApiKey }) },
+        timeout: ENGINE_TIMEOUT_MS,
+        maxContentLength: 200 * 1024 * 1024,
+        maxBodyLength: NC_TIMES_MAX_BYTES,
+      });
+      return response.data;
+    } catch (e: unknown) {
+      const failure = e as { response?: { status?: number; data?: { detail?: unknown } }; message?: string };
+      const status = failure.response?.status;
+      const detail = typeof failure.response?.data?.detail === 'string' ? failure.response.data.detail : (failure.message ?? 'no answer');
+      if (!status || status === 429 || status >= 500) {
+        this.logger.warn(`NC setups: the engine did not ${what} the part: ${detail}`);
+        throw new ServiceUnavailableException(`The CAD engine is busy and did not ${what} the part: try again in a minute.`);
+      }
+      this.logger.warn(`NC setups: the engine could not ${what} the part: ${detail}`);
+      throw new UnprocessableEntityException(`The CAD engine could not ${what} the part: ${detail}`);
+    }
   }
 
   /**
@@ -370,7 +619,7 @@ export class NcProgramService {
     if (error) throw new InternalServerErrorException(`The part's NC programs could not be read: ${error.message}`);
     const rows = (data as ToolpathRow[])
       .filter((r) => r.kind === 'mill' && isGeneratedProgram(r.file_name) && r.result?.generated)
-      .sort((a, b) => (a.result?.generated?.setup_index ?? 0) - (b.result?.generated?.setup_index ?? 0));
+      .sort((a, b) => (a.result?.generated?.setupIndex ?? 0) - (b.result?.generated?.setupIndex ?? 0));
     if (rows.length === 0) return { toolpaths: [] };
     const read: { row: ToolpathRow; bytes: Buffer }[] = [];
     for (const row of rows) read.push({ row, bytes: await this.download(row.storage_path, 'the NC program') });
@@ -591,7 +840,7 @@ export class NcProgramService {
    * work as its own programs (cam/turning.py live_tool_work); planned on the mill, whose line can run longer, the part would be milled
    * whole. A machine that runs no NC program (a saw, a grinder, a wire EDM, a bench) is refused: a program cannot run on it.
    */
-  private async machineRecord(input: { id: string; userId: string; token: string }, machineId?: string, wanted?: NcKind): Promise<{ machine_name: string | null; machine_class: string | null; location: string | null; specs: Record<string, unknown> | null }> {
+  private async machineRecord(input: { id: string; userId: string; token: string }, machineId?: string, wanted?: NcKind): Promise<MachineRecord> {
     const { id, token } = input;
     const db = this.database.getUserClient(token);
     const what = wanted === 'lathe' ? 'CNC lathe' : wanted === 'mill' ? 'CNC mill' : 'CNC mill or lathe';
@@ -605,10 +854,10 @@ export class NcProgramService {
     // No cost of the part is saved yet: the machine of the route an Apply would write, so its first cost has its cutting time.
     mhrId ??= await this.routeMachine(input, wanted);
     if (!mhrId) throw new BadRequestException(`Choose the machine to time the program on: this part's applied route has no ${what}.`);
-    const { data, error } = await db.from('mhr_records').select('machine_name, machine_class, location, specs').eq('id', mhrId).maybeSingle();
+    const { data, error } = await db.from('mhr_records').select('id, machine_name, machine_class, location, specs').eq('id', mhrId).maybeSingle();
     if (error) throw new InternalServerErrorException(`The machine could not be read: ${error.message}`);
     if (!data) throw new NotFoundException('Machine not found');
-    const row = data as { machine_name: string | null; machine_class: string | null; location: string | null; specs: Record<string, unknown> | null };
+    const row = data as MachineRecord;
     if (ncKindOf(row.machine_class, wanted) == null) {
       throw new BadRequestException(`${row.machine_name ?? 'The machine'} (${(row.machine_class ?? 'no class').replace(/_/g, ' ')}) does not run ${wanted === 'lathe' ? 'a turning' : wanted === 'mill' ? 'a milling' : 'an NC'} program: choose a ${what}.`);
     }

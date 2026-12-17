@@ -59,6 +59,7 @@ import type { DrawingAnalysisResult } from '@/lib/api/vave';
 import { beginProtectedJob } from '@/lib/auth/session-idle/protected-jobs';
 import { isSpecification } from '@/lib/bom/add-under';
 import { convertedLine } from '@/lib/cad-uploads/upload-view';
+import { BATCHES_PER_YEAR } from '@/lib/costing/batch-size';
 import { BOARD_SET_ACCEPT, describeRejection, isBoardSetFile } from '@/lib/features/board-files';
 import { asProcess, familyToProcessGroupLabel, processGroupOptionLabel, processGroupOptionsFrom, processGroupToFamilyHint, processesForMaterialGroups } from '@/lib/features/process-group';
 import { BOMItemType, ITEM_TYPE_LABELS } from '@/lib/types/bom.types';
@@ -304,18 +305,10 @@ interface BOMItemDialogProps {
 
 // ─── Component ────────────────────────────────────────────────────────────────
 
-/**
- * Production runs per year, mirroring the backend BATCHES_PER_YEAR in
- * costing/shared/physics/costing-inputs.ts. This dialog only uses it to offer
- * the Batch Production field as a convenience view of the same number; the
- * batch size that costing actually uses is resolved server-side by
- * resolveCostingInputs, never from this field.
- *
- * Provenance: a stated planning policy (quarterly releases), not measured
- * manufacturing data and not sourced reference data. It is a scheduling
- * assumption, and it applies only when a real annual volume exists.
- */
-const BATCHES_PER_YEAR = 4;
+// BATCHES_PER_YEAR (lib/costing/batch-size.ts, the mirror of the backend's): this dialog only uses it to offer the Batch Production
+// field as a convenience view of the same number; the batch size that costing actually uses is resolved server-side by
+// resolveCostingInputs, never from this field. A stated planning policy (quarterly releases), not measured manufacturing data: it
+// applies only when a real annual volume exists.
 
 
 // Which upstream source filled a field, rendered as a small tag beside its

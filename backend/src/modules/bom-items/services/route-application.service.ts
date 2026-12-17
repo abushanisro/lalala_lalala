@@ -3,6 +3,7 @@ import { AuditService } from '../../../common/audit/audit.service';
 import { DatabaseService } from '../../../common/database/database.service';
 import { ExchangeRateService } from '../../../common/exchange-rate/exchange-rate.service';
 import { BOMItemsService } from '../bom-items.service';
+import { excludedOperationsOf, withoutExcluded } from '../excluded-operations';
 import { BomItemCostingService } from '../bom-item-costing.service';
 import { AnalysisStatusService } from './analysis-status.service';
 
@@ -417,7 +418,7 @@ export class RouteApplicationService {
   // route must not duplicate op_nbr 10/20/30/40 rows alongside the old ones).
   private async writeProcessLinesAsRecords(
     id: string,
-    lines: Array<{
+    allLines: Array<{
       process: string; machineClass: string; hostMachineClass?: string; machineName?: string | null; hourlyRate: number;
       /** The engine's process group for the line (ProcessLineCost.processGroup): what a No Cost Feature with no machine is filed under. */
       processGroup?: string;
@@ -501,6 +502,12 @@ export class RouteApplicationService {
      */
     currencyContext: PersistedLineCurrency,
   ): Promise<string[]> {
+    // The operations a person removed from this part's cost are left out of every route written here (excluded-operations.ts): this
+    // is the one place a route becomes the part's cost lines, so an Apply, an Auto-Fill and a recalculation all respect them.
+    const excluded = excludedOperationsOf((await this.bomItemsService.findOne(id, user.id, token)).scenarioOverrides);
+    const { kept, leftOut } = withoutExcluded(allLines, excluded);
+    if (leftOut.length > 0) this.logger.log(`[apply-route] partId=${id} left out removed operations: ${leftOut.join(', ')}`);
+    const lines = kept;
     // process_cost_records.cycle_time is NUMERIC(12,4) holding SECONDS (migration 1006). This
     // check used to justify itself by citing migration 034's
     // CHECK (cycle_time >= 1) and calling an unresolved cycle time

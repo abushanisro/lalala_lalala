@@ -1,4 +1,3 @@
-import type { MachiningToolUse } from '../costing/machining/tooling/tool-wear';
 import type { WorkholdingSelection } from '../costing/machining/workholding/workholding-selection';
 import type { MachiningWorkholdingItem } from '../costing/machining/workholding/workholding-tooling';
 import type { NearNetBlankSummary } from '../costing/near-net/near-net-blank';
@@ -479,9 +478,6 @@ export interface ProcessLineCost {
   otherCostPerPart?: number;
   /** What `otherCostPerPartUsd` is, e.g. "energy 0.0029 USD per casting". */
   otherCostDetail?: string;
-  /** The cutting tools a machining line's time is cut with, each with its life, the cost of one life, its minutes in cut and its wear
-   *  (costing/machining/tooling): what the line's tool wear in `otherCostPerPartUsd` is made of. */
-  tools?: MachiningToolUse[];
   // local currency/hr — the MACHINE hour rate, and only that.
   //
   // This said "fully burdened MHR (machine + labour)", which is not what any
@@ -554,12 +550,16 @@ export interface ProcessLineCost {
     programs: string[];
     machineName: string | null;
     /**
-     * `cutSec`: of the operation's time, the seconds its tool is at feed. `tool`: the tool it is cut with, as the program's generation
-     * lists it; null for the shop's own program, which names none. The line's tool wear is these tools', each for its seconds at feed.
+     * `operation`: the machining catalog's operation it is, as its planner states it (costing/cam/cam-time.ts CAM_CATALOG_OPERATIONS);
+     * `faceIds`: the model's faces it cuts, where the planner states them. Absent for a program that states neither.
+     * `place`: its place among the operations of its kept program (`program`), from 0. `setup`: on a mill that cuts the part in
+     * setups, the setup it runs in (from 1) and its place among that setup's operations in the order they run. Together they say
+     * which timed operation it is, so the page can play it on the model. Absent on a line no kept program times (a grinder's passes).
      */
     operations: Array<{
       name: string; program: string; timeSec: number; holes: number;
-      cutSec?: number; tool?: { kind: string; label: string; diameterMm: number | null; teeth: number | null } | null;
+      operation?: string; faceIds?: number[];
+      place?: number; setup?: { number: number; index: number };
     }>;
     /** The calculators' time for the same line, for comparison (min); null when they had none. */
     calculatorMin: number | null;
@@ -682,8 +682,32 @@ export interface VacuumCastingBreakdown {
   estimates: string[];
 }
 
-/** One machine of a milled route and the setups (clampings of the part) it takes there. */
-export interface RouteMachineSetups { machineClass: string; label: string; setups: number }
+/**
+ * A mill's setups for the part, planned from the machine's own axes (setup-axis-rule.ts planSetups): each clamping with the sides cut in
+ * it. What puts a setup's operations together: a generated program cuts from one side, and a setup holds the programs of its sides.
+ */
+export interface MachineSetupPlan {
+  /** Where the sides were read from: the part's generated CAM programs, or its features' tool axes. */
+  from: 'cam' | 'features';
+  /** The setups in the order they are run. */
+  setups: {
+    /** The sides of the part cut in this clamping. */
+    sides: number;
+    /** The generated programs run in it, by file name, in the order they are run; empty when the sides are the features'. */
+    programs: string[];
+    /** The part is held on a side that is not one of its own perpendicular sides (an angle fixture). */
+    oblique: boolean;
+  }[];
+  /** Why there are that many setups, in words. */
+  basis: string;
+  /** What was taken of the machine that its record does not state (a 5 axis mill's tilt); null when nothing was. */
+  assumed: string | null;
+  /** The tilt the machine's record states (degrees, mhr_records.specs.max_tilt_angle_deg); null when it states none. */
+  maxTiltDeg: number | null;
+}
+
+/** One machine of a milled route and the setups (clampings of the part) it takes there, with its plan where one was made. */
+export interface RouteMachineSetups { machineClass: string; label: string; setups: number; plan?: MachineSetupPlan }
 
 export interface CostSummaryDto {
   // Scenario readiness gate — explicitly false when required inputs are missing.
@@ -755,6 +779,8 @@ export interface CostSummaryDto {
    * machines adds both (setupsByMachine).
    */
   setupCount?: number;
+  /** A mill's setups as planned from its own axes, each with the sides (and the generated programs) of that clamping: what `setupCount` counts. Absent where the sides were not read. */
+  setupPlan?: MachineSetupPlan;
   /** The route's machines in the order they work, each with the setups it takes: a mill's clampings, a lathe's chuckings. One entry for a route made on one machine. */
   setupsByMachine?: RouteMachineSetups[];
   /**

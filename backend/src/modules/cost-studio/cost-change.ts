@@ -8,6 +8,7 @@
  * Pure: no database, no engine.
  */
 import type { CostRow, CostTable } from '../bom-items/costing/shared/cost-table';
+import type { OperationChange } from '../bom-items/excluded-operations';
 
 /**
  * The process settings a change may set, by their key in the part's scenario settings. A setting that is not here is not changed from
@@ -43,6 +44,11 @@ export interface CostChange {
   tolerances?: { featureKey: string; category: string; value: number | null }[];
   /** Cost the part again with its inputs as they are: no input changes, the cost engines compute it once more on the route applied. */
   recalculate?: boolean;
+  /**
+   * Operations of the part's route to remove from its cost (excluded: true), or to put back (false), by the engine's name for each
+   * ("Tapping"). A removed operation stays out of every later Apply until it is put back (bom-items/excluded-operations.ts).
+   */
+  operations?: OperationChange[];
 }
 
 /** One of the part's own calculator values, as it is kept and written back. */
@@ -91,7 +97,8 @@ export function appliedRevision(overrides: Record<string, unknown> | null | unde
 /** True when the change changes nothing: no scenario field, no setting, no calculator value, no process, no route, no tolerance. */
 export function isEmpty(change: CostChange): boolean {
   return Object.values(change.scenario ?? {}).every(v => v === undefined) && (change.settings ?? []).length === 0 && (change.calculatorInputs ?? []).length === 0
-    && change.processGroup === undefined && change.routeId === undefined && (change.tolerances ?? []).length === 0 && change.recalculate !== true;
+    && change.processGroup === undefined && change.routeId === undefined && (change.tolerances ?? []).length === 0 && change.recalculate !== true
+    && (change.operations ?? []).length === 0;
 }
 
 /** True when the route a checkpoint kept is not the route the part is costed on now. */
@@ -109,6 +116,7 @@ export function changedFields(change: CostChange): string[] {
     ...(change.routeId !== undefined ? ['route'] : []),
     ...[...new Set((change.tolerances ?? []).map(t => `tolerance.${t.category}`))],
     ...(change.recalculate === true ? ['recalculate'] : []),
+    ...(change.operations ?? []).map(o => `${o.excluded ? 'removed' : 'restored'} operation ${o.operation}`),
   ];
 }
 

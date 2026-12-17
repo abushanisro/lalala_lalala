@@ -2,7 +2,7 @@
 
 import dynamic from 'next/dynamic';
 import { useParams, useRouter } from 'next/navigation';
-import { useState, useEffect, useMemo, useCallback, useRef, Fragment } from 'react';
+import { useState, useEffect, useMemo, useCallback, useRef, Fragment, type ReactNode } from 'react';
 import { Panel, PanelGroup, PanelResizeHandle } from 'react-resizable-panels';
 import { toast } from 'sonner';
 
@@ -14,7 +14,6 @@ import { CycleCalculator } from '@/components/costing/CycleCalculator';
 import { ForgingSection } from '@/components/costing/ForgingSection';
 import { HydroformingSection } from '@/components/costing/HydroformingSection';
 import { InsertMoldingCycle, InsertMoldingSection } from '@/components/costing/InsertMoldingSection';
-import { MachiningToolList } from '@/components/costing/MachiningToolList';
 import { MultiShotCycle, MultiShotSection } from '@/components/costing/MultiShotSection';
 import { MultiSpindleSection } from '@/components/costing/MultiSpindleSection';
 import { PartAssemblySection } from '@/components/costing/PartAssemblySection';
@@ -103,6 +102,7 @@ import { ExWorksQuoteHeadline, ExWorksQuoteSection } from '@/components/features
 import { FacesInNoFeatureHint, FacesInNoFeatureToggle } from '@/components/features/manufacturing-intelligence/FacesInNoFeatureToggle';
 import { InspectionPlanSection } from '@/components/features/manufacturing-intelligence/InspectionPlanSection';
 import { CamTimePanel } from '@/components/features/manufacturing-intelligence/CamTimePanel';
+import { MachineGroupHeader } from '@/components/features/manufacturing-intelligence/MachineGroupHeader';
 import { NcProgramsSection, type ToolpathOverlay } from '@/components/features/manufacturing-intelligence/NcProgramsSection';
 import { NearNetBlankSection } from '@/components/features/manufacturing-intelligence/NearNetBlankSection';
 import { PlasticDfmFindings } from '@/components/features/manufacturing-intelligence/PlasticDfmFindings';
@@ -110,13 +110,14 @@ import { isSupersededPlasticCheck, isSupersededPlasticWarning } from '@/lib/dfm/
 import { isPlasticGraph } from '@/lib/plastic/recognised-features';
 import { PullDirectionControl } from '@/components/features/manufacturing-intelligence/PullDirectionControl';
 import { QuoteValidationNote } from '@/components/features/manufacturing-intelligence/QuoteValidationNote';
+import { RemovedOperations } from '@/components/features/manufacturing-intelligence/RemovedOperations';
 import { RightTabs } from '@/components/features/manufacturing-intelligence/RightTabs';
 import { SCENARIO_FIELD_CLASS } from '@/components/features/manufacturing-intelligence/scenario-field';
 import { ScenarioFactoryField } from '@/components/features/manufacturing-intelligence/ScenarioFactoryField';
 import { SelectedFacesList } from '@/components/features/manufacturing-intelligence/SelectedFacesList';
 import { SelectionPmiList } from '@/components/features/manufacturing-intelligence/SelectionPmiList';
 import { TimeActualsSection } from '@/components/features/manufacturing-intelligence/TimeActualsSection';
-import { useBOMItem, useDFMScores, useMaterialDensity, useUpdateBOMItem, usePatchScenarioOverrides, useCostSummary, useRouteComparison, useCostOverride, useApplyRoute, useMachineOverride, type BlankSpecDto, type DieToolingDto, type InjectionMoldingBreakdown, type ProcessLineCost, type CostSummaryDto, type RouteResultDto, type ResolvedCostingInputs , type BOMItem, type DriverImpact, usePlasticDfm, useMachiningDfm, useForgingDfm } from '@/lib/api/hooks/useBOMItems';
+import { useBOMItem, useDFMScores, useMaterialDensity, useUpdateBOMItem, usePatchScenarioOverrides, useCostSummary, useRouteComparison, useCostOverride, useMachineOverride, type BlankSpecDto, type DieToolingDto, type InjectionMoldingBreakdown, type ProcessLineCost, type CostSummaryDto, type RouteResultDto, type ResolvedCostingInputs , type BOMItem, type DriverImpact, usePlasticDfm, useMachiningDfm, useForgingDfm } from '@/lib/api/hooks/useBOMItems';
 import { usePmiRecords, useReviewPmiRecord, type ReviewablePmiRecord } from '@/lib/api/hooks/usePmiReview';
 import { usePrefetchProcessDialogData } from '@/lib/api/hooks/usePrefetchProcessDialog';
 import { mhrCategoryOf } from '@/lib/utils/mhrCategoryOf';
@@ -161,14 +162,16 @@ import { useCreateProcessCost, useUpdateProcessCost, useDeleteProcessCost, usePr
 import { usePackagingLogisticsCosts } from '@/lib/api/hooks/usePackagingLogisticsCosts';
 import { useProcuredPartsCosts } from '@/lib/api/hooks/useProcuredPartsCosts';
 import { useToolingCosts } from '@/lib/api/hooks/useToolingCosts';
-import { isBend, isExtrudedHole, isPlainHole, type FeatureGraphEntryLike } from '@/lib/features/feature-graph';
+import { isBend, isPlainHole } from '@/lib/features/feature-graph';
 import { cutLengthHighlight } from '@/lib/features/cut-length-highlight';
 import { CadEvidencePanel, type CadEvidence } from '@/components/features/process-planning/CadEvidencePanel';
 import { ConciseNote } from '@/components/ui/concise-note';
-import { ArrowLeft, Maximize2, Minimize2, ChevronDown, ChevronRight, AlertCircle, GripVertical, GripHorizontal, Calculator, Loader2, Activity, Edit, X, Search, Database, Zap, XCircle, AlertTriangle, Info, CheckCircle2 } from '@/components/ui/icons';
-import { ListSkeleton } from '@/components/ui/loading-skeleton';
+import { ArrowLeft, Maximize2, Minimize2, ChevronDown, ChevronRight, AlertCircle, GripVertical, GripHorizontal, Calculator, Loader2, Activity, Edit, X, Search, Database, XCircle, AlertTriangle, Info, CheckCircle2 } from '@/components/ui/icons';
 import { modelViewerMessage } from '@/lib/cad-uploads/model-viewer-message';
-import { DrawingModelPanel } from '@/components/features/workspace/DrawingModelPanel';
+import { FittedItemsNote } from '@/components/features/workspace/FittedItemsNote';
+import { ModelDrawingMismatch } from '@/components/features/workspace/ModelDrawingMismatch';
+import { PartFileButton } from '@/components/features/workspace/PartFileUpload';
+import { UploadModelPrompt } from '@/components/features/workspace/UploadModelPrompt';
 import { calculationOfLine, calculationOfRecord, calculatorChangedSince, NO_CALCULATION, seedOfCalculation, tracedLineOf, type LineCalculation } from '@/lib/calculators/calculator-run';
 import { additiveSectionTitle } from '@/lib/costing/additive-view';
 import { isHydroformingItem } from '@/lib/costing/hydroforming-view';
@@ -181,13 +184,16 @@ import { costedGrade, partProcessGroup, appliedRouteIsStale, lastApplyError, der
 import { IM_MACHINE_CLASSES, cuttingMachineClassesFromRoutes, cuttingMachineClassToRouteId, orderingWarnings } from '@/lib/features/route-machine-classes';
 import { type FeatureMetadata, severityClass, buildFeatureMetadata } from '@/lib/features/feature-metadata';
 import { Mark } from '@/components/ui/status-mark';
-import { costGeometryText } from '@/lib/api/drawing-models';
+import { costGeometryText, useGeometryState } from '@/lib/api/geometry-state';
 import { useApplyScenario, type AppliedScenarioState, type ScenarioApplicationResult } from '@/lib/api/hooks/useApplyScenario';
 import { useMachiningNeed } from '@/lib/api/hooks/useFeatureTolerances';
 import { useMHRPickerRows, useMHRRecord, useMHRRegions } from '@/lib/api/hooks/useMHR';
-import { partSetupSeconds } from '@/lib/cam/nc-programs';
+import { useOperationRemoval } from '@/lib/api/hooks/useOperationRemoval';
+import { camPlanOf, partSetupSeconds } from '@/lib/cam/nc-programs';
 import { routeMachineDrift } from '@/lib/costing/applied-route';
+import { isMachineOwnLine, machineRuns, ownLineOfRuns } from '@/lib/costing/machine-runs';
 import { isMultiSpindleItem } from '@/lib/costing/multi-spindle-view';
+import { isEngineLine, removedOperationsOf } from '@/lib/costing/removed-operations';
 import { isRollFormingItem } from '@/lib/costing/roll-forming-view';
 import { isStockMachiningItem } from '@/lib/costing/stock-machining-view';
 import { isTwoModelPart } from '@/lib/costing/two-model-view';
@@ -258,8 +264,12 @@ const VENDORS_TAB_SHOWN = isRightTabShown('vendor_network');
 // actually does the work) first, then the row's own saved catalog values
 // (process_group, category, and process_route — which for Machining is the
 // machine category). A level with no real value is omitted, never guessed.
-function ProcessHierarchyLabel({ proc }: {
+//
+// `part`: under a machine's header (MachineGroupHeader) the chain is split in two so the machine is named once: the header states
+// 'machine' (Process › Category), each of its rows 'operation' (the operation, or the last level a line has). 'all' is the whole chain.
+function ProcessHierarchyLabel({ proc, part = 'all' }: {
   proc: { processGroup?: string | null; category?: string | null; processRoute?: string | null; operation?: string | null; mhrId?: string | null; machineId?: string | null };
+  part?: 'all' | 'machine' | 'operation';
 }) {
   const mhrId = proc.mhrId || proc.machineId || '';
   const { data: machine } = useMHRRecord(mhrId, { enabled: !!mhrId });
@@ -270,8 +280,12 @@ function ProcessHierarchyLabel({ proc }: {
   const operation = proc.operation || '';
   // A level identical to the one before it says nothing new (a casting line's
   // saved operation is its own process name, equal to its category): shown once.
-  const levels = [group, category, operation].filter(Boolean)
+  const chain = [group, category, operation].filter(Boolean)
     .filter((lvl, i, all) => i === 0 || lvl.toLowerCase() !== all[i - 1]!.toLowerCase());
+  const machineLevels = [group, category].filter(Boolean);
+  const levels = part === 'machine' ? (machineLevels.length > 0 ? machineLevels : chain)
+    : part === 'operation' ? chain.slice(-1)
+      : chain;
   if (levels.length === 0) return <>Process</>;
   return (
     <>
@@ -377,20 +391,43 @@ function PanelHeader({
 // ── CostSummaryTab — eMithran-style with inline editing ─────────────────────
 
 function CostSummaryTab({
-  item, batchSize, appliedRouteId, factory = DEFAULT_FACTORY, fg, onShowEvidence, activeEvidenceLabel, addProcessRequest,
+  item, batchSize, appliedRouteId, factory = DEFAULT_FACTORY, fg, onShowEvidence, activeEvidenceLabel, addProcessRequest, onToolpath, onSelectHighlight,
 }: {
   addProcessRequest?: AddProcessRequest | null | undefined;
   item: BOMItem; batchSize: number | undefined; appliedRouteId?: string | null; factory?: string;
   fg?: FeatureGraph | null | undefined;
   onShowEvidence?: ((evidence: CadEvidence | null) => void) | undefined;
   activeEvidenceLabel?: string | null | undefined;
+  /** The page's 3D viewer: a cost line's own CAM operations play on it (the line's eye), and a line's faces are lit on it. */
+  onToolpath?: ((overlay: ToolpathOverlay | null) => void) | undefined;
+  onSelectHighlight?: ((node: FeatureNodeV2 | null) => void) | undefined;
 }) {
   const { data: cost, isLoading, dataUpdatedAt: costUpdatedAt } = useCostSummary(item.id, batchSize, factory);
+  // The cost line whose own CAM operations play on the model (its eye is on): one at a time, as there is one model.
+  const [camShownFor, setCamShownFor] = useState<string | null>(null);
+  // Faces of the model lit from a cost line: the faces an operation's program states it cuts (the viewer finds where they are).
+  const lightFaces = useCallback((faceSets: readonly (readonly number[])[], label: string) => {
+    const occurrences = faceSets.filter((f) => f.length > 0).map((face_ids) => ({ centroid: [0, 0, 0] as [number, number, number], face_ids: [...face_ids] }));
+    onSelectHighlight?.(occurrences.length > 0
+      ? { id: `hl-cam-${label}`, feature_type: label as FeatureNodeV2['feature_type'], occurrences, centroidFromFaces: true }
+      : null);
+  }, [onSelectHighlight]);
+  // The faces a cost line cuts: the faces its CAM operations state; where its programs state none (an operation planned from the
+  // part's shape), the faces of the features the line lists as its own.
+  const lineFaces = useCallback((line: { camTime?: { operations: { faceIds?: number[] }[] } | null; featureOperations?: { instances: { featureId: string | null; occurrenceIndex: number }[] }[] | null }): number[][] => {
+    const stated = (line.camTime?.operations ?? []).flatMap((o) => (o.faceIds?.length ? [o.faceIds] : []));
+    if (stated.length > 0) return stated;
+    const byId = new Map((fg?.feature_graph_v2?.features ?? []).map((f) => [f.id, f]));
+    return (line.featureOperations ?? []).flatMap((g) => g.instances.flatMap((x) => {
+      const faces = x.featureId ? byId.get(x.featureId)?.occurrences[x.occurrenceIndex]?.face_ids : undefined;
+      return faces?.length ? [faces] : [];
+    }));
+  }, [fg]);
   const { data: comparison } = useRouteComparison(item.id, batchSize, factory);
   const { data: existingProcRecords, isLoading: isLoadingProcRecords } = useProcessCosts({ bomItemId: item.id, isActive: true, enabled: !!item.id });
   // The caller never actually passes appliedRouteId (see <CostSummaryTab .../>
   // call site) -- it's a leftover prop from when route selection lived only in
-  // RouteComparisonCard's own local useState, which resets to null on every
+  // a route card's own local useState (since removed), which reset to null on every
   // reload/navigation and was never wired to this tab at all. That meant
   // `eff.lines` below always fell back to cost.processLines (the cost engine's
   // OWN default-recommended route), so any process class that only exists in
@@ -538,6 +575,9 @@ function CostSummaryTab({
   // that process, so the line's live cycle time is recomputed for it.
   const savedLineMachineOverride = useMachineOverride(item.id, factory);
   const deleteProcCost = useDeleteProcessCost();
+  // Removing an operation the engines wrote, and putting one back: kept with the part, so no later costing brings it back.
+  const operationRemoval = useOperationRemoval(item.id);
+  const removedOperations = removedOperationsOf(item.scenarioOverrides);
   const sortedStoredProcs = [...(existingProcRecords?.records ?? [])].sort((a: any, b: any) => (a.opNbr || 0) - (b.opNbr || 0));
 
   // There is no effect here that re-links saved process rows to the live rates: Apply Scenario rewrites every process row from the engine in one
@@ -839,7 +879,7 @@ function CostSummaryTab({
           <p className="text-xs text-muted-foreground mt-0.5">1 pc · batch {cost.batchSize}</p>
           {/* Where the geometry behind this saved cost came from, as recorded when it was applied */}
           {isScenarioReady && costedFrom && (
-            <p data-testid="cost-geometry" title={costedFrom.detail} className={cn('text-xs mt-0.5', costedFrom.attention ? 'text-amber-700 dark:text-amber-400' : 'text-muted-foreground')}>
+            <p data-testid="cost-geometry" title={costedFrom.detail} className="text-xs mt-0.5 text-muted-foreground">
               {costedFrom.text}
             </p>
           )}
@@ -1056,7 +1096,36 @@ function CostSummaryTab({
           .map((r): Row => ({ key: `stored:${String(r.item.id)}`, kind: 'stored', proc: r.item, opNbr: r.opNbr }));
 
 
-        return rows.map((row) => {
+        // The rows next to each other that one machine makes sit under one header that names the machine once, with what they take
+        // together (lib/costing/machine-runs.ts). A row of a machine with one row, or with no machine, is listed as it always was.
+        // Where the machine has a line of its own among them (the row named "5 Axis Mill" on the 5 axis mill), that row is the top of
+        // its group, with its own Edit and Remove: a header above it would only say its name a second time.
+        // What this list reads of a saved row to find its machine and to name it.
+        type SavedRow = Parameters<typeof ProcessHierarchyLabel>[0]['proc'] & Parameters<typeof machineDisplayLabel>[0]
+          & { id: string | number; machineClass?: string | null };
+        const savedOf = (r: Row): SavedRow => r.proc as SavedRow;
+        const runs = machineRuns(rows.map((r) => savedOf(r).mhrId ?? null));
+        const ownLines = ownLineOfRuns(runs, (rowAt) => { const r = rows[rowAt]; return !!r && isMachineOwnLine(savedOf(r)); });
+        // How many times the part is held for each line, as its engine line states it (step-setups.ts): the applied route's machines.
+        const routeMachines = appliedRoute?.setupsByMachine ?? cost?.setupsByMachine;
+        const heldOf = rows.map((r) => stepSetups(storedLineById.get(String(savedOf(r).id))?.matchedEngineLine ?? undefined, routeMachines));
+        // A machine's setups for the whole part, as the route states them (setupsByMachine): said on its header. Each row keeps its own.
+        const machineSetupsOf = (start: number, size: number): string | null => {
+          for (const r of rows.slice(start, start + size)) {
+            const line = storedLineById.get(String(savedOf(r).id))?.matchedEngineLine;
+            const machineClass = line?.machineClass ?? savedOf(r).machineClass;
+            const machine = (routeMachines ?? []).find((m) => m.machineClass === machineClass);
+            if (machine) return fmtSetups(machine.setups);
+          }
+          return null;
+        };
+
+        const listed = rows.map((row, rowAt) => {
+          const run = runs[rowAt];
+          const inGroup = (run?.size ?? 1) > 1;
+          // The machine's own line stands on top of its group: named in full, with the machine, as a row on its own is.
+          const isTop = !!run && inGroup && ownLines.get(run.start) === rowAt;
+          const underHeader = inGroup && !isTop;
           // The saved row's REAL op number, never a render-position relabel —
           // the previous (rowIdx + 1) * 10 printed 40 next to an operation
           // stored as op 10, so the Cost tab and the Process tree disagreed
@@ -1066,6 +1135,8 @@ function CostSummaryTab({
 
 
         const proc = row.proc;
+        // The saved line as its Remove button reads it.
+        const savedLine = row.proc as { id: string; operation?: string | null; notes?: string | null };
         // Live engine data for this row's machine class — feature breakdown
         // (cut path, pierces, bends...) and the ⭐/alternatives/"Why" picker are
         // computed from current geometry + MHR data regardless of whether this
@@ -1129,13 +1200,18 @@ function CostSummaryTab({
         // unconditionally can only ever match what's already displayed.
         const procCost     = (setupPerPart + cyclePerPart + otherPerPart) * (1 + scrap / 100) * fromUsd;
         const cycleMin     = cycleSec ? formatCycleMin(cycleSec / 60) : null;
-        // How many times the part is held for this line, as its engine line states it (step-setups.ts): the applied route's machines.
-        const held         = stepSetups(matchedEngineLine, appliedRoute?.setupsByMachine ?? cost?.setupsByMachine);
+        const held         = heldOf[rowAt] ?? null;
         const isExpanded   = expandedProcs.has(`stored:${proc.id}`);
-        return (
+        // What the row says under its name: the machine (its header says it where it has one), the cycle, the setups.
+        const rowFacts: { key: string; node: ReactNode }[] = [
+          ...(underHeader ? [] : [{ key: 'machine', node: <span className="truncate">{liveMachineName ?? machineDisplayLabel(proc)}</span> }]),
+          ...(cycleMin ? [{ key: 'cycle', node: <span>{cycleMin}</span> }] : []),
+          ...(held ? [{ key: 'setups', node: <span data-testid="line-setups" title={held.why}>{held.text}</span> }] : []),
+        ];
+        const node = (
           <div key={proc.id} className="group/storedrow">
             {/* Row header — click to expand */}
-            <div className="flex items-stretch border-b border-border/20 hover:bg-muted/10 transition-colors">
+            <div className={`flex items-stretch border-b border-border/20 transition-colors ${isTop ? 'bg-muted/30 hover:bg-muted/40' : 'hover:bg-muted/10'}`}>
               <button
                 type="button"
                 onClick={() => { toggleProc(`stored:${proc.id}`); }}
@@ -1144,19 +1220,19 @@ function CostSummaryTab({
                 <div className="flex-1 min-w-0 pr-2">
                   <div className="flex items-baseline gap-1.5">
                     <span className="text-[10px] tabular-nums text-muted-foreground/50 font-mono w-5 shrink-0 text-right">{opNbr}</span>
-                    <span className="text-sm text-foreground min-w-0">
+                    <span className={`text-sm text-foreground min-w-0 ${isTop ? 'font-medium' : ''}`}>
                       {/* Full Process › Category › Operation chain, matching the
                           edit dialog's three pickers — never collapsed to one
                           level (a manually-added line leaves operation blank, an
                           engine line may leave category blank; showing only one
                           level hid which of the three it was). */}
-                      {isExpanded ? '▾' : '▸'} <ProcessHierarchyLabel proc={proc} />
+                      {isExpanded ? '▾' : '▸'} <ProcessHierarchyLabel proc={proc} part={underHeader ? 'operation' : 'all'} />
                     </span>
                   </div>
                   <div className="text-xs text-muted-foreground mt-0.5 flex items-center gap-1.5 flex-wrap pl-[26px]">
-                    <span className="truncate">{liveMachineName ?? machineDisplayLabel(proc)}</span>
-                    {cycleMin && <span>· {cycleMin}</span>}
-                    {held && <span data-testid="line-setups" title={held.why}>· {held.text}</span>}
+                    {rowFacts.map((fact, factAt) => (
+                      <Fragment key={fact.key}>{factAt > 0 && <span aria-hidden>·</span>}{fact.node}</Fragment>
+                    ))}
                     {calculatorChanged && (
                       <span
                         className="rounded bg-amber-500/10 px-1.5 py-px text-[10px] font-medium text-amber-700 dark:text-amber-300"
@@ -1184,11 +1260,15 @@ function CostSummaryTab({
                 </button>
                 <button
                   type="button"
-                  onClick={() => { deleteProcCost.mutate(proc.id); }}
-                  className="px-1 flex items-center text-muted-foreground/30 hover:text-destructive transition-colors"
+                  // A line the engines wrote comes back with the next costing when it is only deleted: its removal is kept with the
+                  // part (useOperationRemoval). A line added by hand is deleted, as before.
+                  onClick={() => { if (isEngineLine(savedLine)) operationRemoval.mutate({ operation: savedLine.operation ?? '', excluded: true }); else deleteProcCost.mutate(savedLine.id); }}
+                  disabled={operationRemoval.isPending}
+                  className="px-1 flex items-center text-muted-foreground/30 hover:text-destructive transition-colors disabled:opacity-50"
                   title="Remove"
+                  aria-label={`Remove ${savedLine.operation ?? 'operation'}`}
                 >
-                  <X className="h-3.5 w-3.5" />
+                  {operationRemoval.isPending && operationRemoval.variables.operation === savedLine.operation ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <X className="h-3.5 w-3.5" />}
                 </button>
               </div>
             </div>
@@ -1201,7 +1281,11 @@ function CostSummaryTab({
                     phases its calculator gave (process_cost_records.cycle_phases). */}
                 {matchedEngineLine?.camTime ? (
                   // A milled line its CAM program times: the program's operations, in place of the cycle-time calculator.
-                  <CamTimePanel cam={matchedEngineLine.camTime} lineMin={matchedEngineLine.cycleTimeMin} />
+                  <CamTimePanel cam={matchedEngineLine.camTime} lineMin={matchedEngineLine.cycleTimeMin} view={{
+                    itemId: item.id, route: { machines: cost.setupsByMachine ?? null, plan: camPlanOf(cost.setupsByMachine) },
+                    shown: camShownFor === String((proc as { id: string | number }).id), onToolpath,
+                    onFaces: (faceIds, label) => { lightFaces(faceIds ? [faceIds] : [], label); },
+                  }} />
                 ) : matchedEngineLine?.calculationTrace && cycleFields(matchedEngineLine.calculationTrace) ? (
                   <CycleCalculator trace={matchedEngineLine.calculationTrace} bomItemId={item.id} calculator={matchedEngineLine.calculatorName ?? null} />
                 ) : savedCalculation?.calculatorRun && cycleFields(savedCalculation.calculatorRun.trace) ? (
@@ -1272,7 +1356,7 @@ function CostSummaryTab({
                       // value verbatim mislabeled USD.
                       const displayRate = candidate?.hourlyRate ?? 0;
                       updateProcCost.mutate({
-                        id: proc.id,
+                        id: String((proc as { id: string | number }).id),
                         data: {
                           mhrId: candidate?.machineId ?? null,
                           benchmarkMhrId: null,
@@ -1305,6 +1389,28 @@ function CostSummaryTab({
                 <div className="flex items-baseline justify-between gap-2 min-w-0">
                   <div className="flex items-center gap-1 min-w-0">
                     <span className="text-xs text-muted-foreground truncate min-w-0">Cycle Time</span>
+                    {/* A line its CAM programs time has no calculator behind its cycle: the button plays the line's own CAM operations
+                        on the model and lights the faces they cut (user decision 2026-12-17). Any other line opens its calculator. */}
+                    {matchedEngineLine?.camTime?.operations.some((o) => o.place !== undefined) ? (() => {
+                      const key = String((proc as { id: string | number }).id);
+                      const on = camShownFor === key;
+                      const name = matchedEngineLine.process;
+                      return (
+                        <button
+                          type="button"
+                          aria-pressed={on}
+                          aria-label={on ? `Stop showing ${name} on the model` : `Play ${name} on the model`}
+                          title={on ? 'Stop showing on the model' : "Play this operation's CAM on the model"}
+                          onClick={() => {
+                            setCamShownFor(on ? null : key);
+                            lightFaces(on ? [] : lineFaces(matchedEngineLine), name);
+                          }}
+                          className={`transition-colors shrink-0 ${on ? 'text-primary' : 'text-muted-foreground/40 hover:text-primary'}`}
+                        >
+                          <Calculator className="h-3 w-3" />
+                        </button>
+                      );
+                    })() : (
                     <button
                       type="button"
                       onClick={() => {
@@ -1342,6 +1448,7 @@ function CostSummaryTab({
                     >
                       <Calculator className="h-3 w-3" />
                     </button>
+                    )}
                   </div>
                   <span className="text-xs tabular-nums text-foreground shrink-0">{cycleMin ?? '—'}</span>
                 </div>
@@ -1405,11 +1512,6 @@ function CostSummaryTab({
                     <span className="text-xs tabular-nums text-foreground shrink-0">+{fmtL((setupPerPart + cyclePerPart) * (scrap / 100) * fromUsd)}</span>
                   </div>
                 )}
-                {/* The cutting tools a machining line uses: what its tool wear (in the consumables above) is made of. */}
-                {/* A CAM-timed line lists them when they are its programs' own tools, each costed for its time at feed (generated programs
-                    name their tools); the calculators' tools, standing in for a program that names none, are not listed. */}
-                {(!matchedEngineLine?.camTime || matchedEngineLine.camTime.operations.some((o) => o.tool)) && <MachiningToolList tools={matchedEngineLine?.tools} money={(usd) => { const v = usd * fromUsd; return fmtL(v, Math.abs(v) < 1 ? 4 : 2); }} />}
-
                 {/* Real clamp/shot tonnage math for this machine — same
                     formula and per-polymer-family clamp-factor table
                     (resolveMaterialClampFactor, machine-selector-im.ts)
@@ -1497,8 +1599,51 @@ function CostSummaryTab({
             )}
           </div>
         );
+        return { node, isTop, cost: procCost, cycleSec, setups: held?.text ?? null, machineName: liveMachineName ?? machineDisplayLabel(savedOf(row)) };
+        });
+
+        return listed.flatMap((entry, rowAt) => {
+          const run = runs[rowAt];
+          if (!run || run.size < 2) return [entry.node];
+          if (run.start !== rowAt) return [];                 // drawn with its run's first row
+          const members = listed.slice(run.start, run.start + run.size);
+          const cost = members.reduce((sum, m) => sum + m.cost, 0);
+          const seconds = members.reduce((sum, m) => sum + m.cycleSec, 0);
+          const first = rows[rowAt];
+          if (!first) return [entry.node];
+          const top = members.find((m) => m.isTop);
+          // The machine's operations drop down from its row, closed until it is opened, as every row's own details are.
+          const groupKey = `machine:${first.key}`;
+          const open = expandedProcs.has(groupKey);
+          const together = {
+            operations: run.size,
+            time: seconds > 0 ? formatCycleMin(seconds / 60) : null,
+            setups: machineSetupsOf(run.start, run.size),
+            cost: fmtL(cost),
+            share: grandTotal > 0 ? ((cost / grandTotal) * 100).toFixed(1) : '0.0',
+            open,
+            onToggle: () => { toggleProc(groupKey); },
+          };
+          return [(
+            <div key={groupKey} role="group" aria-label={`${entry.machineName}: ${String(run.size)} operations`}>
+              {top ? (
+                // The machine's own line names the machine: it is the top row, and what all its operations take stands under it
+                // (the machine's setups only where the row above does not already say the same).
+                <>{top.node}<MachineGroupHeader {...together} setups={together.setups === top.setups ? null : together.setups} /></>
+              ) : (
+                <MachineGroupHeader label={<ProcessHierarchyLabel proc={savedOf(first)} part="machine" />} machineName={entry.machineName} {...together} />
+              )}
+              {open && <div className="ml-2 border-l-2 border-border/60">{members.filter((m) => !m.isTop).map((m) => m.node)}</div>}
+            </div>
+          )];
         });
       })()}
+      {/* What a person removed from this part's cost: left out of every costing until put back. */}
+      <RemovedOperations
+        operations={removedOperations}
+        busy={operationRemoval.isPending ? operationRemoval.variables.operation : null}
+        onRestore={(operation) => { operationRemoval.mutate({ operation, excluded: false }); }}
+      />
 
       {/* Processes the live engine computed for this route but could never
           persist — physicsGap set (findRouteDataGaps/engine-kernel.ts blocks
@@ -1651,430 +1796,6 @@ function CostSummaryTab({
         </div>
       )}
     </div>
-  );
-}
-
-function RouteComparisonCard({
-  item, batchSize, appliedRouteId, onAppliedRouteChange, factory = DEFAULT_FACTORY, onSelectHighlight,
-}: {
-  item: BOMItem; batchSize: number | undefined;
-  appliedRouteId: string | null;
-  onAppliedRouteChange: (id: string | null) => void;
-  factory?: string;
-  onSelectHighlight?: (node: FeatureNodeV2 | null) => void;
-}) {
-  const { data: comparison, isLoading } = useRouteComparison(item.id, batchSize, factory);
-  const [selectedRouteId, setSelectedRouteId] = useState<string | null>(null);
-  const sym = comparison?.currencySymbol ?? '$';
-  // Persists the applied route to process_cost_records — same mutation the
-  // removed Candidate Routes panel used, so "Apply Route" here now actually
-  // commits the change server-side instead of only updating local UI state.
-  const applyRoute = useApplyRoute(item.id);
-  // Apply never starts an analysis (it starts by itself): it waits while the part is analysed, and after a failed analysis points at the status (top bar).
-  const analysisStatus = useAnalysisStatus(item.id);
-  const gate = applyGate(analysisStatus.data);
-
-  if (isLoading) return (
-    <ListSkeleton rows={2} label="Comparing routes…" />
-  );
-  if (!comparison?.routes?.length) return null;
-
-  const appliedRoute = comparison.routes.find((r) => r.routeId === appliedRouteId) ?? null;
-  const feasibleCosts = comparison.routes
-    .filter((r) => (r.capability?.overallCapable) && r.totalCost != null)
-    .map((r) => r.totalCost);
-  const minCost = feasibleCosts.length > 0 ? Math.min(...feasibleCosts) : 0;
-  const maxCost = feasibleCosts.length > 0 ? Math.max(...feasibleCosts) : 0;
-
-  // "Detected Geometry" + "Derived Manufacturing Operations" — real, CAD-
-  // derived counts shown directly (never aggregated into a fabricated
-  // combined metric — an earlier version summed sharp corners + small holes
-  // into a "burr regions" count that came out ~10x any real notion of
-  // distinct regions, since 15 raw sharp-corner flags on 2-3 physical zones
-  // of a part are not 15 "regions"), plus a second section explaining WHICH
-  // raw counts justify WHICH operation, so the reasoning is inspectable
-  // rather than opaque. Every number traces to real data: item.featureGraph.
-  // summary (cad-engine/feature_extractors.py) for bends/holes/corners/
-  // extrusions, item.drawingIntelligence for taps — never fabricated, and
-  // each row (and each section) only renders when its real count is > 0.
-  const fg = item.featureGraph;
-  const summary = fg?.summary;
-  const tapCount = item.drawingIntelligence?.threads?.reduce((s, t) => s + t.count, 0) ?? 0;
-  // Click-to-highlight for the "Detected Geometry" rows below (FeatureNodeV2 /
-  // mergeFeaturesToHL). Only feature
-  // types that carry real OCC face_ids in feature_graph_v2 are clickable:
-  // plain holes, bends, extruded-collar holes (geo_v40+), and internal cut-outs
-  // via the cut path's internal_profiles occurrence (geo_v51+).
-  const v2Features = fg?.feature_graph_v2?.features ?? [];
-  const highlightFor = (key: string, match: (f: FeatureGraphEntryLike) => boolean): FeatureNodeV2 | null =>
-    onSelectHighlight ? mergeFeaturesToHL(`detected_${key}`, v2Features.filter(match)) : null;
-  const bendHL = highlightFor('bend', isBend);
-  const holeHL = highlightFor('hole', isPlainHole);
-  const extrusionHL = highlightFor('extruded', isExtrudedHole);
-  const internalProfileHL = onSelectHighlight
-    ? cutLengthHighlight(v2Features)?.parts.find((p) => p.category === 'internal_profiles')?.highlight ?? null
-    : null;
-  const detectedRow = (label: string, highlight: FeatureNodeV2 | null) => (
-    <button
-      type="button"
-      disabled={!highlight}
-      onClick={() => highlight && onSelectHighlight?.(highlight)}
-      title={highlight ? 'Click to highlight in the 3D view' : undefined}
-      className={cn(
-        'w-full flex items-center justify-between py-0.5 pl-3 border-l-2 text-left transition-colors',
-        highlight
-          ? 'border-primary/20 hover:border-primary/60 hover:bg-primary/5 cursor-pointer'
-          : 'border-transparent cursor-default',
-      )}
-    >
-      <p className="text-[10px] text-muted-foreground"><Mark kind="ok" /> {label}</p>
-      {highlight && <span className="text-[9px] text-primary/70 shrink-0">show in 3D</span>}
-    </button>
-  );
-  const hasDetected = !!summary && (
-    (summary.bendCount ?? 0) > 0 || tapCount > 0 || (summary.holeCount ?? 0) > 0 ||
-    (summary.internalProfileCount ?? 0) > 0 || (summary.sharpCornerCount ?? 0) > 0 ||
-    (summary.smallHoleCount ?? 0) > 0 || (summary.extrudedFlangeCount ?? 0) > 0
-  );
-  const opReasons: { op: string; reasons: string[] }[] = summary ? [
-    ...((summary.bendCount ?? 0) > 0
-      ? [{ op: 'Press Brake', reasons: [`${summary.bendCount} bend line${summary.bendCount === 1 ? '' : 's'}`] }]
-      : []),
-    // Hole Extrusion (Burring) must physically happen before Tapping (the
-    // collar is formed, then threaded) — its own operation, not a footnote
-    // under Tapping, since it's now separately costed (see cost-engine.ts).
-    ...((summary.extrudedFlangeCount ?? 0) > 0
-      ? [{ op: 'Hole Extrusion (Burring)', reasons: [`${summary.extrudedFlangeCount ?? 0} hole extrusion${summary.extrudedFlangeCount === 1 ? '' : 's'}`] }]
-      : []),
-    ...(tapCount > 0
-      ? [{ op: 'Tapping', reasons: [`${tapCount} tap${tapCount === 1 ? '' : 's'}`] }]
-      : []),
-    ...(((summary.sharpCornerCount ?? 0) > 0 || (summary.smallHoleCount ?? 0) > 0)
-      ? [{
-          op: 'Deburring',
-          reasons: [
-            ...((summary.sharpCornerCount ?? 0) > 0 ? [`${summary.sharpCornerCount ?? 0} sharp corner${summary.sharpCornerCount === 1 ? '' : 's'}`] : []),
-            ...((summary.smallHoleCount ?? 0) > 0 ? [`${summary.smallHoleCount ?? 0} small hole${summary.smallHoleCount === 1 ? '' : 's'}`] : []),
-          ],
-        }]
-      : []),
-  ] : [];
-  // Self-validating check: if the CAD engine detected hole extrusions but the
-  // currently-displayed route has no matching operation, surface it as a rule
-  // violation rather than silently under-costing (catches a stale pre-fix
-  // cache, a manually-edited route that dropped the line, etc.).
-  const burringExpected = (summary?.extrudedFlangeCount ?? 0) > 0;
-  const routeForViolationCheck = appliedRoute ?? comparison.routes[0] ?? null;
-  const burringPresent = (routeForViolationCheck?.processLines ?? []).some(
-    (l) => l.process === 'Hole Extrusion (Burring)',
-  );
-  const burringRuleViolation = burringExpected && !burringPresent;
-
-  return (
-    <>
-      {hasDetected && summary && (
-        <Section title="Detected Geometry" defaultOpen>
-          <div className="space-y-0.5 pt-1">
-            {(summary.bendCount ?? 0) > 0 &&
-              detectedRow(`${summary.bendCount} bend line${summary.bendCount === 1 ? '' : 's'}`, bendHL)}
-            {tapCount > 0 && (
-              <p className="text-[10px] text-muted-foreground py-0.5"><Mark kind="ok" /> {tapCount} tap{tapCount === 1 ? '' : 's'}</p>
-            )}
-            {(summary.holeCount ?? 0) > 0 &&
-              detectedRow(`${summary.holeCount} hole${summary.holeCount === 1 ? '' : 's'}`, holeHL)}
-            {(summary.internalProfileCount ?? 0) > 0 &&
-              detectedRow(`${summary.internalProfileCount ?? 0} internal profile${summary.internalProfileCount === 1 ? '' : 's'}`, internalProfileHL)}
-            {(summary.sharpCornerCount ?? 0) > 0 && (
-              <p className="text-[10px] text-muted-foreground py-0.5"><Mark kind="ok" /> {summary.sharpCornerCount} sharp internal corner{summary.sharpCornerCount === 1 ? '' : 's'}</p>
-            )}
-            {(summary.smallHoleCount ?? 0) > 0 && (
-              <p className="text-[10px] text-muted-foreground py-0.5"><Mark kind="ok" /> {summary.smallHoleCount} small hole{summary.smallHoleCount === 1 ? '' : 's'}</p>
-            )}
-            {(summary.extrudedFlangeCount ?? 0) > 0 &&
-              detectedRow(`${summary.extrudedFlangeCount ?? 0} hole extrusion${summary.extrudedFlangeCount === 1 ? '' : 's'}`, extrusionHL)}
-          </div>
-        </Section>
-      )}
-      {opReasons.length > 0 && (
-        <Section title="Derived Manufacturing Operations" defaultOpen>
-          <div className="space-y-2 pt-1">
-            {opReasons.map(({ op, reasons }) => (
-              <div key={op}>
-                <p className="text-[11px] font-semibold text-foreground">{op}</p>
-                {reasons.map((r) => (
-                  <p key={r} className="text-[10px] text-muted-foreground pl-2">• {r}</p>
-                ))}
-              </div>
-            ))}
-          </div>
-        </Section>
-      )}
-      {burringRuleViolation && (
-        <div className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 space-y-0.5">
-          <p className="text-[11px] font-semibold text-amber-600 dark:text-amber-400"><Mark kind="warn" /> Manufacturing Rule Violation</p>
-          <p className="text-[10px] text-muted-foreground">Detected: {summary?.extrudedFlangeCount} hole extrusion{summary?.extrudedFlangeCount === 1 ? '' : 's'}</p>
-          <p className="text-[10px] text-muted-foreground">Expected operation: Hole Extrusion (Burring)</p>
-          <p className="text-[10px] text-muted-foreground">Current route: Missing</p>
-        </div>
-      )}
-    <Section title="Route Comparison" defaultOpen>
-      <div className="space-y-2.5 pt-1">
-        {comparison.routes.filter((r) => r.capability?.overallCapable).map((route) => {
-          const isSelected = selectedRouteId === route.routeId;
-          const isApplied = appliedRouteId === route.routeId;
-          const incapable = false;
-          const costBarPct = maxCost > 0 && route.totalCost != null ? (route.totalCost / maxCost) * 100 : 0;
-          const savings = route.totalCost != null ? route.totalCost - minCost : 0;
-
-          return (
-            <div
-              key={route.routeId}
-              onClick={() => { if (!incapable) setSelectedRouteId(isSelected ? null : route.routeId); }}
-              className={cn(
-                'rounded-lg border transition-all cursor-pointer overflow-hidden',
-                incapable ? 'border-red-200/40 opacity-60 cursor-default' :
-                isApplied ? 'border-primary/60 ring-1 ring-primary/20' :
-                isSelected ? 'border-primary/50' :
-                'border-border/50 hover:border-border',
-              )}
-            >
-              {/* Route header */}
-              <div className={cn('px-3 py-2.5', isApplied ? 'bg-primary/8' : 'bg-muted/10')}>
-                <div className="flex items-start justify-between gap-2">
-                  <div className="flex-1 min-w-0">
-                    <p className="text-xs font-semibold text-foreground">{route.routeLabel}</p>
-                    <div className="flex flex-wrap gap-1 mt-1">
-                      {route.badges.lowestCost && (
-                        <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-emerald-500/10 text-emerald-700 border border-emerald-500/20 font-medium">↓ Lowest Cost</span>
-                      )}
-                      {route.badges.fastest && (
-                        <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-primary/10 text-primary border border-primary/20 font-medium inline-flex items-center gap-0.5"><Zap className="h-3 w-3" /> Fastest</span>
-                      )}
-                      {route.badges.bestQuality && (
-                        <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-primary/10 text-primary border border-primary/20 font-medium"><Mark kind="star" /> Best Quality</span>
-                      )}
-                      {isApplied && (
-                        <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-primary/20 text-primary border border-primary/30 font-semibold"><Mark kind="ok" /> Applied</span>
-                      )}
-                    </div>
-                  </div>
-                  <div className="text-right shrink-0">
-                    {incapable ? (
-                      <p className="text-sm font-bold text-red-500">INFEASIBLE</p>
-                    ) : (
-                      <>
-                        <p className="text-sm font-bold tabular-nums text-foreground">
-                          {sym}{fmt(route.totalCost ?? 0, 2)}
-                        </p>
-                        {savings > 0.01 && (
-                          <p className="text-[10px] text-muted-foreground tabular-nums">+{sym}{fmt(savings, 2)}</p>
-                        )}
-                        {route.badges.lowestCost && (
-                          <p className="text-[10px] text-emerald-600 font-medium">Lowest</p>
-                        )}
-                      </>
-                    )}
-                  </div>
-                </div>
-
-                {/* Cost bar */}
-                {!incapable && (
-                  <div className="mt-2.5 h-1.5 w-full bg-border/30 rounded-full overflow-hidden">
-                    <div
-                      className={cn('h-full rounded-full transition-all', isApplied ? 'bg-brand-500' : 'bg-border')}
-                      style={{ width: `${costBarPct}%` }}
-                    />
-                  </div>
-                )}
-              </div>
-
-              {/* Metrics row */}
-              {!incapable && (
-                <div className="px-3 py-2 border-t border-border/30 grid grid-cols-3 gap-2 bg-background">
-                  <div>
-                    <p className="text-[10px] text-muted-foreground">Cycle</p>
-                    <p className="text-xs font-medium tabular-nums text-foreground">{fmt(route.cycleTimes.totalMin, 1)} min</p>
-                  </div>
-                  {route.sustainability && (
-                    <div>
-                      <p className="text-[10px] text-muted-foreground">CO₂</p>
-                      <p className="text-xs font-medium tabular-nums text-foreground">{route.sustainability.totalCo2Kg} kg</p>
-                    </div>
-                  )}
-                  {route.abrasiveCost > 0 && (
-                    <div>
-                      <p className="text-[10px] text-muted-foreground">Abrasive</p>
-                      <p className="text-xs font-medium tabular-nums text-foreground">{sym}{fmt(route.abrasiveCost, 2)}</p>
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {/* Clamp tonnage / shot capacity — real per-part sizing math for
-                  injection-molding tonnage-tier routes only (evaluateIMCandidate,
-                  machine-selector-im.ts). Required = projected area × cavities ×
-                  material clamp factor × 1.15 safety margin, checked against this
-                  tier's real (or, absent a DB machine, synthetic) machine rating —
-                  never a fixed number per route, it changes with the part. */}
-              {!incapable && route.injectionMolding && (
-                <div className="px-3 py-2 border-t border-border/30 grid grid-cols-2 gap-2 bg-background">
-                  <div>
-                    <p className="text-[10px] text-muted-foreground">Clamp Tonnage</p>
-                    <p className="text-xs font-medium tabular-nums text-foreground">
-                      {route.injectionMolding.clampRequiredT != null
-                        ? `${fmt(route.injectionMolding.clampRequiredT, 0)}T req / ${fmt(route.injectionMolding.clampMachineT ?? 0, 0)}T machine`
-                        : `${fmt(route.injectionMolding.clampMachineT ?? 0, 0)}T machine`}
-                    </p>
-                    {route.injectionMolding.clampUtilPct != null && (
-                      <p className="text-[10px] text-muted-foreground tabular-nums">
-                        {fmt(route.injectionMolding.clampUtilPct, 0)}% utilization
-                        {route.injectionMolding.machineDataSource === 'synthetic' ? ' · class estimate' : ''}
-                      </p>
-                    )}
-                  </div>
-                  <div>
-                    <p className="text-[10px] text-muted-foreground">Shot / Cavities</p>
-                    <p className="text-xs font-medium tabular-nums text-foreground">
-                      {route.injectionMolding.shotRequiredG != null && route.injectionMolding.shotMachineG != null
-                        ? `${fmt(route.injectionMolding.shotRequiredG, 0)}g / ${fmt(route.injectionMolding.shotMachineG, 0)}g`
-                        : '—'}
-                      {' · '}{route.injectionMolding.cavityCount}-cavity
-                    </p>
-                    {route.injectionMolding.shotUtilPct != null && (
-                      <p className="text-[10px] text-muted-foreground tabular-nums">
-                        {fmt(route.injectionMolding.shotUtilPct, 0)}% shot util · {route.injectionMolding.gateType} gate
-                      </p>
-                    )}
-                  </div>
-                </div>
-              )}
-
-              {/* Warnings */}
-              {incapable && (
-                <div className="px-3 py-2 border-t border-red-200/30 bg-red-50/10 space-y-0.5">
-                  {route.capability.warnings.map((w, i) => (
-                    <p key={i} className="text-[11px] text-red-500 flex items-start gap-1.5">
-                      <span className="shrink-0"><Mark kind="warn" /></span>{w}
-                    </p>
-                  ))}
-                </div>
-              )}
-              {!incapable && (route.machineCapabilityWarnings?.length ?? 0) > 0 && (
-                <div className="px-3 py-1.5 border-t border-amber-400/20 bg-amber-500/5 flex flex-wrap gap-1">
-                  {route.machineCapabilityWarnings!.map((w, i) => (
-                    <span key={i} className="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/10 text-amber-700 border border-amber-400/20"><Mark kind="warn" /> {w}</span>
-                  ))}
-                </div>
-              )}
-
-              {/* Apply button — shown when selected but not yet applied */}
-              {isSelected && !isApplied && !incapable && (
-                <div className="px-3 py-2 border-t border-primary/20 bg-primary/5 flex justify-end">
-                  <button
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      if (gate.kind === 'blocked') { cueAnalysisStatus(); toast.warning(gate.reason); return; }
-                      if (route.routeId) {
-                        applyRoute.mutate({ routeId: route.routeId, batchSize: comparison.resolvedInputs.batchSize, location: factory });
-                        onAppliedRouteChange(route.routeId);
-                        setSelectedRouteId(null);
-                        return;
-                      }
-                      onAppliedRouteChange(route.routeId);
-                      setSelectedRouteId(null);
-                    }}
-                    disabled={applyRoute.isPending || gate.kind === 'wait'}
-                    title={gate.kind === 'ok' ? undefined : gate.reason}
-                    className="text-xs px-3 py-1.5 rounded-md bg-brand-600 text-white hover:bg-brand-700 font-medium transition-colors disabled:opacity-50"
-                  >
-                    {applyRoute.isPending ? 'Applying…' : 'Apply Route'}
-                  </button>
-                </div>
-              )}
-              {isApplied && (
-                <div className="px-3 py-2 border-t border-primary/20 bg-primary/5 flex justify-end">
-                  <button
-                    onClick={(e) => { e.stopPropagation(); onAppliedRouteChange(null); }}
-                    className="text-[11px] text-muted-foreground hover:text-foreground transition-colors"
-                  >
-                    Remove
-                  </button>
-                </div>
-              )}
-            </div>
-          );
-        })}
-
-        {comparison.comparisonWarnings.map((w, i) => (
-          <p key={i} className="text-[11px] text-amber-500/80 flex items-start gap-1.5 px-1">
-            <span className="shrink-0"><Mark kind="warn" /></span>{w}
-          </p>
-        ))}
-
-        {/* ── Applied route cost breakdown ── */}
-        {appliedRoute && (
-          <div className="rounded-lg border border-primary/30 overflow-hidden">
-            <div className="flex items-center justify-between px-3 py-2.5 bg-primary/8 border-b border-primary/20">
-              <div>
-                <p className="text-[10px] font-semibold uppercase tracking-widest text-primary">Cost Breakdown</p>
-                <p className="text-xs font-medium text-primary mt-0.5">{appliedRoute.routeLabel}</p>
-              </div>
-              <button onClick={() => { onAppliedRouteChange(null); }}
-                className="text-xs text-muted-foreground hover:text-foreground w-6 h-6 flex items-center justify-center rounded hover:bg-muted/40 transition-colors">
-                <X className="h-3.5 w-3.5" />
-              </button>
-            </div>
-            <div className="divide-y divide-border/30">
-              <div className="flex items-center justify-between px-3 py-2.5">
-                <div>
-                  <p className="text-xs font-medium text-foreground">{item.materialGrade ?? comparison.materialGrade}</p>
-                  <p className="text-[11px] text-muted-foreground mt-0.5">
-                    {fmt(comparison.grossWeightKg, 3)} kg × {sym}{fmt(comparison.materialCostPerKg, 0)}/kg
-                  </p>
-                </div>
-                <span className="text-xs font-semibold tabular-nums shrink-0 ml-2">{sym}{fmt(comparison.materialCost, 2)}</span>
-              </div>
-              {appliedRoute.processLines.map((line, lineIndex) => (
-                // A process can run on several lines (an assembly's screw sizes): the line's place in the route identifies it.
-                <div key={`${lineIndex}-${line.process}`} className="px-3 py-2.5">
-                  <div className="flex items-center justify-between">
-                    <p className="text-xs font-medium text-foreground">{line.process}</p>
-                    <span className="text-xs font-semibold tabular-nums shrink-0 ml-2">{sym}{fmt(line.totalCost, 2)}</span>
-                  </div>
-                  <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-[11px] text-muted-foreground mt-1">
-                    {line.machineName && <span>{line.machineName}</span>}
-                    <span className="tabular-nums">{fmt(line.cycleTimeMin, 1)} min</span>
-                    <span className="tabular-nums">{sym}{fmt(line.hourlyRate, 0)}/hr</span>
-                    <span className={line.rateSource === 'mhr_database' ? 'text-emerald-600' : line.rateSource === 'no_db_rate' ? 'text-red-600' : 'text-muted-foreground'}>
-                      {line.rateSource === 'mhr_database' ? 'HR Rates machine'
-                        : line.rateSource === 'no_db_rate' ? 'no machine in HR Rates'
-                        : line.rateSource === 'tooling_amortization' ? 'tooling'
-                        : 'allowance'}
-                    </span>
-                  </div>
-                </div>
-              ))}
-              <div className="flex items-center justify-between px-3 py-3 bg-muted/20">
-                <div>
-                  <p className="text-xs font-bold text-foreground">Total</p>
-                  <p className="text-[11px] text-muted-foreground mt-0.5">
-                    1 pc · batch {comparison.batchSize} · {fmt(appliedRoute.cycleTimes.totalMin, 1)} min
-                  </p>
-                </div>
-                <span className="text-sm font-bold tabular-nums shrink-0 ml-2">{sym}{fmt(appliedRoute.totalCost, 2)}</span>
-              </div>
-              {appliedRoute.sustainability && (
-                <div className="flex items-center justify-between px-3 py-2 text-[11px] text-muted-foreground">
-                  <span>CO₂ footprint</span>
-                  <span className="tabular-nums">{appliedRoute.sustainability.totalCo2Kg} kg CO₂e</span>
-                </div>
-              )}
-            </div>
-          </div>
-        )}
-      </div>
-    </Section>
-    </>
   );
 }
 
@@ -3962,9 +3683,8 @@ function CostGuidePanel({
 }) {
   // The project and BOM of this page: an assembly's components (its BOM children) open on their own pages.
   const cgpParams = useParams();
-  type LeftTab = 'scenario' | 'geo' | 'gdt' | 'features' | 'machine';
+  type LeftTab = 'scenario' | 'geo' | 'gdt' | 'features';
   const [tab, setTab] = useState<LeftTab>('scenario');
-  const [leftAppliedRouteId, setLeftAppliedRouteId] = useState<string | null>(null);
   // Apply needs an analysed part: it never starts an analysis (that starts by itself), waits while one runs, and after a failed analysis points
   // at the status in the top bar (the reason and Retry) instead of applying.
   const analysisStatus = useAnalysisStatus(item.id);
@@ -4254,7 +3974,6 @@ function CostGuidePanel({
       <div className="flex flex-wrap border-b shrink-0 bg-muted/20">
         {([
           ['scenario', 'Scenario'], ['geo', 'Drawing'], ['gdt', 'GD&T'], ['features', 'Features'],
-          ['machine', 'Process'],
         ] as [LeftTab, string][]).map(([key, label]) => (
           <button key={key} onClick={() => { setTab(key); }}
             className={`px-2.5 py-1.5 text-[11px] font-medium border-b-2 whitespace-nowrap transition-colors ${
@@ -5020,16 +4739,6 @@ function CostGuidePanel({
         )}
 
 
-        {tab === 'machine' && (
-          <RouteComparisonCard
-            item={item}
-            batchSize={batchSize}
-            appliedRouteId={leftAppliedRouteId}
-            onAppliedRouteChange={setLeftAppliedRouteId}
-            factory={factory}
-            {...(onSelectHighlight ? { onSelectHighlight } : {})}
-          />
-        )}
 
       </div>
 
@@ -7458,7 +7167,8 @@ function AnalysisTabsPanel({
         {tab === 'design_guidance' && guidance}
 
         {tab === 'cost' && (
-          <CostSummaryTab item={item} batchSize={batchSize} factory={factory} fg={fg} onShowEvidence={onShowEvidence} activeEvidenceLabel={activeEvidenceLabel} addProcessRequest={addProcessRequest} />
+          <CostSummaryTab item={item} batchSize={batchSize} factory={factory} fg={fg} onShowEvidence={onShowEvidence} activeEvidenceLabel={activeEvidenceLabel} addProcessRequest={addProcessRequest}
+            onToolpath={onToolpath} onSelectHighlight={onSelectHighlight} />
         )}
 
 
@@ -7492,6 +7202,7 @@ function AnalysisTabsPanel({
               <NcProgramsSection itemId={item.id} onToolpath={onToolpath} autoGenerate
                 routeSetups={fmtSetups(summaryForPartTab?.setupCount, summaryForPartTab?.setupsByMachine)}
                 routeMachines={summaryForPartTab?.setupsByMachine ?? null}
+                setupPlan={camPlanOf(summaryForPartTab?.setupsByMachine)}
                 partSetupS={partSetupSeconds(summaryForPartTab?.processLines)} />
             </div>
           ) : (
@@ -8282,12 +7993,13 @@ export default function ManufacturingIntelligencePage() {
   const [file3dUrlError, setFile3dUrlError] = useState<string | null>(null);
   const [file3dUrlRetryToken, setFile3dUrlRetryToken] = useState(0);
   const [file2dUrl, setFile2dUrl] = useState<string | null>(null);
-  const [chosenViewerTab, setViewerTab] = useState<'3d' | '2d'>('3d');
-  // A part with only its 2D drawing has no 3D model of its own. A PDF drawing has the solid built from its printed sizes on the 3D tab
-  // (DrawingModelPanel: its build, what an engineer must check, its approval); a picture of a drawing has none: the viewer shows it alone.
+  const [chosenViewerTab, setViewerTab] = useState<'3d' | '2d' | null>(null);
+  // A part with only its 2D drawing has no 3D model, and none is made from the drawing: the viewer opens on the drawing, and its 3D
+  // view offers to upload the part's own model (UploadModelPrompt).
   const drawingOnly = !!item && !item.file3dPath && !!item.file2dPath && item.itemType === 'child_part';
-  const drawingOnlyPdf = drawingOnly && /\.pdf$/i.test(item.file2dPath ?? '');
-  const viewerTab: '3d' | '2d' = drawingOnly && !drawingOnlyPdf ? '2d' : chosenViewerTab;
+  const viewerTab: '3d' | '2d' = chosenViewerTab ?? (drawingOnly ? '2d' : '3d');
+  // Whether the part's model and drawing are the same size: said over the viewer when they are not (ModelDrawingMismatch).
+  const { data: partGeometry } = useGeometryState(item?.id);
   const [file2dFailed, setFile2dFailed] = useState(false);
   // The drawing is downloaded only once someone looks at it (the 2D tab, or at
   // once when there is no 3D model to show instead), then kept for this item
@@ -9322,7 +9034,7 @@ export default function ManufacturingIntelligencePage() {
 
       {/* The analysis starts by itself: this says where it stands */}
       <AnalysisStatusChip itemId={item.id} />
-      {/* Where the part's geometry comes from: its CAD model, a model built from its drawing, or the drawing alone */}
+      {/* Where the part's geometry comes from: its CAD model, or the drawing alone */}
       <GeometryStateChip itemId={item.id} />
 
       {isInjectionMolded && (
@@ -9365,6 +9077,10 @@ export default function ManufacturingIntelligencePage() {
     const path = treePathForFeature(tree, featuresOfHighlight(node, fg?.feature_graph_v2?.features));
     setSelectedNodeId(path?.at(-1) ?? null);
     if (path) setExpandedNodes((prev) => new Set([...prev, ...path.slice(0, -1)]));
+    // What a card asks to light replaces what a tree row lit before. A row's own visual has first place on the model
+    // (highlightOccurrences), so left standing it kept the model on the row clicked earlier, and the card's highlight was never seen.
+    setOperationVisual(null);
+    setVizLabel(null);
     setSelectedDirectV2Feature(node);
     setSelectedOccurrenceIndex(null);
   };
@@ -9558,8 +9274,12 @@ export default function ManufacturingIntelligencePage() {
                             : (item.file2dPath?.split('/').pop() ?? '').replace(/^\d+_/, '').replace(/_/g, ' ')}
                         </span>
                         {facesInNoFeatureToggle}
+                        {/* The file shown can be replaced where it is looked at: the part is read, analysed and costed again from it. */}
+                        {viewerTab === '3d'
+                          ? (item.file3dPath && <PartFileButton itemId={item.id} kind="model" has size="sm" variant="ghost" label="Replace" />)
+                          : (item.file2dPath && <PartFileButton itemId={item.id} kind="drawing" has size="sm" variant="ghost" label="Replace" />)}
                         {/* 3D / 2D tab pills — right-aligned, only shown when the part has both a 3D model and a 2D drawing */}
-                        {item.file2dPath && (!drawingOnly || drawingOnlyPdf) && (
+                        {item.file2dPath && (
                           <div className="flex items-center gap-0.5 shrink-0">
                             <button
                               type="button"
@@ -9587,6 +9307,8 @@ export default function ManufacturingIntelligencePage() {
                         )}
                       </div>
                     </PanelHeader>
+                    <ModelDrawingMismatch itemId={item.id} geometry={partGeometry} />
+                    <FittedItemsNote featureGraph={item.featureGraph} />
                     {facesInNoFeatureHint}
                     <div className="relative flex-1 overflow-hidden min-h-0 bg-muted/10 [&>div]:min-h-0">
                       {viewerTab === '3d' ? (
@@ -9634,8 +9356,8 @@ export default function ManufacturingIntelligencePage() {
                             flatPatternPierceCount={item.pierceCount}
                             flatPatternAreaMm2={item.flatPatternAreaMm2}
                           />
-                        ) : drawingOnlyPdf ? (
-                          <DrawingModelPanel item={item} />
+                        ) : drawingOnly ? (
+                          <UploadModelPrompt itemId={item.id} />
                         ) : !item.file3dPath && item.itemType !== 'child_part' ? (
                           // An assembly has no model of its own: it is shown from the models of its parts, with explode and selection.
                           <AssemblyViewer bomId={item.bomId} assemblyId={item.id} highlightedIds={componentIdsUnder(selectedNodeId ? findNode(tree, selectedNodeId) : null)} onPickPart={(itemIds) => { const row = findComponentNode(tree, itemIds); if (row) handleTreeSelect(row); }} />

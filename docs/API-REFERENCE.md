@@ -130,6 +130,7 @@ Every route of the public API, grouped by resource. Generated from the reviewed 
 | PUT | `/api/v1/bom-items/:id/draw-direction` | member | BomItemDrawDirectionController.set |
 | GET | `/api/v1/bom-items/:id/drawing-reading` | viewer | BOMItemsController.getDrawingReading |
 | PUT | `/api/v1/bom-items/:id/drawing-reading` | member | BOMItemsController.keepDrawingReading |
+| PUT | `/api/v1/bom-items/:id/drawing-reading/confirmations` | member | BOMItemsController.confirmDrawingReading |
 | GET | `/api/v1/bom-items/:id/dxf-content-legacy` | viewer | BOMItemsController.getDxfContentLegacy |
 | GET | `/api/v1/bom-items/:id/feature-tolerances` | viewer | BOMItemsController.getFeatureTolerances |
 | PUT | `/api/v1/bom-items/:id/feature-tolerances/:featureKey` | member | BOMItemsController.setFeatureTolerances |
@@ -155,6 +156,9 @@ Every route of the public API, grouped by resource. Generated from the reviewed 
 | GET | `/api/v1/bom-items/:id/nc-programs` | viewer | NcProgramsController.list |
 | POST | `/api/v1/bom-items/:id/nc-programs` | member | NcProgramsController.add |
 | DELETE | `/api/v1/bom-items/:id/nc-programs/:programId` | member | NcProgramsController.remove |
+| GET | `/api/v1/bom-items/:id/nc-setups` | viewer | NcSetupsController.list |
+| GET | `/api/v1/bom-items/:id/nc-setups/:number` | viewer | NcSetupsController.program |
+| GET | `/api/v1/bom-items/:id/nc-setups/toolpaths` | viewer | NcSetupsController.toolpaths |
 | GET | `/api/v1/bom-items/:id/nc-toolpaths` | viewer | NcToolpathsController.list |
 | GET | `/api/v1/bom-items/:id/nre` | viewer | BOMItemsController.getNre |
 | GET | `/api/v1/bom-items/:id/part-summary` | viewer | BOMItemsController.getPartSummary |
@@ -310,9 +314,6 @@ Every route of the public API, grouped by resource. Generated from the reviewed 
 | POST | `/api/v1/drawing-readings` | member | DrawingReadingsController.read |
 | GET | `/api/v1/drawing-readings/parts/:id/geometry` | viewer | DrawingReadingsController.partGeometry |
 | POST | `/api/v1/drawing-readings/parts/:id/machining` | member | DrawingReadingsController.readPartMachining |
-| GET | `/api/v1/drawing-readings/parts/:id/model` | viewer | DrawingReadingsController.partModel |
-| POST | `/api/v1/drawing-readings/parts/:id/model` | member | DrawingReadingsController.buildPartModel |
-| POST | `/api/v1/drawing-readings/parts/:id/model-approvals` | member | DrawingReadingsController.approvePartModel |
 | POST | `/api/v1/drawing-readings/parts/:id/readings` | member | DrawingReadingsController.readPart |
 | POST | `/api/v1/drawing-readings/parts/:id/sizes` | member | DrawingReadingsController.sizePart |
 | POST | `/api/v1/drawing-readings/sizes` | member | DrawingReadingsController.size |
@@ -823,4 +824,3 @@ Every route of the public API, grouped by resource. Generated from the reviewed 
 | PUT | `/api/v1/vendors/equipment/:id` | member | VendorsController.updateEquipment |
 | POST | `/api/v1/vendors/imports` | member | VendorsController.uploadCsv |
 | POST | `/api/v1/vendors/matches` | member | VendorsController.matchForPart |
-

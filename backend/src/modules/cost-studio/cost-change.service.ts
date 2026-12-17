@@ -5,6 +5,7 @@ import { DatabaseService } from '../../common/database/database.service';
 import { ScenarioFxService } from '../../common/fx/scenario-fx.service';
 import { BOMItemsService } from '../bom-items/bom-items.service';
 import { resolveScenarioCurrency, resolveScenarioFxSnapshot } from '../bom-items/costing/shared/physics/scenario-overrides';
+import { EXCLUDED_OPERATIONS_KEY, MAX_EXCLUDED_OPERATIONS, excludedOperationsOf, operationKey, withOperationChanges } from '../bom-items/excluded-operations';
 import { CalculatorFieldOverridesService } from '../bom-items/services/calculator-field-overrides.service';
 import { CostTableService } from '../bom-items/services/cost-table.service';
 import { FeatureToleranceService } from '../bom-items/services/feature-tolerance.service';
@@ -90,6 +91,19 @@ export class CostChangeService {
     }
     const kept = await this.inputsOf(item, caller.token, routeNow.routeId);
     const before = await this.costTables.forItem(bomItemId, caller.token);
+    // An operation is removed by the name it has in the part's cost now; one removed earlier may be named again (the same request made
+    // twice changes nothing). A name that is neither is not an operation of this part: nothing is written.
+    const removed = excludedOperationsOf(item.scenarioOverrides);
+    const known = new Set([...before.rows.filter(row => row.kind === 'process').map(row => operationKey(row.name)), ...removed.map(operationKey)]);
+    const unknown = (change.operations ?? []).filter(o => o.excluded && !known.has(operationKey(o.operation))).map(o => o.operation);
+    if (unknown.length > 0) {
+      throw new UnprocessableEntityException({ code: 'not_an_operation', message: `Not an operation of this part's cost: ${unknown.join(', ')}. Its operations are read from the part's cost.` });
+    }
+    const removedAfter = withOperationChanges(removed, change.operations ?? []);
+    if (removedAfter.length > MAX_EXCLUDED_OPERATIONS) {
+      throw new UnprocessableEntityException({ code: 'too_many_removed_operations', message: `At most ${MAX_EXCLUDED_OPERATIONS} operations can be removed from one part.` });
+    }
+    const operationsPatch = change.operations === undefined ? {} : { [EXCLUDED_OPERATIONS_KEY]: removedAfter.length > 0 ? removedAfter : null };
     const checkpointId = await this.store.insert({ bomItemId, organizationId: caller.organizationId, userId: caller.userId, summary: change.reason, revisionBefore: revision, snapshot: kept }, caller.token);
     const request = { bomItemId, userId: caller.userId, organizationId: caller.organizationId, token: caller.token };
     try {
@@ -120,7 +134,7 @@ export class CostChangeService {
           location, expectedRevision: revision, route,
           ...(materialGrade !== undefined ? { materialGrade } : {}), ...(annualVolume !== undefined ? { annualVolume } : {}),
           ...(productionLifeYears !== undefined ? { productionLifeYears } : {}), ...(batchSize !== undefined ? { batchSize } : {}),
-          scenarioPatch: { ...Object.fromEntries((change.settings ?? []).map(s => [s.key, s.value])), ...region, ...shown.patch },
+          scenarioPatch: { ...Object.fromEntries((change.settings ?? []).map(s => [s.key, s.value])), ...region, ...shown.patch, ...operationsPatch },
         },
       });
       const after = await this.costTables.forItem(bomItemId, caller.token);

@@ -1,0 +1,161 @@
+{
+ "aarch64": {
+  "cases": {
+   "drawing: a block": {
+    "gcode_lines": 456,
+    "programs": {
+     "SETUP 1 - TOP": "f800f68fa8b01d51",
+     "SETUP 2 - BOTTOM, FLIPPED": "4e9d9147d2bb96f2",
+     "SETUP 3 - SIDE RIGHT": "ad4e7032d06fcf21"
+    },
+    "report": "334b12dabfec386e"
+   },
+   "drawing: a shaft": {
+    "gcode_lines": 1000,
+    "programs": {
+     "OP 1 - FRONT": "229382d9052beb6d",
+     "OP 2 - BACK, TURNED ROUND": "4a8e2f4730782d17"
+    },
+    "report": "52dd9bf19422746f"
+   },
+   "lathe: a ring with holes off its axis": {
+    "gcode_lines": 346,
+    "programs": {
+     "LIVE TOOL 1 - TOP": "b7b60b12196de6ca",
+     "LIVE TOOL 2 - SIDE +X": "bd290785eecae4c0",
+     "OP 1 - FRONT": "939522f43cf0e41e",
+     "OP 2 - BACK, TURNED ROUND": "9bf58abb7ee5a2af"
+    },
+    "report": "a7b07c6212429ed3"
+   },
+   "lathe: a stepped shaft with a bore": {
+    "gcode_lines": 1170,
+    "programs": {
+     "OP 1 - FRONT": "d279a99784ac092e",
+     "OP 2 - BACK, TURNED ROUND": "a8e9c076a3e01d3f"
+    },
+    "report": "e2b08c4249c9f3f4"
+   },
+   "mill: a deep hole": {
+    "gcode_lines": 410,
+    "programs": {
+     "SETUP 1 - TOP": "d2ae74160cca2319",
+     "SETUP 2 - BOTTOM, FLIPPED": "6efa4396aa5c6b17"
+    },
+    "report": "7c490d3950d04838"
+   },
+   "mill: a dished 3D surface": {
+    "gcode_lines": 12083,
+    "programs": {
+     "SETUP 1 - TOP": "2a3a51c438676bab",
+     "SETUP 2 - BOTTOM, FLIPPED": "ddae92e53fc9408b"
+    },
+    "report": "fe303ebd0666dd72"
+   },
+   "mill: a dovetail groove": {
+    "gcode_lines": 575,
+    "programs": {
+     "SETUP 1 - TOP": "a7484d71356ca711",
+     "SETUP 2 - BOTTOM, FLIPPED": "ae36d6fe7b5112e0"
+    },
+    "report": "6cccac55cbb6b9cd"
+   },
+   "mill: a hole at an angle": {
+    "gcode_lines": 250,
+    "programs": {
+     "SETUP 1 - TOP": "75c9dfbb586a6eed",
+     "SETUP 2 - BOTTOM, FLIPPED": "ad47141858f5a882",
+     "SETUP 3 - INDEXED, TILTED 30.0 DEG, TURNED -90.0 DEG": "2ef3e776afe4047f"
+    },
+    "report": "bcf6583996659c4c"
+   },
+   "mill: a pocket with small corners": {
+    "gcode_lines": 632,
+    "programs": {
+     "SETUP 1 - TOP": "a732cdaa73a5420e",
+     "SETUP 2 - BOTTOM, FLIPPED": "d7116736d202151c"
+    },
+    "report": "288f124603aac816"
+   },
+   "mill: an inclined plane": {
+    "gcode_lines": 524,
+    "programs": {
+     "SETUP 1 - TOP": "780512c30b037022",
+     "SETUP 2 - BOTTOM, FLIPPED": "1b9571ceccee07d0",
+     "SETUP 3 - SIDE +X": "847a1a4e2968cbc8",
+     "SETUP 4 - SIDE -Y": "37d0170e09b7c494",
+     "SETUP 5 - INDEXED, TILTED 54.7 DEG, TURNED -45.0 DEG": "5ea9ae14d47b99e4"
+    },
+    "report": "28c51a6b196c5e86"
+   },
+   "mill: bores across the part": {
+    "gcode_lines": 4897,
+    "programs": {
+     "SETUP 1 - TOP": "270eb5aac923d728",
+     "SETUP 2 - BOTTOM, FLIPPED": "93ed1176d076dff2",
+     "SETUP 3 - SIDE +Y": "d00c776d6ffa8b4b"
+    },
+    "report": "ec0f4db8933c3a2c"
+   },
+   "mill: chamfer, round and countersinks": {
+    "gcode_lines": 335,
+    "programs": {
+     "SETUP 1 - TOP": "cdb715b956975b77",
+     "SETUP 2 - BOTTOM, FLIPPED": "d7116736d202151c",
+     "SETUP 3 - SIDE +Y": "1fc005c35c1b5fa1"
+    },
+    "report": "eaa63395c2d44f62"
+   },
+   "mill: from the bought piece": {
+    "gcode_lines": 469,
+    "programs": {
+     "SETUP 1 - TOP": "a90de504d109eea8",
+     "SETUP 2 - BOTTOM, FLIPPED": "6aa8be625d9006c5",
+     "SETUP 3 - SIDE +X": "d85ed02f406eacad"
+    },
+    "report": "1506e10538f5da0f"
+   },
+   "mill: pockets only a side sees": {
+    "gcode_lines": 793,
+    "programs": {
+     "SETUP 1 - TOP": "5a2779ec098863e7",
+     "SETUP 2 - BOTTOM, FLIPPED": "a25a06f91c183766",
+     "SETUP 3 - SIDE +X": "5b327f4f86380e4e"
+    },
+    "report": "2d25a4de20a445cc"
+   },
+   "mill: pockets, through holes and a side hole": {
+    "gcode_lines": 417,
+    "programs": {
+     "SETUP 1 - TOP": "5053d22480048b0b",
+     "SETUP 2 - BOTTOM, FLIPPED": "9566986f622666bf",
+     "SETUP 3 - SIDE +X": "d85ed02f406eacad"
+    },
+    "report": "8b88ac404c56aff9"
+   },
+   "mill: reamed holes and a fine finish": {
+    "gcode_lines": 344,
+    "programs": {
+     "SETUP 1 - TOP": "7db7e52768a0be6b",
+     "SETUP 2 - BOTTOM, FLIPPED": "bc3f23d1911c59c0"
+    },
+    "report": "9abd42501f111f55"
+   },
+   "mill: tapped holes in steel": {
+    "gcode_lines": 248,
+    "programs": {
+     "SETUP 1 - TOP": "dbdde8dc2a4077b2",
+     "SETUP 2 - BOTTOM, FLIPPED": "8def8cdc2ba49359"
+    },
+    "report": "c157025f13a4cc3d"
+   }
+  },
+  "recorded_with": {
+   "geos": "3.14.1",
+   "numpy": "2.5.5",
+   "occ": "7.8.1.1",
+   "python": "3.12.7",
+   "shapely": "2.2.0"
+  }
+ }
+}

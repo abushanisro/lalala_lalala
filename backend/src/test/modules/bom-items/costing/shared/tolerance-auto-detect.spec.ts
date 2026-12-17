@@ -11,7 +11,7 @@ import { specAsCalculators } from '../../../../../modules/bom-items/costing/mach
 import type { ProcessLineCost } from '../../../../../modules/bom-items/dto/cost-breakdown.dto';
 import type { MHRRateInput } from '../../../../../modules/bom-items/costing/shared/core/cost-engine';
 import { drawingGdtCallouts, resolveGdtCallouts } from '../../../../../modules/bom-items/costing/shared/physics/gdt-callouts';
-import { detectTolerances, type ReadTolerance } from '../../../../../modules/bom-items/costing/shared/tolerance/auto-detect';
+import { COARSEST_STATED_RA_UM, detectTolerances, type ReadTolerance } from '../../../../../modules/bom-items/costing/shared/tolerance/auto-detect';
 import { featureInstances, parseTolerancePolicy, resolveFeatureRequirements, type TolerancePolicy } from '../../../../../modules/bom-items/costing/shared/tolerance/feature-tolerances';
 import { evaluateMachiningNeed, resolveOperationLinks } from '../../../../../modules/bom-items/costing/shared/tolerance/machining-need';
 import { resolvePmiRecords, type PmiReviewRow } from '../../../../../modules/bom-items/costing/shared/tolerance/pmi-records';
@@ -341,6 +341,18 @@ describe('a real STEP file with PMI (RMP-00015)', () => {
 });
 
 describe("the drawing's surface finish note", () => {
+  it('is never a requirement when it is not a roughness: a number read from beside the note is listed to be checked', () => {
+    // Found 2026-12-16: "ISO 2768-mH" beside the finish note, read as Ra 2768 µm and required of 800 features.
+    const instances = featureInstances(featureGraph([]).feature_graph_v2);
+    const detection = detectTolerances({ instances, records: [], callouts: [], drawingCallouts: [], drawingSurfaceFinish: { raUm: 2768, machinedPart: true } });
+    expect(detection.detected).toHaveLength(1);
+    expect(detection.detected[0]).toMatchObject({ recordId: 'drawing:finish', status: 'review', reviewCode: 'uncertain_reading', featureKeys: [] });
+    expect(detection.detected[0]?.reason).toBe('Ra 2768 µm is not a surface roughness (the coarsest a drawing states is Ra 50 µm): the finish note was misread. Check it on the drawing and enter the roughness on the features it applies to.');
+    // The coarsest grade itself is a roughness.
+    const coarse = detectTolerances({ instances, records: [], callouts: [], drawingCallouts: [], drawingSurfaceFinish: { raUm: COARSEST_STATED_RA_UM, machinedPart: true } });
+    expect(coarse.detected[0]).toMatchObject({ status: 'interpretable', value: 50 });
+  });
+
   const finish = (r: ReturnType<typeof run>) => r.detection.detected.find((d) => d.recordId === 'drawing:finish')!;
 
   it('is a requirement on every surface of a machined part, by itself, and says where it was read', () => {
@@ -486,5 +498,38 @@ describe("the tolerances the drawing's reading states, on the model's features",
     const cast = run({ records: [], family: 'sand_cast', primaryProcess: 'Sand Casting', reading: [read()] });
     expect(decision(cast, 'SimpleHole:1')).toMatchObject({ decision: 'add_operation', judgedAs: 'Sand Casting' });
     expect(total(cast)).toBeGreaterThan(0);
+  });
+});
+
+// The owner's rule of 2026-12-16: an uncertain callout stays flagged until a person confirms it or enters the right value; it is then
+// saved, applied to the feature and to every later analysis, and not asked again unless the drawing or the geometry changes.
+describe('a callout of the drawing\'s reading that a person confirmed', () => {
+  const instances = featureInstances(featureGraph([]).feature_graph_v2);
+  const face = instances.find((i) => i.label === 'PlanarFace:1')!;
+  const unsure: ReadTolerance = { kind: 'size', stated: '.130 ±.003', characteristic: null, nominalMm: 3.302, diameter: false, bandMm: 0.1524, fit: null, count: 4, unsure: true };
+  const detect = (confirmed?: { stated: string; category: 'tolerance' | 'flatness'; value: number; featureKeys: string[] }[]) =>
+    detectTolerances({ instances, records: [], callouts: [], drawingCallouts: [], drawingReading: { tolerances: [unsure], ...(confirmed ? { confirmed } : {}) } }).detected[0]!;
+
+  it('stays flagged, and is a requirement of nothing, until it is confirmed', () => {
+    expect(detect()).toMatchObject({ status: 'review', reviewCode: 'uncertain_reading', featureKeys: [] });
+  });
+
+  it('is a requirement on the features it was confirmed on, at the value read or the one the person corrected it to', () => {
+    expect(detect([{ stated: '.130 ±.003', category: 'tolerance', value: 0.0762, featureKeys: [face.key!] }]))
+      .toMatchObject({ status: 'interpretable', reviewCode: null, category: 'tolerance', value: 0.0762, featureKeys: [face.key!], labels: ['PlanarFace:1'], basis: 'drawing_reading' });
+    expect(detect([{ stated: '.130 ±.003', category: 'flatness', value: 0.05, featureKeys: [face.key!] }]))
+      .toMatchObject({ status: 'interpretable', category: 'flatness', value: 0.05 });
+    expect(detect([{ stated: '.130 ±.003', category: 'tolerance', value: 0.0762, featureKeys: [face.key!] }]).reason).toMatch(/confirmed by a person/);
+  });
+
+  it('is looked at again when a feature it was confirmed on is not the part\'s any more, and is not another callout\'s confirmation', () => {
+    expect(detect([{ stated: '.130 ±.003', category: 'tolerance', value: 0.0762, featureKeys: [face.key!, 'Slot:99'] }])).toMatchObject({ status: 'review', reviewCode: 'uncertain_reading' });
+    expect(detect([{ stated: '.250 ±.003', category: 'tolerance', value: 0.0762, featureKeys: [face.key!] }])).toMatchObject({ status: 'review', reviewCode: 'uncertain_reading' });
+  });
+
+  it('becomes a requirement of the feature, as any tolerance the drawing states', () => {
+    const detection = detectTolerances({ instances, records: [], callouts: [], drawingCallouts: [], drawingReading: { tolerances: [unsure], confirmed: [{ stated: '.130 ±.003', category: 'tolerance', value: 0.0762, featureKeys: [face.key!] }] } });
+    const resolved = resolveFeatureRequirements({ instances, manual: [], policy: AUTO, callouts: [], detection });
+    expect(resolved.instances.find((i) => i.instance.label === 'PlanarFace:1')!.requirements).toEqual([expect.objectContaining({ category: 'tolerance', value: 0.0762, source: 'auto_detected' })]);
   });
 });

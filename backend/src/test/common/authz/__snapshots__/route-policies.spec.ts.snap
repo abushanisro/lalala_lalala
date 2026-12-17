@@ -101,6 +101,9 @@ org:viewer      GET /api/v1/bom-items/:id/material-strengths  BOMItemsController
 org:viewer      GET /api/v1/bom-items/:id/material-usage  BOMItemsController.getMaterialUsage
 org:viewer      GET /api/v1/bom-items/:id/model-preview  ModelPreviewsController.get
 org:viewer      GET /api/v1/bom-items/:id/nc-programs  NcProgramsController.list
+org:viewer      GET /api/v1/bom-items/:id/nc-setups  NcSetupsController.list
+org:viewer      GET /api/v1/bom-items/:id/nc-setups/:number  NcSetupsController.program
+org:viewer      GET /api/v1/bom-items/:id/nc-setups/toolpaths  NcSetupsController.toolpaths
 org:viewer      GET /api/v1/bom-items/:id/nc-toolpaths  NcToolpathsController.list
 org:viewer      GET /api/v1/bom-items/:id/nre  BOMItemsController.getNre
 org:viewer      GET /api/v1/bom-items/:id/part-summary  BOMItemsController.getPartSummary
@@ -133,7 +136,6 @@ org:viewer      GET /api/v1/cost-analytics  CostAnalyticsController.summary
 org:viewer      GET /api/v1/cost-studio-features  CostStudioFeaturesController.list
 org:viewer      GET /api/v1/currencies  FxController.listCurrencies
 org:viewer      GET /api/v1/drawing-readings/parts/:id/geometry  DrawingReadingsController.partGeometry
-org:viewer      GET /api/v1/drawing-readings/parts/:id/model  DrawingReadingsController.partModel
 org:viewer      GET /api/v1/exchange-rates  FxController.listExchangeRates
 org:viewer      GET /api/v1/exchange-rates/effective  FxController.getRate
 org:viewer      GET /api/v1/factories  FxController.listFactories
@@ -317,8 +319,6 @@ org:member      POST /api/v1/cost-studio-checkpoints/:id/restorations  CostStudi
 org:member      POST /api/v1/cost-studio-turns  CostStudioTurnsController.turn
 org:member      POST /api/v1/drawing-readings  DrawingReadingsController.read
 org:member      POST /api/v1/drawing-readings/parts/:id/machining  DrawingReadingsController.readPartMachining
-org:member      POST /api/v1/drawing-readings/parts/:id/model  DrawingReadingsController.buildPartModel
-org:member      POST /api/v1/drawing-readings/parts/:id/model-approvals  DrawingReadingsController.approvePartModel
 org:member      POST /api/v1/drawing-readings/parts/:id/readings  DrawingReadingsController.readPart
 org:member      POST /api/v1/drawing-readings/parts/:id/sizes  DrawingReadingsController.sizePart
 org:member      POST /api/v1/drawing-readings/sizes  DrawingReadingsController.size
@@ -402,6 +402,7 @@ org:member      PUT /api/v1/bom-items/:id/blank-model  BOMItemsController.putBla
 org:member      PUT /api/v1/bom-items/:id/calculator-field-overrides  CalculatorFieldOverridesController.set
 org:member      PUT /api/v1/bom-items/:id/draw-direction  BomItemDrawDirectionController.set
 org:member      PUT /api/v1/bom-items/:id/drawing-reading  BOMItemsController.keepDrawingReading
+org:member      PUT /api/v1/bom-items/:id/drawing-reading/confirmations  BOMItemsController.confirmDrawingReading
 org:member      PUT /api/v1/bom-items/:id/feature-tolerances/:featureKey  BOMItemsController.setFeatureTolerances
 org:member      PUT /api/v1/bom-items/:id/pull-direction  BomItemPullDirectionController.set
 org:member      PUT /api/v1/bom-items/:id/sand-variable-overrides/:variable  SandVariableOverridesController.set

@@ -13,7 +13,7 @@ describe('POST /drawing-readings/streams when the reader leaves', () => {
   });
   const file = { buffer: Buffer.from('%PDF-1.7'), originalname: 'part.pdf' } as never;
   const call = (read: jest.Mock, res: ReturnType<typeof response>) =>
-    new DrawingReadingsController({ read } as never, {} as never, {} as never).readStreamed(file, {}, { id: 'user' }, 'token', 'org', {}, res as never);
+    new DrawingReadingsController({ read } as never, {} as never).readStreamed(file, {}, { id: 'user' }, 'token', 'org', {}, res as never);
 
   it('tells the reading that the reader has left, and writes nothing to the closed stream', async () => {
     const res = response();

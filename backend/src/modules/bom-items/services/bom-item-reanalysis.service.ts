@@ -1,6 +1,8 @@
 import { BadRequestException, Injectable, Logger, NotFoundException, Optional, ServiceUnavailableException } from '@nestjs/common';
 
+import { ANALYSED_MODEL_KEY } from '../analysis-status';
 import { BOMItemsService } from '../bom-items.service';
+import type { FittedItem } from '../../../common/cad-conversion/part-of-assembly';
 import { AutoFillService } from './auto-fill.service';
 import { FileStorageService } from './file-storage.service';
 import { FeatureToleranceService } from './feature-tolerance.service';
@@ -16,6 +18,12 @@ import { UpdateBOMItemDto } from '../dto/bom-items.dto';
 
 /** The name the file was uploaded with: the stored name carries one or two upload timestamps in front of it. */
 const uploadedName = (path: string): string => (path.split('/').pop() ?? path).replace(/^(\d{10,}_)+/, '');
+
+/**
+ * The items of a part's model file that are not the part (feature_graph.summary.fittedItems): the file was an assembly of the part
+ * and the hardware fitted to it, and the part kept its own body. `model` is the file the part kept, `part` its product's name.
+ */
+export interface FittedItems { model: string; part: string; items: FittedItem[] }
 
 /** Runs the CAD analysis (and the drawing's) on an item's stored files and stores the result on the item. Used by the analysis run (Apply Scenario) and by a changed pull direction. */
 @Injectable()
@@ -67,6 +75,36 @@ export class BomItemReanalysisService {
       fileBuffer = await this.storedFile(analysisPath, '3D model');
     }
 
+    // A STEP of the part with its hardware fitted (inserts, pins) is an assembly: the part keeps its own body as its model, so it is
+    // shown, analysed and costed as the part it is, and what was fitted is kept beside the analysis (part-of-assembly.ts). An engine
+    // that cannot say leaves the file as it is: the part is still analysed.
+    let fitted: FittedItems | null = null;
+    if (/\.(stp|step)$/i.test(analysisPath)) {
+      const own = await this.modelFiles.partOfAssembly(uploadedName(analysisPath), fileBuffer).catch((failure: unknown) => {
+        this.logger.warn(`The products of ${id}'s model could not be read, so it is analysed as one shape: ${failure instanceof Error ? failure.message : String(failure)}`);
+        return null;
+      });
+      if (own) {
+        const projectId = await this.bomItemsService.getProjectIdForBOM(bomItem.bomId, token);
+        const kept = await this.modelFiles.store(
+          { fieldname: 'file3d', originalname: uploadedName(analysisPath), encoding: '7bit', mimetype: 'application/step', size: own.bytes.length, buffer: own.bytes },
+          userId, projectId, id,
+        );
+        analysisPath = kept.fileStepPath ?? kept.file3dPath;
+        fileBuffer = own.bytes;
+        fitted = { model: analysisPath, part: own.name, items: own.fitted };
+        // What was fitted is written with the file it was read from, in the one update: the reduced file no longer says it, so an
+        // analysis of the part that starts before this one has stored its result (another instance, the part's open page) must find it
+        // on the part. Kept only beside this analysis, it was lost to such a run (2026-12-16).
+        const graph = (bomItem.featureGraph ?? {}) as { summary?: Record<string, unknown> };
+        await this.bomItemsService.update(id, { ...kept, featureGraph: { ...graph, summary: { ...(graph.summary ?? {}), fittedItems: fitted } } }, userId, token);
+        this.logger.log(`${id}'s model was an assembly: it keeps its own part (${own.fitted.reduce((n, item) => n + item.quantity, 0)} fitted items left out)`);
+      }
+    }
+    // What was fitted is of the model file it was read from: kept through a later analysis of the same file, gone with another file.
+    const fittedBefore = (bomItem.featureGraph as { summary?: { fittedItems?: FittedItems } } | null | undefined)?.summary?.fittedItems;
+    fitted ??= fittedBefore?.model === analysisPath ? fittedBefore : null;
+
     const fileName = analysisPath.split('/').pop() ?? 'model.stp';
     // Re-analyse as the process the user chose (Create/Edit BOM Item's
     // Process field, persisted as scenario_overrides.processGroup). Without
@@ -105,8 +143,9 @@ export class BomItemReanalysisService {
     // or volume produces a different fingerprint and the stale entry is refused
     // rather than reused. A no-op re-analysis keeps its valid result.
     const priorNestCache = (bomItem.featureGraph as any)?.summary?.trueNestCostingCache;
-    const featureGraph = result.featureGraph as any;
-    const carried = { ...(priorNestCache ? { trueNestCostingCache: priorNestCache } : {}), ...(board ? { pcbGeometry: board } : {}) };
+    // The analysis says which model file it is of: a part whose model is replaced is then analysed again (analysisOfAnotherModel).
+    const featureGraph = { ...(result.featureGraph as any), [ANALYSED_MODEL_KEY]: analysisPath };
+    const carried = { ...(priorNestCache ? { trueNestCostingCache: priorNestCache } : {}), ...(board ? { pcbGeometry: board } : {}), ...(fitted ? { fittedItems: fitted } : {}) };
     const featureGraphWithNestCache = Object.keys(carried).length
       ? { ...featureGraph, summary: { ...(featureGraph?.summary ?? {}), ...carried } }
       : featureGraph;

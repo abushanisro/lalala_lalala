@@ -25,7 +25,6 @@ import { specAsCalculators } from '../../../../../../modules/bom-items/costing/m
 import { calculatorInputSteps } from '../../../../../../modules/bom-items/costing/machining/process/machining-trace';
 import { lineDataGap } from '../../../../../../modules/bom-items/costing/shared/core/engine-kernel';
 import { realPartoffTable } from '../real-reference-tables';
-import { realMachiningTooling } from '../tooling/tool-wear-reference';
 import { workbookFixture } from '../workbook-fixture';
 
 import type { TurnedRing } from '../../../../../../modules/bom-items/costing/machining/process/turned-diameters';
@@ -98,25 +97,6 @@ describe('a stepped shaft from a Ø16 bar: each diameter is turned on its own ra
     // The calculator prices no tool since migration 1187: without the tool data on file the line is its machine time alone.
     expect(facing.otherCostPerPart).toBeUndefined();
     expect(facing.totalCost).toBeCloseTo(SETUP_COST + (6 * 900) / 3600, 6);
-  });
-
-  it('the turning inserts wear by their minutes in cut: the reference table\'s 35 minutes an edge at 6 USD, on each turning line', () => {
-    const tooled = cost(shaft({ workbook: workbookFixture({ tooling: realMachiningTooling('aluminum') }) }));
-    const lines = ['End Facing', 'Rough Turning', 'Finish Turning'].map((name) => lineOf(tooled.processLines, name)!);
-    for (const line of lines) {
-      expect(line.tools?.length).toBeGreaterThan(0);
-      for (const tool of line.tools ?? []) expect(tool).toMatchObject({ toolType: 'Turning Insert', toolLifeMin: 35, toolLifeCostUsd: 6, priceBasis: 'reference' });
-      const inCut = (line.tools ?? []).reduce((t, tool) => t + (tool.minutesInCut ?? Number.NaN), 0);
-      // less than the line's time: no approach, no return, no rounding up to whole seconds
-      expect(inCut).toBeGreaterThan(0);
-      expect(inCut).toBeLessThan(line.cycleTimeMin);
-      expect(line.otherCostPerPartUsd).toBeCloseTo(inCut / 35 * 6, 10);
-    }
-    // each turned diameter is its own cut: a tool row for each on the roughing line
-    const [, roughed] = lines;
-    expect(roughed?.tools?.length).toBe(lineOf(result.processLines, 'Rough Turning')!.featureBreakdown?.length);
-    // the time of each line is the machine's, as without the tool data
-    expect(lines.map((l) => l.cycleTimeMin)).toEqual([facing, rough, finish].map((l) => l.cycleTimeMin));
   });
 
   it('rough turns every diameter from the bar, each a whole pass and whole seconds', () => {
@@ -386,12 +366,6 @@ describe('facing the ends: the stock is roughed off, then one finishing pass (mi
     expect(step(solid, 'Bore Diameter').source).toMatch(/0 for a solid bar/);
   });
 
-  it('the facing insert wears by its minutes in cut: the roughing passes and the finishing pass, without the approach', () => {
-    // 8 mm a pass: 8 / 905.99 x 2 + 8 / 380 = 0.038713 min a face, both ends 0.077426 min.
-    const tooled = cost(shaft({ blankResult: { ...bar(16), endAllowanceMm: 3.175 }, workbook: workbookFixture({ tooling: realMachiningTooling('aluminum') }) }));
-    const inCut = (lineOf(tooled.processLines, 'End Facing')?.tools ?? []).reduce((t, tool) => t + (tool.minutesInCut ?? Number.NaN), 0);
-    expect(inCut).toBeCloseTo(0.077426, 5);
-  });
 });
 
 describe('the hole open in an end when it is faced: the tool stops at it', () => {
@@ -469,12 +443,4 @@ describe('facing a part with a through bore: the second end is faced as far as t
     expect(sec(facing)).toBeCloseTo(9, 2);
   });
 
-  it('each end\'s facing wears the insert by its own minutes in cut', () => {
-    // 8 mm then 4 mm a pass: (8 + 4) x (2 / 905.99 + 1 / 380) = 0.058069 min.
-    const part = shaft({ blankResult: { ...bar(16), endAllowanceMm: 3.175 }, workbook: workbookFixture({ tooling: realMachiningTooling('aluminum') }) });
-    const tooled = cost({ ...part, turnedGeometry: part.turnedGeometry ? { ...part.turnedGeometry, throughBoreMm: 8 } : null });
-    const tools = lineOf(tooled.processLines, 'End Facing')?.tools ?? [];
-    expect(tools).toHaveLength(2);
-    expect(tools.reduce((t, tool) => t + (tool.minutesInCut ?? Number.NaN), 0)).toBeCloseTo(0.058069, 5);
-  });
 });

@@ -34,8 +34,7 @@ const TAPPING_ON_THE_MILL = rate(900, { machineClass: 'tapping', hostMachineClas
 // componentLoadTime, the row for a part handled by hand (memory/Machining/lookup): weight kg, longest side mm, seconds.
 const PART_SETUP = {
   loadTable: [{ equipment: 'None', weight_kg: 5, part_max_dimension_mm: 915, load_time_s: 10, unload_time_s: 10, reorientation_time_s: 10 }],
-  setups: 1, adjustmentFactor: 1, repetitions: 1,
-  // the machining centre's own clamping, unclamping and blow-down times (memory/Machining/variables.csv)
+  setups: 1, // the machining centre's own clamping, unclamping and blow-down times (memory/Machining/variables.csv)
   clampingSec: 2, unclampingSec: 2, blowDownSec: 10,
 };
 const billet = (volumeMm3: number) => ({ form: 'billet', sizeLabel: '50 x 40 x 20 billet', billetVolMm3: volumeMm3, utilizationPct: null });
@@ -80,14 +79,14 @@ describe('the mill has milling to do: its milling line carries the setup, as it 
     expect(milling.runCost).toBeCloseTo(13.8, 10);
     expect(milling.totalCost).toBeCloseTo(18.3, 10);
     expect(setupCarriers(result.processLines)).toEqual(['3 Axis Mill']);
-    // Part Setup: load 10 s + unload 10 s + one setup's clamp 2 s, unclamp 2 s and blow-down 10 s = 34 s at 900 per hour = 8.50, with no
+    // Part Setup: one setup's handling 10 s, clamp 2 s, unclamp 2 s and blow-down 10 s = 24 s at 900 per hour = 6.00, with no
     // setup of its own (closeTo: not rounded to cents).
     const partSetup = lineOf(result.processLines, 'Part Setup');
     expect(partSetup).toMatchObject({ setupCost: 0, setupTimeMin: 0, setupTimeSource: 'none' });
-    expect(partSetup?.runCost).toBeCloseTo(8.5, 10);
-    expect(partSetup?.totalCost).toBeCloseTo(8.5, 10);
-    // The mill's share of the route: 18.30 + 8.50.
-    expect(onTheMill(result.processLines).reduce((s, l) => s + l.totalCost, 0)).toBeCloseTo(26.8, 10);
+    expect(partSetup?.runCost).toBeCloseTo(6, 10);
+    expect(partSetup?.totalCost).toBeCloseTo(6, 10);
+    // The mill's share of the route: 18.30 + 6.00.
+    expect(onTheMill(result.processLines).reduce((s, l) => s + l.totalCost, 0)).toBeCloseTo(24.3, 10);
     expect(result.warnings.some((w) => w.includes('setup not charged'))).toBe(false);
   });
 });
@@ -100,11 +99,11 @@ describe('the mill has nothing to mill (the stock holds no more than the part, a
     const { processLines, warnings } = cost(nothingToMill());
     expect(lineOf(processLines, '3 Axis Mill')).toBeUndefined();
     expect(onTheMill(processLines).map((l) => l.process)).toEqual(['Part Setup']);
-    // 34 s at 900 per hour = 8.50, and the mill's setup 4.50 (closeTo: not rounded to cents).
+    // 24 s at 900 per hour = 6.00, and the mill's setup 4.50 (closeTo: not rounded to cents).
     const partSetup = lineOf(processLines, 'Part Setup');
     expect(partSetup).toMatchObject({ setupCost: SETUP_COST, setupTimeMin: 30, setupTimeSource: 'machine' });
-    expect(partSetup?.runCost).toBeCloseTo(8.5, 10);
-    expect(partSetup?.totalCost).toBeCloseTo(13, 10);
+    expect(partSetup?.runCost).toBeCloseTo(6, 10);
+    expect(partSetup?.totalCost).toBeCloseTo(10.5, 10);
     expect(setupCarriers(processLines)).toEqual(['Part Setup']);
     // Nothing on the mill is a gap: the route is fully costed.
     expect(onTheMill(processLines).map(lineDataGap)).toEqual([null]);

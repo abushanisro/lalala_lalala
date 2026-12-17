@@ -93,7 +93,7 @@ function withinDeg(a: Vec, b: Vec, tolDeg: number): boolean {
   return d >= Math.cos((tolDeg * Math.PI) / 180);
 }
 
-const neg = (v: Vec): Vec => [-v[0], -v[1], -v[2]];
+const neg = (v: Vec): Vec => [0 - v[0], 0 - v[1], 0 - v[2]];
 const cross = (a: Vec, b: Vec): Vec => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 
 /**
@@ -196,50 +196,186 @@ export const setupAngleToleranceDeg = (rule: SetupAxisRule): number => rule.allo
 /** How many times a part is clamped on a mill to be cut along its approach directions, and why, in words. */
 export interface MillClampings { clampings: number; basis: string }
 
-const dot = (a: Vec, b: Vec) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-const sides = (n: number) => `${n} side${n === 1 ? '' : 's'}`;
+/** What a mill's own record states of its axes, beyond its class: what its setups are planned from. */
+export interface MillAxes {
+  /**
+   * How far a 5 axis mill leans its tool from the table's normal, degrees (mhr_records.specs.max_tilt_angle_deg, from the machine
+   * reference's limits.maxTiltAngleDeg). Null or absent: the record states none.
+   */
+  maxTiltDeg?: number | null;
+}
+
+/** One clamping of the part on a mill, and the sides cut in it. */
+export interface PlannedSetup {
+  /** The sides cut in this clamping: their places in the list the plan was made from, in that list's order. */
+  planes: number[];
+  /**
+   * How the part is held, as a direction of the part: on a 3 axis mill the side that faces the spindle, on a 4 axis mill the line its
+   * rotary axis lies along, on a 5 axis mill the table's normal (the side that faces the spindle before the table tilts).
+   */
+  hold: [number, number, number];
+  /** Held on a side that is not one of the part's own perpendicular sides: the part stands on an angle fixture. */
+  oblique: boolean;
+}
+
+/** A mill's setups for a part: each clamping with the sides cut in it, and why there are that many. */
+export interface SetupPlan {
+  setups: PlannedSetup[];
+  basis: string;
+  /** What was taken of the machine that its record does not state; null when nothing was. */
+  assumed: string | null;
+}
 
 /**
- * How many times the part is clamped on a mill of this class to be cut along `approaches`, read from the machine's axes and not from a
- * figure per class:
- *   - 3 axis: its spindle has one line, so each side is a clamping of its own;
- *   - 4 axis: the sides square to its rotary axis are reached in one clamping, by indexing; each other side is a clamping of its own.
- *     The part is laid with the rotary axis along the line that leaves the fewest clampings;
- *   - 5 axis: every side is reached in one clamping except one that looks into the fixture. One clamping when the part can be held on
- *     a side with no work (all its approaches lie in one half of space), two otherwise.
- * Null for a class the setup rule does not rank (a lathe), and with no approach to read: the count is then not taken from tool axes.
- * Whether a fixture exists that holds the part so is not read here.
+ * The tilt a 5 axis mill is given when its record states none: a side is reached unless it looks into the fixture (the rule before the
+ * machines' own tilt limits were read).
  */
-export function clampingsOnMill(approaches: readonly SetupApproach[], machineClass: string, toleranceDeg: number): MillClampings | null {
-  const axes = approaches.slice(0, MAX_SETUPS).map((a) => unit(a.axis)).filter((v): v is Vec => v !== null);
-  // The line square to two sides, once per pair that is not on one line.
-  const squareLines = axes.flatMap((a, i) => axes.slice(i + 1).flatMap((b) => { const line = unit(cross(a, b)); return line ? [line] : []; }));
-  const n = axes.length;
+export const UNSTATED_TILT_DEG = 90;
+
+const dot = (a: Vec, b: Vec) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const sides = (n: number) => `${n} side${n === 1 ? '' : 's'}`;
+/** "22", "22 and 4", "10, 9 and 7". */
+const listed = (counts: readonly number[]) => (counts.length <= 1 ? counts.join('') : `${counts.slice(0, -1).join(', ')} and ${String(counts[counts.length - 1])}`);
+
+/**
+ * The part's own lines, square to each other, from the sides it is cut from: the line of its first perpendicular side (else of its first
+ * side), a second line square to it (a perpendicular side's where one is, else the nearest a side gives), and the line square to both.
+ * One line alone when every side lies on it. A part is held on one of the sides these give.
+ */
+function partFrame(cut: ReadonlyArray<{ v: Vec; principal: boolean }>, slack: number): Vec[] {
+  const first = (cut.find((c) => c.principal) ?? cut[0]!).v;
+  const squareTo = (v: Vec): Vec | null => (Math.abs(dot(v, first)) >= 1 - 1e-9 ? null
+    : unit([v[0] - dot(v, first) * first[0], v[1] - dot(v, first) * first[1], v[2] - dot(v, first) * first[2]]));
+  const second = cut.find((c) => c.principal && Math.abs(dot(c.v, first)) <= slack)?.v
+    ?? cut.map((c) => squareTo(c.v)).find((v): v is Vec => v !== null);
+  return second ? [first, second, unit(cross(first, second))!] : [first];
+}
+
+/**
+ * The fewest holds that reach every side any of them reaches: `reach[hold][side]`. Of two answers of the same size the one of the
+ * earlier holds is taken: the part's own first line comes first (partFrame), the side it is planned to lie on. At most six holds are
+ * given: every choice is tried.
+ */
+function fewestHolds(reach: readonly boolean[][], count: number): number[] {
+  const reachable = Array.from({ length: count }, (_, s) => reach.some((r) => r[s]));
+  if (!reachable.some(Boolean)) return [];
+  let best: number[] | null = null;
+  for (let mask = 1; mask < 1 << reach.length; mask += 1) {
+    const chosen = reach.map((_, h) => h).filter((h) => (mask & (1 << h)) !== 0);
+    if (best && chosen.length >= best.length) continue;
+    if (reachable.every((can, s) => !can || chosen.some((h) => reach[h]![s]))) best = chosen;
+  }
+  return best ?? [];
+}
+
+const RANKED_MILLS: ReadonlySet<string> = new Set(['3_axis_mill', '4_axis_mill', '5_axis_mill']);
+
+/**
+ * A mill's setups for a part cut along `approaches`: each clamping with the sides cut in it, read from the machine's own axes and not
+ * from a figure per class.
+ *   - 3 axis: its spindle has one line, so each side is a clamping of its own.
+ *   - 4 axis: the sides square to its rotary axis are reached in one clamping, by indexing; each other side is a clamping of its own.
+ *     The part is laid with the rotary axis along the line that leaves the fewest clampings.
+ *   - 5 axis: a side is reached when it leans no further from the table's normal than the machine tilts (`axes.maxTiltDeg`; a record
+ *     that states none: UNSTATED_TILT_DEG, said in `assumed`). One clamping when the part can be held so that every side is reached;
+ *     else it is held on its own sides (partFrame), the fewest that reach the work. A side none of them reaches is held square to the
+ *     spindle by itself, on an angle fixture when it is not one of the part's own perpendicular sides (`oblique`).
+ * Setups are listed in the order of the first side each cuts.
+ * Null for a class the setup rule does not rank (a lathe), and with no approach to read. Whether a fixture exists that holds the part so
+ * is not read here.
+ */
+export function planSetups(approaches: readonly SetupApproach[], machineClass: string, toleranceDeg: number, axes: MillAxes = {}): SetupPlan | null {
+  if (!RANKED_MILLS.has(machineClass)) return null;
+  const cut = approaches.slice(0, MAX_SETUPS).flatMap((a, at) => { const v = unit(a.axis); return v ? [{ at, v, principal: a.principal }] : []; });
+  const n = cut.length;
   if (n === 0) return null;
   // Two directions are square when the angle between them is within the tolerance of 90 degrees.
   const slack = Math.sin((toleranceDeg * Math.PI) / 180) + 1e-9;
-  if (machineClass === '3_axis_mill') return { clampings: n, basis: `${sides(n)} to cut, each a clamping of its own on a 3 axis mill` };
+  const alone = (c: { at: number; v: Vec; principal: boolean }): PlannedSetup => ({ planes: [c.at], hold: c.v, oblique: !c.principal });
+  const inOrder = (setups: PlannedSetup[]) => setups.sort((a, b) => a.planes[0]! - b.planes[0]!);
+  /** The setups when the part is held by `holds` (each with the sides it reaches, `reach[hold][side]`): a side goes to the first that reaches it. */
+  const heldBy = (holds: readonly Vec[], reach: readonly boolean[][]) => {
+    const shared: PlannedSetup[] = holds.map((hold) => ({ planes: [], hold, oblique: false }));
+    const left: PlannedSetup[] = [];
+    cut.forEach((c, s) => {
+      const at = holds.findIndex((_, h) => reach[h]![s]);
+      if (at >= 0) shared[at]!.planes.push(c.at); else left.push(alone(c));
+    });
+    return { shared, left };
+  };
+
+  if (machineClass === '3_axis_mill') {
+    return { setups: cut.map(alone), basis: `${sides(n)} to cut, each a clamping of its own on a 3 axis mill`, assumed: null };
+  }
+
+  // The line square to two sides, once per pair that is not on one line.
+  const squareLines = cut.flatMap((a, i) => cut.slice(i + 1).flatMap((b) => { const line = unit(cross(a.v, b.v)); return line ? [line] : []; }));
+
   if (machineClass === '4_axis_mill') {
-    // Rotary lines worth trying: the line square to each pair of sides (squareLines); sides all on one line index round any line square to it.
-    const squareTo = (line: Vec) => axes.filter((a) => Math.abs(dot(a, line)) <= slack).length;
-    const indexed = squareLines.length > 0 ? Math.max(...squareLines.map(squareTo)) : n;
-    const alone = n - indexed;
+    // Rotary lines worth trying: the line square to each pair of sides. Sides all on one line index round any line square to it.
+    const square = (line: Vec) => cut.map((c) => Math.abs(dot(c.v, line)) <= slack);
+    let rotary: { line: Vec; reach: boolean[] } | null = null;
+    for (const line of squareLines) {
+      const reach = square(line);
+      if (!rotary || reach.filter(Boolean).length > rotary.reach.filter(Boolean).length) rotary = { line, reach };
+    }
+    if (!rotary) {
+      const first = cut[0]!.v;
+      const off = ([[1, 0, 0], [0, 1, 0], [0, 0, 1]] as Vec[]).sort((a, b) => Math.abs(dot(a, first)) - Math.abs(dot(b, first)))[0]!;
+      rotary = { line: unit(cross(first, off))!, reach: cut.map(() => true) };
+    }
+    const { shared, left } = heldBy([rotary.line], [rotary.reach]);
+    const indexed = shared[0]!.planes.length;
     return {
-      clampings: 1 + alone,
-      basis: alone === 0
+      setups: inOrder([...shared, ...left]),
+      basis: left.length === 0
         ? `${sides(n)} to cut, all square to the rotary axis of a 4 axis mill: reached in one clamping by indexing`
-        : `${sides(n)} to cut: ${indexed} square to the rotary axis of a 4 axis mill share one clamping, the other ${alone === 1 ? 'one is a clamping of its own' : `${alone} are a clamping each`}`,
+        : `${sides(n)} to cut: ${indexed} square to the rotary axis of a 4 axis mill share one clamping, the other ${left.length === 1 ? 'one is a clamping of its own' : `${left.length} are a clamping each`}`,
+      assumed: null,
     };
   }
-  if (machineClass === '5_axis_mill') {
-    // The part is held on a side with outward normal `hold`; a side is reached unless its approach looks into the fixture.
-    const holds = [...axes.map(neg), ...squareLines.flatMap((line) => [line, neg(line)])];
-    const oneClamping = holds.some((hold) => axes.every((a) => dot(a, hold) <= slack));
-    return oneClamping
-      ? { clampings: 1, basis: `${sides(n)} to cut, all reached in one clamping on a 5 axis mill: the part is held on a side with no work` }
-      : { clampings: 2, basis: `${sides(n)} to cut, on every side of the part: a 5 axis mill reaches all but the side it is held on, so the part is turned over once` };
+
+  const stated = typeof axes.maxTiltDeg === 'number' && Number.isFinite(axes.maxTiltDeg) && axes.maxTiltDeg > 0 && axes.maxTiltDeg <= 180;
+  const tiltDeg = stated ? axes.maxTiltDeg! : UNSTATED_TILT_DEG;
+  const assumed = stated ? null
+    : `the machine record states no tilt limit: ${String(UNSTATED_TILT_DEG)} degrees is taken, a side being reached unless it looks into the fixture`;
+  const tilts = `tilts its tool ${String(tiltDeg)} degrees from the table`;
+  const within = Math.cos((Math.min(tiltDeg + toleranceDeg, 180) * Math.PI) / 180) - 1e-9;
+  const reachedFrom = (normal: Vec) => cut.map((c) => dot(c.v, normal) >= within);
+  // One clamping: the table's normal along a side with work, or along a line square to two of them (the part held on a side with no work).
+  const one = [...cut.map((c) => c.v), ...squareLines.flatMap((line) => [line, neg(line)])].find((normal) => reachedFrom(normal).every(Boolean));
+  if (one) {
+    return {
+      setups: [{ planes: cut.map((c) => c.at), hold: one, oblique: false }],
+      basis: `${sides(n)} to cut, all reached in one clamping on a 5 axis mill that ${tilts}: the part is held on a side with no work`,
+      assumed,
+    };
   }
-  return null;
+  const holds = partFrame(cut, slack).flatMap((line) => [line, neg(line)]);
+  const reach = holds.map(reachedFrom);
+  const chosen = fewestHolds(reach, n);
+  const held = heldBy(chosen.map((h) => holds[h]!), chosen.map((h) => reach[h]!));
+  const shared = inOrder(held.shared);
+  const left = held.left;
+  const counts = shared.map((s) => s.planes.length);
+  const turnedOver = shared.length === 2 && dot(shared[0]!.hold, shared[1]!.hold) < -1 + 1e-9;
+  return {
+    setups: inOrder([...shared, ...left]),
+    basis: `${sides(n)} to cut on a 5 axis mill that ${tilts}: ${shared.length === 0 ? 'none is reached with the part held on one of its own sides'
+      : turnedOver ? `${String(counts[0])} are reached in one clamping and ${String(counts[1])} after the part is turned over`
+        : `${listed(counts)} are reached in ${shared.length === 1 ? 'one clamping' : `${shared.length} clampings`}`}${
+      left.length === 0 ? '' : `; ${left.length === 1 ? 'one more is' : `${left.length} more are`} held square to the spindle, a clamping each`}`,
+    assumed,
+  };
+}
+
+/**
+ * How many times the part is clamped on a mill of this class to be cut along `approaches`, and why: the number of setups of its plan
+ * (planSetups), which says which sides each clamping cuts. Null where the plan is.
+ */
+export function clampingsOnMill(approaches: readonly SetupApproach[], machineClass: string, toleranceDeg: number, axes: MillAxes = {}): MillClampings | null {
+  const plan = planSetups(approaches, machineClass, toleranceDeg, axes);
+  return plan ? { clampings: plan.setups.length, basis: plan.basis } : null;
 }
 
 /**
