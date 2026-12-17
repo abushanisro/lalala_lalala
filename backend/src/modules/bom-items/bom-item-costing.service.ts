@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 
 import { buildHydroformingCostSummary } from './costing/hydroforming/hydroforming-cost-summary';
+import { camOperationFeatures } from './costing/machining/operation/cam-operation-features';
 import { measuredFromDrawing } from './costing/shared/core/measured-from-drawing';
 import { HydroformingCostService } from './costing/hydroforming/hydroforming-cost.service';
 import { HYDROFORMING_KEYS, HYDROFORMING_ROUTES, type HydroformingRouteKey } from './costing/hydroforming/hydroforming-route';
@@ -2001,6 +2002,33 @@ export class BomItemCostingService {
   }
 
   /**
+   * Each catalog operation line of a machine's CAM programs lists the features it makes (cam-operation-features.ts): the features of
+   * the faces its programs state, or, for an operation planned from the part's shape, the features the reference catalog gives the
+   * machine that operation for. The features were not on any line (the programs' lines are not the calculators'), so the process tree
+   * put all of them under the route's first step, and an operation's own row said only "68 faces", or "No feature data".
+   * A line whose rows already name feature instances (a thread's tapped holes) keeps them.
+   */
+  private attachCamOperationFeatures(lines: ProcessLineCost[], cls: MachineClassId, features: readonly unknown[] | null | undefined, catalog: readonly string[] | null): void {
+    // The machine's lines that are a catalog operation of its programs, each with that operation.
+    const own = lines.flatMap((line) => {
+      const operation = (line.hostMachineClass ?? line.machineClass) === cls ? line.camTime?.operations.find((o) => o.operation)?.operation : undefined;
+      return operation === undefined ? [] : [{ line, operation }];
+    });
+    if (own.length === 0 || !features?.length) return;
+    const groups = camOperationFeatures({
+      operations: own.map(({ line, operation }) => ({ operation, faceIds: [...new Set((line.camTime?.operations ?? []).flatMap((o) => o.faceIds ?? []))] })),
+      features: features as Parameters<typeof camOperationFeatures>[0]['features'],
+      catalog,
+      process: loadMachiningCalculatorSpec().stations[cls] ?? this.humanizeMachineClass(cls),
+    });
+    for (const { line, operation } of own) {
+      if (line.featureOperations?.length || (line.featureBreakdown ?? []).some((b) => (b.occurrenceRefs ?? []).length > 0)) continue;
+      const made = groups.get(operation);
+      if (made) line.featureOperations = made;
+    }
+  }
+
+  /**
    * Puts each operation of a milled route under the line that times it: the drilling on the mill's Drilling line, the rest on its milling
    * line (cost-machining-engine.ts MILLING_DRILLING_OPERATIONS). The milling line is the mill's own (no host); Drilling runs on it. The
    * operations are timed as that mill times them (its spindle limit), the times its line was costed at.
@@ -3318,6 +3346,12 @@ export class BomItemCostingService {
         // A pair of mills: each mill's lines carry the operations it makes.
         breakdownOn(recommended.cls, recommended.pair ? recommended.pair.split.stay : featureOps);
         if (recommended.pair) breakdownOn(recommended.pair.offer.cls, recommended.pair.split.away);
+      }
+      if (recommendedIsMilling) {
+        const featureCatalog = await this.machiningLookup.getOperationCatalog();
+        for (const cls of [recommended.cls, ...(recommended.pair ? [recommended.pair.offer.cls] : [])]) {
+          this.attachCamOperationFeatures(cncResult.processLines, cls, BomItemCostingService.catalogFeatures(fg), featureCatalog);
+        }
       }
       // Each line of the quoted route says how many of its machine's setups its own features are reached in.
       this.attachLineSetups(cncResult.processLines, await this.lineSetupsContext(fg), cncResult.setupsByMachine, recommended.pair
@@ -9689,6 +9723,8 @@ export class BomItemCostingService {
     // The catalog a ruled-out machine's operations are read from, under the name the catalog gives the machine (machiningVerdicts).
     const operationCatalog = machines.cannotMake.length > 0 ? (await this.machiningLookup.getOperationCatalog()) ?? [] : [];
     const catalogProcess = (cls: string) => loadMachiningCalculatorSpec().stations[cls] ?? this.humanizeMachineClass(cls);
+    // The catalog every route's CAM operation lines list their features by (attachCamOperationFeatures): read once, kept by the lookup.
+    const featureCatalog = await this.machiningLookup.getOperationCatalog();
     // What a route's machine cannot make is made on the capable machine that makes it for the least, as that machine's own operation with
     // its own setup (user decision 2026-12-03): the route is then makeable and its cost whole. A mill that leaves setups to another is
     // recommended, and quoted on the Cost tab, once the pair is verified (composedRoute); any other such route is the engineer's choice.
@@ -9746,6 +9782,9 @@ export class BomItemCostingService {
       const breakdownCtx = { location, calculators: baseInput.machiningCalculators, realOperationCategories, warnings: [] as string[] };
       this.attachMilledFeatureBreakdown(cost.processLines, mc, split ? split.stay : makeable?.operations ?? baseInput.featureOps ?? [], { ...breakdownCtx, rate: routeRate });
       if (transfer) this.attachMilledFeatureBreakdown(cost.processLines, transfer.cls, awayOps, { ...breakdownCtx, rate: primaryRateByClass.get(transfer.cls) });
+      for (const cls of [mc, ...(transfer ? [transfer.cls] : [])]) {
+        this.attachCamOperationFeatures(cost.processLines, cls, BomItemCostingService.catalogFeatures(fg), featureCatalog);
+      }
       // A mill that leaves setups to another may be recommended once every check of the pair passes; until then it is the engineer's choice.
       const verified = composed !== null && split !== null && !ruledOut && composed.findings.length === 0;
       // With its work made elsewhere the route makes the whole part: the catalog's verdict on the machine alone no longer rules it out.

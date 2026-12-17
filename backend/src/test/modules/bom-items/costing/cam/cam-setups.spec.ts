@@ -190,4 +190,52 @@ describe("the part's setups on a machine, from what is kept with its sides", () 
     expect(new Set(on.operations.map((o) => o.program)).size).toBe(4);
     expect(on.operations.every((o) => o.timeSec === 90)).toBe(true);
   });
+
+  /** A value the test cannot go on without: named when it is missing. */
+  const need = <T,>(value: T | null | undefined, what: string): T => {
+    if (value == null) throw new Error(`the test has no ${what}`);
+    return value;
+  };
+
+  it('each operation says which operation of which program it is, and where it runs in the setup that holds its side', () => {
+    // The setup's program runs by stage, not side after side: here the engine answers the first setup's operations in reverse.
+    const groups = [[0, 2, 3], [1]];
+    const reply = answer(groups);
+    const first = need(reply.setups?.[0], 'first setup');
+    first.operations = [...(first.operations ?? [])].reverse();
+    const times = first.times as { operations: unknown[] };
+    times.operations = [...times.operations].reverse();
+    const timings = need(sideTimings(counted(), reply, { fingerprint: 'fp', name: 'Test 5 Axis Mill' }), 'side timings');
+    const part = rows().map((r, at) => ({ ...r, result: { ...r.result, byMachine: { [ID]: timings[at] } } }));
+    const on = need(camTimeOn(part, ID), 'time on the machine');
+    const setups = need(camSetupsOn(part, ID, () => 'fp'), 'setups');
+    expect(on.operations).toHaveLength(7);
+    const located: string[] = [];
+    for (const o of on.operations) {
+      // Its own program and place: the operation of that name there.
+      const own = need(part.find((r) => r.file_name === o.program), 'own program');
+      expect(own.result.operations?.[o.place]?.label).toBe(o.name);
+      // Its setup and place in the setup's run: the run there names this very side and place.
+      const at = need(o.setup, 'setup of the operation');
+      const setup = need(setups.find((x) => x.number === at.number), 'setup');
+      const [side, place] = need(setup.run[at.index], 'place in the run');
+      expect([setup.sides[side]?.file_name, place]).toEqual([o.program, o.place]);
+      located.push(`${String(at.number)}#${String(at.index)}`);
+    }
+    // Every operation of every setup is one line operation, once.
+    expect(new Set(located).size).toBe(7);
+    expect(located.filter((k) => k.startsWith('1#')).length).toBe(6);
+    // The top's first operation is the last of the reversed run.
+    expect(on.operations[0]).toMatchObject({ program: part[0]?.file_name, place: 0, setup: { number: 1, index: 5 } });
+  });
+
+  it('an operation of a program run by itself names its place, and no setup', () => {
+    // Not timed in setups on this machine (a mill the setup rule does not group, the shop's own program): each program is its own run.
+    const alone = rows().map((r) => ({
+      ...r,
+      result: { ...r.result, byMachine: { [ID]: { fingerprint: 'fp', machineName: 'A Mill', total_s: r.result?.total_s ?? 0, complete: true, spindleHeld: false, operations: r.result?.operations ?? [] } } },
+    }));
+    const on = need(camTimeOn(alone, ID), 'time on the machine');
+    expect(on.operations.map((o) => [o.place, o.setup])).toEqual([[0, undefined], [1, undefined], [2, undefined], [0, undefined], [0, undefined], [1, undefined], [0, undefined]]);
+  });
 });

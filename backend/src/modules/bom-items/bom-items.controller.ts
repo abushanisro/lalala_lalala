@@ -40,6 +40,7 @@ import { GdtAnalysisService } from './services/gdt-analysis.service';
 import { CostOverridesService } from './services/cost-overrides.service';
 import { FeatureToleranceService } from './services/feature-tolerance.service';
 import { type LiveAnalysisStatus } from './analysis-status';
+import { ConfirmReadingDto } from './dto/confirm-reading.dto';
 import { CreateBOMItemDto, UpdateBOMItemDto, QueryBOMItemsDto, BOMItemType, ReorderBOMItemsDto, UpdateBOMItemThumbnailDto, withoutClientFilePaths } from './dto/bom-items.dto';
 import { BOMItemResponseDto, BOMItemListResponseDto } from './dto/bom-item-response.dto';
 import { AutoFillResponseDto } from './dto/auto-fill.dto';
@@ -448,6 +449,12 @@ export class BOMItemsController {
   @ApiOperation({ summary: "Keep what the reading of the part's drawing states with the part: { tolerances, generalTolerance, holes, unsure, material, shape }" })
   async keepDrawingReading(@Param('id', ParseUUIDPipe) id: string, @Body() body: Record<string, unknown>, @AccessToken() token: string) {
     return this.featureToleranceService.keepDrawingReading(id, body, token);
+  }
+
+  @Put(':id/drawing-reading/confirmations')
+  @ApiOperation({ summary: "Confirm a callout of the drawing's reading on features of the part, with the value read or corrected: it is then a requirement, for this drawing and this model. value null withdraws it" })
+  async confirmDrawingReading(@Param('id', ParseUUIDPipe) id: string, @Body() body: ConfirmReadingDto, @CurrentUser() user: User, @AccessToken() token: string) {
+    return this.featureToleranceService.confirmReading(id, body, user.id, token);
   }
 
   @Put(':id/feature-tolerances/:featureKey')

@@ -6,6 +6,7 @@ import { CADAnalysisService } from './cad-analysis.service';
 import { FileStorageService } from './file-storage.service';
 import { StepConverterService } from './step-converter.service';
 import { type ConvertedFile, FORMAT_NAMES, convertToStep, convertedFile } from '../../../common/cad-conversion/convert-to-step';
+import { partOfAssemblyFile } from '../../../common/cad-conversion/part-of-assembly';
 import { DEFAULT_CAD_ENGINE_URL } from '../../../common/engine-urls';
 import { convertibleFormatOf } from '../../cad-uploads/check-upload';
 
@@ -89,6 +90,14 @@ export class PartModelFileService {
     made.catch(() => this.remembered.delete(key));
     while (this.remembered.size > REMEMBERED) this.remembered.delete(this.remembered.keys().next().value as string);
     return made;
+  }
+
+  /**
+   * The part a STEP file is of, when the file is an assembly of the part and the items fitted to it (part-of-assembly.ts): its own
+   * body as a STEP, and what was fitted. Null for a file that is one part, or an assembly no part of which is nearly all of it.
+   */
+  partOfAssembly(fileName: string, bytes: Buffer): ReturnType<typeof partOfAssemblyFile> {
+    return partOfAssemblyFile(this.engineUrl, this.engineKey, fileName, bytes);
   }
 
   async store(file: ModelFile, userId: string, projectId: string, bomItemId: string): Promise<StoredModel> {

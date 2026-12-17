@@ -7,7 +7,6 @@ import { aiUsageApi } from "@/lib/api/ai-usage";
 import { bomApi } from "@/lib/api/bom";
 import { cadUploadsApi } from "@/lib/api/cad-uploads";
 import { apiClient } from "@/lib/api/client";
-import { drawingModelsApi } from "@/lib/api/drawing-models";
 import type { DrawingHole, DrawingShape, DrawingTolerance } from "@/lib/api/drawing-readings";
 import { BOM_ITEMS_PAGE_MAX, createBOMItem, type BOMItem } from "@/lib/api/hooks/useBOMItems";
 import { projectsApi } from "@/lib/api/projects";
@@ -55,7 +54,6 @@ export const intakeApi: IntakeApi = {
   // A dense drawing takes the reader up to three minutes; the part is then measured again with what was read.
   readMachining: itemId => spendingAi(apiClient.post<{ features: number; questions: number }>(`/drawing-readings/parts/${itemId}/machining`, undefined, { timeout: 300_000, retry: false, headers: aiSubjectHeaders() })),
   // Answers at once: the build runs on the server, and the part's preview follows it.
-  buildModel: itemId => drawingModelsApi.build(itemId),
   setProcessGroup: (itemId, processGroup) => apiClient.patch(`/bom-items/${itemId}/scenario-overrides`, { processGroup }),
   keepScenario: (itemId, scenario) => apiClient.put(`/bom-items/${itemId}/scenario`, scenario, { retry: false }),
   // The run ends with the part's CAM programs (a large machined part's take minutes): followed to its end, so the cost uses them.

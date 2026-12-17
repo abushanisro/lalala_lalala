@@ -38,8 +38,17 @@ describe('the Stock Machining section of the Cost Guide', () => {
     expect(out).toContain('cut 1.5 s · feed 0.46 s · load 0.12 s · unload 5 s = 7.07 s a piece');
     expect(out).toContain('14 mm A/F hex bar · $0.05 + $0.02 saw');
     expect(out).toContain('Quoted');
-    expect(out).toContain('No scrap credit is taken for the chips.');
-    expect(out).toContain('Bar end that makes no part');
+    expect(out).toContain('None taken for the chips');
+  });
+
+  it('folds the rules a person may set, and the notes, under "Stock rules": closed while every rule is the data\'s, open when one is set here', () => {
+    const auto = panel(SHAFT_INDIA);
+    expect(auto).toContain("automatic: the data&#x27;s rules, change one here");
+    for (const hidden of ['Allowance mm', 'Stock size', 'Bar end mm', 'Bar end that makes no part']) expect(auto).not.toContain(hidden);
+    const set = panel(SHAFT_INDIA, { stockAllowanceMm: 1, stockScrapCredit: false });
+    expect(set).toContain('2 set here, the rest automatic');
+    for (const shown of ['Allowance mm', 'Stock size', 'Bar end mm', 'Bar end that makes no part']) expect(set).toContain(shown);
+    expect(set).toContain('<option value="off" selected="">No credit</option>');
   });
 
   it('offers every other form that holds the part, and the way back to Auto only when a form is set here', () => {
@@ -64,7 +73,7 @@ describe('the Stock Machining section of the Cost Guide', () => {
     expect(out).toContain('3 plates for the batch');
     expect(out).toContain('one plate at a time · 8064.5 mm²/min');
     expect(out).not.toContain('Bar end mm');
-    expect(out).toContain('Scrap credit $0.19 a part (9% of the material price on the chips)');
+    expect(out).toContain('$0.19 a part<span class="text-muted-foreground"> (9% of the material price on the chips)</span>');
     expect(out).toContain('<option value="on" selected="">Chips sold back</option>');
   });
 
@@ -95,8 +104,10 @@ describe('the Stock Machining section of the Cost Guide', () => {
     // Each form is priced by its stock alone: no saw cost beside it.
     expect(out).toContain('14 mm A/F hex bar · $0.05<');
     expect(out).not.toContain(' saw<');
-    // The stock rules are set here as on a Stock Machining part.
-    for (const control of ['Allowance mm', 'Stock size', 'Bar end mm', 'Scrap credit']) expect(out).toContain(control);
+    // The stock rules are set here as on a Stock Machining part: under the same fold, open once one is set.
+    expect(out).toContain('Stock rules');
+    const open = panel(SHAFT_INDIA_MACHINING, { stockAllowanceMm: 1 }, true, false);
+    for (const control of ['Allowance mm', 'Stock size', 'Bar end mm', 'Scrap credit']) expect(open).toContain(control);
     expect(out.match(/>Use</g)).toHaveLength(6);
   });
 

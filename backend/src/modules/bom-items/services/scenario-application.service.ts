@@ -17,7 +17,7 @@ import { CostTableService } from './cost-table.service';
 import { RouteApplicationService } from './route-application.service';
 import { AnalysisStatusService } from './analysis-status.service';
 import { NcProgramService } from './nc-program.service';
-import { readGeometryState } from '../../drawing-readings/geometry-state.read';
+import { geometryStateOf } from '../../drawing-readings/geometry-state';
 
 export interface ScenarioApplicationInput {
   bomItemId: string;
@@ -245,16 +245,12 @@ export class ScenarioApplicationService {
       // 7. Applied: revision + 1, with what the cost was worked out from (the analysis run applies it again when that changes).
       const costed = await this.bomItems.findOne(id, userId, token);
       const costedFrom = await this.analysisStatuses?.costedFrom(costed, token);
-      // Where the geometry behind this cost came from, kept with the cost. A state that cannot be read never fails the apply: the cost
-      // is then kept without it, and the part's page still shows the part's state as it is now.
-      const geometry = await readGeometryState(this.database.getUserClient(token), costed).catch((failure: unknown) => {
-        this.logger.warn(`The geometry state of ${id} could not be read for its applied cost: ${failure instanceof Error ? failure.message : String(failure)}`);
-        return null;
-      });
+      // Where the geometry behind this cost came from (its CAD model, or its drawing alone), kept with the cost.
+      const geometry = geometryStateOf(costed);
       const scenario: AppliedScenarioState = {
         revision: revision + 1, status: 'applied', startedAt, appliedAt: new Date().toISOString(), analysisVersion: currentFeatureGraphVersion(),
         ...(costedFrom ? { costedFrom } : {}),
-        ...(geometry ? { geometry } : {}),
+        geometry,
       };
       await this.bomItems.patchScenarioOverrides(id, { [APPLIED_SCENARIO_KEY]: scenario }, token);
       await this.audit.recordBestEffort({
@@ -262,7 +258,7 @@ export class ScenarioApplicationService {
         targetType: 'bom_item',
         targetId: id,
         organizationId,
-        meta: { revision: scenario.revision, route: route.routeId ?? route.mode, material: grade ?? null, trigger: input.trigger ?? 'person', geometry: geometry?.state ?? null },
+        meta: { revision: scenario.revision, route: route.routeId ?? route.mode, material: grade ?? null, trigger: input.trigger ?? 'person', geometry: geometry.state },
       });
       // 8. What the BOM shows of the part is made current: its stored cost, and the rolled-up cost of every assembly above it.
       //    Writing the cost records only marks that figure as out of date; left so, the part showed 0.00 in its BOM and every

@@ -325,6 +325,18 @@ class TestToolpathsRoute:
                                files={"program": ("p0.nc", self.BODIES[0], "text/plain")}).json()
         assert paths[0] == one
 
+    def test_a_long_program_beside_short_ones_keeps_its_share_by_size_not_an_equal_part(self, client):
+        # One long program (its start and 60 000 moves: 60 001 points) and 23 short ones (2 points each). An equal part of the 600 000 points is 25 000 a program,
+        # which thinned the long one to a third; by size it has nearly all of the half shared so (12 500 + about 300 000), more than
+        # the 200 000 a program may keep, so it is drawn whole, as the single route draws it.
+        long = ("G21 G90 G94\nG0 X0 Y0 Z0\n" + "\n".join(f"G1 X{i * 0.1:.1f} F600" for i in range(1, 60001)) + "\n").encode()
+        short = b"G21 G90 G94\nG1 X50 F600\n"
+        r = self.post(client, [self.LIMITS] * 24, bodies=(long,) + (short,) * 23)
+        assert r.status_code == 200
+        paths = r.json()["toolpaths"]
+        assert paths[0]["thinned"] is False and paths[0]["points"] == 60001
+        assert all(p["thinned"] is False and p["points"] == 2 for p in paths[1:])
+
     def test_refuses_machines_that_do_not_match_the_programs(self, client):
         assert self.post(client, "not json").status_code == 422
         assert self.post(client, [self.LIMITS]).status_code == 422
@@ -336,6 +348,20 @@ class TestToolpathsRoute:
 
 class TestToolpath:
     """The toolpath the 3D viewer draws and plays back (cam/toolpath.py)."""
+
+    def test_programs_drawn_together_share_the_points_half_equally_and_half_by_size(self):
+        from cam.toolpath import point_shares
+        # 600 000 points over programs of 8 MB, 1.5 MB and 0.5 MB of text: 100 000 each equally, and 300 000 by size as 240 000,
+        # 45 000 and 15 000.
+        assert point_shares([8_000_000, 1_500_000, 500_000], 600_000) == [340_000, 145_000, 115_000]
+        # 24 programs, one of them four fifths of the text: it keeps 12 500 + 240 000, where an equal part was 25 000.
+        shares = point_shares([80] + [1] * 20 + [0] * 3, 600_000)
+        assert shares[0] == 252_500 and shares[1] == 15_500 and shares[-1] == 12_500
+        assert sum(shares) == 600_000
+        # One program alone has them all; programs with no text share equally; none, nothing.
+        assert point_shares([123], 600_000) == [600_000]
+        assert point_shares([0, 0], 600_000) == [300_000, 300_000]
+        assert point_shares([], 600_000) == []
 
     def tp(self, text, kind="mill", max_points=200_000):
         from cam.toolpath import toolpath

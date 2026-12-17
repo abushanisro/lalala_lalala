@@ -5,6 +5,7 @@ import { resolveCanonicalOperation } from '../../../../../modules/bom-items/cost
 import { featureInstances, resolveFeatureRequirements, type ManualTolerance } from '../../../../../modules/bom-items/costing/shared/tolerance/feature-tolerances';
 import { evaluateMachiningNeed, resolveOperationLinks } from '../../../../../modules/bom-items/costing/shared/tolerance/machining-need';
 import { resolveCapabilityTable, resolveCompanyCapability, resolveIsoTable } from '../../../../../modules/bom-items/costing/shared/tolerance/process-capability';
+import { operationThatMakes } from '../../../../../modules/bom-items/services/feature-tolerance.service';
 
 // Real data only, read from memory/ with the staging CSV reader.
 // eslint-disable-next-line @typescript-eslint/no-var-requires
@@ -462,5 +463,97 @@ describe('a turned diameter is judged by Turning, the link migration 1199 adds f
       primaryProcessOf: ({ instance }) => capabilityOf.get(resolveCanonicalOperation(instance.featureType, instance.variant, 'turning')?.split(' // ')[0] ?? '') ?? null,
     }).features[0]!;
     expect(judged.candidates.map((c) => c.operation).sort()).toEqual(['ID Finish Plunge Grinding', 'ID Finish Traverse Grinding']);
+  });
+});
+
+describe('an undercut (dovetail) groove is judged by the Milling capability, the link migration 1266 adds for Finish Dovetail Milling', () => {
+  // The row migration 1266 adds to the staged table, built here beside the links of the reference CSV: the CSV may not hold it.
+  const DOVETAIL_LINK = { Operation: 'Finish Dovetail Milling', 'Capability Process': 'Milling', Basis: 'process family (user decision 2026-12-16)' };
+  const withoutLink = links.filter((l) => l.operation !== DOVETAIL_LINK.Operation);
+  const withLink = [...withoutLink, ...resolveOperationLinks([DOVETAIL_LINK])];
+  const instances = featureInstances({ features: [{ feature_type: 'Slot', variant: 'dovetail', occurrences: [
+    { face_ids: [1], source_face_stable_ids: ['d1'], extent_mm: 3.37 },
+    { face_ids: [2], source_face_stable_ids: ['d2'], extent_mm: 3.37 },
+  ] }] });
+  // A groove width of 3.302 mm: +/-0.0762 mm (the drawing's .130 +/-.003 in) is IT13 at that size, which milling holds; +/-0.002 mm is finer than its best.
+  const manualRows: ManualTolerance[] = [
+    { featureKey: instances[0]!.key!, category: 'tolerance', value: 0.0762 },
+    { featureKey: instances[1]!.key!, category: 'tolerance', value: 0.002 },
+  ];
+  const judge = (linkRows: typeof links) => {
+    const capabilityOf = new Map(linkRows.map((l) => [l.operation, l.capabilityProcess]));
+    return evaluateMachiningNeed({
+      primaryProcess: 'Machining',
+      features: resolveFeatureRequirements({ instances, manual: manualRows, policy: { mode: 'assume_achieved' }, callouts: [] }).instances,
+      capability, iso, links: linkRows,
+      primaryProcessOf: ({ instance }) => capabilityOf.get(resolveCanonicalOperation(instance.featureType, instance.variant, 'milling')?.split(' // ')[0] ?? '') ?? null,
+    }).features;
+  };
+
+  it('the groove keeps its own operation, the catalog\'s', () => {
+    expect(resolveCanonicalOperation('Slot', 'dovetail', 'milling')).toBe('Finish Dovetail Milling // Slot');
+  });
+
+  it('the row is the one the migration writes', () => {
+    const migration = readFileSync(join(__dirname, '../../../../../../migrations/1266_operation_capability_finish_dovetail_milling.sql'), 'utf8');
+    expect(migration).toContain(JSON.stringify(DOVETAIL_LINK));
+  });
+
+  it('a tolerance milling holds is held, and a finer one is short of Milling: neither is left undecided', () => {
+    const [held, short] = judge(withLink);
+    expect(held).toMatchObject({ verdict: 'as_primary', primaryProcess: 'Milling' });
+    expect(short).toMatchObject({ verdict: 'needs_machining', primaryProcess: 'Milling', shortCategories: ['tolerance'] });
+  });
+
+  it('without the link the groove\'s tolerances are not judged', () => {
+    for (const feature of judge(withoutLink)) {
+      expect(feature.verdict).toBe('undecided');
+      expect(feature.reasons.join(' ')).toMatch(/no operation with a capability on file makes a Slot \(dovetail\)/);
+    }
+  });
+});
+
+// Found 2026-12-16: a 60.4 mm bore with a +/-0.0254 mm diameter and a 0.127 mm position was judged as drilled, fell short of what
+// Drilling holds, and was given internal grinding on another machine. The cost engine bores a hole wider than the largest drill.
+describe('a hole wider than the largest drill is judged by what Boring holds', () => {
+  const instances = featureInstances({ features: [{ feature_type: 'SimpleHole', variant: 'blind', occurrences: [
+    { face_ids: [1], source_face_stable_ids: ['b1'], diameter_mm: 60.4, depth_mm: 174.5 },
+    { face_ids: [2], source_face_stable_ids: ['b2'], diameter_mm: 8, depth_mm: 20 },
+  ] }] });
+  const wide = instances.find((i) => i.sizeMm === 60.4)!, narrow = instances.find((i) => i.sizeMm === 8)!;
+  const manualRows: ManualTolerance[] = [
+    { featureKey: wide.key!, category: 'diamTolerance', value: 0.0254 }, { featureKey: wide.key!, category: 'positionTolerance', value: 0.127 },
+    { featureKey: narrow.key!, category: 'diamTolerance', value: 0.0254 },
+  ];
+  const judge = (largestDrillMm: number | null) => {
+    const capabilityOf = new Map(links.map((l) => [l.operation, l.capabilityProcess]));
+    return evaluateMachiningNeed({
+      primaryProcess: 'Machining',
+      features: resolveFeatureRequirements({ instances, manual: manualRows, policy: { mode: 'assume_achieved' }, callouts: [] }).instances,
+      capability, iso, links,
+      primaryProcessOf: ({ instance }) => capabilityOf.get(operationThatMakes(resolveCanonicalOperation(instance.featureType, instance.variant, 'milling')?.split(' // ')[0], instance, largestDrillMm) ?? '') ?? null,
+    }).features;
+  };
+  const of = (features: ReturnType<typeof judge>, key: string) => features.find((f) => f.featureKey === key)!;
+
+  it('names the operation: drilled up to the largest drill, bored above it, and drilled when no largest drill is on file', () => {
+    expect(operationThatMakes('Drilling', { sizeMm: 60.4, sizeSource: 'diameter_mm' }, 50)).toBe('Boring');
+    expect(operationThatMakes('Drilling', { sizeMm: 50, sizeSource: 'diameter_mm' }, 50)).toBe('Drilling');
+    expect(operationThatMakes('Drilling', { sizeMm: 60.4, sizeSource: 'diameter_mm' }, null)).toBe('Drilling');
+    // Only a measured diameter, and only a hole that is drilled: a tapped hole, a pocket and a feature with no operation are left as they are.
+    expect(operationThatMakes('Drilling', { sizeMm: 60.4, sizeSource: 'extent_mm' }, 50)).toBe('Drilling');
+    expect(operationThatMakes('Tapping', { sizeMm: 60.4, sizeSource: 'diameter_mm' }, 50)).toBe('Tapping');
+    expect(operationThatMakes(undefined, { sizeMm: 60.4, sizeSource: 'diameter_mm' }, 50)).toBeNull();
+  });
+
+  it('holds the bore\'s tolerances by its own boring: no finishing operation is called for', () => {
+    const bore = of(judge(50), wide.key!);
+    expect(bore).toMatchObject({ verdict: 'as_primary', primaryProcess: 'Boring', shortCategories: [] });
+    expect(bore.candidates).toEqual([]);
+  });
+
+  it('was short of Drilling when judged as drilled, and a small hole of the same tolerance still is', () => {
+    expect(of(judge(null), wide.key!)).toMatchObject({ verdict: 'needs_machining', primaryProcess: 'Drilling' });
+    expect(of(judge(50), narrow.key!)).toMatchObject({ verdict: 'needs_machining', primaryProcess: 'Drilling', shortCategories: ['diamTolerance'] });
   });
 });

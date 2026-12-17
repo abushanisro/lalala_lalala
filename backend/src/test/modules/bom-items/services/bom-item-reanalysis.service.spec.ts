@@ -76,7 +76,7 @@ describe('BomItemReanalysisService: the board files', () => {
     } as unknown as AutoFillService;
     const pull = { get: () => Promise.resolve({ axis: null }) } as unknown as PlasticPullDirectionService;
     const boards = { measure: (path: string) => (path === BOARD ? Promise.resolve(MEASURED) : Promise.reject(new Error(`no ${path}`))) } as unknown as PcbBoardAnalysisService;
-    return { service: new BomItemReanalysisService(items, files, autoFill, {} as unknown as PartModelFileService, pull, boards, NO_READING), updates, analyzed };
+    return { service: new BomItemReanalysisService(items, files, autoFill, { partOfAssembly: () => Promise.resolve(null) } as unknown as PartModelFileService, pull, boards, NO_READING), updates, analyzed };
   }
 
   it('stores the measurement as the analysis of a part with board files and no 3D model, with the outline as its length and width', async () => {
@@ -91,6 +91,8 @@ describe('BomItemReanalysisService: the board files', () => {
     await service.reanalyze('item-2', 'user-1', 'token');
     expect(analyzed).toEqual(['1793473277903_1793473277814_shaft.step']);
     expect((updates[0]!.featureGraph as { summary: Record<string, unknown> }).summary).toEqual({ holes: 3, pcbGeometry: MEASURED });
+    // The analysis says which model file it is of: a part whose model is replaced is then analysed again.
+    expect((updates[0]!.featureGraph as { analysed_model?: string }).analysed_model).toMatch(/1793473277903_1793473277814_shaft\.step$/);
   });
 
   it('asks for a 3D model, a drawing or the board files when the part has none', async () => {
@@ -177,6 +179,7 @@ describe('BomItemReanalysisService: a part that holds only an STL mesh', () => {
         stored.push(`${file.originalname} by ${userId} in ${projectId} on ${itemId}`);
         return Promise.resolve({ file3dPath: STEP, fileStepPath: STEP });
       },
+      partOfAssembly: () => Promise.resolve(null),
     } as unknown as PartModelFileService;
     const pull = { get: () => Promise.resolve({ axis: null }) } as unknown as PlasticPullDirectionService;
     const service = new BomItemReanalysisService(items, files, autoFill, modelFiles, pull, {} as unknown as PcbBoardAnalysisService, NO_READING);
@@ -187,5 +190,75 @@ describe('BomItemReanalysisService: a part that holds only an STL mesh', () => {
     expect(updates[0]).toEqual({ file3dPath: STEP, fileStepPath: STEP });
     expect(asked).toEqual([MESH, STEP]);
     expect(analyzed).toEqual(['1796100038159_bracket.step:ISO-10303-21;']);
+  });
+});
+
+// A STEP of a part with its inserts and pins fitted is an assembly. Read as one shape, every insert was machined holes of the part.
+describe('BomItemReanalysisService: a model file that is the part with its hardware fitted', () => {
+  const ASSEMBLY = 'u/p/bom-items/item-9/3d/1700000000000_housing_assembly.stp';
+  const OWN = 'u/p/bom-items/item-9/3d/1700000009999_housing_assembly.stp';
+  const FITTED = [{ name: 'INSERT 8-32', quantity: 38 }, { name: 'PIN DOWEL', quantity: 5 }];
+
+  function world(part: 'own' | 'none' | 'fails', item: Record<string, unknown> = {}) {
+    const updates: Array<Record<string, unknown>> = [];
+    const analyzed: string[] = [];
+    const stored: string[] = [];
+    const state = { id: 'item-9', bomId: 'bom-1', partNumber: 'P-9', scenarioOverrides: {}, file3dPath: ASSEMBLY, fileStepPath: ASSEMBLY, ...item };
+    const items = {
+      findOne: () => Promise.resolve(state), getProjectIdForBOM: () => Promise.resolve('project-1'),
+      update: (_id: string, data: Record<string, unknown>) => { updates.push(data); return Promise.resolve(data); },
+    } as unknown as BOMItemsService;
+    const files = { download: (path: string) => Promise.resolve(Buffer.from(`bytes of ${path}`)) } as unknown as FileStorageService;
+    const autoFill = {
+      familyHintForProcessGroup: () => undefined,
+      analyzeAndSuggest: (bytes: Buffer, name: string) => {
+        analyzed.push(`${name}:${bytes.toString()}`);
+        return Promise.resolve({ geometry: { boundingBox: { length: 0, width: 0, height: 0 }, weight: 0, volume: 0, surfaceArea: 0 }, suggestions: {}, featureGraph: { classification: { family: 'milled' }, summary: { holes: 266 } } });
+      },
+    } as unknown as AutoFillService;
+    const modelFiles = {
+      partOfAssembly: jest.fn(() => (part === 'fails' ? Promise.reject(new Error('engine restarting')) : Promise.resolve(part === 'own' ? { id: '0:1', name: 'HOUSING', fitted: FITTED, bytes: Buffer.from('the housing alone') } : null))),
+      store: (file: { originalname: string; buffer: Buffer }) => { stored.push(`${file.originalname}:${file.buffer.toString()}`); return Promise.resolve({ file3dPath: OWN, fileStepPath: OWN }); },
+    };
+    const pull = { get: () => Promise.resolve({ axis: null }) } as unknown as PlasticPullDirectionService;
+    const service = new BomItemReanalysisService(items, files, autoFill, modelFiles as unknown as PartModelFileService, pull, {} as unknown as PcbBoardAnalysisService, NO_READING);
+    return { service, updates, analyzed, stored, modelFiles };
+  }
+  const summaryOf = (updates: Array<Record<string, unknown>>) => (updates.at(-1)!.featureGraph as { summary: Record<string, unknown> }).summary;
+
+  it('keeps the part\'s own body as its model, analyses that, and keeps what was fitted beside the analysis', async () => {
+    const { service, updates, analyzed, stored, modelFiles } = world('own');
+    await service.reanalyze('item-9', 'user-1', 'token');
+    expect(modelFiles.partOfAssembly).toHaveBeenCalledWith('housing_assembly.stp', Buffer.from(`bytes of ${ASSEMBLY}`));
+    expect(stored).toEqual(['housing_assembly.stp:the housing alone']);
+    // The fitted items are written with the file they were read from, in the one update: a run that starts meanwhile finds them.
+    expect(updates[0]).toEqual({ file3dPath: OWN, fileStepPath: OWN, featureGraph: { summary: { fittedItems: { model: OWN, part: 'HOUSING', items: FITTED } } } });
+    expect(analyzed).toEqual(['1700000009999_housing_assembly.stp:the housing alone']);
+    expect(summaryOf(updates)).toEqual({ holes: 266, fittedItems: { model: OWN, part: 'HOUSING', items: FITTED } });
+  });
+
+  it('leaves a file that is one part, or an assembly no part of which is nearly all of it, as it is', async () => {
+    const { service, updates, analyzed, stored } = world('none');
+    await service.reanalyze('item-9', 'user-1', 'token');
+    expect(stored).toEqual([]);
+    expect(analyzed).toEqual([`1700000000000_housing_assembly.stp:bytes of ${ASSEMBLY}`]);
+    expect(summaryOf(updates)).toEqual({ holes: 266 });
+  });
+
+  it('still analyses the part, from the whole file, when the engine cannot say what the file holds', async () => {
+    const { service, analyzed, stored } = world('fails');
+    await service.reanalyze('item-9', 'user-1', 'token');
+    expect(stored).toEqual([]);
+    expect(analyzed).toEqual([`1700000000000_housing_assembly.stp:bytes of ${ASSEMBLY}`]);
+  });
+
+  it('keeps what was fitted through a later analysis of the same file, and drops it with another file', async () => {
+    const fittedItems = { model: OWN, part: 'HOUSING', items: FITTED };
+    const same = world('none', { file3dPath: OWN, fileStepPath: OWN, featureGraph: { summary: { fittedItems } } });
+    await same.service.reanalyze('item-9', 'user-1', 'token');
+    expect(summaryOf(same.updates)).toEqual({ holes: 266, fittedItems });
+    const other = world('none', { featureGraph: { summary: { fittedItems } } });
+    await other.service.reanalyze('item-9', 'user-1', 'token');
+    expect(summaryOf(other.updates)).toEqual({ holes: 266 });
   });
 });

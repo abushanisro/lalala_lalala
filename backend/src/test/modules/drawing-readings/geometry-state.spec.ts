@@ -1,89 +1,89 @@
-import { readFileSync, readdirSync, statSync } from 'fs';
-import { join } from 'path';
+import { GEOMETRY_STATES, SAME_PART_SIZE_ALLOWANCE, anotherPartBySize, geometryStateOf, modelAgainstDrawing, statedSizeMm } from '../../../modules/drawing-readings/geometry-state';
 
-import { GEOMETRY_STATES, geometryStateOf, type AdoptedBuild } from '../../../modules/drawing-readings/geometry-state';
-
-const drawing = 'u/p/bom-items/i1/2d/1_part.pdf';
-const solid = 'u/p/bom-items/i1/3d/2_part-from-drawing.step';
-const build = (over: Partial<AdoptedBuild> = {}): AdoptedBuild => ({
-  id: 'm1', status: 'verified', drawing_path: drawing, builder_version: 'd3b_3', verifier_version: 'd3v_2',
-  verification: { version: 'd3v_2', mismatches: [], views: [], sizes: [], units: { unit: 'mm', status: 'stated', converted: false, mmPerUnit: 1, why: '', ok: true } } as never,
-  step_path: solid, approved_by: null, approved_at: null, adopted_at: '2026-12-10T10:00:00.000Z', ...over,
-});
-
-describe("where a part's geometry comes from", () => {
-  it('a part with a model and no adopted build of it is native: the customer\'s own CAD model', () => {
-    expect(geometryStateOf({ file3dPath: 'a.step', fileStepPath: 'a.step', file2dPath: drawing }, [])).toEqual({ state: 'native', says: "The customer's own CAD model.", reconstruction: null });
-    expect(geometryStateOf({ file3dPath: 'a.stl' }, [build()]).state).toBe('native');   // the adopted solid is another file
-    expect(geometryStateOf({ fileBoardPath: 'board.zip' }, []).state).toBe('native');
+// Where a part's geometry comes from follows from its own files and nothing else: no solid is built from a drawing, so a part with
+// only a drawing is always "drawing only".
+describe("a part's geometry state", () => {
+  it("is native for the customer's own CAD model, whichever file holds it", () => {
+    expect(geometryStateOf({ file3dPath: 'org/part.stl' })).toEqual({ state: 'native', says: "The customer's own CAD model." });
+    expect(geometryStateOf({ fileStepPath: 'org/part.step', file2dPath: 'org/part.pdf' }).state).toBe('native');
   });
 
-  it('a part with only a drawing is drawing only, and one with neither has none', () => {
-    expect(geometryStateOf({ file2dPath: drawing }, [])).toEqual({ state: 'drawing_only', says: 'No 3D model: read and costed from the drawing.', reconstruction: null });
-    expect(geometryStateOf({ file2dPath: drawing }, [build()]).state).toBe('drawing_only');   // its solid is no longer its model
-    expect(geometryStateOf({}, []).state).toBe('none');
+  it("is native for the customer's own board files", () => {
+    expect(geometryStateOf({ fileBoardPath: 'org/board.zip' })).toEqual({ state: 'native', says: "The customer's own board files." });
   });
 
-  it('a part whose model is the solid of an adopted, verified build is reconstructed and verified', () => {
-    const state = geometryStateOf({ file2dPath: drawing, file3dPath: solid, fileStepPath: solid }, [build()]);
-    expect(state).toEqual({
-      state: 'reconstructed', says: 'Built from the drawing and verified against it.',
-      reconstruction: { buildId: 'm1', validation: 'verified', builder: 'd3b_3', verifier: 'd3v_2', unit: 'mm', unitConverted: false, approvedBy: null, approvedAt: null, adoptedAt: '2026-12-10T10:00:00.000Z', fromCurrentDrawing: true },
-    });
+  it('is drawing only for a part with a drawing and no model: it is read and costed from the drawing', () => {
+    expect(geometryStateOf({ file2dPath: 'org/part.pdf' })).toEqual({ state: 'drawing_only', says: 'No 3D model: read and costed from the drawing.' });
   });
 
-  it('an approved build names who approved it and when, and says "an engineer" when the name is not known', () => {
-    const approved = build({ status: 'needs_review', approved_by: 'u7', approved_at: '2026-12-11T08:30:00.000Z' });
-    const part = { file2dPath: drawing, file3dPath: solid, fileStepPath: solid };
-    expect(geometryStateOf(part, [approved], new Map([['u7', 'R. Engineer']]))).toMatchObject({
-      says: 'Built from the drawing, approved by R. Engineer on 2026-12-11.',
-      reconstruction: { validation: 'approved', approvedBy: { id: 'u7', name: 'R. Engineer' }, approvedAt: '2026-12-11T08:30:00.000Z' },
-    });
-    expect(geometryStateOf(part, [approved]).says).toBe('Built from the drawing, approved by an engineer on 2026-12-11.');
+  it('is none for a part with neither', () => {
+    expect(geometryStateOf({})).toEqual({ state: 'none', says: 'No 3D model and no drawing.' });
+    expect(geometryStateOf({ file2dPath: null, file3dPath: null, fileStepPath: null, fileBoardPath: null }).state).toBe('none');
   });
 
-  it('an adopted build that was neither verified nor approved is shown as unsupported, never as verified', () => {
-    const state = geometryStateOf({ file3dPath: solid, fileStepPath: solid }, [build({ status: 'needs_review' })]);
-    expect(state.reconstruction?.validation).toBe('unsupported');
-    expect(state.says).toBe('Built from the drawing: its record shows neither a passed check nor an approval.');
-    // An approval with no approver is no approval.
-    expect(geometryStateOf({ file3dPath: solid }, [build({ status: 'needs_review', approved_at: '2026-12-11T08:30:00.000Z' })]).reconstruction?.validation).toBe('unsupported');
-  });
-
-  it('of several adoptions of the same file the newest counts, and a solid of an older drawing says so', () => {
-    const older = build({ id: 'm1', adopted_at: '2026-12-01T00:00:00.000Z' });
-    const newer = build({ id: 'm2', adopted_at: '2026-12-09T00:00:00.000Z', drawing_path: 'u/p/bom-items/i1/2d/0_old.pdf' });
-    const state = geometryStateOf({ file2dPath: drawing, file3dPath: solid, fileStepPath: solid }, [older, newer]);
-    expect(state.reconstruction).toMatchObject({ buildId: 'm2', fromCurrentDrawing: false });
-    expect(geometryStateOf({ file3dPath: solid }, [build({ adopted_at: null })]).state).toBe('native');   // built, never made the model
-  });
-
-  it('never says estimated: the name exists so that nothing enters under another', () => {
-    expect(GEOMETRY_STATES).toContain('estimated');
-    const parts = [{}, { file2dPath: drawing }, { file3dPath: solid }, { file3dPath: 'a.step' }, { fileBoardPath: 'b.zip' }, { file2dPath: drawing, file3dPath: solid, fileStepPath: solid }];
-    const builds = [[], [build()], [build({ status: 'needs_review' })], [build({ status: 'needs_review', approved_by: 'u', approved_at: '2026-12-11T08:30:00.000Z' })]];
-    for (const part of parts) for (const adopted of builds) expect(geometryStateOf(part, adopted).state).not.toBe('estimated');
+  it('has no state for a solid built from a drawing, or for a shape that was guessed', () => {
+    expect([...GEOMETRY_STATES]).toEqual(['native', 'drawing_only', 'none']);
   });
 });
 
-describe('what may make a solid from a drawing', () => {
-  const root = join(__dirname, '../../../');
-  const sources = (dir: string): string[] => readdirSync(dir).flatMap((name) => {
-    const path = join(dir, name);
-    if (statSync(path).isDirectory()) return name === 'test' || name === 'node_modules' ? [] : sources(path);
-    return /\.ts$/.test(name) && !/\.spec\.ts$/.test(name) ? [path] : [];
-  });
-  const using = (pattern: RegExp) => sources(root).filter(path => pattern.test(readFileSync(path, 'utf8'))).map(path => path.slice(root.length)).sort();
-
-  it('only the drawing models service asks the engine to build one, and only it names and stores the file', () => {
-    expect(using(/\}\/drawing\/build\b/)).toEqual(['modules/drawing-readings/drawing-models.service.ts']);
-    expect(using(/\bstepFileName\(/)).toEqual(['modules/drawing-readings/drawing-model.ts', 'modules/drawing-readings/drawing-models.service.ts']);
+describe('whether a part\'s 3D model is of the part its drawing draws', () => {
+  const part = (model: [number, number, number] | null, drawing: [number, number, number] | null, files: { model?: boolean; drawing?: boolean } = {}) => ({
+    fileStepPath: files.model === false ? null : 'org/p/model.step', file2dPath: files.drawing === false ? null : 'org/p/drawing.pdf',
+    maxLength: model?.[0] ?? null, maxWidth: model?.[1] ?? null, maxHeight: model?.[2] ?? null,
+    drawingIntelligence: drawing ? { dimensions_mm: { L: drawing[0], W: drawing[1], H: drawing[2] } } : null,
   });
 
-  it('only its adoption, after a passed check or an approval, sets a part\'s model to such a file', () => {
-    const service = readFileSync(join(root, 'modules/drawing-readings/drawing-models.service.ts'), 'utf8');
-    const writes = service.match(/file3dPath: [^,}]+/g) ?? [];
-    expect(writes).toEqual(['file3dPath: row.step_path!']);
-    expect(service.match(/this\.adopt\(/g)).toHaveLength(2);   // after an approval, and after a build that ended verified
+  it('says a model of another size is not the drawing\'s part, with both sizes', () => {
+    const answer = modelAgainstDrawing(part([300, 200, 50], [120, 80, 16]));
+    expect(answer).toMatchObject({ agrees: false, drawingMm: [16, 80, 120], modelMm: [50, 200, 300] });
+    expect(answer?.says).toBe('The 3D model is 50 × 200 × 300 mm and the drawing states 16 × 80 × 120 mm: the model is not this drawing\'s part.');
+  });
+
+  it('agrees whichever edge each calls the length', () => {
+    expect(modelAgainstDrawing(part([16, 120, 80], [120, 80, 16]))).toMatchObject({ agrees: true });
+  });
+
+  it('does not call the right model another part: a model with its pins and inserts fitted is a little larger than the size the drawing states', () => {
+    // Found 2026-12-16: a housing drawn 584.2 x 584.2 x 416.56 mm, its model with dowels and pins fitted, and the plate uploaded by mistake.
+    const drawn: [number, number, number] = [416.56, 584.2, 584.2];
+    expect(anotherPartBySize(drawn, [448.31, 596.9, 605.79])).toBe(false);
+    expect(anotherPartBySize(drawn, [416.57, 584.2, 584.2])).toBe(false);
+    expect(anotherPartBySize(drawn, [12, 375, 375])).toBe(true);
+    expect(modelAgainstDrawing(part([605.79, 596.9, 448.31], null), { kind: 'block', lengthMm: 584.2, widthMm: 584.2, heightMm: 416.56 })).toMatchObject({ agrees: true });
+  });
+
+  it('lets one short size be out (a pin standing out of a plate), and not the longest size or two sizes', () => {
+    expect(anotherPartBySize([12, 200, 300], [37, 200, 300])).toBe(false);
+    expect(anotherPartBySize([12, 200, 300], [12, 200, 340])).toBe(true);
+    expect(anotherPartBySize([12, 200, 300], [20, 240, 300])).toBe(true);
+    // A model in inches where the drawing is in millimetres.
+    expect(anotherPartBySize([16, 80, 120], [16 / 25.4, 80 / 25.4, 120 / 25.4])).toBe(true);
+    // The allowance is a tenth of the drawing's size.
+    expect(SAME_PART_SIZE_ALLOWANCE).toBe(0.1);
+    expect(anotherPartBySize([100, 100, 100], [100, 100, 110])).toBe(false);
+    expect(anotherPartBySize([100, 100, 100], [100, 100, 110.1])).toBe(true);
+  });
+
+  it('takes the drawing\'s size from the form its reading states, before the size its first reading kept', () => {
+    // The first reading kept no size (zeros): the form the newer reading states is the drawing's size.
+    const unread = { ...part([375, 375, 12], null), drawingIntelligence: { dimensions_mm: { L: 0, W: 0, H: 0 } } };
+    expect(modelAgainstDrawing(unread)).toBeNull();
+    expect(modelAgainstDrawing(unread, { kind: 'block', lengthMm: 584.2, widthMm: 584.2, heightMm: 416.56 })).toMatchObject({ agrees: false, drawingMm: [416.56, 584.2, 584.2], modelMm: [12, 375, 375] });
+    expect(modelAgainstDrawing(unread, { kind: 'block', lengthMm: 375, widthMm: 12, heightMm: 375 })).toMatchObject({ agrees: true });
+  });
+
+  it('sizes a turned form by its largest diameter and the sum of its lengths, and compares no sheet form (its sizes may be the flat blank\'s)', () => {
+    const turned = { kind: 'turned' as const, segments: [{ diameterMm: 40, lengthMm: 30 }, { diameterMm: 60, lengthMm: 20 }], boreDiameterMm: null };
+    expect(statedSizeMm(turned, null)).toEqual([50, 60, 60]);
+    expect(modelAgainstDrawing(part([60, 60, 50], null), turned)).toMatchObject({ agrees: true });
+    expect(statedSizeMm({ kind: 'sheet', lengthMm: 200, widthMm: 100, thicknessMm: 2 }, { dimensions_mm: { L: 200, W: 100, H: 2 } })).toBeNull();
+  });
+
+  it('compares nothing when there is nothing to compare: no model, no drawing, or a size not known yet', () => {
+    expect(modelAgainstDrawing(part([300, 200, 50], [120, 80, 16], { model: false }))).toBeNull();
+    expect(modelAgainstDrawing(part([300, 200, 50], [120, 80, 16], { drawing: false }))).toBeNull();
+    expect(modelAgainstDrawing(part(null, [120, 80, 16]))).toBeNull();
+    expect(modelAgainstDrawing(part([300, 200, 50], null))).toBeNull();
+    expect(modelAgainstDrawing(part([300, 200, 0], [120, 80, 16]))).toBeNull();
   });
 });

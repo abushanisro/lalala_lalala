@@ -55,3 +55,15 @@ export function firstStepHoldsUnclaimedFeatures(family: string): boolean {
 export function isStockStep(line: { processGroup?: string | null; stockStep?: boolean } | null | undefined): boolean {
   return line?.processGroup === STOCK_MACHINING_PROCESS_GROUP || line?.stockStep === true
 }
+
+/** The step that loads the part on its machine, clamps it and turns it over between setups: it holds the part and cuts nothing. */
+export const PART_SETUP_STEP = 'Part Setup'
+
+/**
+ * Whether a step makes none of the part's features: the stock's own steps, and the part's setup on its machine. Such a step is never
+ * "the part's first step" above. (With Part Setup the first step of a machined route, every feature no step claimed was listed under
+ * it, as if clamping the part made them.)
+ */
+export function makesNoFeature(step: { process: string }, line: Parameters<typeof isStockStep>[0]): boolean {
+  return isStockStep(line) || step.process === PART_SETUP_STEP
+}

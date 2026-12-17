@@ -37,6 +37,11 @@ const MILLING_OPERATION_BY_FEATURE: Readonly<Record<string, string>> = {
   'Slot:straight': 'Slot Milling',
   'Slot:radial': 'Slot Milling',
   'Slot:groove': 'Groove Milling',
+  // An undercut (dovetail) groove: the catalog's "Finish Dovetail Milling//Slot", which the mills, the 3 axis lathes, MillTurn and
+  // Simultaneous Turning have. The part's CAM programs cut it with a dovetail mill (operation-sequencer.ts adds no operation of its
+  // own). The tolerance capability table links the operation to Milling (operation_capability_process, migration 1266, the owner's
+  // decision of 2026-12-16): the groove keeps its own operation and is judged by what Milling holds.
+  'Slot:dovetail': 'Finish Dovetail Milling',
   // The operation the cost engine mills a keyway by (operation-sequencer.ts KEYWAY_MILLING), so the feature and its cost row carry one name
   // and a machine is judged by the operation it is priced on: the catalog gives "Obround Slot Milling//Keyway" to the mills, the 3 axis
   // lathes, MillTurn and Simultaneous Turning. The tolerance capability table links the operation to Milling (operation_capability_process,

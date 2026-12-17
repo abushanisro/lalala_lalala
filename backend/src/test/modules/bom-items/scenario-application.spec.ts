@@ -142,7 +142,7 @@ describe('ScenarioApplicationService: the applied cost against what it was worke
   it('keeps with the applied cost where the part\'s geometry came from: its own model, or its drawing alone', async () => {
     const modelled = build();
     await modelled.svc.apply(input({ materialGrade: 'ABS' }));
-    expect(stateWritten(modelled.patches).at(-1)).toMatchObject({ status: 'applied', geometry: { state: 'native', says: "The customer's own CAD model.", reconstruction: null } });
+    expect(stateWritten(modelled.patches).at(-1)).toMatchObject({ status: 'applied', geometry: { state: 'native', says: "The customer's own CAD model." } });
 
     const drawn = build({ files: { file2dPath: 'u/p/frame.pdf' } });
     await drawn.svc.apply(input({ materialGrade: 'ABS' }));

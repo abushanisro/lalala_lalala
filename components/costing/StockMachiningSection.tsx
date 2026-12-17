@@ -1,6 +1,10 @@
 'use client';
 
+import { useState } from 'react';
+
 import { NumberField } from '@/components/costing/NumberField';
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
+import { ChevronDown, ChevronRight } from '@/components/ui/icons';
 import {
   STOCK_MACHINING_SCENARIO_KEYS, allowanceLine, batchLine, bundleLine, facesHighlight, flagOf, flagValue, isPlateStock, lossLine, neededLine, optionCostLine,
   parseNonNegative, pieceLine, plateCutLine, quotedDropoff, roughingCostLine, roughingTechniqueLabel, roughingYieldLine, sawTimesLine, stockFormLabel,
@@ -75,6 +79,10 @@ function FlagSelect({ label, title, value, auto, on, off, onCommit }: {
  * costed), every other form that holds the part with its cost, how a part cut from plate is roughed out (each technique with its cost),
  * and the stock rules that can be set here over the data's. The faces left as the stock supplies them, and the two end cuts, are shown in
  * the 3D view when clicked. The mill's or lathe's own work is on the Cost tab.
+ *
+ * Everything is worked out from the part's model and the data's rules, so the panel reads as results. The rules a person may set over the
+ * data's (allowance, stock size, bar end, scrap credit) and the notes on where values come from are folded under "Stock rules": closed
+ * while every rule is the data's, open when one is set here, so a value set by hand is never out of sight.
  */
 export function StockMachiningSection({ stockMachining: s, sawCosted, currencySymbol, overrides, onChange, onSelectHighlight }: Props) {
   const set = stockMachiningOverridesOf(overrides);
@@ -87,6 +95,7 @@ export function StockMachiningSection({ stockMachining: s, sawCosted, currencySy
   const asSupplied = s.asSuppliedFaceIds.curvedWall.length + s.asSuppliedFaceIds.planarFace.length;
   // A plate part a drop-off technique cuts out of its plate: nothing is sawn, and the plate makes outlines or cut blanks.
   const dropoff = quotedDropoff(s);
+  const setHere = [set.allowanceMm, set.snap, set.barEndMm, set.scrapCredit].filter((v) => v != null).length;
   return (
     <div className="space-y-1 text-xs">
       {stock ? (
@@ -111,6 +120,9 @@ export function StockMachiningSection({ stockMachining: s, sawCosted, currencySy
           </Field>
           <Field label="Material" title="The stock bought per part (its share of a whole bar or plate), the piece cut for it, and the finished part.">
             {kg(stock.purchasedKg)} bought · {kg(stock.pieceKg)} piece · {kg(stock.partKg)} part
+          </Field>
+          <Field label="Scrap credit" title="What the chips sold back take off the material cost: the material's scrap value on the weight cut away.">
+            <ScrapCredit s={s} currencySymbol={currencySymbol} />
           </Field>
         </>
       ) : (
@@ -223,53 +235,82 @@ export function StockMachiningSection({ stockMachining: s, sawCosted, currencySy
         </Field>
       )}
 
-      <NumberField
-        label="Allowance mm"
-        value={set.allowanceMm}
-        placeholder={stock ? `${String(stock.allowancePerSideMm)} (the data's rule)` : "the data's rule"}
-        parse={parseNonNegative}
-        onCommit={(v) => { onChange({ [keys.allowanceMm]: v }); }}
-        title="The stock left on each side of the part, in mm. Empty: a percentage of the largest section size, between the data's least and most. 0: the stock's surface as supplied."
-      />
-      <FlagSelect
-        label="Stock size"
-        title="Whether the size snaps up to the next preferred size, or the stock is bought at exactly what the part needs."
-        value={set.snap}
-        auto="Auto (the data's rule)"
-        on="Next preferred size"
-        off="Exactly what is needed"
-        onCommit={(v) => { onChange({ [keys.snap]: v }); }}
-      />
-      {(!stock || !isPlateStock(stock)) && (
+      <StockRules setHere={setHere}>
         <NumberField
-          label="Bar end mm"
-          value={set.barEndMm}
-          placeholder={stock?.barEndMm != null ? String(stock.barEndMm) : '152.4'}
+          label="Allowance mm"
+          value={set.allowanceMm}
+          placeholder={stock ? `${String(stock.allowancePerSideMm)} (the data's rule)` : "the data's rule"}
           parse={parseNonNegative}
-          onCommit={(v) => { onChange({ [keys.barEndMm]: v }); }}
-          title="The end of each bar that makes no part: what the saw's vise or the bar feeder holds."
+          onCommit={(v) => { onChange({ [keys.allowanceMm]: v }); }}
+          title="The stock left on each side of the part, in mm. Empty: a percentage of the largest section size, between the data's least and most. 0: the stock's surface as supplied."
         />
-      )}
-      <FlagSelect
-        label="Scrap credit"
-        title="Whether the chips are sold back at the material's scrap value, taken off the material cost."
-        value={set.scrapCredit}
-        auto="Auto (the data's rule)"
-        on="Chips sold back"
-        off="No credit"
-        onCommit={(v) => { onChange({ [keys.scrapCredit]: v }); }}
-      />
-      <p className="text-muted-foreground leading-snug">
-        {s.scrapCredit.enabled
-          ? `Scrap credit ${currencySymbol}${s.scrapCredit.credit.toFixed(2)} a part${s.scrapCredit.percent != null ? ` (${String(s.scrapCredit.percent)}% of the material price on the chips)` : ''}`
-          : 'No scrap credit is taken for the chips.'}
-      </p>
-
-      {s.notes.length > 0 && (
-        <div className="text-[11px] leading-snug text-muted-foreground space-y-0.5 pt-0.5">
-          {s.notes.map((note) => <p key={note}>{note}</p>)}
-        </div>
-      )}
+        <FlagSelect
+          label="Stock size"
+          title="Whether the size snaps up to the next preferred size, or the stock is bought at exactly what the part needs."
+          value={set.snap}
+          auto="Auto (the data's rule)"
+          on="Next preferred size"
+          off="Exactly what is needed"
+          onCommit={(v) => { onChange({ [keys.snap]: v }); }}
+        />
+        {(!stock || !isPlateStock(stock)) && (
+          <NumberField
+            label="Bar end mm"
+            value={set.barEndMm}
+            placeholder={stock?.barEndMm != null ? String(stock.barEndMm) : '152.4'}
+            parse={parseNonNegative}
+            onCommit={(v) => { onChange({ [keys.barEndMm]: v }); }}
+            title="The end of each bar that makes no part: what the saw's vise or the bar feeder holds."
+          />
+        )}
+        <FlagSelect
+          label="Scrap credit"
+          title="Whether the chips are sold back at the material's scrap value, taken off the material cost."
+          value={set.scrapCredit}
+          auto="Auto (the data's rule)"
+          on="Chips sold back"
+          off="No credit"
+          onCommit={(v) => { onChange({ [keys.scrapCredit]: v }); }}
+        />
+        {s.notes.length > 0 && (
+          <div className="text-[11px] leading-snug text-muted-foreground space-y-0.5 pt-0.5">
+            {s.notes.map((note) => <p key={note}>{note}</p>)}
+          </div>
+        )}
+      </StockRules>
+      {/* A part with no stock chosen has no Material row to carry it. */}
+      {!stock && <p className="text-muted-foreground leading-snug"><ScrapCredit s={s} currencySymbol={currencySymbol} sentence /></p>}
     </div>
+  );
+}
+
+/** What the chips sold back take off the material cost a part, or that nothing is taken. */
+function ScrapCredit({ s, currencySymbol, sentence = false }: { s: StockMachiningSummary; currencySymbol: string; sentence?: boolean }) {
+  if (!s.scrapCredit.enabled) return <span className="text-muted-foreground">{sentence ? 'No scrap credit is taken for the chips.' : 'None taken for the chips'}</span>;
+  return (
+    <>
+      {sentence ? 'Scrap credit ' : ''}{currencySymbol}{s.scrapCredit.credit.toFixed(2)} a part
+      {s.scrapCredit.percent != null ? <span className="text-muted-foreground"> ({String(s.scrapCredit.percent)}% of the material price on the chips)</span> : null}
+    </>
+  );
+}
+
+/**
+ * The stock rules a person may set over the data's, and the notes on where the values come from, folded away: closed while every rule is
+ * the data's (the trigger says so), open from the start when one is set here.
+ */
+function StockRules({ setHere, children }: { setHere: number; children: ReactNode }) {
+  const [open, setOpen] = useState(setHere > 0);
+  return (
+    <Collapsible open={open} onOpenChange={setOpen} className="mt-1 rounded-md border border-border/70 bg-muted/20 px-2 py-1">
+      <CollapsibleTrigger className="flex w-full items-center gap-1 text-left text-muted-foreground hover:text-foreground">
+        {open ? <ChevronDown className="h-3 w-3 shrink-0" /> : <ChevronRight className="h-3 w-3 shrink-0" />}
+        <span className="font-medium text-foreground">Stock rules</span>
+        <span className={setHere > 0 ? 'text-primary' : ''}>
+          · {setHere > 0 ? `${String(setHere)} set here, the rest automatic` : "automatic: the data's rules, change one here"}
+        </span>
+      </CollapsibleTrigger>
+      <CollapsibleContent className="space-y-1 pt-1">{children}</CollapsibleContent>
+    </Collapsible>
   );
 }

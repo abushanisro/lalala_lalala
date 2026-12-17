@@ -6,10 +6,6 @@
  *   bitmap     no drawn lines: the drawing is a picture                outlined   drawn lines but no text (text turned into outlines)
  *   text_only  text only: a page of notes                              blank      nothing
  *
- * A solid is built from one sheet (READ_PAGE). Every other sheet that is not blank is a sheet nothing was checked against: it may hold
- * a view with more features, a section, or the note that states the unit. A solid of such a drawing is never `verified` by itself
- * (drawing-model.ts builtStatus); an engineer who has the whole drawing approves it.
- *
  * Pure: no engine call, no database. The engine's answer is checked here before it is kept; an answer that is not in this form is no
  * record at all.
  */
@@ -18,9 +14,6 @@ export const DRAWING_DOCUMENT_VERSION = 'doc_v1';
 
 export const DRAWING_PAGE_CLASSES = ['vector', 'mixed', 'bitmap', 'outlined', 'text_only', 'blank'] as const;
 export type DrawingPageClass = (typeof DRAWING_PAGE_CLASSES)[number];
-
-/** The page a solid is built from today. */
-export const READ_PAGE = 1;
 
 export interface DrawingPagePicture {
   box: [number, number, number, number];
@@ -93,44 +86,4 @@ export function documentOf(raw: unknown): DrawingDocument | null {
   const pages = d.pages.map(pageOf).filter((page): page is DrawingDocumentPage => page !== null);
   if (pages.length !== d.classed || pages.some((page, index) => page.page !== index + 1)) return null;
   return { version: d.version, sha256: d.sha256, pageCount: d.pageCount, classed: d.classed, pages };
-}
-
-/**
- * The sheets of the file a solid was not checked against: every page but the one read, unless the document says it is blank. Without a
- * document record (an older engine, or one that could not class the file) every other page counts: what is not known is not blank.
- */
-export function unreadSheets(document: DrawingDocument | null | undefined, pageCount: number, read: number = READ_PAGE): number[] {
-  const total = Math.max(document?.pageCount ?? 0, Number.isInteger(pageCount) ? pageCount : 0);
-  const blank = new Set((document?.pages ?? []).filter(page => page.class === 'blank').map(page => page.page));
-  const out: number[] = [];
-  for (let page = 1; page <= total; page += 1) if (page !== read && !blank.has(page)) out.push(page);
-  return out;
-}
-
-const listed = (pages: number[]): string => {
-  const shown = pages.slice(0, 8).map(String);
-  if (pages.length > shown.length) return `${shown.join(', ')} and ${pages.length - shown.length} more`;
-  return shown.length > 1 ? `${shown.slice(0, -1).join(', ')} and ${shown[shown.length - 1]}` : shown.join('');
-};
-
-/** Why a solid of a drawing with sheets that were not read needs an engineer. */
-export function unreadReason(unread: number[], read: number = READ_PAGE): string {
-  return `Only sheet ${read} of the drawing was read: ${unread.length === 1 ? `sheet ${listed(unread)} is` : `sheets ${listed(unread)} are`} not checked against this solid.`;
-}
-
-/** What the pages show of the document: each sheet's class, and the pixels per millimetre of paper of a sheet that is a picture. */
-export interface DrawingDocumentView {
-  pageCount: number;
-  /** The sheet the solid is built from. */
-  read: number;
-  pages: { page: number; class: DrawingPageClass; readable: boolean; pxPerMm: number | null; sheet: { n: number; of: number } | null }[];
-}
-
-export function documentView(raw: unknown): DrawingDocumentView | null {
-  const document = documentOf(raw);
-  if (!document) return null;
-  return {
-    pageCount: document.pageCount, read: READ_PAGE,
-    pages: document.pages.map(page => ({ page: page.page, class: page.class, readable: page.readable, pxPerMm: page.why.pxPerMm, sheet: page.sheet })),
-  };
 }

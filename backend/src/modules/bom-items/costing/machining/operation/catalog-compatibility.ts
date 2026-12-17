@@ -21,7 +21,7 @@ interface CatalogFeature {
  *   "P:Setup:Op//F"      the operation as a step of the machine's setup (Setup:Rough Milling//Flat);
  *   "P:...:Op//F"        the operation as a step of a compound feature (Rounding//SimpleHole:Rounding//Edge).
  */
-function performs(catalog: ReadonlySet<string>, compound: readonly string[], process: string, operation: string, featureType: string): boolean {
+export function performs(catalog: ReadonlySet<string>, compound: readonly string[], process: string, operation: string, featureType: string): boolean {
   const op = `${operation}//${featureType}`;
   return catalog.has(`${process}:${op}`) || catalog.has(`${process}:Mill ${op}`) || catalog.has(`${process}:Setup:${op}`)
     || compound.some((k) => k.startsWith(`${process}:`) && k.endsWith(`:${op}`));

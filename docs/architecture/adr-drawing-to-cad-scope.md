@@ -3,6 +3,15 @@
 **Status:** proposed. It is accepted when this document is merged, and it then replaces the roadmap in section 9 of
 `drawing-intelligence-architecture.md`. That document's audit, findings and measurements stand.
 
+**Amended 2026-12-16: no solid is built from a drawing.** The owner's decision: a part with only a 2D drawing is read and
+costed from the drawing, and nothing else. The narrow reconstruction this record kept (a solid built from a vector PDF, used
+when verified or approved) is removed: its page, its three API routes, its service and its interpretation step. The geometry
+state of a part is now `native`, `drawing only` or `none`; `reconstructed` survives only as a word a cost applied earlier may
+carry. Where the sections below speak of a reconstructed solid, a build or an approval, they describe what was, not what is.
+Still to follow, each on its own: the builder in the engine (`cad-engine/drawing3d`, except its page classing and sheet
+pictures, which the reader uses) and the `drawing_models` table, with any part that took a built solid as its model returned
+to its drawing.
+
 **The decision in one paragraph.** Emithran is a manufacturing intelligence product. A 3D model made from a drawing is
 one way to feed it, not a goal of its own. A part with a CAD model is analysed from the model. A part with only a
 drawing is understood from the drawing and costed from what the drawing states, with its assumptions shown. A solid is

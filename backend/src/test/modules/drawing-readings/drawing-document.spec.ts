@@ -1,6 +1,4 @@
-import {
-  DRAWING_DOCUMENT_VERSION, READ_PAGE, documentOf, documentView, unreadReason, unreadSheets, type DrawingDocument, type DrawingPageClass,
-} from '../../../modules/drawing-readings/drawing-document';
+import { DRAWING_DOCUMENT_VERSION, documentOf, type DrawingDocument, type DrawingPageClass } from '../../../modules/drawing-readings/drawing-document';
 
 const sha = 'a'.repeat(64);
 const page = (n: number, kind: DrawingPageClass, over: Record<string, unknown> = {}) => ({
@@ -42,56 +40,10 @@ describe("the engine's answer as a document record", () => {
     ['a picture with no box', { ...engine('bitmap'), pages: [page(1, 'bitmap', { pictures: [{ share: 0.5, widthPx: 10, heightPx: 10 }] })] }],
   ])('is no record at all with %s', (_what, answer) => {
     expect(documentOf(answer)).toBeNull();
-    expect(documentView(answer)).toBeNull();
   });
 
   it('a file longer than the engine classes is kept with what was classed', () => {
     const answer = { ...engine('vector', 'vector'), pageCount: 500 };
     expect(documentOf(answer)).toMatchObject({ pageCount: 500, classed: 2 });
-  });
-});
-
-describe('the sheets a solid was not checked against', () => {
-  it('are none for a drawing of one sheet', () => {
-    expect(unreadSheets(document('vector'), 1)).toEqual([]);
-    expect(unreadSheets(null, 1)).toEqual([]);
-  });
-
-  it('are every other sheet that is not blank: a view, a picture, a page of notes', () => {
-    expect(unreadSheets(document('vector', 'vector', 'bitmap', 'text_only', 'outlined', 'mixed'), 6)).toEqual([2, 3, 4, 5, 6]);
-    expect(unreadSheets(document('vector', 'blank', 'bitmap', 'blank'), 4)).toEqual([3]);
-    expect(unreadSheets(document('vector', 'blank'), 2)).toEqual([]);
-  });
-
-  it('are every other sheet when the file was not classed: what is not known is not blank', () => {
-    expect(unreadSheets(null, 3)).toEqual([2, 3]);
-    expect(unreadSheets(undefined, 2)).toEqual([2]);
-  });
-
-  it('count the pages the engine did not class, and the larger of the two page counts', () => {
-    expect(unreadSheets({ ...document('vector', 'blank'), pageCount: 4 }, 2)).toEqual([3, 4]);
-    expect(unreadSheets(document('vector'), 3)).toEqual([2, 3]);
-    expect(unreadSheets(document('vector', 'vector'), Number.NaN)).toEqual([2]);
-  });
-
-  it('are said in one sentence an engineer can act on', () => {
-    expect(READ_PAGE).toBe(1);
-    expect(unreadReason([2])).toBe('Only sheet 1 of the drawing was read: sheet 2 is not checked against this solid.');
-    expect(unreadReason([2, 3])).toBe('Only sheet 1 of the drawing was read: sheets 2 and 3 are not checked against this solid.');
-    expect(unreadReason([2, 3, 4])).toBe('Only sheet 1 of the drawing was read: sheets 2, 3 and 4 are not checked against this solid.');
-    expect(unreadReason([2, 3, 4, 5, 6, 7, 8, 9, 10, 11])).toBe('Only sheet 1 of the drawing was read: sheets 2, 3, 4, 5, 6, 7, 8, 9 and 2 more are not checked against this solid.');
-  });
-});
-
-describe('what the pages show of a document', () => {
-  it('is each sheet with its class, the sheet that was read, and the pixels per millimetre of a sheet that is a picture', () => {
-    expect(documentView(engine('vector', 'bitmap', 'blank'))).toEqual({
-      pageCount: 3, read: 1,
-      pages: [
-        { page: 1, class: 'vector', readable: true, pxPerMm: null, sheet: null },
-        { page: 2, class: 'bitmap', readable: false, pxPerMm: 11.81, sheet: null },
-        { page: 3, class: 'blank', readable: false, pxPerMm: null, sheet: null },
-      ],
-    });
   });
 });

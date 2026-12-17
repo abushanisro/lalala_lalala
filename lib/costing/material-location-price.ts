@@ -10,7 +10,7 @@
 
 /** The currency of every price on a material record, and its symbol. */
 export const MATERIAL_PRICE_CURRENCY = 'USD';
-const MATERIAL_PRICE_SYMBOL = '$';
+export const MATERIAL_PRICE_SYMBOL = '$';
 
 type LocationPriceField =
   | 'costIndia' | 'costUsa' | 'costChina' | 'costGermany' | 'costFrance' | 'costWEurope' | 'costEEurope' | 'costMexico';

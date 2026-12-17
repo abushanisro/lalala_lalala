@@ -978,7 +978,16 @@ export interface ProcessLineCost {
     source: 'uploaded' | 'generated';
     programs: string[];
     machineName: string | null;
-    operations: { name: string; program: string; timeSec: number; holes: number }[];
+    /**
+     * `operation`: the machining catalog's operation it is; `faceIds`: the model's faces it cuts, where its planner states them.
+     * `place`: its place among its kept program's operations (`program`), from 0; `setup`: on a mill that cuts the part in setups, the
+     * setup it runs in (from 1) and its place among that setup's operations in the order they run. They say which timed operation it
+     * is, so it can be played on the model (lib/cam/operation-playback.ts).
+     */
+    operations: {
+      name: string; program: string; timeSec: number; holes: number;
+      operation?: string; faceIds?: number[]; place?: number; setup?: { number: number; index: number };
+    }[];
     calculatorMin: number | null;
     unreachedPct: number;
   };

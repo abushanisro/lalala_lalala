@@ -104,6 +104,20 @@ function useAfterToleranceChange(itemId: string) {
   };
 }
 
+/**
+ * Confirms a callout of the drawing's reading on features of the part, with the value read or the person's correction: it is then a
+ * requirement, kept for this drawing and this model, and not asked about again. `value` null withdraws the confirmation.
+ */
+export function useConfirmReading(itemId: string) {
+  const after = useAfterToleranceChange(itemId);
+  return useMutation({
+    mutationFn: (confirmation: { stated: string; category: GtolCategory; value: number | null; featureKeys: string[] }) =>
+      apiClient.put<FeatureTolerancesView>(`/bom-items/${itemId}/drawing-reading/confirmations`, confirmation),
+    onSuccess: after,
+    onError: (e: unknown) => toast.error(e instanceof Error ? e.message : 'The tolerance could not be confirmed.'),
+  });
+}
+
 /** values: number = Manual, null = back to Auto. */
 export function useSetFeatureTolerances(itemId: string) {
   const after = useAfterToleranceChange(itemId);

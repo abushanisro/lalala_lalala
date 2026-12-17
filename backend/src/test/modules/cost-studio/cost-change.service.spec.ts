@@ -287,6 +287,64 @@ describe('CostChangeService.change', () => {
   });
 });
 
+describe('removing an operation from a part\'s cost', () => {
+  afterEach(() => { jest.restoreAllMocks(); });
+
+  it('writes the removed operation as a setting with the one Apply, keeps a checkpoint and records who asked and why', async () => {
+    const { service, state, scenarios } = world();
+    const result = await service.change('I1', { reason: 'no threads on this part', operations: [{ operation: 'Injection Molding', excluded: true }] }, caller);
+
+    expect(scenarios.apply).toHaveBeenCalledTimes(1);
+    expect(state.applies[0]).toEqual({ location: 'USA', expectedRevision: 3, route: { mode: 'keep' }, scenarioPatch: { excludedOperations: ['Injection Molding'] } });
+    expect(state.item.scenarioOverrides['excludedOperations']).toEqual(['Injection Molding']);
+    expect(state.checkpoints[0]?.snapshot.scenario).not.toHaveProperty('excludedOperations');
+    expect(result.revision).toBe(4);
+    expect(state.audits[0]).toMatchObject({ action: 'cost_studio.change_applied', meta: { fields: 'removed operation Injection Molding', reason: 'no threads on this part' } });
+  });
+
+  it('changes nothing more when the same removal is asked again, and the operation need not be in the cost any more', async () => {
+    const { service, state } = world();
+    state.item.scenarioOverrides['excludedOperations'] = ['Tapping'];
+    await service.change('I1', { reason: 'no threads on this part', operations: [{ operation: 'tapping', excluded: true }] }, caller);
+    expect(state.applies[0]?.['scenarioPatch']).toEqual({ excludedOperations: ['Tapping'] });
+  });
+
+  it('puts an operation back: the setting goes when nothing is left removed', async () => {
+    const { service, state } = world();
+    state.item.scenarioOverrides['excludedOperations'] = ['Tapping', 'Reaming'];
+    await service.change('I1', { reason: 'the holes are tapped after all', operations: [{ operation: 'Tapping', excluded: false }] }, caller);
+    expect(state.applies[0]?.['scenarioPatch']).toEqual({ excludedOperations: ['Reaming'] });
+    await service.change('I1', { reason: 'and reamed', operations: [{ operation: 'Reaming', excluded: false }] }, caller);
+    expect(state.applies[1]?.['scenarioPatch']).toEqual({ excludedOperations: null });
+    expect(state.item.scenarioOverrides).not.toHaveProperty('excludedOperations');
+    expect(state.audits[1]).toMatchObject({ meta: { fields: 'restored operation Reaming' } });
+  });
+
+  it('refuses a name that is not an operation of the part\'s cost, writing nothing', async () => {
+    const { service, state, scenarios, store } = world();
+    await expect(service.change('I1', { reason: 'remove it', operations: [{ operation: 'Broaching', excluded: true }] }, caller)).rejects.toMatchObject({ response: { code: 'not_an_operation' } });
+    expect(scenarios.apply).not.toHaveBeenCalled();
+    expect(store.insert).not.toHaveBeenCalled();
+    expect(state.item.scenarioOverrides).not.toHaveProperty('excludedOperations');
+  });
+
+  it('is undone like any other change: the operation is in the cost again', async () => {
+    const { service, state } = world();
+    const change = await service.change('I1', { reason: 'no threads on this part', operations: [{ operation: 'Injection Molding', excluded: true }] }, caller);
+    expect(state.item.scenarioOverrides['excludedOperations']).toEqual(['Injection Molding']);
+    await service.restore(change.checkpointId, caller);
+    expect(state.item.scenarioOverrides).not.toHaveProperty('excludedOperations');
+  });
+
+  it('leaves the removed operations as they are when another input is changed', async () => {
+    const { service, state } = world();
+    state.item.scenarioOverrides['excludedOperations'] = ['Tapping'];
+    await service.change('I1', { reason: 'more parts', scenario: { annualVolume: 50_000 } }, caller);
+    expect(state.applies[0]?.['scenarioPatch']).toEqual({});
+    expect(state.item.scenarioOverrides['excludedOperations']).toEqual(['Tapping']);
+  });
+});
+
 describe('CostChangeService.restore', () => {
   afterEach(() => { jest.restoreAllMocks(); });
 

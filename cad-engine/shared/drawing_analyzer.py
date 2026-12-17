@@ -378,23 +378,45 @@ def _extract_tolerance(tb: dict[str, str], flat: str) -> tuple[float, float]:
     return 0.0, 0.0
 
 
+# A standard named beside the finish note ("ISO 2768-mH", "ASME Y14.5", "DIN 7168"): its number is a title, not a value.
+_STANDARD = re.compile(r"\b(?:DIN\s+EN\s+ISO|EN\s+ISO|DIN\s+ISO|ISO|DIN|EN|ASME|ANSI|JIS|BS|IS)\s*[A-Z]?\s*\d[\d.]*(?:\s*[-:/]\s*[0-9A-Za-z.]+)*", re.I)
+# The coarsest surface roughness a drawing states, micrometres Ra: grade N12 of ISO 1302 (0.025 to 50).
+_COARSEST_RA_UM = 50.0
+
+
+def _roughness(value: str) -> float:
+    """The number as a roughness in micrometres Ra, or 0 when it is not one (nothing over the coarsest grade is)."""
+    try:
+        ra = float(value)
+    except (TypeError, ValueError):
+        return 0.0
+    return ra if 0.0 < ra <= _COARSEST_RA_UM else 0.0
+
+
 def _extract_surface_finish(tb: dict[str, str], flat: str) -> tuple[float, float]:
-    raw = tb.get("finish", "")
+    """
+    The drawing's surface finish note as a roughness (micrometres Ra) with how sure the reading is; 0 when it states none.
+
+    A number is a roughness only where it can be one. The title block's finish cell often holds something else beside it or in its
+    place: a general tolerance ("ISO 2768-mH") was read as Ra 2768 and became the required roughness of every surface of a part
+    (2026-12-16). A standard's number is left out, and a number over the coarsest roughness grade is not taken.
+    """
+    # The finish cell, then the drawing's text: the first that states a roughness. The cell states one when it is a number by itself
+    # ("3.2", "1.6 µm") or marks it ("Ra 1.6"); a number among other words ("SEE NOTE 4") is not one.
+    raw = _STANDARD.sub(" ", tb.get("finish", ""))
     if raw and not _is_placeholder(raw):
-        m = re.search(r"(\d+(?:\.\d+)?)", raw)
-        if m:
-            return float(m.group(1)), 0.90
-    # Handles both "Ra 1.6" and "1.6um Ra" and "1.6 Ra" formats
-    m = re.search(
-        r"Ra\s*(\d+(?:\.\d+)?)|(\d+(?:\.\d+)?)\s*(?:µm|um|μm)?\s*Ra",
-        flat, re.I,
-    )
-    if m:
-        try:
-            return float(m.group(1) or m.group(2)), 0.90
-        except (ValueError, TypeError):
-            pass
-    return 0.0, 0.0
+        alone = re.fullmatch(r"\s*(\d+(?:\.\d+)?)\s*(?:µm|um|μm)?\s*", raw, re.I)
+        ra = _roughness(alone.group(1)) if alone else _marked_roughness(raw)
+        if ra > 0.0:
+            return ra, 0.90
+    ra = _marked_roughness(_STANDARD.sub(" ", flat))
+    return (ra, 0.90) if ra > 0.0 else (0.0, 0.0)
+
+
+def _marked_roughness(text: str) -> float:
+    """A roughness marked as one in the text: "Ra 1.6", "1.6um Ra", "1.6 Ra". 0 when there is none."""
+    m = re.search(r"Ra\s*(\d+(?:\.\d+)?)|(\d+(?:\.\d+)?)\s*(?:µm|um|μm)?\s*Ra", text, re.I)
+    return _roughness(m.group(1) or m.group(2)) if m else 0.0
 
 
 def _extract_coating(tb: dict[str, str], flat: str) -> str:

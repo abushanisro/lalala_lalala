@@ -11,7 +11,7 @@ import {
   asProcess,
   familyToProcessGroupLabel,
 } from '@/lib/features/process-group';
-import { firstStepHoldsUnclaimedFeatures, isMachiningTreeFamily, isStockStep, showsCatalogOperations, showsStepTextRows, wholePartLabel } from '@/lib/features/process-tree-family';
+import { firstStepHoldsUnclaimedFeatures, isMachiningTreeFamily, makesNoFeature, showsCatalogOperations, showsStepTextRows, wholePartLabel } from '@/lib/features/process-tree-family';
 import { moldedOperationRows } from '@/lib/features/molded-operation-rows';
 import { sheetMetalOperationNodes, type OperationTreeNode } from '@/lib/features/sheet-metal-operation-nodes';
 import { stepSetups } from '@/lib/features/step-setups';
@@ -264,8 +264,16 @@ export function buildProcessTree(
     const onClass = lines.filter((l) => l.machineClass === rec.machineClass);
     return onClass.length === 1 ? onClass[0] : undefined;
   };
+  // The features some step lists as its own: by their ids, by the instances its rows name, or as the features its catalog operation
+  // makes (featureOperations). A feature listed under its operation is not listed a second time under the part's first step.
   const claimedIds = new Set(
-    recs.flatMap((r, i) => (lineForRec(r, i)?.featureBreakdown ?? []).flatMap((b) => b.featureIds ?? [])),
+    recs.flatMap((r, i) => {
+      const line = lineForRec(r, i);
+      return [
+        ...(line?.featureBreakdown ?? []).flatMap((b) => [...(b.featureIds ?? []), ...(b.occurrenceRefs ?? []).map((o) => o.featureId)]),
+        ...(line?.featureOperations ?? []).flatMap((g) => g.instances.flatMap((x) => (x.featureId ? [x.featureId] : []))),
+      ];
+    }),
   );
 
   // An operation of a machining step that names no feature, instance or face (facing the stock, milling away the stock around the part,
@@ -356,9 +364,9 @@ export function buildProcessTree(
     return sheetMetalOperationNodes(idPrefix, operations).map(withMachine);
   };
 
-  // The part's first step, which holds the features no step claims: the first after the stock's own (a Stock Machining part's band saw
-  // cuts the stock to pieces and makes none of them).
-  const firstStepIdx = recs.findIndex((r, i) => !isStockStep(lineForRec(r, i)));
+  // The part's first step, which holds the features no step claims: the first that makes features (a Stock Machining part's band saw
+  // cuts the stock to pieces and makes none of them, and Part Setup clamps the part and cuts nothing).
+  const firstStepIdx = recs.findIndex((r, i) => !makesNoFeature(r, lineForRec(r, i)));
 
   const operations: ProcessTreeNode[] = recs.map((rec, opIdx) => {
     // Moulded-part geometry is PART-level: it belongs to the part's first
@@ -422,6 +430,28 @@ export function buildProcessTree(
           })),
         });
       });
+      // What the CAM generation estimated of this operation (inside corners left for a smaller tool or EDM) names the faces it is of:
+      // listed beside the features the programs cut, as it was beside their faces.
+      breakdown.forEach((b, i) => {
+        if (b.featureType !== 'cam_estimate' || (b.faceIds ?? []).length === 0) return;
+        featureNodes.push({
+          id: `machining_occ_${opIdx}_${i}`, kind: 'feature', label: stepRowLabel(b.name, rec.process), factory, machine,
+          faceOccurrences: [b.faceIds ?? []], attrs: rowTime(b.timeSec),
+        });
+      });
+      // A feature no operation of the route lists is said, once, under the first step that cuts: it is not put among that step's own.
+      if (opIdx === firstStepIdx && firstStepHoldsUnclaimedFeatures(family)) {
+        const unlisted = v2All.filter((f) => !claimedIds.has(f.id));
+        if (unlisted.length > 0) {
+          featureNodes.push({
+            id: `machining_unlisted_${opIdx}`, kind: 'feature', factory, machine,
+            label: `Listed by no operation ×${unlisted.reduce((n, f) => n + f.occurrences.length, 0)}`,
+            v2FeatureIds: unlisted.map((f) => f.id),
+            attrs: [{ name: 'Why', value: 'No operation of this route lists these features: its NC programs state none of their faces, and the reference catalog gives the machine no operation of the route for them.' }],
+            children: typeGroupNodes(`machining_type_${opIdx}`, unlisted, machine),
+          });
+        }
+      }
     } else if (isMachiningFamily) {
       if (breakdown.some((b) => (b.occurrenceRefs ?? []).length > 0 || (b.faceIds ?? []).length > 0)) {
         // One row per entry, highlighting exactly what it acts on: machined feature instances ("Reaming // SimpleHole (SimpleHole:3)"),

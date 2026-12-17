@@ -110,6 +110,7 @@ import { isSupersededPlasticCheck, isSupersededPlasticWarning } from '@/lib/dfm/
 import { isPlasticGraph } from '@/lib/plastic/recognised-features';
 import { PullDirectionControl } from '@/components/features/manufacturing-intelligence/PullDirectionControl';
 import { QuoteValidationNote } from '@/components/features/manufacturing-intelligence/QuoteValidationNote';
+import { RemovedOperations } from '@/components/features/manufacturing-intelligence/RemovedOperations';
 import { RightTabs } from '@/components/features/manufacturing-intelligence/RightTabs';
 import { SCENARIO_FIELD_CLASS } from '@/components/features/manufacturing-intelligence/scenario-field';
 import { ScenarioFactoryField } from '@/components/features/manufacturing-intelligence/ScenarioFactoryField';
@@ -167,7 +168,10 @@ import { CadEvidencePanel, type CadEvidence } from '@/components/features/proces
 import { ConciseNote } from '@/components/ui/concise-note';
 import { ArrowLeft, Maximize2, Minimize2, ChevronDown, ChevronRight, AlertCircle, GripVertical, GripHorizontal, Calculator, Loader2, Activity, Edit, X, Search, Database, XCircle, AlertTriangle, Info, CheckCircle2 } from '@/components/ui/icons';
 import { modelViewerMessage } from '@/lib/cad-uploads/model-viewer-message';
-import { DrawingModelPanel } from '@/components/features/workspace/DrawingModelPanel';
+import { FittedItemsNote } from '@/components/features/workspace/FittedItemsNote';
+import { ModelDrawingMismatch } from '@/components/features/workspace/ModelDrawingMismatch';
+import { PartFileButton } from '@/components/features/workspace/PartFileUpload';
+import { UploadModelPrompt } from '@/components/features/workspace/UploadModelPrompt';
 import { calculationOfLine, calculationOfRecord, calculatorChangedSince, NO_CALCULATION, seedOfCalculation, tracedLineOf, type LineCalculation } from '@/lib/calculators/calculator-run';
 import { additiveSectionTitle } from '@/lib/costing/additive-view';
 import { isHydroformingItem } from '@/lib/costing/hydroforming-view';
@@ -180,14 +184,16 @@ import { costedGrade, partProcessGroup, appliedRouteIsStale, lastApplyError, der
 import { IM_MACHINE_CLASSES, cuttingMachineClassesFromRoutes, cuttingMachineClassToRouteId, orderingWarnings } from '@/lib/features/route-machine-classes';
 import { type FeatureMetadata, severityClass, buildFeatureMetadata } from '@/lib/features/feature-metadata';
 import { Mark } from '@/components/ui/status-mark';
-import { costGeometryText } from '@/lib/api/drawing-models';
+import { costGeometryText, useGeometryState } from '@/lib/api/geometry-state';
 import { useApplyScenario, type AppliedScenarioState, type ScenarioApplicationResult } from '@/lib/api/hooks/useApplyScenario';
 import { useMachiningNeed } from '@/lib/api/hooks/useFeatureTolerances';
 import { useMHRPickerRows, useMHRRecord, useMHRRegions } from '@/lib/api/hooks/useMHR';
+import { useOperationRemoval } from '@/lib/api/hooks/useOperationRemoval';
 import { camPlanOf, partSetupSeconds } from '@/lib/cam/nc-programs';
 import { routeMachineDrift } from '@/lib/costing/applied-route';
 import { isMachineOwnLine, machineRuns, ownLineOfRuns } from '@/lib/costing/machine-runs';
 import { isMultiSpindleItem } from '@/lib/costing/multi-spindle-view';
+import { isEngineLine, removedOperationsOf } from '@/lib/costing/removed-operations';
 import { isRollFormingItem } from '@/lib/costing/roll-forming-view';
 import { isStockMachiningItem } from '@/lib/costing/stock-machining-view';
 import { isTwoModelPart } from '@/lib/costing/two-model-view';
@@ -385,15 +391,38 @@ function PanelHeader({
 // ── CostSummaryTab — eMithran-style with inline editing ─────────────────────
 
 function CostSummaryTab({
-  item, batchSize, appliedRouteId, factory = DEFAULT_FACTORY, fg, onShowEvidence, activeEvidenceLabel, addProcessRequest,
+  item, batchSize, appliedRouteId, factory = DEFAULT_FACTORY, fg, onShowEvidence, activeEvidenceLabel, addProcessRequest, onToolpath, onSelectHighlight,
 }: {
   addProcessRequest?: AddProcessRequest | null | undefined;
   item: BOMItem; batchSize: number | undefined; appliedRouteId?: string | null; factory?: string;
   fg?: FeatureGraph | null | undefined;
   onShowEvidence?: ((evidence: CadEvidence | null) => void) | undefined;
   activeEvidenceLabel?: string | null | undefined;
+  /** The page's 3D viewer: a cost line's own CAM operations play on it (the line's eye), and a line's faces are lit on it. */
+  onToolpath?: ((overlay: ToolpathOverlay | null) => void) | undefined;
+  onSelectHighlight?: ((node: FeatureNodeV2 | null) => void) | undefined;
 }) {
   const { data: cost, isLoading, dataUpdatedAt: costUpdatedAt } = useCostSummary(item.id, batchSize, factory);
+  // The cost line whose own CAM operations play on the model (its eye is on): one at a time, as there is one model.
+  const [camShownFor, setCamShownFor] = useState<string | null>(null);
+  // Faces of the model lit from a cost line: the faces an operation's program states it cuts (the viewer finds where they are).
+  const lightFaces = useCallback((faceSets: readonly (readonly number[])[], label: string) => {
+    const occurrences = faceSets.filter((f) => f.length > 0).map((face_ids) => ({ centroid: [0, 0, 0] as [number, number, number], face_ids: [...face_ids] }));
+    onSelectHighlight?.(occurrences.length > 0
+      ? { id: `hl-cam-${label}`, feature_type: label as FeatureNodeV2['feature_type'], occurrences, centroidFromFaces: true }
+      : null);
+  }, [onSelectHighlight]);
+  // The faces a cost line cuts: the faces its CAM operations state; where its programs state none (an operation planned from the
+  // part's shape), the faces of the features the line lists as its own.
+  const lineFaces = useCallback((line: { camTime?: { operations: { faceIds?: number[] }[] } | null; featureOperations?: { instances: { featureId: string | null; occurrenceIndex: number }[] }[] | null }): number[][] => {
+    const stated = (line.camTime?.operations ?? []).flatMap((o) => (o.faceIds?.length ? [o.faceIds] : []));
+    if (stated.length > 0) return stated;
+    const byId = new Map((fg?.feature_graph_v2?.features ?? []).map((f) => [f.id, f]));
+    return (line.featureOperations ?? []).flatMap((g) => g.instances.flatMap((x) => {
+      const faces = x.featureId ? byId.get(x.featureId)?.occurrences[x.occurrenceIndex]?.face_ids : undefined;
+      return faces?.length ? [faces] : [];
+    }));
+  }, [fg]);
   const { data: comparison } = useRouteComparison(item.id, batchSize, factory);
   const { data: existingProcRecords, isLoading: isLoadingProcRecords } = useProcessCosts({ bomItemId: item.id, isActive: true, enabled: !!item.id });
   // The caller never actually passes appliedRouteId (see <CostSummaryTab .../>
@@ -546,6 +575,9 @@ function CostSummaryTab({
   // that process, so the line's live cycle time is recomputed for it.
   const savedLineMachineOverride = useMachineOverride(item.id, factory);
   const deleteProcCost = useDeleteProcessCost();
+  // Removing an operation the engines wrote, and putting one back: kept with the part, so no later costing brings it back.
+  const operationRemoval = useOperationRemoval(item.id);
+  const removedOperations = removedOperationsOf(item.scenarioOverrides);
   const sortedStoredProcs = [...(existingProcRecords?.records ?? [])].sort((a: any, b: any) => (a.opNbr || 0) - (b.opNbr || 0));
 
   // There is no effect here that re-links saved process rows to the live rates: Apply Scenario rewrites every process row from the engine in one
@@ -847,7 +879,7 @@ function CostSummaryTab({
           <p className="text-xs text-muted-foreground mt-0.5">1 pc · batch {cost.batchSize}</p>
           {/* Where the geometry behind this saved cost came from, as recorded when it was applied */}
           {isScenarioReady && costedFrom && (
-            <p data-testid="cost-geometry" title={costedFrom.detail} className={cn('text-xs mt-0.5', costedFrom.attention ? 'text-amber-700 dark:text-amber-400' : 'text-muted-foreground')}>
+            <p data-testid="cost-geometry" title={costedFrom.detail} className="text-xs mt-0.5 text-muted-foreground">
               {costedFrom.text}
             </p>
           )}
@@ -1103,6 +1135,8 @@ function CostSummaryTab({
 
 
         const proc = row.proc;
+        // The saved line as its Remove button reads it.
+        const savedLine = row.proc as { id: string; operation?: string | null; notes?: string | null };
         // Live engine data for this row's machine class — feature breakdown
         // (cut path, pierces, bends...) and the ⭐/alternatives/"Why" picker are
         // computed from current geometry + MHR data regardless of whether this
@@ -1226,11 +1260,15 @@ function CostSummaryTab({
                 </button>
                 <button
                   type="button"
-                  onClick={() => { deleteProcCost.mutate(proc.id); }}
-                  className="px-1 flex items-center text-muted-foreground/30 hover:text-destructive transition-colors"
+                  // A line the engines wrote comes back with the next costing when it is only deleted: its removal is kept with the
+                  // part (useOperationRemoval). A line added by hand is deleted, as before.
+                  onClick={() => { if (isEngineLine(savedLine)) operationRemoval.mutate({ operation: savedLine.operation ?? '', excluded: true }); else deleteProcCost.mutate(savedLine.id); }}
+                  disabled={operationRemoval.isPending}
+                  className="px-1 flex items-center text-muted-foreground/30 hover:text-destructive transition-colors disabled:opacity-50"
                   title="Remove"
+                  aria-label={`Remove ${savedLine.operation ?? 'operation'}`}
                 >
-                  <X className="h-3.5 w-3.5" />
+                  {operationRemoval.isPending && operationRemoval.variables.operation === savedLine.operation ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <X className="h-3.5 w-3.5" />}
                 </button>
               </div>
             </div>
@@ -1243,7 +1281,11 @@ function CostSummaryTab({
                     phases its calculator gave (process_cost_records.cycle_phases). */}
                 {matchedEngineLine?.camTime ? (
                   // A milled line its CAM program times: the program's operations, in place of the cycle-time calculator.
-                  <CamTimePanel cam={matchedEngineLine.camTime} lineMin={matchedEngineLine.cycleTimeMin} />
+                  <CamTimePanel cam={matchedEngineLine.camTime} lineMin={matchedEngineLine.cycleTimeMin} view={{
+                    itemId: item.id, route: { machines: cost.setupsByMachine ?? null, plan: camPlanOf(cost.setupsByMachine) },
+                    shown: camShownFor === String((proc as { id: string | number }).id), onToolpath,
+                    onFaces: (faceIds, label) => { lightFaces(faceIds ? [faceIds] : [], label); },
+                  }} />
                 ) : matchedEngineLine?.calculationTrace && cycleFields(matchedEngineLine.calculationTrace) ? (
                   <CycleCalculator trace={matchedEngineLine.calculationTrace} bomItemId={item.id} calculator={matchedEngineLine.calculatorName ?? null} />
                 ) : savedCalculation?.calculatorRun && cycleFields(savedCalculation.calculatorRun.trace) ? (
@@ -1347,6 +1389,28 @@ function CostSummaryTab({
                 <div className="flex items-baseline justify-between gap-2 min-w-0">
                   <div className="flex items-center gap-1 min-w-0">
                     <span className="text-xs text-muted-foreground truncate min-w-0">Cycle Time</span>
+                    {/* A line its CAM programs time has no calculator behind its cycle: the button plays the line's own CAM operations
+                        on the model and lights the faces they cut (user decision 2026-12-17). Any other line opens its calculator. */}
+                    {matchedEngineLine?.camTime?.operations.some((o) => o.place !== undefined) ? (() => {
+                      const key = String((proc as { id: string | number }).id);
+                      const on = camShownFor === key;
+                      const name = matchedEngineLine.process;
+                      return (
+                        <button
+                          type="button"
+                          aria-pressed={on}
+                          aria-label={on ? `Stop showing ${name} on the model` : `Play ${name} on the model`}
+                          title={on ? 'Stop showing on the model' : "Play this operation's CAM on the model"}
+                          onClick={() => {
+                            setCamShownFor(on ? null : key);
+                            lightFaces(on ? [] : lineFaces(matchedEngineLine), name);
+                          }}
+                          className={`transition-colors shrink-0 ${on ? 'text-primary' : 'text-muted-foreground/40 hover:text-primary'}`}
+                        >
+                          <Calculator className="h-3 w-3" />
+                        </button>
+                      );
+                    })() : (
                     <button
                       type="button"
                       onClick={() => {
@@ -1384,6 +1448,7 @@ function CostSummaryTab({
                     >
                       <Calculator className="h-3 w-3" />
                     </button>
+                    )}
                   </div>
                   <span className="text-xs tabular-nums text-foreground shrink-0">{cycleMin ?? '—'}</span>
                 </div>
@@ -1573,6 +1638,12 @@ function CostSummaryTab({
           )];
         });
       })()}
+      {/* What a person removed from this part's cost: left out of every costing until put back. */}
+      <RemovedOperations
+        operations={removedOperations}
+        busy={operationRemoval.isPending ? operationRemoval.variables.operation : null}
+        onRestore={(operation) => { operationRemoval.mutate({ operation, excluded: false }); }}
+      />
 
       {/* Processes the live engine computed for this route but could never
           persist — physicsGap set (findRouteDataGaps/engine-kernel.ts blocks
@@ -7096,7 +7167,8 @@ function AnalysisTabsPanel({
         {tab === 'design_guidance' && guidance}
 
         {tab === 'cost' && (
-          <CostSummaryTab item={item} batchSize={batchSize} factory={factory} fg={fg} onShowEvidence={onShowEvidence} activeEvidenceLabel={activeEvidenceLabel} addProcessRequest={addProcessRequest} />
+          <CostSummaryTab item={item} batchSize={batchSize} factory={factory} fg={fg} onShowEvidence={onShowEvidence} activeEvidenceLabel={activeEvidenceLabel} addProcessRequest={addProcessRequest}
+            onToolpath={onToolpath} onSelectHighlight={onSelectHighlight} />
         )}
 
 
@@ -7921,12 +7993,13 @@ export default function ManufacturingIntelligencePage() {
   const [file3dUrlError, setFile3dUrlError] = useState<string | null>(null);
   const [file3dUrlRetryToken, setFile3dUrlRetryToken] = useState(0);
   const [file2dUrl, setFile2dUrl] = useState<string | null>(null);
-  const [chosenViewerTab, setViewerTab] = useState<'3d' | '2d'>('3d');
-  // A part with only its 2D drawing has no 3D model of its own. A PDF drawing has the solid built from its printed sizes on the 3D tab
-  // (DrawingModelPanel: its build, what an engineer must check, its approval); a picture of a drawing has none: the viewer shows it alone.
+  const [chosenViewerTab, setViewerTab] = useState<'3d' | '2d' | null>(null);
+  // A part with only its 2D drawing has no 3D model, and none is made from the drawing: the viewer opens on the drawing, and its 3D
+  // view offers to upload the part's own model (UploadModelPrompt).
   const drawingOnly = !!item && !item.file3dPath && !!item.file2dPath && item.itemType === 'child_part';
-  const drawingOnlyPdf = drawingOnly && /\.pdf$/i.test(item.file2dPath ?? '');
-  const viewerTab: '3d' | '2d' = drawingOnly && !drawingOnlyPdf ? '2d' : chosenViewerTab;
+  const viewerTab: '3d' | '2d' = chosenViewerTab ?? (drawingOnly ? '2d' : '3d');
+  // Whether the part's model and drawing are the same size: said over the viewer when they are not (ModelDrawingMismatch).
+  const { data: partGeometry } = useGeometryState(item?.id);
   const [file2dFailed, setFile2dFailed] = useState(false);
   // The drawing is downloaded only once someone looks at it (the 2D tab, or at
   // once when there is no 3D model to show instead), then kept for this item
@@ -8961,7 +9034,7 @@ export default function ManufacturingIntelligencePage() {
 
       {/* The analysis starts by itself: this says where it stands */}
       <AnalysisStatusChip itemId={item.id} />
-      {/* Where the part's geometry comes from: its CAD model, a model built from its drawing, or the drawing alone */}
+      {/* Where the part's geometry comes from: its CAD model, or the drawing alone */}
       <GeometryStateChip itemId={item.id} />
 
       {isInjectionMolded && (
@@ -9004,6 +9077,10 @@ export default function ManufacturingIntelligencePage() {
     const path = treePathForFeature(tree, featuresOfHighlight(node, fg?.feature_graph_v2?.features));
     setSelectedNodeId(path?.at(-1) ?? null);
     if (path) setExpandedNodes((prev) => new Set([...prev, ...path.slice(0, -1)]));
+    // What a card asks to light replaces what a tree row lit before. A row's own visual has first place on the model
+    // (highlightOccurrences), so left standing it kept the model on the row clicked earlier, and the card's highlight was never seen.
+    setOperationVisual(null);
+    setVizLabel(null);
     setSelectedDirectV2Feature(node);
     setSelectedOccurrenceIndex(null);
   };
@@ -9197,8 +9274,12 @@ export default function ManufacturingIntelligencePage() {
                             : (item.file2dPath?.split('/').pop() ?? '').replace(/^\d+_/, '').replace(/_/g, ' ')}
                         </span>
                         {facesInNoFeatureToggle}
+                        {/* The file shown can be replaced where it is looked at: the part is read, analysed and costed again from it. */}
+                        {viewerTab === '3d'
+                          ? (item.file3dPath && <PartFileButton itemId={item.id} kind="model" has size="sm" variant="ghost" label="Replace" />)
+                          : (item.file2dPath && <PartFileButton itemId={item.id} kind="drawing" has size="sm" variant="ghost" label="Replace" />)}
                         {/* 3D / 2D tab pills — right-aligned, only shown when the part has both a 3D model and a 2D drawing */}
-                        {item.file2dPath && (!drawingOnly || drawingOnlyPdf) && (
+                        {item.file2dPath && (
                           <div className="flex items-center gap-0.5 shrink-0">
                             <button
                               type="button"
@@ -9226,6 +9307,8 @@ export default function ManufacturingIntelligencePage() {
                         )}
                       </div>
                     </PanelHeader>
+                    <ModelDrawingMismatch itemId={item.id} geometry={partGeometry} />
+                    <FittedItemsNote featureGraph={item.featureGraph} />
                     {facesInNoFeatureHint}
                     <div className="relative flex-1 overflow-hidden min-h-0 bg-muted/10 [&>div]:min-h-0">
                       {viewerTab === '3d' ? (
@@ -9273,8 +9356,8 @@ export default function ManufacturingIntelligencePage() {
                             flatPatternPierceCount={item.pierceCount}
                             flatPatternAreaMm2={item.flatPatternAreaMm2}
                           />
-                        ) : drawingOnlyPdf ? (
-                          <DrawingModelPanel item={item} />
+                        ) : drawingOnly ? (
+                          <UploadModelPrompt itemId={item.id} />
                         ) : !item.file3dPath && item.itemType !== 'child_part' ? (
                           // An assembly has no model of its own: it is shown from the models of its parts, with explode and selection.
                           <AssemblyViewer bomId={item.bomId} assemblyId={item.id} highlightedIds={componentIdsUnder(selectedNodeId ? findNode(tree, selectedNodeId) : null)} onPickPart={(itemIds) => { const row = findComponentNode(tree, itemIds); if (row) handleTreeSelect(row); }} />

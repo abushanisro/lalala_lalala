@@ -552,10 +552,14 @@ export interface ProcessLineCost {
     /**
      * `operation`: the machining catalog's operation it is, as its planner states it (costing/cam/cam-time.ts CAM_CATALOG_OPERATIONS);
      * `faceIds`: the model's faces it cuts, where the planner states them. Absent for a program that states neither.
+     * `place`: its place among the operations of its kept program (`program`), from 0. `setup`: on a mill that cuts the part in
+     * setups, the setup it runs in (from 1) and its place among that setup's operations in the order they run. Together they say
+     * which timed operation it is, so the page can play it on the model. Absent on a line no kept program times (a grinder's passes).
      */
     operations: Array<{
       name: string; program: string; timeSec: number; holes: number;
       operation?: string; faceIds?: number[];
+      place?: number; setup?: { number: number; index: number };
     }>;
     /** The calculators' time for the same line, for comparison (min); null when they had none. */
     calculatorMin: number | null;

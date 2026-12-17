@@ -143,6 +143,13 @@ export interface CamOperation {
   operation?: CamCatalogOperation | null;
   /** The model's faces it cuts, where its planner states them (a hole's wall, a 3D surface, an edge); empty otherwise. */
   faceIds?: number[];
+  /** Its place among its own program's operations, from 0: with `program`, which operation of which kept program it is. */
+  place: number;
+  /**
+   * Where it runs on a mill that cuts the part in setups (camTimeOn): the setup, from 1, and its place among the operations of that
+   * setup's one program, in the order they run. Absent for a program run by itself (the shop's own, a lathe's).
+   */
+  setup?: { number: number; index: number };
 }
 
 /**
@@ -321,7 +328,7 @@ export function camTimeOf(rows: readonly StoredNcProgram[]): CamTime | null {
       const timeSec = seconds(o.total_s);
       inOps += timeSec;
       operations.push({
-        name, program: p.file_name, line, timeSec, holes: Math.max(0, Math.round(Number(o.holes) || 0)),
+        name, program: p.file_name, place: at, line, timeSec, holes: Math.max(0, Math.round(Number(o.holes) || 0)),
         ...(said ? { operation: said.operation, faceIds: said.faceIds } : {}),
       });
       if (line === 'tap') tapSec += timeSec;
@@ -370,8 +377,26 @@ export function camTimeOn(rows: readonly StoredNcProgram[], machineId: string): 
   // An uploaded program the machine does not read completely is not a time to cost by: the part stays on its own machine's time.
   if (on?.programs.join('\n') !== base.programs.join('\n')) return null;
   const held = timed.some(({ t }) => t.spindleHeld);
+  // Where each operation runs in the machine's setups: its side's setup, and its place in that setup's program (kept with the setup's
+  // first side as `run`: the side and the place in it of each operation, in the order they run).
+  const setupOf = new Map<string, number>();
+  const runIndex = new Map<string, number>();
+  for (const { r, t } of timed) {
+    if (!t.setup) continue;
+    setupOf.set(r.file_name, t.setup.number);
+    const program = t.setup.program;
+    program?.run.forEach(([side, place], index) => {
+      runIndex.set(`${program.sides[side] ?? ''}#${String(place)}`, index);
+    });
+  }
+  const located = on.operations.map((o): CamOperation => {
+    const number = setupOf.get(o.program);
+    const index = runIndex.get(`${o.program}#${String(o.place)}`);
+    return number !== undefined && index !== undefined ? { ...o, setup: { number, index } } : o;
+  });
   return {
     ...on,
+    operations: located,
     skipped: base.skipped,
     notes: [...on.notes, ...(held ? [`spindle speeds above ${on.machineName ?? 'the machine'}'s top speed are run at it, their feeds slowed in proportion`] : [])],
   };
@@ -422,6 +447,8 @@ export interface LatheCamOperation {
   /** The line it times; null: an operation no lathe line of the engine is (its time is named, not used). */
   line: LatheCamLine | null;
   timeSec: number;
+  /** Its place among its own program's operations, from 0 (CamOperation.place). */
+  place: number;
 }
 
 export interface LatheCamTime {
@@ -468,12 +495,12 @@ export function latheCamTimeOf(rows: readonly StoredNcProgram[]): LatheCamTime |
     let inOps = 0;
     let first: LatheCamLine | null = null;
     const liveTool = LIVE_TOOL_PROGRAM.test(result.generated?.setup ?? '');
-    for (const o of result.operations ?? []) {
+    for (const [place, o] of (result.operations ?? []).entries()) {
       const name = (o.label ?? '').trim() || (o.tool ? `Tool ${o.tool}` : 'Operation');
       const line = latheLineOf(name, liveTool);
       const timeSec = seconds(o.total_s);
       inOps += timeSec;
-      operations.push({ name, program: p.file_name, line, timeSec });
+      operations.push({ name, program: p.file_name, place, line, timeSec });
       if (line) {
         add(line, timeSec);
         first ??= line;
