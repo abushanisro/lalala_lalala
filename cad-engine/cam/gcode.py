@@ -13,6 +13,9 @@ What is read
   spindle        M3 M4 M5 and S
   drilling       G81 G82 G83 G73 G84 G74 G85 G86 G89 (G76 G87 G88 timed as G85-like), G98 / G99 return level, R Q P, G80
   comments       ( ... ) and ; ... : kept, to name the operations
+  work plane     G68.2 P3 (the plane by two vectors) with G53.1, and G69: a 3+2 program cuts each side of the part in that side's own
+                 plane. The table's turn to a plane is an event (index); the plane's place on the part is read from the
+                 (MODEL FRAME ...) comment our own programs carry on the call, so the path can be drawn on the model.
 
 What is not read, and said so (the program's time is then incomplete, never guessed)
   subprograms (M98, M99, G65), macro variables (#), lathe roughing and threading cycles (G70-G76 on a lathe, G92 threading)
@@ -50,11 +53,14 @@ class Move:
     sweep: Optional[float] = None
     # The spindle speed the move is cut at (rpm; at the move's end on a lathe at constant surface speed), None for a rapid or no S.
     rpm: Optional[float] = None
+    # The work plane the move is in: its place in Program.planes (0, the program's own, where it never calls another).
+    plane: int = 0
 
 
 @dataclass
 class Event:
-    """Something the machine does that is not a move: dwell (seconds), tool_change, spindle_start, spindle_stop, stop."""
+    """Something the machine does that is not a move: dwell (seconds), tool_change, spindle_start, spindle_stop, stop, and index
+    (the table's turn to another work plane)."""
     kind: str
     line: int
     seconds: float = 0.0
@@ -80,6 +86,9 @@ class Program:
     blocks: int = 0
     warnings: Dict[str, Dict[str, object]] = field(default_factory=dict)
     holes: int = 0
+    # The work planes the program cuts in, each as its model frame (plane_frame) or None where it states none: the program's own
+    # first (from its title line), then each plane it turns to, in the order it does.
+    planes: List[Optional[Tuple[float, ...]]] = field(default_factory=lambda: [None])
 
     def warn(self, code: str, line: int, text: str) -> None:
         w = self.warnings.setdefault(code, {"code": code, "count": 0, "first_line": line, "text": text})
@@ -92,6 +101,51 @@ UNREAD_MOTION = {
     "macro": "a macro variable (#): the value is computed on the control",
     "lathe_cycle": "a lathe roughing or threading cycle (G70-G76, G92): its passes are computed on the control",
 }
+
+
+_FRAME = re.compile(r"MODEL FRAME((?:\s+[-+]?\d+(?:\.\d*)?(?:[eE][-+]?\d+)?){12})")
+_PLANE_CALL = re.compile(r"G(?:68\.2|53\.1|69)(?![\d.])")
+# A G68.2 line's own values: the plane's zero (X Y Z), its vectors or angles (I J K R) and which way it is stated (P Q). G53.1 may
+# carry a P (which of two ways the table turns to the plane).
+_PLANE_VALUE = {"G68.2": re.compile(r"[XYZIJKPQR]\s*[-+]?(?:\d+\.?\d*|\.\d+)"), "G53.1": re.compile(r"P\s*[-+]?(?:\d+\.?\d*|\.\d+)")}
+
+
+def _without_plane_call(line: str) -> str:
+    """A line without its work-plane call: the call's word and the values that are the call's own. What else the line says stays
+    (a safety line's G20, G80 and G90 beside its G69), to be read as on any other line."""
+    upper = line.upper()
+    for word, values in _PLANE_VALUE.items():
+        if word in upper:
+            upper = values.sub(" ", upper)
+    return _PLANE_CALL.sub(" ", upper).strip()
+
+
+def plane_frame(comments: List[str]) -> Optional[Tuple[float, ...]]:
+    """A work plane's model frame from a line's comments: twelve numbers, the plane's zero in the model then its X, Y and Z axes
+    in the model (cam/generate.py Frame.comment writes them). None where the line carries none."""
+    for c in comments:
+        m = _FRAME.search(c)
+        if m:
+            return tuple(float(v) for v in m.group(1).split())
+    return None
+
+
+def frame_to_model(frame: Tuple[float, ...], p: Tuple[float, float, float]) -> Tuple[float, float, float]:
+    """A point of a work plane, in the model."""
+    o, a = frame[:3], frame[3:]
+    return tuple(o[k] + p[0] * a[k] + p[1] * a[3 + k] + p[2] * a[6 + k] for k in range(3))     # type: ignore[return-value]
+
+
+def frame_to_local(frame: Tuple[float, ...], p: Tuple[float, float, float]) -> Tuple[float, float, float]:
+    """A point of the model, in a work plane."""
+    o, a = frame[:3], frame[3:]
+    d = (p[0] - o[0], p[1] - o[1], p[2] - o[2])
+    return tuple(d[0] * a[3 * r] + d[1] * a[3 * r + 1] + d[2] * a[3 * r + 2] for r in range(3))  # type: ignore[return-value]
+
+
+def same_tilt(a: Tuple[float, ...], b: Tuple[float, ...], tol: float = 1e-6) -> bool:
+    """Two work planes the table stands the same way for: their axes are the same (only their zero differs)."""
+    return all(abs(x - y) <= tol for x, y in zip(a[3:], b[3:]))
 
 
 def _unit(v: Tuple[float, float, float]) -> Tuple[float, float, float]:
@@ -120,6 +174,8 @@ class _State:
         self.cycle_z: Optional[float] = None
         self.cycle_q: Optional[float] = None
         self.cycle_p: float = 0.0
+        self.work_plane = 0              # the work plane the tool is in (Program.planes)
+        self.called: Optional[Tuple[float, ...]] = None     # a plane called by G68.2, until G53.1 turns the table to it
 
 
 LIVE_TOOL_TITLE = "LIVE TOOL"      # a lathe's program whose title starts so is its live tools' work (cam/turning.py live_tool_work)
@@ -164,6 +220,24 @@ def parse(text: str, kind: str = "mill", peck_clearance_mm: float = 0.5, tapping
         if op_index < 0:
             start_operation(line)
 
+    def turn_to(frame: Optional[Tuple[float, ...]], line: int) -> None:
+        """The table turns to a work plane. The tool is where it was on the part, now read in the new plane's own coordinates
+        (so the move that follows is as long as it is on the part). A plane the table already stands for (the same axes, another
+        zero) takes no turn. A call that states no plane (another post's G68.2) is a turn we cannot place: counted, not drawn."""
+        was = prog.planes[s.work_plane]
+        if frame is None:
+            ensure_operation(line)
+            prog.steps.append(Event("index", line, 0.0, op_index))
+            prog.warn("work_plane", line, "a tilted work plane (G68.2) with no model frame: its turn is timed, its path is not placed on the model")
+            return
+        if was is not None:
+            s.pos = list(frame_to_local(frame, frame_to_model(was, (s.pos[0], s.pos[1], s.pos[2]))))
+        prog.planes.append(frame)
+        s.work_plane = len(prog.planes) - 1
+        if was is None or not same_tilt(was, frame):
+            ensure_operation(line)
+            prog.steps.append(Event("index", line, 0.0, op_index))
+
     def feed_mm_min(x_radius: float) -> Optional[float]:
         if s.feed is None:
             return None
@@ -196,7 +270,7 @@ def parse(text: str, kind: str = "mill", peck_clearance_mm: float = 0.5, tapping
             ensure_operation(line)
             d = _unit(delta)
             prog.steps.append(Move(kind_, start, tuple(end), length, feed, line, d, d, None, op_index,
-                                   rpm=None if kind_ == "rapid" else spindle_rpm(end[0])))
+                                   rpm=None if kind_ == "rapid" else spindle_rpm(end[0]), plane=s.work_plane))
         s.pos = list(end)
 
     def add_arc(clockwise: bool, end: List[float], words: Dict[str, float], line: int, feed: Optional[float]) -> None:
@@ -248,7 +322,7 @@ def parse(text: str, kind: str = "mill", peck_clearance_mm: float = 0.5, tapping
             return _unit((t[0], t[1], t[2]))
 
         prog.steps.append(Move("arc", tuple(start), tuple(end), length, feed, line, tangent(a0), tangent(a0 + sweep), radius, op_index,
-                               (ca, cb), (a, b, h), sweep, spindle_rpm(end[0])))
+                               (ca, cb), (a, b, h), sweep, spindle_rpm(end[0]), plane=s.work_plane))
         s.pos = list(end)
 
     def drill_cycle(code: int, x: float, y: float, words: Dict[str, float], line: int, feed: Optional[float]) -> None:
@@ -306,8 +380,25 @@ def parse(text: str, kind: str = "mill", peck_clearance_mm: float = 0.5, tapping
         if ";" in line:
             comments.append(line.split(";", 1)[1])
             line = line.split(";", 1)[0]
-        # A program-number line's comments are the program's title, not an operation's name.
-        if not re.match(r"^O\d", line.strip().upper()):
+        # A program-number line's comments are the program's title, not an operation's name: where it carries the program's model
+        # frame, that is the plane the program starts in.
+        if re.match(r"^O\d", line.strip().upper()):
+            prog.planes[0] = plane_frame(comments)
+        # A work-plane call (G68.2, G53.1, G69) is no move, and its comments name the plane, not an operation. G68.2 states the
+        # plane (its X Y Z I J K are the plane's, not a position to go to); G53.1 turns the table to it. Only the call is taken
+        # out of the line: a post's safety line holds G69 beside the units and the modes, and those are read as ever.
+        elif _PLANE_CALL.search(line.upper()):
+            upper = line.upper()
+            if "G68.2" in upper:
+                s.called = plane_frame(comments) or s.called
+            if "G53.1" in upper:
+                turn_to(s.called, n)
+                s.called = None
+            line = _without_plane_call(line)
+            if not line:
+                prog.blocks += 1
+                continue
+        else:
             pending_comments.extend(c.strip() for c in comments if c.strip())
         code = line.upper().strip()
         if code.startswith("/"):

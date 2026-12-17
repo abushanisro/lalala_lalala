@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { allSetups, assumedValues, camPlanOf, type CamSetupPlan, setupGroups, workPlaneName, partSetupSeconds, formatSeconds, generatedTotal, isCurrentGenerated, isGeneratedProgram, joinToolpaths, machineOverCam, type NcProgram, operationColour, programOnRoute, toViewer, toolAt, type Toolpath } from '@/lib/cam/nc-programs';
+import { allSetups, assumedValues, camPlanOf, type CamSetupPlan, isSetup, type NcSetup, setupJobs, setupTitle, workPlaneName, partSetupSeconds, formatSeconds, generatedTotal, isCurrentGenerated, isGeneratedProgram, joinToolpaths, machineOverCam, type NcProgram, operationColour, programOnRoute, toViewer, toolAt, type Toolpath } from '@/lib/cam/nc-programs';
 
 describe('an NC program on the part page', () => {
   it('times read as people read them', () => {
@@ -245,36 +245,61 @@ describe('all the generated setups as one job', () => {
     expect(toolAt(joined ?? { runs: [] }, 155)?.position[0]).toBeCloseTo(10.5);
   });
 
-  // The programs by the setups of the machine's plan (the cost summary's setupsByMachine[].plan).
+  // The machine's setups as the server gives them: each the one program the machine runs in that clamping, shown as a program is.
   const third = program(3, [op(0, '3', 10)], [3]);
   const plan: CamSetupPlan = {
     from: 'cam', basis: '3 sides to cut', assumed: null, maxTiltDeg: 120,
     setups: [{ sides: 2, oblique: false, programs: ['model-setup-1.nc', 'model-setup-3.nc'] }, { sides: 1, oblique: true, programs: ['model-setup-2.nc'] }],
   };
+  const setup = (number: number, ops: ReturnType<typeof op>[], sides: string[], indexS: number): NcSetup => {
+    const base = program(number, ops.map((o, at) => ({ ...o, index: at })), [1, 2, 3]);
+    return {
+      ...base, id: `setup-${number.toString()}`, fileName: `setup-${number.toString()}-of-2.nc`, number, of: 2,
+      sides: sides.map((name, at) => ({ programId: `p${at.toString()}`, fileName: `model-setup-${at.toString()}.nc`, name })),
+      result: { ...base.result, totalS: base.result.totalS + indexS, indexS, counts: { ...base.result.counts, tableTurns: sides.length - 1 } },
+    };
+  };
+  // Setup 1 cuts two sides (the table turns once, 2 s); setup 2 cuts one.
+  const one = setup(1, [op(0, '1', 60), op(1, '3', 10), op(2, '2', 80)], ['TOP', 'SIDE +X'], 2);
+  const two = setup(2, [op(0, '2', 20), op(1, '3', 40)], ['BOTTOM, FLIPPED'], 0);
 
-  it('groups the programs by setup, each setup its work planes as one job', () => {
-    const groups = setupGroups([second, third, first], plan);
-    expect(groups?.map((g) => [g.index, g.oblique, g.job.setups.map((e) => e.program.id)])).toEqual([[1, false, ['p1', 'p3']], [2, true, ['p2']]]);
-    // A setup's values are its work planes' together, its operations numbered on within the setup.
-    expect(groups?.[0]?.job.result.totalS).toBe(150);
-    expect(groups?.[0]?.job.result.operations.map((o) => [o.index, o.setup])).toEqual([[0, 'SETUP 1'], [1, 'SETUP 1'], [2, 'SETUP 3']]);
-    expect(groups?.[0]?.job.result.generated?.tools.map((t) => t.number)).toEqual([1, 2, 3]);
-    // Played alone, a setup's toolpaths are joined with its own operation numbers.
-    const job = groups?.[0]?.job;
+  it('lists the machine\'s setups in the order they are run, each its own program as one job', () => {
+    const groups = setupJobs([two, one], plan);
+    expect(groups.map((g) => [g.id, g.index, g.sides, g.oblique])).toEqual([['setup-1', 1, 2, false], ['setup-2', 2, 1, true]]);
+    // A setup's values are its program's own, as the engine timed it: nothing is added up from its sides.
+    expect(groups[0]?.job.result).toBe(one.result);
+    expect(groups[0]?.job.setups.map((e) => [e.program.id, e.title])).toEqual([['setup-1', 'Setup 1 of 2']]);
+    // Played alone, a setup's path names its operations by their place in its own program.
+    const job = groups[0]?.job;
     if (!job) throw new Error('no setup');
-    const joined = joinToolpaths(job.setups.map((e, i) => ({ toolpath: path(i === 0 ? 140 : 10, [0, 0, 1], i * 10), ops: e.ops })), job.result.operations);
-    expect(joined?.totalS).toBe(150);
-    // The first work plane's two operations, then the second work plane's one, numbered on.
-    expect(joined?.runs.slice(0, 3).map((r) => r.op)).toEqual([0, 1, 2]);
-    expect(joined?.runs[2]?.tStart).toBe(140);
+    const joined = joinToolpaths(job.setups.map((e) => ({ toolpath: path(152, [0, 0, 1], 0), ops: e.ops })), job.result.operations);
+    expect(joined?.totalS).toBe(152);
+    expect(joined?.runs.map((r) => r.op)).toEqual([0, 1]);
+    expect(joined?.operations.map((o) => o.setup)).toEqual([undefined, undefined, undefined]);
   });
 
-  it('is not grouped without a plan from the programs, or by a plan that does not hold exactly the programs kept', () => {
-    expect(setupGroups([first, second, third], null)).toBeNull();
-    expect(setupGroups([first, second, third], { ...plan, from: 'features' })).toBeNull();
-    expect(setupGroups([first, second], plan)).toBeNull();                                   // the plan names a program that is gone
-    expect(setupGroups([first, second, third, program(4, [op(0, '1', 5)], [1])], plan)).toBeNull(); // a program the plan does not name
-    expect(setupGroups([first, second, third], { ...plan, setups: [{ sides: 3, oblique: false, programs: ['model-setup-1.nc', 'model-setup-1.nc', 'model-setup-2.nc'] }] })).toBeNull();
+  it('reads which setups stand on an angle fixture from the cost\'s plan only when it is of as many setups', () => {
+    expect(setupJobs([one, two], null).map((g) => g.oblique)).toEqual([false, false]);
+    expect(setupJobs([one, two], { ...plan, setups: plan.setups.slice(1) }).map((g) => g.oblique)).toEqual([false, false]);
+    expect(setupJobs([], plan)).toEqual([]);
+  });
+
+  it('adds the setups up as one job: each named by its number, the table\'s turns counted and timed', () => {
+    const all = allSetups([two, one]);
+    expect(all?.setups.map((e) => e.title)).toEqual(['Setup 1 of 2', 'Setup 2 of 2']);
+    expect(all?.result.totalS).toBe(212);
+    expect(all?.result.indexS).toBe(2);
+    expect(all?.result.counts.tableTurns).toBe(1);
+    expect(all?.result.operations.map((o) => [o.index, o.setup])).toEqual([[0, 'Setup 1 of 2'], [1, 'Setup 1 of 2'], [2, 'Setup 1 of 2'], [3, 'Setup 2 of 2'], [4, 'Setup 2 of 2']]);
+    expect(isSetup(one)).toBe(true);
+    expect(isSetup(first)).toBe(false);
+    expect(setupTitle(3, 4)).toBe('Setup 3 of 4');
+  });
+
+  it('says nothing of the table\'s turns for programs that are timed by themselves', () => {
+    const all = allSetups([second, first, third]);
+    expect(all?.result).not.toHaveProperty('indexS');
+    expect(all?.result.counts).not.toHaveProperty('tableTurns');
   });
 
   it('finds the plan made from the programs among a route\'s machines, and names a work plane without its program number', () => {

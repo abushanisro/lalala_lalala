@@ -418,6 +418,177 @@ describe('a part\'s programs re-timed on each mill its routes are priced on (tim
   });
 });
 
+describe("a milled part's planned sides timed in each machine's own setups", () => {
+  const FIVE_ID = '55555555-5555-4555-8555-555555555555';
+  const THREE_ID = '33333333-3333-4333-8333-333333333333';
+  const FIVE = { id: FIVE_ID, machine_name: 'Test 5 Axis Mill', machine_class: '5_axis_mill', location: 'India', specs: { rapid_traverse_mm_per_min: 30000, index_time_s: 1.1, max_tilt_angle_deg: 120 } };
+  const THREE = { id: THREE_ID, machine_name: 'Test 3 Axis Mill', machine_class: '3_axis_mill', location: 'India', specs: { rapid_traverse_mm_per_min: 24000, index_time_s: 2 } };
+  // A made-up block planned from its top, its bottom and one side: two operations a side.
+  const AXES: [string, string, number[]][] = [['TOP', 'top', [0, 0, 1]], ['BOTTOM, FLIPPED', 'bottom', [0, 0, -1]], ['SIDE +X', 'side +X', [1, 0, 0]]];
+  const side = (at: number, byMachine?: Record<string, unknown>) => ({
+    id: `p-${String(at + 1)}`, file_name: `${GENERATED_PREFIX}${String(at + 1)}-side.nc`, kind: 'mill', storage_path: `stored/side-${String(at + 1)}.nc`,
+    created_at: `2026-12-17T00:00:0${String(at)}Z`, machine: { name: 'Planning Mill' },
+    result: {
+      total_s: 200, complete: true, operations: [{ label: 'ROUGH', tool: '1', total_s: 100 }, { label: 'DRILL D8', tool: '3', total_s: 100 }],
+      generated: {
+        version: 'cam-gen-22', setup: `SETUP ${String(at + 1)} - ${AXES[at]![0]}`, frame: AXES[at]![1], axis: AXES[at]![2], setupIndex: at + 1,
+        operations: [{ operation: 'Rough Milling', faces: [] }, { operation: 'Drilling', faces: [at] }], tools: [{ number: 1, kind: 'end' }, { number: 3, kind: 'drill' }],
+      },
+      ...(byMachine ? { byMachine } : {}),
+    },
+  });
+  type Kept = { result: { byMachine?: Record<string, { fingerprint: string; total_s: number; setup?: { number: number; of: number; program?: { sides: string[]; run: number[][] } }; operations: { total_s: number }[] }> } };
+
+  /** The engine's answer to /cam/setup-times: each machine's setups as it was sent them, roughing every side then drilling every side, 60 s an operation. */
+  function setupTimes(form: unknown) {
+    const text = (form as { getBuffer: () => Buffer }).getBuffer().toString('latin1');
+    const machines = JSON.parse(/name="machines"\r\n\r\n(.*)\r\n/.exec(text)?.[1] ?? '[]') as { key: string; setups: number[][] }[];
+    return { data: { version: 'cam-setup-2', machines: Object.fromEntries(machines.map((m) => [m.key, { setups: m.setups.map((held, k) => {
+      const run = [0, 1].flatMap((index) => held.map((s) => ({ side: s, index })));
+      return {
+        name: `SETUP ${String(k + 1)} OF ${String(m.setups.length)}`, sides: held.map((index) => ({ index })), operations: run,
+        times: { total_s: 60 * run.length + 1, complete: true, warnings: [], counts: { tool_changes: 2, table_turns: run.length - 2 },
+          operations: run.map((from, r) => ({ index: r, label: from.index === 0 ? 'ROUGH' : 'DRILL D8', tool: from.index === 0 ? '1' : '3', total_s: 60, cutting_s: 40 })) },
+      };
+    }) }])) } };
+  }
+  function timer(rows: unknown[], machines: unknown[] = [FIVE, THREE], lines: unknown[] = [{ mhr_id: FIVE_ID, machine_class: '5_axis_mill', cycle_time: 10 }]) {
+    const writes: { table: string; op: string; value?: unknown }[] = [];
+    const files = { download: jest.fn((path: string) => Promise.resolve(Buffer.from(`(${path})`))) };
+    const byId = Object.fromEntries((machines as { id: string }[]).map((m) => [m.id, m]));
+    // mhr_records answers a list when several are asked for (timeOn) and the row asked for by id (the part's own machine).
+    const db = fakeDb({ bom_item_nc_programs: rows, mhr_records: machines, process_cost_records: lines }, writes);
+    const one = fakeDb({ bom_item_nc_programs: rows, mhr_records: { byId }, process_cost_records: lines }, writes);
+    const client = { from: (table: string) => {
+      const many = (db.getUserClient().from as (t: string) => Record<string, unknown>)(table);
+      if (table !== 'mhr_records') return many;
+      const single = (one.getUserClient().from as (t: string) => Record<string, unknown>)(table);
+      return { ...many, select: () => ({ ...many, in: () => many, eq: (c: string, v: unknown) => (single.eq as (c: string, v: unknown) => unknown)(c, v) }) };
+    } };
+    const bomItems = { findOne: jest.fn(() => Promise.resolve({ bomId: 'bom-1' })) };
+    return { svc: new NcProgramService(bomItems as never, files as never, { getUserClient: () => client, getPrivilegedClient: () => client } as never), writes, files, bomItems };
+  }
+
+  it('asks the engine once for every machine, each with its own setups, and keeps each side\'s time in its setup', async () => {
+    post.mockImplementation((_url: string, form: unknown) => Promise.resolve(setupTimes(form)));
+    const { svc, writes, files } = timer([side(0), side(1), side(2)]);
+    const rows = await svc.timeOn('item-1', 'token', [FIVE_ID, THREE_ID]) as unknown as Kept[];
+
+    expect(post).toHaveBeenCalledTimes(1);
+    const [url, form] = post.mock.calls[0] as [string, { getBuffer: () => Buffer }];
+    expect(url.endsWith('/cam/setup-times')).toBe(true);
+    const text = form.getBuffer().toString('latin1');
+    const sent = JSON.parse(/name="machines"\r\n\r\n(.*)\r\n/.exec(text)?.[1] ?? '[]') as { key: string; setups: number[][]; limits: { index_s: number } }[];
+    // The 5 axis mill reaches all three sides in one clamping; the 3 axis mill clamps once a side. Each turns its table in its own index time.
+    expect(sent.map((m) => [m.key, m.setups, m.limits.index_s])).toEqual([[FIVE_ID, [[0, 1, 2]], 1.1], [THREE_ID, [[0], [1], [2]], 2]]);
+    // What the planner states of each side's operations goes with the programs: the order is by stage, then by tool.
+    expect(JSON.parse(/name="stated"\r\n\r\n(.*)\r\n/.exec(text)?.[1] ?? '[]')).toHaveLength(3);
+    expect(files.download).toHaveBeenCalledTimes(3);
+
+    const five = rows.map((r) => r.result.byMachine![FIVE_ID]!);
+    expect(five.map((t) => [t.setup?.number, t.setup?.of, t.total_s])).toEqual([[1, 1, 121], [1, 1, 120], [1, 1, 120]]);   // 361 s in all: the one setup's program
+    expect(five[0]!.setup!.program).toMatchObject({ sides: rows.map((_, at) => `${GENERATED_PREFIX}${String(at + 1)}-side.nc`), run: [[0, 0], [1, 0], [2, 0], [0, 1], [1, 1], [2, 1]] });
+    const three = rows.map((r) => r.result.byMachine![THREE_ID]!);
+    expect(three.map((t) => [t.setup?.number, t.setup?.of, t.total_s, !!t.setup?.program])).toEqual([[1, 3, 121, true], [2, 3, 121, true], [3, 3, 121, true]]);
+    expect(writes.filter((w) => w.op === 'update')).toHaveLength(3);
+  });
+
+  it('sides already timed in a machine\'s setups as it is now are not asked again; a machine whose record changed is', async () => {
+    post.mockImplementation((_url: string, form: unknown) => Promise.resolve(setupTimes(form)));
+    const first = timer([side(0), side(1), side(2)]);
+    const rows = await first.svc.timeOn('item-1', 'token', [FIVE_ID, THREE_ID]);
+    post.mockClear();
+    const again = timer(rows);
+    await again.svc.timeOn('item-1', 'token', [FIVE_ID, THREE_ID]);
+    expect(post).not.toHaveBeenCalled();
+    expect(again.files.download).not.toHaveBeenCalled();
+    // The 5 axis mill's record now states a table that tilts 30 degrees: it no longer reaches every side in one clamping.
+    const changed = timer(rows, [{ ...FIVE, specs: { ...FIVE.specs, max_tilt_angle_deg: 30 } }, THREE]);
+    await changed.svc.timeOn('item-1', 'token', [FIVE_ID, THREE_ID]);
+    expect(post).toHaveBeenCalledTimes(1);
+    const text = (post.mock.calls[0] as [string, { getBuffer: () => Buffer }])[1].getBuffer().toString('latin1');
+    const sent = JSON.parse(/name="machines"\r\n\r\n(.*)\r\n/.exec(text)?.[1] ?? '[]') as { key: string; setups: number[][] }[];
+    expect(sent.map((m) => m.key)).toEqual([FIVE_ID]);
+    expect(sent[0]!.setups.length).toBeGreaterThan(1);
+  });
+
+  it('an engine that does not answer, or an answer that does not hold every operation, leaves the sides untimed on the machine', async () => {
+    post.mockRejectedValue(new Error('down'));
+    const down = timer([side(0), side(1), side(2)], [FIVE]);
+    const rows = await down.svc.timeOn('item-1', 'token', [FIVE_ID]) as unknown as Kept[];
+    expect(rows.every((r) => r.result.byMachine?.[FIVE_ID] === undefined)).toBe(true);
+    post.mockImplementation((_url: string, form: unknown) => {
+      const answer = setupTimes(form);
+      answer.data.machines[FIVE_ID]!.setups[0]!.operations.pop();
+      return Promise.resolve(answer);
+    });
+    const short = timer([side(0), side(1), side(2)], [FIVE]);
+    const kept = await short.svc.timeOn('item-1', 'token', [FIVE_ID]) as unknown as Kept[];
+    expect(kept.every((r) => r.result.byMachine?.[FIVE_ID] === undefined)).toBe(true);
+    expect(short.writes.filter((w) => w.op === 'update')).toHaveLength(0);
+  });
+
+  it("lists the part's setups on its route's machine as programs, each with its sides and the engine's time of it", async () => {
+    post.mockImplementation((_url: string, form: unknown) => Promise.resolve(setupTimes(form)));
+    const { svc } = timer([side(0), side(1), side(2)]);
+    const view = await svc.setups({ id: 'item-1', userId: 'user-1', token: 'token' });
+    expect(view.machine).toEqual({ id: FIVE_ID, name: 'Test 5 Axis Mill', machineClass: '5_axis_mill' });
+    expect(view.setups).toHaveLength(1);
+    const [setup] = view.setups;
+    expect(setup).toMatchObject({ id: 'setup-1', number: 1, of: 1, fileName: 'setup-1-of-1.nc', kind: 'mill', totalSeconds: 361, createdAt: '2026-12-17T00:00:02Z' });
+    expect(setup!.sides).toEqual([
+      { programId: 'p-1', fileName: `${GENERATED_PREFIX}1-side.nc`, name: 'TOP' }, { programId: 'p-2', fileName: `${GENERATED_PREFIX}2-side.nc`, name: 'BOTTOM, FLIPPED' },
+      { programId: 'p-3', fileName: `${GENERATED_PREFIX}3-side.nc`, name: 'SIDE +X' },
+    ]);
+    const result = setup!.result as { operations: { label: string; side: string }[]; generated: { setups: number; sides: number } };
+    expect(result.operations.map((o) => `${o.label} on ${o.side}`)).toEqual([
+      'ROUGH on TOP', 'ROUGH on BOTTOM, FLIPPED', 'ROUGH on SIDE +X', 'DRILL D8 on TOP', 'DRILL D8 on BOTTOM, FLIPPED', 'DRILL D8 on SIDE +X',
+    ]);
+    expect(result.generated).toMatchObject({ setups: 1, sides: 3 });
+  });
+
+  it("lists the kept programs without their times on the route's machines: those are the costing's and the setups' record", async () => {
+    post.mockImplementation((_url: string, form: unknown) => Promise.resolve(setupTimes(form)));
+    const first = timer([side(0), side(1), side(2)]);
+    const rows = await first.svc.timeOn('item-1', 'token', [FIVE_ID]);
+    const listed = await timer(rows).svc.list('item-1', 'user-1', 'token');
+    expect(listed).toHaveLength(3);
+    expect(listed.every((p) => !('byMachine' in p.result) && Array.isArray(p.result.operations) && !!p.result.generated)).toBe(true);
+  });
+
+  it("has no setups to list for the shop's own programs, and none for a part with no mill on its route", async () => {
+    const shop = { id: 'u-1', file_name: 'shop.nc', kind: 'mill', storage_path: 'stored/shop.nc', machine: { name: 'Shop Mill' }, result: { total_s: 50, complete: true, operations: [] } };
+    const own = timer([shop]);
+    expect(await own.svc.setups({ id: 'item-1', userId: 'user-1', token: 'token' })).toEqual({ machine: null, setups: [] });
+    expect(await own.svc.setupToolpaths({ id: 'item-1', userId: 'user-1', token: 'token' })).toEqual({ toolpaths: [] });
+    const noMill = timer([side(0), side(1), side(2)], [FIVE, THREE], []);
+    expect(await noMill.svc.setups({ id: 'item-1', userId: 'user-1', token: 'token' })).toEqual({ machine: null, setups: [] });
+    expect(post).not.toHaveBeenCalled();
+  });
+
+  it("reads the setups' toolpaths in one call and writes a setup's program when it is asked for", async () => {
+    post.mockImplementation((url: string, form: unknown) => {
+      const text = (form as { getBuffer: () => Buffer }).getBuffer().toString('latin1');
+      const setups = JSON.parse(/name="setups"\r\n\r\n(.*)\r\n/.exec(text)?.[1] ?? '[]') as number[][];
+      return Promise.resolve(url.endsWith('/cam/setup-toolpaths')
+        ? { data: { toolpaths: setups.map((held) => ({ frame: 'model', sides: held.length })) } }
+        : { data: { setups: setups.map((held, k) => ({ gcode: `%\nO000${String(k + 1)} (SETUP OF ${String(held.length)} SIDES)\n%\n` })) } });
+    });
+    const { svc, files } = timer([side(0), side(1), side(2)], [THREE], [{ mhr_id: THREE_ID, machine_class: '3_axis_mill', cycle_time: 10 }]);
+    const input = { id: 'item-1', userId: 'user-1', token: 'token' };
+    const paths = await svc.setupToolpaths(input);
+    expect(paths.toolpaths).toEqual([1, 2, 3].map((n) => ({ programId: `setup-${String(n)}`, toolpath: { frame: 'model', sides: 1 } })));
+    const [url, form] = post.mock.calls[0] as [string, { getBuffer: () => Buffer }];
+    expect(url.endsWith('/cam/setup-toolpaths')).toBe(true);
+    expect(JSON.parse(/name="machine"\r\n\r\n(.*)\r\n/.exec(form.getBuffer().toString('latin1'))?.[1] ?? '{}')).toMatchObject({ rapid_mm_min: 24000, index_s: 2 });
+    expect(files.download).toHaveBeenCalledTimes(3);
+
+    expect(await svc.setupProgram(input, 2)).toEqual({ fileName: 'setup-2-of-3.nc', gcode: '%\nO0002 (SETUP OF 1 SIDES)\n%\n' });
+    await expect(svc.setupProgram(input, 4)).rejects.toThrow(NotFoundException);
+    await expect(svc.setupProgram(input, 0)).rejects.toThrow(NotFoundException);
+  });
+});
+
 describe('the machine a part is programmed on', () => {
   it('refuses a chosen machine that runs no NC program', async () => {
     const saw = { machine_name: 'Test Saw', machine_class: 'band_saw', location: 'India', specs: { rapid_traverse_mm_per_min: 30000 } };

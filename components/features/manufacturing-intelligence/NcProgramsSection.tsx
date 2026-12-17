@@ -5,11 +5,11 @@ import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
-import { ChevronDown, ChevronRight, EyeOff, Loader2, Pause, Play, Trash2, Upload, Wand2 } from "@/components/ui/icons";
+import { ChevronDown, ChevronRight, Download, EyeOff, Loader2, Pause, Play, Trash2, Upload, Wand2 } from "@/components/ui/icons";
 import { ApiError } from "@/lib/api/client";
-import { useAddNcProgram, useGenerateNcPrograms, useNcPrograms, useNcToolpath, useNcToolpaths, useRemoveNcProgram } from "@/lib/api/hooks/useNcPrograms";
+import { fetchSetupProgram, useAddNcProgram, useGenerateNcPrograms, useNcPrograms, useNcSetups, useNcSetupToolpaths, useNcToolpath, useNcToolpaths, useRemoveNcProgram } from "@/lib/api/hooks/useNcPrograms";
 import {
-  allSetups, assumedValues, type CamSetupPlan, formatSeconds, generatedTotal, isCurrentGenerated, joinToolpaths, machineOverCam, type NcProgram, operationColour, operationName, operationStart, pointReadout, programOnRoute, type SetupEntry, type SetupGroup, setupGroups, type Toolpath, type ToolpathOverlay, toolSheet, toolSpeedText, workPlaneName,
+  allSetups, assumedValues, type CamSetupPlan, formatSeconds, generatedTotal, isCurrentGenerated, joinToolpaths, machineOverCam, type NcProgram, operationColour, operationName, operationStart, pointReadout, programOnRoute, type SetupEntry, type SetupGroup, setupJobs, type Toolpath, type ToolpathOverlay, toolSheet, toolSpeedText, workPlaneName,
 } from "@/lib/cam/nc-programs";
 
 export type { ToolpathOverlay } from "@/lib/cam/nc-programs";
@@ -40,9 +40,9 @@ interface Props {
    */
   partSetupS?: number | null;
   /**
-   * The setups of the part's mill as its cost plans them from the machine's own axes, each with the generated programs run in it (the
-   * cost summary's setupsByMachine[].plan). A generated program cuts the part from one side, a work plane; with the plan the programs
-   * are listed by setup, a setup's work planes and their operations together. Null: no costed plan, the programs are listed as they are.
+   * The setups of the part's mill as its cost plans them from the machine's own axes (the cost summary's setupsByMachine[].plan): why
+   * there are that many, and which stand on an angle fixture. The setups themselves, each the one program the machine runs in that
+   * clamping, are read from the server (useNcSetups).
    */
   setupPlan?: CamSetupPlan | null;
 }
@@ -51,9 +51,17 @@ const ACCEPT = ".nc,.tap,.txt,.mpf,.min,.eia,.ngc,.gcode,.cnc,.ptp,.iso,.h,.spf"
 const SPEEDS = [1, 10, 60, 600] as const;
 /** What `shown` holds while all the generated setups play together on the model, one after another. */
 const ALL = "all-setups";
-/** What `shown` holds while one setup of the machine's plan plays alone: its work planes, one after another. */
-const setupKey = (index: number) => `setup:${index.toString()}`;
 const message = (error: unknown, fallback: string) => (error instanceof ApiError ? error.message : fallback);
+
+/** Saves text as a file from the browser. */
+function saveText(fileName: string, text: string): void {
+  const url = URL.createObjectURL(new Blob([text], { type: "text/plain" }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = fileName;
+  link.click();
+  URL.revokeObjectURL(url);
+}
 
 /**
  * The part's NC programs (a Mastercam post, or any Fanuc-style G-code), each timed as the machine that cuts it runs it: the CAM way of
@@ -66,22 +74,33 @@ export function NcProgramsSection({ itemId, onToolpath, autoGenerate = false, fr
   const add = useAddNcProgram(itemId);
   const generate = useGenerateNcPrograms(itemId);
   const remove = useRemoveNcProgram(itemId);
-  const fromModel = generatedTotal(programs.data ?? []);
-  // All the generated setups as one job: their values summed, their operations and tools one list, and (cut from the model, on a mill)
-  // their toolpaths played one after another on the part.
-  const all = useMemo(() => allSetups(programs.data ?? [], routeMachines), [programs.data, routeMachines]);
+  const kept = programs.data;
+  // The part's setups on its machine: each the one program the machine runs in that clamping, all the operations of its sides together.
+  // They follow the kept programs and the route's machine: another plan or another machine is read anew.
+  const follows = `${(kept ?? []).map((p) => p.id.slice(0, 8)).join("")}|${(routeMachines ?? []).map((m) => m.label).join("+")}|${(setupPlan?.setups ?? []).map((x) => x.sides.toString()).join(",")}`;
+  const machineSetups = useNcSetups(itemId, follows, !!kept && kept.some((p) => p.kind === "mill" && p.result.generated && p.result.generated.source !== "drawing"));
+  const setups = machineSetups.data?.setups;
+  const bySetup = !!setups && setups.length > 0;
+  // What is listed: the machine's setups; without them (a lathe's programs, the shop's own, a part with no mill yet) the programs as they are.
+  const listed: readonly NcProgram[] = useMemo(() => (bySetup ? setups : kept ?? []), [bySetup, setups, kept]);
+  const fromModel = generatedTotal(listed);
+  // All the setups as one job: their values summed, their operations and tools one list, and (cut from the model, on a mill) their
+  // toolpaths played one after another on the part.
+  const all = useMemo(() => allSetups(listed, routeMachines), [listed, routeMachines]);
   const playAll = !!all && all.setups.length >= 2 && all.setups.every((e) => e.program.kind === "mill" && e.program.result.generated?.source !== "drawing");
-  // The programs by the setups of the machine's plan: a setup holds the work planes its machine reaches in one clamping.
-  const groups = useMemo(() => setupGroups(programs.data ?? [], setupPlan, routeMachines), [programs.data, setupPlan, routeMachines]);
-  // What one generated program is: a work plane on a mill (a setup holds one or more of them), a setup on a lathe (each is a chucking).
-  const unit: "work plane" | "setup" = groups || (!!all && all.setups.every((e) => e.program.kind === "mill")) ? "work plane" : "setup";
+  const groups = useMemo(() => (bySetup ? setupJobs(setups, setupPlan) : null), [bySetup, setups, setupPlan]);
+  // What one kept program is where the machine's setups are not known: a work plane on a mill, a setup on a lathe (each is a chucking).
+  const unit: "work plane" | "setup" = !groups && !!all && all.setups.every((e) => e.program.kind === "mill") ? "work plane" : "setup";
   const picker = useRef<HTMLInputElement>(null);
   const [shown, setShown] = useState<string | null>(null);
-  // One setup played alone: its work planes one after another, read and joined as all of them are.
-  const shownGroup = groups?.find((g) => setupKey(g.index) === shown) ?? null;
+  // One setup played alone.
+  const shownGroup = groups?.find((g) => g.id === shown) ?? null;
   const together = shown === ALL || !!shownGroup;
   const one = useNcToolpath(itemId, together ? null : shown);
-  const paths = useNcToolpaths(itemId, together && all ? all.setups.map((e) => e.program.id) : []);
+  // Played together: the setups' own toolpaths (one engine call for the machine's setups), else the kept programs'.
+  const setupPaths = useNcSetupToolpaths(itemId, together && bySetup ? setups.map((x) => x.id) : [], follows);
+  const programPaths = useNcToolpaths(itemId, together && !bySetup && all ? all.setups.map((e) => e.program.id) : []);
+  const paths = bySetup ? setupPaths : programPaths;
   const joined = useMemo(() => {
     if (!all || !paths.data) return null;
     const read = new Map(all.setups.map((e, i) => [e.program.id, paths.data?.[i]]));
@@ -149,11 +168,14 @@ export function NcProgramsSection({ itemId, onToolpath, autoGenerate = false, fr
   const generateFromModel = () => {
     generate.mutate(undefined, {
       onSuccess: (list) => {
-        // The first setup is shown on the model straight away: the simulation is what a person generates to see.
-        if (list[0]) show(list[0].id);
+        // What was generated is shown on the model: the simulation is what a person generates to see. A milled part's sides are run in
+        // the machine's setups, which are read next: the first of them is shown once they are (the effect below).
+        const sides = list[0]?.kind === "mill" && !fromDrawing;
+        if (sides) { show(null); showFirst.current = true; } else if (list[0]) show(list[0].id);
         const total = list.reduce((sum, p) => sum + p.result.totalS, 0);
-        const what = list[0]?.kind === "mill" ? "work plane" : "setup";
-        toast.success(`${list.length.toString()} ${what}${list.length === 1 ? "" : "s"} ${fromDrawing ? "planned from the 2D drawing" : "generated from the 3D model"}: ${formatSeconds(total)} on ${list[0]?.machine.name ?? "the machine"}`);
+        toast.success(sides
+          ? `Toolpaths generated from the 3D model for ${list[0]?.machine.name ?? "the machine"}`
+          : `${list.length.toString()} setup${list.length === 1 ? "" : "s"} ${fromDrawing ? "planned from the 2D drawing" : "generated from the 3D model"}: ${formatSeconds(total)} on ${list[0]?.machine.name ?? "the machine"}`);
       },
       onError: (e) => { toast.error(message(e, `Toolpaths could not be generated from the ${source}.`)); },
     });
@@ -180,6 +202,8 @@ export function NcProgramsSection({ itemId, onToolpath, autoGenerate = false, fr
   // model, once (a person who hides it keeps it hidden).
   const autoGenerated = useRef(false);
   const autoShown = useRef(false);
+  // Set when a milled part has just been generated: its first setup is shown once the machine's setups are read.
+  const showFirst = useRef(false);
   const list = programs.data;
   useEffect(() => {
     if (!autoGenerate || !list || autoGenerated.current || generate.isPending) return;
@@ -189,13 +213,25 @@ export function NcProgramsSection({ itemId, onToolpath, autoGenerate = false, fr
     generateFromModel();
   });
   useEffect(() => {
-    if (!autoGenerate || !list || autoShown.current || shown) return;
-    const first = list.find((p) => p.result.generated?.setupIndex === 1) ?? list.find((p) => p.result.generated);
+    // Not before the machine's setups are read: what is shown is then a setup, not one of the sides it is written from.
+    if (!list || shown || machineSetups.isLoading) return;
+    if (!showFirst.current && (!autoGenerate || autoShown.current)) return;
+    const first = listed.find((p) => p.result.generated?.setupIndex === 1) ?? listed.find((p) => p.result.generated);
     if (!first) return;
     autoShown.current = true;
+    showFirst.current = false;
     // Several setups cut from the model play together, the whole part's CAM; one alone plays by itself.
     show(playAll ? ALL : first.id);
   });
+
+  const [writing, setWriting] = useState<number | null>(null);
+  const downloadSetup = (number: number) => {
+    setWriting(number);
+    fetchSetupProgram(itemId, number)
+      .then(({ fileName, gcode }) => { saveText(fileName, gcode); })
+      .catch((e: unknown) => { toast.error(message(e, "The setup's program could not be written.")); })
+      .finally(() => { setWriting(null); });
+  };
 
   // What is shown on the model is played where it was asked for, under the button that plays it: all the setups inside the "All setups
   // together" card, one setup inside its card, one program inside its own card; anything else above the programs' cards.
@@ -205,11 +241,9 @@ export function NcProgramsSection({ itemId, onToolpath, autoGenerate = false, fr
   const playbackInCard = !!shown && shown !== ALL && (programs.data ?? []).some((p) => p.id === shown);
   // What is played, in words: every setup of the part, one setup's work planes, or one program.
   const playing_ = shown === ALL && all
-    ? (groups
-      ? `all ${groups.length.toString()} setup${groups.length === 1 ? "" : "s"} (${all.setups.length.toString()} work planes), one after another`
-      : `all ${all.setups.length.toString()} ${unit}s, one after another`)
+    ? `all ${all.setups.length.toString()} ${unit}s, one after another`
     : shownGroup
-      ? `setup ${shownGroup.index.toString()}: its ${shownGroup.job.setups.length.toString()} work plane${shownGroup.job.setups.length === 1 ? "" : "s"}, one after another`
+      ? `setup ${shownGroup.index.toString()}`
       : shownProgram ? (shownProgram.result.generated ? programOnRoute(shownProgram.result.generated.setup, routeMachines).title : shownProgram.fileName) : "the program";
   const playback: ReactNode = shown && (
     <section aria-label="Toolpath playback" className={playbackInAll || playbackInSetup || playbackInCard ? "mt-2 space-y-1.5 rounded-md border border-primary/30 bg-background/70 px-2.5 py-2" : "space-y-1.5 rounded-md border border-border bg-muted/20 px-2.5 py-2"}>
@@ -250,7 +284,9 @@ export function NcProgramsSection({ itemId, onToolpath, autoGenerate = false, fr
             ))}
           </div>
           <PointReadoutRow toolpath={toolpath.data} t={t} tools={(shown === ALL ? all?.result.generated?.tools : shownGroup ? shownGroup.job.result.generated?.tools : shownProgram?.result.generated?.tools) ?? []} />
-          <p className="leading-snug text-muted-foreground">
+          {/* A machine's setups play on the part as they are run: nothing to explain or to set. A program in its own coordinates, a
+              lathe's and a drawing's estimate say how they are drawn. */}
+          {!(groups && together) && <p className="leading-snug text-muted-foreground">
             {shownProgram?.result.generated?.source === "drawing"
               ? "Planned from the drawing: the part has no 3D model to draw it on, and its features' positions are assumed, so only the time and the moves are shown."
               : toolpath.data.frame === "model"
@@ -260,7 +296,7 @@ export function NcProgramsSection({ itemId, onToolpath, autoGenerate = false, fr
             {!together ? "" : unit === "work plane"
               ? " The work planes play one after another, each from its own side: the machine's time only. The table's turn between work planes and the part setup between setups are not in it."
               : " The setups play one after another, each from its own side: the machine's time only, the part setup between them is not played."}
-          </p>
+          </p>}
         </>
       )}
     </section>
@@ -313,9 +349,10 @@ export function NcProgramsSection({ itemId, onToolpath, autoGenerate = false, fr
           canPlay={playAll} shown={shown === ALL} focus={shown === ALL ? focus : null} partSetupS={partSetupS}
           onShow={() => { show(shown === ALL ? null : ALL, true); }} onPick={(op) => { if (playAll) pick(ALL, op); }}
           onShowSetup={(id) => { show(shown === id ? null : id); }} shownSetup={shown}
+          machine={machineSetups.data?.machine?.name ?? null}
           playback={playbackInAll ? playback : null}
         />
-      ) : fromModel && (
+      ) : fromModel && !groups && (
         <p className="leading-snug">
           <span className="font-medium">{fromModel.fromDrawing ? "Estimated from the 2D drawing" : "Generated from the 3D model"}: </span>
           {fromModel.setups.toString()} program{fromModel.setups === 1 ? "" : "s"}, <span className="font-semibold tabular-nums">{formatSeconds(fromModel.totalS)}</span> on the machine
@@ -327,30 +364,25 @@ export function NcProgramsSection({ itemId, onToolpath, autoGenerate = false, fr
       )}
 
       {generate.error && <p className="text-destructive">{message(generate.error, `Toolpaths could not be generated from the ${source}.`)}</p>}
-      {programs.isLoading && <p className="flex items-center gap-1.5 text-muted-foreground"><Loader2 className="h-3 w-3 animate-spin" /> Reading the part&apos;s programs…</p>}
+      {(programs.isLoading || machineSetups.isLoading) && <p className="flex items-center gap-1.5 text-muted-foreground"><Loader2 className="h-3 w-3 animate-spin" /> {programs.isLoading ? "Reading the part's programs…" : "Reading the part's setups…"}</p>}
       {programs.error && <p className="text-destructive">{message(programs.error, "The part's NC programs could not be read.")}</p>}
 
       {!playbackInAll && !playbackInSetup && !playbackInCard && playback}
 
-      {/* With the machine's plan: a card for each setup, its work planes' programs inside it. Without: the programs as they are. */}
+      {/* The machine's setups: a card for each, its operations inside. Without them: the programs as they are (not while the setups are read). */}
       {groups ? (
         <>
-          {groups.map((g) => {
-            const key = setupKey(g.index);
-            return (
-              <SetupCard
-                key={key} group={g} of={groups.length} shown={shown === key} canPlay={playAll}
-                focus={shown === key ? focus : null} onPick={(op) => { if (playAll) pick(key, op); }}
-                onShow={() => { show(shown === key ? null : key, true); }} playback={shown === key ? playback : null}
-                holdsShown={g.job.setups.some((e) => e.program.id === shown)}
-              >
-                {g.job.setups.map((e, at) => card(e.program, { n: at + 1, of: g.job.setups.length }))}
-              </SetupCard>
-            );
-          })}
-          {(programs.data ?? []).filter((p) => !p.result.generated).map((p) => card(p, null))}
+          {groups.map((g) => (
+            <SetupCard
+              key={g.id} group={g} of={groups.length} shown={shown === g.id}
+              focus={shown === g.id ? focus : null} onPick={(op) => { pick(g.id, op); }}
+              onShow={() => { show(shown === g.id ? null : g.id, true); }} playback={shown === g.id ? playback : null}
+              onDownload={() => { downloadSetup(g.index); }} writing={writing === g.index} alone={groups.length === 1}
+            />
+          ))}
+          {(kept ?? []).filter((p) => !p.result.generated).map((p) => card(p, null))}
         </>
-      ) : (programs.data ?? []).map((p) => card(p, p.result.generated && unit === "work plane" ? { n: p.result.generated.setupIndex, of: p.result.generated.setups } : null))}
+      ) : machineSetups.isLoading ? null : (kept ?? []).map((p) => card(p, p.result.generated && unit === "work plane" ? { n: p.result.generated.setupIndex, of: p.result.generated.setups } : null))}
 
     </div>
   );
@@ -361,10 +393,12 @@ export function NcProgramsSection({ itemId, onToolpath, autoGenerate = false, fr
  * it goes, summed over every setup; the setups side by side; every operation in setup order; and every tool with what it cuts over the
  * whole part. "Play all on model" runs the setups one after another on the part.
  */
-function AllSetupsCard({ all, groups, unit, plan, fromDrawing, routeSetups, unreachedPct, canPlay, shown, focus, onShow, onPick, onShowSetup, shownSetup, partSetupS, playback }: {
+function AllSetupsCard({ all, groups, unit, plan, machine, fromDrawing, routeSetups, unreachedPct, canPlay, shown, focus, onShow, onPick, onShowSetup, shownSetup, partSetupS, playback }: {
   all: { result: NcProgram["result"]; setups: SetupEntry[] }; fromDrawing: boolean; routeSetups: string | null; unreachedPct: number; partSetupS: number | null;
-  /** The programs by the setups of the machine's plan, with the plan; null: no plan, the programs are listed as they are. */
+  /** The machine's setups, with the cost's plan of them (why there are that many); null: the programs are listed as they are. */
   groups: SetupGroup[] | null; plan: CamSetupPlan | null;
+  /** The machine the setups are on. */
+  machine: string | null;
   /** What one generated program is: a work plane on a mill, a setup on a lathe. */
   unit: "work plane" | "setup";
   canPlay: boolean; shown: boolean; focus: number | null; onShow: () => void; onPick: (op: number) => void;
@@ -379,28 +413,34 @@ function AllSetupsCard({ all, groups, unit, plan, fromDrawing, routeSetups, unre
   const longest = Math.max(...all.setups.map((e) => e.program.result.totalS), 1);
   const longestSetup = Math.max(...(groups ?? []).map((g) => g.job.result.totalS), 1);
   const plural = (n: number, word: string) => `${n.toString()} ${word}${n === 1 ? "" : "s"}`;
-  // The table's rows: each setup with its work planes under it, or the programs as they are.
+  // The table's rows: the machine's setups, or the programs as they are.
   const rows: ({ setup: SetupGroup } | { entry: SetupEntry; n: number })[] = groups
-    ? groups.flatMap((g) => [{ setup: g }, ...g.job.setups.map((entry, at) => ({ entry, n: at + 1 }))])
+    ? groups.map((g) => ({ setup: g }))
     : all.setups.map((entry, at) => ({ entry, n: at + 1 }));
+  // The table's turns between a setup's sides: timed where the setups are the machine's own programs.
+  const turns = r.indexS !== undefined;
+  const why = plan ? `${plan.basis}${plan.assumed ? `. Assumed: ${plan.assumed}` : ""}` : undefined;
   return (
     <section aria-label="All setups" className="rounded-md border border-primary/40 bg-primary/5 px-2.5 py-2">
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
-          <p className="font-medium" data-testid="cam-all-setups-title">
-            {groups ? `All ${plural(groups.length, "setup")} together` : `All ${plural(all.setups.length, unit)} together`}
+          <p className="font-medium" data-testid="cam-all-setups-title" title={groups ? why : undefined}>
+            {groups ? <>All <span data-testid="cam-route-setups">{plural(groups.length, "setup")}</span> together</> : `All ${plural(all.setups.length, unit)} together`}
           </p>
-          <p className="leading-snug text-muted-foreground">
-            {fromDrawing ? "Estimated from the 2D drawing" : "Generated from the 3D model"}: {all.setups.length.toString()} programs{unit === "work plane" ? ", one for each side the part is cut from (a work plane)," : ""} on {machines.join(", ")}
-            {routeSetups && !groups ? <span data-testid="cam-route-setups"> · {routeSetups}</span> : null}
-            {unreachedPct >= 2 ? (
-              <span className="text-amber-600 dark:text-amber-400">; about {unreachedPct.toString()}% of the material to remove is not reached by these 3-axis setups</span>
-            ) : null}.
-          </p>
-          {groups && plan && (
-            <p className="mt-0.5 leading-snug" data-testid="cam-setup-plan">
-              <span className="font-medium" data-testid="cam-route-setups">{plural(groups.length, "setup")}: </span>{plan.basis}.
-              {plan.assumed ? <span className="text-amber-800 dark:text-amber-300"> Assumed: {plan.assumed}.</span> : null}
+          {groups ? (
+            <p className="leading-snug text-muted-foreground">
+              {machine ?? machines.join(", ")}
+              {unreachedPct >= 2 ? (
+                <span className="text-amber-800 dark:text-amber-300"> · about {unreachedPct.toString()}% of the material to remove is not reached</span>
+              ) : null}
+            </p>
+          ) : (
+            <p className="leading-snug text-muted-foreground">
+              {fromDrawing ? "Estimated from the 2D drawing" : "Generated from the 3D model"}: {all.setups.length.toString()} programs{unit === "work plane" ? ", one for each side the part is cut from (a work plane)," : ""} on {machines.join(", ")}
+              {routeSetups ? <span data-testid="cam-route-setups"> · {routeSetups}</span> : null}
+              {unreachedPct >= 2 ? (
+                <span className="text-amber-600 dark:text-amber-400">; about {unreachedPct.toString()}% of the material to remove is not reached by these 3-axis setups</span>
+              ) : null}.
             </p>
           )}
         </div>
@@ -427,67 +467,71 @@ function AllSetupsCard({ all, groups, unit, plan, fromDrawing, routeSetups, unre
         )}
         <dt className="text-muted-foreground">Length / feed (CAM screen)</dt>
         <dd className="text-right">{formatSeconds(r.nominalS)}{over != null ? ` (${over >= 0 ? "+" : ""}${over.toString()}% on the machine)` : ""}</dd>
-        <dt className="text-muted-foreground">Cutting · rapid · tool change</dt>
-        <dd className="text-right">{formatSeconds(r.cuttingS)} · {formatSeconds(r.rapidS)} · {formatSeconds(r.toolChangeS)}</dd>
-        <dt className="text-muted-foreground">Cut length · tool changes</dt>
-        <dd className="text-right">{mm(r.cuttingMm)} · {r.counts.toolChanges.toString()}</dd>
-        <dt className="text-muted-foreground">{groups ? "Setups · work planes · operations · tools" : unit === "work plane" ? "Work planes · operations · tools" : "Setups · operations · tools"}</dt>
-        <dd className="text-right" data-testid="cam-counts">{groups ? `${groups.length.toString()} · ` : ""}{all.setups.length.toString()} · {r.operations.length.toString()} · {(r.generated?.tools.length ?? 0).toString()}</dd>
+        <TimeSplit result={r} />
+        <dt className="text-muted-foreground">{unit === "work plane" ? "Work planes · operations · tools" : "Setups · operations · tools"}</dt>
+        <dd className="text-right" data-testid="cam-counts">{all.setups.length.toString()} · {r.operations.length.toString()} · {(r.generated?.tools.length ?? 0).toString()}</dd>
       </dl>
       {!r.complete && <p className="mt-1 leading-snug text-amber-600 dark:text-amber-400">Incomplete: a program has motion that is not timed (its card says which).</p>}
-      <p className="mt-1 leading-snug text-muted-foreground">
-        {partSetupS != null && partSetupS > 0
-          ? "Part setup is the route's Part Setup line as costed, from the reference's load, clamping and turn-over times; the machine's set-up for the batch is costed apart, once a batch."
-          : "The time to clamp the part between setups is not in these times: the part has no costed Part Setup line yet (it is costed when a route is applied)."}
-      </p>
+      {groups && <PlanWarnings result={r} />}
+      {!groups && (
+        <p className="mt-1 leading-snug text-muted-foreground">
+          {partSetupS != null && partSetupS > 0
+            ? "Part setup is the route's Part Setup line as costed, from the reference's load, clamping and turn-over times; the machine's set-up for the batch is costed apart, once a batch."
+            : "The time to clamp the part between setups is not in these times: the part has no costed Part Setup line yet (it is costed when a route is applied)."}
+        </p>
+      )}
       <div className="mt-1.5 overflow-x-auto">
-        <table className="w-full min-w-[34rem] border-collapse text-[11px] tabular-nums">
-          <caption className="pb-1 text-left font-medium">{groups ? "Setups and their work planes" : unit === "work plane" ? "Work planes" : "Setups"} <span className="font-normal text-muted-foreground">· pick one to play it alone</span></caption>
+        <table className={`w-full border-collapse text-[11px] tabular-nums ${groups ? "" : "min-w-[34rem]"}`}>
+          <caption className="pb-1 text-left font-medium">{unit === "work plane" ? "Work planes" : "Setups"} <span className="font-normal text-muted-foreground">· pick one to play it alone</span></caption>
           <thead>
             <tr className="border-b border-border text-left text-muted-foreground">
-              <th className="py-0.5 pr-2 font-normal">#</th><th className="pr-2 font-normal">{groups ? "Setup · work plane" : unit === "work plane" ? "Work plane" : "Setup"}</th><th className="pr-2 text-right font-normal">Ops</th>
+              <th className="py-0.5 pr-2 font-normal">#</th><th className="pr-2 font-normal">{unit === "work plane" ? "Work plane" : "Setup"}</th><th className="pr-2 text-right font-normal">Ops</th>
               <th className="pr-2 text-right font-normal">Cut length</th><th className="pr-2 text-right font-normal">Cutting</th>
               <th className="pr-2 text-right font-normal">Rapid</th><th className="pr-2 text-right font-normal">Tool change</th>
-              <th className="pr-2 text-right font-normal">Total</th><th className="w-20 font-normal">Share</th>
+              {turns && <th className="pr-2 text-right font-normal">Table turn</th>}
+              <th className="pr-2 text-right font-normal">Total</th>{!groups && <th className="w-20 font-normal">Share</th>}
             </tr>
           </thead>
           <tbody>
             {rows.map((row) => {
-              // A setup's row: its work planes' values together; picked, the whole setup plays. A work plane's row plays that plane.
+              // A setup's row: picked, the setup plays alone. Without the machine's setups, a program's row plays that program.
               const ofSetup = "setup" in row ? row.setup : null;
-              const id = ofSetup ? setupKey(ofSetup.index) : "entry" in row ? row.entry.program.id : "";
+              const id = ofSetup ? ofSetup.id : "entry" in row ? row.entry.program.id : "";
               const x = ofSetup ? ofSetup.job.result : "entry" in row ? row.entry.program.result : r;
               const name = ofSetup
-                ? `Setup ${ofSetup.index.toString()} · ${plural(ofSetup.job.setups.length, "work plane")}${ofSetup.oblique ? " · on an angle fixture" : ""}`
-                : "entry" in row ? (groups || unit === "work plane" ? workPlaneName(row.entry.title) : row.entry.title) : "";
+                ? `Setup ${ofSetup.index.toString()} · ${plural(ofSetup.sides, "side")}${ofSetup.oblique ? " · on an angle fixture" : ""}`
+                : "entry" in row ? (unit === "work plane" ? workPlaneName(row.entry.title) : row.entry.title) : "";
               const share = ofSetup ? x.totalS / longestSetup : x.totalS / longest;
               return (
                 <tr
                   key={id} aria-selected={shownSetup === id} tabIndex={0} title={ofSetup ? "Play this setup alone on the model" : `Play this ${unit} alone on the model`}
                   data-testid={ofSetup ? "cam-setup-row" : "cam-plane-row"}
-                  className={`cursor-pointer border-b border-border/50 hover:bg-muted/50 ${shownSetup === id ? "bg-primary/10 font-medium" : ""} ${ofSetup ? "bg-muted/40 font-medium" : ""}`}
+                  className={`cursor-pointer border-b border-border/50 hover:bg-muted/50 ${shownSetup === id ? "bg-primary/10 font-medium" : ""}`}
                   onClick={() => { onShowSetup(id); }}
                   onKeyDown={(k) => { if (k.key === "Enter" || k.key === " ") { k.preventDefault(); onShowSetup(id); } }}
                 >
-                  <td className="py-0.5 pr-2 text-muted-foreground">{ofSetup ? "" : "n" in row ? row.n : ""}</td>
-                  <td className={`max-w-[14rem] truncate pr-2 ${groups && !ofSetup ? "pl-3" : ""}`} title={name}>{name}</td>
+                  <td className="py-0.5 pr-2 text-muted-foreground">{ofSetup ? ofSetup.index : "n" in row ? row.n : ""}</td>
+                  <td className="max-w-[14rem] truncate pr-2" title={name}>{name}</td>
                   <td className="pr-2 text-right">{x.operations.length}</td>
                   <td className="pr-2 text-right">{mm(x.cuttingMm)}</td>
                   <td className="pr-2 text-right">{formatSeconds(x.cuttingS)}</td>
                   <td className="pr-2 text-right">{formatSeconds(x.rapidS)}</td>
                   <td className="pr-2 text-right">{formatSeconds(x.toolChangeS)}</td>
+                  {turns && <td className="pr-2 text-right">{formatSeconds(x.indexS ?? 0)}</td>}
                   <td className="pr-2 text-right font-medium">{formatSeconds(x.totalS)}</td>
-                  <td><span className="block h-1.5 rounded bg-muted"><span className={`block h-1.5 rounded ${ofSetup ? "bg-primary" : groups ? "bg-primary/50" : "bg-primary"}`} style={{ width: `${Math.max(2, share * 100).toString()}%` }} /></span></td>
+                  {/* A machine's few setups are read from their totals; the bar is for a long list of programs. */}
+                  {!groups && <td><span className="block h-1.5 rounded bg-muted"><span className="block h-1.5 rounded bg-primary" style={{ width: `${Math.max(2, share * 100).toString()}%` }} /></span></td>}
                 </tr>
               );
             })}
           </tbody>
           <tfoot>
             <tr className="font-medium">
-              <td colSpan={2} className="pt-1">{groups || unit === "setup" ? "All setups" : "All work planes"}</td><td className="pt-1 pr-2 text-right">{r.operations.length}</td>
+              <td colSpan={2} className="pt-1">{unit === "setup" ? "All setups" : "All work planes"}</td><td className="pt-1 pr-2 text-right">{r.operations.length}</td>
               <td className="pt-1 pr-2 text-right">{mm(r.cuttingMm)}</td><td className="pt-1 pr-2 text-right">{formatSeconds(r.cuttingS)}</td>
               <td className="pt-1 pr-2 text-right">{formatSeconds(r.rapidS)}</td><td className="pt-1 pr-2 text-right">{formatSeconds(r.toolChangeS)}</td>
-              <td className="pt-1 pr-2 text-right">{formatSeconds(r.totalS)}</td><td />
+              {turns && <td className="pt-1 pr-2 text-right">{formatSeconds(r.indexS ?? 0)}</td>}
+              <td className="pt-1 pr-2 text-right">{formatSeconds(r.totalS)}</td>{!groups && <td />}
             </tr>
           </tfoot>
         </table>
@@ -495,11 +539,11 @@ function AllSetupsCard({ all, groups, unit, plan, fromDrawing, routeSetups, unre
       <Collapsible open={open} onOpenChange={setOpen}>
         <CollapsibleTrigger className="mt-1 flex items-center gap-1 text-muted-foreground hover:text-foreground">
           {open ? <ChevronDown className="h-3 w-3" /> : <ChevronRight className="h-3 w-3" />}
-          {r.operations.length.toString()} operations and {(r.generated?.tools.length ?? 0).toString()} tools over all {groups || unit === "setup" ? "setups" : "work planes"}
+          {r.operations.length.toString()} operations and {(r.generated?.tools.length ?? 0).toString()} tools over all {unit === "setup" ? "setups" : "work planes"}
         </CollapsibleTrigger>
         <CollapsibleContent>
-          <OperationTable result={r} focus={focus} onPick={onPick} totalLabel={groups || unit === "setup" ? "All setups total" : "All work planes total"} />
-          <ToolSheet result={r} caption={groups || unit === "setup" ? "Tools (all setups)" : "Tools (all work planes)"} />
+          <OperationTable result={r} focus={focus} onPick={onPick} totalLabel={unit === "setup" ? "All setups total" : "All work planes total"} />
+          <ToolSheet result={r} caption={unit === "setup" ? "Tools (all setups)" : "Tools (all work planes)"} />
         </CollapsibleContent>
       </Collapsible>
     </section>
@@ -507,65 +551,85 @@ function AllSetupsCard({ all, groups, unit, plan, fromDrawing, routeSetups, unre
 }
 
 /**
- * One setup of the machine's plan: the work planes its machine reaches in one clamping, as one job. Their machine time and where it goes
- * together, every operation of the setup in the order it runs, every tool it uses, and the work planes' own programs folded inside.
- * "Play setup on model" runs its work planes one after another on the part.
+ * Where a program's machine time goes and what it counts: cutting, rapids, tool changes and, in a machine's setup, the table's turns
+ * between the sides it cuts.
  */
-function SetupCard({ group, of, shown, canPlay, focus, onPick, onShow, playback, holdsShown, children }: {
-  group: SetupGroup; of: number; shown: boolean; canPlay: boolean; focus: number | null; onPick: (op: number) => void; onShow: () => void;
+function TimeSplit({ result: r }: { result: NcProgram["result"] }) {
+  const turns = r.indexS !== undefined;
+  return (
+    <>
+      <dt className="text-muted-foreground">Cutting · rapid · tool change{turns ? " · table turn" : ""}</dt>
+      <dd className="text-right">{formatSeconds(r.cuttingS)} · {formatSeconds(r.rapidS)} · {formatSeconds(r.toolChangeS)}{turns ? ` · ${formatSeconds(r.indexS ?? 0)}` : ""}</dd>
+      <dt className="text-muted-foreground">Cut length · tool changes{turns ? " · table turns" : ""}</dt>
+      <dd className="text-right" data-testid="cam-changes">{mm(r.cuttingMm)} · {r.counts.toolChanges.toString()}{turns ? ` · ${(r.counts.tableTurns ?? 0).toString()}` : ""}</dd>
+    </>
+  );
+}
+
+/** What the part's plan leaves uncut or could not do, said once for the part: each is work the programs' time does not hold. */
+function PlanWarnings({ result: r }: { result: NcProgram["result"] }) {
+  const warnings = r.generated?.warnings ?? [];
+  if (warnings.length === 0) return null;
+  return (
+    <ul className="mt-1 list-disc space-y-0.5 pl-4 leading-snug text-amber-800 dark:text-amber-300" data-testid="cam-plan-warnings">
+      {warnings.map((w) => <li key={w}>{w}</li>)}
+    </ul>
+  );
+}
+
+/**
+ * One setup of the machine: the one program it runs in that clamping. Its machine time and where it goes, every operation of the setup
+ * in the order it runs, and every tool it uses. "Play setup on model" runs it on the part; the program can be downloaded.
+ */
+function SetupCard({ group, of, shown, focus, onPick, onShow, playback, onDownload, writing, alone }: {
+  group: SetupGroup; of: number; shown: boolean; focus: number | null; onPick: (op: number) => void; onShow: () => void;
+  /** The part's only setup: there is no card of all setups above it, so what the plan leaves uncut is said here. */
+  alone: boolean;
   /** This setup's playback while it is shown on the model: played here, under its own button. */
   playback: ReactNode;
-  /** One of its work planes is the program shown on the model: its programs are then open, so what plays is in sight. */
-  holdsShown: boolean;
-  /** Its work planes' own program cards. */
-  children: ReactNode;
+  /** Its NC program, written when it is asked for. */
+  onDownload: () => void; writing: boolean;
 }) {
   const r = group.job.result;
-  const planes = group.job.setups;
   const [ops, setOps] = useState(false);
-  const [open, setOpen] = useState(false);
-  const names = planes.map((e) => workPlaneName(e.title));
+  const tools = toolSheet(r).length;
   return (
     <section aria-label={`Setup ${group.index.toString()}`} data-testid="cam-setup-card" className="rounded-md border border-border px-2.5 py-2">
       <div className="flex items-start justify-between gap-2">
-        <div className="min-w-0">
-          <p className="font-medium" data-testid="cam-setup-title">
-            Setup {group.index.toString()} of {of.toString()} · {planes.length.toString()} work plane{planes.length === 1 ? "" : "s"}{group.oblique ? " · on an angle fixture" : ""}
-          </p>
-          <p className="line-clamp-2 leading-snug text-muted-foreground" title={names.join(" · ")}>One clamping of the part: {names.join(" · ")}</p>
-        </div>
-        {canPlay && (
-          <Button type="button" variant="outline" size="sm" className="h-6 shrink-0 gap-1 px-2 text-[11px]" onClick={onShow}>
+        <p className="min-w-0 font-medium" data-testid="cam-setup-title">
+          Setup {group.index.toString()} of {of.toString()} · {group.sides.toString()} side{group.sides === 1 ? "" : "s"}{group.oblique ? " · on an angle fixture" : ""}
+        </p>
+        <div className="flex shrink-0 gap-1">
+          <Button type="button" variant="outline" size="sm" className="h-6 gap-1 px-2 text-[11px]" onClick={onShow}>
             {shown ? <EyeOff className="h-3 w-3" /> : <Play className="h-3 w-3" />}{shown ? "Hide" : "Play setup on model"}
           </Button>
-        )}
+          <Button type="button" variant="outline" size="sm" className="h-6 px-2" aria-label={`Download the NC program of setup ${group.index.toString()}`} title="Download NC program" disabled={writing} onClick={onDownload}>
+            {writing ? <Loader2 className="h-3 w-3 animate-spin" /> : <Download className="h-3 w-3" />}
+          </Button>
+        </div>
       </div>
       {playback}
       <dl className="mt-1.5 grid grid-cols-[minmax(0,1fr)_auto] gap-x-2 gap-y-0.5 tabular-nums">
         <dt className="text-muted-foreground">Machine time (CAM), this setup</dt><dd className="text-right font-semibold" data-testid="cam-setup-total">{formatSeconds(r.totalS)}</dd>
-        <dt className="text-muted-foreground">Cutting · rapid · tool change</dt>
-        <dd className="text-right">{formatSeconds(r.cuttingS)} · {formatSeconds(r.rapidS)} · {formatSeconds(r.toolChangeS)}</dd>
-        <dt className="text-muted-foreground">Cut length · tool changes</dt>
-        <dd className="text-right">{mm(r.cuttingMm)} · {r.counts.toolChanges.toString()}</dd>
-        <dt className="text-muted-foreground">Work planes · operations · tools</dt>
-        <dd className="text-right">{planes.length.toString()} · {r.operations.length.toString()} · {(r.generated?.tools.length ?? 0).toString()}</dd>
+        <TimeSplit result={r} />
+        <dt className="text-muted-foreground">Sides · operations · tools</dt>
+        <dd className="text-right">{group.sides.toString()} · {r.operations.length.toString()} · {tools.toString()}</dd>
       </dl>
+      {!r.complete && (
+        <p className="mt-1 leading-snug text-amber-600 dark:text-amber-400">
+          Incomplete: {r.warnings.map((w) => `${w.text} (${w.count.toString()}×, from line ${w.firstLine?.toString() ?? "?"})`).join("; ")}.
+        </p>
+      )}
+      {alone && <PlanWarnings result={r} />}
       <Collapsible open={ops} onOpenChange={setOps}>
         <CollapsibleTrigger className="mt-1 flex min-h-6 items-center gap-1 text-muted-foreground hover:text-foreground">
           {ops ? <ChevronDown className="h-3 w-3" /> : <ChevronRight className="h-3 w-3" />}
-          {r.operations.length.toString()} operations and {(r.generated?.tools.length ?? 0).toString()} tools in this setup
+          {r.operations.length.toString()} operations and {tools.toString()} tools in this setup
         </CollapsibleTrigger>
         <CollapsibleContent>
           <OperationTable result={r} focus={focus} onPick={onPick} totalLabel={`Setup ${group.index.toString()} total`} />
           <ToolSheet result={r} caption={`Tools (setup ${group.index.toString()})`} />
         </CollapsibleContent>
-      </Collapsible>
-      <Collapsible open={open || holdsShown} onOpenChange={setOpen}>
-        <CollapsibleTrigger className="flex min-h-6 items-center gap-1 text-muted-foreground hover:text-foreground">
-          {open || holdsShown ? <ChevronDown className="h-3 w-3" /> : <ChevronRight className="h-3 w-3" />}
-          Its {planes.length.toString()} work plane{planes.length === 1 ? "" : "s"}, each with its own program
-        </CollapsibleTrigger>
-        <CollapsibleContent className="mt-1.5 space-y-2">{children}</CollapsibleContent>
       </Collapsible>
     </section>
   );
@@ -660,6 +724,8 @@ function OperationTable({ result: r, focus, onPick, totalLabel = "Setup total" }
   const longest = Math.max(...r.operations.map((o) => o.totalS), 1);
   // All the setups listed together: a row naming each setup before its operations.
   const opensSetup = (n: number) => { const o = r.operations[n]; return !!o?.setup && o.setup !== r.operations[n - 1]?.setup; };
+  // A machine's setup turns its table between the sides it cuts: that time is the operation's it turns for.
+  const turns = r.indexS !== undefined;
   return (
     <div className="mt-1.5 overflow-x-auto">
       <table className="w-full min-w-[34rem] border-collapse text-[11px] tabular-nums">
@@ -671,6 +737,7 @@ function OperationTable({ result: r, focus, onPick, totalLabel = "Setup total" }
             <th className="pr-2 text-right font-normal" title="The spindle speed the operation cuts most of its length at: slower than the tool's base speed where the cutter reaches deep">rpm</th>
             <th className="pr-2 text-right font-normal">Cut length</th><th className="pr-2 text-right font-normal">Cutting</th>
             <th className="pr-2 text-right font-normal">Rapid</th><th className="pr-2 text-right font-normal">Tool change</th>
+            {turns && <th className="pr-2 text-right font-normal">Table turn</th>}
             <th className="pr-2 text-right font-normal">Total</th><th className="w-20 font-normal">Share</th>
           </tr>
         </thead>
@@ -678,11 +745,11 @@ function OperationTable({ result: r, focus, onPick, totalLabel = "Setup total" }
           {r.operations.map((o, n) => [
             opensSetup(n) ? (
               <tr key={`setup-${o.index.toString()}`} className="border-b border-border bg-muted/40">
-                <td colSpan={11} className="py-0.5 font-medium">{o.setup}</td>
+                <td colSpan={turns ? 12 : 11} className="py-0.5 font-medium">{o.setup}</td>
               </tr>
             ) : null,
             <tr
-              key={o.index} aria-selected={focus === o.index} tabIndex={0} title="Show this operation on the 3D model"
+              key={o.index} aria-selected={focus === o.index} tabIndex={0} title={`${o.side ? `Cut on ${o.side}. ` : ""}Show this operation on the 3D model`}
               className={`cursor-pointer border-b border-border/50 hover:bg-muted/50 ${focus === o.index ? "bg-primary/10 font-medium" : ""}`}
               onClick={() => { onPick(o.index); }}
               onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onPick(o.index); } }}
@@ -701,6 +768,7 @@ function OperationTable({ result: r, focus, onPick, totalLabel = "Setup total" }
               <td className="pr-2 text-right">{formatSeconds(o.cuttingS)}</td>
               <td className="pr-2 text-right">{formatSeconds(o.rapidS)}</td>
               <td className="pr-2 text-right">{formatSeconds(o.toolChangeS)}</td>
+              {turns && <td className="pr-2 text-right">{formatSeconds(o.indexS ?? 0)}</td>}
               <td className="pr-2 text-right font-medium">{formatSeconds(o.totalS)}</td>
               <td>
                 <span className="block h-1.5 rounded bg-muted"><span className="block h-1.5 rounded" style={{ width: `${Math.max(2, (o.totalS / longest) * 100).toString()}%`, backgroundColor: operationColour(o.index) }} /></span>
@@ -713,6 +781,7 @@ function OperationTable({ result: r, focus, onPick, totalLabel = "Setup total" }
             <td colSpan={5} className="pt-1">{totalLabel}</td>
             <td className="pt-1 pr-2 text-right">{mm(r.cuttingMm)}</td><td className="pt-1 pr-2 text-right">{formatSeconds(r.cuttingS)}</td>
             <td className="pt-1 pr-2 text-right">{formatSeconds(r.rapidS)}</td><td className="pt-1 pr-2 text-right">{formatSeconds(r.toolChangeS)}</td>
+            {turns && <td className="pt-1 pr-2 text-right">{formatSeconds(r.indexS ?? 0)}</td>}
             <td className="pt-1 pr-2 text-right">{formatSeconds(r.totalS)}</td><td />
           </tr>
         </tfoot>

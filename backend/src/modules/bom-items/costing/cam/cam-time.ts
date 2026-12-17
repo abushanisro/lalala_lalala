@@ -33,6 +33,33 @@ export interface MachineTiming {
   /** Spindle speeds above the machine's top speed ran at it, their feeds slowed in proportion. */
   spindleHeld: boolean;
   operations: StoredNcOperation[];
+  /**
+   * For a planned side of the part run in the machine's setups (cam-setups.ts): the setup that holds it. The times above are then this
+   * side's operations as they run in that setup's one program, among the other sides' (a tool is loaded once for the sides it cuts,
+   * and the table turns between them). Absent for a program timed by itself: a lathe's, the shop's own.
+   */
+  setup?: SideSetup;
+}
+
+/** A side's place in a machine's setups. */
+export interface SideSetup {
+  /** The setup that holds the side, from 1 in the order the setups are run, and how many the machine takes for the part. */
+  number: number;
+  of: number;
+  /** Kept with the setup's first side only: the setup's program as the engine wrote and timed it. */
+  program?: SetupProgramTiming;
+}
+
+/** One setup's program on a machine (cad-engine cam/setup_program.py), as the engine timed it. */
+export interface SetupProgramTiming {
+  /** The setup's name as its program states it ("SETUP 1 OF 2 - TOP AND 21 MORE SIDES"). */
+  name: string;
+  /** The files of the side programs it is written from, in the order they are planned. */
+  sides: string[];
+  /** Its operations in the order they run: for each, the side (its place in `sides`) and the place in that side's own program it comes from. */
+  run: [number, number][];
+  /** The engine's answer for the program, as it gives one for any NC program (cad-engine cam/nc_time.py), without the machine it repeats. */
+  times: Record<string, unknown>;
 }
 
 /** One operation of a program as the engine times it (cad-engine cam/nc_time.py): its tool by number, its machine time, and of that the time at feed. */

@@ -155,6 +155,9 @@ Every route of the public API, grouped by resource. Generated from the reviewed 
 | GET | `/api/v1/bom-items/:id/nc-programs` | viewer | NcProgramsController.list |
 | POST | `/api/v1/bom-items/:id/nc-programs` | member | NcProgramsController.add |
 | DELETE | `/api/v1/bom-items/:id/nc-programs/:programId` | member | NcProgramsController.remove |
+| GET | `/api/v1/bom-items/:id/nc-setups` | viewer | NcSetupsController.list |
+| GET | `/api/v1/bom-items/:id/nc-setups/:number` | viewer | NcSetupsController.program |
+| GET | `/api/v1/bom-items/:id/nc-setups/toolpaths` | viewer | NcSetupsController.toolpaths |
 | GET | `/api/v1/bom-items/:id/nc-toolpaths` | viewer | NcToolpathsController.list |
 | GET | `/api/v1/bom-items/:id/nre` | viewer | BOMItemsController.getNre |
 | GET | `/api/v1/bom-items/:id/part-summary` | viewer | BOMItemsController.getPartSummary |

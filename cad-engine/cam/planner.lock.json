@@ -8,8 +8,12 @@
     "version": "cam-gen-22"
   },
   "cam.nc_time": {
-    "code": "508cc2e224a4e295ad0d",
-    "version": "nc-time-4"
+    "code": "a01b83e65276a4c60dce",
+    "version": "nc-time-5"
+  },
+  "cam.setup_program": {
+    "code": "579153425cfe1744bb22",
+    "version": "cam-setup-2"
   },
   "cam.turning": {
     "code": "a2fbea8ecd679a925066",
