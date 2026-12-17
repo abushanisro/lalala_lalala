@@ -132,8 +132,11 @@ class TestOpenSlot:
         tp = toolpath(parse(gcode, "wire"), WIRE, "wire", frame=frame)
         assert tp["frame"] == "model" and tp["tool_axis"] == [0.0, 0.0, 1.0]
         kinds = [r["kind"] for r in tp["runs"]]
-        assert kinds[0] == "rapid" or kinds[0] == "thread"
+        # The wire begins where its program says it stands (G92), is threaded there, and only then moves: no move from anywhere else.
+        assert kinds[0] == "thread"
         assert kinds.count("thread") == 1
+        first = tp["runs"][0]["points"][:3]
+        assert first[1] == pytest.approx(-LEAD_MM, abs=1e-3) and first[2] == pytest.approx(T, abs=1e-3)
         thread = next(r for r in tp["runs"] if r["kind"] == "thread")
         assert thread["t_end"] - thread["t_start"] == pytest.approx(12.0, abs=1e-3)
         cut = [r for r in tp["runs"] if r["kind"] == "cut"]
@@ -218,8 +221,10 @@ class TestClosedSlot:
         assert op["thread_s"] == 12.0
         thread = [s for s in prog.steps if getattr(s, "kind", "") == "thread"]
         assert len(thread) == 1
-        start = next(s for s in prog.steps if getattr(s, "kind", "") == "rapid").end
-        assert 40.0 < start[0] < 60.0 and 27.0 < start[1] < 33.0     # threaded inside the slot
+        start = prog.start
+        assert start is not None and 40.0 < start[0] < 60.0 and 27.0 < start[1] < 33.0     # threaded inside the slot
+        # A closed slot is all cutting: no move outside the metal, so no positioning time before or within it.
+        assert op["rapid_s"] == 0.0
 
     def test_two_slots_of_one_direction_are_one_program_each_threaded_at_its_own_start_hole(self):
         part, walls = self.part, self.walls
@@ -305,6 +310,12 @@ class TestReadingAWireProgram:
         assert r["operations"][1]["cutting_s"] == pytest.approx(60.0, rel=1e-3)      # 10 mm at 10 mm/min
         assert r["thread_s"] == 24.0
         assert r["total_s"] == pytest.approx(r["cutting_s"] + r["rapid_s"] + 24.0, abs=0.01)
+
+    def test_a_wire_program_says_where_its_wire_starts_and_makes_no_move_to_get_there(self):
+        prog, r = _timed("%\nO0001 (WIRE EDM)\nG21 G90\nN1 (SLOT A)\nG92 X5 Y7 Z6\nM60\nG01 X15 Y7 F5\nM50\nM30\n%\n")
+        assert prog.start == (5.0, 7.0, 6.0)
+        assert r["rapid_s"] == 0.0 and r["rapid_mm"] == 0.0
+        assert r["cutting_mm"] == pytest.approx(10.0)
 
     def test_a_mill_reads_the_same_lines_as_it_always_did(self):
         # On a mill a numbered comment starts nothing, and M60 and M50 are not its codes: one operation, no threading time.

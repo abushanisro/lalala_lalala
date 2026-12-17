@@ -8,7 +8,7 @@
     "version": "cam-gen-23"
   },
   "cam.nc_time": {
-    "code": "fe493b8250ac6a32d9d6",
+    "code": "0e1b96c737e404b6ea5d",
     "version": "nc-time-7"
   },
   "cam.setup_program": {
@@ -20,7 +20,7 @@
     "version": "cam-turn-6"
   },
   "cam.wire_edm": {
-    "code": "90fc844aac2cc7edd9b0",
+    "code": "f09c93c905315bb00e62",
     "version": "cam-wire-1"
   },
   "machining": {

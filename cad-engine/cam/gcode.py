@@ -91,6 +91,8 @@ class Program:
     # The work planes the program cuts in, each as its model frame (plane_frame) or None where it states none: the program's own
     # first (from its title line), then each plane it turns to, in the order it does.
     planes: List[Optional[Tuple[float, ...]]] = field(default_factory=lambda: [None])
+    # Where a wire EDM's wire stands before its first move (its program's G92), None for a program that states none.
+    start: Optional[Tuple[float, float, float]] = None
 
     def warn(self, code: str, line: int, text: str) -> None:
         w = self.warnings.setdefault(code, {"code": code, "count": 0, "first_line": line, "text": text})
@@ -536,6 +538,14 @@ def parse(text: str, kind: str = "mill", peck_clearance_mm: float = 0.5, tapping
             # up to the tool-change position. Its words are the machine's, not a place on the part, so no move is read from them.
             if "Z" in words:
                 to_change(n)
+            continue
+        if wire and 92 in gs:
+            # A wire program says where its wire stands before its first move (G92: this place is X, Y, Z): no move is made.
+            for axis, key in ((0, "X"), (1, "Y"), (2, "Z")):
+                if key in words:
+                    s.pos[axis] = words[key] * s.scale
+            if not any(isinstance(step, Move) for step in prog.steps):
+                prog.start = (s.pos[0], s.pos[1], s.pos[2])
             continue
         if s.at_change and "Z" in words:
             # The first move in Z after the tool-change position: the spindle comes back down to the part, in the operation it starts.

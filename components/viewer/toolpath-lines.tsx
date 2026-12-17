@@ -306,7 +306,8 @@ export function ToolpathLines({ overlay, modelCentre }: { overlay: ToolpathOverl
       // A wire EDM's wire: a thin line through the part along the wire's direction, standing on the path. Red while it cuts, steel
       // while it is threaded or moved: what the machine is doing is seen on the wire itself.
       const cutting = toolpath.runs[at.run]?.kind === "cut";
-      const thick = Math.max(shape.diameterMm / 2, built.extent / 300, 0.15);
+      // Drawn thicker than it is (a 0.25 mm wire is a hair on a part): thick enough to be seen at the part's size.
+      const thick = Math.max(shape.diameterMm / 2, built.extent / 200, 0.2);
       const len = Math.max(built.extent * 1.5, 30);
       const wire = cutting ? band : body;
       wire.scale.set(thick, len, thick);

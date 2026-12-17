@@ -440,7 +440,9 @@ def _write(number: int, of: int, axis: np.ndarray, cuts: Sequence[_Cut], wire_mm
         slot = cut.slot
         # The heading names the wire: what the playback draws at the path is a wire, not a cutter.
         lines.append(f"N{i} (WIRE{' D' + _f(wire_mm) if wire_mm else ''} - {slot.label.upper()[:120]})")
-        lines.append(f"G00 X{_f(cut.start[0])} Y{_f(cut.start[1])} Z{_f(cut.top)}")
+        # The program begins with the wire at its first slot's start (G92: no move is made from a place it never was); it is moved to
+        # each further slot.
+        lines.append(f"{'G92' if i == 1 else 'G00'} X{_f(cut.start[0])} Y{_f(cut.start[1])} Z{_f(cut.top)}")
         # A closed slot is threaded through its own start hole; open slots are cut with the wire threaded once, outside the part.
         if cut.closed or not threaded:
             lines.append("M60 (THREAD THE WIRE)")

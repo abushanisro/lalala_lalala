@@ -52,7 +52,7 @@ def toolpath(prog: Program, m: MachineLimits, kind: str = "mill", max_points: in
     t = 0.0
     current: Dict[str, Any] | None = None
     untimed = 0
-    at: Tuple[float, float, float] | None = None       # where the tool (or the wire) is
+    at: Tuple[float, float, float] | None = prog.start  # where the tool (or the wire) is: a wire program says where it starts
     for step, seconds, _ in timed_steps(prog, m):
         if isinstance(step, Event):
             if step.kind == "thread" and at is not None and seconds > 0:
