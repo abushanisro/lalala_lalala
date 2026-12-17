@@ -8,11 +8,11 @@ import { LineSegments2 } from "three/examples/jsm/lines/LineSegments2.js";
 import { LineSegmentsGeometry } from "three/examples/jsm/lines/LineSegmentsGeometry.js";
 
 import { operationColour, sweptRings, toolAt, toolShape, toViewer, type ToolpathOverlay } from "@/lib/cam/nc-programs";
+import { TO_COME } from "@/lib/cam/path-legibility";
 import { activeAt, cutBlocks, segmentsDone, type CutBlock } from "@/lib/cam/playback-state";
 
 /** Line widths on screen (px): WebGL's own lines are one pixel whatever is asked, so the path is drawn as thick lines. */
 const DONE_PX = 3;
-const TO_COME_PX = 1.5;
 const RAPID_PX = 1.5;
 const RING_PX = 2;
 const FOCUS_PX = 5;
@@ -27,11 +27,10 @@ const ACTIVE_EDGE_PX = 1;
 /** The picked operation's cuts the tool has not made yet: its own colour, plain to find, and plainly not yet cut. */
 const FOCUS_TO_COME_OPACITY = 0.55;
 /**
- * The cuts still to come: one neutral grey, faint. Drawn in their operations' colours they filled a long program's part with colour
- * before the tool had moved, so playing it changed nothing a person could see.
+ * The cuts still to come: one neutral light line, thin, on a thin dark edge (lib/cam/path-legibility.ts, where the style is held to
+ * being seen on any colour). Drawn in their operations' colours they filled a long program's part with colour before the tool had
+ * moved, so playing it changed nothing a person could see; drawn in one faint grey they could not be seen on a selected face at all.
  */
-const TO_COME_COLOUR = "#94a3b8";
-const TO_COME_OPACITY = 0.3;
 /**
  * A dark edge under every bright line of the path, this much wider on each side. A cut is drawn in its operation's colour, and the
  * faces that operation makes are lit up in the same colour when it is picked (the viewer's selection): without an edge of its own the
@@ -39,8 +38,8 @@ const TO_COME_OPACITY = 0.3;
  */
 const CASING_PX = 1.5;
 const CASING_COLOUR = "#0f172a";
-/** The edge under the path still to come: faint, as that path is, so it is found on any colour and still stands back. */
-const TO_COME_CASING_OPACITY = 0.4;
+/** The edge under the picked operation's cuts to come: fainter than under the cuts made, as those cuts are. */
+const FOCUS_TO_COME_CASING_OPACITY = 0.4;
 /**
  * The viewer lights a selection up as a see-through layer with no depth test, at this render order (FaceHighlight). The path is drawn
  * above it: every line of it is above this order, and in the same (see-through) pass, since the renderer draws every solid thing
@@ -70,7 +69,8 @@ export function toolpathLine(
   return line;
 }
 /** The dark edge of a layer: the same segments (so it grows with the layer as the program plays), wider, just under it. */
-const casingOf = (line: LineSegments2, width: number, order: number, opacity = 0.9): LineSegments2 => toolpathLine(line.geometry, width + 2 * CASING_PX, order, { colour: CASING_COLOUR, opacity });
+const casingOf = (line: LineSegments2, width: number, order: number, opacity = 0.9, edgePx = CASING_PX, colour: string = CASING_COLOUR): LineSegments2 =>
+  toolpathLine(line.geometry, width + 2 * edgePx, order, { colour, opacity });
 
 /**
  * An NC program's toolpath drawn over the part (a backplot): cuts coloured by operation, rapids dashed and light, as thick lines with a
@@ -124,8 +124,8 @@ export function ToolpathLines({ overlay, modelCentre }: { overlay: ToolpathOverl
     };
     // The whole path faint, thin and grey (where the tool will go), the path so far bright, thick and coloured by operation: separate
     // geometries, as each has its own number of segments drawn.
-    const cutAll = toolpathLine(segments(cut), TO_COME_PX, TOOLPATH_ORDER.cutAll, { colour: TO_COME_COLOUR, opacity: TO_COME_OPACITY });
-    const cutAllCasing = casingOf(cutAll, TO_COME_PX, TOOLPATH_ORDER.cutAllCasing, TO_COME_CASING_OPACITY);
+    const cutAll = toolpathLine(segments(cut), TO_COME.px, TOOLPATH_ORDER.cutAll, { colour: TO_COME.colour, opacity: TO_COME.opacity });
+    const cutAllCasing = casingOf(cutAll, TO_COME.px, TOOLPATH_ORDER.cutAllCasing, TO_COME.edgeOpacity, TO_COME.edgePx, TO_COME.edgeColour);
     const cutDone = toolpathLine(segments(cut, cutColour), DONE_PX, TOOLPATH_ORDER.cutDone, { vertexColours: true });
     const cutCasing = casingOf(cutDone, DONE_PX, TOOLPATH_ORDER.cutCasing);
     const rapidDone = toolpathLine(segments(rapid), RAPID_PX, TOOLPATH_ORDER.rapidDone,
@@ -180,7 +180,7 @@ export function ToolpathLines({ overlay, modelCentre }: { overlay: ToolpathOverl
     const colour = operationColour(focus);
     const all = toolpathLine(geometry(), DONE_PX, TOOLPATH_ORDER.focusAll, { colour, opacity: FOCUS_TO_COME_OPACITY });
     const done = toolpathLine(geometry(), FOCUS_PX, TOOLPATH_ORDER.focus, { colour });
-    return { lines: [casingOf(all, DONE_PX, TOOLPATH_ORDER.focusAllCasing, TO_COME_CASING_OPACITY), all, casingOf(done, FOCUS_PX, TOOLPATH_ORDER.focusCasing), done], all, done, ends };
+    return { lines: [casingOf(all, DONE_PX, TOOLPATH_ORDER.focusAllCasing, FOCUS_TO_COME_CASING_OPACITY), all, casingOf(done, FOCUS_PX, TOOLPATH_ORDER.focusCasing), done], all, done, ends };
   }, [focus, toolpath, modelCentre, shift]);
   useEffect(() => () => {
     if (!focused) return;

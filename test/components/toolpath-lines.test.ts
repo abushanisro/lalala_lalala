@@ -5,6 +5,7 @@ import { LineSegmentsGeometry } from 'three/examples/jsm/lines/LineSegmentsGeome
 import { describe, expect, it } from 'vitest';
 
 import { SELECTION_RENDER_ORDER, TOOLPATH_ORDER, toolpathLine } from '@/components/viewer/toolpath-lines';
+import { TO_COME } from '@/lib/cam/path-legibility';
 
 const segment = () => {
   const g = new LineSegmentsGeometry();
@@ -55,7 +56,7 @@ describe('the toolpath over a selection of the model', () => {
     // The band is not one of the operations' own colours, nor the colour of the cuts to come.
     const source = readFileSync(join(process.cwd(), 'components/viewer/toolpath-lines.tsx'), 'utf8');
     const halo = /const ACTIVE_HALO_COLOUR = "(#[0-9a-f]{6})"/.exec(source)?.[1];
-    const toCome = /const TO_COME_COLOUR = "(#[0-9a-f]{6})"/.exec(source)?.[1];
+    const toCome: string = TO_COME.colour;
     const palette = readFileSync(join(process.cwd(), 'lib/cam/nc-programs.ts'), 'utf8');
     expect(halo).toMatch(/^#/);
     expect(toCome).toMatch(/^#/);
