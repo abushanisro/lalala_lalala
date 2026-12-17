@@ -2,18 +2,16 @@
 
 import { Fragment, type ReactNode } from 'react';
 
-import { Edit } from '@/components/ui/icons';
-
 /**
  * What a machine's operations take together in Direct Process Costs: how many they are, their time, the part's setups on the machine,
  * their cost and its share. It is the row the machine's operations drop down from: closed, the machine is one row of the list.
  *
  * With a `label` and the machine's name it is the row above the operations, naming the machine once so the rows under it say only
- * what each one is; its Edit (`onEdit`) is for the machine, not for one operation. Without them it is the line under the machine's own
- * row (the row that already names the machine, and keeps its own Edit and Remove): the same figures for all of the machine's
- * operations, that row included.
+ * what each one is. Without them it is the line under the machine's own row (the row that already names the machine, and keeps its
+ * own Edit and Remove): the same figures for all of the machine's operations, that row included. The row has no Edit of its own:
+ * each operation is edited on its own row.
  */
-export function MachineGroupHeader({ label, machineName, operations, time, setups, cost, share, open, onToggle, onEdit, editing = false }: {
+export function MachineGroupHeader({ label, machineName, operations, time, setups, cost, share, open, onToggle }: {
   /** Process and category, as the rows state them ("Machining › 5 Axis Mill"). Left out under the machine's own row. */
   label?: ReactNode;
   /** The machine's name. Left out under the machine's own row, which states it. */
@@ -29,10 +27,6 @@ export function MachineGroupHeader({ label, machineName, operations, time, setup
   /** The operations are shown under the row. */
   open: boolean;
   onToggle: () => void;
-  /** Opens what changes the machine of all the operations; left out where there is nothing to choose from. */
-  onEdit?: () => void;
-  /** That is open. */
-  editing?: boolean;
 }) {
   const named = label !== undefined;
   const marker = <span aria-hidden>{open ? '▾' : '▸'}</span>;
@@ -83,21 +77,8 @@ export function MachineGroupHeader({ label, machineName, operations, time, setup
           <>{said}{sum}</>
         )}
       </button>
-      {/* The width of a row's Edit and Remove buttons, so the figures stand in the rows' own column; Edit in Edit's own place. */}
-      <div className="flex w-[54px] shrink-0 items-center">
-        {onEdit && (
-          <button
-            type="button"
-            onClick={onEdit}
-            aria-expanded={editing}
-            aria-label={`Change the machine of ${machineName ?? 'these operations'}'s ${operations.toString()} operations`}
-            title="Change the machine of all its operations"
-            className={`flex h-6 w-[26px] items-center justify-center rounded-sm transition-colors hover:text-foreground ${editing ? 'text-foreground' : 'text-muted-foreground/60'}`}
-          >
-            <Edit className="h-3.5 w-3.5" />
-          </button>
-        )}
-      </div>
+      {/* The width of a row's Edit and Remove buttons, so the figures stand in the rows' own column. */}
+      <div aria-hidden className="w-[54px] shrink-0" />
     </div>
   );
 }
