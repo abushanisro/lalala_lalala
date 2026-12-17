@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 
 import { NcProgramsSection } from '@/components/features/manufacturing-intelligence/NcProgramsSection';
-import type { CamSetupPlan, NcProgram } from '@/lib/cam/nc-programs';
+import type { CamSetupPlan, NcProgram, NcSetup } from '@/lib/cam/nc-programs';
 
 // A made-up program timed on a made-up mill: 63 s on the machine, 54.4 s by length over feed, three operations.
 const PROGRAM: NcProgram = {
@@ -32,7 +32,7 @@ vi.mock('@/components/ui/collapsible', () => ({
   CollapsibleContent: ({ children }: { children: unknown }) => children,
 }));
 
-const state = vi.hoisted((): { programs: unknown } => ({ programs: [] }));
+const state = vi.hoisted((): { programs: unknown; setups: unknown } => ({ programs: [], setups: [] }));
 vi.mock('@/lib/api/hooks/useNcPrograms', () => ({
   useNcPrograms: () => ({ data: state.programs, isLoading: false, error: null }),
   useAddNcProgram: () => ({ isPending: false, mutate: vi.fn() }),
@@ -40,11 +40,15 @@ vi.mock('@/lib/api/hooks/useNcPrograms', () => ({
   useRemoveNcProgram: () => ({ isPending: false, mutate: vi.fn(), variables: undefined }),
   useNcToolpath: () => ({ data: undefined, isLoading: false, error: null }),
   useNcToolpaths: () => ({ data: undefined, isLoading: false, error: null, isFetching: false, refetch: vi.fn() }),
+  useNcSetups: () => ({ data: { machine: { id: 'm1', name: 'Test 5 Axis Mill', machineClass: '5_axis_mill' }, setups: state.setups }, isLoading: false, error: null }),
+  useNcSetupToolpaths: () => ({ data: undefined, isLoading: false, error: null, isFetching: false, refetch: vi.fn() }),
+  fetchSetupProgram: vi.fn(),
 }));
 
 const text = (markup: string) => markup.replace(/<[^>]+>/g, '|').replace(/\|+/g, '|');
-const html = (programs: NcProgram[], fromDrawing = false, partSetupS: number | null = null, setupPlan: CamSetupPlan | null = null) => {
+const html = (programs: NcProgram[], fromDrawing = false, partSetupS: number | null = null, setupPlan: CamSetupPlan | null = null, setups: NcSetup[] = []) => {
   state.programs = programs;
+  state.setups = setups;
   return text(renderToStaticMarkup(createElement(NcProgramsSection, { itemId: 'item', fromDrawing, partSetupS, setupPlan })));
 };
 
@@ -128,40 +132,88 @@ describe('programs generated from the 3D model', () => {
     expect(out).toContain('the part has no costed Part Setup line yet');
   });
 
-  it('lists the programs by the setups of the machine\'s plan: a setup holds its work planes and their operations together', () => {
-    // Three sides planned; the mill reaches the first and the third in one clamping, the second after the part is turned over.
-    const plan: CamSetupPlan = {
-      from: 'cam', assumed: null, maxTiltDeg: 120,
-      basis: '3 sides to cut on a 5 axis mill that tilts its tool 120 degrees from the table: 2 are reached in one clamping and 1 after the part is turned over',
-      setups: [
-        { sides: 2, oblique: false, programs: ['model-setup-1-top.nc', 'model-setup-3-top.nc'] },
-        { sides: 1, oblique: false, programs: ['model-setup-2-top.nc'] },
-      ],
-    };
-    const out = html([generated(1, 600), generated(2, 120), generated(3, 60), PROGRAM], false, null, plan);
-    // Two setups, not three: counted from the machine's axes, said with the reason.
-    expect(out).toContain('|All 2 setups together|');
-    expect(out).toContain(`|2 setups: |${plan.basis}.|`);
-    expect(out).toContain('|Setups · work planes · operations · tools|2 · 3 · 9 · 1|');
-    // The table: each setup's row with its work planes' values together, its work planes under it.
-    expect(out).toContain('|Setup 1 · 2 work planes|6|1.8 m|1 min 34 s|20.7 s|10.8 s|11 min 00 s|');
-    expect(out).toContain('|Setup 2 · 1 work plane|3|900 mm|47.2 s|10.3 s|5.4 s|2 min 00 s|');
-    expect(out.indexOf('Setup 1 · 2 work planes')).toBeLessThan(out.indexOf('Setup 2 · 1 work plane'));
-    // A card for each setup: its own total, its operations and tools together, its work planes' programs inside.
-    expect(out).toContain('|Setup 1 of 2 · 2 work planes|One clamping of the part: TOP · BOTTOM, FLIPPED|Play setup on model|');
+  // The machine's setups as the server gives them: three sides planned; the mill reaches the first and the third in one clamping (its
+  // table turns once), the second after the part is turned over. Each setup is the one program the machine runs.
+  const setup = (number: number, sides: string[], totalS: number, indexS: number): NcSetup => ({
+    ...generated(number, totalS), id: `setup-${number.toString()}`, fileName: `setup-${number.toString()}-of-2.nc`, number, of: 2,
+    sides: sides.map((name, at) => ({ programId: `g${at.toString()}`, fileName: `model-setup-${at.toString()}-top.nc`, name })),
+    result: {
+      ...generated(number, totalS).result, indexS, counts: { ...PROGRAM.result.counts, tableTurns: sides.length - 1 },
+      operations: PROGRAM.result.operations.map((o, at) => ({ ...o, indexS: at === 1 ? indexS : 0, side: sides[at % sides.length] ?? '' })),
+    },
+  });
+  const plan: CamSetupPlan = {
+    from: 'cam', assumed: null, maxTiltDeg: 120,
+    basis: '3 sides to cut on a 5 axis mill that tilts its tool 120 degrees from the table: 2 are reached in one clamping and 1 after the part is turned over',
+    setups: [
+      { sides: 2, oblique: false, programs: ['model-setup-1-top.nc', 'model-setup-3-top.nc'] },
+      { sides: 1, oblique: false, programs: ['model-setup-2-top.nc'] },
+    ],
+  };
+  const SETUPS = [setup(1, ['TOP', 'SIDE +X'], 660, 1.1), setup(2, ['BOTTOM, FLIPPED'], 120, 0)];
+
+  it('lists the machine\'s setups, each one program with its operations inside: no row and no card for a side', () => {
+    const out = html([generated(1, 600), generated(2, 120), generated(3, 60), PROGRAM], false, null, plan, SETUPS);
+    // Two setups, not three programs: on the machine they are run on.
+    expect(out).toContain('|All |2 setups| together|Test 5 Axis Mill|');
+    expect(out).toContain('|Setups · operations · tools|2 · 6 · 1|');
+    // Where the time goes says the table's turns between the sides of a setup, and how many there are.
+    expect(out).toContain('|Cutting · rapid · tool change · table turn|1 min 34 s · 20.7 s · 10.8 s · 1.1 s|');
+    expect(out).toContain('|Cut length · tool changes · table turns|1.8 m · 6 · 1|');
+    // The table: a row for each setup, in the order they are run.
+    expect(out).toContain('|1|Setup 1 · 2 sides|3|900 mm|47.2 s|10.3 s|5.4 s|1.1 s|11 min 00 s|');
+    expect(out).toContain('|2|Setup 2 · 1 side|3|900 mm|47.2 s|10.3 s|5.4 s|0 s|2 min 00 s|');
+    // A card for each setup: its own total, its operations and tools, its program to download.
+    expect(out).toContain('|Setup 1 of 2 · 2 sides|Play setup on model|');
     expect(out).toContain('|Machine time (CAM), this setup|11 min 00 s|');
-    expect(out).toContain('6 operations and 1 tools in this setup');
-    expect(out).toContain('|Setup 2 of 2 · 1 work plane|One clamping of the part: BOTTOM, FLIPPED|Play setup on model|');
-    expect(out).toContain('|Work plane 2 of 2 · BOTTOM, FLIPPED|From the 3D model, program 3 of 2 · Test Mill|');
+    // Its tools are the ones its own operations call (three here), not every tool planned for the part.
+    expect(out).toContain('|Sides · operations · tools|2 · 3 · 3|');
+    expect(out).toContain('3 operations and 3 tools in this setup');
+    expect(out).toContain('|Setup 2 of 2 · 1 side|Play setup on model|');
+    // The operations of all the setups are named by their setup, not by a side.
+    expect(out).toContain('|Setup 1 of 2|');
+    // What the old listing said of each side and of the plan is not said: no work plane, no list of sides, no paragraph of reasons.
+    expect(out).not.toContain('work plane');
+    expect(out).not.toContain('Work plane');
+    expect(out).not.toContain('One clamping of the part');
+    expect(out).not.toContain('SETUP 1 - TOP');
+    expect(out).not.toContain(plan.basis);
+    expect(out).not.toContain('Part setup is the route');
+    expect(out).not.toContain('From the 3D model, program');
+    expect(out).not.toContain('Cut as cast iron');
+    // What the plan leaves uncut is said once for the part, not on every card.
+    expect(out.split('threads are not modelled as such in a 3D model')).toHaveLength(2);
     expect(out).toContain('|part.nc|Test Mill|');           // an uploaded program is shown as before, after the setups
-    // A plan that names what was assumed of the machine says so.
-    expect(html([generated(1, 600), generated(2, 120), generated(3, 60)], false, null, { ...plan, assumed: 'the machine record states no tilt limit' }))
-      .toContain('Assumed: the machine record states no tilt limit.');
   });
 
-  it('a plan worked out from other programs than the ones kept is not used: the programs are listed as they are', () => {
-    const stale: CamSetupPlan = { from: 'cam', assumed: null, maxTiltDeg: null, basis: 'x', setups: [{ sides: 1, oblique: false, programs: ['model-setup-1-top.nc'] }] };
-    const out = html([generated(1, 600), generated(2, 120)], false, null, stale);
+  it('keeps the reason for that many setups as the title\'s hint, with what was assumed of the machine', () => {
+    state.programs = [generated(1, 600), generated(2, 120), generated(3, 60)];
+    state.setups = SETUPS;
+    const markup = renderToStaticMarkup(createElement(NcProgramsSection, { itemId: 'item', setupPlan: { ...plan, assumed: 'the machine record states no tilt limit' } }));
+    expect(markup).toContain(`title="${plan.basis}. Assumed: the machine record states no tilt limit"`);
+    expect(markup).toContain('aria-label="Download the NC program of setup 2"');
+    // An operation's row says the side it is cut on as its hint.
+    expect(markup).toContain('title="Cut on SIDE +X. Show this operation on the 3D model"');
+  });
+
+  it('a single setup has its own card and no card of all setups', () => {
+    const only: NcSetup = { ...setup(1, ['TOP', 'BOTTOM, FLIPPED', 'SIDE +X'], 700, 2.2), of: 1 };
+    const out = html([generated(1, 600), generated(2, 120), generated(3, 60)], false, 154, { ...plan, setups: [{ sides: 3, oblique: false, programs: [] }] }, [only]);
+    expect(out).not.toContain('together');
+    expect(out).toContain('|Setup 1 of 1 · 3 sides|Play setup on model|');
+    expect(out).toContain('|Machine time (CAM), this setup|11 min 40 s|');
+    expect(out).not.toContain('Generated from the 3D model: ');
+    expect(out.split('threads are not modelled as such in a 3D model')).toHaveLength(2);   // said on the one card there is
+  });
+
+  it('adds the costed part setup to the setups\' machine time, with no note beside it', () => {
+    const out = html([generated(1, 600), generated(2, 120), generated(3, 60)], false, 154, plan, SETUPS);
+    expect(out).toContain('|Machine time (CAM), all setups|13 min 00 s|Part setup: load, clamp each setup, turn over, unload|2 min 34 s|On the machine for one part|15 min 34 s|');
+    expect(out).not.toContain('Part Setup line as costed');
+  });
+
+  it('without the machine\'s setups the programs are listed as they are, whatever the cost\'s plan says', () => {
+    const out = html([generated(1, 600), generated(2, 120)], false, null, plan);
     expect(out).toContain('|All 2 work planes together|');
     expect(out).not.toContain('Setup 1 of');
   });
