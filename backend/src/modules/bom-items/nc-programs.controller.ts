@@ -148,9 +148,10 @@ export class NcSetupsController {
     return this.programs.setupToolpaths({ id, userId: user.id, token }, NcSetupsController.machine(machineId));
   }
 
+  // After `toolpaths`: that word is no setup's number. The program is the setup's own resource (docs/API.md: two levels of nesting).
   @Throttle({ default: { limit: 10, ttl: 60_000 } })
-  @Get(':number/program')
-  @ApiOperation({ summary: "One setup's NC program as text, written from the sides it cuts when it is asked for: every operation of the setup in the order it runs, with the table's turns between sides" })
+  @Get(':number')
+  @ApiOperation({ summary: "One setup by its number: its NC program as text, written from the sides it cuts when it is asked for, with every operation of the setup in the order it runs and the table's turns between sides" })
   async program(
     @Param('id', ParseUUIDPipe) id: string, @Param('number', ParseIntPipe) number: number, @Query('machineId') machineId: string | undefined,
     @CurrentUser() user: { id: string }, @AccessToken() token: string,

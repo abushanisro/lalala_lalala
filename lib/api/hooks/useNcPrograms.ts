@@ -151,9 +151,9 @@ export function useNcSetupToolpaths(itemId: string | undefined, setupIds: readon
   return { data: query.data, isLoading: query.isLoading, error: query.error, refetch: query.refetch, isFetching: query.isFetching };
 }
 
-/** One setup's NC program as text (GET bom-items/:id/nc-setups/:number/program), written from its sides when it is asked for. */
+/** One setup's NC program as text (GET bom-items/:id/nc-setups/:number), written from its sides when it is asked for. */
 export function fetchSetupProgram(itemId: string, number: number): Promise<{ fileName: string; gcode: string }> {
-  return apiClient.get<{ fileName: string; gcode: string }>(`/bom-items/${itemId}/nc-setups/${number.toString()}/program`, { timeout: 200_000 });
+  return apiClient.get<{ fileName: string; gcode: string }>(`/bom-items/${itemId}/nc-setups/${number.toString()}`, { timeout: 200_000 });
 }
 
 /** A kept program's toolpath; asked for only when it is shown on the model. */

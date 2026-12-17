@@ -15574,7 +15574,7 @@
         ]
       }
     },
-    "/api/v1/bom-items/{id}/nc-setups/{number}/program": {
+    "/api/v1/bom-items/{id}/nc-setups/{number}": {
       "get": {
         "operationId": "NcSetupsController_program_v1",
         "parameters": [
@@ -15605,7 +15605,7 @@
             "bearer": []
           }
         ],
-        "summary": "One setup's NC program as text, written from the sides it cuts when it is asked for: every operation of the setup in the order it runs, with the table's turns between sides",
+        "summary": "One setup by its number: its NC program as text, written from the sides it cuts when it is asked for, with every operation of the setup in the order it runs and the table's turns between sides",
         "tags": [
           "BOM Items"
         ]
