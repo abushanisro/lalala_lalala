@@ -113,7 +113,6 @@ export function buildSelectedFeatureCard(
     numericFact(rows, 'diameterMm', 'Ø', ' mm'),
     textFact(rows, 'thread', 'Thread'),
     numericFact(rows, 'depthMm', 'Depth', ' mm'),
-    numericFact(rows, 'depthToDiameter', 'Depth : Ø', '', 1),
     // A hole's bounding size repeats its diameter; a length and width say something only for what has no diameter.
     hasDiameter ? null : numericFact(rows, 'lengthMm', 'Length', ' mm'),
     hasDiameter ? null : numericFact(rows, 'widthMm', 'Width', ' mm'),
@@ -124,7 +123,6 @@ export function buildSelectedFeatureCard(
     totalFact(rows, 'areaMm2', 'Total area', ' mm²'),
     numericFact(rows, 'removedMm3', 'Removed', ' mm³', 1),
     totalFact(rows, 'removedMm3', 'Total removed', ' mm³'),
-    textFact(rows, 'toolAxis', 'Tool axis'),
   ].filter((f): f is SelectedFeatureFact => f !== null);
 
   // The priced lines name whole feature entries, not single instances: the cost is that of every instance of the entries shown.
