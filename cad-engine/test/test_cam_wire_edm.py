@@ -178,6 +178,21 @@ class TestThroughSlit:
             assert not (0.0 < move.start[1] < 60.0 and 0.0 < move.end[1] < 60.0)
 
 
+class TestAWallWithAHoleAcrossIt:
+    def test_a_hole_drilled_across_the_slit_does_not_break_its_walls_in_two(self):
+        # The through slit with a 3 mm hole drilled across it at mid height: where the plane cuts the walls each is open at the hole.
+        part, _ = _through_slit()
+        hole = BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(40.0, 30.0, T / 2.0), gp_Dir(1, 0, 0)), 1.5, 20.0).Shape()
+        part = BRepAlgoAPI_Cut(part, hole).Shape()
+        walls = _faces(part, lambda x, y, z: 48.9 < x < 51.1 and 0.1 < y < 59.9 and 0.1 < z < T - 0.1 and abs(abs(x - 50.0) - 1.0) < 0.01)
+        assert len(walls) == 2
+        out = generate_wire(part, [WireSlot("h1", "slit with a cross hole", walls, T, PASSES[:1])])
+        assert out["not_generated"] == []
+        (op,) = out["programs"][0]["operations"]
+        # Each wall is one cut from end to end, straight on across the hole: 60 mm a wall.
+        assert op["walls"] == 2 and op["path_mm"] == pytest.approx(120.0, abs=1e-3)
+
+
 class TestClosedSlot:
     def setup_method(self):
         part, walls = _closed_slot()

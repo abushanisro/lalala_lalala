@@ -266,7 +266,34 @@ def _outline(walls: Sequence[Any], axis: np.ndarray, height: float, why: List[st
                 joined = True
                 break
         lines.append(line)
-    return lines
+    return _bridged(lines)
+
+
+def _bridged(lines: List[List[np.ndarray]]) -> List[List[np.ndarray]]:
+    """Straight lines that lie on one line are one wall with a gap in it (a hole drilled across the slot opens its wall where the
+    plane cuts it): the wire goes straight on across the gap, so they are one line from the first end to the last."""
+    def straight(line: List[np.ndarray]) -> Optional[Tuple[np.ndarray, np.ndarray]]:
+        d = line[-1] - line[0]
+        n = float(np.linalg.norm(d))
+        if n <= JOIN_MM:
+            return None
+        d = d / n
+        return (line[0], d) if all(np.linalg.norm(np.cross(p - line[0], d)) <= JOIN_MM for p in line) else None
+
+    out: List[List[np.ndarray]] = []
+    for line in lines:
+        mine = straight(line)
+        for k, other in enumerate(out):
+            theirs = straight(other)
+            if mine is None or theirs is None:
+                continue
+            origin, d = theirs
+            if all(np.linalg.norm(np.cross(p - origin, d)) <= 10 * JOIN_MM for p in (line[0], line[-1])):
+                out[k] = sorted(other + line, key=lambda p: float(np.dot(p - origin, d)))
+                break
+        else:
+            out.append(line)
+    return out
 
 
 def _frame(axis: np.ndarray) -> np.ndarray:
