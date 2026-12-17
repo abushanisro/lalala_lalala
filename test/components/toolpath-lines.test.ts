@@ -47,6 +47,33 @@ describe('the toolpath over a selection of the model', () => {
     expect(palette).not.toContain(`'${casing ?? ''}'`);
   });
 
+  it('draws the operation being cut over every other layer of the path, on a light band with a dark edge of its own', () => {
+    const others = Object.entries(TOOLPATH_ORDER).filter(([name]) => !name.startsWith('active')).map(([, order]) => order);
+    expect(TOOLPATH_ORDER.activeEdge).toBeGreaterThan(Math.max(...others));
+    expect(TOOLPATH_ORDER.activeHalo).toBe(TOOLPATH_ORDER.activeEdge + 1);
+    expect(TOOLPATH_ORDER.active).toBe(TOOLPATH_ORDER.activeHalo + 1);
+    // The band is not one of the operations' own colours, nor the colour of the cuts to come.
+    const source = readFileSync(join(process.cwd(), 'components/viewer/toolpath-lines.tsx'), 'utf8');
+    const halo = /const ACTIVE_HALO_COLOUR = "(#[0-9a-f]{6})"/.exec(source)?.[1];
+    const toCome = /const TO_COME_COLOUR = "(#[0-9a-f]{6})"/.exec(source)?.[1];
+    const palette = readFileSync(join(process.cwd(), 'lib/cam/nc-programs.ts'), 'utf8');
+    expect(halo).toMatch(/^#/);
+    expect(toCome).toMatch(/^#/);
+    expect(halo).not.toBe(toCome);
+    for (const colour of [halo, toCome]) expect(palette).not.toContain(`'${colour ?? ''}'`);
+  });
+
+  it('draws a picked operation by the playback clock: its cuts to come under its cuts made, both above every other operation', () => {
+    expect(TOOLPATH_ORDER.focusAll).toBeGreaterThan(TOOLPATH_ORDER.cutDone);
+    expect(TOOLPATH_ORDER.focus).toBeGreaterThan(TOOLPATH_ORDER.focusAll);
+    expect(TOOLPATH_ORDER.focusAllCasing).toBe(TOOLPATH_ORDER.focusAll - 1);
+    // The picked operation's made cuts are counted from the clock every frame, as every other layer that grows with the playback is.
+    const source = readFileSync(join(process.cwd(), 'components/viewer/toolpath-lines.tsx'), 'utf8');
+    expect(source).toContain('focused.done.geometry.instanceCount = segmentsDone(focused.ends, t)');
+    // The operation's colour is the line's own in every state: nothing but the operation chooses it.
+    expect(source.match(/operationColour\(/g)?.length).toBe(3);
+  });
+
   it('keeps a dashed line dashed', () => {
     const line = toolpathLine(segment(), 1.5, TOOLPATH_ORDER.rapidDone, { dashed: { dash: 1, gap: 0.5 } });
     expect(line.material.dashed).toBe(true);
