@@ -350,7 +350,7 @@ class TestToolpath:
     """The toolpath the 3D viewer draws and plays back (cam/toolpath.py)."""
 
     def test_programs_drawn_together_share_the_points_half_equally_and_half_by_size(self):
-        from cam.toolpath import point_shares
+        from cam.point_shares import point_shares
         # 600 000 points over programs of 8 MB, 1.5 MB and 0.5 MB of text: 100 000 each equally, and 300 000 by size as 240 000,
         # 45 000 and 15 000.
         assert point_shares([8_000_000, 1_500_000, 500_000], 600_000) == [340_000, 145_000, 115_000]

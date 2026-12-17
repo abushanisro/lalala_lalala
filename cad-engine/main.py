@@ -1420,7 +1420,7 @@ async def cam_setup_times(
 
 # The toolpaths of several programs in one call (all of a part's setups played together): one request of the engine's per-minute
 # allowance, not one a setup. Each program keeps the single route's own point budget, up to its share of this many in all
-# (cam/toolpath.py point_shares: half shared equally, half by the programs' size).
+# (cam/point_shares.py: half shared equally, half by the programs' size).
 NC_TOOLPATHS_MAX_POINTS = 600_000
 
 
@@ -1445,7 +1445,8 @@ async def cam_nc_toolpaths(
     from cam.gcode import parse, reading_kind  # type: ignore
     from cam.generate import read_frame  # type: ignore
     from cam.motion import MachineLimits  # type: ignore
-    from cam.toolpath import point_shares, toolpath  # type: ignore
+    from cam.point_shares import point_shares  # type: ignore
+    from cam.toolpath import toolpath  # type: ignore
 
     if kind not in ("mill", "lathe"):
         raise HTTPException(status_code=422, detail="kind must be mill or lathe")
