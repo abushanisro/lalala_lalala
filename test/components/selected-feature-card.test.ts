@@ -35,8 +35,16 @@ describe('the card beside a selection on the model', () => {
     expect(out).toContain('+2 more in the Selected tab');
   });
 
-  it('says why there is no PMI instead of leaving the place empty', () => {
+  it('holds figures only: no PMI section when the faces carry none, and no closing line', () => {
     const none = renderToStaticMarkup(createElement(SelectedFeatureCard, { card: { ...card, pmi: { lines: [], partRecords: 0 } }, currencySymbol: '₹' }));
+    expect(none).not.toContain('selected-feature-pmi');
+    expect(none).not.toContain('No PMI');
+    expect(none).not.toContain('Measured from the CAD model');
+    expect(none).toContain('516.8 mm³');
+  });
+
+  it('the Selected tab still says why a selection has no PMI', () => {
+    const none = renderToStaticMarkup(createElement(SelectionPmiList, { pmi: { lines: [], partRecords: 0 } }));
     expect(none).toContain('No PMI was read for this part');
     const elsewhere = renderToStaticMarkup(createElement(SelectionPmiList, { pmi: { lines: [], partRecords: 4 } }));
     expect(elsewhere).toContain('None of the part&#x27;s 4 PMI records name these faces.');

@@ -2007,6 +2007,8 @@ def build_machining_feature_graph_v2(
                 continue
             buckets[(ftype, variant, round(diam / 0.1) * 0.1)].append({
                 **base,
+                # The group is a size class of 0.1 mm; the instance keeps what was measured on it.
+                "diameter_mm": diam,
                 "depth_mm": depth,
                 # A threaded hole, or a cross hole the tap-drill check found tapped (its thread is a param; it stays a cross hole).
                 "tapped": variant == "threaded" or bool(variant == "cross" and p.get("spec")),
@@ -2115,6 +2117,7 @@ def build_machining_feature_graph_v2(
             if stable_face_ids:
                 occ_entry["source_face_stable_ids"] = [stable_face_ids.get(f) for f in occ["face_ids"]]
             if shape == _DIAMETER:
+                occ_entry["diameter_mm"] = round(occ["diameter_mm"], 3)
                 occ_entry["depth_mm"] = round(depth, 3)
                 occ_entry["ld_ratio"] = round(depth / max(diam, 0.1), 3) if (diam and depth) else None
                 occ_entry["tapped"] = occ["tapped"]
