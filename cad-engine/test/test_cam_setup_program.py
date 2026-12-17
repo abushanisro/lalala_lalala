@@ -4,10 +4,12 @@ One NC program for each setup of a machine (cam/setup_program.py), on made-up pa
 What must hold:
   - nothing is lost and nothing is planned again: every operation of every side is in exactly one setup program, as it was written,
     and its cutting takes the time it took;
-  - a side's own order of operations is never changed;
-  - the order is by stage, then by tool: no finishing while a side still waits to be roughed, and the tool in the spindle goes on;
+  - the order is by stage, then by tool: every side is roughed, then drilled, then tapped, then finished, then its edges broken,
+    and inside a stage the tool in the spindle goes on;
+  - the stage goes before a side's planned order (a bore planned after its side's holes is still roughed first); inside a stage a
+    side's planned order is never changed (a pilot stays before its long drill);
   - the table's turn between sides is an event the reader reads and times, and the path is still drawn where it cuts the part;
-  - a machine that holds one side a setup (a 3 axis mill) gets each side's program timed as it was.
+  - a machine that holds one side a setup (a 3 axis mill) runs each side's own operations, by stage, and each cuts what it cut.
 """
 from __future__ import annotations
 
@@ -24,7 +26,8 @@ from OCC.Core.BRepPrimAPI import BRepPrimAPI_MakeBox, BRepPrimAPI_MakeHalfSpace 
 from OCC.Core.gp import gp_Dir, gp_Pln, gp_Pnt  # type: ignore  # noqa: E402
 
 import test_cam_generate as milled  # noqa: E402
-from cam.catalog import DRILLING, GENERAL_MILL_FINISHING, ROUGH_MILLING, TAPPING  # noqa: E402
+from cam.catalog import (CENTER_DRILLING, CHAMFER_MILLING, DRILLING, FINISH_BORING, GENERAL_MILL_FINISHING, PECKING, REAMING,  # noqa: E402
+                         ROUGH_BORING, ROUGH_MILLING, TAPPING)
 from cam.gcode import Event, Move, parse  # noqa: E402
 from cam.generate import generate, read_frame  # noqa: E402
 from cam.motion import MachineLimits  # noqa: E402
@@ -70,30 +73,74 @@ def _side(index: int, ops) -> Side:
     return Side(index=index, name=f"SIDE {index}", frame=(0.0,) * 12, banner="", modal="G21", blocks=blocks)
 
 
-def test_every_side_is_roughed_before_any_is_finished_and_the_tool_in_the_spindle_goes_on():
+def _loads(run) -> int:
+    return sum(1 for k, x in enumerate(run) if k == 0 or x.tool != run[k - 1].tool)
+
+
+def _places(run):
+    """Where each operation of a run stands in it, by (side, its place on the side)."""
+    return {(x.side, x.index): k for k, x in enumerate(run)}
+
+
+def test_every_side_is_roughed_then_drilled_then_tapped_then_finished_and_the_tool_in_the_spindle_goes_on():
     a = _side(0, [("1", ROUGH_MILLING), ("2", GENERAL_MILL_FINISHING), ("3", DRILLING), ("4", TAPPING)])
     b = _side(1, [("1", ROUGH_MILLING), ("2", GENERAL_MILL_FINISHING), ("3", DRILLING)])
-    c = _side(2, [("5", ROUGH_MILLING), ("2", GENERAL_MILL_FINISHING)])
+    c = _side(2, [("5", ROUGH_MILLING), ("2", GENERAL_MILL_FINISHING), ("6", CHAMFER_MILLING)])
     run = order([a, b, c])
     assert [(x.side, x.tool) for x in run] == [
         (0, "1"), (1, "1"), (2, "5"),                 # roughing: tool 1 on both sides it is on, then the third side's own
+        (0, "3"), (1, "3"),                           # holes
+        (0, "4"),                                     # threads
         (0, "2"), (1, "2"), (2, "2"),                 # finishing: one tool, three sides
-        (0, "3"), (1, "3"), (0, "4"),                 # holes
+        (2, "6"),                                     # edges
     ]
-    # Side by side this is 9 tool calls of 9; in this order four tools are loaded once each, and one a second time never.
-    changes = sum(1 for k, x in enumerate(run) if k == 0 or x.tool != run[k - 1].tool)
-    assert changes == 5
+    # Side by side this is 10 tool calls of 10; in this order six tools are loaded once each.
+    assert _loads(run) == 6
+    assert [STAGE[x.operation] for x in run] == sorted(STAGE[x.operation] for x in run)
 
 
-def test_a_sides_own_order_is_kept_even_where_it_runs_against_the_stages():
-    """A side that drills before it finishes (a bore drilled, then fine bored) keeps that order: only its next operation can be taken."""
-    a = _side(0, [("1", ROUGH_MILLING), ("3", DRILLING), ("2", GENERAL_MILL_FINISHING)])
-    b = _side(1, [("1", ROUGH_MILLING), ("2", GENERAL_MILL_FINISHING), ("3", DRILLING)])
-    run = order([a, b])
-    for side in (a, b):
+def test_a_side_planned_holes_then_its_bore_has_the_bore_roughed_first_and_finished_after_the_holes():
+    """The stage goes before a side's planned order: the planner writes a tilted side's holes, then its bore (spot, drill, tap, rough
+    bore, finish bore). Run so, the bore would be roughed after another side is finished."""
+    tilted = _side(0, [("19", CENTER_DRILLING), ("20", DRILLING), ("22", TAPPING), ("17", ROUGH_BORING), ("18", FINISH_BORING)])
+    top = _side(1, [("2", ROUGH_MILLING), ("9", GENERAL_MILL_FINISHING)])
+    run = order([tilted, top])
+    assert [(x.side, x.operation) for x in run] == [
+        (0, ROUGH_BORING), (1, ROUGH_MILLING),
+        (0, CENTER_DRILLING), (0, DRILLING),
+        (0, TAPPING),
+        (0, FINISH_BORING), (1, GENERAL_MILL_FINISHING),
+    ]
+    at = _places(run)
+    assert at[(0, 3)] < at[(1, 1)], "the tilted side's bore is roughed before the top is finished"
+
+
+def test_several_bores_are_all_roughed_then_all_finished():
+    """A side planned bore by bore (rough, finish, rough, finish): every bore is roughed before one is finished, each in planned order."""
+    side = _side(0, [("3", ROUGH_BORING), ("13", FINISH_BORING), ("4", ROUGH_BORING), ("14", FINISH_BORING)])
+    assert [x.index for x in order([side])] == [0, 2, 1, 3]
+
+
+def test_a_pilot_stays_before_its_long_drill_and_a_spot_before_its_drill():
+    """Inside a stage a side's planned order is kept, whatever it costs in tool loads: the long drill starts at its pilot's bottom
+    (cam/generate.py drill_ops). The other side asks for the same two drills the other way round."""
+    deep = _side(0, [("19", CENTER_DRILLING), ("60", DRILLING), ("61", PECKING)])        # spot, pilot, long drill
+    other = _side(1, [("61", DRILLING), ("60", DRILLING)])
+    run = order([deep, other])
+    for side in (deep, other):
         assert [x.index for x in run if x.side == side.index] == list(range(len(side.blocks)))
-    # The other side's finishing is not held back by the side that drills first.
-    assert [(x.side, x.operation) for x in run][:3] == [(0, ROUGH_MILLING), (1, ROUGH_MILLING), (1, GENERAL_MILL_FINISHING)]
+    assert _loads(run) == 4                                                              # 19, and one of the two drills twice
+
+
+def test_a_hole_is_drilled_before_it_is_tapped_reamed_or_fine_bored():
+    """The planner writes a side's holes as spot, drill, ream or fine bore, tap (cam/generate.py drill_ops): a precise hole is drilled
+    undersize for its reamer. The holes are made in their stage, the threads in theirs, the reaming with the finishing."""
+    side = _side(0, [("2", ROUGH_MILLING), ("9", GENERAL_MILL_FINISHING), ("19", CENTER_DRILLING), ("20", DRILLING), ("30", REAMING),
+                     ("31", FINISH_BORING), ("22", TAPPING)])
+    run = order([side])
+    assert [x.operation for x in run] == [ROUGH_MILLING, CENTER_DRILLING, DRILLING, TAPPING, GENERAL_MILL_FINISHING, REAMING, FINISH_BORING]
+    at = _places(run)
+    assert at[(0, 3)] < min(at[(0, 4)], at[(0, 5)], at[(0, 6)])
 
 
 def test_the_tool_loaded_next_is_the_one_that_can_do_most_of_its_work_now():
@@ -108,11 +155,11 @@ def test_the_tool_loaded_next_is_the_one_that_can_do_most_of_its_work_now():
 
 
 def test_two_sides_that_use_two_tools_in_opposite_orders_load_one_of_them_twice():
-    """Neither side's own order may change, so one tool has to come back: three loads, not two."""
+    """Inside a stage neither side's own order may change, so one tool has to come back: three loads, not two."""
     a = _side(0, [("1", ROUGH_MILLING), ("2", ROUGH_MILLING)])
     b = _side(1, [("2", ROUGH_MILLING), ("1", ROUGH_MILLING)])
     run = order([a, b])
-    assert sum(1 for k, x in enumerate(run) if k == 0 or x.tool != run[k - 1].tool) == 3
+    assert _loads(run) == 3
     for side in (a, b):
         assert [x.index for x in run if x.side == side.index] == [0, 1]
 
@@ -143,13 +190,15 @@ def test_a_side_program_is_read_into_its_operations_as_they_were_written(block):
         assert [line for b in side.blocks for line in b.lines] == body[3:-2]
 
 
-def test_one_setup_holds_every_operation_once_each_side_in_its_own_order(inclined):
+def test_one_setup_holds_every_operation_once_each_side_in_its_own_order_inside_a_stage(inclined):
     setups = assemble(inclined["programs"], _one_setup(inclined))
     assert len(setups) == 1 and len(inclined["programs"]) >= 4
     ran = [(o["side"], o["index"]) for o in setups[0]["operations"]]
     assert sorted(ran) == sorted((i, j) for i, p in enumerate(inclined["programs"]) for j in range(len(p["operations"])))
     for i, p in enumerate(inclined["programs"]):
-        assert [j for s, j in ran if s == i] == list(range(len(p["operations"])))
+        for stage in set(STAGE.values()):
+            of_stage = [j for j, o in enumerate(p["operations"]) if STAGE[o["operation"]] == stage]
+            assert [j for s, j in ran if s == i and j in of_stage] == of_stage
     # What each operation is comes with it: the catalog operation and the faces its side program states.
     for o in setups[0]["operations"]:
         said = inclined["programs"][o["side"]]["operations"][o["index"]]
@@ -157,14 +206,12 @@ def test_one_setup_holds_every_operation_once_each_side_in_its_own_order(incline
     assert setups[0]["name"].startswith("SETUP 1 OF 1 - TOP AND ") and setups[0]["frame"] == "setup"
 
 
-def test_no_side_is_finished_while_another_still_waits_to_be_roughed(inclined):
-    """At every step the operation run is of the earliest stage any side's next operation has."""
-    run = assemble(inclined["programs"], _one_setup(inclined))[0]["operations"]
-    left = {i: [STAGE[o["operation"]] for o in p["operations"]] for i, p in enumerate(inclined["programs"])}
-    for o in run:
-        waiting = min(stages[0] for stages in left.values() if stages)
-        assert STAGE[o["operation"]] == waiting, o
-        left[o["side"]].pop(0)
+def test_no_stage_starts_while_an_earlier_one_has_work_left_on_any_side(inclined, block):
+    """Over the whole setup the stages never go back: nothing is finished while a side still waits to be roughed, drilled or tapped."""
+    for part, least in ((inclined, 2), (block, 3)):          # the block has holes too: its holes are made before it is finished
+        run = assemble(part["programs"], _one_setup(part))[0]["operations"]
+        stages = [STAGE[o["operation"]] for o in run]
+        assert stages == sorted(stages) and len(set(stages)) >= least
 
 
 def test_the_setup_program_is_read_completely_and_cuts_exactly_what_its_sides_cut(inclined):
@@ -218,16 +265,19 @@ def test_the_path_of_a_setup_program_is_drawn_where_its_sides_cut_the_part(incli
     assert len(axes) >= 2
 
 
-def test_a_machine_that_holds_one_side_a_setup_gets_each_sides_program_as_it_was_timed(block):
-    """A 3 axis mill: a setup for each side. Nothing is combined, so nothing changes: the same operations, tool changes and time."""
+def test_a_machine_that_holds_one_side_a_setup_runs_each_sides_own_operations_by_stage(block):
+    """A 3 axis mill: a setup for each side. Nothing is combined and the table never turns; a side's own operations are run in the
+    stages' order (its holes before its finishing), and each cuts what it cut."""
     setups = assemble(block["programs"], [[i] for i in range(len(block["programs"]))])
     assert len(setups) == len(block["programs"]) == 3
     for setup, program in zip(setups, block["programs"]):
         now, was = _time(setup["gcode"]), _time(program["gcode"])
-        assert [o["index"] for o in setup["operations"]] == list(range(len(program["operations"])))
+        planned = list(range(len(program["operations"])))
+        assert [o["index"] for o in setup["operations"]] == sorted(planned, key=lambda j: STAGE[program["operations"][j]["operation"]])
         assert now["counts"]["table_turns"] == 0 and now["index_s"] == 0
-        for key in ("cutting_s", "rapid_s", "tool_change_s", "total_s", "cutting_mm", "rapid_mm"):
+        for key in ("cutting_s", "cutting_mm"):
             assert now[key] == pytest.approx(was[key], abs=1e-6), key
+        assert now["counts"]["holes"] == was["counts"]["holes"] and now["complete"]
         assert setup["name"] == f"SETUP {setups.index(setup) + 1} OF 3 - {program['name'].split(' - ', 1)[1]}"
 
 
@@ -366,7 +416,7 @@ class TestSetupRoutes:
         r = self._send(client, "/cam/setup-programs", block["programs"], setups=setups)
         assert r.status_code == 200, r.text
         got = r.json()
-        assert got["version"] == "cam-setup-1"
+        assert got["version"] == "cam-setup-2"
         assert got["setups"] == assemble(block["programs"], setups)
 
     def test_each_machine_is_timed_in_its_own_setups_in_one_call(self, client, block):

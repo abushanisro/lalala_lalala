@@ -12,11 +12,25 @@ says). What follows from that is here:
 Nothing is planned here and no toolpath is changed. An operation's block is its side program's, line for line; only where it stands
 in the program changes, and with it the tool changes and the table's turns between sides.
 
-The order (user decision 2026-12-17): by stage, then by tool. Every side of the setup is roughed, then finished, then its holes are
-made, then its edges broken; inside a stage the tool in the spindle goes on to every side it is next on before another is loaded,
-and the tool loaded next is the one that can do most of its work now, so that a tool is loaded as few times as the sides allow.
-A side's own order of operations is the planner's and is never changed: only the next operation of a side can be taken. That is
-also why a tool can come back: two sides that use the same two tools in opposite orders cannot both be cut with one load of each.
+The order (the owner's costing engineer, 2026-12-17): by stage, then by tool. Every side of the setup is roughed (its bores too);
+then every side's holes are spot drilled and drilled; then tapped; then every side is finished (its bores too); then its edges are
+broken. Accuracy comes before tool changes: no side is finished while heavy cutting is still to come on another, and a tool is
+saved only inside a stage. There the tool in the spindle goes on to every side it is next on before another is loaded, and the
+tool loaded next is the one that can do most of its work now.
+
+The stage goes before a side's planned order: a side planned "holes, then its bore" has the bore roughed with the roughing, its
+holes made with the holes and the bore finished with the finishing. Inside a stage a side's planned order is never changed, which
+is also why a tool can come back: two sides that use the same two tools in opposite orders cannot both be cut with one load of each.
+
+What an operation needs done before it, as the planner plans them (cam/generate.py), and how the order keeps it:
+  a spot before its drill, a pilot before its long drill (the long drill starts at the pilot's bottom)   one stage, planned order
+  a hole drilled before it is tapped, reamed or fine bored (drilled undersize for that)                   an earlier stage
+  a bore roughed before it is finished; several bores all roughed, then all finished                      an earlier stage
+  a bore milled in helices is roughed from the solid: it needs no drilled start                           so it may go first
+Not stated by a plan, so nothing here can keep it: whether a path counts on what another SIDE has cut (the sides are planned in the
+order top, bottom, sides, angled, each on the stock the earlier ones leave), and how much the roughing leaves above a hole that
+enters a 3D surface (a drill starts 2 mm above the finished surface; walls and floors are roughed to 0.3 and 0.2 mm). A feature
+that has to be finished early because another is located from it is not stated either: no such exception is applied.
 
 Pure Python: no geometry kernel, no I/O.
 """
@@ -31,15 +45,17 @@ from cam.catalog import (CENTER_DRILLING, CHAMFER_MILLING, CONTOURING, CORNER_PI
                          TAPPING)
 from cam.gcode import frame_to_local, plane_frame
 
-VERSION = "cam-setup-1"
+VERSION = "cam-setup-2"   # 2: five stages (rough, holes, threads, finish, edges), and the stage goes before a side's planned order
 
-# The stage of the work each catalog operation is: all of a setup's roughing comes before any of its finishing, then its holes,
-# then its edges.
-ROUGH, FINISH, HOLES, EDGES = 0, 1, 2, 3
+# The stage of the work each catalog operation is, in the order the stages are run. Reaming is not in the engineer's list: a reamer
+# sizes a hole that is already drilled, as a fine bore does, so it is read here as finishing.
+ROUGH, HOLES, THREADS, FINISH, EDGES = 0, 1, 2, 3, 4
 STAGE: Dict[str, int] = {
     FACING: ROUGH, ROUGH_MILLING: ROUGH, ROUGH_BORING: ROUGH,
+    CENTER_DRILLING: HOLES, DRILLING: HOLES, PECKING: HOLES,
+    TAPPING: THREADS,
     GENERAL_MILL_FINISHING: FINISH, CORNER_PICKING: FINISH, CONTOURING: FINISH, FINISH_BORING: FINISH, FINISH_DOVETAIL_MILLING: FINISH,
-    CENTER_DRILLING: HOLES, DRILLING: HOLES, PECKING: HOLES, REAMING: HOLES, TAPPING: HOLES,
+    REAMING: FINISH,
     CHAMFER_MILLING: EDGES, ROUNDING: EDGES,
 }
 
@@ -110,43 +126,43 @@ def order(sides: Sequence[Side]) -> List[Block]:
     """
     The run order of one setup's operations, its sides given in the order they are planned.
 
-    By stage, then by tool: of the sides' next operations, the earliest stage is run; among those, the tool in the spindle goes on
-    (on the side it is on first, then on the next side that waits for it). When no side waits for it, the next tool is the one with
-    the largest share of its remaining work in the stage ready now (the rest of it waits behind another tool on its side, and
-    would need the tool loaded again); between equals, the tool more sides wait for, then the first side in the planned order.
-    Only a side's next operation can be taken, so no side's own order changes.
+    By stage, then by tool. The stages are run one after another over all the sides (STAGE): a later stage starts when no side has
+    an operation of an earlier one left. Inside a stage only a side's next operation of that stage can be taken, so the order a
+    side is planned in is kept there. Of those, the tool in the spindle goes on (on the side it is on first, then on the next side
+    that waits for it). When no side waits for it, the next tool is the one with the largest share of its remaining work in the
+    stage ready now (the rest of it waits behind another tool on its side, and would need the tool loaded again); between equals,
+    the tool more sides wait for, then the first side in the planned order.
 
     Where an operation states no catalog operation (programs planned before they were stated) nothing says its stage: the sides
     are then run one after another, each whole, as they were planned.
     """
     if any(b.operation not in STAGE for s in sides for b in s.blocks):
         return [b for s in sides for b in s.blocks]
-    at = {s.index: 0 for s in sides}
-    by_side = {s.index: s.blocks for s in sides}
-    planned = [s.index for s in sides]
     out: List[Block] = []
     tool: Optional[str] = None
     on: Optional[int] = None
-    while True:
-        ready = [by_side[i][at[i]] for i in planned if at[i] < len(by_side[i])]
-        if not ready:
-            return out
-        stage = min(STAGE[b.operation] for b in ready)            # type: ignore[index]
-        now = [b for b in ready if STAGE[b.operation] == stage]   # type: ignore[index]
-        same = [b for b in now if b.tool == tool]
-        pick = next((b for b in same if b.side == on), same[0]) if same else _next_tool(now, stage, by_side, at)
-        out.append(pick)
-        at[pick.side] += 1
-        tool, on = pick.tool, pick.side
+    for stage in sorted(set(STAGE.values())):
+        # Each side's operations of the stage, the sides in the planned order.
+        wait = {s.index: [b for b in s.blocks if STAGE[b.operation] == stage] for s in sides}    # type: ignore[index]
+        while True:
+            now = [blocks[0] for blocks in wait.values() if blocks]
+            if not now:
+                break
+            same = [b for b in now if b.tool == tool]
+            pick = next((b for b in same if b.side == on), same[0]) if same else _next_tool(now, wait)
+            out.append(pick)
+            wait[pick.side].pop(0)
+            tool, on = pick.tool, pick.side
+    return out
 
 
-def _next_tool(now: Sequence[Block], stage: int, by_side: Dict[int, List[Block]], at: Dict[int, int]) -> Block:
-    """The operation to load the next tool for (see order): `now`, the sides' next operations of the stage, in the planned order."""
+def _next_tool(now: Sequence[Block], wait: Dict[int, List[Block]]) -> Block:
+    """The operation to load the next tool for (see order). `now`: the sides' next operations of the stage, in the planned order;
+    `wait`: every operation of the stage still to run, by side."""
     left: Dict[str, int] = {}
-    for i, blocks in by_side.items():
-        for b in blocks[at[i]:]:
-            if STAGE.get(b.operation or "") == stage:
-                left[b.tool] = left.get(b.tool, 0) + 1
+    for blocks in wait.values():
+        for b in blocks:
+            left[b.tool] = left.get(b.tool, 0) + 1
     ready: Dict[str, int] = {}
     for b in now:
         ready[b.tool] = ready.get(b.tool, 0) + 1
