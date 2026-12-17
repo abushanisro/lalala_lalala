@@ -226,7 +226,7 @@ export interface MachiningCostInput {
    * derived, costed as one setup). Unset = the caller does not price it (no line).
    */
   partSetup?: {
-    loadTable: any[] | null; adjustmentFactor: number | null; repetitions: number | null; setups: number | null;
+    loadTable: any[] | null; setups: number | null;
     /**
      * The approach directions this machine is given to cut along (setup-axis-rule.ts partSetups), with the angle within which two
      * directions are one. A mill's setups are planned from them by its own axes (planSetups): a 3 axis mill clamps once per side, a
@@ -1638,47 +1638,40 @@ export function componentLoadRow(rows: any[] | null | undefined, weightKg: numbe
 }
 
 /**
- * A Part Setup line's steps: the setups the machine needs, the average time one takes, and their product (user decision
- * 2026-12-16: the line says "setups x the average of a setup", not the reference calculator's ten fields).
+ * A Part Setup line's steps (owner decisions 2026-12-16 and 2026-12-17): the setups the machine needs, the average time one takes, and
+ * their product. The average is one handling of the piece (the reference's loading table, by the piece's weight and size) and, each
+ * setup, clamping it, unclamping it and blowing the chips off the workholder (the machining centre's own three times). The
+ * reference calculator's arithmetic (a load, an unload and a turn-over counted apart, an adjustment factor, repetitions) is not used.
  *
- * The time is the reference's own: its Part Setup arithmetic (`run`) loads, unloads, turns the piece over between setups and
- * clamps it each time, by the piece's weight and size. The average is that time over the setups, and that arithmetic opens
- * from the average's own source (its ref), field by field, so nothing of it is lost. A value of the part's own on one of those
- * fields still counts, and is named beside the average.
+ * A value that is not on file is not assumed: the line is then not priced and its gap names what is missing.
  */
-function partSetupSteps(run: Pick<CalcRun, 'trace' | 'sec'>, sized: string | null): CalculationTraceStep[] {
-  const counted = run.trace.find((s) => s.kind === 'input' && s.fieldName === 'Setups');
-  const setups = typeof counted?.value === 'number' ? counted.value : Number(counted?.value);
-  // No time, or no count of setups to average it over: the line's gap says what is missing, and no figure is made up.
-  if (!counted || run.sec == null || !(setups > 0)) return counted ? [counted] : [];
-  const average = run.sec / setups;
-  const own = run.trace.filter((s) => s.override).map((s) => s.fieldName);
-  const basis = `${sized ?? 'The piece\'s weight and size'}: loading it, unloading the part, turning it over between setups and clamping it each time `
-    + `take ${durationText(run.sec)} in all, over ${setups} setup${setups === 1 ? '' : 's'}`
-    + (own.length > 0 ? `; with this part's own value for ${own.join(', ')}` : '');
-  // What stands behind the average: the reference arithmetic as it ran. Its fields are read here, not set here.
-  const behind = run.trace.map(({ settable: _settable, ...step }) => step);
-  return [
-    counted,
-    inputStep('Average Time per Setup', 's', average, basis, calculationRef('Average Time per Setup', [
-      ...behind, resultStep('Average Time per Setup', 's', average, '{Cycle Time} / {Setups}'),
-    ])),
-    traceCalc('Cycle Time', run.sec, 's', '{Setups} * {Average Time per Setup}'),
-  ];
-}
-
-/** A time in words a person reads: "8 min 13 s", "45 s". */
-function durationText(seconds: number): string {
-  const whole = Math.round(seconds);
-  const min = Math.floor(whole / 60);
-  return min > 0 ? `${min} min ${String(whole % 60).padStart(2, '0')} s` : `${whole} s`;
+function partSetupSteps(
+  setups: CalcSeed, handling: CalcSeed | null, each: readonly { name: string; seed: CalcSeed | null }[], sized: string | null,
+): { steps: CalculationTraceStep[]; sec: number | null; missing: string[] } {
+  const counted = seedStep('Setups', null, setups);
+  const parts = [{ name: 'Handling Time', seed: handling }, ...each];
+  const missing = parts.flatMap((p) => (p.seed ? [] : [p.name]));
+  if (missing.length > 0 || !(setups.value > 0)) return { steps: [counted], sec: null, missing };
+  const average = parts.reduce((sum, p) => sum + (p.seed?.value ?? 0), 0);
+  const sec = setups.value * average;
+  const basis = `${sized ?? 'The piece\'s weight and size'}: one handling of the piece, and clamping it, unclamping it and blowing the workholder down, each setup`;
+  return {
+    sec, missing,
+    steps: [
+      counted,
+      inputStep('Average Time per Setup', 's', average, basis, calculationRef('Average Time per Setup', [
+        ...parts.flatMap((p) => (p.seed ? [seedStep(p.name, 's', p.seed)] : [])),
+        resultStep('Average Time per Setup', 's', average, parts.map((p) => `{${p.name}}`).join(' + ')),
+      ])),
+      traceCalc('Cycle Time', sec, 's', '{Setups} * {Average Time per Setup}'),
+    ],
+  };
 }
 
 /**
- * The time the operator spends on each part at the machine besides cutting: loading the stock, unloading the part,
- * and turning it over between setups (the reference's "Part Setup" arithmetic). Billed at the machine's rate, in its setup.
- * The row is chosen by the stock weight, the heavier of what is loaded and unloaded.
- * The line states it as the setups times the average of one (partSetupSteps).
+ * The time the operator spends on each part at the machine besides cutting: the setups the machine needs times the average time of
+ * one (partSetupSteps). Billed at the machine's rate, in its setup. The handling row is chosen by the stock weight, the heavier of
+ * what is loaded and unloaded, and the piece's largest dimension.
  */
 function computePartSetupLine(
   input: MachiningCostInput, rate: MHRRateInput, stockWeightKg: number, warnings: string[], hostSetup: TakeMachineSetup, clamp: MillClampings | null = null,
@@ -1702,46 +1695,46 @@ function computePartSetupLine(
       : 'CAD: the approach directions of the part\'s machined features given to this machine (setup-axis-rule.ts)'),
     resultStep('Setups', null, found.clampings, found.basis),
   ]);
-  const seeds: Record<string, CalcSeed> = {
-    'Setups': clamp
-      ? { value: clamp.clampings, source: `${sides?.from === 'cam' ? 'CAM programs' : 'CAD'} and the machine's axes: ${clamp.basis}`, ref: clampingsRef(clamp) }
-      : ps.setups != null && ps.setups > 0
-        ? { value: ps.setups, source: 'CAD: setups the feature tool axes need', ref: setupsRef(ps.setups, `${ps.setups} side${ps.setups === 1 ? '' : 's'} to cut`) }
-        : { value: 1, source: 'Assumption: one setup (the CAD analysis carries no feature tool axes)', ref: setupsRef(1, 'none on the analysis (re-analyse the part for its tool axes)') },
-  };
+  const setups: CalcSeed = clamp
+    ? { value: clamp.clampings, source: `${sides?.from === 'cam' ? 'CAM programs' : 'CAD'} and the machine's axes: ${clamp.basis}`, ref: clampingsRef(clamp) }
+    : ps.setups != null && ps.setups > 0
+      ? { value: ps.setups, source: 'CAD: setups the feature tool axes need', ref: setupsRef(ps.setups, `${ps.setups} side${ps.setups === 1 ? '' : 's'} to cut`) }
+      : { value: 1, source: 'Assumption: one setup (the CAD analysis carries no feature tool axes)', ref: setupsRef(1, 'none on the analysis (re-analyse the part for its tool axes)') };
+  // One handling of the piece: the loading table's time for its weight and size.
+  let handling: CalcSeed | null = null;
   if (row) {
-    const src = `componentLoadTime: ${row.equipment === 'None' ? 'by hand' : row.equipment}, up to ${row.weight_kg} kg and ${row.part_max_dimension_mm} mm (stock ${r3(stockWeightKg)} kg, ${r2(maxDim)} mm)`;
-    sized = `A ${r3(stockWeightKg)} kg, ${r2(maxDim)} mm piece is handled ${row.equipment === 'None' ? 'by hand' : `with ${row.equipment}`} (componentLoadTime: up to ${row.weight_kg} kg and ${row.part_max_dimension_mm} mm)`;
     const key = { equipment: row.equipment, weight_kg: row.weight_kg, part_max_dimension_mm: row.part_max_dimension_mm };
-    const match = { table: 'componentLoadTime', row: key };
-    const loadRef = (column: string): SourceRef => ({ kind: 'lookup', domain: MACHINING_REFERENCE_DOMAIN, table: 'componentLoadTime', column, row: key });
-    seeds['Load Time'] = { value: Number(row.load_time_s), source: src, lookup: true, match, ref: loadRef('load_time_s') };
-    seeds['Unload Time'] = { value: Number(row.unload_time_s), source: src, lookup: true, match, ref: loadRef('unload_time_s') };
-    seeds['Reorientation Time'] = { value: Number(row.reorientation_time_s), source: src, lookup: true, match, ref: loadRef('reorientation_time_s') };
+    sized = `A ${r3(stockWeightKg)} kg, ${r2(maxDim)} mm piece is handled ${row.equipment === 'None' ? 'by hand' : `with ${row.equipment}`} (componentLoadTime: up to ${row.weight_kg} kg and ${row.part_max_dimension_mm} mm)`;
+    handling = {
+      value: Number(row.load_time_s), lookup: true, match: { table: 'componentLoadTime', row: key },
+      source: `componentLoadTime: ${row.equipment === 'None' ? 'by hand' : row.equipment}, up to ${row.weight_kg} kg and ${row.part_max_dimension_mm} mm (stock ${r3(stockWeightKg)} kg, ${r2(maxDim)} mm)`,
+      ref: { kind: 'lookup', domain: MACHINING_REFERENCE_DOMAIN, table: 'componentLoadTime', column: 'load_time_s', row: key },
+    };
   }
-  if (ps.adjustmentFactor != null) seeds['Adjustment Factor'] = variableSeed(ps.adjustmentFactor, 'partSetupTimeAdjustmentFactor');
-  if (ps.repetitions != null) seeds['Repetitions'] = variableSeed(ps.repetitions, 'repetitionsOfIndividualPartSetup');
   // Each setup clamps the part, unclamps it and leaves chips on the workholder: the machining centre's own times for the three.
-  if (ps.clampingSec != null) seeds['Clamping Time'] = variableSeed(ps.clampingSec, 'clampingTime');
-  if (ps.unclampingSec != null) seeds['Unclamping Time'] = variableSeed(ps.unclampingSec, 'unclampingTime');
-  if (ps.blowDownSec != null) seeds['Blow-down Time'] = variableSeed(ps.blowDownSec, 'workHolderBlowDownTime');
-  const run = runMachiningCalculator(input.machiningCalculators, 'Part Setup', seeds);
-  const extraMissing = row ? [] : [`a componentLoadTime row for a ${r3(stockWeightKg)} kg, ${r2(maxDim)} mm part`];
-  const missing = [...extraMissing, ...run.missing];
+  const variable = (value: number | null | undefined, key: string): CalcSeed | null => (value != null ? variableSeed(value, key) : null);
+  const each = [
+    { name: 'Clamping Time', seed: variable(ps.clampingSec, 'clampingTime') },
+    { name: 'Unclamping Time', seed: variable(ps.unclampingSec, 'unclampingTime') },
+    { name: 'Blow-down Time', seed: variable(ps.blowDownSec, 'workHolderBlowDownTime') },
+  ];
+  const stated = partSetupSteps(setups, handling, each, sized);
+  const missing = stated.missing.map((name) => (name === 'Handling Time'
+    ? `a componentLoadTime row for a ${r3(stockWeightKg)} kg, ${r2(maxDim)} mm part` : `${name} (machining variables)`));
   if (missing.length > 0) warnings.push(`Part Setup not priced — missing real input: ${missing.join('; ')}.`);
   // On the part's own machine: no second setup (it takes that machine's, when it is its first line with a time), and the line is
   // named for the operation, not the station.
-  const runMin = (run.sec ?? 0) / 60;
+  const runMin = (stated.sec ?? 0) / 60;
   const setup = hostSetup(runMin);
   const line = withTrace(
     makeLine('Part Setup', setup?.cost ?? 0, (runMin / 60) * rate.rate, runMin, { ...rate, hostMachineClass: rate.hostMachineClass ?? rate.machineClass },
       input.processIdentityByMachineClass, setup?.disclosure),
-    partSetupSteps(run, sized), missing,
+    stated.steps, missing,
   );
-  // The reference arithmetic behind the average says how sure the time is and which reference rows it read, as when its fields
-  // were the line's own steps.
-  if (line.confidence === 'verified' && traceHasAssumption(run.trace)) line.confidence = 'derived';
-  if (run.lookups && Object.keys(run.lookups).length > 0) line.lookupMatches = run.lookups;
+  // An assumed count of setups makes the time derived; the reference rows the average read are the line's own.
+  if (line.confidence === 'verified' && /^Assumption/.test(setups.source)) line.confidence = 'derived';
+  const read = [{ name: 'Handling Time', seed: handling }, ...each].flatMap((p) => (p.seed?.match ? [[p.name, p.seed.match] as const] : []));
+  if (read.length > 0) line.lookupMatches = Object.fromEntries(read);
   // The part is loaded and clamped whole: the step is of no one feature, and its row in the process tree lights the whole part.
   return { ...line, actsOnWholePart: true };
 }
