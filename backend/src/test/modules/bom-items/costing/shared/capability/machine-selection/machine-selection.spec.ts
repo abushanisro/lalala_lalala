@@ -78,7 +78,7 @@ function candidate(overrides: {
     stockFeedTimeS: null,
     speedSynchronizationTimeS: null,
     maxSpindleRpm: overrides.maxSpindleRpm ?? null,
-    liveToolingMaxRpm: null, rapidTraverseMmPerMin: null, wornToolChangeSec: null,
+    liveToolingMaxRpm: null, rapidTraverseMmPerMin: null,
     setupTimeHr: null,
     machinePowerKw: null,
   directOverheadRate: null,

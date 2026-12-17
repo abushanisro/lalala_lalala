@@ -316,7 +316,6 @@ describe('drillingOperationOf: the holes a mill is given by group, as one sequen
     expect(op).toMatchObject({ name: 'Drilling', source: 'feature', count: 4 });
     expect(op.missing).toBeUndefined();
     expect(op.timeSec).toBeGreaterThan(0);
-    expect(op.toolJobs?.length).toBeGreaterThan(0);
   });
 
   it('names the holes it drills, for its line to list', () => {

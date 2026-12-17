@@ -33,7 +33,7 @@ export interface ProcessLine {
   cycleCostPerPart: number;
   totalCostPerPart: number;
   featureType: string | null;
-  /** What the line costs per part beyond its machine, labour and setup (tool wear, consumables, allowances); 0 for a saved route. */
+  /** What the line costs per part beyond its machine, labour and setup (energy, consumables, allowances); 0 for a saved route. */
   otherCostPerPart?: number;
 }
 

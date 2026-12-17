@@ -31,7 +31,6 @@ import { realPartoffTable } from '../real-reference-tables';
 import type { TurnedRing } from '../../../../../../modules/bom-items/costing/machining/process/turned-diameters';
 import type { MHRRateInput } from '../../../../../../modules/bom-items/costing/shared/core/cost-engine';
 import type { ProcessLineCost } from '../../../../../../modules/bom-items/dto/cost-breakdown.dto';
-import { realMachiningTooling } from '../tooling/tool-wear-reference';
 import { workbookFixture } from '../workbook-fixture';
 import type { MachiningWorkbookInput } from '../../../../../../modules/bom-items/costing/machining/process/cost-machining-engine';
 
@@ -204,17 +203,10 @@ describe('a slot on a turned part: cut by Slot Milling, a line of the lathe', ()
   it('one Slot Milling line, the workbook\'s Slot Milling sheet on the slot\'s length, width and depth: no separate roughing of its volume', () => {
     expect(latheLines(result.processLines)).toEqual(['End Facing', 'Rough Turning', 'Finish Turning', 'Slot Milling', 'Parting']);
     expect(sec(slot)).toBeCloseTo(SLOT_SEC, 2);
-    // The calculator prices no tool since migration 1187: without the tool data on file the line is its machine time alone.
+    // The line is its machine time alone: no cutting tool is costed on a machining line (owner decision 2026-12-17).
     expect(slot.runCost).toBeCloseTo(0.25, 10);
     expect(slot.otherCostPerPart).toBeUndefined();
     expect(slot.totalCost).toBeCloseTo(0.25, 10);
-    // With it: the end mill by its minutes in cut, the milling table's 83 minutes a life, its price the researched one for its size.
-    const tooledBook = workbookFixture({ tooling: realMachiningTooling('aluminum') });
-    const tooled = lineOf(cost(shaft({ latheMilling: millingOf([SLOT], FINISHING, tooledBook), workbook: tooledBook })).processLines, 'Slot Milling')!;
-    expect(tooled.tools).toHaveLength(1);
-    expect(tooled.tools?.[0]).toMatchObject({ toolType: 'Flat End Mill', construction: 'Solid', toolLifeMin: 83, priceBasis: 'regional' });
-    expect(tooled.cycleTimeMin).toBe(slot.cycleTimeMin);
-    expect(tooled.runCost).toBeCloseTo(0.25 + (tooled.otherCostPerPartUsd ?? Number.NaN), 10);
     expect(slot.calculatorId).toBe('Machining - Slot Milling');
   });
 

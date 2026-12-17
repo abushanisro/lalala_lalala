@@ -4,7 +4,6 @@
 import { runPlanned, type CalcSeed, type MachiningCalculators } from '../calculators/machining-calculator';
 import { prefixTrace, traceCalc } from '../process/machining-trace';
 import type { OperationLine } from './operation-sequencer';
-import type { ToolWearJob } from '../tooling/tool-wear';
 
 /**
  * The operations timed on one machine: each planned operation's calculator runs again with the machine's inputs (its spindle limit)
@@ -26,18 +25,11 @@ export function timeOperations(
     const trace = runs.length === 1
       ? runs[0]!.run.trace
       : [...runs.flatMap((r) => prefixTrace(`${r.p.label ?? r.p.operation} ·`, r.run.trace)), traceCalc(`${op.name} cycle time`, timeSec / factor, 's', 'Sum of every run\'s Cycle Time')];
-    // The tool of each timed run, under the run's own name (a stepped hole's step) or the operation's, with the features it cuts.
-    const toolJobs = runs.flatMap(({ p, run }): ToolWearJob[] => {
-      const calculator = (p.calculators ?? calculators)?.[p.operation]?.name;
-      if (!calculator || run.sec == null) return [];
-      return [{ calculator, operation: p.operation, label: p.label ?? op.name, run, ...(op.featureIds?.length ? { featureIds: op.featureIds } : {}) }];
-    });
-    const { missing: _planned, toolJobs: _plannedTools, ...rest } = op;
+    const { missing: _planned, ...rest } = op;
     return {
       ...rest,
       timeSec,
       trace,
-      ...(toolJobs.length > 0 ? { toolJobs } : {}),
       ...(first?.calculatorId ? { calculator: { id: first.calculatorId, version: first.calculatorVersion, lookups: Object.assign({}, ...runs.map((r) => r.run.lookups)) } } : {}),
       ...(missing.length > 0 ? { missing: missing.join('; ') } : {}),
     };
