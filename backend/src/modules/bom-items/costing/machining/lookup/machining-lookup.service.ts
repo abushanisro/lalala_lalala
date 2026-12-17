@@ -1,5 +1,8 @@
 import { Injectable } from '@nestjs/common';
 import { DatabaseService } from '../../../../../common/database/database.service';
+import { resolveGaugeRule, resolveInstruments, type GaugeRule, type Instrument } from '../../shared/inspection/gauge-selection';
+import { resolveCheckTimes, type CheckTime } from '../../shared/inspection/inspection-time';
+
 import type { MaterialClass } from '../process/cost-machining-engine';
 import type { MillingFinishingRow } from '../operation/operation-sequencer';
 import type { WorkbookTable } from './workbook-cutting-data';
@@ -344,6 +347,18 @@ export class MachiningLookupService {
   // ── Part load / unload / reorientation by equipment, weight and size (componentLoadTime).
   async getComponentLoadTime(): Promise<any[] | null> {
     return this.loadTable('componentLoadTime');
+  }
+
+  /**
+   * What an inspection is planned and timed from: the instrument catalogue and the rule that chooses among them (migration 1204), and
+   * the time of one check with an instrument (inspection_check_times, migration 1269: provisional figures). A table not staged is
+   * empty or null here, and the inspection then states no instrument or no time, never a default.
+   */
+  async getInspectionReference(): Promise<{ instruments: Instrument[]; rule: GaugeRule | null; times: CheckTime[] }> {
+    const [instruments, rule, times] = await Promise.all([
+      this.loadTable('inspection_instruments'), this.loadTable('inspection_gauge_rule'), this.loadTable('inspection_check_times'),
+    ]);
+    return { instruments: resolveInstruments(instruments), rule: resolveGaugeRule(rule), times: resolveCheckTimes(times) };
   }
 
   /**

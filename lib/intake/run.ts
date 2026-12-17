@@ -20,6 +20,8 @@ export interface IntakeApi {
   /** Keeps what the drawing's reading states of the part's tolerances with the part. Absent: nothing is kept (an older server). */
   keepDrawingReading?(itemId: string, reading: {
     tolerances: DrawingTolerance[]; generalTolerance: string | null; holes: DrawingHole[]; unsure: string[]; material: string | null; shape: DrawingShape | null;
+    /** Every dimension the drawing shows, as its reader counted them: what a first article is measured on. */
+    dimensionCount?: number | null;
   }): Promise<unknown>;
   /**
    * Reads the machined features (pockets, slots, steps...) of a part that has no 3D model off its stored drawing, and what the drawing
@@ -239,7 +241,7 @@ async function costedWhereItIs(part: PlanPart, item: string, plan: IntakePlan, a
   if (drawing) {
     say("running", "Adding the drawing to the part");
     // What the drawing states goes with the part, as with a part made with its drawing: the part is not held up for it.
-    await api.keepDrawingReading?.(item, { tolerances: part.tolerances ?? [], generalTolerance: part.generalTolerance ?? null, holes: part.holes, unsure: part.unsure, material: part.materialRead, shape: part.shape })
+    await api.keepDrawingReading?.(item, { tolerances: part.tolerances ?? [], generalTolerance: part.generalTolerance ?? null, holes: part.holes, unsure: part.unsure, material: part.materialRead, shape: part.shape, dimensionCount: part.dimensionCount ?? null })
       .catch(() => { say("running", "The drawing's tolerances could not be kept with the part: enter them in its Tolerance Editor"); });
     await patiently(() => api.uploadFiles(item, { file2d: drawing }), wait);
     goOn();
@@ -252,7 +254,7 @@ async function costedWhereItIs(part: PlanPart, item: string, plan: IntakePlan, a
   // A part with only its drawing is measured from the overall form kept with it: the size the drawing gave, or the person did, goes with it.
   if (part.inBom?.drawingOnly && part.shape) {
     say("running", "Keeping its overall size");
-    await api.keepDrawingReading?.(item, { tolerances: part.tolerances ?? [], generalTolerance: part.generalTolerance ?? null, holes: part.holes, unsure: part.unsure, material: part.materialRead, shape: part.shape });
+    await api.keepDrawingReading?.(item, { tolerances: part.tolerances ?? [], generalTolerance: part.generalTolerance ?? null, holes: part.holes, unsure: part.unsure, material: part.materialRead, shape: part.shape, dimensionCount: part.dimensionCount ?? null });
   }
   say("running", "Setting its process");
   await api.setProcessGroup(item, processGroup);
@@ -330,7 +332,7 @@ async function placePart(part: PlanPart, plan: IntakePlan, bomId: string, drawin
       const made = itemId;
       const kept = api.keepDrawingReading?.(made, {
         tolerances: part.tolerances ?? [], generalTolerance: part.generalTolerance ?? null, holes: part.holes, unsure: part.unsure, material: part.materialRead,
-        shape: part.shape,
+        shape: part.shape, dimensionCount: part.dimensionCount ?? null,
       });
       // The measurement needs it: a reading that could not be kept stops this part. Otherwise it is said, and the part goes on.
       if (measured) await kept;

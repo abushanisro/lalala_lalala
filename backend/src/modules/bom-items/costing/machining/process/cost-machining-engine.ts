@@ -1,6 +1,7 @@
 import { latheMillingLines, milledFeatureRows, type LatheMillingOp } from './lathe-milling';
 import { prefixTrace, sumRuns, traceCalc, traceHasAssumption, traceInput } from './machining-trace';
 import { measuredFromDrawing } from '../../shared/core/measured-from-drawing';
+import { inspectionTime, type CheckTime, type InspectionTime, type InspectionWork } from '../../shared/inspection/inspection-time';
 import { planSetups, type MillClampings, type SetupApproach, type SetupPlan } from '../setup-axis-rule';
 import { nominalThreadDiameterMm, unifiedThreadSize } from '../thread-size';
 import { cylindersToTurn, cylindersToTurnFromBlank, ringLabel, type BlankTurningStock, type TurnedCylinder, type TurnedRing } from './turned-diameters';
@@ -34,7 +35,7 @@ import type { TurnedGroove } from '../operation/turned-grooves';
 import { timeOperations } from '../operation/time-operations';
 import { runMachiningCalculator, runPlanned, type CalcRun, type CalcSeed, type MachiningCalculators, type PlannedRun } from '../calculators/machining-calculator';
 import { CURRENCY_SYMBOLS } from '../../shared/core/default-rates.constants';
-import { calculationRef, inputStep, resultStep, seedStep } from '../calculators/machining-source-refs';
+import { calculationRef, inputStep, lookupSeed, resultStep, seedStep } from '../calculators/machining-source-refs';
 import { calculatorDefaultSeed, type ReferenceCalcRun } from '../../shared/calculators/reference-calculator';
 import { loadMachiningCalculatorSpec } from '../calculators/machining-calculator-spec';
 import {
@@ -377,6 +378,12 @@ export interface MachiningCostInput {
   capabilityRules?: MachiningCapabilityRules | null;
   /** The occurrences the inspection covers (inspectedFeatures over the part's feature_graph_v2): listed and lit on the inspection line. */
   inspectedFeatures?: Array<{ featureId: string; occurrenceIndex: number }>;
+  /**
+   * What there is to measure on the part (shared/inspection/inspection-time.ts): the dimensions its drawing shows, its toleranced
+   * characteristics each with the instrument that checks it, and the instruments' check times. Absent: nothing is stated, and the
+   * batch is inspected in the workbook's time alone.
+   */
+  inspection?: InspectionWork | null;
   capabilityRulesMissing?: string[];
   // Jig Grind (new) -- shares Jig Boring's real tolerance ceiling, routed
   // by a real, disclosed heat-treat-callout classifier instead (see
@@ -2544,10 +2551,78 @@ function tapThreadGroups(
 }
 
 
-// ── Inspection line (the machining workbook's Inspection sheet) ────────────────
-// A batch is inspected by sample: 60 s a batch for its 5 sampled parts of every 50 it starts (the whole batch when smaller than its
-// sample), the time shared over the parts the batch makes (user decision 2026-11-25; migration 1151). The holes the part has that are
-// inspected (Special Inspection: Feature Inspection) are listed on the line for the Process tree and lit on the model.
+// ── Inspection line (by what there is to measure) ───────────────────────────────
+// The first part of a batch is a first article: every dimension the drawing shows is measured once. The batch's sampled parts (the
+// workbook's 5 of every 50 it starts) are checked on the toleranced characteristics alone. A check takes its instrument's time
+// (inspection_check_times, provisional figures); what has no time is named, not guessed. A part with no toleranced characteristic
+// keeps the workbook's time for a sampled part (user decisions 2026-11-25 and 2026-12-17; migrations 1151, 1269, 1270). The
+// occurrences checked are listed on the line by instrument, for the Process tree, and lit on the model.
+const NO_INSPECTION_WORK: InspectionWork = { drawingDimensions: null, checks: [], times: [], general: null };
+
+const CHECK_TIMES_TABLE = 'inspection_check_times';
+const CHECK_TIME_COLUMN = 'Seconds Per Check';
+
+/** One check with an instrument, as a seed that opens the instrument's row of the check-time table. */
+function checkTimeSeed(t: CheckTime, what: string): CalcSeed {
+  const kind = t.status === 'published' ? 'a published work-measurement value' : 'an engineering estimate';
+  return lookupSeed(t.seconds, `${CHECK_TIMES_TABLE}: ${t.instrument}, ${what} (provisional, ${kind}: ${t.basis})`, { table: CHECK_TIMES_TABLE, row: { Instrument: t.instrument } }, CHECK_TIME_COLUMN);
+}
+
+/** The seeds of the Inspection calculator that come from the part's inspection work, and what its times leave out. */
+function inspectionSeeds(work: InspectionWork): { seeds: Record<string, CalcSeed>; time: InspectionTime } {
+  const time = inspectionTime(work);
+  const checked = time.byInstrument.flatMap((row) => row.occurrences);
+  const characteristics = `${String(time.characteristics)} toleranced characteristic${time.characteristics === 1 ? '' : 's'}`;
+  const byInstrument = time.byInstrument.map((row) => `${String(row.checks)} with the ${row.instrument}`).join(', ');
+  const tolerancedSource = time.characteristics > 0
+    ? `The part's tolerances (dimensions and geometric tolerances), one check each: ${byInstrument || 'none has an instrument'}`
+    : 'The part states no tolerance';
+  const dimensionsSource = time.dimensionsCounted
+    ? 'Drawing: every dimension its reading counted, each measured once on the first part of a batch'
+    : `The drawing's dimensions are not counted${time.characteristics > 0 ? `: the first part of a batch is measured on its ${characteristics} alone` : ', and the part states no tolerance: nothing is measured on the first part of a batch'}`;
+  // What the counts rest on, step by step: the eye of each opens it.
+  const countSteps = [
+    inputStep('Dimensions the drawing shows', null, work.drawingDimensions ?? 'not counted', time.dimensionsCounted ? 'Drawing: counted by its reading' : 'No drawing reading with a dimension count'),
+    inputStep('Toleranced characteristics', null, time.characteristics, tolerancedSource, checked.length ? { kind: 'features', label: 'toleranced features', features: checked } : undefined),
+  ];
+  const timed = time.byInstrument.flatMap((row) => (row.time ? [{ row, time: row.time }] : []));
+  const seeds: Record<string, CalcSeed> = {
+    'Dimensions on the Drawing': {
+      value: time.dimensions, source: dimensionsSource,
+      ref: calculationRef('Dimensions measured on the first part of a batch', [
+        ...countSteps,
+        resultStep('Dimensions measured', null, time.dimensions, time.dimensionsCounted ? 'the larger of the two: a drawing shows at least the dimensions its tolerances are on' : 'the toleranced characteristics'),
+      ]),
+    },
+    'Toleranced Characteristics': {
+      value: time.characteristics, source: tolerancedSource,
+      ref: checked.length
+        ? { kind: 'features', label: 'toleranced features', features: checked }
+        : calculationRef('Toleranced characteristics', [countSteps[1] ?? inputStep('Toleranced characteristics', null, 0, tolerancedSource)]),
+    },
+    'General Check Time': time.generalCheck
+      ? checkTimeSeed(time.generalCheck, 'one dimension with no tolerance of its own')
+      : {
+          value: 0, source: `No check time on file for a dimension with no tolerance of its own${work.general ? ` (${work.general})` : ''}`,
+          ref: { kind: 'lookup', domain: MACHINING_REFERENCE_DOMAIN, table: CHECK_TIMES_TABLE, column: CHECK_TIME_COLUMN, row: null },
+        },
+    'Toleranced Check Time': {
+      value: Number(time.characteristicsSec.toFixed(3)),
+      source: timed.length
+        ? `The toleranced checks of one part: ${timed.map(({ row, time: t }) => `${String(row.checks)} × ${String(t.seconds)} s ${row.instrument}`).join(' + ')} (${CHECK_TIMES_TABLE}, provisional)`
+        : 'No toleranced check has a time',
+      ref: calculationRef('The toleranced checks of one part', [
+        ...timed.flatMap(({ row, time: t }) => [
+          inputStep(`Checks with the ${row.instrument}`, null, row.checks, 'the part\'s tolerances this instrument is fine enough for', row.occurrences.length ? { kind: 'features', label: `checked with the ${row.instrument}`, features: row.occurrences } : undefined),
+          seedStep(`${row.instrument}: one check`, 's', checkTimeSeed(t, 'one check')),
+        ]),
+        resultStep('Toleranced Check Time', 's', time.characteristicsSec, timed.length ? 'the checks of each instrument × its time, added up' : 'no toleranced check has a time'),
+      ]),
+    },
+  };
+  return { seeds, time };
+}
+
 function computeInspectionLine(
   inspected: ReadonlyArray<{ featureId: string; occurrenceIndex: number }>,
   inspectionRate: MHRRateInput,
@@ -2558,15 +2633,19 @@ function computeInspectionLine(
   /** The machining workbook's tables: the inspection gauge's price and life (tblCuttingToolCost), the line's tool cost. */
   workbook?: MachiningWorkbookInput | null,
   matClass: MaterialClass = 'mild_steel',
+  work: InspectionWork | null = null,
 ): ProcessLineCost {
   const batch = Math.max(batchSize, 1);
+  const { seeds: workSeeds, time } = inspectionSeeds(work ?? NO_INSPECTION_WORK);
   const seeds: Record<string, CalcSeed> = {
+    ...workSeeds,
     'Batch Size': { value: batch, source: 'BOM: the batch size, the batch the sample is taken from', ref: BATCH_SIZE_REF },
   };
   // The gauge's price and life, from the workbook's tool table (the same for every material).
   const gauge = workbookSeeds(workbook, 'Inspection', null, matClass, seeds);
   const run = runMachiningCalculator(calculators, 'Inspection', { ...seeds, ...gauge.seeds });
   if (run.missing.length > 0) warnings.push(`Inspection not priced — missing real input: ${run.missing.join('; ')}.`);
+  if (time.notTimed.length > 0) warnings.push(`Inspection: not timed: ${time.notTimed.join('; ')}.`);
   const cycleMin = (run.sec ?? 0) / 60;
   // Real per-CMM mhr_records.setup_time_hr first, then the cited class
   // constant — see resolveSetupMinutes().
@@ -2583,8 +2662,18 @@ function computeInspectionLine(
   const line = withRun(makeLine('Inspection', setupCost, runCost, cycleMin, inspectionRate, processIdentityByMachineClass, {
     setupTimeMin: setupResolution.setupMin, setupTimeSource: setupResolution.source,
   }), run, setupTraceSteps(setupResolution, inspectionRate, batchSize));
-  // The holes inspected (Special Inspection: Feature Inspection), for the Process tree: the batch's sample inspection covers them all.
-  if (inspected.length > 0) {
+  // What is checked, for the Process tree: the toleranced characteristics by their instrument, each with the features it is on; a part
+  // that states none lists the holes the reference inspects (Special Inspection: Feature Inspection), which the batch's sample covers.
+  if (time.byInstrument.length > 0) {
+    line.featureBreakdown = time.byInstrument.map((row) => ({
+      name: `${row.instrument} ×${String(row.checks)}`,
+      timeSec: row.time ? row.checks * row.time.seconds : 0,
+      featureType: 'inspection',
+      count: row.checks,
+      featureIds: [...new Set(row.occurrences.map((o) => o.featureId))],
+      occurrenceRefs: [...row.occurrences],
+    }));
+  } else if (inspected.length > 0) {
     line.featureBreakdown = [{
       name: `Feature Inspection ×${inspected.length}`,
       timeSec: run.sec ?? 0,
@@ -3288,7 +3377,7 @@ function millingCostSummary(
   // ── Inspection (batch-sampled; CMM amortization rides on the MHR rate) ───
   processLines.push(computeInspectionLine(
     input.inspectedFeatures ?? [], inspectionRate, batchSize,
-    input.machiningCalculators, warnings, input.processIdentityByMachineClass, input.workbook, matClass,
+    input.machiningCalculators, warnings, input.processIdentityByMachineClass, input.workbook, matClass, input.inspection,
   ));
 
   warnings.push(...missingOperatorLabourWarnings(processLines));
@@ -4229,7 +4318,7 @@ function turningCostSummary(
   // and would inflate the hole-sampling time for turned parts.
   processLines.push(computeInspectionLine(
     input.inspectedFeatures ?? [], inspectionRate, batchSize,
-    input.machiningCalculators, warnings, input.processIdentityByMachineClass, input.workbook, matClass,
+    input.machiningCalculators, warnings, input.processIdentityByMachineClass, input.workbook, matClass, input.inspection,
   ));
 
   warnings.push(...missingOperatorLabourWarnings(processLines));

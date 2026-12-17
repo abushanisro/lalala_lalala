@@ -3,9 +3,10 @@ import { Injectable, Logger } from '@nestjs/common';
 import { DatabaseService } from '../../common/database/database.service';
 import { MACHINING_REFERENCE_SOURCE_VERSION } from '../bom-items/costing/machining/lookup/machining-lookup-tables';
 import {
-  measureKindOf, resolveGaugeRule, resolveInstruments, selectGauge, toleranceUm,
+  measureKindOf, resolveGaugeRule, resolveInstruments, toleranceUm,
   type GaugeChoice, type GaugeRule, type Instrument, type MeasureKind,
 } from '../bom-items/costing/shared/inspection/gauge-selection';
+import { gaugeFor } from '../bom-items/costing/shared/inspection/inspection-time';
 import { FeatureToleranceService } from '../bom-items/services/feature-tolerance.service';
 
 import type { GtolCategory } from '../bom-items/costing/shared/tolerance/process-capability';
@@ -74,7 +75,7 @@ export class InspectionPlanService {
         featureKey: instance.key, label: instance.label, featureType: instance.featureType, faceIds: instance.faceIds, sizeMm: instance.sizeMm,
         category: requirement.category, value: requirement.value, unit: unitOf(requirement.category),
         requirementSource: requirement.source, toleranceUm: held, measures,
-        gauge: selectGauge(instruments, rule, { kind: measures, toleranceUm: held, sizeMm: instance.sizeMm }),
+        gauge: gaugeFor(instance, requirement, instruments, rule),
       };
     }));
 

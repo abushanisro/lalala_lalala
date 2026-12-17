@@ -48,6 +48,7 @@ const LATER: Record<number, string> = {
   1213: '1213_machining_bulk_milling_cutter_follows_stock_depth.sql',
   1233: '1233_machining_end_facing_calculator_renamed.sql',
   1267: '1267_machining_part_setup_average.sql',
+  1270: '1270_machining_inspection_by_dimensions.sql',
 };
 for (const [n, file] of Object.entries(LATER)) {
   writeFileSync(join(__dirname, '../migrations', file), buildMachiningCalculatorMigrationSql(Number(n)));
