@@ -1,19 +1,19 @@
 {
   "cam.drawing_cam": {
-    "code": "7acc459e84acae820f46",
-    "version": "cam-draw-4"
+    "code": "f30317b6f397063a07a2",
+    "version": "cam-draw-5"
   },
   "cam.generate": {
-    "code": "2adcbe032f0a5e23607b",
-    "version": "cam-gen-22"
+    "code": "a105803bbcd48e353d89",
+    "version": "cam-gen-23"
   },
   "cam.nc_time": {
     "code": "af563907deb61a7c62af",
     "version": "nc-time-6"
   },
   "cam.setup_program": {
-    "code": "579153425cfe1744bb22",
-    "version": "cam-setup-2"
+    "code": "784c272db7cfe1750d2a",
+    "version": "cam-setup-3"
   },
   "cam.turning": {
     "code": "a2fbea8ecd679a925066",

@@ -181,7 +181,7 @@ export const NC_PROGRAM_EXTENSIONS = ['.nc', '.tap', '.txt', '.mpf', '.min', '.e
  * kept time as it is, so a test keeps each equal to the engine's planner lock.
  */
 export const NC_TIMING_VERSION = 'nc-time-6';
-export const CAM_SETUP_ORDER = 'cam-setup-2';
+export const CAM_SETUP_ORDER = 'cam-setup-3';
 
 /**
  * What a program's kept time on a machine depends on: the machine's dynamics and top spindle speed, the engine's timing model

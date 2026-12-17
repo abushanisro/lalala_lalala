@@ -32,7 +32,7 @@ from cam.gcode import Event, Move, parse  # noqa: E402
 from cam.generate import generate, read_frame  # noqa: E402
 from cam.motion import MachineLimits  # noqa: E402
 from cam.nc_time import nc_program_time  # noqa: E402
-from cam.setup_program import STAGE, Block, Side, assemble, order, read_side  # noqa: E402
+from cam.setup_program import STAGE, TOOL_AWAY, Block, Side, assemble, order, read_side, write  # noqa: E402
 from cam.toolpath import toolpath  # noqa: E402
 
 MACHINE = MachineLimits(rapid_mm_min=30000, max_feed_mm_min=10000, accel_mm_s2=2000, jerk_mm_s3=None, junction_deviation_mm=0.01,
@@ -220,7 +220,8 @@ def test_the_setup_program_is_read_completely_and_cuts_exactly_what_its_sides_cu
     sides = [_time(p["gcode"]) for p in inclined["programs"]]
     assert whole["complete"], whole["warnings"]
     assert whole["cutting_mm"] == pytest.approx(sum(s["cutting_mm"] for s in sides), abs=1e-3)
-    assert whole["cutting_s"] == pytest.approx(sum(s["cutting_s"] for s in sides), rel=1e-6)
+    # Each figure is stated to the millisecond: a sum of rounded sides is within one of the whole's for each side.
+    assert whole["cutting_s"] == pytest.approx(sum(s["cutting_s"] for s in sides), abs=1e-3 * len(sides))
     assert whole["counts"]["holes"] == sum(s["counts"]["holes"] for s in sides)
     # Each operation's own cutting is what it was in its side's program.
     for done, o in zip(whole["operations"], setup["operations"]):
@@ -416,7 +417,7 @@ class TestSetupRoutes:
         r = self._send(client, "/cam/setup-programs", block["programs"], setups=setups)
         assert r.status_code == 200, r.text
         got = r.json()
-        assert got["version"] == "cam-setup-2"
+        assert got["version"] == "cam-setup-3"
         assert got["setups"] == assemble(block["programs"], setups)
 
     def test_each_machine_is_timed_in_its_own_setups_in_one_call(self, client, block):
@@ -478,3 +479,59 @@ class TestSetupRoutes:
         shop = [{"gcode": "%\nO0001 (SHOP PROGRAM)\nG21 G90\nT1 M06\nG01 X10 F100\nM30\n%\n", "operations": None}]
         refused = self._send(client, "/cam/setup-programs", shop, setups=[[0]])
         assert refused.status_code == 422 and "model frame" in refused.json()["detail"]
+
+
+# ── An operation sends its tool away only when it must ───────────────────────
+
+def _made_side(index: int, name: str) -> Side:
+    frame = (0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0)
+    return Side(index=index, name=name, frame=frame, banner="", modal="G21 G90 G17 G40 G49 G80 G94", blocks=[])
+
+
+def _made_block(side: int, index: int, tool: str, away: bool = True) -> Block:
+    lines = [f"(OP {side}.{index})", f"T{tool} M06", "S1000 M03", "G00 G54 X0. Y0.", f"G43 H{tool} Z5. M08", "G01 Z-1. F300", "G00 Z5."]
+    return Block(side=side, index=index, tool=tool, label=f"OP {side}.{index}", lines=lines + (list(TOOL_AWAY) if away else []))
+
+
+def _op_lines(text: str):
+    """Each operation's lines, from its tool call to the next one's name."""
+    out, cur = [], None
+    for line in text.splitlines():
+        if " M06" in line:
+            cur = []
+            out.append(cur)
+        elif line.startswith("(OP") or line in ("M30", "%"):
+            cur = None
+        elif cur is not None:
+            cur.append(line)
+    if out and out[-1] and out[-1][-1] == "G69":
+        out[-1].pop()                      # the program's own last line before M30, not the operation's
+    return out
+
+
+def test_the_same_tool_on_the_same_side_stays_at_the_part_between_two_operations():
+    text = write(1, 1, [_made_side(0, "TOP")], [_made_block(0, 0, "1"), _made_block(0, 1, "1"), _made_block(0, 2, "2")])
+    first, second, third = _op_lines(text)
+    assert "G91 G28 Z0." not in first and "M05" not in first and "M09" not in first
+    assert second[-4:] == list(TOOL_AWAY) and third[-4:] == list(TOOL_AWAY)
+    # The machine reads it so: one way down, then up and down at the one tool change, then up at the end.
+    r = nc_program_time(text, MachineLimits(rapid_mm_min=6000.0, max_feed_mm_min=10000.0, accel_mm_s2=1000.0, jerk_mm_s3=None,
+                                            junction_deviation_mm=0.01, tool_change_s=2.0, block_rate_per_s=None, change_travel_mm=200.0))
+    one_way = 200.0 / 100.0 + 100.0 / 1000.0
+    assert r["counts"]["tool_changes"] == 2 and len(r["operations"]) == 3
+    assert r["retract_s"] == pytest.approx(4 * one_way)
+    assert r["operations"][1]["retract_s"] == pytest.approx(one_way)       # only its way up: it came from the first with no travel
+
+
+def test_the_same_tool_on_another_side_goes_up_before_the_table_turns():
+    text = write(1, 1, [_made_side(0, "TOP"), _made_side(1, "SIDE +X")], [_made_block(0, 0, "1"), _made_block(1, 0, "1")])
+    first, second = _op_lines(text)
+    assert first[-4:] == list(TOOL_AWAY) and second[-4:] == list(TOOL_AWAY)
+
+
+def test_a_side_program_that_left_its_tool_at_the_part_is_ended_by_the_setup_where_its_order_needs_it():
+    # In its own side's program the first block was followed by the same tool; the setup runs another tool after it.
+    text = write(1, 1, [_made_side(0, "TOP")], [_made_block(0, 0, "1", away=False), _made_block(0, 1, "2")])
+    first, second = _op_lines(text)
+    assert first[-4:] == list(TOOL_AWAY)
+    assert first.count("M05") == 1 and second.count("M05") == 1

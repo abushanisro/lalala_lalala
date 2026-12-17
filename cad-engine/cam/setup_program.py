@@ -45,7 +45,8 @@ from cam.catalog import (CENTER_DRILLING, CHAMFER_MILLING, CONTOURING, CORNER_PI
                          TAPPING)
 from cam.gcode import frame_to_local, plane_frame
 
-VERSION = "cam-setup-2"   # 2: five stages (rough, holes, threads, finish, edges), and the stage goes before a side's planned order
+VERSION = "cam-setup-3"   # 3: an operation sends its tool away only when the next one cuts another side or with another tool
+# 2: five stages (rough, holes, threads, finish, edges), and the stage goes before a side's planned order
 
 # The stage of the work each catalog operation is, in the order the stages are run. Reaming is not in the engineer's list: a reamer
 # sizes a hole that is already drilled, as a fine bore does, so it is read here as finishing.
@@ -62,6 +63,11 @@ STAGE: Dict[str, int] = {
 _TOOL_CALL = re.compile(r"^T(\d+)\s+M0?6$")
 _TITLE = re.compile(r"^O\d+\s*\(([^)]*)\)")
 _PLANNED_NAME = re.compile(r"^SETUP \d+ - ")
+
+
+# What ends an operation whose tool is not the next one's: coolant and spindle off, and up to the tool-change position. A planner's
+# side program (cam/generate.py) and a setup's program end their operations with it.
+TOOL_AWAY = ("M09", "M05", "G91 G28 Z0.", "G90")
 
 
 @dataclass
@@ -218,19 +224,26 @@ def write(number: int, of: int, sides: Sequence[Side], run: Sequence[Block]) -> 
     """
     One setup's program: its sides' operations in the run order. The setup's coordinates are its first side's (the side the part is
     clamped for). Each operation is its side program's block as it was written; where the side changes, the table's turn to it
-    follows the tool call.
+    follows the tool call. An operation ends by sending its tool away (cam/generate.py TOOL_AWAY) unless the next one cuts the same
+    side with the same tool: that is decided here, in the order the setup runs, whatever its side's own program did.
     """
     base = sides[0]
     by_index = {s.index: s for s in sides}
     lines = ["%", f"O{number:04d} ({setup_title(number, of, sides)}) {_frame_comment(base.frame)}" + (f" ({base.banner})" if base.banner else ""),
              base.modal]
     on = base.index
-    for block in run:
+    for k, block in enumerate(run):
         lines.extend(block.lines[:2])                      # its name and its tool call
         if block.side != on:
             lines.extend(plane_call(base.frame, by_index[block.side]))
             on = block.side
-        lines.extend(block.lines[2:])
+        body = list(block.lines[2:])
+        while body and body[-1].strip() in TOOL_AWAY:
+            body.pop()
+        lines.extend(body)
+        nxt = run[k + 1] if k + 1 < len(run) else None
+        if nxt is None or nxt.tool != block.tool or nxt.side != block.side:
+            lines.extend(TOOL_AWAY)
     lines += ["G69", "M30", "%"]
     return "\n".join(lines) + "\n"
 

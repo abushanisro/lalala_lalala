@@ -23,11 +23,13 @@ import numpy as np
 
 from cam.generate import (AP_MAX_MM, ASSUMED_SPINDLE_KW, CLEARANCE_MM, CUTTING, END_MILLS, FINISH_FZ, LEAVE_XY_MM, LEAVE_Z_MM,
                           MAX_LEVELS, RIGID_TAP_MAX_RPM, SPINDLE_EFFICIENCY, STOCK_SIDE_MM, STOCK_TOP_MM, UNIT_POWER_KW_MIN_CM3,
-                          Hole, Op, Planner, Thread, Tool, _by_diameter, _corner_paths, _cut_paths, _emit, _facing, _near, _rest,
+                          Hole, Op, Planner, Thread, Tool, _by_diameter, limit_sources, _corner_paths, _cut_paths, _emit, _facing, _near, _rest,
                           _retract, _rings, _rough_cutter, _shapely, _stated, _tap_depth)
 from cam.catalog import CENTER_DRILLING, CORNER_PICKING, DRILLING, GENERAL_MILL_FINISHING, PECKING, REAMING, ROUGH_MILLING, TAPPING
+from cam.cutting_data import with_reference
 
-VERSION = "cam-draw-4"            # 4: each operation states which catalog operation it is (cam/catalog.py). 3: a pocket or slot drawn many times is planned once and copied to each place (a pattern), and a
+VERSION = "cam-draw-5"            # 5: a finishing pass feeds for its thin chip and each cutting figure states its source, as a model's plan (cam/cutting_data.py)
+# 4: each operation states which catalog operation it is (cam/catalog.py). 3: a pocket or slot drawn many times is planned once and copied to each place (a pattern), and a
 #                                    face's features no longer overlap in the plan; 2: a slot and a round pocket (a bore) are cut
 DRAWING_BANNER = "(ESTIMATED FROM THE 2D DRAWING - FEATURE POSITIONS ASSUMED - NOT FOR A MACHINE)"
 
@@ -491,7 +493,8 @@ def _nearest(placed: List[Placed]) -> List[Placed]:
 # --------------------------------------------------------------------------------------------------------------------------- the part
 
 def generate_from_drawing(form: Dict[str, Any], features: List[Dict[str, Any]], material: str = "steel", max_rpm: float = 12000.0,
-                          max_feed_mm_min: float = 10000.0, spindle_kw: Optional[float] = None) -> Dict[str, Any]:
+                          max_feed_mm_min: float = 10000.0, spindle_kw: Optional[float] = None,
+                          reference: Optional[Dict[str, Any]] = None, material_assumed: bool = False) -> Dict[str, Any]:
     """
     The part's NC programs from its drawing: a block's milling setups, or a turned part's two lathe ops. The result has the same shape as
     cam/generate.py's (and cam/turning.py's for a turned part), with `source` "drawing" and every assumption the drawing could not
@@ -505,8 +508,12 @@ def generate_from_drawing(form: Dict[str, Any], features: List[Dict[str, Any]], 
     assumptions: List[str] = []
     group = material if material in CUTTING else "steel"
     if group != material:
-        assumptions.append(f"material group '{material}' is not known: cut as steel")
-    cut = CUTTING[group]
+        warnings.append(f"material group '{material}' is not known: cut as steel, which is an assumption")
+    elif material_assumed:
+        warnings.append(f"the part's material is not recognised: cut as {group.replace('_', ' ')}, which is an assumption. "
+                        "Set the material to cut it with its own data.")
+    # As for a part with a 3D model: the tool makers' data, with the reference workbook's range beside each (cam/cutting_data.py).
+    cut, cutting_sources = with_reference(CUTTING[group], reference, group)
     assumptions.append(
         f"cutting data for {group}, tool makers' metric tables (Haas Tooling, mid values), as for a part with a 3D model: carbide end "
         f"mills {cut['vc']:g} m/min, {_by_diameter(cut['fz'], 10):.3f} mm a tooth at D10, roughing depth {cut['ap']:g} x D (at most "
@@ -525,6 +532,7 @@ def generate_from_drawing(form: Dict[str, Any], features: List[Dict[str, Any]], 
     assumptions.append(f"roughing removes at most {max_mrr:,.0f} cm3/min: {kw:g} kW spindle"
                        f"{'' if spindle_kw and spindle_kw > 0 else ' (assumed: the machine states none)'}")
     planner = Planner(cut, max_rpm, max_feed_mm_min, max_mrr)
+    cutting_sources.extend(limit_sources(max_mrr, kw, bool(spindle_kw and spindle_kw > 0), group))
 
     by_face: Dict[str, List[Feature]] = {f: [x for x in feats if x.face == f] for f in FACES}
     no_rc = [f for f in feats if f.kind == "pocket" and f.corner_radius is None]
@@ -596,7 +604,7 @@ def generate_from_drawing(form: Dict[str, Any], features: List[Dict[str, Any]], 
     warnings.append("chamfers, deburring, engraving and inspection are not in the cycle time")
     return _result(planner_tools(planner), programs, group, [round(sx, 3), round(sy, 3), round(H + 2 * STOCK_TOP_MM, 3)], stock_mm3,
                    max(part, 0.0), {"drilled": totals["drilled"], "found": sum(1 for f in feats if f.kind == "hole"),
-                                    "tapped": totals["tapped"]}, assumptions, warnings, "mill")
+                                    "tapped": totals["tapped"]}, assumptions, warnings, "mill", cutting_sources=cutting_sources)
 
 
 def _patterns(fs: List[Feature]) -> Dict[int, Tuple[Feature, int]]:
@@ -660,11 +668,13 @@ def planner_tools(planner: Planner) -> List[Dict[str, Any]]:
 
 
 def _result(tools: List[Dict[str, Any]], programs: List[Dict[str, Any]], group: str, stock_dims: List[float], stock_mm3: float,
-            part_mm3: float, holes: Dict[str, int], assumptions: List[str], warnings: List[str], kind: str) -> Dict[str, Any]:
+            part_mm3: float, holes: Dict[str, int], assumptions: List[str], warnings: List[str], kind: str,
+            cutting_sources: Optional[List[Dict[str, str]]] = None) -> Dict[str, Any]:
     return {
         "version": VERSION,
         "source": "drawing",
         "material_group": group,
+        **({"cutting_sources": cutting_sources} if cutting_sources is not None else {}),
         "tools": tools,
         "programs": programs,
         "stock_mm": stock_dims,

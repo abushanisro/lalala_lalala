@@ -54,12 +54,18 @@ from typing import Any, Callable, Dict, Iterable, Iterator, List, Optional, Sequ
 
 import numpy as np
 
+from cam.cutting_data import ASSUMPTION, CALCULATED, MAKER, ball_row, chip_thinning, effective_ball_diameter, with_reference
+from cam.setup_program import TOOL_AWAY
 from cam.catalog import (CENTER_DRILLING, CHAMFER_MILLING, CONTOURING, CORNER_PICKING, DRILLING, FACING, FINISH_BORING,
                          FINISH_DOVETAIL_MILLING, GENERAL_MILL_FINISHING, PECKING, REAMING, ROUGH_BORING, ROUGH_MILLING, ROUNDING, TAPPING)
 from cam.undercut_groove import CUT_EFFICIENCY, DOVETAIL_MILLS, cutter_paths, dovetail_cutter, feed_per_tooth, passes_a_side, tool_direction
 from machining.undercut_groove import ModelFaces, find_undercut_grooves, floor_directions
 
-VERSION = "cam-gen-22"  # 22: each operation states which catalog operation it is and the faces of the model it cuts
+VERSION = "cam-gen-23"  # 23: a ball nose runs at the tool maker's own ball nose table and turns at its speed on the diameter it
+# cuts on, a finishing pass's feed is raised for its thin
+# chip, two operations of the same tool have no return to the tool-change position between them, and each cutting figure states
+# its source with the reference workbook's range beside it (cam/cutting_data.py)
+# 22: each operation states which catalog operation it is and the faces of the model it cuts
 
 # Practical metric cutting data for solid carbide end mills, carbide drills, an indexable face mill and machine taps, by material group,
 # from tool makers' published speed and feed tables (Haas Tooling metric sheets by ISO / VDI 3323 material group; Helical HVTI-6 for
@@ -183,6 +189,7 @@ STOCK_TOP_MM = 1.5          # facing allowance on the top and the bottom face
 STOCK_SIDE_MM = 2.0         # on each side of the part's box
 LEAVE_XY_MM = 0.3           # roughing stock-to-leave on walls
 LEAVE_Z_MM = 0.2            # and on floors
+BALL_DEPTH_MM = LEAVE_XY_MM # how deep a ball nose is taken to cut a 3D surface: the stock roughing leaves on it
 CLEARANCE_MM = 5.0          # safe plane above the stock
 MAX_LEVELS = 400
 MAX_MOVES = 1_500_000
@@ -1045,6 +1052,31 @@ def ream_stock(diameter: float) -> float:
     return next((a for d, a in REAM_STOCK if diameter <= d), REAM_STOCK[-1][1])
 
 
+def limit_sources(max_mrr: float, kw: float, kw_stated: bool, group: str) -> List[Dict[str, Any]]:
+    """What holds a tool maker's figure down on this machine and on a feature, each with what it rests on."""
+    steps = "; ".join(f"up to {xd:g} x D feed {feed:.0%}" + (f", speed {speed:.0%}" if speed < 1 else "") + (f", depth {ap:.0%}" if ap < 1 else "")
+                      for xd, feed, speed, ap in REACH_STEPS[1:])
+    return [
+        {"value": "Roughing removal limit", "figure": f"{max_mrr:,.0f} cm3/min", "basis": CALCULATED if kw_stated else ASSUMPTION,
+         "source": f"{kw:g} kW spindle{'' if kw_stated else ' (assumed: the machine record states none)'} x {SPINDLE_EFFICIENCY:.0%} / "
+                   f"{UNIT_POWER_KW_MIN_CM3[group]:g} kW a cm3/min for {group.replace('_', ' ')} (Machinery's Handbook unit power)"},
+        {"value": "Spindle torque", "figure": "not checked", "basis": ASSUMPTION,
+         "source": "No machine record states its spindle torque: a cut is held to the spindle's power only."},
+        {"value": "Finishing feed per tooth", "figure": f"{FINISH_FZ:.0%} of roughing, raised for a thin chip", "basis": CALCULATED,
+         "source": f"A {LEAVE_XY_MM:g} mm wall pass leaves a thin chip: its feed is raised to keep the finishing chip (chip thinning), "
+                   "never above the cutter's roughing feed per tooth."},
+        {"value": "Ball nose spindle speed", "figure": "by each surface's slope", "basis": CALCULATED,
+         "source": f"A ball nose cutting the {BALL_DEPTH_MM:g} mm roughing leaves turns at the tool maker's cutting speed on the diameter "
+                   "it cuts on (Sandvik Coromant's effective cutting diameter): a small part of its tip on a surface lying flat, its "
+                   "whole diameter along a steep one, by the surface's own slope. Held to the machine's top speed. A deeper layer is "
+                   "not modelled."},
+        {"value": "Long tool reach", "figure": f"from {REACH_STEPS[0][0]:g} x diameter", "basis": ASSUMPTION,
+         "source": f"A cutter reaching deeper cuts slower, by the depth of the feature: {steps}. Graded from tool makers' guides, which differ."},
+        {"value": "Deep holes", "figure": "from 4 x diameter", "basis": MAKER,
+         "source": "A drill slows as its hole deepens, by the hole's depth: Mitsubishi Materials' reduction of cutting conditions for hole drilling."},
+    ]
+
+
 class Planner:
     def __init__(self, cut: Dict[str, Any], max_rpm: float, max_feed: float, max_mrr_cm3_min: float = math.inf):
         self.cut, self.max_rpm, self.max_feed, self.max_mrr = cut, max_rpm, max_feed, max_mrr_cm3_min
@@ -1066,10 +1098,27 @@ class Planner:
             fz = c["face_fz"]
             ae, ap = 0.7 * diameter, STOCK_TOP_MM
         elif kind in ("end", "finish", "ball"):
-            fz = _by_diameter(c["fz"], diameter) * (1.0 if kind == "end" else FINISH_FZ)
-            if kind == "end":
+            rough = _by_diameter(c["fz"], diameter)
+            ball = ball_row(c, diameter) if kind == "ball" else None
+            if ball is not None:
+                # The tool maker states a ball nose's own speed, feed and teeth for its diameter (tblBallNoseCutData).
+                teeth, fz, vc = ball["teeth"], ball["fz"], ball["vc"]
+            elif kind == "end":
                 ap, ae = min(c["ap"] * diameter, AP_MAX_MM), c["ae"] * diameter
+                # A stepover under half the diameter leaves a thinner chip: the feed that keeps the tool maker's chip.
+                fz = rough * chip_thinning(ae, diameter)
+            elif kind == "finish":
+                # The walls' last LEAVE_XY_MM is a thin chip: its feed is raised to keep the finishing chip, and never above the
+                # cutter's roughing feed per tooth.
+                fz = min(rough * FINISH_FZ * chip_thinning(LEAVE_XY_MM, diameter), rough)
             else:
+                fz = rough * FINISH_FZ
+            if kind == "ball":
+                # A ball nose cuts the layer roughing leaves on a small part of its tip: on a surface lying flat under it, its
+                # cutting speed is reached at that diameter, so it turns faster than its nominal diameter says (held to the machine's
+                # top speed). A sloped surface is cut further up the ball: ball_slope_share takes that speed down again.
+                rpm = min(top, vc * 1000.0 / (math.pi * effective_ball_diameter(diameter, BALL_DEPTH_MM)))
+            if kind != "end":
                 ae = LEAVE_XY_MM
         elif kind == "tap":
             fz = pitch
@@ -1099,6 +1148,22 @@ class Planner:
         return Tool(0, kind, diameter, teeth, name, round(rpm), round(feed), round(feed * (0.3 if plunges else 1.0)),
                     vc=round(rpm * math.pi * diameter / 1000.0, 1), fz=round(fz, 4 if kind == "dovetail" else 3), ap=round(ap, 2),
                     ae=round(ae, 2), pitch=pitch)
+
+    def ball_slope_share(self, diameter: float, slope: float) -> float:
+        """
+        The share of a ball nose's spindle speed (and so of its feed) it cuts a surface leaning `slope` radians at: its cutting speed
+        is reached at the diameter it cuts on there (cutting_data.effective_ball_diameter), larger than on a flat surface. 1 on a
+        flat surface, and wherever the machine's top speed holds both.
+        """
+        row = ball_row(self.cut, diameter)
+        vc = row["vc"] if row is not None else self.cut["vc"]
+        at = lambda lean: min(self.max_rpm, vc * 1000.0 / (math.pi * effective_ball_diameter(diameter, BALL_DEPTH_MM, lean)))  # noqa: E731
+        return min(1.0, at(slope) / at(0.0))
+
+    def semi_finish_feed(self, tool: Tool) -> float:
+        """A ball nose's semi-finishing feed: its own table's feed where the tool maker states one, else the roughing feed per tooth
+        its finishing feed is FINISH_FZ of."""
+        return tool.feed if ball_row(self.cut, tool.diameter) is not None else min(self.max_feed, tool.feed / FINISH_FZ)
 
     def removal_rate(self, diameter: float) -> float:
         """A roughing end mill's metal removal rate, mm3/min: axial depth x stepover x feed."""
@@ -1188,9 +1253,8 @@ def _emit(number: int, title: str, frame: Optional[Frame], ops: List[Op], to_set
     # The title, the frame and the warning ride on the program-number line: a reader does not take them for an operation's name.
     head = f"O{number:04d} ({title})" + (f" {frame.comment()}" if frame is not None else "") + f" {banner}"
     lines = ["%", head, "G21 G90 G17 G40 G49 G80 G94"]
-    for op in ops:
-        if not op.moves:
-            continue
+    cutting = [op for op in ops if op.moves]
+    for k, op in enumerate(cutting):
         t = op.tool
         lines.append(f"({op.label} - {t.label})")
         lines.append(f"T{t.number} M06")
@@ -1240,10 +1304,9 @@ def _emit(number: int, title: str, frame: Optional[Frame], ops: List[Op], to_set
                 last_f = f
         if in_cycle:
             lines.append("G80")
-        lines.append("M09")
-        lines.append("M05")
-        lines.append("G91 G28 Z0.")
-        lines.append("G90")
+        # The next operation cuts with the same tool: it stays down by the part with its spindle and coolant on.
+        if k + 1 == len(cutting) or cutting[k + 1].tool.number != t.number:
+            lines.extend(TOOL_AWAY)
     lines += ["M30", "%"]
     return "\n".join(lines) + "\n"
 
@@ -1258,9 +1321,14 @@ def _frame_from(origin_model: np.ndarray, x: np.ndarray, z: np.ndarray) -> Frame
 def generate(shape: Any, material: str = "steel", max_rpm: float = 12000.0, max_feed_mm_min: float = 10000.0,
              threads: Optional[Sequence[Thread]] = None, spindle_kw: Optional[float] = None,
              stock_mm: Optional[Sequence[float]] = None, precision: Optional[Dict[str, Any]] = None,
-             turned: Optional[Dict[str, Any]] = None, made_elsewhere: Optional[Sequence[Sequence[int]]] = None) -> Dict[str, Any]:
+             turned: Optional[Dict[str, Any]] = None, made_elsewhere: Optional[Sequence[Sequence[int]]] = None,
+             reference: Optional[Dict[str, Any]] = None, material_assumed: bool = False) -> Dict[str, Any]:
     """
     The part's NC programs, one per setup, with what was assumed and what is not generated.
+    `reference`: what the reference workbook states for the part's material (cam/cutting_data.py with_reference): its range is shown
+    beside each of the tool makers' figures, and its ball nose rows (the tool maker's own) are what a ball nose runs at. None: no
+    range is shown, and a ball nose runs at the end mills' data.
+    `material_assumed`: the caller did not recognise the part's material and gave a group to cut it as: the result warns of it.
     `turned`: the part comes turned (cam/turning.py made its diameters, bores and faces): {point, axis, x, s, r_out, r_in, rings, ring_metal_mm3, faces}, the turning
     axis (a point on it, its direction and a direction square to it, in the model) and the turned profile as slices at `s` mm along it. The plan then starts from
     that piece (TurnedBlank), its top setup looking along the axis: it cuts only what turning cannot make, faces nothing, and leaves
@@ -1291,8 +1359,11 @@ def generate(shape: Any, material: str = "steel", max_rpm: float = 12000.0, max_
     assumptions: List[str] = []
     group = material if material in CUTTING else "steel"
     if group != material:
-        assumptions.append(f"material group '{material}' is not known: cut as steel")
-    cut = CUTTING[group]
+        warnings.append(f"material group '{material}' is not known: cut as steel, which is an assumption")
+    elif material_assumed:
+        warnings.append(f"the part's material is not recognised: cut as {group.replace('_', ' ')}, which is an assumption. "
+                        "Set the material to cut it with its own data.")
+    cut, cutting_sources = with_reference(CUTTING[group], reference, group)
     prec = precision or {}
     ra_drawn = float(prec.get("ra_um") or 0.0)
     tightest = float(prec.get("tightest_mm") or 0.0)
@@ -1391,6 +1462,7 @@ def generate(shape: Any, material: str = "steel", max_rpm: float = 12000.0, max_
                        f"{'' if spindle_kw and spindle_kw > 0 else ' (assumed: the machine states none)'} x {SPINDLE_EFFICIENCY:.0%} "
                        f"/ {UNIT_POWER_KW_MIN_CM3[group]:g} kW a cm3/min for {group} (Machinery's Handbook unit power)")
     planner = Planner(cut, max_rpm, max_feed_mm_min, max_mrr)
+    cutting_sources.extend(limit_sources(max_mrr, kw, bool(spindle_kw and spindle_kw > 0), group))
 
     y_axis = np.cross(z_axis, x_axis)
     outside = _Outside(shape)
@@ -2465,12 +2537,16 @@ def generate(shape: Any, material: str = "steel", max_rpm: float = 12000.0, max_
                     o.faces.update(face_no(face))
                 layers = max(1, int(math.ceil(max(residue - LEAVE_XY_MM, 0.0) / (0.5 * ball))))
                 for k in sorted(set(rows[rows >= 0].tolist())):
-                    f, spin = _share(k)[0], _spin(k)
                     sel = rows == k
+                    # How far these points lean from square to the tool (their steepest tenth left out): a sloped surface is cut
+                    # further up the ball, where its cutting speed is reached at a lower spindle speed.
+                    lean = float(np.percentile(np.arccos(np.clip(grid["nor"][sel] @ vec, -1.0, 1.0)), 90.0))
+                    slope = planner.ball_slope_share(ball, lean)
+                    f, spin = _share(k)[0] * slope, _spin(k) * slope
                     for layer in range(layers, 0, -1):
                         passes, _ = _grid_passes(grid, vec, frame.to_local, ball_stepover(ball, 25.0), ball / 2.0,
                                                  offset=LEAVE_XY_MM + max(residue - LEAVE_XY_MM, 0.0) * (layer - 1) / layers, mask=sel)
-                        _raster_moves(semi, passes, safe, min(planner.max_feed, semi.tool.feed / FINISH_FZ) * f, semi.tool.plunge, 3.0 * ball, spin)
+                        _raster_moves(semi, passes, safe, planner.semi_finish_feed(semi.tool) * f, semi.tool.plunge, 3.0 * ball, spin)
                     passes, covered = _grid_passes(grid, vec, frame.to_local, ball_stepover(ball, ra_finish), ball / 2.0, mask=sel)
                     _raster_moves(fin, passes, safe, fin.tool.feed * f, fin.tool.plunge, 2.0 * ball_stepover(ball, ra_finish), spin)
                     surf_mm2 += covered
@@ -2896,7 +2972,9 @@ def generate(shape: Any, material: str = "steel", max_rpm: float = 12000.0, max_
                          f"{EDM_BURN_MM3_MIN:g} mm3/min (the reference's EDM Electrode Burn rate; the electrode not included)",
                          [c[2] for c in burned])
     if surf_left:
-        mins = sum(a / (ball_stepover(b, ra_finish) * planner.rates("ball", b).feed * slow_feed) for a, b in surf_left_mm2)
+        # What is left is cut at the ball's whole diameter: its slope is not known where no way in was planned.
+        mins = sum(a / (ball_stepover(b, ra_finish) * planner.rates("ball", b).feed * planner.ball_slope_share(b, math.pi / 2.0) * slow_feed)
+                   for a, b in surf_left_mm2)
         area = sum(a for a, _b in surf_left_mm2)
         estimate(f"{len(surf_left)} 3D surfaces, in part, that no ball nose reaches from any setup or tilt, or tighter than one fits",
                  mins, "mill", f"{area:,.0f} mm2 finished by the ball nose that fits its curvature (D{BALL_NOSES[-1]:g} where none "
@@ -2914,6 +2992,8 @@ def generate(shape: Any, material: str = "steel", max_rpm: float = 12000.0, max_
     return {
         "version": VERSION,
         "material_group": group,
+        # Each cutting figure with what it rests on: the reference workbook, a tool maker's table, or an assumption.
+        "cutting_sources": cutting_sources,
         "tools": [{"number": t.number, "kind": t.kind, "diameter_mm": t.diameter, "teeth": t.teeth, "label": t.label,
                    "rpm": t.rpm, "feed_mm_min": t.feed, "vc": t.vc, "fz": t.fz, "ap": t.ap, "ae": t.ae,
                    **({"pitch": t.pitch} if t.pitch else {})} for t in planner.tools.values()],

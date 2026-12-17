@@ -10,7 +10,7 @@ import { ChevronDown, ChevronRight, Download, EyeOff, Loader2, Play, Trash2, Upl
 import { ApiError } from "@/lib/api/client";
 import { fetchSetupProgram, useAddNcProgram, useGenerateNcPrograms, useNcPrograms, useNcSetups, useNcSetupToolpaths, useNcToolpath, useNcToolpaths, useRemoveNcProgram } from "@/lib/api/hooks/useNcPrograms";
 import {
-  allSetups, assumedValues, type CamSetupPlan, machineValueRows, formatSeconds, generatedTotal, hasModelMillPlan, isCurrentGenerated, joinToolpaths, machineOverCam, type NcProgram, operationColour, operationName, operationStart, pointReadout, programOnRoute, type SetupEntry, type SetupGroup, setupJobs, setupsFollow, type Toolpath, type ToolpathOverlay, toolSheet, toolSpeedText, workPlaneName,
+  allSetups, assumedValues, type CamSetupPlan, cuttingBasisName, machineValueRows, formatSeconds, generatedTotal, hasModelMillPlan, isCurrentGenerated, joinToolpaths, machineOverCam, type NcProgram, operationColour, operationName, operationStart, pointReadout, programOnRoute, type SetupEntry, type SetupGroup, setupJobs, setupsFollow, type Toolpath, type ToolpathOverlay, toolSheet, toolSpeedText, workPlaneName,
 } from "@/lib/cam/nc-programs";
 
 export type { ToolpathOverlay } from "@/lib/cam/nc-programs";
@@ -676,11 +676,39 @@ function ProgramCard({ program: p, plane, shown, focus, onPick, onShow, onRemove
         </ul>
       )}
       {r.generated && (
-        <p className="mt-1 leading-snug text-muted-foreground" title={r.generated.assumptions.join("\n")}>
-          Cut as {r.generated.materialGroup.replace("_", " ")} with {r.generated.tools.length.toString()} tools; its cutting data are{" "}
-          {r.generated.version === "cam-gen-1" ? "starting values" : "tool makers' published values"}, not this shop&apos;s: hover to read what
-          was assumed.
-        </p>
+        <details className="mt-1 text-muted-foreground" data-testid="nc-cutting-data">
+          <summary className="cursor-pointer leading-snug">
+            Cut as {r.generated.materialGroup.replace("_", " ")} with {r.generated.tools.length.toString()} tools, at{" "}
+            {r.generated.cuttingSources?.length
+              ? "the tool makers' published values, held to this machine and to each feature's depth"
+              : r.generated.version === "cam-gen-1" ? "starting values" : "tool makers' published values"}, not this shop&apos;s own
+          </summary>
+          {r.generated.cuttingSources && r.generated.cuttingSources.length > 0 && (
+            <table className="mt-1 w-full tabular-nums">
+              <thead>
+                <tr className="border-b border-border text-left">
+                  <th className="py-0.5 pr-2 font-normal">Cutting figure</th><th className="pr-2 text-right font-normal">Figure</th><th className="pr-2 font-normal">Rests on</th>
+                </tr>
+              </thead>
+              <tbody>
+                {r.generated.cuttingSources.map((c) => (
+                  <tr key={c.value} className="border-b border-border/50 align-top">
+                    <td className="py-0.5 pr-2 text-foreground">{c.value}<span className="block leading-snug text-muted-foreground">{c.source}</span></td>
+                    <td className="pr-2 text-right text-foreground">{c.figure}</td>
+                    <td className={`pr-2 ${c.basis === "assumption" || c.check ? "text-amber-600 dark:text-amber-400" : "text-foreground"}`}>
+                      {cuttingBasisName(c.basis)}{c.check ? ", above the reference range" : ""}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+          {r.generated.assumptions.length > 0 && (
+            <ul className="mt-1 list-disc space-y-0.5 pl-4 leading-snug">
+              {r.generated.assumptions.map((a) => <li key={a}>{a}</li>)}
+            </ul>
+          )}
+        </details>
       )}
       <Collapsible open={open} onOpenChange={setOpen}>
         <CollapsibleTrigger className="mt-1 flex items-center gap-1 text-muted-foreground hover:text-foreground">

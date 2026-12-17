@@ -17,7 +17,7 @@ function row(at: number, byMachine?: StoredNcProgram['result'] extends infer R ?
       total_s: 100 * side.operations.length, complete: true,
       operations: side.operations.map(([label, tool]) => ({ label, tool, total_s: 100, cutting_s: 80, holes: label.startsWith('DRILL') ? 4 : 0 })),
       generated: {
-        version: 'cam-gen-22', setup: `SETUP ${String(at + 1)} - ${side.name}`, frame: side.frame, axis: side.axis, setupIndex: at + 1,
+        version: 'cam-gen-23', setup: `SETUP ${String(at + 1)} - ${side.name}`, frame: side.frame, axis: side.axis, setupIndex: at + 1,
         tools: [{ number: 1, kind: 'end', label: 'END MILL D20', diameter_mm: 20, teeth: 3 }, { number: 3, kind: 'drill', label: 'DRILL D8', diameter_mm: 8, teeth: 2 }],
         operations: side.operations.map(([, , operation]) => ({ operation, faces: [at] })), warnings: [`warning of side ${String(at + 1)}`],
       },
@@ -172,7 +172,7 @@ describe("the part's setups on a machine, from what is kept with its sides", () 
     const result = setupResultOf(first!) as { total_s: number; operations: { label: string; side: string }[]; generated: Record<string, unknown> };
     expect(result.total_s).toBe(542);
     expect(result.operations.map((o) => o.side)).toEqual(['TOP', 'TOP', 'TOP', 'SIDE +X', 'SIDE +X', 'INDEXED, TILTED 30.0 DEG, TURNED 0.0 DEG']);
-    expect(result.generated).toMatchObject({ setup: 'SETUP 1 OF 2 - TOP', frame: 'setup', setupIndex: 1, setups: 2, sides: 3, version: 'cam-gen-22' });
+    expect(result.generated).toMatchObject({ setup: 'SETUP 1 OF 2 - TOP', frame: 'setup', setupIndex: 1, setups: 2, sides: 3, version: 'cam-gen-23' });
     expect((result.generated.tools as { number: number }[]).map((t) => t.number)).toEqual([1, 3]);
     expect(result.generated.warnings).toEqual(['warning of side 1', 'warning of side 3', 'warning of side 4']);
     expect((result.generated.operations as { operation: string }[]).map((o) => o.operation)).toEqual(

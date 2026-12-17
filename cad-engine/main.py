@@ -1540,6 +1540,29 @@ async def cam_nc_toolpath(
         raise _internal_error("Reading the NC program's toolpath")
 
 
+# The reference workbook's cutting data for a part's material, as the backend sends them: a few ranges and the ball nose rows.
+REFERENCE_CUTTING_MAX_CHARS = 20_000
+
+
+def _reference_cutting(raw: Optional[str]) -> Optional[Dict[str, Any]]:
+    """The `reference` field of a generate call (cam/cutting_data.py within_reference): a JSON object, or None when absent."""
+    if raw is None or raw == "":
+        return None
+    try:
+        if len(raw) > REFERENCE_CUTTING_MAX_CHARS:
+            raise ValueError
+        data = json.loads(raw)
+        if not isinstance(data, dict) or any(k not in ("material_class", "milling", "drilling", "tapping", "ball_nose") for k in data):
+            raise ValueError
+        if any(not isinstance(data.get(k) or {}, dict) for k in ("milling", "drilling", "tapping")):
+            raise ValueError
+        if not isinstance(data.get("ball_nose") or [], list) or len(data.get("ball_nose") or []) > 200:
+            raise ValueError
+        return data
+    except (ValueError, TypeError):
+        raise HTTPException(status_code=422, detail="reference must be a JSON object {material_class?, milling?, drilling?, tapping?, ball_nose?}")
+
+
 @app.post("/cam/generate")
 @limiter.limit(f"{config.rate_limit_per_minute}/minute")
 def cam_generate(
@@ -1556,6 +1579,8 @@ def cam_generate(
     precision: Optional[str] = Form(None),
     turned: Optional[str] = Form(None),
     made_elsewhere: Optional[str] = Form(None),
+    reference: Optional[str] = Form(None),
+    material_assumed: bool = Form(False),
     _auth: None = Security(require_api_key),
 ) -> JSONResponse:
     """
@@ -1672,6 +1697,8 @@ def cam_generate(
         except (ValueError, TypeError):
             raise HTTPException(status_code=422, detail="made_elsewhere must be a JSON list of lists of face indices")
 
+    reference_data = _reference_cutting(reference)
+
     if kind not in ("mill", "lathe"):
         raise HTTPException(status_code=422, detail="kind must be mill or lathe")
     if material not in CUTTING:
@@ -1686,7 +1713,7 @@ def cam_generate(
     result_key = analysis_key(
         hashlib.sha256(content).hexdigest(), cam=kind, material=material, max_rpm=max_rpm, max_feed_mm_min=max_feed_mm_min,
         threads=threads, spindle_kw=spindle_kw, stock_mm=stock_mm, stock_bore_mm=stock_bore_mm, precision=precision, turned=turned,
-        made_elsewhere=made_elsewhere,
+        made_elsewhere=made_elsewhere, reference=reference, material_assumed=material_assumed,
     )
     paths: List[str] = []
     with results.once(result_key):
@@ -1721,7 +1748,7 @@ def cam_generate(
                         programs = generate_turning(shape, material, max_rpm, max_feed_mm_min, bar, called, on_diameters, other_process)
                     else:
                         programs = generate(shape, material, max_rpm, max_feed_mm_min, called, spindle_kw, piece, precision_req,
-                                            made_elsewhere=other_process)
+                                            made_elsewhere=other_process, reference=reference_data, material_assumed=material_assumed)
                 except ValueError as e:
                     raise HTTPException(status_code=422, detail=str(e))
                 except Exception:
@@ -1740,6 +1767,9 @@ class DrawingCamRequest(BaseModel):
     max_rpm: float = 12000.0
     max_feed_mm_min: float = 10000.0
     spindle_kw: Optional[float] = None
+    # The reference workbook's cutting data for the material and whether the material was recognised (as /cam/generate takes them).
+    reference: Optional[Dict[str, Any]] = None
+    material_assumed: bool = False
 
 
 @app.post("/cam/generate-from-drawing")
@@ -1768,7 +1798,8 @@ def cam_generate_from_drawing(
     if not (100.0 <= body.max_rpm <= 100_000.0) or not (100.0 <= body.max_feed_mm_min <= 200_000.0):
         raise HTTPException(status_code=422, detail="max_rpm must be 100 to 100000 and max_feed_mm_min 100 to 200000")
     try:
-        return generate_from_drawing(body.form, body.features, body.material, body.max_rpm, body.max_feed_mm_min, body.spindle_kw)
+        return generate_from_drawing(body.form, body.features, body.material, body.max_rpm, body.max_feed_mm_min, body.spindle_kw,
+                                     body.reference, body.material_assumed)
     except ValueError as e:
         raise HTTPException(status_code=422, detail=str(e))
     except Exception:
