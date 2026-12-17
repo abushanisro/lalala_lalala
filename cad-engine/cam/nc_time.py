@@ -13,13 +13,15 @@ from typing import Any, Dict, Iterator, List, Optional, Tuple
 from cam.gcode import Event, Move, Program, UNREAD_MOTION, parse
 from cam.motion import MachineLimits, time_feed_chain, time_rapid
 
-VERSION = "nc-time-4"  # 2: a G96 move that changes the diameter is timed at every radius (gcode.py CSS_PIECE_MM)
+VERSION = "nc-time-5"  # 2: a G96 move that changes the diameter is timed at every radius (gcode.py CSS_PIECE_MM)
 # 3: an M6 that calls the tool already in the spindle takes no tool change time
 # 4: each operation states the feed and the spindle speed it cuts most of its length at (feed_mm_min, rpm)
+# 5: a work-plane call inside a program (G68.2 + G53.1) is read: the table's turn takes the machine's index time (index_s, and
+#    counts.table_turns), and the moves after it are in that plane
 
 
 def _bucket() -> Dict[str, float]:
-    return {"cutting_s": 0.0, "rapid_s": 0.0, "tool_change_s": 0.0, "dwell_s": 0.0, "spindle_s": 0.0,
+    return {"cutting_s": 0.0, "rapid_s": 0.0, "tool_change_s": 0.0, "index_s": 0.0, "dwell_s": 0.0, "spindle_s": 0.0,
             "cutting_mm": 0.0, "rapid_mm": 0.0, "nominal_s": 0.0}
 
 
@@ -52,6 +54,9 @@ def timed_steps(prog: Program, m: MachineLimits) -> Iterator[Tuple[object, float
             yield from flush()
             if step.kind == "tool_change":
                 yield step, m.tool_change_s, m.tool_change_s
+            elif step.kind == "index":
+                # The table's turn to another work plane: the machine's own index time (a CAM screen's length over feed has none).
+                yield step, m.index_s, 0.0
             elif step.kind == "dwell":
                 yield step, step.seconds, step.seconds
             elif step.kind == "spindle_start":
@@ -90,14 +95,14 @@ def time_program(prog: Program, m: MachineLimits) -> Dict[str, Any]:
             add(step.op, "cutting_mm" if cutting else "rapid_mm", step.length)
             add(step.op, "nominal_s", nominal)
         elif isinstance(step, Event):
-            key = {"tool_change": "tool_change_s", "dwell": "dwell_s", "spindle_start": "spindle_s"}.get(step.kind)
+            key = {"tool_change": "tool_change_s", "index": "index_s", "dwell": "dwell_s", "spindle_start": "spindle_s"}.get(step.kind)
             if key:
                 add(step.op, key, seconds)
                 add(step.op, "nominal_s", nominal)
 
     def finish(b: Dict[str, float]) -> Dict[str, float]:
         out = {k: round(v, 3) for k, v in b.items()}
-        out["total_s"] = round(b["cutting_s"] + b["rapid_s"] + b["tool_change_s"] + b["dwell_s"] + b["spindle_s"], 3)
+        out["total_s"] = round(b["cutting_s"] + b["rapid_s"] + b["tool_change_s"] + b["index_s"] + b["dwell_s"] + b["spindle_s"], 3)
         return out
 
     def most(lengths: Optional[Dict[float, float]]) -> Optional[float]:
@@ -135,6 +140,7 @@ def time_program(prog: Program, m: MachineLimits) -> Dict[str, Any]:
         "counts": {"blocks": prog.blocks, "moves": sum(1 for s in prog.steps if isinstance(s, Move)),
                    "arcs": sum(1 for s in prog.steps if isinstance(s, Move) and s.kind == "arc"),
                    "tool_changes": sum(1 for s in prog.steps if isinstance(s, Event) and s.kind == "tool_change"),
+                   "table_turns": sum(1 for s in prog.steps if isinstance(s, Event) and s.kind == "index"),
                    "holes": prog.holes},
         "operations": operations,
         "tools": list(tools.values()),

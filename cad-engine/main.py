@@ -25,7 +25,7 @@ load_dotenv()
 
 from fastapi import FastAPI, File, UploadFile, HTTPException, BackgroundTasks, Request, Security, Form, Depends
 from fastapi.encoders import jsonable_encoder
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StrictInt
 from fastapi.responses import FileResponse, JSONResponse
 from starlette.background import BackgroundTask
 from starlette.concurrency import run_in_threadpool
@@ -1105,6 +1105,8 @@ class NcMachine(BaseModel):
     tool_change_s: float
     block_rate_per_s: Optional[float] = None
     spindle_start_s: float = 0.0
+    # The table's turn to another work plane inside a program (a setup's program, cam/setup_program.py): the machine's index time.
+    index_s: float = 0.0
 
 
 # The largest NC program read in one request: a long 3D finishing program runs to tens of megabytes of text.
@@ -1227,6 +1229,143 @@ async def cam_nc_times(
         return {"programs": await run_in_threadpool(run)}
     except Exception:
         raise _internal_error("Timing the NC programs")
+
+
+class NcMachineSetups(NcMachineAt):
+    """A machine and its setups (POST /cam/setup-times): each setup the places, from 0, of the side programs it holds."""
+    setups: List[List[StrictInt]]
+
+
+# A part's sides: one planned program for each side it is cut from. A part with many angled holes has dozens.
+NC_SETUP_MAX_SIDES = 96
+
+
+async def _side_programs(programs: List[UploadFile], stated: str) -> List[Dict[str, Any]]:
+    """The planned side programs of a setup call, each with what its planner states of its operations (`stated`: a JSON list in the
+    programs' order, an entry a list of {operation, faces} or null)."""
+    import json as _json
+    if not 1 <= len(programs) <= NC_SETUP_MAX_SIDES:
+        raise HTTPException(status_code=422, detail=f"programs: 1 to {NC_SETUP_MAX_SIDES} side programs")
+    try:
+        said = _json.loads(stated) if stated else [None] * len(programs)
+        if not isinstance(said, list) or len(said) != len(programs) or any(x is not None and not isinstance(x, list) for x in said):
+            raise ValueError("not a list for each program")
+    except Exception:
+        raise HTTPException(status_code=422, detail="stated: a JSON list with, for each program in order, its operations or null")
+    sides = []
+    total = 0
+    for upload, operations in zip(programs, said):
+        content = await upload.read(NC_PROGRAM_MAX_BYTES + 1)
+        total += len(content)
+        if len(content) > NC_PROGRAM_MAX_BYTES or total > NC_TIMES_MAX_BYTES:
+            raise HTTPException(status_code=413, detail=f"the NC programs are larger than this call takes ({NC_PROGRAM_MAX_BYTES // (1024 * 1024)} MB each, {NC_TIMES_MAX_BYTES // (1024 * 1024)} MB in all)")
+        if b"\x00" in content[:65536]:
+            raise HTTPException(status_code=422, detail=f"{upload.filename}: the file is not a text NC program")
+        sides.append({"name": upload.filename, "gcode": content.decode("utf-8", errors="replace"), "operations": operations})
+    return sides
+
+
+def _setups_of(raw: Any, sides: int) -> List[List[int]]:
+    if (not isinstance(raw, list) or not raw or any(not isinstance(s, list) or not s or any(not isinstance(i, int) or isinstance(i, bool) for i in s) for s in raw)
+            or sorted(i for s in raw for i in s) != list(range(sides))):
+        raise HTTPException(status_code=422, detail="setups: a list of setups, each the places (from 0) of its side programs; every side in exactly one")
+    return raw
+
+
+@app.post("/cam/setup-programs")
+@limiter.limit(f"{config.rate_limit_per_minute}/minute")
+async def cam_setup_programs(
+    request: Request,
+    programs: List[UploadFile] = File(...),
+    setups: str = Form(...),
+    stated: str = Form(""),
+    _auth: None = Security(require_api_key),
+) -> Dict[str, Any]:
+    """
+    A machine's setup programs: one NC program for each setup, written from the part's planned side programs (cam/setup_program.py).
+    `programs`: the side programs in their planned order. `setups`: a JSON list of the machine's setups in the order they are run,
+    each the places (from 0) of the sides it holds. `stated`: what the planner states of each program's operations. The answer
+    lists the setups in order, each with its G-code, its sides and its operations in the order they run.
+    """
+    from cam.setup_program import VERSION as SETUP_VERSION, assemble  # type: ignore
+
+    sides = await _side_programs(programs, stated)
+    try:
+        import json as _json
+        grouped = _setups_of(_json.loads(setups), len(sides))
+    except HTTPException:
+        raise
+    except Exception:
+        raise HTTPException(status_code=422, detail="setups: a JSON list of setups")
+    try:
+        return {"version": SETUP_VERSION, "setups": await run_in_threadpool(lambda: assemble(sides, grouped))}
+    except ValueError as err:
+        raise HTTPException(status_code=422, detail=f"The side programs could not be put together: {err}")
+    except Exception:
+        raise _internal_error("Writing the setup programs")
+
+
+@app.post("/cam/setup-times")
+@limiter.limit(f"{config.rate_limit_per_minute}/minute")
+async def cam_setup_times(
+    request: Request,
+    programs: List[UploadFile] = File(...),
+    machines: str = Form(...),
+    stated: str = Form(""),
+    peck_clearance_mm: float = Form(0.5),
+    tapping_reverse_s: float = Form(0.0),
+    _auth: None = Security(require_api_key),
+) -> Dict[str, Any]:
+    """
+    A part's planned side programs, timed as each machine runs them: in its own setups, one program a setup (cam/setup_program.py),
+    in one call. `machines`: a JSON list of {key, limits (NcMachine, its index_s the table's turn), spindle_limit_rpm, setups}.
+    The answer gives, for each machine by key, its setups in order: each with its name, its sides, its operations in the order
+    they run (the side and the place in it each comes from) and its time as /cam/nc-time gives one program's.
+    """
+    from cam.motion import MachineLimits  # type: ignore
+    from cam.nc_time import nc_program_time  # type: ignore
+    from cam.setup_program import VERSION as SETUP_VERSION, assemble  # type: ignore
+
+    sides = await _side_programs(programs, stated)
+    try:
+        import json as _json
+        raw = _json.loads(machines)
+        if not isinstance(raw, list):
+            raise ValueError("not a list")
+        at = [NcMachineSetups.model_validate(m) for m in raw]
+    except Exception:
+        raise HTTPException(status_code=422, detail="machines: a JSON list of {key, limits, spindle_limit_rpm, setups}")
+    if not 1 <= len(at) <= NC_TIMES_MAX_MACHINES or len({m.key for m in at}) != len(at):
+        raise HTTPException(status_code=422, detail=f"machines: 1 to {NC_TIMES_MAX_MACHINES}, each with its own key")
+    timed_on = []
+    for m in at:
+        limits = MachineLimits(**m.limits.model_dump())
+        if (min(limits.rapid_mm_min, limits.max_feed_mm_min, limits.accel_mm_s2) <= 0 or limits.junction_deviation_mm < 0
+                or limits.tool_change_s < 0 or limits.index_s < 0):
+            raise HTTPException(status_code=422, detail=f"machines[{m.key}]: speeds and acceleration must be positive")
+        if m.spindle_limit_rpm is not None and not (0 < m.spindle_limit_rpm <= 200_000):
+            raise HTTPException(status_code=422, detail=f"machines[{m.key}]: spindle_limit_rpm above 0 and at most 200000 rpm")
+        timed_on.append((m.key, limits, m.spindle_limit_rpm, _setups_of(m.setups, len(sides))))
+
+    def run() -> Dict[str, Any]:
+        # Machines that hold the part the same way run the same programs: they are written once.
+        written: Dict[str, List[Dict[str, Any]]] = {}
+        out: Dict[str, Any] = {}
+        for key, limits, rpm, grouped in timed_on:
+            same = repr(grouped)
+            if same not in written:
+                written[same] = assemble(sides, grouped)
+            out[key] = {"setups": [{"name": s["name"], "axis": s["axis"], "sides": s["sides"], "operations": s["operations"],
+                                    "times": nc_program_time(s["gcode"], limits, "mill", peck_clearance_mm, tapping_reverse_s, rpm)}
+                                   for s in written[same]]}
+        return out
+
+    try:
+        return {"version": SETUP_VERSION, "machines": await run_in_threadpool(run)}
+    except ValueError as err:
+        raise HTTPException(status_code=422, detail=f"The side programs could not be put together: {err}")
+    except Exception:
+        raise _internal_error("Timing the setup programs")
 
 
 # The toolpaths of several programs in one call (all of a part's setups played together): one request of the engine's per-minute

@@ -38,6 +38,8 @@ class MachineLimits:
     block_rate_per_s: Optional[float]
     spindle_start_s: float = 0.0
     rapid_per_axis_mm_min: Optional[Tuple[float, float, float]] = None
+    # The table's turn to another work plane (a 3+2 program's index, gcode.py): the machine's index time. 0: not timed.
+    index_s: float = 0.0
 
 
 @dataclass
