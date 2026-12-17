@@ -92,6 +92,23 @@ def test_toroidal_occurrences_carry_the_measured_sweep_profile_and_path():
     assert all(o["material_removed_mm3"] == 0.0 for o in by.values())
 
 
+# ── A hole's own diameter ────────────────────────────────────────────────────
+
+def test_a_hole_keeps_its_measured_diameter_inside_its_size_group():
+    """Holes are grouped by size to 0.1 mm; each one still states what was measured on it."""
+    hole = lambda d, x, faces: _feat("SimpleHole", "blind", {"centroid": (x, 0.0, 0.0), "diameter_mm": d, "depth_mm": 7.008}, face_ids=faces)
+    graph = _graph(hole(3.162, 0.0, [1, 2]), hole(3.162, 10.0, [3, 4]), hole(3.24, 20.0, [5, 6]))
+    assert len(graph["features"]) == 1
+    entry = graph["features"][0]
+    assert entry["diameter_mm"] == pytest.approx(3.2)  # the group
+    assert [o["diameter_mm"] for o in entry["occurrences"]] == [3.162, 3.162, 3.24]
+
+
+def test_an_outer_diameter_keeps_its_measured_diameter_too():
+    graph = _graph(_feat("Ring", "outer_diameter", {"centroid": (0.0, 0.0, 0.0), "diameter_mm": 25.004, "length_mm": 40.0}))
+    assert graph["features"][0]["occurrences"][0]["diameter_mm"] == 25.004
+
+
 # ── SimpleHole / pcd_pattern ─────────────────────────────────────────────────
 
 def test_pcd_pattern_survives_as_one_occurrence_with_real_hole_count():

@@ -158,3 +158,23 @@ describe('buildFaceCard: round edges of a flat face', () => {
     expect(labels).not.toContain('Round edges');
   });
 });
+
+describe('a hole\'s diameter on the card', () => {
+  // The entry's diameter is the hole's size group (0.1 mm); the instance states what was measured on it.
+  const group = (diameters: (number | undefined)[]) => feat('h', 'SimpleHole', 'blind',
+    diameters.map((d, i) => ({ face_ids: [50 + 2 * i, 51 + 2 * i], depth_mm: 7.008, ...(d === undefined ? {} : { diameter_mm: d }) })),
+    { diameter_mm: 3.2, canonical_operation: 'Drilling // SimpleHole' });
+  const diameter = (f: FeatureNodeV2) => buildSelectedFeatureCard(f, [f], null, [])?.facts.find((x) => x.label === 'Ø')?.value;
+
+  it('is the one measured on the hole, not the size of its group', () => {
+    expect(diameter(group([3.162, 3.162]))).toBe('3.16 mm');
+  });
+
+  it('is a range when the holes of one group measure differently', () => {
+    expect(diameter(group([3.162, 3.24]))).toBe('3.16 – 3.24 mm');
+  });
+
+  it('is the group\'s size on an analysis that kept no measurement on the hole', () => {
+    expect(diameter(group([undefined, undefined]))).toBe('3.20 mm');
+  });
+});

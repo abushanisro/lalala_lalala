@@ -44,7 +44,10 @@ const positive = (v: unknown): number | undefined => (typeof v === 'number' && N
 const present = (o: { [K in keyof FeatureInstance]: FeatureInstance[K] | undefined }): FeatureInstance =>
   Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as unknown as FeatureInstance;
 
-/** One row per physical instance, with the measurements the CAD engine reported for it. */
+/**
+ * One row per physical instance, with the measurements the CAD engine reported for it. A diameter is the one measured on the instance
+ * (machining analyses from mf_v6); else the entry's, which for a machined part is its 0.1 mm size group.
+ */
 export function featureInstances(features: readonly FeatureNodeV2[]): FeatureInstance[] {
   const rows: FeatureInstance[] = [];
   for (const f of features) {
@@ -57,7 +60,7 @@ export function featureInstances(features: readonly FeatureNodeV2[]): FeatureIns
       const removedMm3 = positive(o.material_removed_mm3);
       // A pocket reports no depth of its own: it is the removed volume over the floor.
       const depthMm = positive(o.depth_mm) ?? (f.feature_type === 'PocketV2' && removedMm3 && floorMm2 ? removedMm3 / floorMm2 : undefined);
-      const diameterMm = positive(f.diameter_mm);
+      const diameterMm = positive(o.diameter_mm) ?? positive(f.diameter_mm);
       rows.push(present({
         index: rows.length + 1,
         featureType: f.feature_type,
