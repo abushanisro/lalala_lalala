@@ -307,6 +307,31 @@ export function currentFeatureGraphVersion(): number {
   return parseInt(process.env.FEATURE_GRAPH_VERSION ?? '4', 10);
 }
 
+/** Where an analysis keeps the model file it was made from (the part's STEP file, else its 3D file), inside the feature graph. */
+export const ANALYSED_MODEL_KEY = 'analysed_model';
+
+/** When a stored file was put in storage, from its name: every stored file is named `<time in ms>_<name>` (file-storage.service.ts). */
+function storedAt(path: string): number | null {
+  const stamp = /^(\d{12,14})_/.exec(path.split('/').pop() ?? '')?.[1];
+  return stamp ? Number(stamp) : null;
+}
+
+/**
+ * True when a stored analysis is not of the model file the part has now.
+ *
+ * An analysis that says which file it was made from is of another model when that is not the part's file. One made before analyses
+ * said so is of another model when it was made before the part's file was stored: an analysis cannot be of a file that did not exist
+ * yet. With neither to go by, nothing is claimed.
+ */
+export function analysisOfAnotherModel(
+  graph: { analysed_model?: string | null; analyzed_at?: string | null } | null | undefined, modelPath: string | null | undefined,
+): boolean {
+  if (!graph || !modelPath) return false;
+  if (typeof graph.analysed_model === 'string' && graph.analysed_model !== '') return graph.analysed_model !== modelPath;
+  const stored = storedAt(modelPath), analysed = typeof graph.analyzed_at === 'string' ? Date.parse(graph.analyzed_at) : Number.NaN;
+  return stored !== null && Number.isFinite(analysed) && analysed < stored;
+}
+
 export interface AnalysisStatusInput {
   /** A specification line (an anodizing spec listed in an assembly, no 3D body) is never analysed: its PDF is a document, not a drawing. */
   itemType?: string | null;
@@ -325,6 +350,9 @@ export interface AnalysisStatusInput {
     feature_graph_version?: number | null;
     /** The machining feature recognition the analysis was made by (MACHINING_FEATURES_VERSION); none on one made before the stamp. */
     machining_features_version?: string | null;
+    /** The model file the analysis was made from (ANALYSED_MODEL_KEY); none on one made before the stamp. */
+    analysed_model?: string | null;
+    analyzed_at?: string | null;
     summary?: Readonly<Record<string, unknown>> | null;
   } | null;
   drawingIntelligence?: unknown;
@@ -372,6 +400,10 @@ export function deriveAnalysisStatus(
     // A featureGraph without a classification (geometry only, or a cache) is not an analysis.
     if (!item.featureGraph?.classification?.family) cad = 'none';
     else cad = (item.featureGraph.feature_graph_version ?? 0) < currentVersion ? 'stale' : 'ready';
+    // The analysis is of a model file. A part whose model was replaced still holds the analysis of the file it had: its features, its
+    // size and its cost are another model's until it is analysed again (2026-12-16: the right model uploaded over a wrong one kept
+    // the wrong one's 375 x 375 x 12 mm box and its features, and was said not to match its own drawing).
+    if (cad === 'ready' && analysisOfAnotherModel(item.featureGraph, item.fileStepPath ?? item.file3dPath)) cad = 'stale';
     // A family given by older part-family rules than the engine's (CLASSIFICATION_VERSION) is read again.
     const classifiedBy = item.featureGraph?.classification?.classificationSignals?.classification_version;
     if (cad === 'ready' && classifiedBy && classifiedBy !== CLASSIFICATION_VERSION) cad = 'stale';

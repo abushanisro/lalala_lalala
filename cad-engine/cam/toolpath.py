@@ -12,7 +12,7 @@ only where the program's origin is the model's, which the viewer lets the person
 from __future__ import annotations
 
 import math
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, List, Sequence, Tuple
 
 from cam.gcode import Event, Move, Program, frame_to_model
 from cam.motion import MachineLimits
@@ -20,6 +20,21 @@ from cam.nc_time import timed_steps
 
 CHORD_TOLERANCE_MM = 0.05
 MAX_POINTS = 200_000
+
+
+def point_shares(sizes: Sequence[int], total_points: int) -> List[int]:
+    """
+    The points each of several programs may keep when they are drawn together (a part's setups, one after another) and `total_points`
+    is what is drawn of them all. Half are shared equally, so a short setup beside a long one keeps its shape; half by each program's
+    size (a program's text grows with its path), so the long one keeps its detail. Shared equally alone, a part of 24 setups left its
+    nine-hour roughing setup, four fifths of the whole path, one twenty-fourth of the points. The shares add up to `total_points`, and
+    are known before any program is read: each is read, thinned and let go in turn.
+    """
+    if not sizes:
+        return []
+    whole = sum(sizes)
+    equal = total_points / (2 * len(sizes))
+    return [int(equal + (total_points / 2) * (size / whole if whole else 1 / len(sizes))) for size in sizes]
 
 
 def _arc_points(mv: Move) -> List[Tuple[float, float, float]]:

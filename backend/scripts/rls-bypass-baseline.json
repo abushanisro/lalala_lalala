@@ -30,7 +30,6 @@
   "src/modules/calculators/calculators.service.ts": 1,
   "src/modules/costing/cost-aggregation.service.ts": 1,
   "src/modules/costing/location-comparison.service.ts": 1,
-  "src/modules/drawing-readings/drawing-models.service.ts": 1,
   "src/modules/health/indicators/database.health.ts": 2,
   "src/modules/lhr/lhr.service.ts": 3,
   "src/modules/mhr/mhr.service.ts": 1,

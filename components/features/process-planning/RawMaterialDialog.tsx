@@ -24,23 +24,16 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet';
-import { Mark } from '@/components/ui/status-mark';
 
 import { useCostSummary, type CalculationTraceStep, type ConfidenceLevel } from '@/lib/api/hooks/useBOMItems';
 import { useCalculators, useCalculator, useExecuteCalculator } from '@/lib/api/hooks/useCalculators';
 import { useMaterialUsage, type MaterialUsageExplanation } from '@/lib/api/hooks/useMaterialUsage';
 import { useRawMaterials, useRawMaterialFilterOptions, useMaterialAliases, type RawMaterial } from '@/lib/api/hooks/useRawMaterials';
-import {
-  MATERIAL_PRICE_CURRENCY,
-  materialUnitCostUsd,
-  priceInDisplayCurrency,
-  shownUnitPrice,
-  storedPriceText,
-} from '@/lib/costing/material-location-price';
-import { isStockDrivenBlank } from '@/lib/costing/material-usage';
+import { MATERIAL_PRICE_CURRENCY, MATERIAL_PRICE_SYMBOL, materialUnitCostUsd, priceInDisplayCurrency, shownUnitPrice, storedPriceText } from '@/lib/costing/material-location-price';
+import { fieldsOfRecord, pricesDiffer, rateFromDisplay, rateInDisplay, unitCostInUseUsd, type SavedMaterialRecord } from '@/lib/costing/material-record-edit';
+import { grossForScrap, isStockDrivenBlank, scrapPctOf } from '@/lib/costing/material-usage';
 
 import { CalculationTracePanel } from './CalculationTracePanel';
-import { MaterialUsageJustification } from './MaterialUsageJustification';
 import { ReferenceTable } from './ReferenceTable';
 import { UsageCalculatorForm } from './UsageCalculatorForm';
 
@@ -163,7 +156,7 @@ export function RawMaterialDialog({
   const { data: nestingCostSummary } = useCostSummary(nestingItemId, costBatchSize, location);
   const nestingBlankSpec = nestingCostSummary?.blankSpec;
   // What the cost engine calculates as this part's usage, with the working behind each figure (every process family). Fetched while the dialog is open.
-  const { data: materialUsage, isLoading: materialUsageLoading } = useMaterialUsage(nestingItemId, costBatchSize, location);
+  const { data: materialUsage } = useMaterialUsage(nestingItemId, costBatchSize, location);
   const usageIsCalculated = !!materialUsage && materialUsage.source !== 'none';
   const hasRealNesting = nestingBlankSpec?.form === 'sheet' && typeof nestingBlankSpec.partsPerSheet === 'number';
   // "Nesting ran" is not the same as "nesting is trustworthy": when the true
@@ -199,6 +192,9 @@ export function RawMaterialDialog({
   // Gross Usage is a derived (engine-owned) value, not a typed input.
   const grossIsDerived = nestingIsTrustworthy || stockDriven;
   const derivedGrossKg: number | null = grossIsDerived ? (nestingBlankSpec?.grossWeightKg ?? null) : null;
+  // Sheet metal and machining stock: the scrap is what of the gross usage is not in the part, so the three figures are one
+  // relation. The Scrap box shows that share, and a scrap typed there is the gross usage that gives it (scrapPctOf, grossForScrap).
+  const usageIsLinked = isSheetMetalItem || stockDriven;
   const [materialGroup, setMaterialGroup] = useState<string>('');
   const [country, setCountry] = useState<string>('');
   const [selectedQuarter, setSelectedQuarter] = useState<string>('q1');
@@ -219,6 +215,9 @@ export function RawMaterialDialog({
   const usdToDisplay = nestingCostSummary?.usdToDisplayRate;
   const hasDisplayCurrency = !!displaySymbol && usdToDisplay != null;
   const [reclaimRate, setReclaimRate] = useState<number | ''>(0);
+  // The record being edited is costed at its own saved price until a material is chosen or a price typed in this dialog
+  // (lib/costing/material-record-edit.ts): opening a record shows the record, it does not re-price it.
+  const [recordPriceInUse, setRecordPriceInUse] = useState(false);
   // true when netUsage was auto-derived from CAD volume × material density
   const [cadFilled, setCadFilled] = useState(false);
 
@@ -230,18 +229,14 @@ export function RawMaterialDialog({
   const [calculatorResults, setCalculatorResults] = useState<Record<string, any> | null>(null);
   const [calculatorWarnings, setCalculatorWarnings] = useState<string[]>([]);
 
-  // Gross Usage manual-override state. `grossUsageOverridden` starts false
-  // every time the dialog opens (the calculator-computed value is always
-  // trusted first) and flips true only when the user explicitly applies an
-  // override with a reason -- at which point the auto-sync effect below
-  // must stop overwriting it on every nesting refetch. Persisted (Apply
-  // Override writes these into the raw-material-cost record) so the "⚠
-  // Manual Override" state survives a reopen, not just this session.
+  // A gross usage typed over a calculated one. `grossUsageOverridden` is true once the Gross Usage box holds a figure typed by hand
+  // that is not the calculated one: the auto-sync effect below then stops writing the calculated figure over it on every refetch,
+  // and the record is saved as overridden. The box is typed in directly; a reason is kept only where a record already has one.
   const [grossUsageOverridden, setGrossUsageOverridden] = useState(false);
   const [grossUsageOverrideReason, setGrossUsageOverrideReason] = useState('');
-  const [grossUsageEditOpen, setGrossUsageEditOpen] = useState(false);
-  const [grossUsageEditDraft, setGrossUsageEditDraft] = useState('');
-  const [grossUsageEditReasonDraft, setGrossUsageEditReasonDraft] = useState('');
+  // What is being typed in the Scrap box of a part whose scrap follows its usages, until the box is left: the box then shows the
+  // share the usages give again. Typed text is kept as typed, so a figure can be typed digit by digit.
+  const [scrapDraft, setScrapDraft] = useState<string | null>(null);
 
   // Net Usage, Gross Usage and Scrap % from the engine's calculation: what the calculator buttons and "Use calculated values" do. A manual gross
   // override is dropped, since the point of the action is to return to the calculated figures.
@@ -779,10 +774,16 @@ export function RawMaterialDialog({
         setSelectedMaterialId('');
       }
 
-      setScrap(editData.scrap ?? 0);
-      setOverhead(editData.overhead ?? 0);
-      setManualUnitCost(editData.unitCost || 0);
-      setSelectedQuarter(editData.quarter || 'q1');
+      const saved = fieldsOfRecord(editData as SavedMaterialRecord);
+      setScrap(saved.scrap);
+      setOverhead(saved.overhead);
+      setManualUnitCost(saved.unitCostUsd);
+      setReclaimRate(saved.reclaimRateUsd);
+      setRecordPriceInUse(saved.priceIsTheRecords);
+      // A gross usage typed by hand stays the record's: set before the saved gross below, so the calculated one is not put over it.
+      setGrossUsageOverridden(saved.grossIsTyped);
+      setGrossUsageOverrideReason(saved.grossTypedReason);
+      setSelectedQuarter(saved.quarter);
 
       // Seed net/gross from CAD weight when the auto-created record has zero usage.
       // Gross Usage itself is no longer seeded here with a guessed scrap% divide —
@@ -814,6 +815,9 @@ export function RawMaterialDialog({
       setOverhead(0);
       setManualUnitCost(0);
       setReclaimRate(0);
+      setRecordPriceInUse(false);
+      setGrossUsageOverridden(false);
+      setGrossUsageOverrideReason('');
       setCadFilled(false);
     }
   }, [editData, open, isLoading, isLoadingOptions, materialGroups, rawMaterialsData]);
@@ -835,6 +839,9 @@ export function RawMaterialDialog({
     }
   }, [materialGroup, editData]);
 
+  // The saved record's own price (USD per kg) while it is the one in use; zero for a new line and once it is not.
+  const recordUnitCostUsd = editData && recordPriceInUse ? fieldsOfRecord(editData as SavedMaterialRecord).unitCostUsd : 0;
+
   // ── Live cost preview ────────────────────────────────────────────────────
   const { previewCost, previewBreakdown } = useMemo(() => {
     const zero = { previewCost: 0, previewBreakdown: null as null | Record<string, number> };
@@ -842,9 +849,7 @@ export function RawMaterialDialog({
     // The record's price is USD per kg already, so no exchange rate is
     // needed here. 0 means no price on file for this location and falls
     // through to manualUnitCost below.
-    const unitCostUsd = materialUnitCostUsd(selectedMaterial, country);
-
-    const finalUnitCost = unitCostUsd || manualUnitCost || 0;
+    const finalUnitCost = unitCostInUseUsd({ recordUsd: recordUnitCostUsd, databaseUsd: materialUnitCostUsd(selectedMaterial, country), typedUsd: manualUnitCost });
     if (!finalUnitCost) return zero;
 
     const net        = typeof netUsage  === 'number' ? netUsage  : 0;
@@ -859,8 +864,8 @@ export function RawMaterialDialog({
     // guessed number — use only what the user actually typed into Gross
     // Usage. The net÷(1−scrap%) formula remains solely for genuinely
     // non-sheet-metal material records (out of scope for the nesting fix).
-    // A manual override (Justify Gross Usage panel) replaces the derived
-    // value in the preview exactly as it does in what gets submitted.
+    // A figure typed in the Gross Usage box replaces the derived value in
+    // the preview exactly as it does in what gets submitted.
     const gross = grossIsDerived && !grossUsageOverridden && derivedGrossKg !== null
       ? derivedGrossKg
       : (isSheetMetalItem || grossIsDerived)
@@ -887,7 +892,7 @@ export function RawMaterialDialog({
       previewCost: totalCostVal,
       previewBreakdown: { gross, grossMaterialCost, scrapAmount, reclaimValue, netMaterialCost, scrapAdjustment: 0, subtotal: netMaterialCost, overheadCost, totalCostVal, utilRate, effPerUnit, reclaimRateInvalid: reclaimRateInvalid ? 1 : 0 },
     };
-  }, [selectedMaterial, manualUnitCost, grossUsage, netUsage, scrap, overhead, reclaimRate, editData, country, grossIsDerived, grossUsageOverridden, derivedGrossKg, isSheetMetalItem]);
+  }, [selectedMaterial, manualUnitCost, recordUnitCostUsd, grossUsage, netUsage, scrap, overhead, reclaimRate, editData, country, grossIsDerived, grossUsageOverridden, derivedGrossKg, isSheetMetalItem]);
 
   const totalCost = previewCost;
 
@@ -897,13 +902,13 @@ export function RawMaterialDialog({
   // or not — see isSheetMetalItem's doc comment. When trustworthy nesting
   // exists, the dedicated effect below is the sole writer of grossUsage.
   useEffect(() => {
-    if (isSheetMetalItem || stockDriven) return;
+    if (usageIsLinked) return;
     const net = typeof netUsage === 'number' ? netUsage : 0;
     if (net > 0) {
       const s = typeof scrap === 'number' ? Math.min(scrap, 99.9) : 0;
       setGrossUsage(parseFloat((net / Math.max(1 - s / 100, 0.001)).toFixed(4)));
     }
-  }, [netUsage, scrap, isSheetMetalItem, stockDriven]);
+  }, [netUsage, scrap, usageIsLinked]);
 
   // Gross Usage from the real nesting engine's theoretical per-part yield —
   // the sole writer of grossUsage whenever a TRUSTWORTHY nesting result
@@ -911,9 +916,9 @@ export function RawMaterialDialog({
   // regardless of new entry / edit-with-zero-usage / edit-with-stale-saved-
   // value. Always wins over any manually-entered or previously-saved figure,
   // since a manual override would silently diverge from the real cut plan --
-  // UNLESS the user has explicitly applied an override via the "Justify
-  // Gross Usage" panel (grossUsageOverridden), in which case their entry is
-  // the whole point and must not be silently clobbered on the next refetch.
+  // UNLESS the user has typed their own figure in the Gross Usage box
+  // (grossUsageOverridden), in which case their entry is the whole point and
+  // must not be silently clobbered on the next refetch.
   // `open`/`editData` are deps so that re-opening the dialog (whose load
   // effect above seeds the SAVED gross) re-asserts the derived value even
   // when the cached derived number itself hasn't changed.
@@ -1019,13 +1024,15 @@ export function RawMaterialDialog({
         //
         // The figure is the record's USD per kg, saved as it is: unit_cost on
         // a raw material cost record is USD, whatever currency it is shown in.
-        unitCost: materialUnitCostUsd(selectedMaterial, country || materialInfo.country)
-          || manualUnitCost
+        // The record's own price while it is still the one in use (the record opened and saved as it is keeps its price);
+        // then the freshly resolved database price, as below.
+        unitCost: unitCostInUseUsd({ recordUsd: recordUnitCostUsd, databaseUsd: materialUnitCostUsd(selectedMaterial, country || materialInfo.country), typedUsd: manualUnitCost })
           || editData.unitCost
           || 0,
         grossUsage,
         netUsage,
-        scrap,
+        // Where the scrap follows the usages, the one they give: what the Scrap box shows.
+        scrap: usageIsLinked ? scrapPctOf(Number(grossUsage) || 0, Number(netUsage) || 0) ?? scrap : scrap,
         overhead,
         reclaimRate: Number(reclaimRate) || 0,
         totalCost,
@@ -1078,7 +1085,8 @@ export function RawMaterialDialog({
         unitCost: finalUnitCost,
         grossUsage,
         netUsage,
-        scrap,
+        // Where the scrap follows the usages, the one they give: what the Scrap box shows.
+        scrap: usageIsLinked ? scrapPctOf(Number(grossUsage) || 0, Number(netUsage) || 0) ?? scrap : scrap,
         overhead,
         reclaimRate: Number(reclaimRate) || 0,
         totalCost,
@@ -1098,6 +1106,7 @@ export function RawMaterialDialog({
     setOverhead(0);
     setManualUnitCost(0);
     setReclaimRate(0);
+    setRecordPriceInUse(false);
     setCadFilled(false);
     onOpenChange(false);
   };
@@ -1114,7 +1123,7 @@ export function RawMaterialDialog({
         onOpenChange(openState);
       }}
     >
-      <DialogContent className="flex max-h-[92vh] w-[min(96vw,72rem)] max-w-none flex-col gap-0 overflow-hidden rounded-md p-0">
+      <DialogContent className="flex max-h-[92vh] w-[min(96vw,44rem)] max-w-none flex-col gap-0 overflow-hidden rounded-md p-0">
         <DialogHeader className="space-y-0.5 border-b border-border px-5 py-3 pr-12 text-left">
           <DialogTitle className="text-sm font-semibold tracking-tight text-foreground">
             {editData ? 'Edit Material Cost' : 'Create Material Cost'}
@@ -1125,9 +1134,9 @@ export function RawMaterialDialog({
         </DialogHeader>
 
         <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col">
-          {/* Two panes: what is chosen and typed, and what follows from it. One column, scrolled as a whole, on a narrow screen. */}
-          <div className={`grid min-h-0 flex-1 grid-cols-1 overflow-y-auto lg:grid-cols-[minmax(0,1.2fr)_minmax(0,0.8fr)] lg:overflow-hidden ${DENSE_FIELDS}`}>
-            <div className="space-y-4 px-5 py-4 lg:min-h-0 lg:overflow-y-auto">
+          {/* One column: the fields, then under them (with the same gap as between the fields) the unit cost and the cost they make. */}
+          <div className={`min-h-0 flex-1 overflow-y-auto ${DENSE_FIELDS}`}>
+            <div className="space-y-4 px-5 pt-4">
               {/* Loading State */}
               {(isLoading || isLoadingOptions) && (
                 <div className="flex items-center justify-center py-8">
@@ -1201,7 +1210,7 @@ export function RawMaterialDialog({
                     <Combobox
                       options={materialOptions}
                       value={selectedMaterialId}
-                      onValueChange={setSelectedMaterialId}
+                      onValueChange={(id) => { setRecordPriceInUse(false); setSelectedMaterialId(id); }}
                       disabled={!materialGroup}
                       placeholder={materialGroup ? "Select material" : "Select material group first"}
                       searchPlaceholder="Search by name or grade (e.g. AL6101)..."
@@ -1236,6 +1245,7 @@ export function RawMaterialDialog({
                         onChange={(e) => {
                           const val = e.target.value;
                           const parsed = val === '' ? 0 : parseFloat(val) || 0;
+                          setRecordPriceInUse(false);
                           setManualUnitCost(hasDisplayCurrency ? parsed / usdToDisplay! : parsed);
                         }}
                         placeholder={hasDisplayCurrency ? 'Enter unit cost' : 'Loading Digital Factory rate…'}
@@ -1247,26 +1257,6 @@ export function RawMaterialDialog({
                       This cost will be used for calculations since the selected material has no cost data.
                     </div>
                   </div>
-                </div>
-              )}
-
-              {/* ── CAD Geometry Banner ────────────────────────────────────────── */}
-              {cadVolumeMm3 != null && cadVolumeMm3 > 0 && (
-                <div className="rounded-sm border border-border border-l-2 border-l-primary bg-background px-3 py-2">
-                  <p className="mb-1 text-[10px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">From CAD Analysis</p>
-                  <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-foreground">
-                    <span>Volume: <strong>{cadVolumeMm3.toLocaleString(undefined, { maximumFractionDigits: 2 })} mm³</strong></span>
-                    {bomItemData?.weight && <span>Weight: <strong>{Number(bomItemData.weight).toFixed(4)} kg</strong></span>}
-                    {bomItemData?.materialGrade && <span>Grade: <strong>{bomItemData.materialGrade}</strong></span>}
-                    {matDensityKgM3 && <span>Density: <strong>{matDensityKgM3} kg/m³</strong></span>}
-                  </div>
-                  {smartFillAvailable && (
-                    <Button type="button" size="sm" variant="outline"
-                      className="mt-2 h-7 rounded-sm text-xs"
-                      onClick={handleSmartFill}>
-                      Smart Fill — net usage from geometry
-                    </Button>
-                  )}
                 </div>
               )}
 
@@ -1282,7 +1272,7 @@ export function RawMaterialDialog({
                 <div className="space-y-1.5">
                   <label className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
                     Net Usage
-                    <span className="text-[10px] font-normal normal-case tracking-normal">(kg · finished part)</span>
+                    <span className="text-[10px] font-normal normal-case tracking-normal">(kg)</span>
                     {cadFilled && (
                       <span className="text-[10px] bg-primary/10 dark:bg-primary/15 text-primary dark:text-primary px-1.5 py-0.5 rounded font-semibold">CAD</span>
                     )}
@@ -1325,29 +1315,12 @@ export function RawMaterialDialog({
                       <CalculatorIcon className="h-4 w-4" />
                     </Button>
                   </div>
-                  {cadFilled && cadVolumeMm3 && matDensityKgM3 ? (
-                    <p className="text-[11px] text-primary dark:text-primary font-mono">
-                      {cadVolumeMm3.toLocaleString(undefined, { maximumFractionDigits: 2 })} mm³ × {matDensityKgM3.toLocaleString()} kg/m³ ÷ 1,000,000,000
-                    </p>
-                  ) : (
-                    <p className="text-[11px] text-muted-foreground">weight of finished part in the material</p>
-                  )}
                 </div>
 
                 <div className="space-y-1.5">
                   <label className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
                     Gross Usage
-                    <span className="text-[10px] font-normal normal-case tracking-normal">
-                      {grossUsageOverridden
-                        ? '(kg · manually overridden)'
-                        : nestingIsTrustworthy
-                          ? '(kg · from nesting engine, per part)'
-                          : stockDriven
-                            ? '(kg · auto-calculated from stock)'
-                            : isSheetMetalItem
-                            ? '(kg · enter manually)'
-                            : '(kg · auto-calculated)'}
-                    </span>
+                    <span className="text-[10px] font-normal normal-case tracking-normal">(kg)</span>
                   </label>
                   <div className="flex gap-2">
                     <Input
@@ -1356,16 +1329,15 @@ export function RawMaterialDialog({
                       value={grossUsage === '' ? '' : grossUsage.toString()}
                       onChange={(e) => {
                         const val = e.target.value;
-                        setGrossUsage(val === '' ? '' : parseFloat(val) || 0);
+                        const typed = val === '' ? '' : parseFloat(val) || 0;
+                        setGrossUsage(typed);
+                        // A figure typed over a calculated one is the part's own from then on: the calculated one no longer writes
+                        // over it. Typing the calculated figure itself goes back to it.
+                        if (grossIsDerived) setGrossUsageOverridden(typed !== derivedGrossKg);
                       }}
                       placeholder={isSheetMetalItem && !nestingIsTrustworthy ? 'Enter gross usage — nesting unavailable/unverified' : 'Enter gross usage'}
                       className="flex-1"
-                      disabled={(grossIsDerived && !grossUsageOverridden) || (!selectedMaterialId && !editData)}
-                      title={grossIsDerived && !grossUsageOverridden
-                        ? (stockDriven
-                          ? 'Weight of the selected stock (stock volume × material density) — use "Edit — override manually" below to override'
-                          : 'Derived from the real nesting result — click the calculator icon to view the justification or override')
-                        : undefined}
+                      disabled={!selectedMaterialId && !editData}
                     />
                     <Button
                       type="button" variant="outline" size="icon" className="h-8 w-8 shrink-0 rounded-sm"
@@ -1391,110 +1363,18 @@ export function RawMaterialDialog({
                     </Button>
                   </div>
                   {grossIsDerived ? (
-                    <div className="space-y-0.5">
-                      {nestingIsTrustworthy && (
-                        <>
-                          <p className="text-[11px] text-primary dark:text-primary font-mono">
-                            {nestingBlankSpec.sheetWidthMm}×{nestingBlankSpec.sheetLengthMm}mm sheet · {nestingBlankSpec.partsPerSheet} parts/sheet · {nestingBlankSpec.utilizationPct}% util · verified CAD flat pattern
-                          </p>
-                          {typeof nestingBlankSpec.sheetsRequired === 'number' && (
-                            <p className="text-[11px] text-muted-foreground font-mono">
-                              Batch: {nestingBlankSpec.sheetsRequired} sheet{nestingBlankSpec.sheetsRequired === 1 ? '' : 's'} required · {nestingBlankSpec.plannedParts} planned / {nestingBlankSpec.excessPositions} excess
-                            </p>
-                          )}
-                        </>
-                      )}
-                      {stockDriven && nestingBlankSpec && (
-                        <>
-                          <p className="text-[11px] text-primary dark:text-primary font-mono">
-                            {nestingBlankSpec.sizeLabel} ({nestingBlankSpec.form.replace(/_/g, ' ')})
-                            {typeof nestingBlankSpec.stockVolumeMm3 === 'number' && typeof nestingBlankSpec.densityKgM3 === 'number'
-                              ? ` · ${nestingBlankSpec.stockVolumeMm3.toLocaleString()} mm³ × ${nestingBlankSpec.densityKgM3.toLocaleString()} kg/m³`
-                              : ''}
-                          </p>
-                          <p className="text-[11px] text-muted-foreground font-mono">
-                            Net {nestingBlankSpec.netWeightKg.toFixed(3)} kg · Utilization {nestingBlankSpec.utilizationPct}% · Chip/Scrap {nestingBlankSpec.wasteKg.toFixed(3)} kg
-                          </p>
-                        </>
-                      )}
-                      {grossUsageOverridden ? (
-                        <div className="rounded border border-warning/40 bg-warning/10 p-2 space-y-0.5">
-                          <p className="text-[11px] font-semibold text-warning">
-                            <Mark kind="warn" /> Manual Override — {typeof grossUsage === 'number' ? grossUsage.toFixed(4) : '—'} kg/part
-                          </p>
-                          <p className="text-[11px] text-muted-foreground">
-                            Calculated value: {(derivedGrossKg ?? 0).toFixed(4)} kg/part
-                          </p>
-                          <p className="text-[11px] text-muted-foreground">
-                            Difference: {typeof grossUsage === 'number'
-                              ? `${grossUsage - (derivedGrossKg ?? 0) >= 0 ? '+' : ''}${(grossUsage - (derivedGrossKg ?? 0)).toFixed(4)}`
-                              : '—'} kg/part
-                          </p>
-                          {grossUsageOverrideReason && (
-                            <p className="text-[11px] text-muted-foreground italic">Reason: {grossUsageOverrideReason}</p>
-                          )}
-                          <button
-                            type="button"
-                            onClick={() => { setGrossUsageOverridden(false); setGrossUsageOverrideReason(''); }}
-                            className="text-[11px] text-warning hover:underline"
-                          >
-                            Clear override — use calculated value
-                          </button>
-                        </div>
-                      ) : (
+                    grossUsageOverridden && derivedGrossKg !== null ? (
+                      <p className="text-[11px] text-muted-foreground" data-testid="gross-usage-typed">
+                        Typed by hand. Calculated: {derivedGrossKg.toFixed(4)} kg.{' '}
                         <button
                           type="button"
-                          onClick={() => {
-                            setGrossUsageEditDraft((derivedGrossKg ?? 0).toFixed(4));
-                            setGrossUsageEditReasonDraft('');
-                            setGrossUsageEditOpen((v) => !v);
-                          }}
-                          className="text-[11px] text-muted-foreground hover:text-foreground hover:underline"
+                          onClick={() => { setGrossUsageOverridden(false); setGrossUsageOverrideReason(''); }}
+                          className="text-foreground underline underline-offset-2 hover:no-underline"
                         >
-                          {grossUsageEditOpen ? 'Cancel edit' : 'Edit — override manually'}
+                          Use the calculated value
                         </button>
-                      )}
-                      {grossUsageEditOpen && !grossUsageOverridden && (
-                        <div className="rounded border border-border bg-muted/20 p-2 space-y-2">
-                          <div>
-                            <Label className="text-[10px]">Calculated Value</Label>
-                            <p className="text-[11px] font-mono tabular-nums">{(derivedGrossKg ?? 0).toFixed(4)} kg/part</p>
-                          </div>
-                          <div>
-                            <Label className="text-[10px]">Manual Override (kg/part)</Label>
-                            <Input
-                              type="number" step="0.000001" className="h-7 text-xs"
-                              value={grossUsageEditDraft}
-                              onChange={(e) => setGrossUsageEditDraft(e.target.value)}
-                            />
-                          </div>
-                          <div>
-                            <Label className="text-[10px]">Reason</Label>
-                            <Input
-                              type="text" className="h-7 text-xs"
-                              placeholder="e.g. Customer-supplied material allocation"
-                              value={grossUsageEditReasonDraft}
-                              onChange={(e) => setGrossUsageEditReasonDraft(e.target.value)}
-                            />
-                          </div>
-                          <Button
-                            type="button" size="sm" className="h-7 text-xs"
-                            disabled={!grossUsageEditReasonDraft.trim()}
-                            onClick={() => {
-                              const parsed = parseFloat(grossUsageEditDraft);
-                              if (!Number.isNaN(parsed) && parsed > 0) {
-                                setGrossUsage(parsed);
-                                setGrossUsageOverrideReason(grossUsageEditReasonDraft.trim());
-                                setGrossUsageOverridden(true);
-                              }
-                              setGrossUsageEditOpen(false);
-                            }}
-                          >
-                            Apply Override
-                          </Button>
-                        </div>
-                      )}
-                    </div>
+                      </p>
+                    ) : null
                   ) : hasRealNesting ? (
                     // Nesting ran but only on the folded-3D-bbox fallback (true flat
                     // pattern unresolved) — disclosed honestly, but NOT trusted to
@@ -1505,16 +1385,7 @@ export function RawMaterialDialog({
                     </p>
                   ) : isSheetMetalItem ? (
                     <p className="text-[11px] text-muted-foreground">Flat-pattern geometry unavailable — nesting could not run for this part. Enter Gross Usage manually.</p>
-                  ) : usageIsCalculated && materialUsage.source !== 'scrap_allowance_fallback' ? (
-                    // The engine has a real figure for this part (a casting's charge, a molding shot): the working is in the panel below, not this generic formula.
-                    <p className="text-[11px] text-muted-foreground">{materialUsage.gross.title}: see the calculation below</p>
-                  ) : typeof netUsage === 'number' && netUsage > 0 ? (
-                    <p className="text-[11px] text-muted-foreground font-mono">
-                      {netUsage} ÷ (1 − {typeof scrap === 'number' ? scrap : 0}% / 100)
-                    </p>
-                  ) : (
-                    <p className="text-[11px] text-muted-foreground">net ÷ (1 − scrap%) — includes material lost in process</p>
-                  )}
+                  ) : null}
                   {!grossIsDerived && !isSheetMetalItem && nestingBlankSpec?.stockFormOverrideNote && (
                     <p className="text-[11px] text-warning">
                       Selected stock weight unavailable — using the scrap-allowance estimate above. {nestingBlankSpec.stockFormOverrideNote}
@@ -1523,46 +1394,51 @@ export function RawMaterialDialog({
                 </div>
               </div>
 
-              <MaterialUsageJustification
-                usage={materialUsage}
-                loading={materialUsageLoading}
-                fields={{ net: netUsage, gross: grossUsage }}
-                onUse={applyCalculatedUsage}
-              />
-
               {/* Scrap, Reclaim Rate, Overhead */}
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                 <div className="space-y-1.5">
-                  <label className="block text-[10px] font-semibold uppercase tracking-[0.08em] text-muted-foreground" title={isSheetMetalItem || stockDriven ? 'Derived display: (Gross Usage − Net Usage) / Gross Usage — not an independent input for this part' : '% of gross lost as chips/trim/yield — drives Gross = Net ÷ (1 − scrap%)'}>
+                  <label className="block text-[10px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
                     Scrap / Yield Loss %
                   </label>
                   <Input
                     type="number" step="0.01"
-                    value={
-                      isSheetMetalItem || stockDriven
-                        ? (() => {
-                          const g = typeof grossUsage === 'number' ? grossUsage : 0;
-                          const n = typeof netUsage === 'number' ? netUsage : 0;
-                          return g > 0 ? (((g - n) / g) * 100).toFixed(2) : '';
-                        })()
-                        : (scrap === '' ? '' : scrap.toString())
-                    }
-                    onChange={(e) => { const v = e.target.value; setScrap(v === '' ? '' : parseFloat(v) || 0); }}
-                    placeholder={isSheetMetalItem || stockDriven ? '—' : 'e.g. 10.5'}
-                    disabled={isSheetMetalItem || stockDriven || (!selectedMaterialId && !editData)}
-                    title={isSheetMetalItem || stockDriven ? 'Derived from Gross Usage and Net Usage — not independently editable for this part' : undefined}
+                    value={usageIsLinked
+                      ? scrapDraft ?? (scrapPctOf(Number(grossUsage) || 0, Number(netUsage) || 0)?.toFixed(2) ?? '')
+                      : (scrap === '' ? '' : scrap.toString())}
+                    onChange={(e) => {
+                      const v = e.target.value;
+                      const typed = v === '' ? '' : parseFloat(v) || 0;
+                      setScrap(typed);
+                      if (!usageIsLinked) return;
+                      setScrapDraft(v);
+                      // A scrap typed here is the gross usage that gives it for this net usage: typed over a calculated gross
+                      // usage it makes the figure the part's own, as typing in the Gross Usage box does.
+                      const gross = typed === '' ? null : grossForScrap(Number(netUsage) || 0, typed);
+                      if (gross === null) return;
+                      setGrossUsage(gross);
+                      if (grossIsDerived) setGrossUsageOverridden(gross !== derivedGrossKg);
+                    }}
+                    onBlur={() => { setScrapDraft(null); }}
+                    placeholder="e.g. 10.5"
+                    disabled={!selectedMaterialId && !editData}
                   />
                 </div>
 
                 <div className="space-y-1.5">
                   <label className="block text-[10px] font-semibold uppercase tracking-[0.08em] text-muted-foreground" title="Scrap metal reclaim value per kg (e.g. chip buy-back rate). Must not exceed unit cost.">
-                    Reclaim Rate ($/kg)
+                    Reclaim Rate ({hasDisplayCurrency ? displaySymbol : MATERIAL_PRICE_SYMBOL}/kg)
                   </label>
                   <Input
                     type="number" step="0.001"
-                    value={reclaimRate === '' ? '' : reclaimRate.toString()}
-                    onChange={(e) => { const v = e.target.value; setReclaimRate(v === '' ? '' : parseFloat(v) || 0); }}
-                    placeholder="e.g. 0.30"
+                    // Typed and shown in the live Digital Factory currency, kept in USD per kg like every other price of this
+                    // dialog (rateInDisplay / rateFromDisplay): the same rate as the unit cost and the breakdown beside it.
+                    value={reclaimRate === '' ? '' : hasDisplayCurrency ? rateInDisplay(reclaimRate, usdToDisplay) : reclaimRate}
+                    onChange={(e) => {
+                      const v = e.target.value;
+                      const typed = parseFloat(v) || 0;
+                      setReclaimRate(v === '' ? '' : hasDisplayCurrency ? rateFromDisplay(typed, usdToDisplay) : typed);
+                    }}
+                    placeholder={hasDisplayCurrency ? `e.g. ${rateInDisplay(0.3, usdToDisplay).toFixed(2)}` : 'e.g. 0.30'}
                     disabled={!selectedMaterialId && !editData}
                     className={previewBreakdown?.reclaimRateInvalid ? 'border-destructive focus-visible:ring-destructive' : ''}
                   />
@@ -1589,7 +1465,7 @@ export function RawMaterialDialog({
 
             </div>
 
-            <aside className="space-y-4 border-t border-border bg-muted/30 px-5 py-4 lg:min-h-0 lg:overflow-y-auto lg:border-l lg:border-t-0">
+            <aside className="space-y-4 px-5 py-4">
               {/* The unit cost of the chosen material, at the Digital Factory's price (single guard) */}
               {selectedMaterial && (() => {
                 // ── Rate calculations ──────────────────────────────────────────────
@@ -1597,7 +1473,10 @@ export function RawMaterialDialog({
                 // is for (lib/costing/material-location-price.ts). It is converted
                 // once, to the Digital Factory display currency, to be shown; the
                 // stored dollar figure is written beside it wherever the two differ.
-                const { usdPerKg: usdPrice, isLocationPrice: hasRegionalCost } = shownUnitPrice(selectedMaterial, country);
+                const { usdPerKg: databasePrice, isLocationPrice: hasRegionalCost } = shownUnitPrice(selectedMaterial, country);
+                // The record being edited is costed at its own price: that is the price shown, with the database's beside it
+                // when it is another.
+                const usdPrice = recordUnitCostUsd || databasePrice;
                 const showStoredPrice = nestingCostSummary?.currency !== MATERIAL_PRICE_CURRENCY;
 
                 return (
@@ -1620,7 +1499,15 @@ export function RawMaterialDialog({
                             <span>{storedPriceText(usdPrice)}</span>
                           </div>
                         )}
-                        {country && !hasRegionalCost && (
+                        {recordUnitCostUsd > 0 && (
+                          <div className="border-t border-border pt-1.5 text-xs text-muted-foreground" data-testid="record-price-note">
+                            The price saved with this record.
+                            {hasDisplayCurrency && pricesDiffer(recordUnitCostUsd, databasePrice) && (
+                              <> The material database has {displaySymbol}{priceInDisplayCurrency(databasePrice, usdToDisplay).toFixed(2)} / kg now: choose the material again to use it.</>
+                            )}
+                          </div>
+                        )}
+                        {country && !hasRegionalCost && !recordUnitCostUsd && (
                           <div className="text-xs text-warning border-t border-border pt-1.5">
                             No {country}-specific price in database — showing base rate
                           </div>

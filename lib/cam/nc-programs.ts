@@ -124,6 +124,21 @@ export function generatedTotal(programs: readonly NcProgram[]): { setups: number
 /** Whether what is listed is a machine's setup (NcSetup), not a kept program. */
 export const isSetup = (p: NcProgram): p is NcSetup => typeof (p as Partial<NcSetup>).number === 'number' && Array.isArray((p as Partial<NcSetup>).sides);
 
+/**
+ * What the part's setups on its machine follow: the kept programs, the route's machines and the route's setup plan. Another plan or
+ * another machine is another key, so the setups are read anew; every place that reads them (the CAM tab, a cost line's own run) uses
+ * this one key, so they are read once.
+ */
+export function setupsFollow(
+  kept: readonly Pick<NcProgram, 'id'>[] | null | undefined, routeMachines: readonly { label: string }[] | null | undefined, plan: CamSetupPlan | null | undefined,
+): string {
+  return `${(kept ?? []).map((p) => p.id.slice(0, 8)).join('')}|${(routeMachines ?? []).map((m) => m.label).join('+')}|${(plan?.setups ?? []).map((x) => x.sides.toString()).join(',')}`;
+}
+
+/** Whether the part has a mill plan from its 3D model, which a mill runs in setups (the shop's own programs and a drawing's are run as they are). */
+export const hasModelMillPlan = (kept: readonly NcProgram[] | null | undefined): boolean =>
+  !!kept && kept.some((p) => p.kind === 'mill' && !!p.result.generated && p.result.generated.source !== 'drawing');
+
 /** One of the part's generated setups as allSetups lists it: its program, its title, and where its operations start in the joined list. */
 export interface SetupEntry {
   program: NcProgram;

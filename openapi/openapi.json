@@ -1092,6 +1092,57 @@
         "properties": {},
         "type": "object"
       },
+      "ConfirmReadingDto": {
+        "properties": {
+          "category": {
+            "description": "What it is a requirement of.",
+            "enum": [
+              "tolerance",
+              "diamTolerance",
+              "positionTolerance",
+              "roughness",
+              "roughnessRz",
+              "bendAngleTolerance",
+              "circularity",
+              "concentricity",
+              "cylindricity",
+              "flatness",
+              "parallelism",
+              "perpendicularity",
+              "profileOfSurface",
+              "runout",
+              "totalRunout",
+              "straightness",
+              "symmetry",
+              "angularity"
+            ],
+            "type": "string"
+          },
+          "featureKeys": {
+            "description": "The features it is on, by their keys in the part's tolerances.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "stated": {
+            "description": "The callout as the drawing's reading states it (GET /bom-items/:id/feature-tolerances, detection.detected[].stated).",
+            "type": "string"
+          },
+          "value": {
+            "description": "The value confirmed or corrected (mm; µm for a roughness; degrees for a bend angle; +/- for a size). null withdraws the confirmation.",
+            "nullable": true,
+            "type": "object"
+          }
+        },
+        "required": [
+          "stated",
+          "category",
+          "value",
+          "featureKeys"
+        ],
+        "type": "object"
+      },
       "CopilotChatDto": {
         "properties": {},
         "type": "object"
@@ -1110,6 +1161,13 @@
           "expectedRevision": {
             "description": "The revision of the applied cost the caller read. When it has moved since, the change is refused (409 scenario_revision_conflict).",
             "type": "number"
+          },
+          "operations": {
+            "description": "Operations to remove from the part's cost, or to put back. A removed operation stays out of every later Apply.",
+            "items": {
+              "$ref": "#/components/schemas/OperationChangeDto"
+            },
+            "type": "array"
           },
           "processGroup": {
             "description": "The process the part is made by: a process group with a cost model. The part is analysed for it and costed on the route its engine recommends.",
@@ -6136,6 +6194,23 @@
       },
       "Object": {
         "properties": {},
+        "type": "object"
+      },
+      "OperationChangeDto": {
+        "properties": {
+          "excluded": {
+            "description": "true removes the operation from the part's cost until it is put back; false puts it back.",
+            "type": "boolean"
+          },
+          "operation": {
+            "description": "The operation, by the name it has in the part's cost (\"Tapping\").",
+            "type": "string"
+          }
+        },
+        "required": [
+          "operation",
+          "excluded"
+        ],
         "type": "object"
       },
       "PackagingLogisticsCostListResponseDto": {
@@ -14699,6 +14774,45 @@
         ]
       }
     },
+    "/api/v1/bom-items/{id}/drawing-reading/confirmations": {
+      "put": {
+        "operationId": "BOMItemsController_confirmDrawingReading_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfirmReadingDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Confirm a callout of the drawing's reading on features of the part, with the value read or corrected: it is then a requirement, for this drawing and this model. value null withdraws it",
+        "tags": [
+          "BOM Items"
+        ]
+      }
+    },
     "/api/v1/bom-items/{id}/dxf-content-legacy": {
       "get": {
         "operationId": "BOMItemsController_getDxfContentLegacy_v1",
@@ -18389,7 +18503,7 @@
             "bearer": []
           }
         ],
-        "summary": "Where a part's geometry comes from: native (its own CAD model), reconstructed (built from its drawing: verified or approved, with the build and the approver), or drawing_only.",
+        "summary": "Where a part's geometry comes from: native (its own CAD model or board files), drawing_only (read and costed from its drawing), or none.",
         "tags": [
           "Drawing readings"
         ]
@@ -18419,91 +18533,6 @@
           }
         ],
         "summary": "Read a 3D-less part's machined features (pockets, slots, steps, keyways, flats, grooves) and the drawing's open questions off its stored drawing, keep them with the part and measure it again.",
-        "tags": [
-          "Drawing readings"
-        ]
-      }
-    },
-    "/api/v1/drawing-readings/parts/{id}/model": {
-      "get": {
-        "operationId": "DrawingReadingsController_partModel_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "The latest solid built from a part's PDF drawing: its status, what was checked against the drawing, what an engineer must look at, and a link to its STEP file.",
-        "tags": [
-          "Drawing readings"
-        ]
-      },
-      "post": {
-        "operationId": "DrawingReadingsController_buildPartModel_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "202": {
-            "description": ""
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Start building a part's solid from its stored PDF drawing; a verified solid becomes the part's 3D model, any other waits for an engineer's approval.",
-        "tags": [
-          "Drawing readings"
-        ]
-      }
-    },
-    "/api/v1/drawing-readings/parts/{id}/model-approvals": {
-      "post": {
-        "operationId": "DrawingReadingsController_approvePartModel_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Approve the solid built from a part's drawing that the verifier left for review: it becomes the part's 3D model and the part is costed from it.",
         "tags": [
           "Drawing readings"
         ]

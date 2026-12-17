@@ -22,8 +22,12 @@ export interface CostChangeRequest {
   reason: string;
   scenario?: { annualVolume?: number; batchSize?: number | null };
   calculatorInputs?: { calculator: string; field: string; value: number | null }[];
+  /** Operations to remove from the part's cost (excluded: true) or to put back, by the name each has in the cost. */
+  operations?: { operation: string; excluded: boolean }[];
   /** What is required of the part's features, as the Tolerance Editor enters it; null returns one to Auto. */
   tolerances?: { featureKey: string; category: string; value: number | null }[];
+  /** Cost the part again with its inputs as they are, on the route applied. */
+  recalculate?: boolean;
 }
 
 /**

@@ -56,9 +56,8 @@ export class ModelPreviewsService {
   }
 
   /**
-   * The preview of one stored model file, prepared by the same queue as a part's own model: a solid built from a part's drawing is
-   * shown from it while an engineer reviews it, before it is the part's model (drawing-models.service.ts). Only for a file the caller
-   * was already allowed to see: its part read as them first.
+   * The preview of one stored model file, prepared by the queue. Only for a file the caller was already allowed to see: its part
+   * read as them first.
    */
   async ofFile(file3dPath: string | null | undefined, organizationId: string | null, userId: string, retry = false): Promise<ModelPreview> {
     if (!file3dPath) return { status: 'none' };

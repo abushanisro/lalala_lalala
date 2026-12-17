@@ -10,6 +10,12 @@ import * as telemetryMetrics from '../../telemetry/metrics';
 import type { AssemblyReport } from './assembly-report';
 import type { CadUploadRow } from './cad-upload.types';
 
+// These tests unpack real zip files in the heavy-work worker threads and read drawings out of them (as heavy-work.spec.ts and the
+// model preview's do, which take the same limit). Starting a worker and unpacking is quick on an idle machine and not on one whose
+// cores are all taken by the rest of the suite: under the default five seconds two of these timed out in three full runs of four on
+// a loaded machine (2026-12-16), a different test each time, and never when the file was run by itself.
+jest.setTimeout(60_000);
+
 const STEP = Buffer.from('ISO-10303-21;');
 
 const report = (): AssemblyReport => ({

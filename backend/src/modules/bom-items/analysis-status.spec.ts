@@ -1,7 +1,7 @@
 import { readFileSync } from 'fs';
 import { join } from 'path';
 
-import { CAM_PLANNING_VERSION, CLASSIFICATION_VERSION, MACHINING_FEATURES_VERSION, appliedCostStatusOf, blocksApply, camFingerprint, costedFromFingerprint, camRequired, camStatusOf, castingStatusOf, deriveAnalysisStatus, type AnalysisStatusInput } from './analysis-status';
+import { CAM_PLANNING_VERSION, CLASSIFICATION_VERSION, MACHINING_FEATURES_VERSION, appliedCostStatusOf, blocksApply, camFingerprint, costedFromFingerprint, camRequired, camStatusOf, castingStatusOf, deriveAnalysisStatus, analysisOfAnotherModel, type AnalysisStatusInput } from './analysis-status';
 
 const CURRENT = 4;
 const analysed = (family: string, version = CURRENT): AnalysisStatusInput['featureGraph'] => ({
@@ -35,6 +35,30 @@ describe('deriveAnalysisStatus', () => {
   it('a feature graph from an older engine is stale, and an unversioned one too', () => {
     expect(deriveAnalysisStatus(part({ featureGraph: analysed('milled', 3) }), 'none', CURRENT)).toMatchObject({ cad: 'stale', ready: false, missing: ['cad_features'] });
     expect(deriveAnalysisStatus(part({ featureGraph: { classification: { family: 'milled' } } }), 'none', CURRENT).cad).toBe('stale');
+  });
+
+  it('an analysis of another model file is stale: a part whose model was replaced is analysed again', () => {
+    const kept = (over: Record<string, unknown>) => ({ ...analysed('milled'), ...over });
+    // The analysis says which file it is of.
+    expect(deriveAnalysisStatus(part({ file3dPath: 'org/2000000000000_right.stl', fileStepPath: 'org/2000000000000_right.step', featureGraph: kept({ analysed_model: 'org/1000000000000_wrong.step' }) }), 'none', CURRENT).cad).toBe('stale');
+    expect(deriveAnalysisStatus(part({ file3dPath: 'org/2000000000000_right.stl', fileStepPath: 'org/2000000000000_right.step', featureGraph: kept({ analysed_model: 'org/2000000000000_right.step' }) }), 'none', CURRENT).cad).toBe('ready');
+    // A part with only a mesh is analysed from it.
+    expect(deriveAnalysisStatus(part({ file3dPath: 'org/2000000000000_right.stl', featureGraph: kept({ analysed_model: 'org/2000000000000_right.stl' }) }), 'none', CURRENT).cad).toBe('ready');
+  });
+
+  it('an analysis made before analyses said their file is stale when it was made before the part\'s file was stored, and is left alone otherwise', () => {
+    const at = (iso: string) => ({ ...analysed('milled'), analyzed_at: iso });
+    const stored = Date.parse('2026-12-16T05:05:11.696Z');
+    const model = `org/p/bom-items/I1/3d/${stored}_housing.step`;
+    expect(analysisOfAnotherModel(at('2026-12-16T04:32:20.303Z'), model)).toBe(true);
+    expect(deriveAnalysisStatus(part({ file3dPath: model, featureGraph: at('2026-12-16T04:32:20.303Z') }), 'none', CURRENT).cad).toBe('stale');
+    expect(deriveAnalysisStatus(part({ file3dPath: model, featureGraph: at('2026-12-16T05:06:00.000Z') }), 'none', CURRENT).cad).toBe('ready');
+    // Nothing to go by: no claim. A file not named by its time, an analysis with no time, no file.
+    expect(analysisOfAnotherModel(at('2020-01-01T00:00:00.000Z'), 'org/part.step')).toBe(false);
+    expect(analysisOfAnotherModel(analysed('milled'), model)).toBe(false);
+    expect(analysisOfAnotherModel(at('2020-01-01T00:00:00.000Z'), null)).toBe(false);
+    expect(analysisOfAnotherModel(null, model)).toBe(false);
+    expect(deriveAnalysisStatus(part(), 'none', CURRENT).cad).toBe('ready');
   });
 
   it('features from another process\'s extractor are stale; a 2-Model Machining part analysed as machined is its own analysis', () => {

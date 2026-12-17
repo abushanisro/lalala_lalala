@@ -3,13 +3,14 @@
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
+import { PlaybackSpeedSelect, PlaybackTransport, useToolpathPlayback } from "@/components/features/manufacturing-intelligence/ToolpathPlayback";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
-import { ChevronDown, ChevronRight, Download, EyeOff, Loader2, Pause, Play, Trash2, Upload, Wand2 } from "@/components/ui/icons";
+import { ChevronDown, ChevronRight, Download, EyeOff, Loader2, Play, Trash2, Upload, Wand2 } from "@/components/ui/icons";
 import { ApiError } from "@/lib/api/client";
 import { fetchSetupProgram, useAddNcProgram, useGenerateNcPrograms, useNcPrograms, useNcSetups, useNcSetupToolpaths, useNcToolpath, useNcToolpaths, useRemoveNcProgram } from "@/lib/api/hooks/useNcPrograms";
 import {
-  allSetups, assumedValues, type CamSetupPlan, formatSeconds, generatedTotal, isCurrentGenerated, joinToolpaths, machineOverCam, type NcProgram, operationColour, operationName, operationStart, pointReadout, programOnRoute, type SetupEntry, type SetupGroup, setupJobs, type Toolpath, type ToolpathOverlay, toolSheet, toolSpeedText, workPlaneName,
+  allSetups, assumedValues, type CamSetupPlan, formatSeconds, generatedTotal, hasModelMillPlan, isCurrentGenerated, joinToolpaths, machineOverCam, type NcProgram, operationColour, operationName, operationStart, pointReadout, programOnRoute, type SetupEntry, type SetupGroup, setupJobs, setupsFollow, type Toolpath, type ToolpathOverlay, toolSheet, toolSpeedText, workPlaneName,
 } from "@/lib/cam/nc-programs";
 
 export type { ToolpathOverlay } from "@/lib/cam/nc-programs";
@@ -48,7 +49,6 @@ interface Props {
 }
 
 const ACCEPT = ".nc,.tap,.txt,.mpf,.min,.eia,.ngc,.gcode,.cnc,.ptp,.iso,.h,.spf";
-const SPEEDS = [1, 10, 60, 600] as const;
 /** What `shown` holds while all the generated setups play together on the model, one after another. */
 const ALL = "all-setups";
 const message = (error: unknown, fallback: string) => (error instanceof ApiError ? error.message : fallback);
@@ -77,8 +77,8 @@ export function NcProgramsSection({ itemId, onToolpath, autoGenerate = false, fr
   const kept = programs.data;
   // The part's setups on its machine: each the one program the machine runs in that clamping, all the operations of its sides together.
   // They follow the kept programs and the route's machine: another plan or another machine is read anew.
-  const follows = `${(kept ?? []).map((p) => p.id.slice(0, 8)).join("")}|${(routeMachines ?? []).map((m) => m.label).join("+")}|${(setupPlan?.setups ?? []).map((x) => x.sides.toString()).join(",")}`;
-  const machineSetups = useNcSetups(itemId, follows, !!kept && kept.some((p) => p.kind === "mill" && p.result.generated && p.result.generated.source !== "drawing"));
+  const follows = setupsFollow(kept, routeMachines, setupPlan);
+  const machineSetups = useNcSetups(itemId, follows, hasModelMillPlan(kept));
   const setups = machineSetups.data?.setups;
   const bySetup = !!setups && setups.length > 0;
   // What is listed: the machine's setups; without them (a lathe's programs, the shop's own, a part with no mill yet) the programs as they are.
@@ -111,38 +111,13 @@ export function NcProgramsSection({ itemId, onToolpath, autoGenerate = false, fr
     ? { data: joined, isLoading: paths.isLoading || (paths.isFetching && !joined), error: paths.isFetching ? null : paths.error }
     : one;
 
-  const [t, setT] = useState(0);
-  const [playing, setPlaying] = useState(false);
-  const [speed, setSpeed] = useState<(typeof SPEEDS)[number]>(60);
   const [shift, setShift] = useState<[number, number, number]>([0, 0, 0]);
   // The operation picked in a table: lit on the model, the tool put where it starts.
   const [focus, setFocus] = useState<number | null>(null);
   const total = toolpath.data?.totalS ?? 0;
-
-  // Playback: machine time runs at `speed` times real time, and stops at the end. The time is kept in a ref too, so a frame reads the
-  // time the last frame set, not the one this effect started with.
-  const tRef = useRef(t);
-  // The clock the 3D view reads every frame: playing moves it directly, so only this section re-renders, and only a few times a second.
-  const clock = useRef({ t: 0 }).current;
-  useEffect(() => { tRef.current = t; clock.t = t; }, [t, clock]);
-  useEffect(() => {
-    if (!playing || total <= 0) return;
-    let frame = 0;
-    let last = performance.now();
-    let shownAt = 0;
-    const tick = (now: number) => {
-      const next = Math.min(tRef.current + ((now - last) / 1000) * speed, total);
-      last = now;
-      tRef.current = next;
-      clock.t = next;
-      // The slider and the time label follow ten times a second; the 3D view follows every frame through the clock.
-      if (now - shownAt >= 100 || next >= total) { shownAt = now; setT(next); }
-      if (next >= total) { setPlaying(false); return; }
-      frame = requestAnimationFrame(tick);
-    };
-    frame = requestAnimationFrame(tick);
-    return () => { cancelAnimationFrame(frame); };
-  }, [playing, speed, total, clock]);
+  // Playback: machine time runs at the chosen speed and stops at the end (ToolpathPlayback.tsx, shared with a cost line's own run).
+  const playback_ = useToolpathPlayback(total);
+  const { t, setT, setPlaying, clock } = playback_;
 
   // The viewer draws what is shown here, and nothing once it is hidden or this section goes.
   useEffect(() => {
@@ -154,7 +129,7 @@ export function NcProgramsSection({ itemId, onToolpath, autoGenerate = false, fr
     if (focus == null || !toolpath.data) return;
     const start = operationStart(toolpath.data, focus);
     if (start != null) setT(start);
-  }, [focus, toolpath.data]);
+  }, [focus, toolpath.data, setT]);
   useEffect(() => () => onToolpath?.(null), [onToolpath]);
 
   const upload = (file: File | undefined) => {
@@ -260,21 +235,9 @@ export function NcProgramsSection({ itemId, onToolpath, autoGenerate = false, fr
       {together && paths.data && !joined && <p className="text-muted-foreground">These toolpaths are not drawn on the model, so they cannot be played together: pick one to play it alone.</p>}
       {toolpath.data && (
         <>
-          <div className="flex items-center gap-2">
-            <Button type="button" variant="outline" size="sm" className="h-6 w-6 p-0" aria-label={playing ? "Pause" : "Play"}
-              onClick={() => { if (t >= total) setT(0); setPlaying(!playing); }}>
-              {playing ? <Pause className="h-3 w-3" /> : <Play className="h-3 w-3" />}
-            </Button>
-            <input type="range" min={0} max={total} step={Math.max(total / 1000, 0.01)} value={t} aria-label="Machine time shown"
-              className="min-w-0 flex-1" onChange={(e) => { setPlaying(false); setT(Number(e.target.value)); }} />
-            <span className="shrink-0 tabular-nums">{formatSeconds(t)} / {formatSeconds(total)}</span>
-          </div>
+          <PlaybackTransport playback={playback_} total={total} />
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-            <label className="flex items-center gap-1">Speed
-              <select className="rounded border border-border bg-background px-1 py-0.5" value={speed} onChange={(e) => { setSpeed(Number(e.target.value) as (typeof SPEEDS)[number]); }}>
-                {SPEEDS.map((s) => <option key={s} value={s}>×{s}</option>)}
-              </select>
-            </label>
+            <PlaybackSpeedSelect playback={playback_} />
             <span className="text-muted-foreground">Program origin shift (mm)</span>
             {(["X", "Y", "Z"] as const).map((axis, i) => (
               <label key={axis} className="flex items-center gap-1">{axis}

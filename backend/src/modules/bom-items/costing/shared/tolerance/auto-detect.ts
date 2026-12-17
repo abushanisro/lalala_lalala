@@ -32,6 +32,13 @@ import { PMI_CATEGORY, type FeatureInstance } from './feature-tolerances';
 import type { PmiRecord } from './pmi-records';
 import type { GtolCategory } from './process-capability';
 
+/**
+ * The coarsest surface roughness a drawing states, in micrometres Ra: roughness grade N12 of ISO 1302, the top of the series (0.025
+ * to 50 µm). A finish note read as more than this is not a roughness. The drawing analysis took the 2768 of a general tolerance note
+ * ("ISO 2768-mH") for one, and it became the required roughness of every surface of the part (2026-12-16).
+ */
+export const COARSEST_STATED_RA_UM = 50;
+
 export type ToleranceReviewCode =
   | 'drawing_only' | 'not_associated' | 'unsupported_feature' | 'unsupported_characteristic' | 'modifier_not_modelled'
   | 'decoded_unapproved' | 'stale_or_rejected' | 'record_conflict' | 'unresolved' | 'duplicate_differs' | 'drawing_cad_conflict' | 'non_mm_unit'
@@ -121,6 +128,13 @@ function generalTolerance(text: string | null | undefined): GeneralTolerance | n
  * One tolerance as the drawing's reading states it (drawing-readings/drawing-reading.ts DrawingTolerance): on a dimension (its band, or a
  * fit class), or in a feature control frame (its zone). `unsure`: the reader could not read it clearly or place it.
  */
+/**
+ * A callout of the drawing's reading that a person confirmed: the callout as it was read (`stated`, what it is known by), the category
+ * and the value it is a requirement of (the value read, or the person's correction, in the category's unit), and the features it is on.
+ * It is kept with the part for the drawing and the model it was confirmed on (feature-tolerance.service.ts), so it is asked once.
+ */
+export interface ConfirmedReading { stated: string; category: GtolCategory; value: number; featureKeys: string[] }
+
 export interface ReadTolerance {
   kind: 'size' | 'geometric';
   stated: string;
@@ -141,7 +155,10 @@ const NOMINAL_STEP_MM = 0.005;
  * many holes carry it. The model must have exactly that many holes of that diameter (within the tolerance's own band); anything else is left
  * for a person to place, with why. A tolerance the reader was unsure of is never applied.
  */
-function fromReading(t: ReadTolerance, n: number, instances: readonly FeatureInstance[], bandOfGrade?: (grade: number, sizeMm: number) => number | null): DetectedTolerance {
+function fromReading(
+  t: ReadTolerance, n: number, instances: readonly FeatureInstance[], bandOfGrade?: (grade: number, sizeMm: number) => number | null,
+  confirmed?: readonly ConfirmedReading[],
+): DetectedTolerance {
   const characteristic = t.kind === 'size' ? (t.diameter ? 'diameter' : 'size') : t.characteristic ?? 'geometric';
   const category: GtolCategory | null = t.kind === 'size' ? (t.diameter ? 'diamTolerance' : 'tolerance') : PMI_CATEGORY[t.characteristic ?? ''] ?? null;
   // A size is +/- half its band; a fit class is the band of its ISO grade at the dimension. A geometric tolerance is its zone.
@@ -153,6 +170,17 @@ function fromReading(t: ReadTolerance, n: number, instances: readonly FeatureIns
     association: 'the diameter and the number of holes the drawing states', owners: [],
   };
   const unplaced = (reviewCode: ToleranceReviewCode, reason: string) => review({ ...d, basis: null }, reviewCode, reason);
+  // A person confirmed this callout: its value as they confirmed or corrected it, on the features they named. It is then a requirement
+  // like any the drawing states, whatever kept it from being placed (an unsure reading, a size that finds no feature, a count that
+  // differs). A feature that is gone (another model) leaves the callout to be looked at again.
+  const said = confirmed?.find((c) => c.stated === t.stated);
+  if (said) {
+    const owners = instances.filter((i) => i.key && said.featureKeys.includes(i.key));
+    if (owners.length > 0 && owners.length === new Set(said.featureKeys).size) {
+      return finish({ ...d, category: said.category, value: said.value, basis: 'drawing_reading', association: 'the features a person confirmed it on', owners },
+        'interpretable', null, `${t.stated} on ${owners.map((o) => o.label).join(', ')}: confirmed by a person.`);
+    }
+  }
   if (t.unsure) return unplaced('uncertain_reading', 'The drawing reader was not sure of this tolerance: check it on the drawing, and enter it on the feature it applies to.');
   if (!category) return unplaced('unsupported_characteristic', `No validated interpretation of a ${characteristic} tolerance yet: enter it on the feature if it matters.`);
   if (value == null) return unplaced('unresolved', `The drawing gives the fit class ${t.fit ?? ''} and no deviation, and its ISO 286 grade could not be read at this size: enter the tolerance on the feature.`);
@@ -238,7 +266,11 @@ export function detectTolerances(input: {
    * What the drawing's reading states (the vision reader, kept with the part's drawing): its tolerances and its general tolerance note.
    * `bandOfGrade`: the width of an ISO 286 grade at a size, for a dimension given as a fit class.
    */
-  drawingReading?: { tolerances: readonly ReadTolerance[]; generalTolerance?: string | null; bandOfGrade?: (grade: number, sizeMm: number) => number | null } | null;
+  drawingReading?: {
+    tolerances: readonly ReadTolerance[]; generalTolerance?: string | null; bandOfGrade?: (grade: number, sizeMm: number) => number | null;
+    /** The callouts a person confirmed, for the drawing and the model the part has now (ConfirmedReading). */
+    confirmed?: readonly ConfirmedReading[];
+  } | null;
 }): ToleranceDetection {
   const detected: DetectedTolerance[] = [];
   for (const r of input.records) {
@@ -261,7 +293,7 @@ export function detectTolerances(input: {
 
   // The drawing's reading, before values are compared: what it states of a feature counts beside what the model states of it.
   const read = input.drawingReading?.tolerances ?? [];
-  read.forEach((t, n) => { detected.push(fromReading(t, n, input.instances, input.drawingReading?.bandOfGrade)); });
+  read.forEach((t, n) => { detected.push(fromReading(t, n, input.instances, input.drawingReading?.bandOfGrade, input.drawingReading?.confirmed)); });
 
   // Two different values of one category on one feature: neither is chosen.
   const byFeatureCategory = new Map<string, DetectedTolerance[]>();
@@ -306,7 +338,11 @@ export function detectTolerances(input: {
       recordId: 'drawing:finish', annotationRef: 'surface finish note', origin: 'drawing', characteristic: 'roughness', category: 'roughness', value: note.raUm,
       stated: `Ra ${note.raUm} µm`, basis: 'drawing_note', association: "the drawing's surface finish note, which is about every machined surface", owners: [],
     };
-    if (!note.machinedPart) {
+    if (note.raUm > COARSEST_STATED_RA_UM) {
+      // Not a roughness: a number read from beside the finish note (a standard's number, a size). It is never a requirement.
+      detected.push(review({ ...d, basis: null }, 'uncertain_reading',
+        `${d.stated} is not a surface roughness (the coarsest a drawing states is Ra ${COARSEST_STATED_RA_UM} µm): the finish note was misread. Check it on the drawing and enter the roughness on the features it applies to.`));
+    } else if (!note.machinedPart) {
       detected.push(review({ ...d, basis: null }, 'drawing_only', 'The note is about the surfaces machined after the primary process: enter it on the features that are machined.'));
     } else if (surfaces.length === 0) {
       detected.push(review(d, 'not_associated', 'The part has no detected surface to state it of.'));

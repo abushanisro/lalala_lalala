@@ -1,9 +1,11 @@
-import { BadRequestException, Injectable, InternalServerErrorException, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, InternalServerErrorException, NotFoundException, Optional } from '@nestjs/common';
 import { DatabaseService } from '../../../common/database/database.service';
 import { isMachiningFamily } from '../../../domain/part-family';
+import { MachiningLookupService } from '../costing/machining/lookup/machining-lookup.service';
 import { machiningRouteFamilyOf, resolveCanonicalOperation } from '../costing/machining/process/canonical-operation';
+import { detectMaterialClass, largestDrillMm } from '../costing/machining/process/cost-machining-engine';
 import { drawingGdtCallouts, resolveGdtCallouts } from '../costing/shared/physics/gdt-callouts';
-import { detectTolerances, type ReadTolerance } from '../costing/shared/tolerance/auto-detect';
+import { detectTolerances, type ConfirmedReading, type ReadTolerance } from '../costing/shared/tolerance/auto-detect';
 import { pmiReviewRowOf, resolvePmiRecords, type PmiReviewRow } from '../costing/shared/tolerance/pmi-records';
 import { CastingReferenceService, type CastabilityProcess } from '../costing/casting/casting-reference.service';
 import { holeCastability, holeProximityCastability, type HoleCastability } from '../costing/casting/casting-reference';
@@ -92,18 +94,64 @@ export interface DrawingReadingView {
   weightG: number | null;
 }
 
+/**
+ * The callouts of the drawing's reading a person confirmed, as they are kept with the part (scenario_overrides.confirmedReadings):
+ * each with the drawing and the model file it was confirmed on. One is a requirement only while the part still has both files, so a
+ * new drawing or a new model has its callouts looked at again, and the same drawing and model are never asked about twice.
+ */
+export const CONFIRMED_READINGS_KEY = 'confirmedReadings';
+const MAX_CONFIRMED_READINGS = 200;
+const MAX_CONFIRMED_FEATURES = 200;
+
+interface StoredConfirmation extends ConfirmedReading { drawing: string | null; model: string | null; confirmedBy: string; confirmedAt: string }
+
+const modelOf = (item: { file_step_path: string | null; file_3d_path: string | null }): string | null => item.file_step_path ?? item.file_3d_path;
+
+function storedConfirmations(overrides: Record<string, unknown> | null | undefined): StoredConfirmation[] {
+  const kept = overrides?.[CONFIRMED_READINGS_KEY];
+  if (!Array.isArray(kept)) return [];
+  return (kept as Partial<StoredConfirmation>[]).filter((c): c is StoredConfirmation => (
+    typeof c?.stated === 'string' && typeof c.category === 'string' && isCategory(c.category) && typeof c.value === 'number' && c.value > 0
+    && Array.isArray(c.featureKeys) && c.featureKeys.every((key) => typeof key === 'string')
+  ));
+}
+
+/** The confirmations that hold for the drawing and the model the part has now. */
+export function confirmedReadingsOf(item: { scenario_overrides: Record<string, unknown> | null; file_2d_path: string | null; file_step_path: string | null; file_3d_path: string | null }): ConfirmedReading[] {
+  return storedConfirmations(item.scenario_overrides)
+    .filter((c) => c.drawing === item.file_2d_path && c.model === modelOf(item))
+    .map(({ stated, category, value, featureKeys }) => ({ stated, category, value, featureKeys }));
+}
+
+/**
+ * The operation a machined feature is made by, which is the one its tolerances are judged against. A hole is drilled, except one wider
+ * than the largest drill for the material: the cost engine bores that one (boreHoleGroups: drilled as far as the largest drill goes,
+ * then bored to size, or milled in its CAM programs), so it is held to what Boring holds. Judged as drilled, a 60 mm bore with a
+ * +/-0.025 mm diameter was "finer than Drilling holds" and was given a finishing operation on another machine, an internal grinder,
+ * for a tolerance its own boring already holds (2026-12-16).
+ */
+export function operationThatMakes(
+  canonical: string | null | undefined, feature: { sizeMm?: number | null; sizeSource?: string | null }, largestDrillMm: number | null,
+): string | null {
+  if (!canonical) return null;
+  const bored = canonical === 'Drilling' && largestDrillMm != null && feature.sizeSource === 'diameter_mm' && (feature.sizeMm ?? 0) > largestDrillMm;
+  return bored ? 'Boring' : canonical;
+}
+
 @Injectable()
 export class FeatureToleranceService {
   constructor(
     private readonly database: DatabaseService,
     private readonly toleranceReference: ToleranceReferenceService,
     private readonly castingReference: CastingReferenceService,
+    /** The machining workbook's tables: which holes are bored, not drilled. Absent in a test that judges no bored hole. */
+    @Optional() private readonly machiningLookup?: MachiningLookupService,
   ) {}
 
   private async loadItem(id: string, accessToken: string) {
     const { data, error } = await this.database.getUserClient(accessToken)
       .from('bom_items')
-      .select('id, organization_id, feature_graph, drawing_intelligence, drawing_reading, scenario_overrides, family_classification, material_grade, material')
+      .select('id, organization_id, feature_graph, drawing_intelligence, drawing_reading, scenario_overrides, family_classification, material_grade, material, file_2d_path, file_3d_path, file_step_path')
       .eq('id', id)
       .maybeSingle();
     if (error) throw new InternalServerErrorException(`Failed to read BOM item: ${error.message}`);
@@ -112,6 +160,7 @@ export class FeatureToleranceService {
       id: string; organization_id: string | null; feature_graph: any;
       drawing_intelligence: unknown; drawing_reading: unknown; scenario_overrides: Record<string, unknown> | null;
       family_classification: string | null; material_grade: string | null; material: string | null;
+      file_2d_path: string | null; file_3d_path: string | null; file_step_path: string | null;
     };
   }
 
@@ -158,7 +207,7 @@ export class FeatureToleranceService {
       drawingCallouts: drawingGdtCallouts(item.drawing_intelligence),
       generalTolerances: (item.drawing_intelligence as { general_tolerances?: string | null } | null)?.general_tolerances ?? null,
       drawingSurfaceFinish: this.surfaceFinishOf(item, instances),
-      drawingReading: reading ? { ...reading, ...(iso ? { bandOfGrade: (grade: number, sizeMm: number) => itBandMm(grade, sizeMm, iso) } : {}) } : null,
+      drawingReading: reading ? { ...reading, confirmed: confirmedReadingsOf(item), ...(iso ? { bandOfGrade: (grade: number, sizeMm: number) => itBandMm(grade, sizeMm, iso) } : {}) } : null,
     });
     return {
       ...resolveFeatureRequirements({ instances, manual, policy, callouts, detection }),
@@ -286,6 +335,39 @@ export class FeatureToleranceService {
   }
 
   /** Set (number) or clear back to Auto (null) categories of one feature instance. */
+  /**
+   * A person confirms a callout of the drawing's reading: the value it is a requirement of (as read, or corrected) on the features
+   * named, kept with the part for the drawing and the model it has now. `value` null withdraws the confirmation. The callout must be
+   * one of the reading's and every feature one of the part's: otherwise nothing is written.
+   */
+  async confirmReading(
+    id: string, input: { stated: string; category: string; value: number | null; featureKeys: readonly string[] }, userId: string, accessToken: string,
+  ): Promise<FeatureTolerancesView> {
+    const item = await this.loadItem(id, accessToken);
+    const reading = await this.drawingReadingOf(item, accessToken);
+    if (!reading?.tolerances.some((t) => t.stated === input.stated)) throw new BadRequestException("That is not a tolerance of this part's drawing reading.");
+    const others = storedConfirmations(item.scenario_overrides).filter((c) => !(c.stated === input.stated && c.drawing === item.file_2d_path && c.model === modelOf(item)));
+    let next = others;
+    if (input.value !== null) {
+      if (!isCategory(input.category)) throw new BadRequestException(`"${input.category}" is not a tolerance category.`);
+      if (!(Number.isFinite(input.value) && input.value > 0)) throw new BadRequestException('A confirmed tolerance is a number above zero.');
+      const keys = new Set(this.instancesOf(item).flatMap((i) => (i.key ? [i.key] : [])));
+      const featureKeys = [...new Set(input.featureKeys)];
+      if (featureKeys.length === 0 || featureKeys.length > MAX_CONFIRMED_FEATURES) throw new BadRequestException(`Name 1 to ${MAX_CONFIRMED_FEATURES} features the tolerance is on.`);
+      const unknown = featureKeys.filter((key) => !keys.has(key));
+      if (unknown.length > 0) throw new BadRequestException(`Not a feature of this part: ${unknown.slice(0, 5).join(', ')}.`);
+      if (others.length >= MAX_CONFIRMED_READINGS) throw new BadRequestException(`At most ${MAX_CONFIRMED_READINGS} confirmed tolerances are kept with a part.`);
+      next = [...others, {
+        stated: input.stated, category: input.category, value: input.value, featureKeys,
+        drawing: item.file_2d_path, model: modelOf(item), confirmedBy: userId, confirmedAt: new Date().toISOString(),
+      }];
+    }
+    const { error } = await this.database.getUserClient(accessToken)
+      .rpc('merge_scenario_overrides', { p_id: id, p_patch: { [CONFIRMED_READINGS_KEY]: next.length > 0 ? next : null } });
+    if (error) throw new InternalServerErrorException(`Failed to keep the confirmed tolerance: ${error.message}`);
+    return this.get(id, accessToken);
+  }
+
   async setFeature(
     id: string,
     featureKey: string,
@@ -406,6 +488,19 @@ export class FeatureToleranceService {
     return { assessed: true, reason: null, missing: [], result, instances: tolerances.instances.map((i) => i.instance) };
   }
 
+  /**
+   * The widest hole the workbook's drills make in the part's material (cost-machining-engine.ts largestDrillMm, the rule the cost
+   * engine bores holes by); null when the workbook has no drilling table for it, or cannot be read: every hole is then judged as drilled.
+   */
+  private async largestDrillOf(item: { material_grade: string | null; material: string | null }): Promise<number | null> {
+    if (!this.machiningLookup) return null;
+    const [tblCuttingMaterialGroup, tblDrillReamData] = await Promise.all([
+      this.machiningLookup.getWorkbookTable('tblCuttingMaterialGroup'), this.machiningLookup.getWorkbookTable('tblDrillReamData'),
+    ]);
+    if (!tblCuttingMaterialGroup || !tblDrillReamData) return null;
+    return largestDrillMm({ tables: { tblCuttingMaterialGroup, tblDrillReamData } } as never, detectMaterialClass(item.material_grade ?? item.material ?? null));
+  }
+
   private async assessNeed(
     item: Awaited<ReturnType<FeatureToleranceService['loadItem']>>, tolerances: FeatureTolerancesView, family: string, accessToken: string, primaryProcessOverride?: string,
   ): Promise<Omit<MachiningNeedView, 'profile' | 'decisions'>> {
@@ -417,12 +512,13 @@ export class FeatureToleranceService {
       if (!reference) return { assessed: false, reason: 'Tolerance reference data not staged.', missing, result: null, instances: [] };
       const capabilityOf = new Map(reference.links.map((l) => [l.operation, l.capabilityProcess]));
       const routeFamily = machiningRouteFamilyOf(family);
+      const largestDrill = await this.largestDrillOf(item);
       const result = evaluateMachiningNeed({
         primaryProcess: 'Machining',
         features: tolerances.instances,
         ...reference,
         primaryProcessOf: ({ instance }) => {
-          const operation = resolveCanonicalOperation(instance.featureType, instance.variant, routeFamily)?.split(' // ')[0];
+          const operation = operationThatMakes(resolveCanonicalOperation(instance.featureType, instance.variant, routeFamily)?.split(' // ')[0], instance, largestDrill);
           return (operation && capabilityOf.get(operation)) || null;
         },
       });

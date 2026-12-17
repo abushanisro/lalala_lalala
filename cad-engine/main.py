@@ -1419,7 +1419,8 @@ async def cam_setup_times(
 
 
 # The toolpaths of several programs in one call (all of a part's setups played together): one request of the engine's per-minute
-# allowance, not one a setup. Each program keeps the single route's own point budget up to this many in all.
+# allowance, not one a setup. Each program keeps the single route's own point budget, up to its share of this many in all
+# (cam/toolpath.py point_shares: half shared equally, half by the programs' size).
 NC_TOOLPATHS_MAX_POINTS = 600_000
 
 
@@ -1438,12 +1439,13 @@ async def cam_nc_toolpaths(
     """
     Several NC programs' toolpaths for the 3D viewer in one call, each as /cam/nc-toolpath gives one: `machines` is a JSON list of
     the machine dynamics (NcMachine) each program is timed on, in the programs' order. Each program is thinned to `max_points`, or
-    to its share of NC_TOOLPATHS_MAX_POINTS when that is fewer. The answer lists the toolpaths in the order sent.
+    to its share of NC_TOOLPATHS_MAX_POINTS when that is fewer: half of them shared equally, half by the programs' size, so a long
+    roughing setup keeps its detail beside many short ones. The answer lists the toolpaths in the order sent.
     """
     from cam.gcode import parse, reading_kind  # type: ignore
     from cam.generate import read_frame  # type: ignore
     from cam.motion import MachineLimits  # type: ignore
-    from cam.toolpath import toolpath  # type: ignore
+    from cam.toolpath import point_shares, toolpath  # type: ignore
 
     if kind not in ("mill", "lathe"):
         raise HTTPException(status_code=422, detail="kind must be mill or lathe")
@@ -1473,11 +1475,11 @@ async def cam_nc_toolpaths(
         if b"\x00" in content[:65536]:
             raise HTTPException(status_code=422, detail=f"{upload.filename}: the file is not a text NC program")
         texts.append(content.decode("utf-8", errors="replace"))
-    each = max(1000, min(max_points, NC_TOOLPATHS_MAX_POINTS // len(texts)))
+    each = [max(1000, min(max_points, share)) for share in point_shares([len(text) for text in texts], NC_TOOLPATHS_MAX_POINTS)]
 
     def run() -> List[Dict[str, Any]]:
-        return [toolpath(parse(text, kind, peck_clearance_mm, tapping_reverse_s), m, reading_kind(text, kind), each, read_frame(text))
-                for text, m in zip(texts, limits)]
+        return [toolpath(parse(text, kind, peck_clearance_mm, tapping_reverse_s), m, reading_kind(text, kind), points, read_frame(text))
+                for text, m, points in zip(texts, limits, each)]
 
     try:
         return {"toolpaths": await run_in_threadpool(run)}

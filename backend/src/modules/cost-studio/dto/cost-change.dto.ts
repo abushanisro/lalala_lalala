@@ -7,6 +7,7 @@ import {
 import { LOCATION_INFO } from '../../bom-items/costing/shared/core/default-rates.constants';
 import { costedProcessGroups } from '../../bom-items/costing/shared/core/part-family-process-group';
 import { GTOL_CATEGORIES } from '../../bom-items/costing/shared/tolerance/process-capability';
+import { MAX_EXCLUDED_OPERATIONS, MAX_OPERATION_NAME } from '../../bom-items/excluded-operations';
 import { CHANGE_SETTINGS, type ChangeSetting, type SettingValue } from '../cost-change';
 
 const SUPPORTED_LOCATIONS = Object.keys(LOCATION_INFO);
@@ -70,6 +71,14 @@ export class ToleranceChangeDto {
 }
 
 /** What a change sets: inputs of a part's cost, and why. It has no cost, price or rate in it. Also what the chat's change tool takes. */
+export class OperationChangeDto {
+  @ApiProperty({ description: 'The operation, by the name it has in the part\'s cost ("Tapping").' }) @IsString() @MinLength(1) @MaxLength(MAX_OPERATION_NAME)
+  operation!: string;
+
+  @ApiProperty({ description: 'true removes the operation from the part\'s cost until it is put back; false puts it back.' }) @IsBoolean()
+  excluded!: boolean;
+}
+
 export class CostChangeBodyDto {
   @ApiProperty({ description: 'Why, in the person\'s words.' }) @IsString() @MinLength(3) @MaxLength(300)
   reason!: string;
@@ -98,6 +107,10 @@ export class CostChangeBodyDto {
   @ApiPropertyOptional({ description: 'Cost the part again with its inputs as they are, on the route applied: no input changes.' })
   @IsOptional() @IsBoolean()
   recalculate?: boolean;
+
+  @ApiPropertyOptional({ type: [OperationChangeDto], description: "Operations to remove from the part's cost, or to put back. A removed operation stays out of every later Apply." })
+  @IsOptional() @IsArray() @ArrayMaxSize(MAX_EXCLUDED_OPERATIONS) @ValidateNested({ each: true }) @Type(() => OperationChangeDto)
+  operations?: OperationChangeDto[];
 }
 
 /** A change to the inputs of one part's cost, as the route takes it. */

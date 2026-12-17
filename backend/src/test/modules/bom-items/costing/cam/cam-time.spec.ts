@@ -136,7 +136,7 @@ describe('the CAM time sets the milled part\'s machining cost on every capable m
     const all = lines(1000, cam);
     const drill = line(all, 'Drilling');
     expect(drill.cycleTimeMin).toBeCloseTo(1, 6);
-    expect(must(drill.camTime, 'the drilling CAM time').operations).toEqual([{ name: 'DRILL D6.8', program: 'model-setup-1.nc', timeSec: 60, holes: 4 }]);
+    expect(must(drill.camTime, 'the drilling CAM time').operations).toEqual([{ name: 'DRILL D6.8', program: 'model-setup-1.nc', timeSec: 60, holes: 4, place: 1 }]);
     const tap = line(all, 'Tapping');
     expect(tap.cycleTimeMin).toBeCloseTo(1, 6);
     expect(tap.camTime).toBeDefined();

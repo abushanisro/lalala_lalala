@@ -2065,8 +2065,10 @@ function catalogCamLines(args: {
       ...withTrace(line, steps),
       camTime: {
         source: cam.source, programs: [...new Set(group.operations.map((o) => o.program))], machineName: cam.machineName,
-        operations: group.operations.map(({ name, program, timeSec, holes, operation, faceIds: faces }) => ({
+        operations: group.operations.map(({ name, program, timeSec, holes, operation, faceIds: faces, place, setup: runsIn }) => ({
           name, program, timeSec, holes, ...(operation ? { operation } : {}), ...(faces?.length ? { faceIds: faces } : {}),
+          // Which operation of which program it is, and where it runs in the machine's setups: what plays it on the model.
+          place, ...(runsIn ? { setup: runsIn } : {}),
         })),
         // No calculator times one catalog operation of a part: there is none to set beside the programs' time.
         calculatorMin: null, unreachedPct: cam.unreachedPct,
@@ -2175,8 +2177,8 @@ function camTimeOfLine(cam: CamTime, kind: CamOperation['line'], calculatorMin: 
     source: cam.source,
     programs: [...cam.programs],
     machineName: cam.machineName,
-    operations: camOperationsOf(cam, kind).map(({ name, program, timeSec, holes, operation, faceIds }) => ({
-      name, program, timeSec, holes,
+    operations: camOperationsOf(cam, kind).map(({ name, program, timeSec, holes, operation, faceIds, place, setup: runsIn }) => ({
+      name, program, timeSec, holes, place, ...(runsIn ? { setup: runsIn } : {}),
       // What the planner states of it: the catalog's operation, and the model's faces it cuts (a program that states none: neither).
       ...(operation ? { operation } : {}), ...(faceIds?.length ? { faceIds } : {}),
     })),
@@ -2201,7 +2203,7 @@ function latheCamTimeOfLine(cam: LatheCamTime, line: LatheCamLine, calculatorMin
     source: cam.source,
     programs: [...cam.programs],
     machineName: cam.machineName,
-    operations: cam.operations.filter((o) => o.line === line).map(({ name, program, timeSec }) => ({ name, program, timeSec, holes: 0 })),
+    operations: cam.operations.filter((o) => o.line === line).map(({ name, program, timeSec, place }) => ({ name, program, timeSec, holes: 0, place })),
     calculatorMin: calculatorMin > 0 ? calculatorMin : null,
     unreachedPct: 0,
   };

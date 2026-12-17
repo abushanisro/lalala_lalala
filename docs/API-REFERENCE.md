@@ -130,6 +130,7 @@ Every route of the public API, grouped by resource. Generated from the reviewed 
 | PUT | `/api/v1/bom-items/:id/draw-direction` | member | BomItemDrawDirectionController.set |
 | GET | `/api/v1/bom-items/:id/drawing-reading` | viewer | BOMItemsController.getDrawingReading |
 | PUT | `/api/v1/bom-items/:id/drawing-reading` | member | BOMItemsController.keepDrawingReading |
+| PUT | `/api/v1/bom-items/:id/drawing-reading/confirmations` | member | BOMItemsController.confirmDrawingReading |
 | GET | `/api/v1/bom-items/:id/dxf-content-legacy` | viewer | BOMItemsController.getDxfContentLegacy |
 | GET | `/api/v1/bom-items/:id/feature-tolerances` | viewer | BOMItemsController.getFeatureTolerances |
 | PUT | `/api/v1/bom-items/:id/feature-tolerances/:featureKey` | member | BOMItemsController.setFeatureTolerances |
@@ -313,9 +314,6 @@ Every route of the public API, grouped by resource. Generated from the reviewed 
 | POST | `/api/v1/drawing-readings` | member | DrawingReadingsController.read |
 | GET | `/api/v1/drawing-readings/parts/:id/geometry` | viewer | DrawingReadingsController.partGeometry |
 | POST | `/api/v1/drawing-readings/parts/:id/machining` | member | DrawingReadingsController.readPartMachining |
-| GET | `/api/v1/drawing-readings/parts/:id/model` | viewer | DrawingReadingsController.partModel |
-| POST | `/api/v1/drawing-readings/parts/:id/model` | member | DrawingReadingsController.buildPartModel |
-| POST | `/api/v1/drawing-readings/parts/:id/model-approvals` | member | DrawingReadingsController.approvePartModel |
 | POST | `/api/v1/drawing-readings/parts/:id/readings` | member | DrawingReadingsController.readPart |
 | POST | `/api/v1/drawing-readings/parts/:id/sizes` | member | DrawingReadingsController.sizePart |
 | POST | `/api/v1/drawing-readings/sizes` | member | DrawingReadingsController.size |

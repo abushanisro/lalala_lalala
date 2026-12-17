@@ -32,7 +32,9 @@ import type { CostChangeResult, CostChangeService } from './cost-change.service'
 import { MAX_DFM_ISSUES, type DfmIssue, type PartDfm } from './part-dfm';
 import type { DfmService } from '../dfm/dfm.service';
 import type { DfmReport } from '../dfm/dfm-report';
+import { excludedOperationsOf } from '../bom-items/excluded-operations';
 import { partDrawingCheck, type DrawingCheckOutcome, type PartDrawingCheck } from './part-drawing-check';
+import { partDrawingReading } from './part-drawing-reading';
 import { partTolerances, type PartTolerances, type ToleranceVerdict } from './part-tolerances';
 import type { DatabaseService } from '../../common/database/database.service';
 import type { QuoteRatesService } from '../../common/quote-rates/quote-rates.service';
@@ -144,6 +146,11 @@ const TOOLS: Anthropic.Tool[] = [
       "Change inputs of the part's cost and have the cost engines compute it again (one costing per call; everything asked for goes in one call). It holds inputs only: a cost, a price or a rate cannot be set. A number must be one the person wrote or one a record states. A material grade must be written exactly as Raw Materials writes it. The result gives the cost per part before and after, as stored, and every operation's cycle with its phases after the change. The change can be undone by the person.",
     input_schema: object({
       reason: { type: 'string', description: "Why, in the person's own words (3 to 300 characters)." },
+      operations: {
+        type: 'array', maxItems: 20,
+        description: "Operations to remove from the part's cost, or to put back, each by the exact name it has in get_applied_cost (\"Tapping\"). A removed operation is left out of the cost now and of every later costing, until it is put back: removing it is the person's decision that the part is not made with it, so do it when they ask, and never to make a cost smaller. removedOperations of get_applied_cost lists what is removed now.",
+        items: object({ operation: { type: 'string', description: 'The operation, as get_applied_cost names it.' }, excluded: { type: 'boolean', description: 'true removes it; false puts it back.' } }, ['operation', 'excluded']),
+      },
       recalculate: { type: 'boolean', description: "true costs the part again with its inputs as they are (the person asked to recalculate, refresh or re-run the cost): nothing is changed, and the cost engines compute it once more on the route applied. Leave it out when an input is changed." },
       scenario: object({
         materialGrade: { type: 'string', description: 'The material grade, exactly as Raw Materials writes it.' },
@@ -235,6 +242,12 @@ const TOOLS: Anthropic.Tool[] = [
     input_schema: object({}),
   },
   {
+    name: 'get_drawing_reading',
+    description:
+      "What the part's 2D drawing states, as it was read: the material as written, the overall form and size, every hole callout (diameter, depth or through, how many, its thread when it has one, and the sheet and view it is called out on), how many holes are threaded, the machined features (pockets, bores, slots, steps, grooves) with their sizes, how many tolerances it states, its notes, and what the reader could not read clearly. Call it for any question about what is on the drawing (is a thread, a tapped hole, a material or a note on it?), and to say where an operation of a part costed from its drawing comes from: Tapping comes from the threaded holes, Drilling from the holes, milling from the form and the machined features. It changes nothing.",
+    input_schema: object({}),
+  },
+  {
     name: GET_BLANK_COMPARISON,
     description: `${PART_READ_DESCRIPTIONS[GET_BLANK_COMPARISON]} An id of \`blank.faces\` goes in the \`features\` of a list entry in show_view: pressing that entry lights up those faces alone.`,
     input_schema: object({}),
@@ -273,7 +286,7 @@ export interface StudioToolServices {
   /** The part's design-for-manufacturing findings, from the engine of its process. */
   dfm: Pick<DfmService, 'partReport'>;
   /** What is required of the part's features, and what its process makes of it. */
-  tolerances: Pick<FeatureToleranceService, 'getMachiningNeed' | 'get'>;
+  tolerances: Pick<FeatureToleranceService, 'getMachiningNeed' | 'get' | 'drawingReadingView'>;
   /** The part's near-net blank as it is kept: its file, and the comparison with the part face by face. */
   blankModels: Pick<BlankModelService, 'get'>;
   /** The part's measured cycle times against their estimates, and the study over the organization's measured parts. */
@@ -324,7 +337,7 @@ export const TOOL_TITLES: Record<string, string> = {
   get_part_features: "Reading the part's features", show_features: 'Showing it in the 3D model', get_routes: "Reading the part's routes",
   get_quote_rates: 'Looking up the quote rates', get_cost_by_region: 'Costing the part in each region', get_machine_rates_by_region: 'Looking up the rates by region', set_display_currency: 'Changing the currency', search_vendors: 'Looking up Vendors',
   get_route_cost: 'Costing the route', search_reference_data: 'Looking up the reference data', read_reference_table: 'Reading a reference table',
-  get_dfm_findings: 'Checking the design for manufacturing', get_tolerances: 'Reading the tolerances', get_drawing_check: 'Checking the drawing against the 3D model', [SHOW_VIEW]: 'Composing the view',
+  get_dfm_findings: 'Checking the design for manufacturing', get_tolerances: 'Reading the tolerances', get_drawing_check: 'Checking the drawing against the 3D model', get_drawing_reading: 'Reading the drawing', [SHOW_VIEW]: 'Composing the view',
   [GET_BLANK_COMPARISON]: 'Comparing the blank with stock', [GET_MEASURED_TIMES]: 'Reading the measured times', [GET_INSPECTION_PLAN]: 'Reading the inspection plan',
 };
 
@@ -379,7 +392,7 @@ export class StudioToolRunner {
   /** The part's design-for-manufacturing findings, read once in the turn: a card's entries name them by the ids this reading gave. */
   private dfmRead: Promise<{ report: DfmReport; model: PartDfm }> | null = null;
   /** The comparison of the part's drawing with its 3D model, read once in the turn, for the same reason. */
-  private drawingCheckRead: Promise<PartDrawingCheck & { hasDrawing: boolean }> | null = null;
+  private drawingCheckRead: Promise<PartDrawingCheck & { hasDrawing: boolean; drawingOnly: boolean }> | null = null;
   /** The part's tolerances, read once in the turn, for the same reason. */
   private tolerancesRead: Promise<PartTolerances> | null = null;
   /** What the tolerance engine decided of every feature, which the tolerances are made from. Both are read again after a change, which may move any of them. */
@@ -473,9 +486,14 @@ export class StudioToolRunner {
       const exWorks = table.quote
         ? quoteForModel(table.quote, money)
         : { unavailable: 'The part has no ex-works quote: no cost is applied, or the factory it is made in has no quote rates on file.' };
+      // What a person removed from this part's cost: left out of every costing until it is put back (bom-items/excluded-operations.ts).
+      const removed = excludedOperationsOf((await this.services.bomItems.findOne(this.bomItemId, userId, accessToken)).scenarioOverrides);
       return {
         title, detail: `${rows.filter(r => r.kind === 'process').length} operations`,
-        content: fitToBudget({ ...currencyOf(table.display), unit: 'every cost is per part unless it says investment or per hour or per kg', rows, exWorksQuote: exWorks }),
+        content: fitToBudget({
+          ...currencyOf(table.display), unit: 'every cost is per part unless it says investment or per hour or per kg', rows, exWorksQuote: exWorks,
+          ...(removed.length > 0 ? { removedOperations: removed, removedNote: 'Removed from this cost by a person, and left out of every costing until put back (change_cost_inputs operations, excluded false). The cost above is without them: say so when the cost is read out.' } : {}),
+        }),
       };
     }
     if (name === 'set_display_currency') return this.showIn(input, title);
@@ -510,6 +528,7 @@ export class StudioToolRunner {
     if (name === 'get_dfm_findings') return this.dfmFindings(title);
     if (name === 'get_tolerances') return this.tolerancesOfPart(title);
     if (name === 'get_drawing_check') return this.drawingCheckOfPart(title);
+    if (name === 'get_drawing_reading') return this.drawingReadingOfPart(title);
     if (name === GET_BLANK_COMPARISON) return this.blankComparison(title);
     if (name === GET_MEASURED_TIMES) return this.measuredTimes(title);
     if (name === GET_INSPECTION_PLAN) return this.inspectionPlanOfPart(title);
@@ -900,7 +919,7 @@ export class StudioToolRunner {
    * drawing's tolerances are the tolerance engine's reading of the part. A cost summary that cannot be made (no place, no material yet)
    * leaves the facts out, and the tolerances are still read.
    */
-  private drawingCheck(): Promise<PartDrawingCheck & { hasDrawing: boolean }> {
+  private drawingCheck(): Promise<PartDrawingCheck & { hasDrawing: boolean; drawingOnly: boolean }> {
     this.drawingCheckRead ??= (async () => {
       const { userId, accessToken } = this.caller;
       const item = await this.services.bomItems.findOne(this.bomItemId, userId, accessToken) as unknown as { featureGraph?: unknown; scenarioOverrides?: Row | null; drawingIntelligence?: unknown; file2dPath?: unknown };
@@ -911,7 +930,12 @@ export class StudioToolRunner {
       ]);
       const check = partDrawingCheck(facts, view.detection, view.instances, item.featureGraph);
       const fromDrawing = view.detection.detected.some(d => d.origin === 'drawing') || view.detection.general !== null;
-      return { ...check, hasDrawing: fromDrawing || facts.length > 0 || item.drawingIntelligence != null || words(item.file2dPath) !== '' };
+      const model = item as { file3dPath?: unknown; fileStepPath?: unknown };
+      return {
+        ...check, hasDrawing: fromDrawing || facts.length > 0 || item.drawingIntelligence != null || words(item.file2dPath) !== '',
+        // A part with a drawing file and no model file: the state the part's page calls "Drawing only" (geometry-state.ts).
+        drawingOnly: words(item.file2dPath) !== '' && words(model.file3dPath) === '' && words(model.fileStepPath) === '',
+      };
     })();
     return this.drawingCheckRead;
   }
@@ -921,6 +945,10 @@ export class StudioToolRunner {
     const read = await this.drawingCheck();
     if (!read.hasDrawing) {
       return { title, detail: 'No drawing', content: fitToBudget({ checked: false, why: 'The part has no drawing: there is nothing to compare its 3D model with.', note: 'Say so. Do not compare the model with anything else.' }) };
+    }
+    // A part with only its drawing has no model to compare it with: "the model has no threads" would then read as a finding.
+    if (read.drawingOnly) {
+      return { title, detail: 'No 3D model', content: fitToBudget({ checked: false, why: 'The part has no 3D model: its drawing has nothing to be compared with.', note: 'Say so. What the drawing itself states (its holes and threads, its material, its notes) is in get_drawing_reading: call it for any question about the drawing.' }) };
     }
     // What only the model carries is something the drawing does not state: listed, not something that disagrees.
     const open = read.items.filter(item => item.outcome === 'mismatch' || item.outcome === 'to_place' || item.outcome === 'only_drawing').length;
@@ -933,6 +961,22 @@ export class StudioToolRunner {
         note: read.items.length > 0
           ? "To show them, make a list in show_view with one entry for each item and the item's id in the entry's `features`: the person then presses an entry to light up what it is about. Say first what does not agree (mismatch, to_place, only_drawing). An only_model item is something the drawing does not state: say that, it is not a disagreement. A match or a placed tolerance is the engines' statement, not a judgement of yours: do not add checks of your own."
           : 'The drawing and the model carry no fact the engines compare (no thread, bend, thickness, overall size or tolerance was read off the drawing). Say that nothing could be compared, not that they match.',
+      }),
+    };
+  }
+
+  /** What the part's drawing states, as it was read and kept with the part. */
+  private async drawingReadingOfPart(title: string): Promise<StudioToolOutcome> {
+    const view = await this.services.tolerances.drawingReadingView(this.bomItemId, this.caller.accessToken);
+    if (!view) {
+      return { title, detail: 'Not read', content: fitToBudget({ read: false, why: 'No reading of a drawing is kept with this part: it has no drawing, or its drawing has not been read yet.', note: "Say so. A drawing is read when the part is made from it, or by Refresh analysis on the part's own page. Do not say what a drawing states without this reading." }) };
+    }
+    const reading = partDrawingReading(view);
+    return {
+      title, detail: `${reading.holeCount} ${reading.holeCount === 1 ? 'hole' : 'holes'}, ${reading.threadedHoleCount} threaded`,
+      content: fitToBudget({
+        read: true, ...reading,
+        note: 'This is what the drawing states. A hole with a `thread` is tapped, or takes a thread insert: threadedHoleCount of them, which is where Tapping in the cost comes from. An item under notReadClearly is for the person to check on the drawing. Say only what is here: a thread, a material or a note that is not here was not read off the drawing.',
       }),
     };
   }
