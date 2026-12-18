@@ -14,6 +14,7 @@ import {
 import { buildCompositesCostSummary } from '../../../../../modules/bom-items/costing/composites/composites-cost-summary';
 import {
   compositeLaminateOf,
+  compositeMaterialOf,
   compositePart,
   flatStackBoxMm,
 } from '../../../../../modules/bom-items/costing/composites/composites-cost.service';
@@ -22,10 +23,12 @@ import {
   COMPOSITE_TRIMMING,
   COMPOSITES_CLASS,
   COMPOSITES_EXTRACTION_VERSION,
+  COMPOSITES_ROUTES,
   MAX_PLIES,
   buildCompositesRoutes,
   chooseCompositesRoute,
   plyStack,
+  routeMaterial,
   trimSeconds,
   type CompositePart,
   type CompositesRoute,
@@ -185,13 +188,13 @@ describe('the layup routes on the real memory/Composites data', () => {
     );
   });
 
-  it('the prepreg is the plies with their trim over the utilization at 243.33 USD/m²', () => {
+  it('the prepreg is the plies with their trim over the utilization at its price per m², 67.89 USD (243.33 USD/kg x 279 g/m²), not its price per kg', () => {
     const r = routeOf('hand_layup');
     const ply = 60000 + 1000 * 25.4 * 0.85;
     const util =
       compositeMaterial('Generic Ply Material').columns['material_utilization']!;
     expect(r.material.plyCostUsd).toBeCloseTo(
-      ((12 * ply) / (util / 100) / 1e6) * 243.33,
+      ((12 * ply) / (util / 100) / 1e6) * 67.89,
       6,
     );
     expect(r.material.plyMassKg).toBeCloseTo(12 * 0.06 * 0.279, 4);
@@ -530,6 +533,111 @@ describe('which composites analyses are measured again', () => {
         'milled',
       ),
     ).toBe(false);
+  });
+});
+
+describe('every layup route lays a material it can lay', () => {
+  const woven = compositeMaterial('Carbon - Woven Prepreg - Plain Weave 3K');
+  const glassWoven = compositeMaterial('Glass - Woven Prepreg - Plain Weave 3K');
+  const glassTape = {
+    ...compositeMaterial('Carbon - Uni Directional Prepreg Tape - 12in'),
+    id: 'glass-tape',
+    name: 'Glass - Uni Directional Prepreg Tape - 12in',
+  };
+  const glassTow = {
+    ...compositeMaterial('Carbon - Tow Prepreg - 1/4in'),
+    id: 'glass-tow',
+    name: 'Glass - Tow Prepreg - 1/4in',
+  };
+  const materials = [
+    woven,
+    glassWoven,
+    glassTape,
+    glassTow,
+    compositeMaterial('Carbon - Uni Directional Prepreg Tape - 12in'),
+    compositeMaterial('Carbon - Uni Directional Prepreg Tape - 6in'),
+    compositeMaterial('Carbon - Tow Prepreg - 1/8in'),
+    compositeMaterial('Carbon - Tow Prepreg - 1/4in'),
+    compositeMaterial('Carbon - Tow Prepreg - 1/2in'),
+  ];
+  const def = (key: string) => {
+    const r = COMPOSITES_ROUTES.find((x) => x.key === key);
+    if (!r) throw new Error(key);
+    return r;
+  };
+
+  it('a woven carbon prepreg is laid by hand itself, by tape layup as the narrowest carbon tape, by fibre placement as the narrowest carbon tow', () => {
+    expect(routeMaterial(def('hand_layup'), woven, materials)).toEqual({
+      material: woven,
+      standIn: false,
+    });
+    expect(routeMaterial(def('tape_layup'), woven, materials)).toMatchObject({
+      material: { name: 'Carbon - Uni Directional Prepreg Tape - 6in' },
+      standIn: true,
+    });
+    expect(routeMaterial(def('fiber_placement'), woven, materials)).toMatchObject({
+      material: { name: 'Carbon - Tow Prepreg - 1/8in' },
+      standIn: true,
+    });
+  });
+
+  it('a glass part is laid with glass tape and tow, never carbon; a material naming no fibre says so', () => {
+    expect(routeMaterial(def('tape_layup'), glassWoven, materials)).toMatchObject({
+      material: { name: 'Glass - Uni Directional Prepreg Tape - 12in' },
+    });
+    expect(routeMaterial(def('fiber_placement'), glassWoven, materials)).toMatchObject({
+      material: { name: 'Glass - Tow Prepreg - 1/4in' },
+    });
+    expect(
+      routeMaterial(
+        def('tape_layup'),
+        compositeMaterial('Generic Ply Material'),
+        materials,
+      ),
+    ).toEqual({
+      reason:
+        'Generic Ply Material cannot be laid by Automated Tape Layup (Can ATL false), and its name states no fibre (carbon or glass) to lay a tape or tow of',
+    });
+  });
+
+  it('prices all three routes for a woven carbon part, each with its own material, plies and cost, and names the stand-in', () => {
+    const { routes, gaps } = buildCompositesRoutes(input({ material: woven, materials }));
+    expect(gaps).toEqual([]);
+    expect(routes.map((r) => [r.key, r.layupMaterial])).toEqual([
+      ['hand_layup', 'Carbon - Woven Prepreg - Plain Weave 3K'],
+      ['tape_layup', 'Carbon - Uni Directional Prepreg Tape - 6in'],
+      ['fiber_placement', 'Carbon - Tow Prepreg - 1/8in'],
+    ]);
+    const [hand, tape, tow] = routes;
+    expect(hand.stack.plies).toHaveLength(16);
+    expect(tape.stack.plies).toHaveLength(23);
+    expect(tape.label).toContain('Carbon - Uni Directional Prepreg Tape - 6in');
+    expect(tape.warnings[0]).toContain('cannot be laid by Automated Tape Layup');
+    expect(tape.material.costUsd).not.toBeCloseTo(hand.material.costUsd, 2);
+    expect(tow.totalUsd).toBeGreaterThan(0);
+  });
+});
+
+describe('the price of a ply material', () => {
+  const row = {
+    id: 'm',
+    name: 'Carbon - Woven Prepreg - Plain Weave 3K',
+    grade: null,
+    material_type: 'Composites',
+    cost_usa: 95.8,
+    cost_units: 'Cost per Sq Meter',
+  };
+  const props = [
+    { property_key: 'areal_weight', value_num: 193, value_text: null },
+    { property_key: 'material_form', value_num: null, value_text: 'Ply' },
+  ];
+
+  it('is its price per m² (18.49 USD), not its price per kg (95.80 USD)', () => {
+    expect(
+      compositeMaterialOf({ ...row, base_cost_per_unit_usd: 18.49 }, props).columns
+        .cost_per_m2,
+    ).toBe(18.49);
+    expect(compositeMaterialOf(row, props).columns.cost_per_m2).toBeCloseTo(18.4894, 4);
   });
 });
 

@@ -227,6 +227,7 @@ export interface CompositesRouteInput {
   spec: DomainCalculatorSpec;
   calculators: Readonly<Record<string, ReferenceCalculatorDef>>;
   material: CompositeMaterial;
+  materials?: readonly CompositeMaterial[];
   coreMaterial: CompositeMaterial | null;
   part: CompositePart;
   machinesByClass: Readonly<Record<string, readonly SandMachine[]>>;
@@ -356,6 +357,7 @@ export function plyStack(
 export interface CompositesRoute {
   key: CompositesRouteKey;
   label: string;
+  layupMaterial: string;
   stack: CompositeStack;
   lines: ProcessLineCost[];
   material: {
@@ -384,7 +386,123 @@ function bandRow(rows: readonly Row[], column: string, value: number): Row | und
   return sorted.find((r) => Number(r[column]) >= value) ?? sorted[sorted.length - 1];
 }
 
+export type CompositeFibre = 'carbon' | 'glass';
+
+export function fibreOf(name: string): CompositeFibre | null {
+  if (/\bcarbon\b|\bcfrp\b/i.test(name)) return 'carbon';
+  if (/\bglass\b|\bgfrp\b/i.test(name)) return 'glass';
+  return null;
+}
+
+type RouteDef = (typeof COMPOSITES_ROUTES)[number];
+
+const routeDef = (key: CompositesRouteKey): RouteDef => {
+  const r = COMPOSITES_ROUTES.find((x) => x.key === key);
+  if (!r) throw new Error(`no composites route ${key}`);
+  return r;
+};
+
+const lays = (r: RouteDef, m: CompositeMaterial): boolean =>
+  r.weights === 'HLU' ? m.can.hlu : r.weights === 'ATL' ? m.can.atl : m.can.afp;
+
+export function routeMaterial(
+  r: RouteDef,
+  material: CompositeMaterial,
+  materials: readonly CompositeMaterial[],
+): { material: CompositeMaterial; standIn: boolean } | { reason: string } {
+  if (lays(r, material)) return { material, standIn: false };
+  const fibre = fibreOf(material.name);
+  if (!fibre)
+    return {
+      reason: `${material.name} cannot be laid by ${r.process} (Can ${r.weights} false), and its name states no fibre (carbon or glass) to lay a tape or tow of`,
+    };
+  const width = (m: CompositeMaterial) => m.columns.material_width ?? Infinity;
+  const standIn = materials
+    .filter(
+      (m) =>
+        m.id !== material.id &&
+        m.form === 'Ply' &&
+        lays(r, m) &&
+        fibreOf(m.name) === fibre,
+    )
+    .sort((a, b) => width(a) - width(b) || a.name.localeCompare(b.name))
+    .at(0);
+  return standIn
+    ? { material: standIn, standIn: true }
+    : {
+        reason: `${material.name} cannot be laid by ${r.process} (Can ${r.weights} false), and Raw Materials has no ${fibre} material it can lay`,
+      };
+}
+
 export function buildCompositesRoutes(input: CompositesRouteInput): {
+  routes: CompositesRoute[];
+  gaps: CompositesRouteGap[];
+  missing: string[];
+} {
+  const groups = new Map<
+    string,
+    { material: CompositeMaterial; keys: Set<CompositesRouteKey> }
+  >();
+  const gaps: CompositesRouteGap[] = [];
+  for (const r of COMPOSITES_ROUTES) {
+    const chosen = routeMaterial(r, input.material, input.materials ?? []);
+    if ('reason' in chosen) {
+      gaps.push({ key: r.key, label: r.label, reason: chosen.reason });
+      continue;
+    }
+    const group = groups.get(chosen.material.id) ?? {
+      material: chosen.material,
+      keys: new Set(),
+    };
+    group.keys.add(r.key);
+    groups.set(chosen.material.id, group);
+  }
+  const routes: CompositesRoute[] = [];
+  let missing: string[] = [];
+  for (const { material, keys } of groups.values()) {
+    const own = material.id === input.material.id;
+    const built = routesOfMaterial({ ...input, material }, keys);
+    if (built.missing.length) {
+      if (own) missing = built.missing;
+      else
+        for (const key of keys) {
+          const r = routeDef(key);
+          gaps.push({
+            key,
+            label: r.label,
+            reason: `${material.name}: ${built.missing.join('; ')}`,
+          });
+        }
+      continue;
+    }
+    gaps.push(...built.gaps);
+    routes.push(
+      ...built.routes.map((route) =>
+        own
+          ? route
+          : {
+              ...route,
+              label: `${route.label} · ${material.name}`,
+              warnings: [
+                `Laid with ${material.name}, the ${fibreOf(material.name) ?? 'same fibre'} ${route.key === 'fiber_placement' ? 'tow' : 'tape'} this route lays: ${input.material.name} cannot be laid by ${routeDef(route.key).process}.`,
+                ...route.warnings,
+              ],
+            },
+      ),
+    );
+  }
+  if (missing.length) return { routes: [], gaps: [], missing };
+  const order = (k: CompositesRouteKey) =>
+    COMPOSITES_ROUTES.findIndex((r) => r.key === k);
+  routes.sort((a, b) => order(a.key) - order(b.key));
+  gaps.sort((a, b) => order(a.key) - order(b.key));
+  return { routes, gaps, missing: [] };
+}
+
+function routesOfMaterial(
+  input: CompositesRouteInput,
+  keys: ReadonlySet<CompositesRouteKey>,
+): {
   routes: CompositesRoute[];
   gaps: CompositesRouteGap[];
   missing: string[];
@@ -1029,20 +1147,7 @@ export function buildCompositesRoutes(input: CompositesRouteInput): {
   const gaps: CompositesRouteGap[] = [];
   const layupTimes = ref.table('tblPlyHandLayupTimes');
   for (const r of COMPOSITES_ROUTES) {
-    const can =
-      r.weights === 'HLU'
-        ? material.can.hlu
-        : r.weights === 'ATL'
-          ? material.can.atl
-          : material.can.afp;
-    if (!can) {
-      gaps.push({
-        key: r.key,
-        label: r.label,
-        reason: `${material.name} cannot be laid by ${r.process} (Can ${r.weights} false)`,
-      });
-      continue;
-    }
+    if (!keys.has(r.key)) continue;
     if (core && r.weights !== 'HLU') {
       gaps.push({
         key: r.key,
@@ -1289,6 +1394,7 @@ export function buildCompositesRoutes(input: CompositesRouteInput): {
     routes.push({
       key: r.key,
       label: r.label,
+      layupMaterial: material.name,
       stack,
       lines,
       material: {

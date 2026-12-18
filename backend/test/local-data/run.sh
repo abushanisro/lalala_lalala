@@ -187,6 +187,9 @@ CREATE TABLE public.material_stock_prices (id uuid PRIMARY KEY DEFAULT gen_rando
   updated_at timestamptz NOT NULL DEFAULT now());
 CREATE TABLE public.raw_material_properties (raw_material_id uuid NOT NULL REFERENCES public.raw_materials(id) ON DELETE CASCADE, property_key text NOT NULL,
   value_num numeric, value_text text, unit text, source_version varchar(20), PRIMARY KEY (raw_material_id, property_key));
+ALTER TABLE public.raw_materials ADD COLUMN cost_units varchar(50), ADD COLUMN base_cost_per_unit_usd numeric(12,4),
+  ADD COLUMN is_global boolean DEFAULT false, ADD COLUMN regrinding boolean DEFAULT false, ADD COLUMN yield_factor numeric(5,4) DEFAULT 0.85,
+  ADD COLUMN scrap_factor numeric(5,4) DEFAULT 0.05;
 -- the machine table (00_stubs.sql has it), plus the columns migration 981 reads and writes: a Black Oxide machine with no labor rate, and two machines of its wage grade that agree on one
 -- machine_name (migration 130) and updated_at as the real database has them: migration 1043 matches each turning machine by class and name
 ALTER TABLE public.mhr_records ADD COLUMN machine_class varchar(100), ADD COLUMN usd_labor_rate_per_hr numeric, ADD COLUMN usd_lhr_total numeric,

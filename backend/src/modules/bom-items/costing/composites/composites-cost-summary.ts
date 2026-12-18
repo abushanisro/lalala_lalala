@@ -97,7 +97,7 @@ export function buildCompositesCostSummary(input: {
     : {};
   return {
     materialCost: r2(materialCost),
-    materialGrade: input.materialGrade ?? 'Unknown',
+    materialGrade: route?.layupMaterial ?? input.materialGrade ?? 'Unknown',
     grossWeightKg: r3(massKg),
     materialCostPerKg: perKg,
     materialSource: input.materialSource,
@@ -114,7 +114,7 @@ export function buildCompositesCostSummary(input: {
     batchSize: input.batchSize,
     family: 'composite',
     sustainability: computeSustainability(
-      input.materialGrade,
+      route?.layupMaterial ?? input.materialGrade,
       perKg,
       massKg,
       massKg,

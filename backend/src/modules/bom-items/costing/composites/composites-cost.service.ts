@@ -87,6 +87,54 @@ const rec = (v: unknown): Raw | null =>
   v != null && typeof v === 'object' && !Array.isArray(v) ? (v as Raw) : null;
 const list = (v: unknown): unknown[] => (Array.isArray(v) ? (v as unknown[]) : []);
 
+interface MaterialRow {
+  id: string;
+  name: string | null;
+  grade: string | null;
+  material_type: string | null;
+  cost_usa: number | string | null;
+  cost_units: string | null;
+  base_cost_per_unit_usd?: number | string | null;
+}
+
+interface PropertyRow {
+  raw_material_id: string;
+  property_key: string;
+  value_num: number | string | null;
+  value_text: string | null;
+}
+
+export function compositeMaterialOf(
+  row: MaterialRow,
+  props: readonly Omit<PropertyRow, 'raw_material_id'>[],
+): CompositeMaterial {
+  const numbers: Record<string, number | null> = Object.fromEntries(
+    props.map((p) => [p.property_key, num(p.value_num)]),
+  );
+  const texts: Record<string, string | null> = Object.fromEntries(
+    props.map((p) => [p.property_key, p.value_text]),
+  );
+  const arealKgM2 = (numbers.areal_weight ?? 0) / 1000;
+  const perKg = num(row.cost_usa);
+  const perM2 = /sq\.?\s*m/i.test(row.cost_units ?? '')
+    ? (positive(row.base_cost_per_unit_usd) ??
+      (perKg != null && arealKgM2 > 0 ? perKg * arealKgM2 : null))
+    : null;
+  const form = texts.material_form;
+  const yes = (v: string | null | undefined) => (v ?? '').trim().toLowerCase() === 'true';
+  return {
+    id: row.id,
+    name: row.name ?? row.grade ?? '',
+    materialType: row.material_type,
+    form: form === 'Ply' || form === 'Core' ? form : null,
+    can: { hlu: yes(texts.can_hlu), atl: yes(texts.can_atl), afp: yes(texts.can_afp) },
+    columns: {
+      cost_per_m2: perM2,
+      ...Object.fromEntries(NUMBER_KEYS.map((k) => [k, numbers[k] ?? null])),
+    },
+  };
+}
+
 export function flatStackBoxMm(item: {
   familyClassification?: string | null;
   scenarioOverrides?: unknown;
@@ -285,55 +333,52 @@ export class CompositesCostService {
     if (!g) return null;
     const { data, error } = await client
       .from('raw_materials')
-      .select('id, name, grade, material_type, cost_usa, cost_units')
+      .select(
+        'id, name, grade, material_type, cost_usa, cost_units, base_cost_per_unit_usd',
+      )
       .eq('material_group', COMPOSITES_PROCESS_GROUP)
       .or(
         `name.ilike.${quoteFilterValue(escapeLikePattern(g))},grade.ilike.${quoteFilterValue(escapeLikePattern(g))}`,
       )
       .limit(2);
     if (error || !data || data.length !== 1) return null;
-    const row = data[0] as Record<string, any>;
-    const { data: props, error: propsError } = await client
+    const rows: MaterialRow[] = data;
+    return (await this.withProperties(client, rows)).at(0) ?? null;
+  }
+
+  async getPlyMaterials(client: DbClient): Promise<CompositeMaterial[]> {
+    const { data, error } = await client
+      .from('raw_materials')
+      .select(
+        'id, name, grade, material_type, cost_usa, cost_units, base_cost_per_unit_usd',
+      )
+      .eq('material_group', COMPOSITES_PROCESS_GROUP);
+    if (error) return [];
+    const rows: MaterialRow[] = data;
+    return (await this.withProperties(client, rows)).filter((m) => m.form === 'Ply');
+  }
+
+  private async withProperties(
+    client: DbClient,
+    rows: readonly MaterialRow[],
+  ): Promise<CompositeMaterial[]> {
+    if (rows.length === 0) return [];
+    const { data: props, error } = await client
       .from('raw_material_properties')
-      .select('property_key, value_num, value_text')
-      .eq('raw_material_id', row.id)
+      .select('raw_material_id, property_key, value_num, value_text')
+      .in(
+        'raw_material_id',
+        rows.map((r) => r.id),
+      )
       .in('property_key', [...NUMBER_KEYS, ...TEXT_KEYS]);
-    if (propsError) return null;
-    const rows = (props ?? []) as Array<{
-      property_key: string;
-      value_num: unknown;
-      value_text: unknown;
-    }>;
-    const numbers = Object.fromEntries(
-      rows.map((p) => [p.property_key, num(p.value_num)]),
-    );
-    const texts = Object.fromEntries(
-      rows.map((p) => [
-        p.property_key,
-        p.value_text == null ? null : String(p.value_text),
-      ]),
-    );
-    const perM2 = /sq\.?\s*m/i.test(String(row.cost_units ?? ''))
-      ? num(row.cost_usa)
-      : null;
-    const form = texts['material_form'];
-    const yes = (v: string | null | undefined) =>
-      (v ?? '').trim().toLowerCase() === 'true';
-    return {
-      id: String(row.id),
-      name: String(row.name ?? row.grade ?? ''),
-      materialType: row.material_type ? String(row.material_type) : null,
-      form: form === 'Ply' || form === 'Core' ? form : null,
-      can: {
-        hlu: yes(texts['can_hlu']),
-        atl: yes(texts['can_atl']),
-        afp: yes(texts['can_afp']),
-      },
-      columns: {
-        cost_per_m2: perM2,
-        ...Object.fromEntries(NUMBER_KEYS.map((k) => [k, numbers[k] ?? null])),
-      },
-    };
+    if (error) return [];
+    const byMaterial = new Map<string, PropertyRow[]>();
+    for (const p of (props ?? []) as PropertyRow[])
+      byMaterial.set(p.raw_material_id, [
+        ...(byMaterial.get(p.raw_material_id) ?? []),
+        p,
+      ]);
+    return rows.map((row) => compositeMaterialOf(row, byMaterial.get(row.id) ?? []));
   }
 
   async price(req: CompositesCostRequest): Promise<CompositesCostResult> {
@@ -369,7 +414,10 @@ export class CompositesCostService {
       (typeof o[COMPOSITES_CORE_MATERIAL_KEY] === 'string' &&
         (o[COMPOSITES_CORE_MATERIAL_KEY] as string).trim()) ||
       reference.text('defaultCoreMaterial');
-    const coreMaterial = await this.getMaterial(req.client, coreName);
+    const [coreMaterial, plyMaterials] = await Promise.all([
+      this.getMaterial(req.client, coreName),
+      this.getPlyMaterials(req.client),
+    ]);
     const spec = loadCompositesCalculatorSpec();
     const absent = spec.calculators
       .filter((c) => !calculators[c.name])
@@ -399,6 +447,7 @@ export class CompositesCostService {
       spec,
       calculators,
       material,
+      materials: plyMaterials,
       coreMaterial: coreMaterial?.form === 'Core' ? coreMaterial : null,
       part,
       machinesByClass: machines,
