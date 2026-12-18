@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 
 import { referenceCuttingOf, type ReferenceCutting } from './costing/cam/reference-cutting';
+import { recordedWireOf, type RecordedWire } from './costing/cam/wire-program';
 import { buildHydroformingCostSummary } from './costing/hydroforming/hydroforming-cost-summary';
 import { camOperationFeatures } from './costing/machining/operation/cam-operation-features';
 import { measuredFromDrawing } from './costing/shared/core/measured-from-drawing';
@@ -3101,6 +3102,7 @@ export class BomItemCostingService {
         wireEdmCandidates: wireEdmSplit.wireEdmCandidates,
         wireEdmParams,
         wireEdmRate: mhrRates.wireEdm,
+        wireRecorded: await this.wireRecordedFor(id, accessToken),
         workbook,
         realOperationCategories,
       };
@@ -9688,6 +9690,7 @@ export class BomItemCostingService {
       broachRate: mhrRates.broach,
       wireEdmParams: wireEdmParams ?? null,
       wireEdmRate: mhrRates.wireEdm,
+      wireRecorded: await this.wireRecordedFor(id, accessToken),
     };
 
     // Discovered from the database, not a fixed 3-member array — see machine-discovery.service.ts. Every mill of the location is a
@@ -9982,6 +9985,53 @@ export class BomItemCostingService {
       madeElsewhere: camFaceGroupsOf(features, [...wired, ...broached]),
       turned: turned ? camTurnedFeaturesOf(turned.externalThreads, turned.knurls) : [],
     };
+  }
+
+  /**
+   * What the part's wire EDM program is written from (NcProgramService.generateWire): the slots of its Wire EDM cost line as that
+   * line plans them (wirePlan: each slot's wall and passes, at the feeds its time was worked out with), each with its faces in the
+   * model, and the line's machine. Null for a part whose cost has no Wire EDM line, or no place it is made in.
+   */
+  async camWireWorkOf(id: string, userId: string, token: string): Promise<{
+    machineId: string | null; wire: string; wireMm: number | null; threadingS: number;
+    slots: { key: string; label: string; faces: number[]; thicknessMm: number; passes: { name: string; feedMmMin: number }[] }[];
+  } | null> {
+    const item = await this.items.findOne(id, userId, token);
+    const location = (item.scenarioOverrides as { location?: unknown } | null | undefined)?.location;
+    if (typeof location !== 'string' || !location) return null;
+    const summary = await this.getCostSummary(id, userId, token, undefined, location);
+    const line = summary.processLines.find((l) => l.wirePlan);
+    const plan = line?.wirePlan;
+    if (!line || !plan) return null;
+    type Graph = { features?: unknown[] | null } | null | undefined;
+    const fg = item.featureGraph as { feature_graph_v2?: Graph; machining_features?: { feature_graph_v2?: Graph } | null } | null | undefined;
+    const features = (fg?.feature_graph_v2 ?? fg?.machining_features?.feature_graph_v2)?.features ?? null;
+    const slots = plan.slots.flatMap((slot) => {
+      // None for a slot whose faces the analysis does not state: no path can be written for it.
+      const faces = camFaceGroupsOf(features, [{ featureId: slot.featureId, occurrenceIndex: slot.occurrenceIndex }]).at(0);
+      return faces ? [{ key: slot.key, label: slot.label, faces, thicknessMm: slot.thicknessMm, passes: slot.passes }] : [];
+    });
+    // The wire's diameter as the technology table names it ("0.25 mm brass"), for the program's heading.
+    const stated = /(\d+(?:\.\d+)?)\s*mm/i.exec(plan.wire);
+    const wireMm = stated ? Number(stated[1]) : null;
+    return {
+      machineId: line.machineSelection?.balanced.candidate.machineId ?? line.mhrId ?? null,
+      wire: plan.wire, wireMm: wireMm != null && wireMm >= 0.02 && wireMm <= 1 ? wireMm : null, threadingS: plan.threadingS, slots,
+    };
+  }
+
+  /** What the part's kept wire EDM programs recorded, by slot (costing/cam/wire-program.ts). Null with none kept, or when they cannot be read. */
+  private async wireRecordedFor(bomItemId: string, accessToken: string): Promise<RecordedWire | null> {
+    if (!accessToken) return null;
+    try {
+      const { data, error } = await this.databaseService.getUserClient(accessToken).from('bom_item_nc_programs')
+        .select('file_name, kind, result').eq('bom_item_id', bomItemId).eq('kind', 'wire');
+      if (error) throw new Error(error.message);
+      return recordedWireOf(data);
+    } catch (error) {
+      this.logger.warn(`The wire EDM programs of part ${bomItemId} could not be read: ${error instanceof Error ? error.message : String(error)}`);
+      return null;
+    }
   }
 
   /**
@@ -10499,6 +10549,7 @@ export class BomItemCostingService {
       wireEdmCandidates: featurePlan.wireEdmSplit.wireEdmCandidates,
       wireEdmParams: wireEdmParams ?? null,
       wireEdmRate: mhrRates.wireEdm,
+      wireRecorded: await this.wireRecordedFor(id, accessToken),
       workbook: workbook ?? null,
     };
 

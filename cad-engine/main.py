@@ -1109,6 +1109,8 @@ class NcMachine(BaseModel):
     index_s: float = 0.0
     # The spindle's Z travel between the part and its tool-change position; 0: not timed (cam/motion.py change_travel_mm).
     change_travel_mm: float = Field(default=0.0, ge=0.0, le=20_000.0)
+    # A wire EDM's time to thread its wire (cam/motion.py thread_s); 0: not timed.
+    thread_s: float = Field(default=0.0, ge=0.0, le=600.0)
 
 
 # The largest NC program read in one request: a long 3D finishing program runs to tens of megabytes of text.
@@ -1137,8 +1139,8 @@ async def cam_nc_time(
     from cam.motion import MachineLimits  # type: ignore
     from cam.nc_time import nc_program_time  # type: ignore
 
-    if kind not in ("mill", "lathe"):
-        raise HTTPException(status_code=422, detail="kind must be mill or lathe")
+    if kind not in ("mill", "lathe", "wire"):
+        raise HTTPException(status_code=422, detail="kind must be mill, lathe or wire")
     try:
         limits = MachineLimits(**NcMachine.model_validate_json(machine).model_dump())
     except Exception:
@@ -1191,8 +1193,8 @@ async def cam_nc_times(
     from cam.motion import MachineLimits  # type: ignore
     from cam.nc_time import nc_program_times  # type: ignore
 
-    if kind not in ("mill", "lathe"):
-        raise HTTPException(status_code=422, detail="kind must be mill or lathe")
+    if kind not in ("mill", "lathe", "wire"):
+        raise HTTPException(status_code=422, detail="kind must be mill, lathe or wire")
     if not 1 <= len(programs) <= NC_TIMES_MAX_PROGRAMS:
         raise HTTPException(status_code=422, detail=f"programs: 1 to {NC_TIMES_MAX_PROGRAMS} NC programs")
     try:
@@ -1450,8 +1452,8 @@ async def cam_nc_toolpaths(
     from cam.point_shares import point_shares  # type: ignore
     from cam.toolpath import toolpath  # type: ignore
 
-    if kind not in ("mill", "lathe"):
-        raise HTTPException(status_code=422, detail="kind must be mill or lathe")
+    if kind not in ("mill", "lathe", "wire"):
+        raise HTTPException(status_code=422, detail="kind must be mill, lathe or wire")
     if not 1 <= len(programs) <= NC_TIMES_MAX_PROGRAMS:
         raise HTTPException(status_code=422, detail=f"programs: 1 to {NC_TIMES_MAX_PROGRAMS} NC programs")
     if not 1000 <= max_points <= 1_000_000:
@@ -1511,8 +1513,8 @@ async def cam_nc_toolpath(
     from cam.motion import MachineLimits  # type: ignore
     from cam.toolpath import toolpath  # type: ignore
 
-    if kind not in ("mill", "lathe"):
-        raise HTTPException(status_code=422, detail="kind must be mill or lathe")
+    if kind not in ("mill", "lathe", "wire"):
+        raise HTTPException(status_code=422, detail="kind must be mill, lathe or wire")
     if not 1000 <= max_points <= 1_000_000:
         raise HTTPException(status_code=422, detail="max_points must be 1000 to 1000000")
     try:
@@ -1753,6 +1755,88 @@ def cam_generate(
                     raise HTTPException(status_code=422, detail=str(e))
                 except Exception:
                     raise _internal_error("Generating the NC programs")
+                answer = jsonable_encoder(programs)
+                results.put(result_key, answer)
+                return JSONResponse(content=answer)
+            finally:
+                cleanup_files(*paths)
+
+
+# A part's slots cut by wire: a route has a handful, a die plate some dozens.
+WIRE_MAX_SLOTS = 500
+
+
+@app.post("/cam/generate-wire")
+@limiter.limit(f"{config.rate_limit_per_minute}/minute")
+def cam_generate_wire(
+    request: Request,
+    file: UploadFile = File(...),
+    slots: str = Form(...),
+    wire_mm: Optional[float] = Form(None),
+    _auth: None = Security(require_api_key),
+) -> JSONResponse:
+    """
+    The wire EDM programs of the slots a part's route cuts by wire (cam/wire_edm.py): one program for each direction the wire cuts
+    along, each slot an operation in it.
+
+    `slots`: a JSON list of {key, label, faces, thickness_mm, passes}: the caller's key for the slot, its label, the indices of its
+    faces in the model, the wall the wire goes through, and its passes in order, each {name, feed_mm_min} (the rough cut, then each
+    skim, at the feed the part's costing works out from the machine's technology table and that wall).
+    `wire_mm`: the wire's diameter, written in the program's heading; absent, the machine's own.
+
+    A slot a straight wire cannot cut as stated (it has a floor, its walls taper, its wall is not the thickness given, it is a slit)
+    is returned in `not_generated` with why, and is given no path.
+    """
+    import json as _json
+    from cam.wire_edm import WirePass, WireSlot, generate_wire  # type: ignore
+    try:
+        raw = _json.loads(slots)
+        if not isinstance(raw, list) or not 1 <= len(raw) <= WIRE_MAX_SLOTS:
+            raise ValueError
+        asked = []
+        for one in raw:
+            faces = tuple(int(f) for f in one["faces"])
+            passes = tuple(WirePass(str(p["name"])[:40], float(p["feed_mm_min"])) for p in one["passes"])
+            thickness = float(one["thickness_mm"])
+            if (not 1 <= len(faces) <= 2000 or any(f < 0 for f in faces) or not 1 <= len(passes) <= 10
+                    or any(not (0 < p.feed_mm_min <= 10_000) for p in passes) or not (0 < thickness <= 2000)):
+                raise ValueError
+            asked.append(WireSlot(str(one["key"])[:80], str(one.get("label") or "slot")[:200], faces, thickness, passes))
+    except (ValueError, TypeError, KeyError, AttributeError):
+        raise HTTPException(status_code=422, detail="slots must be a JSON list of {key, label, faces, thickness_mm, passes: [{name, feed_mm_min}]}")
+    if wire_mm is not None and not (0.02 <= wire_mm <= 1.0):
+        raise HTTPException(status_code=422, detail="wire_mm must be 0.02 to 1")
+    file_validator: FileValidator = request.app.state.file_validator
+    file_ext, content = read_checked_upload(file, file_validator)
+    results: KeptResults = request.app.state.cam_results
+    result_key = analysis_key(hashlib.sha256(content).hexdigest(), cam="wire", slots=slots, wire_mm=wire_mm)
+    paths: List[str] = []
+    with results.once(result_key):
+        kept = results.get(result_key)
+        if kept is not None:
+            return JSONResponse(content=kept)
+        with holding_analysis_slot():
+            try:
+                with tempfile.NamedTemporaryFile(delete=False, suffix=file_ext, dir=config.temp_dir, mode="wb") as temp_step:
+                    paths.append(temp_step.name)
+                    temp_step.write(content)
+                try:
+                    file_validator.validate_file(paths[0], file.filename)
+                except FileValidationError as e:
+                    raise HTTPException(status_code=400, detail=str(e))
+                if file_ext == '.sldprt':
+                    try:
+                        paths.append(sldprt_converter.convert(paths[0], config.temp_dir))
+                    except RuntimeError as e:
+                        raise HTTPException(status_code=422, detail=str(e))
+                try:
+                    shape = StepReader().read(paths[-1])
+                except Exception:
+                    raise _internal_error("Reading the STEP file", status_code=422)
+                try:
+                    programs = generate_wire(shape, asked, wire_mm)
+                except Exception:
+                    raise _internal_error("Generating the wire EDM programs")
                 answer = jsonable_encoder(programs)
                 results.put(result_key, answer)
                 return JSONResponse(content=answer)

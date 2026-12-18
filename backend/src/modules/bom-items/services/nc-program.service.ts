@@ -13,7 +13,8 @@ import { camPrecisionOf, type CamPrecision } from '../costing/cam/cam-precision'
 import { camSetupGroups, camSetupsOn, millAxesOf, plannedSides, setupResultOf, sideTimings, workPlaneOf, type EngineSetupTimes, type MillSetupAxes, type PlannedSides } from '../costing/cam/cam-setups';
 import { GENERATED_PREFIX, isGeneratedProgram, type MachineTiming, type StoredNcProgram } from '../costing/cam/cam-time';
 import { cuttingGroupMatch, maxSpindleRpm, spindlePowerKw } from '../costing/cam/cutting-group';
-import { NC_PROGRAM_EXTENSIONS, ncKindOf, ncMachineFingerprint, ncMachineOf, type NcKind, type NcMachine } from '../costing/cam/nc-machine';
+import { NC_PROGRAM_EXTENSIONS, ncKindOf, ncMachineFingerprint, ncMachineOf, ncWireMachineOf, type NcKind, type NcMachine, type ProgramKind } from '../costing/cam/nc-machine';
+import { WIRE_PREFIX, isWireProgram } from '../costing/cam/wire-program';
 import { setupAngleToleranceDeg } from '../costing/machining/setup-axis-rule';
 
 import type { ReferenceCutting } from '../costing/cam/reference-cutting';
@@ -34,7 +35,7 @@ const GENERATE_TIMEOUT_MS = 300_000;
 export { GENERATED_PREFIX };
 /** A kept program as the setups' toolpaths are read from it (NcProgramService.toolpaths). */
 interface ToolpathRow {
-  id: string; file_name: string; storage_path: string; kind: 'mill' | 'lathe'; machine: NcMachine;
+  id: string; file_name: string; storage_path: string; kind: ProgramKind; machine: NcMachine;
   /** `setupIndex`: the program's place among the part's generated programs, as it is kept (generateNow). */
   result: { generated?: { setupIndex?: number } | null } | null;
 }
@@ -197,7 +198,16 @@ export class NcProgramService {
     const key = `${input.id}:${machineId ?? ''}`;
     const under = this.generating.get(key);
     if (under) return under;
-    const run = this.generateNow(input, machineId).finally(() => { this.generating.delete(key); });
+    // The route's wire-cut slots get their own program after the part's milling or turning programs. It is another machine's work:
+    // a wire program that cannot be written leaves the part's other programs as they are, and is said in the log.
+    const run = this.generateNow(input, machineId)
+      .then(async (programs) => {
+        await this.generateWire(input).catch((e: unknown) => {
+          this.logger.warn(`The wire EDM program of ${input.id} was not written: ${e instanceof Error ? e.message : String(e)}`);
+        });
+        return programs;
+      })
+      .finally(() => { this.generating.delete(key); });
     this.generating.set(key, run);
     return run;
   }
@@ -283,6 +293,94 @@ export class NcProgramService {
       timed.push({ file, result });
     }
     return this.replaceGenerated({ id, userId, organizationId, token, bomId: item.bomId }, timed, machine, kind);
+  }
+
+  /**
+   * The wire EDM program of the slots the part's route cuts by wire (cad-engine POST /cam/generate-wire), written with the passes its
+   * Wire EDM cost line works out (BomItemCostingService.camWireWorkOf), timed on that line's machine and kept as a program of kind
+   * "wire". Every earlier wire program of the part is replaced: a route that no longer cuts by wire keeps none. A slot the engine
+   * cannot write a path for (a floor, a taper, a wall of another thickness) is kept with its reason, so its cost line says why it
+   * has no recorded path; with no slot written at all, a file of those reasons is kept in the program's place.
+   */
+  async generateWire(input: { id: string; userId: string; organizationId: string; token: string }): Promise<NcProgramView[]> {
+    const { id, userId, organizationId, token } = input;
+    const item = await this.bomItems.findOne(id, userId, token);
+    const work = await this.fromCosting(input, 'wire EDM work', (costing) => costing.camWireWorkOf(id, userId, token));
+    const { data: earlier } = await this.database.getUserClient(token).from('bom_item_nc_programs').select('id, file_name').eq('bom_item_id', id);
+    const old = ((earlier ?? []) as { id: string; file_name: string }[]).filter((row) => isWireProgram(row.file_name));
+    const modelPath = item.fileStepPath ?? item.file3dPath;
+    if (!work || work.slots.length === 0 || !work.machineId || !modelPath) {
+      for (const row of old) await this.remove({ id, userId, token }, row.id);
+      return [];
+    }
+    const { data: record } = await this.database.getUserClient(token).from('mhr_records')
+      .select('id, machine_name, machine_class, location, max_z_mm, specs').eq('id', work.machineId).maybeSingle();
+    const machine = record ? ncWireMachineOf(record) : null;
+    if (!machine) throw new UnprocessableEntityException('The route\'s wire EDM has no technology table on its record (HR Rates, wire_edm_tech): a wire program cannot be timed on it.');
+    const model = await this.download(modelPath, "the part's 3D model");
+    const generation = await this.wireOnEngine(model, modelPath.split('/').pop() ?? 'model.step', work.slots, work.wireMm);
+    const notGenerated = generation.not_generated.map((n) => ({ slot: n.slot, label: n.label, reason: n.reason }));
+    // With no slot written, the reasons are kept as a file of comments: the part's CAM lists what was not written and why.
+    const programs = generation.programs.length > 0
+      ? generation.programs
+      : notGenerated.length > 0
+        ? [{ name: 'not-written', gcode: `%\n(WIRE EDM: NO PATH WRITTEN)\n${notGenerated.map((n) => `(${`${n.label}: ${n.reason}`.toUpperCase().replace(/[()]/g, ' ').slice(0, 200)})`).join('\n')}\nM30\n%\n`, axis: null, operations: [] }]
+        : [];
+    const files = programs.map((program, i) => this.programFile(program, i, WIRE_PREFIX));
+    const times = files.length > 0 ? await this.timeMany(files.map((f) => ({ name: f.originalname, bytes: f.buffer })), [{ key: 'own', machine }], 'wire') : [];
+    const timed = programs.map((program, i) => {
+      const file = this.programFile(program, i, WIRE_PREFIX);
+      // None when the engine answered for fewer programs than it was sent.
+      const result = times.at(i)?.own;
+      if (!result) throw new ServiceUnavailableException(`The CAD engine did not time ${file.originalname}.`);
+      result.generated = {
+        version: generation.version, setup: program.name, axis: program.axis ?? null, setupIndex: i + 1, setups: programs.length,
+        assumptions: generation.assumptions, warnings: [],
+        // What each operation of this program is (a slot, its outline and passes), in the order it runs them, and what was not written.
+        wire: { operations: program.operations, notGenerated: i === 0 ? notGenerated : [], machineName: machine.name, wire: work.wire, threadingS: work.threadingS },
+        fingerprint: camFingerprint(item),
+      };
+      return { file, result };
+    });
+    // Each program is timed before anything is replaced: a failure leaves the part's earlier wire programs as they were.
+    for (const row of old) await this.remove({ id, userId, token }, row.id);
+    const kept: NcProgramView[] = [];
+    for (const { file, result } of timed) kept.push(await this.keep({ id, userId, organizationId, token, bomId: item.bomId }, file, machine, 'wire', result));
+    return kept;
+  }
+
+  private async wireOnEngine(
+    model: Buffer, fileName: string,
+    slots: readonly { key: string; label: string; faces: readonly number[]; thicknessMm: number; passes: readonly { name: string; feedMmMin: number }[] }[],
+    wireMm: number | null,
+  ): Promise<{
+    version: string; assumptions: string[];
+    programs: { name: string; gcode: string; axis: number[] | null; operations: Record<string, unknown>[] }[];
+    not_generated: { slot: string; label: string; reason: string }[];
+  }> {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const FormData = require('form-data') as new () => { append(name: string, value: unknown, options?: unknown): void; getHeaders(): Record<string, string> };
+    const form = new FormData();
+    form.append('file', model, { filename: fileName, contentType: 'application/octet-stream' });
+    form.append('slots', JSON.stringify(slots.map((s) => ({
+      key: s.key, label: s.label, faces: s.faces, thickness_mm: s.thicknessMm, passes: s.passes.map((p) => ({ name: p.name, feed_mm_min: p.feedMmMin })),
+    }))));
+    if (wireMm != null) form.append('wire_mm', String(wireMm));
+    try {
+      const response = await cadEngineHttp.post<Awaited<ReturnType<NcProgramService['wireOnEngine']>>>(`${this.cadEngineUrl}/cam/generate-wire`, form, {
+        headers: { ...form.getHeaders(), ...(this.cadEngineApiKey && { 'X-API-Key': this.cadEngineApiKey }) },
+        timeout: ENGINE_TIMEOUT_MS,
+        maxContentLength: 50 * 1024 * 1024,
+        maxBodyLength: 200 * 1024 * 1024,
+      });
+      return response.data;
+    } catch (e: unknown) {
+      const failure = e as { response?: { status?: number; data?: { detail?: unknown } }; message?: string };
+      const status = failure.response?.status;
+      const detail = typeof failure.response?.data?.detail === 'string' ? failure.response.data.detail : (failure.message ?? 'no answer');
+      if (!status || status === 429 || status >= 500) throw new ServiceUnavailableException(`The CAD engine did not answer, so the wire EDM program was not written (${detail}).`);
+      throw new UnprocessableEntityException(`The CAD engine could not write the wire EDM program: ${detail}`);
+    }
   }
 
   /**
@@ -628,45 +726,50 @@ export class NcProgramService {
   /**
    * The toolpaths of all the part's generated mill programs, in setup order, for the 3D viewer to play one after another: read in one
    * engine call (cad-engine POST /cam/nc-toolpaths, in calls of what it takes), not one a setup. The engine answers a few calls a
-   * minute from the backend in all; a call a setup could be refused there and leave the playback unread.
+   * minute from the backend in all; a call a setup could be refused there and leave the playback unread. The part's wire EDM
+   * programs follow them, read in a call of their own (a wire program is read as its own kind): a cost line cut by wire along two
+   * directions has two programs, and plays both.
    */
   async toolpaths(input: { id: string; userId: string; token: string }): Promise<{ toolpaths: { programId: string; toolpath: Record<string, unknown> }[] }> {
     await this.bomItems.findOne(input.id, input.userId, input.token);
     const { data, error } = await this.database.getUserClient(input.token).from('bom_item_nc_programs')
       .select('id, file_name, storage_path, kind, machine, result').eq('bom_item_id', input.id);
     if (error) throw new InternalServerErrorException(`The part's NC programs could not be read: ${error.message}`);
-    const rows = (data as ToolpathRow[])
-      .filter((r) => r.kind === 'mill' && isGeneratedProgram(r.file_name) && r.result?.generated)
-      .sort((a, b) => (a.result?.generated?.setupIndex ?? 0) - (b.result?.generated?.setupIndex ?? 0));
-    if (rows.length === 0) return { toolpaths: [] };
-    const read: { row: ToolpathRow; bytes: Buffer }[] = [];
-    for (const row of rows) read.push({ row, bytes: await this.download(row.storage_path, 'the NC program') });
+    const bySetup = (a: ToolpathRow, b: ToolpathRow) => (a.result?.generated?.setupIndex ?? 0) - (b.result?.generated?.setupIndex ?? 0);
+    const kept = data as ToolpathRow[];
+    const mill = kept.filter((r) => r.kind === 'mill' && isGeneratedProgram(r.file_name) && r.result?.generated).sort(bySetup);
+    // A file of reasons kept in a wire program's place (no slot written) has no path to read.
+    const wire = kept.filter((r) => r.kind === 'wire' && isWireProgram(r.file_name) && Number((r.result as { total_s?: unknown } | null)?.total_s) > 0).sort(bySetup);
     const out: { programId: string; toolpath: Record<string, unknown> }[] = [];
-    let batch: typeof read = [];
-    let bytes = 0;
-    const flush = async () => {
-      if (batch.length === 0) return;
-      const paths = await this.toolpathBatch(batch.map(({ row, bytes: b }) => ({ name: row.file_name, bytes: b, machine: row.machine })));
-      out.push(...batch.map(({ row }, i) => ({ programId: row.id, toolpath: paths[i] })));
-      batch = [];
-      bytes = 0;
-    };
-    for (const r of read) {
-      if (batch.length >= NC_TIMES_MAX_PROGRAMS || bytes + r.bytes.length > NC_TIMES_MAX_BYTES) await flush();
-      batch.push(r);
-      bytes += r.bytes.length;
+    for (const [kind, rows] of [['mill', mill], ['wire', wire]] as const) {
+      const read: { row: ToolpathRow; bytes: Buffer }[] = [];
+      for (const row of rows) read.push({ row, bytes: await this.download(row.storage_path, 'the NC program') });
+      let batch: typeof read = [];
+      let bytes = 0;
+      const flush = async () => {
+        if (batch.length === 0) return;
+        const paths = await this.toolpathBatch(batch.map(({ row, bytes: b }) => ({ name: row.file_name, bytes: b, machine: row.machine })), kind);
+        out.push(...batch.map(({ row }, i) => ({ programId: row.id, toolpath: paths[i] })));
+        batch = [];
+        bytes = 0;
+      };
+      for (const r of read) {
+        if (batch.length >= NC_TIMES_MAX_PROGRAMS || bytes + r.bytes.length > NC_TIMES_MAX_BYTES) await flush();
+        batch.push(r);
+        bytes += r.bytes.length;
+      }
+      await flush();
     }
-    await flush();
     return { toolpaths: out };
   }
 
-  private async toolpathBatch(programs: readonly { name: string; bytes: Buffer; machine: NcMachine }[]): Promise<Record<string, unknown>[]> {
+  private async toolpathBatch(programs: readonly { name: string; bytes: Buffer; machine: NcMachine }[], kind: ProgramKind = 'mill'): Promise<Record<string, unknown>[]> {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     const FormData = require('form-data') as new () => { append(name: string, value: unknown, options?: unknown): void; getHeaders(): Record<string, string> };
     const form = new FormData();
     for (const p of programs) form.append('programs', p.bytes, { filename: p.name, contentType: 'text/plain' });
     form.append('machines', JSON.stringify(programs.map((p) => p.machine.limits)));
-    form.append('kind', 'mill');
+    form.append('kind', kind);
     try {
       const response = await cadEngineHttp.post<{ toolpaths: Record<string, unknown>[] }>(`${this.cadEngineUrl}/cam/nc-toolpaths`, form, {
         headers: { ...form.getHeaders(), ...(this.cadEngineApiKey && { 'X-API-Key': this.cadEngineApiKey }) },
@@ -694,7 +797,7 @@ export class NcProgramService {
    * given, its time on each machine by key, as /cam/nc-time answers for one.
    */
   private async timeMany(
-    programs: readonly { name: string; bytes: Buffer }[], machines: readonly { key: string; machine: NcMachine }[], kind: 'mill' | 'lathe',
+    programs: readonly { name: string; bytes: Buffer }[], machines: readonly { key: string; machine: NcMachine }[], kind: ProgramKind,
   ): Promise<Record<string, Record<string, unknown>>[]> {
     // In calls of what the engine takes, in order (2026-12-11: a part of 35 setups and tilts was refused as "1 to 24 NC programs", and
     // its Apply kept the programs it had).
@@ -716,7 +819,7 @@ export class NcProgramService {
   }
 
   private async timeBatch(
-    programs: readonly { name: string; bytes: Buffer }[], machines: readonly { key: string; machine: NcMachine }[], kind: 'mill' | 'lathe',
+    programs: readonly { name: string; bytes: Buffer }[], machines: readonly { key: string; machine: NcMachine }[], kind: ProgramKind,
   ): Promise<Record<string, Record<string, unknown>>[]> {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     const FormData = require('form-data') as new () => { append(name: string, value: unknown, options?: unknown): void; getHeaders(): Record<string, string> };
@@ -752,7 +855,7 @@ export class NcProgramService {
 
   private async keep(
     ctx: { id: string; userId: string; organizationId: string; token: string; bomId: string },
-    file: Express.Multer.File, machine: NcMachine, kind: 'mill' | 'lathe', result: Record<string, unknown>,
+    file: Express.Multer.File, machine: NcMachine, kind: ProgramKind, result: Record<string, unknown>,
   ): Promise<NcProgramView> {
     const { id, userId, organizationId, token } = ctx;
     const projectId = await this.bomItems.getProjectIdForBOM(ctx.bomId, token);
@@ -889,7 +992,7 @@ export class NcProgramService {
     return this.engine('/cam/nc-time', file.buffer, file.originalname, machine, kind, 'time');
   }
 
-  private async engine(path: string, program: Buffer, fileName: string, machine: NcMachine, kind: 'mill' | 'lathe', what: string): Promise<Record<string, unknown>> {
+  private async engine(path: string, program: Buffer, fileName: string, machine: NcMachine, kind: ProgramKind, what: string): Promise<Record<string, unknown>> {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     const FormData = require('form-data') as new () => { append(name: string, value: unknown, options?: unknown): void; getHeaders(): Record<string, string> };
     const form = new FormData();

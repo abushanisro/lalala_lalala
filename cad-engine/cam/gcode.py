@@ -60,8 +60,9 @@ class Move:
 @dataclass
 class Event:
     """Something the machine does that is not a move: dwell (seconds), tool_change, spindle_start, spindle_stop, stop, index
-    (the table's turn to another work plane), and to_change / from_change (a mill's spindle going up to where it changes its tool,
-    and coming back down to the part: the program states no distance for either, the machine does)."""
+    (the table's turn to another work plane), to_change / from_change (a mill's spindle going up to where it changes its tool,
+    and coming back down to the part: the program states no distance for either, the machine does), and on a wire EDM thread (the
+    wire threaded through the part, M60: the machine's own threading time) and wire_cut (the wire cut, M50)."""
     kind: str
     line: int
     seconds: float = 0.0
@@ -90,6 +91,8 @@ class Program:
     # The work planes the program cuts in, each as its model frame (plane_frame) or None where it states none: the program's own
     # first (from its title line), then each plane it turns to, in the order it does.
     planes: List[Optional[Tuple[float, ...]]] = field(default_factory=lambda: [None])
+    # Where a wire EDM's wire stands before its first move (its program's G92), None for a program that states none.
+    start: Optional[Tuple[float, float, float]] = None
 
     def warn(self, code: str, line: int, text: str) -> None:
         w = self.warnings.setdefault(code, {"code": code, "count": 0, "first_line": line, "text": text})
@@ -207,6 +210,9 @@ def parse(text: str, kind: str = "mill", peck_clearance_mm: float = 0.5, tapping
     """
     limit = spindle_limit_rpm if spindle_limit_rpm is not None and spindle_limit_rpm > 0 else None
     lathe = reading_kind(text, kind) == "lathe"
+    # A wire EDM's program is read as a mill's (X, Y, Z in mm, feed per minute). It changes no tool, so its operations are marked
+    # another way: a block that is a sequence number and a comment alone starts one (cam/wire_edm.py writes each slot so).
+    wire = kind == "wire"
     s = _State(lathe)
     prog = Program()
     pending_comments: List[str] = []
@@ -421,6 +427,11 @@ def parse(text: str, kind: str = "mill", peck_clearance_mm: float = 0.5, tapping
             continue
         prog.blocks += 1
         words_list = [(k, float(v)) for k, v in WORD.findall(code)]
+        if wire and comments and words_list and all(k == "N" for k, _ in words_list):
+            # Its label is this block's own comment: the comments before it are the passes of the slot before (ROUGH, SKIM 1).
+            pending_comments = [c.strip() for c in comments if c.strip()]
+            start_operation(n)
+            continue
         gs = [int(v) if float(v).is_integer() else v for k, v in words_list if k == "G"]
         ms = [int(v) for k, v in words_list if k == "M"]
         words: Dict[str, float] = {}
@@ -509,6 +520,10 @@ def parse(text: str, kind: str = "mill", peck_clearance_mm: float = 0.5, tapping
                 s.spindle_on = True
             elif m == 5:
                 s.spindle_on = False
+            elif wire and m in (60, 50):
+                # The wire threaded through the part (M60) takes the machine's threading time; cutting it (M50) is part of that.
+                ensure_operation(n)
+                prog.steps.append(Event("thread" if m == 60 else "wire_cut", n, 0.0, op_index))
             elif m == 98:
                 prog.warn("subprogram", n, UNREAD_MOTION["subprogram"])
             elif m in (0, 1):
@@ -523,6 +538,14 @@ def parse(text: str, kind: str = "mill", peck_clearance_mm: float = 0.5, tapping
             # up to the tool-change position. Its words are the machine's, not a place on the part, so no move is read from them.
             if "Z" in words:
                 to_change(n)
+            continue
+        if wire and 92 in gs:
+            # A wire program says where its wire stands before its first move (G92: this place is X, Y, Z): no move is made.
+            for axis, key in ((0, "X"), (1, "Y"), (2, "Z")):
+                if key in words:
+                    s.pos[axis] = words[key] * s.scale
+            if not any(isinstance(step, Move) for step in prog.steps):
+                prog.start = (s.pos[0], s.pos[1], s.pos[2])
             continue
         if s.at_change and "Z" in words:
             # The first move in Z after the tool-change position: the spindle comes back down to the part, in the operation it starts.

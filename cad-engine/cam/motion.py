@@ -43,6 +43,8 @@ class MachineLimits:
     # How far the spindle travels in Z between the part and where it changes its tool (gcode.py: a G28, a G53, the M6 itself).
     # 0: that travel is not timed.
     change_travel_mm: float = 0.0
+    # A wire EDM threading its wire through the part (gcode.py: M60), seconds. 0: not timed.
+    thread_s: float = 0.0
 
 
 @dataclass
