@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 
 import { machinedFlatStack } from '../../analysis-status';
+import { electricityUsd, loadLocationElectricity } from '../shared/location-electricity';
 import { DatabaseService } from '../../../../common/database/database.service';
 import type { DbClient } from '../../../../common/db/postgrest-client';
 import {
@@ -16,7 +17,9 @@ import type { SandReference } from '../casting/sand/sand-reference';
 import { readStagedReference } from '../casting/sand/sand-reference.service';
 import { loadCompositesCalculatorSpec } from './calculators/composites-calculator-spec';
 import {
+  bagConsumablePrices,
   buildCompositesRoutes,
+  layupToolMaterialOf,
   chooseCompositesRoute,
   COMPOSITES_CLASS,
   COMPOSITES_PROCESS_GROUP,
@@ -50,6 +53,7 @@ export const COMPOSITES_ROUTE_KEY = 'compositesRoute';
 export const COMPOSITES_PLY_COUNT_KEY = 'compositesPlyCount';
 export const COMPOSITES_CORE_KEY = 'compositesCore';
 export const COMPOSITES_CORE_MATERIAL_KEY = 'compositesCoreMaterial';
+export const COMPOSITES_TOOL_MATERIAL_KEY = 'compositesToolMaterial';
 
 const num = (v: unknown): number | null =>
   v == null || v === '' || !Number.isFinite(Number(v)) ? null : Number(v);
@@ -272,6 +276,9 @@ export interface CompositesCostRequest {
   usdToLocal: number;
   costContext: CostContext;
   camTimes?: (machineIds: string[]) => Promise<(machineId: string) => CamTime | null>;
+  toUsd?: (value: number, currency: string) => number | null;
+  annualVolume?: number | null;
+  productionLifeYears?: number | null;
 }
 
 export interface CompositesCostResult {
@@ -414,10 +421,38 @@ export class CompositesCostService {
       (typeof o[COMPOSITES_CORE_MATERIAL_KEY] === 'string' &&
         (o[COMPOSITES_CORE_MATERIAL_KEY] as string).trim()) ||
       reference.text('defaultCoreMaterial');
-    const [coreMaterial, plyMaterials] = await Promise.all([
+    const [coreMaterial, plyMaterials, electricity] = await Promise.all([
       this.getMaterial(req.client, coreName),
       this.getPlyMaterials(req.client),
+      loadLocationElectricity(req.client, req.location),
     ]);
+    const energy = req.toUsd
+      ? electricityUsd(electricity, req.location, req.toUsd)
+      : null;
+    const consumables = req.toUsd
+      ? bagConsumablePrices(
+          reference.table('tblBagConsumablePrices'),
+          req.location,
+          req.toUsd,
+        )
+      : { prices: null, warnings: [] };
+    warnings.push(...consumables.warnings);
+    const toolRows = reference.table('tblLayupToolMaterials');
+    const wantedTool = o[COMPOSITES_TOOL_MATERIAL_KEY];
+    const tool = layupToolMaterialOf(
+      toolRows,
+      typeof wantedTool === 'string' ? wantedTool : null,
+    );
+    if (!tool)
+      warnings.push(
+        toolRows.length
+          ? 'The layup tool is not costed: tblLayupToolMaterials has no default material with a price, plate and life.'
+          : 'The layup tool is not costed: tblLayupToolMaterials (migration 1274) is not staged.',
+      );
+    const lifetimeParts =
+      (req.annualVolume ?? 0) > 0 && (req.productionLifeYears ?? 0) > 0
+        ? (req.annualVolume ?? 0) * (req.productionLifeYears ?? 0)
+        : null;
     const spec = loadCompositesCalculatorSpec();
     const absent = spec.calculators
       .filter((c) => !calculators[c.name])
@@ -453,6 +488,10 @@ export class CompositesCostService {
       machinesByClass: machines,
       costContext: req.costContext,
       camTimeOn,
+      energy: energy ? { usdPerKwh: energy.usdPerKwh, source: energy.source } : null,
+      consumables: consumables.prices,
+      layupTool: tool ? { tool, lifetimeParts } : null,
+      autoclaveEnergy: reference.table('tblAutoclaveCycleEnergy'),
       scenario: {
         batchSize: req.batchSize,
         route: chosen,

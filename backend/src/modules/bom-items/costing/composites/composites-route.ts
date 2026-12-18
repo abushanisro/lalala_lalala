@@ -99,6 +99,155 @@ const r4 = (n: number) => Math.round(n * 10000) / 10000;
 const fail = (...reasons: string[]): StepOutcome => ({ ok: false, reasons });
 const isGap = (l: ProcessLineCost) => l.physicsGap != null;
 
+export const BAG_CONSUMABLES = [
+  'Peel Ply',
+  'Release Film',
+  'Breather',
+  'Bag Film',
+  'Sealant Tape',
+] as const;
+export type BagConsumable = (typeof BAG_CONSUMABLES)[number];
+
+export interface BagConsumablePrices {
+  usd: Readonly<Record<BagConsumable, number>>;
+  source: string;
+}
+
+export function bagConsumablePrices(
+  rows: readonly Readonly<Record<string, unknown>>[],
+  location: string,
+  toUsd: (value: number, currency: string) => number | null,
+): { prices: BagConsumablePrices | null; warnings: string[] } {
+  const usd: Partial<Record<BagConsumable, number>> = {};
+  const used: string[] = [];
+  const warnings: string[] = [];
+  for (const item of BAG_CONSUMABLES) {
+    const row =
+      rows.find((r) => r.Item === item && r.Location === location) ??
+      rows.find((r) => r.Item === item && r.Location === 'USA');
+    const price = Number(row?.Price);
+    const value = row && price > 0 ? toUsd(price, String(row.Currency)) : null;
+    if (row == null || value == null) {
+      warnings.push(`${item}: no price in tblBagConsumablePrices that converts to USD`);
+      continue;
+    }
+    usd[item] = value;
+    used.push(
+      `${item} ${String(row.Price)} ${String(row.Currency)}/${String(row.Unit)} (${String(row.Seller)}, ${String(row.Accessed)})`,
+    );
+  }
+  const complete = BAG_CONSUMABLES.every((i) => usd[i] != null);
+  return {
+    prices: complete
+      ? {
+          usd: usd as Record<BagConsumable, number>,
+          source: `tblBagConsumablePrices: ${used.join('; ')}`,
+        }
+      : null,
+    warnings,
+  };
+}
+
+export function bagConsumablesUsd(
+  prices: BagConsumablePrices,
+  toolAreaMm2: number,
+  sealantLengthMm: number,
+): { usd: number; basis: string } {
+  const m2 = toolAreaMm2 / 1e6;
+  const films =
+    prices.usd['Peel Ply'] +
+    prices.usd['Release Film'] +
+    prices.usd.Breather +
+    prices.usd['Bag Film'];
+  const sealant = (sealantLengthMm / 1000) * prices.usd['Sealant Tape'];
+  return {
+    usd: m2 * films + sealant,
+    basis: `peel ply, release film, breather and bag film over ${r2(m2)} m² of tool area, sealant over ${r2(sealantLengthMm / 1000)} m of bag perimeter (${prices.source})`,
+  };
+}
+
+export function autoclaveCycleKwh(
+  rows: readonly Readonly<Record<string, unknown>>[],
+  holdC: number,
+  vesselM3: number,
+): { kwh: number; basis: string } | null {
+  const points = rows
+    .map((r) => ({
+      t: Number(r.HoldTemperatureC),
+      kwh: Number(r.EnergyKwh),
+      m3: Number(r.VesselM3),
+    }))
+    .filter((p) => p.t > 0 && p.kwh > 0 && p.m3 > 0)
+    .sort((a, b) => a.t - b.t);
+  const first = points.at(0);
+  const last = points.at(-1);
+  if (!first || !last || !(vesselM3 > 0)) return null;
+  const upper = points.find((p) => p.t >= holdC) ?? last;
+  const lower = [...points].reverse().find((p) => p.t <= holdC) ?? first;
+  const at =
+    upper.t === lower.t
+      ? upper.kwh / upper.m3
+      : lower.kwh / lower.m3 +
+        ((holdC - lower.t) / (upper.t - lower.t)) *
+          (upper.kwh / upper.m3 - lower.kwh / lower.m3);
+  const kwh = at * vesselM3;
+  return {
+    kwh,
+    basis: `${r2(at * first.m3)} kWh per ${first.m3} m³ cycle at ${holdC} °C (tblAutoclaveCycleEnergy, measured and modelled, Ogugua et al. 2023) x ${r2(vesselM3)} m³ vessel = ${r2(kwh)} kWh per load`,
+  };
+}
+
+export const LAYUP_TOOL = 'Layup Tool (amortized)';
+
+export interface LayupToolMaterial {
+  material: string;
+  usdPerM3: number;
+  plateMm: number;
+  lifeCycles: number;
+  source: string;
+}
+
+export function layupToolMaterialOf(
+  rows: readonly Readonly<Record<string, unknown>>[],
+  wanted: string | null,
+): LayupToolMaterial | null {
+  const pick =
+    rows.find((r) => String(r.Material).toLowerCase() === wanted?.toLowerCase()) ??
+    rows.find((r) => r.Default === true || r.Default === 'true');
+  if (!pick) return null;
+  const [usdPerM3, plateMm, lifeCycles] = [
+    pick.PricePerM3Usd,
+    pick.PlateThicknessMm,
+    pick.LifeCycles,
+  ].map(Number);
+  return usdPerM3 > 0 && plateMm > 0 && lifeCycles > 0
+    ? {
+        material: String(pick.Material),
+        usdPerM3,
+        plateMm,
+        lifeCycles,
+        source: String(pick.Source),
+      }
+    : null;
+}
+
+export function layupToolPerPart(
+  tool: LayupToolMaterial,
+  toolAreaMm2: number,
+  lifetimeParts: number | null,
+): { toolUsd: number; tools: number; perPartUsd: number; basis: string } {
+  const toolUsd = (toolAreaMm2 / 1e6) * (tool.plateMm / 1000) * tool.usdPerM3;
+  const parts =
+    lifetimeParts != null && lifetimeParts > 0 ? lifetimeParts : tool.lifeCycles;
+  const tools = Math.max(1, Math.ceil(parts / tool.lifeCycles));
+  return {
+    toolUsd,
+    tools,
+    perPartUsd: (toolUsd * tools) / parts,
+    basis: `${tool.material} tool: ${r2(toolAreaMm2 / 1e6)} m² face x ${tool.plateMm} mm plate at ${tool.usdPerM3} USD/m³ = ${r2(toolUsd)} USD; ${tools} tool(s) of ${tool.lifeCycles} cycles over ${parts} parts (${tool.source})`,
+  };
+}
+
 export const COMPOSITE_MACHINING = 'Composite Machining';
 export const COMPOSITE_TRIMMING = 'Composite Trimming';
 
@@ -234,6 +383,10 @@ export interface CompositesRouteInput {
   scenario: CompositesScenario;
   costContext: CostContext;
   camTimeOn?: ((machineId: string) => RouteCamTime | null) | undefined;
+  energy?: { usdPerKwh: number; source: string } | null;
+  autoclaveEnergy?: readonly Readonly<Record<string, unknown>>[];
+  consumables?: BagConsumablePrices | null;
+  layupTool?: { tool: LayupToolMaterial; lifetimeParts: number | null } | null;
 }
 
 export interface CompositePly {
@@ -969,7 +1122,26 @@ function routesOfMaterial(
   const bag = step(
     'Final Vacuum Bag',
     COMPOSITES_CLASS.handLayup,
-    (m) => (fitsArea(m) ? fail(fitsArea(m)!) : timed(COMPOSITES_CALC.bag, m, {})),
+    (m) => {
+      if (fitsArea(m)) return fail(fitsArea(m)!);
+      const outcome = timed(COMPOSITES_CALC.bag, m, {});
+      if (!outcome.ok) return outcome;
+      const prices = input.consumables;
+      if (!prices)
+        return {
+          ...outcome,
+          notes: [
+            ...outcome.notes,
+            'The bag consumables are not priced: tblBagConsumablePrices (migration 1274) is not staged.',
+          ],
+        };
+      const area = outcome.run.outputs['Tool Area'] ?? 0;
+      const sealant =
+        (outcome.run.outputs['Bag Perimeter'] ?? 0) *
+        (outcome.run.inputs?.['Sealant Multiplier'] ?? 1);
+      const used = bagConsumablesUsd(prices, area, sealant);
+      return { ...outcome, materialCostUsd: used.usd, energyBasis: used.basis };
+    },
     ['The layup cell takes the tool (the part is bagged on it there)'],
   );
 
@@ -1005,7 +1177,35 @@ function routesOfMaterial(
         },
         {},
       );
-      return outcome.ok ? ({ ...outcome, loadParts: n } as StepOutcome) : outcome;
+      if (!outcome.ok) return outcome;
+      const loaded = { ...outcome, loadParts: n };
+      const diameter = machineValue(m, 'useable_diameter_mm');
+      const length = machineValue(m, 'useable_length_mm');
+      const hold = material.columns.cure_hold_temperature;
+      const cycle =
+        diameter != null && length != null && hold != null
+          ? autoclaveCycleKwh(
+              input.autoclaveEnergy ?? [],
+              hold,
+              (Math.PI * (diameter / 2) ** 2 * length) / 1e9,
+            )
+          : null;
+      const energy = input.energy;
+      if (cycle && energy)
+        return {
+          ...loaded,
+          energyCostUsd: (cycle.kwh / n) * energy.usdPerKwh,
+          energyBasis: `${cycle.basis} / ${r2(n)} parts at ${energy.usdPerKwh} USD/kWh (${energy.source})`,
+        };
+      return {
+        ...loaded,
+        notes: [
+          ...outcome.notes,
+          !cycle
+            ? `The autoclave energy is not charged: ${m.name}'s usable size, the cure hold temperature or tblAutoclaveCycleEnergy (migration 1274) is missing.`
+            : 'The autoclave energy is not charged: the location has no electricity price.',
+        ],
+      };
     },
     ['The tool fits its usable diameter and length within the safety factor'],
   );
@@ -1049,6 +1249,29 @@ function routesOfMaterial(
           ),
     ['The bench takes the tool'],
   );
+  const layupTool = (() => {
+    const t = input.layupTool;
+    if (!t) return null;
+    const amortized = layupToolPerPart(t.tool, toolArea, t.lifetimeParts);
+    const line: ProcessLineCost = {
+      process: LAYUP_TOOL,
+      processGroup: COMPOSITES_PROCESS_GROUP,
+      processRoute: LAYUP_TOOL,
+      operation: amortized.basis,
+      setupCost: 0,
+      runCost: r4(amortized.perPartUsd),
+      totalCost: r4(amortized.perPartUsd),
+      cycleTimeMin: 0,
+      setupTimeMin: 0,
+      hourlyRate: 0,
+      rateSource: 'tooling_amortization',
+      machineClass: 'layup_tool',
+      machineName: `${t.tool.material} layup tool`,
+      commodityCode: null,
+      actsOnWholePart: true,
+    };
+    return line;
+  })();
   const trimming = (() => {
     if (part.machining || !(part.trimLengthMm > 0)) return null;
     const { sec, feedMmPerMin } = trimSeconds(part.trimLengthMm);
@@ -1386,6 +1609,7 @@ function routesOfMaterial(
       { ...bag.line, actsOnWholePart: true },
       { ...cure.line, actsOnWholePart: true },
       { ...bench.line, actsOnWholePart: true },
+      ...(layupTool ? [layupTool] : []),
       ...(trimming ? [trimming] : []),
       ...(machining ? [machining] : []),
     ];
@@ -1418,7 +1642,11 @@ function routesOfMaterial(
           (c) =>
             `The ${c} machines give a labour rate but no number of operators: each is costed with one operator.`,
         ),
-        'The layup tool is not costed: memory/Composites holds no tool cost or tool life.',
+        ...(layupTool
+          ? []
+          : [
+              'The layup tool is not costed: memory/Composites holds no tool cost or tool life.',
+            ]),
       ],
     });
   }
