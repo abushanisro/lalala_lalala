@@ -2,6 +2,7 @@ import { latheMillingLines, milledFeatureRows, type LatheMillingOp } from './lat
 import { prefixTrace, sumRuns, traceCalc, traceHasAssumption, traceInput } from './machining-trace';
 import { sameWireSlot, wirePlanOf, wireSlotKey, type RecordedWire } from '../../cam/wire-program';
 import { measuredFromDrawing } from '../../shared/core/measured-from-drawing';
+import { burrEdgeLength, type BurrEdges } from '../deburr-edges';
 import { inspectionTime, type CheckTime, type InspectionTime, type InspectionWork } from '../../shared/inspection/inspection-time';
 import { planSetups, type MillClampings, type SetupApproach, type SetupPlan } from '../setup-axis-rule';
 import { nominalThreadDiameterMm, unifiedThreadSize } from '../thread-size';
@@ -323,6 +324,14 @@ export interface MachiningCostInput {
   // Absent for parts analysed before that measurement existed.
   sharpEdgeLengthMm?: number | null;
   sharpEdgeFaceIds?: number[] | null;
+  /** The part's outside edges apart from its inside corners (deburr-edges.ts); null on an analysis made before they were measured apart. */
+  burrEdges?: BurrEdges | null;
+  /**
+   * What a deburring line is timed with besides the edges and the brush's speed: the reference's passes over an edge, its deburring
+   * setups (the part picked up and put down once for each), the angle from which an edge carries no burr, and the loading table the
+   * handling time is read from (componentLoadTime). A value not on file is null: the line then names it as missing.
+   */
+  deburr?: { passes: number | null; setups: number | null; angleCutOffDeg: number | null; loadTable: readonly ComponentLoadRow[] | null } | null;
   // The machining calculators (calculators / calculator_fields, mapped per
   // operation in process_calculator_mappings), keyed by operation name. Every
   // machining cycle time is evaluated from these stored formulas; the engine
@@ -1588,6 +1597,7 @@ const MACHINE_ENVELOPE: Record<string, { l: number; w: number; h: number; maxWei
 // For minutes, percentages, weights and text only, never money. A line's money is per part and can be legitimately sub-cent
 // (a 0.4 s turning pass): rounded to cents it read $0.00, and lines rounded one by one did not add up to the part's cost.
 // Money is kept at full precision here, persisted at the columns' own precision, and rounded only where it is shown.
+function r1(n: number): number { return Math.round(n * 10) / 10; }
 function r2(n: number): number { return Math.round(n * 100) / 100; }
 function r3(n: number): number { return Math.round(n * 1000) / 1000; }
 
@@ -1671,7 +1681,10 @@ const clampingsOf = (plan: SetupPlan): MillClampings => (
   { clampings: plan.setups.length, basis: plan.assumed ? `${plan.basis} (${plan.assumed})` : plan.basis }
 );
 
-export function componentLoadRow(rows: any[] | null | undefined, weightKg: number, maxDimMm: number): any | null {
+/** A row of the reference loading table (componentLoadTime), as far as a handling time reads it. */
+export interface ComponentLoadRow { equipment: string; weight_kg: number | string; part_max_dimension_mm: number | string; load_time_s: number | string }
+
+export function componentLoadRow(rows: readonly any[] | null | undefined, weightKg: number, maxDimMm: number): any | null {
   return [...(rows ?? [])]
     .filter((r) => Number(r.weight_kg) >= weightKg && Number(r.part_max_dimension_mm) >= maxDimMm)
     .sort((a, b) => Number(a.weight_kg) - Number(b.weight_kg) || Number(a.part_max_dimension_mm) - Number(b.part_max_dimension_mm))[0] ?? null;
@@ -1786,24 +1799,66 @@ function computeDeburringLine(
   warnings: string[],
 ): ProcessLineCost | null {
   const seeds: Record<string, CalcSeed> = {};
-  // The faces meeting at those edges (cad-engine edge_length.sharp_edge_faces): what the edge length lights on the model.
+  // The faces meeting at the part's sharp edges (cad-engine edge_length.sharp_edge_faces): what the edge length lights on the model.
   const edgeFaces = input.sharpEdgeFaceIds?.length ? [...input.sharpEdgeFaceIds] : null;
-  if (input.sharpEdgeLengthMm != null && input.sharpEdgeLengthMm > 0) {
-    seeds['Sharp Edge Length'] = {
-      value: input.sharpEdgeLengthMm, source: 'CAD: total length of sharp B-Rep edges (seams and tangent edges excluded)',
-      ...(edgeFaces ? { ref: { kind: 'faces' as const, label: 'sharp edges', faceIds: edgeFaces } } : {}),
+  const onModel = edgeFaces ? { ref: { kind: 'faces' as const, label: 'sharp edges', faceIds: edgeFaces } } : {};
+  const d = input.deburr ?? null;
+  // The edges that carry a burr: outside edges up to the reference's angle. An analysis made before they were measured apart
+  // states every crease, inside corners included, and says so until it is made again.
+  let travelled: number | null = null;
+  if (input.burrEdges) {
+    const edges = burrEdgeLength(input.burrEdges, d?.angleCutOffDeg ?? null);
+    travelled = edges.deburredMm;
+    const left = [
+      edges.insideMm > 0 ? `${String(r1(edges.insideMm))} mm of inside corners` : null,
+      edges.bluntMm > 0 ? `${String(r1(edges.bluntMm))} mm of edges blunter than ${String(d?.angleCutOffDeg ?? '?')}°` : null,
+    ].filter((x): x is string => x !== null);
+    if (travelled > 0) {
+      seeds['Burr Edge Length'] = {
+        value: travelled, ...onModel,
+        source: `CAD: outside edges${d?.angleCutOffDeg != null ? ` whose faces meet at up to ${String(d.angleCutOffDeg)}° (variables: deburrEdgeAngleCutOff)` : ''}`
+          + (left.length ? `; ${left.join(' and ')} carry no burr` : ''),
+      };
+    }
+  } else if (input.sharpEdgeLengthMm != null && input.sharpEdgeLengthMm > 0) {
+    travelled = input.sharpEdgeLengthMm;
+    seeds['Burr Edge Length'] = {
+      value: travelled, ...onModel,
+      source: 'CAD: every sharp edge, inside corners included (analysed before outside edges were measured apart: analyse the part again)',
     };
   }
+  // A database whose Deburring calculator is the one before migration 1268 names the length so: it still prices the line, as the
+  // burr edges at the brush's speed, until the migration gives it the passes and the handling.
+  if (seeds['Burr Edge Length']) seeds['Sharp Edge Length'] = seeds['Burr Edge Length'];
   Object.assign(seeds, deburringLookupSeeds({
     matClass,
     deburrParams: input.deburrLinearSpeedMmPerSec != null
       ? { linearSpeedMmPerSec: input.deburrLinearSpeedMmPerSec, dataFound: true, match: input.deburrMatch ?? undefined }
       : null,
   }).seeds);
+  if (d?.passes != null) seeds.Passes = variableSeed(d.passes, 'defaultNumDeburrPassesEdge');
+  if (d?.setups != null) seeds['Deburr Setups'] = variableSeed(d.setups, 'defaultNumberDeburrSetups');
+  // The part is picked up and put down once for each deburring setup: the loading table's time for its weight and size.
+  const maxDim = Math.max(input.maxLength, input.maxWidth, input.maxHeight);
+  const row = (input.finishedWeightKg > 0 && maxDim > 0 ? componentLoadRow(d?.loadTable, input.finishedWeightKg, maxDim) : null) as ComponentLoadRow | null;
+  if (row) {
+    const key = { equipment: row.equipment, weight_kg: Number(row.weight_kg), part_max_dimension_mm: Number(row.part_max_dimension_mm) };
+    seeds['Handling Time'] = {
+      value: Number(row.load_time_s), lookup: true, match: { table: 'componentLoadTime', row: key },
+      source: `componentLoadTime: ${row.equipment === 'None' ? 'by hand' : row.equipment}, up to ${String(key.weight_kg)} kg and ${String(key.part_max_dimension_mm)} mm (part ${String(r3(input.finishedWeightKg))} kg, ${String(r2(maxDim))} mm)`,
+      ref: { kind: 'lookup', domain: MACHINING_REFERENCE_DOMAIN, table: 'componentLoadTime', column: 'load_time_s', row: key },
+    };
+  }
   const run = runMachiningCalculator(input.machiningCalculators, 'Deburring', seeds);
-  const why: string[] = [];
-  if (!seeds['Sharp Edge Length']) why.push('CAD sharp-edge length (re-run CAD analysis to measure it)');
-  if (!seeds['Edge Speed']) why.push(`tblDeburring edge speed for ${matClass}`);
+  // What the line needs, each with how its absence is named.
+  const needed: readonly (readonly [string, string])[] = [
+    ['Burr Edge Length', 'CAD sharp-edge length (re-run CAD analysis to measure it)'],
+    ['Edge Speed', `tblDeburring edge speed for ${matClass}`],
+    ['Handling Time', `a componentLoadTime row for a ${String(r3(input.finishedWeightKg))} kg, ${String(r2(maxDim))} mm part`],
+    ['Passes', 'variable defaultNumDeburrPassesEdge'],
+    ['Deburr Setups', 'variable defaultNumberDeburrSetups'],
+  ];
+  const why = needed.filter(([field]) => !(field in seeds)).map(([, named]) => named);
   const missing = run.sec == null ? (why.length ? why : run.missing) : [];
   if (missing.length > 0) warnings.push(`Deburring not priced — missing real input: ${missing.join('; ')}.`);
   const min = (run.sec ?? 0) / 60;
@@ -1816,11 +1871,11 @@ function computeDeburringLine(
       { setupTimeMin: setup.setupMin, setupTimeSource: setup.source }),
     { ...run, missing }, setup.setupMin > 0 ? setupTraceSteps(setup, deburrRate, input.batchSize, input.location) : [],
   );
-  // The sharp edges deburred, for the Process tree: a row that lights the faces they lie between when the analysis recorded them
-  // (edges.sharp_edge_face_ids); an analysis before that still lists the row, without a highlight, until it is refreshed.
-  return run.sec != null && input.sharpEdgeLengthMm != null && input.sharpEdgeLengthMm > 0
+  // The edges deburred, for the Process tree: a row that lights the faces the part's sharp edges lie between when the analysis
+  // recorded them (edges.sharp_edge_face_ids); an analysis before that still lists the row, without a highlight, until it is refreshed.
+  return run.sec != null && travelled != null && travelled > 0
     ? withFeatureGroups(line, [{
-      name: `Sharp edges (${Math.round(input.sharpEdgeLengthMm)} mm)`, timeSec: run.sec, featureType: 'deburring', count: 1, ...(edgeFaces ? { faceIds: edgeFaces } : {}),
+      name: `Burr edges (${String(Math.round(travelled))} mm)`, timeSec: run.sec, featureType: 'deburring', count: 1, ...(edgeFaces ? { faceIds: edgeFaces } : {}),
     }])
     : line;
 }

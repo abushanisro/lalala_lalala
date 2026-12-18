@@ -195,7 +195,8 @@ class AdvancedCADMemoryOptimizer:
     """
     
     VERSION = "2.2.0"
-    CACHE_VERSION = "geo_v102"  # bumped 2026-12-17: (86) a machined hole, counterbore, countersink, chamfer or outer diameter keeps its measured diameter on its own occurrence (machining mf_v6: a 3.162 mm hole was known only as its 0.1 mm size group, 3.2).
+    CACHE_VERSION = "geo_v103"  # bumped 2026-12-17: (87) a machined part's outside edges are measured apart from its inside corners, by the angle their faces meet at (shared/edge_length.burr_edges: the deburring line travelled every crease, inside corners included).
+    # Previous: geo_v102, 2026-12-17: (86) a machined hole, counterbore, countersink, chamfer or outer diameter keeps its measured diameter on its own occurrence (machining mf_v6: a 3.162 mm hole was known only as its 0.1 mm size group, 3.2).
     # Previous: geo_v101, 2026-12-15: (85) a cylinder face shorter than 0.02 mm along its axis is a sliver, not a hole, bore or diameter (shared/machining_geometry.SLIVER_MM: a liner had "blind holes" 654 mm across and 0.0025 mm tall, and a 0.03 mm "wall" behind one).
     # Previous: geo_v100, 2026-12-15: (84) a recessed floor narrower than 0.02 mm (a sliver between blends left by the export) is no pocket (machining_feature_recognizer._SLIVER_FLOOR_MM: a real housing had two 0.006 mm "pockets" 25 mm deep, three critical DFM findings on faces no cutter makes).
     # Previous: geo_v99, 2026-12-12: (83) the stock of a machined part is measured along a bore only where a tube round that bore is no more stock than the block (stk_v3: a plate with a hole through its middle was measured along the hole, and sawn from a bar of the plate's own face).

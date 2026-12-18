@@ -1,4 +1,5 @@
 import type { CalculationTraceStep, SourceRef } from '../../../../../modules/bom-items/dto/cost-breakdown.dto';
+import { DEBURR } from './deburr-fixture';
 import {
   computeDrillCycle,
   computeMillingCostSummary,
@@ -48,7 +49,7 @@ const milled: MachiningCostInput = {
   inspectionRate: rate(450, { machineClass: 'cmm', machineName: null, commodityCode: null }),
   surfaceTreatment: null, machiningCalculators: CALCS, capabilityRules: RULES, location: 'India',
   workbook: workbookFixture(),
-  sharpEdgeLengthMm: 600, deburrLinearSpeedMmPerSec: 22.7,
+  sharpEdgeLengthMm: 600, deburr: DEBURR, deburrLinearSpeedMmPerSec: 22.7,
   deburrMatch: { table: 'tblDeburring', row: { material_cut_code_name: '1.0', deburr_type: 'Edge', tool_series: 'Virtual Debuiring Wire Wheel Brush' } },
 };
 const milling = computeMillingCostSummary(milled, '3_axis_mill' as MachineClassId);

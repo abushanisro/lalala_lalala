@@ -53,6 +53,7 @@ import {
   shapeRankForFamily,
   isDiscouragedShapeForFamily,
 } from '../../../../../../modules/raw-materials/constants/material-shape-ranking';
+import { DEBURR } from '../deburr-fixture';
 import { realWorkholdingItemPrices, realWorkholdingReference } from '../workholding/workholding-reference';
 
 // The stock a fixture part is cut from, unless the test states one: a billet of the part's own box. The engine sizes no stock itself (the
@@ -82,6 +83,7 @@ const FINISHING_CUTTER: Record<string, ReturnType<typeof finishingCutter>> = {
 // RMP-00028-A boom clamp analog: 83×62×32 mm aluminium, 107 holes, M4 taps
 function milledInput(overrides: Partial<MachiningCostInput> = {}): MachiningCostInput {
   const input: MachiningCostInput = {
+    deburr: DEBURR,
     volume: 100_000,
     surfaceArea: 40_000,
     maxLength: 83,
@@ -538,17 +540,17 @@ describe('machining inputs light exactly the features they counted', () => {
     expect(tap.featureBreakdown).toBeUndefined();
   });
 
-  it('the sharp-edge length opens the faces meeting at those edges, and the Deburring line lists them', () => {
+  it('the burr edge length opens the faces meeting at the part\'s sharp edges, and the Deburring line lists them', () => {
     const r = computeMillingCostSummary(milledInput({ sharpEdgeLengthMm: 1442.7, sharpEdgeFaceIds: [3, 5, 8], deburrLinearSpeedMmPerSec: 20 }), mc('3_axis_mill'));
     const deburr = r.processLines.find((l) => l.process === 'Deburring')!;
-    expect(step(deburr.calculationTrace, 'Sharp Edge Length')!.ref).toEqual({ kind: 'faces', label: 'sharp edges', faceIds: [3, 5, 8] });
-    expect(deburr.featureBreakdown).toEqual([expect.objectContaining({ name: 'Sharp edges (1443 mm)', faceIds: [3, 5, 8] })]);
+    expect(step(deburr.calculationTrace, 'Burr Edge Length')!.ref).toEqual({ kind: 'faces', label: 'sharp edges', faceIds: [3, 5, 8] });
+    expect(deburr.featureBreakdown).toEqual([expect.objectContaining({ name: 'Burr edges (1443 mm)', faceIds: [3, 5, 8] })]);
   });
 
   it('an analysis without the sharp-edge faces still lists the Deburring row (no highlight until its next analysis)', () => {
     const r = computeMillingCostSummary(milledInput({ sharpEdgeLengthMm: 1442.7, deburrLinearSpeedMmPerSec: 20 }), mc('3_axis_mill'));
     const deburr = r.processLines.find((l) => l.process === 'Deburring')!;
-    expect(deburr.featureBreakdown).toEqual([expect.objectContaining({ name: 'Sharp edges (1443 mm)' })]);
+    expect(deburr.featureBreakdown).toEqual([expect.objectContaining({ name: 'Burr edges (1443 mm)' })]);
     expect(deburr.featureBreakdown![0]!.faceIds).toBeUndefined();
   });
 
@@ -1547,16 +1549,62 @@ describe('Deburring — real hardness-matched tblDeburring speed, fixed a pre-ex
       .toMatchObject({ reason: expect.stringContaining('CAD sharp-edge length') });
   });
 
-  it('prices deburring as CAD sharp-edge length / real tblDeburring edge speed, with its trace', () => {
-    const result = computeMillingCostSummary(milledInput({ deburrLinearSpeedMmPerSec: 18.8, sharpEdgeLengthMm: 600 } as any), mc('3_axis_mill'));
-    const line = result.processLines.find((l) => l.process === 'Deburring')!;
-    expect(line.cycleTimeMin).toBeCloseTo(600 / 18.8 / 60, 4);
-    expect(line.confidence).toBe('verified');
-    expect(line.calculationTrace?.map((s) => s.source ?? s.formula)).toEqual([
+  // The Deburring line of a milled part with these inputs, and one of its steps: each must be there.
+  type Line = ReturnType<typeof computeMillingCostSummary>['processLines'][number];
+  const deburringOf = (over: Partial<MachiningCostInput>): Line => {
+    const line = computeMillingCostSummary(milledInput({ deburrLinearSpeedMmPerSec: 18.8, sharpEdgeLengthMm: 600, ...over }), mc('3_axis_mill'))
+      .processLines.find((l) => l.process === 'Deburring');
+    if (!line) throw new Error('no Deburring line');
+    return line;
+  };
+  const stepNamed = (line: Line, name: string) => {
+    const found = (line.calculationTrace ?? []).find((st) => st.fieldName === name);
+    if (!found) throw new Error(`no ${name} step`);
+    return found;
+  };
+
+  it('prices deburring as the burr edges travelled at the real tblDeburring edge speed, and the part handled once, with its trace', () => {
+    const line = deburringOf({});
+    // 600 mm once at 18.8 mm/s, and the part picked up and put down once by hand (10 s for a part under 5 kg).
+    expect(line.cycleTimeMin).toBeCloseTo((600 / 18.8 + 10) / 60, 4);
+    const steps = (line.calculationTrace ?? []).slice(0, 6);
+    expect(steps.map((s) => s.fieldName)).toEqual(['Burr Edge Length', 'Edge Speed', 'Passes', 'Handling Time', 'Deburr Setups', 'Cycle Time']);
+    expect(steps.map((s) => s.source ?? s.formula)).toEqual([
       expect.stringContaining('CAD'),
       expect.stringContaining('tblDeburring'),
-      '{Sharp Edge Length} / {Edge Speed}',
+      expect.stringContaining('defaultNumDeburrPassesEdge'),
+      expect.stringContaining('componentLoadTime'),
+      expect.stringContaining('defaultNumberDeburrSetups'),
+      '{Burr Edge Length} * {Passes} / {Edge Speed} + {Deburr Setups} * {Handling Time}',
     ]);
+  });
+
+  it('travels only the edges that carry a burr: outside edges up to the reference\'s angle, not inside corners or blunt edges', () => {
+    const burrEdges = { outsideByAngleMm: { 30: 0, 60: 0, 90: 400, 120: 40, 150: 10, 180: 50, unknown: 5 }, insideCornerMm: 150 };
+    const line = deburringOf({ sharpEdgeLengthMm: 655, burrEdges });
+    // 400 + 40 + 10 + 5 mm: the 50 mm blunter than 150 degrees and the 150 mm of inside corners are not travelled.
+    expect(line.cycleTimeMin).toBeCloseTo((455 / 18.8 + 10) / 60, 4);
+    const length = stepNamed(line, 'Burr Edge Length');
+    expect(length.value).toBeCloseTo(455, 6);
+    expect(length.source).toContain('up to 150°');
+    expect(length.source).toContain('150 mm of inside corners');
+    expect(length.source).toContain('50 mm of edges blunter than 150°');
+    expect(line.featureBreakdown).toEqual([expect.objectContaining({ name: 'Burr edges (455 mm)' })]);
+  });
+
+  it('an analysis made before burr edges were measured apart travels every crease, and says the part is to be analysed again', () => {
+    expect(stepNamed(deburringOf({}), 'Burr Edge Length').source).toContain('analyse the part again');
+  });
+
+  it('two passes and two deburring setups double each part of the time', () => {
+    expect(deburringOf({ deburr: { ...DEBURR, passes: 2, setups: 2 } }).cycleTimeMin).toBeCloseTo((600 * 2 / 18.8 + 2 * 10) / 60, 4);
+  });
+
+  it('with a reference value missing the line is a named gap, not a shorter time', () => {
+    const line = deburringOf({ deburr: { ...DEBURR, passes: null, loadTable: [] } });
+    expect(line.cycleTimeMin).toBe(0);
+    expect(JSON.stringify(line.physicsGap)).toContain('defaultNumDeburrPassesEdge');
+    expect(JSON.stringify(line.physicsGap)).toContain('componentLoadTime row');
   });
 
   it('turned parts now get a real Deburring line — this was a total gap before (zero deburr cost on any turned part)', () => {

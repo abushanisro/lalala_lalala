@@ -79,6 +79,21 @@ describe('machining calculator spec ↔ migration ↔ engine', () => {
     expect(calcs['Part Setup']?.name).toBe('Machining - Part Setup');
   });
 
+  it('deburring is the burr edges travelled and the part handled, shipped in 1268', () => {
+    const committed = readFileSync(join(ROOT, 'migrations/1268_machining_deburring_burr_edges_and_handling.sql'), 'utf-8');
+    expect(committed).toBe(buildMachiningCalculatorMigrationSql(1268, spec));
+    const have = <T>(v: T | undefined): T => {
+      if (v === undefined) throw new Error('the spec holds the calculator');
+      return v;
+    };
+    const deburring = have(calcs.Deburring), automated = have(calcs['Automated Deburring']);
+    const names = deburring.fields.map((f) => f.field_name);
+    expect(names).toEqual(['Burr Edge Length', 'Edge Speed', 'Passes', 'Handling Time', 'Deburr Setups', 'Cycle Time']);
+    expect(deburring.fields.at(-1)?.default_value).toBe('{Burr Edge Length} * {Passes} / {Edge Speed} + {Deburr Setups} * {Handling Time}');
+    // The automated line keeps the calculator it shipped with: the same edges, with no part handled by hand.
+    expect(automated.fields.map((f) => f.field_name)).toEqual(['Sharp Edge Length', 'Edge Speed', 'Cycle Time']);
+  });
+
   it('part setup is the setups times the average time of one (handling, clamping, unclamping, blow-down), shipped in 1267', () => {
     const committed = readFileSync(join(ROOT, 'migrations/1267_machining_part_setup_average.sql'), 'utf-8');
     expect(committed).toBe(buildMachiningCalculatorMigrationSql(1267, spec));

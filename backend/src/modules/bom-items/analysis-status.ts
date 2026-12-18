@@ -305,10 +305,12 @@ export const CLASSIFICATION_VERSION = 'v7';
  * across and 0.0025 mm tall, read as 0.1 mm deep, and a 0.03 mm "wall" behind one on a 13 mm wall).
  * mf_v6, 2026-12-17: a hole keeps the diameter measured on it on its own occurrence (a 3.162 mm hole was known only as its 0.1 mm
  * size group, 3.2, and shown and judged as that).
+ * mf_v7, 2026-12-17: a part's outside edges are stated apart from its inside corners, by the angle their faces meet at (the
+ * deburring line travelled every crease, inside corners included).
  * It is the engine's own machining.VERSION (cad-engine/machining/__init__.py), which its lock ties to the package's code
  * (cam/planner_lock.py): a spec keeps the two equal.
  */
-export const MACHINING_FEATURES_VERSION = 'mf_v6';
+export const MACHINING_FEATURES_VERSION = 'mf_v7';
 
 /** The feature-graph version the CAD engine currently writes. */
 export function currentFeatureGraphVersion(): number {

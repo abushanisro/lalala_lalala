@@ -41,6 +41,7 @@ import { sumRuns } from '../../machining/process/machining-trace';
 import { runOnLine } from '../calculators/reference-calculator';
 
 import { INSIDE_DIAMETER_GRINDING, type MachiningNeedResult } from './machining-need';
+import { variableSeed } from '../../machining/calculators/machining-source-refs';
 
 import type { FeatureInstance } from './feature-tolerances';
 
@@ -163,6 +164,9 @@ const SOURCE_LABEL: Record<string, string> = {
 const BASIS_WORDS: Partial<Record<string, string>> = { drawing_note: "the drawing's surface finish note", drawing_reading: 'the drawing' };
 
 /** The requirement, its source and the reason a feature is machined after the primary process, for its cost entry. */
+/** Why deburring after machining charges no handling: the part is handled once, for the machining it follows. */
+const NO_OWN_HANDLING = 'The part is handled for the machining this follows: no handling of its own';
+
 export function machiningBasis(f: MachiningNeedResult['features'][number]): NonNullable<FeatureOp['basis']> {
   if (f.requirements.length === 0) {
     return { requirement: 'none', source: `${f.forming ? 'formability' : 'assessment'} of the primary process`, reason: f.reasons.join('; ') };
@@ -187,7 +191,8 @@ export function priceSecondaryMachining(input: {
   /** The catalog identity (process group / route) of a machine class (process_calculator_mappings). */
   identityFor?: (machineClass: string) => { processGroup: string; processRoute: string; operation: string } | undefined;
   /** The deburr machine: when given, the machined features' sharp edges are deburred after. */
-  deburr?: { machine: MHRRateInput };
+  /** `passes`: the reference's passes over an edge (variables defaultNumDeburrPassesEdge); null or absent: not on file, and the line names it. */
+  deburr?: { machine: MHRRateInput; passes?: number | null };
   /**
    * Bench work after machining (memory/Machining Bench Operation), once per
    * part: each step's time from the reference variables, null when memory
@@ -393,7 +398,11 @@ export function priceSecondaryMachining(input: {
       // The sharp edges' faces on the model: what the length is measured along.
       const edgeFaces = [...new Set(touching.flatMap((e) => e.faceIds))];
       const run = runMachiningCalculator(input.calculators, 'Deburring', {
-        'Sharp Edge Length': { value: lengthMm, source: `CAD: sharp edges touching ${inst.label}`, ...(edgeFaces.length ? { ref: { kind: 'faces' as const, label: `sharp edges touching ${inst.label}`, faceIds: edgeFaces } } : {}) },
+        'Burr Edge Length': { value: lengthMm, source: `CAD: sharp edges touching ${inst.label}`, ...(edgeFaces.length ? { ref: { kind: 'faces' as const, label: `sharp edges touching ${inst.label}`, faceIds: edgeFaces } } : {}) },
+        ...(input.deburr.passes != null ? { Passes: variableSeed(input.deburr.passes, 'defaultNumDeburrPassesEdge') } : {}),
+        // The part is at the bench for the machining it follows, which handles it: these edges add no handling of their own.
+        'Deburr Setups': { value: 0, source: NO_OWN_HANDLING },
+        'Handling Time': { value: 0, source: NO_OWN_HANDLING },
         ...(lookup?.seeds ?? {}),
       });
       if (run.sec == null) { gaps.push(...(lookup?.missing ?? []), ...run.missing); continue; }
