@@ -180,7 +180,8 @@ export type MaterialClass =
   | 'ductile_iron_martensitic'
   | 'malleable_iron_ferritic'
   | 'malleable_iron_martensitic'
-  | 'magnesium';
+  | 'magnesium'
+  | 'composite';
 
 export type MachineClassId = string & {
   readonly __machineClassIdBrand: 'MachineClassId';
@@ -417,6 +418,7 @@ export function detectMaterialClass(grade: string | null): MaterialClass {
 export function materialClassFromName(grade: string | null): MaterialClass {
   if (!grade) return 'mild_steel';
   const g = grade.toUpperCase();
+  if (/PREPREG|\bCFRP\b|\bGFRP\b|\bCOMPOSITE\b/.test(g)) return 'composite';
   if (
     /ALUMIN|\bAL\s?\d|\bAL\b|\bAA\s?\d|6061|6063|6082|7075|7050|5052|5083|5754|2024|2011|3003|1100/.test(
       g,
@@ -3953,6 +3955,7 @@ export const THREAD_ENGAGEMENT: Readonly<Record<MaterialClass, number>> = {
   malleable_iron_ferritic: 1.5,
   malleable_iron_martensitic: 1.5,
   magnesium: 2,
+  composite: 2,
 };
 export const THREAD_ENGAGEMENT_SOURCE =
   'Project Materials, Thread engagement; Tameson, Thread engagement chart: 1 x D steel, 1.5 x D cast iron and brass, 2 x D aluminium';

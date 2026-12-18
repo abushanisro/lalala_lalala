@@ -1,6 +1,8 @@
-export type CuttingGroup = 'aluminium' | 'steel' | 'stainless' | 'titanium' | 'cast_iron';
+export type CuttingGroup =
+  'aluminium' | 'steel' | 'stainless' | 'titanium' | 'cast_iron' | 'composite';
 
 const GROUPS: ReadonlyArray<[CuttingGroup, RegExp]> = [
+  ['composite', /prepreg|\bcfrp\b|\bgfrp\b|\bcomposite\b/i],
   [
     'titanium',
     /titan|\bti[- ]?6al|\bgr(?:ade)?\.?\s?5\b|inconel|nickel alloy|hastelloy|waspaloy|nimonic|monel/i,

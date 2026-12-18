@@ -216,3 +216,12 @@ def test_a_drawings_programs_state_the_catalog_operation_of_every_operation_too(
         assert len(p["operations"]) == len(timed), (p["name"], len(p["operations"]), len(timed))
     assert all(o["faces"] == [] for o in stated)
 
+
+
+def test_a_fibre_composite_is_cut_with_its_own_cutting_data_not_as_steel():
+    composite = generate_from_drawing(BLOCK, BLOCK_FEATURES, "composite", 24000, 10000)
+    steel = generate_from_drawing(BLOCK, BLOCK_FEATURES, "steel", 24000, 10000)
+    assert not any("is not known" in w for w in composite.get("warnings", []))
+    own = sum(r["total_s"] for r in _times(composite, MILL, "mill"))
+    as_steel = sum(r["total_s"] for r in _times(steel, MILL, "mill"))
+    assert own > 0 and own != pytest.approx(as_steel, rel=1e-3)

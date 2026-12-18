@@ -173,6 +173,10 @@ export interface FeatureGraphSummary {
   flatPatternBoundingWidthMm?: number;
   flatPatternBlanks?: FlatPatternBlank[];
   drawingMeasure?: DrawingMeasure;
+  compositeLaminate?: {
+    form?: string | null;
+    stack?: { removedVolumeMm3?: number | null } | null;
+  } | null;
 }
 
 export interface DrawingWorking {

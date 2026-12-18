@@ -1461,7 +1461,7 @@ def cam_generate(
 
     A part's NC programs generated from its 3D model (cam/generate.py): 3-axis milling in setups (top, flipped bottom, a side for each
     direction with holes), as Fanuc-style G-code carrying its setup frame, so /cam/nc-time and /cam/nc-toolpath time and draw it like an
-    uploaded program. `material` is a cutting-data group (aluminium, steel, stainless, titanium, cast_iron); the machine's spindle and
+    uploaded program. `material` is a cutting-data group (aluminium, steel, stainless, titanium, cast_iron, composite); the machine's spindle and
     feed limits clamp the cutting data. Says what it assumed and what it does not generate.
 
     The programs are kept under the model and everything asked of them (shared/kept_results.py), and planned by one request at a time:

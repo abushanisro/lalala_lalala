@@ -22,6 +22,7 @@ export const MACHINING_MATERIAL: Record<MaterialClass, MachiningMaterial> = {
   malleable_iron_ferritic: { hb: 230, cutCodeFamilies: [7] },
   malleable_iron_martensitic: { hb: 250, cutCodeFamilies: [7] },
   magnesium: { hb: 70, cutCodeFamilies: [30] },
+  composite: { hb: 16, cutCodeFamilies: [60] },
 };
 
 type MaterialTarget = MachiningMaterial | number;

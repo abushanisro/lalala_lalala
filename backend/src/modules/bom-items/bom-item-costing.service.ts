@@ -604,6 +604,7 @@ import { ForgingCostService } from './costing/forging/forging-cost.service';
 import { PowderMetalCostService } from './costing/powder-metal/powder-metal-cost.service';
 import {
   CompositesCostService,
+  flatStackBoxMm,
   type CompositeLaminateSummary,
 } from './costing/composites/composites-cost.service';
 import {
@@ -4819,6 +4820,19 @@ export class BomItemCostingService {
             batchSize,
             usdToLocal,
             costContext: zeroCtx,
+            camTimes: async (machineIds: string[]) => {
+              try {
+                const rows = this.ncProgramService
+                  ? await this.ncProgramService.timeOn(id, accessToken, machineIds)
+                  : [];
+                return (machineId: string) => camTimeOn(rows, machineId);
+              } catch (err: unknown) {
+                this.logger.warn(
+                  `CAM programs of ${id} not read (${err instanceof Error ? err.message : String(err)})`,
+                );
+                return () => null;
+              }
+            },
           })
         : {
             route: null,
@@ -14354,6 +14368,8 @@ export class BomItemCostingService {
     boreMm?: number;
   } | null> {
     const item = await this.items.findOne(id, userId, token);
+    const stack = flatStackBoxMm(item);
+    if (stack) return kind === 'lathe' ? null : { form: 'flat_stack', sizesMm: stack };
     const family = isMachiningFamily(item.familyClassification)
       ? item.familyClassification!
       : 'milled';

@@ -1,15 +1,25 @@
-import { predatesProcessMeasurement } from '../../../../../modules/bom-items/analysis-status';
+import {
+  allCompositesMachines,
+  compositeMaterial,
+  realCompositesReference,
+} from './composites-test-data';
+import {
+  camRequired,
+  predatesProcessMeasurement,
+} from '../../../../../modules/bom-items/analysis-status';
 import {
   compositesCalculatorsByName,
   loadCompositesCalculatorSpec,
 } from '../../../../../modules/bom-items/costing/composites/calculators/composites-calculator-spec';
+import { buildCompositesCostSummary } from '../../../../../modules/bom-items/costing/composites/composites-cost-summary';
 import {
   compositeLaminateOf,
   compositePart,
+  flatStackBoxMm,
 } from '../../../../../modules/bom-items/costing/composites/composites-cost.service';
-import { buildCompositesCostSummary } from '../../../../../modules/bom-items/costing/composites/composites-cost-summary';
-import { compositesRouteFor } from '../../../../../modules/bom-items/costing/composites/composites-route-comparison';
 import {
+  COMPOSITE_MACHINING,
+  COMPOSITES_CLASS,
   COMPOSITES_EXTRACTION_VERSION,
   MAX_PLIES,
   buildCompositesRoutes,
@@ -18,12 +28,11 @@ import {
   type CompositePart,
   type CompositesRoute,
   type CompositesRouteInput,
+  type RouteCamTime,
 } from '../../../../../modules/bom-items/costing/composites/composites-route';
-import {
-  allCompositesMachines,
-  compositeMaterial,
-  realCompositesReference,
-} from './composites-test-data';
+import { compositesRouteFor } from '../../../../../modules/bom-items/costing/composites/composites-route-comparison';
+
+import type { SandMachine } from '../../../../../modules/bom-items/costing/casting/sand/sand-machines';
 
 const ZERO = {
   qairPerHr: 0,
@@ -328,15 +337,73 @@ describe('a thick part laid up as a flat stack and machined', () => {
     expect(stack.core).toBeNull();
   });
 
-  it('ends every route with the machining as a named No Cost Feature line, the route still complete', () => {
-    const r = routeOf('hand_layup', { part: ring });
+  const router: SandMachine = {
+    id: 'router-1',
+    name: 'Virtual 3 Axis Router - Small',
+    machineClass: COMPOSITES_CLASS.router,
+    machineRatePerHr: 2,
+    rateSource: 'stored',
+    assumedDefaults: [],
+    labourRatePerHr: 3,
+    operators: 1,
+    setupTimeHr: 0,
+    preferred: false,
+    virtual: true,
+    powerKw: null,
+    specs: {},
+    location: 'India',
+  };
+  const machinesWithRouter = () => ({
+    ...allCompositesMachines(),
+    [COMPOSITES_CLASS.router]: [router],
+  });
+  const cam: RouteCamTime = {
+    source: 'generated',
+    programs: ['model-setup-1.nc'],
+    machineName: router.name,
+    millMin: 6,
+    drillMin: 1,
+    tapMin: 0,
+    operations: [
+      {
+        name: 'Rough Milling',
+        program: 'model-setup-1.nc',
+        timeSec: 420,
+        holes: 0,
+        place: 0,
+      },
+    ],
+    unreachedPct: 0,
+    notes: [],
+  };
+
+  it('machines the stack on a router for its CAM time: 7 min at the router rate, the programs on the line', () => {
+    const r = routeOf('hand_layup', {
+      part: ring,
+      machinesByClass: machinesWithRouter(),
+      camTimeOn: (id) => (id === router.id ? cam : null),
+    });
     const last = r.lines.at(-1);
-    expect(last?.process).toBe('No Cost Feature');
-    expect(last?.totalCost).toBe(0);
-    expect(last?.operation).toBe(
-      'Composite machining: 4.28 cm³ removed from the 12.8 mm flat stack (not costed yet: CAM has no composite cutting group)',
-    );
+    expect(last?.process).toBe(COMPOSITE_MACHINING);
+    expect(last?.machineClass).toBe(COMPOSITES_CLASS.router);
+    expect(last?.mhrId).toBe('router-1');
+    expect(last?.cycleTimeMin).toBeCloseTo(7, 3);
+    expect(last?.totalCost).toBeGreaterThan(0);
+    expect(last?.camTime?.programs).toEqual(['model-setup-1.nc']);
     expect(r.complete).toBe(true);
+    expect(r.lines.some((l) => l.process === 'No Cost Feature')).toBe(false);
+  });
+
+  it('before CAM has run the machining waits on its programs (a gap, not a No Cost Feature) and names the router they are made for', () => {
+    const r = routeOf('hand_layup', {
+      part: ring,
+      machinesByClass: machinesWithRouter(),
+    });
+    const last = r.lines.at(-1);
+    expect(last?.process).toBe(COMPOSITE_MACHINING);
+    expect(last?.physicsGap).toBeTruthy();
+    expect(last?.mhrId).toBe('router-1');
+    expect(r.complete).toBe(false);
   });
 
   it("reads the engine's flat stack as auto-fill stores it", () => {
@@ -398,6 +465,40 @@ describe('a thick part laid up as a flat stack and machined', () => {
     expect(missing[0]).toBe(
       'the laminate measurements: the analysis of this model found no laminate outline or thickness',
     );
+  });
+});
+
+describe('CAM for a machined flat stack', () => {
+  const summary = {
+    compositeLaminate: {
+      form: 'flat_stack',
+      footprintMm: [31.6, 31.58],
+      heightMm: 12.8,
+      stack: { heightMm: 12.8, removedVolumeMm3: 4278.6 },
+    },
+  };
+  const item = {
+    familyClassification: 'composite',
+    scenarioOverrides: { processGroup: 'Composites' },
+    featureGraph: { classification: { family: 'composite' }, summary },
+  };
+
+  it('is required for a composite flat stack with material to remove, not for a shell or another process', () => {
+    expect(camRequired('composite', 'Composites', summary)).toBe(true);
+    expect(
+      camRequired('composite', 'Composites', {
+        compositeLaminate: { form: 'shell', stack: null },
+      }),
+    ).toBe(false);
+    expect(camRequired('composite', 'Stock Machining', summary)).toBe(false);
+    expect(camRequired('milled', 'Stock Machining')).toBe(true);
+  });
+
+  it('cuts from the stack: its footprint by its height', () => {
+    expect(flatStackBoxMm(item)).toEqual([31.6, 31.58, 12.8]);
+    expect(
+      flatStackBoxMm({ ...item, scenarioOverrides: { processGroup: 'Stock Machining' } }),
+    ).toBeNull();
   });
 });
 

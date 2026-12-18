@@ -17,6 +17,7 @@ export const MACHINING_CLASSES: readonly MaterialClass[] = [
   'malleable_iron_ferritic',
   'malleable_iron_martensitic',
   'magnesium',
+  'composite',
 ];
 const isMachiningClass = (v: unknown): v is MaterialClass =>
   (MACHINING_CLASSES as readonly unknown[]).includes(v);
