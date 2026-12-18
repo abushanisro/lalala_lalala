@@ -1,5 +1,6 @@
 import { ConflictException } from '@nestjs/common';
 
+import { ApplyRouteDto } from '../../../modules/bom-items/dto/apply-route.dto';
 import { RouteApplicationService } from '../../../modules/bom-items/services/route-application.service';
 
 function recordsDb(notes: Array<string | null>) {
@@ -395,6 +396,110 @@ describe('a kept route that is no longer a route for the part', () => {
       { fallbackToRecommended: true },
     );
     expect(r).toMatchObject({ routeId: 'sand-casting', replacedRouteId: 'sm-laser' });
+  });
+
+  it('a kept route the part cannot be made by gives way to the feasible recommended one, and says why', async () => {
+    const c = service();
+    Object.assign(c, {
+      costing: {
+        getRouteComparison: jest.fn().mockResolvedValue({
+          ...comparison,
+          recommendedRouteId: 'composites-hand_layup',
+          routes: [
+            {
+              routeId: 'composites-hand_layup',
+              routeLabel: 'Hand layup',
+              isFeasible: true,
+              processLines: [],
+              capability: { overallCapable: true, warnings: [] },
+            },
+            {
+              routeId: 'composites-fiber_placement',
+              routeLabel: 'Automated fiber placement',
+              isFeasible: false,
+              processLines: [],
+              capability: {
+                overallCapable: false,
+                warnings: [
+                  'the prepreg cannot be laid by Automated Fiber Placement (Can AFP false)',
+                ],
+              },
+            },
+          ],
+        }),
+      },
+    });
+    const r = await c.applyRoute(
+      'i',
+      Object.assign(new ApplyRouteDto(), {
+        routeId: 'composites-fiber_placement',
+        location: 'India',
+      }),
+      user,
+      't',
+      { fallbackToRecommended: true },
+    );
+    expect(r).toMatchObject({
+      routeId: 'composites-hand_layup',
+      replacedRouteId: 'composites-fiber_placement',
+      replacedBecause:
+        'is not feasible for this part (the prepreg cannot be laid by Automated Fiber Placement (Can AFP false))',
+    });
+  });
+
+  it('a kept infeasible route stays when no route is feasible', async () => {
+    const c = service();
+    Object.assign(c, {
+      costing: {
+        getRouteComparison: jest.fn().mockResolvedValue({
+          ...comparison,
+          recommendedRouteId: null,
+          routes: [
+            {
+              routeId: 'a',
+              routeLabel: 'A',
+              isFeasible: false,
+              totalCost: null,
+              cycleTimes: { totalMin: 0 },
+              dataComplete: true,
+              dataGaps: [],
+              processLines: [],
+              capability: {
+                overallCapable: false,
+                reasonCodes: [],
+                warnings: ['no machine'],
+              },
+            },
+            {
+              routeId: 'b',
+              routeLabel: 'B',
+              isFeasible: false,
+              totalCost: null,
+              cycleTimes: { totalMin: 0 },
+              dataComplete: true,
+              dataGaps: [],
+              processLines: [],
+              capability: {
+                overallCapable: false,
+                reasonCodes: [],
+                warnings: ['no machine'],
+              },
+            },
+          ],
+        }),
+      },
+    });
+    const r = await c.applyRoute(
+      'i',
+      Object.assign(new ApplyRouteDto(), { routeId: 'b', location: 'USA' }),
+      user,
+      't',
+      {
+        fallbackToRecommended: true,
+      },
+    );
+    expect(r.routeId).toBe('b');
+    expect(r.replacedRouteId).toBeUndefined();
   });
 
   it('refuses a route chosen by id that the part does not have', async () => {

@@ -334,7 +334,7 @@ describe('a thick part laid up as a flat stack and machined', () => {
     expect(last?.process).toBe('No Cost Feature');
     expect(last?.totalCost).toBe(0);
     expect(last?.operation).toBe(
-      'Composite machining: 4.28 cm³ removed from the 12.8 mm flat stack (no composite cutting data in memory/Machining)',
+      'Composite machining: 4.28 cm³ removed from the 12.8 mm flat stack (not costed yet: CAM has no composite cutting group)',
     );
     expect(r.complete).toBe(true);
   });

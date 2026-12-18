@@ -106,7 +106,7 @@ export function stackMachiningLines(
   return [
     {
       ...noCostFeatureLine({
-        reason: `Composite machining: ${r2(m.removedVolumeMm3 / 1000)} cm³ removed from the ${r2(m.heightMm)} mm flat stack (no composite cutting data in memory/Machining)`,
+        reason: `Composite machining: ${r2(m.removedVolumeMm3 / 1000)} cm³ removed from the ${r2(m.heightMm)} mm flat stack (not costed yet: CAM has no composite cutting group)`,
         processGroup: COMPOSITES_PROCESS_GROUP,
       }),
       actsOnWholePart: true,

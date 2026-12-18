@@ -97,6 +97,7 @@ export interface ApplyRouteResult {
   routeLabel: string;
   routeId: string;
   replacedRouteId?: string;
+  replacedBecause?: string;
   noCostFeatures?: string[];
 }
 
