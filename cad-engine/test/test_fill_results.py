@@ -1,4 +1,3 @@
-"""What is read off a fill (weld lines, end of fill, air traps, clamp force, issues) on cases whose answer is known, and the service and route around it."""
 import json
 
 import numpy as np
@@ -8,7 +7,7 @@ from injection_molding.fill_mesh import FillMesh
 from injection_molding.fill_results import clamp_force_tonnes, end_of_fill, summarise, weld_lines
 from injection_molding.fill_solver import CrossWLF, Newtonian as ConstantViscosity, fill
 
-MELT = CrossWLF(n=0.3, tau_pa=2.5e4, d1=1e12, d2_k=263.15, a1=25.0, a2_k=51.6)   # test constants, not a real grade
+MELT = CrossWLF(n=0.3, tau_pa=2.5e4, d1=1e12, d2_k=263.15, a1=25.0, a2_k=51.6)
 RHEOLOGY = dict(n=0.3, tau_pa=2.5e4, d1_pa_s=1e12, d2_k=263.15, a1=25.0, a2_k=51.6)
 REPORT = {"resolution_limited": False, "longest_edge_mm": 3.0, "target_edge_mm": 4.0}
 
@@ -53,8 +52,8 @@ def test_two_gates_meet_head_on_in_a_weld_line_half_way():
     r = run(mesh, [mesh.nearest_node([0, 30, 0]), mesh.nearest_node([120, 30, 0])])
     welds = weld_lines(mesh, r.fill_time_s, r.front_velocity_mm_s)
     mid = middles(welds)
-    assert length(welds) > 30 and np.abs(mid[:, 0] - 60).max() < 6             # a line across the plate at x = 60
-    assert min(w["meeting_angle_deg"] for w in welds) < 45                       # head on where the fronts first touch
+    assert length(welds) > 30 and np.abs(mid[:, 0] - 60).max() < 6
+    assert min(w["meeting_angle_deg"] for w in welds) < 45
     assert all(w["meeting_angle_deg"] < 135 for w in welds)
 
 
@@ -71,26 +70,24 @@ def test_a_plate_gated_all_round_closes_on_an_air_trap_in_the_middle():
 
 def test_clamp_force_is_pressure_times_the_area_seen_along_the_pull_direction():
     mesh = plate(length=100.0, width=20.0, nx=40, ny=8)
-    gate = np.flatnonzero(mesh.nodes_mm[:, 0] < 1e-9)                            # a film gate: pressure falls in a straight line to the front
+    gate = np.flatnonzero(mesh.nodes_mm[:, 0] < 1e-9)
     r = run(mesh, gate, melt=Newtonian())
     force = clamp_force_tonnes(mesh, r.pressure_mpa, (0, 0, 1))
-    assert force == pytest.approx(r.pressure_mpa.max() / 2 * 100 * 20 / 9806.65, rel=0.06)   # mean pressure x area
-    assert clamp_force_tonnes(mesh, r.pressure_mpa, (0, 0, -3)) == pytest.approx(force)       # direction only, either sense
-    assert clamp_force_tonnes(mesh, r.pressure_mpa, (1, 0, 0)) == pytest.approx(0.0, abs=1e-9)  # a plate shows no area from its edge
+    assert force == pytest.approx(r.pressure_mpa.max() / 2 * 100 * 20 / 9806.65, rel=0.06)
+    assert clamp_force_tonnes(mesh, r.pressure_mpa, (0, 0, -3)) == pytest.approx(force)
+    assert clamp_force_tonnes(mesh, r.pressure_mpa, (1, 0, 0)) == pytest.approx(0.0, abs=1e-9)
 
 
 def test_a_strip_at_its_grades_flow_length_limit_needs_exactly_the_pressure_available():
     from injection_molding.fill_simulation import estimated_viscosity
 
-    # 100 mm of flow in a 2 mm wall is a flow length ratio of 50. A grade whose limit is 50 at 80 MPa is then exactly at its limit;
-    # a grade that can go twice as far (ratio 100) needs a quarter of the pressure for the same part.
     mesh = plate(length=100.0, width=20.0, nx=40, ny=8, wall=2.0)
     gate = np.flatnonzero(mesh.nodes_mm[:, 0] < 1e-9)
     for ratio, expected_mpa in ((50.0, 80.0), (100.0, 20.0)):
         eta = estimated_viscosity(ratio, 80.0, 1.0)
         r = run(mesh, gate, melt=ConstantViscosity(eta), seconds=1.0)
         assert r.switchover_pressure_mpa(0.95) == pytest.approx(0.95 * expected_mpa, rel=0.03)
-    assert estimated_viscosity(175.0, 127.5, 1.2) == pytest.approx(416.3, rel=1e-3)      # ABS-like numbers: a plausible melt viscosity
+    assert estimated_viscosity(175.0, 127.5, 1.2) == pytest.approx(416.3, rel=1e-3)
 
 
 def test_the_issues_name_a_short_shot_an_over_pressure_and_a_capped_mesh():
@@ -104,8 +101,6 @@ def test_the_issues_name_a_short_shot_an_over_pressure_and_a_capped_mesh():
     assert found["summary"]["clamp_force_t"] > 0
     assert "50.0%" in found["issues"][0]["message"]
 
-
-# ---- on real CAD shapes --------------------------------------------------------------------------------------------------------------
 
 pytest.importorskip("OCC")
 
@@ -151,7 +146,7 @@ def test_a_cup_gated_at_the_centre_of_its_base_fills_evenly_with_no_weld_line(cu
     r = run(cup, [cup.nearest_node([0, 0, 1.5])])
     assert weld_lines(cup, r.fill_time_s, r.front_velocity_mm_s) == []
     rim = cup.nodes_mm[:, 2] > 29.5
-    assert np.ptp(r.fill_time_s[rim]) < 0.03                                      # the whole rim within 3 % of the fill time
+    assert np.ptp(r.fill_time_s[rim]) < 0.03
     assert all(e["vented_edge"] for e in end_of_fill(cup, r.fill_time_s))
 
 
@@ -163,33 +158,33 @@ def test_the_service_gives_the_mesh_alone_until_a_gate_is_set_then_a_fill_that_i
     preview = simulate(tray, "tray", FillRequest())
     assert preview["simulation"] is None and preview["report"]["issues"] == [] and preview["report"]["can_simulate"] is True
     nodes = np.array(preview["mesh"]["nodes_mm"])
-    assert np.abs(nodes.min(axis=0) + nodes.max(axis=0)).max() < 3.0             # part-centred: the viewer's frame
+    assert np.abs(nodes.min(axis=0) + nodes.max(axis=0)).max() < 3.0
     assert len(preview["mesh"]["thickness_mm"]) == len(nodes) and len(preview["mesh"]["face_id"]) == len(preview["mesh"]["triangles"])
 
     def must_not_reload():
         raise AssertionError("the mesh of a file already seen is reused")
 
     out = simulate(must_not_reload, "tray", FillRequest(gate_mm=(0, 0, -6.25), fill_time_s=1.5, melt_temp_c=230, rheology=RHEOLOGY))
-    json.dumps(out, allow_nan=False)                                             # nothing a JSON parser would refuse
+    json.dumps(out, allow_nan=False)
     sim = out["simulation"]
-    assert sim["summary"]["fill_time_s"] == pytest.approx(1.5, rel=1e-6)          # the flow rate is set from the fill time asked for
+    assert sim["summary"]["fill_time_s"] == pytest.approx(1.5, rel=1e-6)
     assert sim["summary"]["unfilled_volume_pct"] == 0 and sim["summary"]["clamp_force_t"] > 0
     assert sim["summary"]["switchover_pressure_mpa"] > 0 and sim["summary"]["wall_shear_stress_peak_mpa"] > 0
     for key in ("fill_time_s", "pressure_mpa", "front_speed_mm_s", "wall_shear_stress_mpa", "wall_shear_rate_per_s"):
         assert len(sim[key]) == len(nodes), key
     assert len(sim["velocity_mm_s"]) == len(out["mesh"]["triangles"])
-    assert np.linalg.norm(np.array(sim["inputs"]["gate_mm"]) - [0, 0, -6.25]) < 4   # the nearest node of the floor's mid-surface
+    assert np.linalg.norm(np.array(sim["inputs"]["gate_mm"]) - [0, 0, -6.25]) < 4
     assert len(sim["curve"]["time_s"]) == len(sim["curve"]["inlet_pressure_mpa"]) <= 400
     assert len(sim["assumptions"]) == 3 and "Isothermal" in sim["assumptions"][0]
     assert sim["inputs"]["viscosity"]["model"] == "cross_wlf"
-    assert sim["inputs"]["pull"] == {"vector": [0.0, 0.0, 1.0], "source": "automatic"}   # not given: chosen from the part, as the analysis does
+    assert sim["inputs"]["pull"] == {"vector": [0.0, 0.0, 1.0], "source": "automatic"}
 
     estimate = simulate(must_not_reload, "tray", FillRequest(gate_mm=(0, 0, -6.25), fill_time_s=1.5, flow_length_ratio=175, max_injection_pressure_mpa=127.5))
     json.dumps(estimate, allow_nan=False)
     sim = estimate["simulation"]
     assert sim["inputs"]["viscosity"]["model"] == "flow_length_estimate" and sim["inputs"]["viscosity"]["effective_viscosity_pa_s"] > 0
     assert len(sim["assumptions"]) == 4 and "175 wall thicknesses" in sim["assumptions"][0]
-    assert 0 < sim["summary"]["switchover_pressure_mpa"] < 127.5                  # a small tray is far inside this grade's flow limit
+    assert 0 < sim["summary"]["switchover_pressure_mpa"] < 127.5
 
 
 def test_a_part_that_is_not_thin_walled_gets_its_mesh_and_the_reason_but_no_simulation():
@@ -239,4 +234,4 @@ def test_the_route_answers_with_the_simulation_and_refuses_bad_parameters_a_miss
         assert done.status_code == 200 and done.json()["simulation"]["summary"]["fill_time_s"] == pytest.approx(1.0, rel=1e-6)
         monkeypatch.setattr(main.config, "fill_simulation_enabled", False)
         off = client.post("/simulate/fill", files=upload(), data={"params": json.dumps(params)}, headers=key)
-        assert off.status_code == 404 and "switched off" in off.json()["detail"]   # never a 5xx: that would read as an engine outage
+        assert off.status_code == 404 and "switched off" in off.json()["detail"]

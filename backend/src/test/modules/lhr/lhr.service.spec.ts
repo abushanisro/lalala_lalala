@@ -1,8 +1,3 @@
-// Focused regression test for the removeAll() user-scoping bug fix: it
-// previously deleted every user's lhr_records (admin client, no user_id
-// filter) despite being documented and routed as "delete current user's
-// records only". Mocked-dependency pattern matches
-// bom-items.currency.spec.ts's established convention.
 import { LHRService } from '../../../modules/lhr/lhr.service';
 import { type Logger } from '../../../common/logger/logger.service';
 import { type DatabaseService } from '../../../common/database/database.service';
@@ -11,7 +6,9 @@ import { type ExchangeRateService } from '../../../common/exchange-rate/exchange
 describe('LHRService.removeAll', () => {
   it('scopes the delete to the calling user_id, not every user', async () => {
     const eqMock = jest.fn().mockReturnThis();
-    const selectMock = jest.fn().mockResolvedValue({ data: [{ id: 'a' }, { id: 'b' }], error: null });
+    const selectMock = jest
+      .fn()
+      .mockResolvedValue({ data: [{ id: 'a' }, { id: 'b' }], error: null });
     const deleteMock = jest.fn().mockReturnValue({ eq: eqMock, select: selectMock });
     const fromMock = jest.fn().mockReturnValue({ delete: deleteMock });
     const adminClient = { from: fromMock };
@@ -34,12 +31,6 @@ describe('LHRService.removeAll', () => {
   });
 });
 
-// getEffectiveRate() backs the MHR form's live "Skill Rate" preview and
-// mhr.service.ts's own snapshot-on-save — it must mirror the same
-// shop-average-then-benchmark precedence bom-items.service.ts's
-// resolveLHRRates()/pickLHR() already use for real quote costing, and must
-// never default to 0 (a preview that lies about "no data" is worse than one
-// that says so plainly).
 describe('LHRService.getEffectiveRate', () => {
   function makeShopQuery(shopRows: any[] | null) {
     const eq2 = jest.fn().mockResolvedValue({ data: shopRows, error: null });
@@ -61,8 +52,12 @@ describe('LHRService.getEffectiveRate', () => {
     const benchmarkQuery = makeBenchmarkQuery(benchmarkRows);
 
     const databaseService = {
-      getClient: jest.fn().mockReturnValue({ from: jest.fn().mockReturnValue(shopQuery) }),
-      getPrivilegedClient: jest.fn().mockReturnValue({ from: jest.fn().mockReturnValue(benchmarkQuery) }),
+      getClient: jest
+        .fn()
+        .mockReturnValue({ from: jest.fn().mockReturnValue(shopQuery) }),
+      getPrivilegedClient: jest
+        .fn()
+        .mockReturnValue({ from: jest.fn().mockReturnValue(benchmarkQuery) }),
     } as unknown as DatabaseService;
 
     return new LHRService(
@@ -80,9 +75,12 @@ describe('LHRService.getEffectiveRate', () => {
     expect(result).toEqual({ rateUsdPerHr: 42, source: 'benchmark', sampleSize: 0 });
   });
 
-  it('averages the shop\'s own lhr_records over the benchmark when both exist', async () => {
+  it("averages the shop's own lhr_records over the benchmark when both exist", async () => {
     const service = makeService(
-      [{ lhr: null, lhr_usd_effective: 30 }, { lhr: null, lhr_usd_effective: 50 }],
+      [
+        { lhr: null, lhr_usd_effective: 30 },
+        { lhr: null, lhr_usd_effective: 50 },
+      ],
       [{ lhr_usd_effective: 999 }],
     );
 

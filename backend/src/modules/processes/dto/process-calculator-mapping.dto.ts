@@ -1,12 +1,16 @@
 import { ApiProperty, ApiPropertyOptional, PartialType } from '@nestjs/swagger';
-import { IsString, IsOptional, IsBoolean, IsNumber, IsUUID, Min, Max } from 'class-validator';
+import {
+  IsString,
+  IsOptional,
+  IsBoolean,
+  IsNumber,
+  IsUUID,
+  Min,
+  Max,
+} from 'class-validator';
 import { PAGE_LIMIT_PICKER_MAX } from '../../../common/dto/page-query';
 import { Type } from 'class-transformer';
 import { IsOptionalBoolean } from '../../../common/decorators/validation.decorators';
-
-// ============================================================================
-// PROCESS CALCULATOR MAPPING DTOs
-// ============================================================================
 
 export class CreateProcessCalculatorMappingDto {
   @ApiProperty({ example: 'Injection Molding' })
@@ -43,7 +47,9 @@ export class CreateProcessCalculatorMappingDto {
   displayOrder?: number;
 }
 
-export class UpdateProcessCalculatorMappingDto extends PartialType(CreateProcessCalculatorMappingDto) {}
+export class UpdateProcessCalculatorMappingDto extends PartialType(
+  CreateProcessCalculatorMappingDto,
+) {}
 
 export class QueryProcessCalculatorMappingsDto {
   @ApiPropertyOptional({ example: 'Injection Molding' })
@@ -91,26 +97,17 @@ export class QueryProcessCalculatorMappingsDto {
   limit?: number;
 }
 
-// Real cross-domain taxonomy data (process_taxonomy, migration 609) for the
-// operation this mapping row's canonical_process_id (migration 610) links
-// to — real feature-type-granular operations, aliases, and default
-// machine/tool-shop, sourced from process_operations.json/
-// process_machine_data.json (Sheet Metal), the Injection Molding
-// digital-factory file, and Machining's operations_full.json. Absent
-// (mapping.taxonomy undefined) for rows with no canonical link at all;
-// operations/aliases are empty arrays (not absent) for a linked row that
-// genuinely has none of either — an honest "no further detail available",
-// never fabricated.
 export interface ProcessTaxonomyHint {
-  // Canonical process name (process_taxonomy.process_name). A mapping row whose
-  // own operation equals this IS the canonical process; a different-named row
-  // sharing the id is a duplicate/alias row.
   processName: string;
   defaultMachineName: string | null;
   defaultToolShopName: string | null;
   roadmapStatus: string;
   aliases: string[];
-  operations: { operationCategory: string | null; featureType: string | null; raw: string }[];
+  operations: {
+    operationCategory: string | null;
+    featureType: string | null;
+    raw: string;
+  }[];
 }
 
 export class ProcessCalculatorMappingResponseDto {
@@ -129,19 +126,16 @@ export class ProcessCalculatorMappingResponseDto {
   @ApiPropertyOptional()
   machineClass?: string;
 
-  @ApiPropertyOptional({ description: 'Real lhr_records/lhr_benchmark_rates process_group this machine class is billed against; undefined means the same as processGroup (migration 424).' })
+  @ApiPropertyOptional({
+    description:
+      'Real lhr_records/lhr_benchmark_rates process_group this machine class is billed against; undefined means the same as processGroup (migration 424).',
+  })
   lhrProcessGroup?: string;
 
-  // Real HR-Rates-style machine category (migration 732) — the same
-  // benchmark_source_key-prefix category HR Rates groups machines by
-  // (mhrCategoryOf.ts), verified per machine_class against
-  // machine_library.json rather than derived by a live join (machine_class
-  // is not reliably 1:1 with a real category — see migration 732's own
-  // header). Distinct from taxonomy.operations[].operationCategory, which
-  // is a different, per-operation feature-type concept. undefined for a
-  // row whose machine_class has no verified category yet — a real,
-  // disclosed gap, never guessed.
-  @ApiPropertyOptional({ description: 'Real HR-Rates-style machine category for this row\'s machine_class (migration 732), verified not derived — undefined when not yet verified.' })
+  @ApiPropertyOptional({
+    description:
+      "Real HR-Rates-style machine category for this row's machine_class (migration 732), verified not derived — undefined when not yet verified.",
+  })
   machineCategory?: string;
 
   @ApiPropertyOptional()
@@ -165,17 +159,16 @@ export class ProcessCalculatorMappingResponseDto {
   @ApiPropertyOptional()
   canonicalProcessId?: string;
 
-  // Real cross-domain taxonomy data (process_taxonomy, migration 609) —
-  // undefined only for rows with no canonical link (shouldn't happen after
-  // migration 610's NOT NULL guard, kept optional defensively). Supersedes
-  // the old sm_operation_reference_map hint (migration 504, ~25 hand-picked
-  // Sheet Metal matches, one string each) with real per-operation
-  // feature-type granularity, aliases, and default machine across all 6
-  // groups.
-  @ApiPropertyOptional({ description: 'Cross-domain process taxonomy data for this operation (migration 609/610) — feature-type-granular operations, aliases, default machine/tool-shop.' })
+  @ApiPropertyOptional({
+    description:
+      'Cross-domain process taxonomy data for this operation (migration 609/610) — feature-type-granular operations, aliases, default machine/tool-shop.',
+  })
   taxonomy?: ProcessTaxonomyHint;
 
-  static fromDatabase(row: any, taxonomy?: ProcessTaxonomyHint): ProcessCalculatorMappingResponseDto {
+  static fromDatabase(
+    row: any,
+    taxonomy?: ProcessTaxonomyHint,
+  ): ProcessCalculatorMappingResponseDto {
     return {
       id: row.id,
       processGroup: row.process_group,

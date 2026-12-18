@@ -1,17 +1,19 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 
-import { breakerFor, CAD_ENGINE, CircuitOpenError } from '../../../../../common/resilience/circuit-breaker';
+import {
+  breakerFor,
+  CAD_ENGINE,
+  CircuitOpenError,
+} from '../../../../../common/resilience/circuit-breaker';
 import { PACKAGE_CLASS_LOOKUP } from './lookups/package-class-lookup.generated';
 import { PLACEMENT_LAYERS } from './lookups/placement-layers.generated';
 
-/** Facts about a board no board file states, each with who stated it (the PCB path sends none: the Cost Guide supplies them). */
 export type SuppliedFacts = Record<string, { value: number; note: string }>;
 
 export interface EngineFile {
   name: string;
   bytes: Buffer;
-  /** Board-file role from the file-role table; tabular files (Pick Place, BOM) carry none. */
   role: string | null;
 }
 
@@ -32,12 +34,10 @@ export interface SceneHole {
   plated: boolean;
 }
 
-// The layers drawn on one frame, plus the parts and holes positioned on that same frame (all measured from the files).
 export interface BoardPreview {
   bounds: { minXMm: number; minYMm: number; widthMm: number; heightMm: number };
   layers: { name: string; role: string; color: string; opacity: number; svg: string }[];
   components: SceneComponent[];
-  /** Why the parts cannot be shown (for example a Pick Place layer name that is not in the lookup); the layers are drawn regardless. */
   componentsError: string | null;
   holes: SceneHole[];
 }
@@ -48,7 +48,6 @@ export interface BoardExtraction {
   filesReport: { name: string; role: string; status: string; note: string }[];
 }
 
-/** The engine understood the request and refused the files (a missing outline, an unreadable layer). Deterministic. */
 export class ExtractionRejected extends Error {
   constructor(
     readonly code: string,
@@ -58,65 +57,88 @@ export class ExtractionRejected extends Error {
   }
 }
 
-/** The engine could not be reached or is not usable (down, misconfigured, wrong key). No result is invented. */
 export class ExtractionUnavailable extends Error {
-  /** False when the engine answered this request with an error of its own (a 4xx, a plain 500): not an outage, so it must not open the shared breaker. */
-  constructor(message: string, readonly outage = true) {
+  constructor(
+    message: string,
+    readonly outage = true,
+  ) {
     super(message);
   }
 }
 
 const TIMEOUT_MS = 120_000;
 
-// Reads board sets through the CAD engine's board routes (cad-engine/pcb). The engine holds no lookup data of its own, so
-// every request carries the lookup tables it needs (generated from memory/Electronics) and the facts a person supplied.
-// File contents go to the engine only.
 @Injectable()
 export class BoardExtractionClient {
   private readonly logger = new Logger(BoardExtractionClient.name);
 
   constructor(private readonly config: ConfigService) {}
 
-  async extractBoard(files: EngineFile[], supplied: SuppliedFacts, inputTier: string): Promise<BoardExtraction> {
+  async extractBoard(
+    files: EngineFile[],
+    supplied: SuppliedFacts,
+    inputTier: string,
+  ): Promise<BoardExtraction> {
     return this.post<BoardExtraction>('/extract/board', files, { supplied, inputTier });
   }
 
-  /** The layers of a board set drawn on one shared frame (SVG, millimetres). */
   async renderBoard(files: EngineFile[]): Promise<BoardPreview> {
     return this.post<BoardPreview>('/render/board', files, {});
   }
 
-  // Behind the process-wide CAD engine breaker: while the engine is down, calls fail at once (the parse job is retried
-  // by the queue) instead of each waiting out the timeout. Only "unavailable" counts as a failure, never a rejection of
-  // the files.
-  private async post<T>(path: string, files: EngineFile[], extra: { supplied?: SuppliedFacts; inputTier?: string }): Promise<T> {
+  private async post<T>(
+    path: string,
+    files: EngineFile[],
+    extra: { supplied?: SuppliedFacts; inputTier?: string },
+  ): Promise<T> {
     try {
-      return await breakerFor(CAD_ENGINE).exec(() => this.send<T>(path, files, extra), (error) => error instanceof ExtractionUnavailable && error.outage);
+      return await breakerFor(CAD_ENGINE).exec(
+        () => this.send<T>(path, files, extra),
+        (error) => error instanceof ExtractionUnavailable && error.outage,
+      );
     } catch (error) {
-      if (error instanceof CircuitOpenError) throw new ExtractionUnavailable(error.message);
+      if (error instanceof CircuitOpenError)
+        throw new ExtractionUnavailable(error.message);
       throw error;
     }
   }
 
-  private async send<T>(path: string, files: EngineFile[], extra: { supplied?: SuppliedFacts; inputTier?: string }): Promise<T> {
+  private async send<T>(
+    path: string,
+    files: EngineFile[],
+    extra: { supplied?: SuppliedFacts; inputTier?: string },
+  ): Promise<T> {
     const url = this.config.get<string>('CAD_ENGINE_URL', '');
     const key = this.config.get<string>('CAD_ENGINE_API_KEY', '');
-    if (!url || !key) throw new ExtractionUnavailable('The CAD engine is not configured: set CAD_ENGINE_URL and CAD_ENGINE_API_KEY.');
+    if (!url || !key)
+      throw new ExtractionUnavailable(
+        'The CAD engine is not configured: set CAD_ENGINE_URL and CAD_ENGINE_API_KEY.',
+      );
 
     const manifest = {
       ...(extra.inputTier ? { inputTier: extra.inputTier } : {}),
       files: files.map((f) => ({ name: f.name, role: f.role })),
       lookups: {
-        placementLayers: Object.fromEntries(PLACEMENT_LAYERS.map((l) => [l.layerName, l.side])),
+        placementLayers: Object.fromEntries(
+          PLACEMENT_LAYERS.map((l) => [l.layerName, l.side]),
+        ),
         packages: Object.fromEntries(
-          PACKAGE_CLASS_LOOKUP.map((p) => [p.footprintName, { packageClass: p.packageClass, mountType: p.mountType, pinCount: p.pinCount }]),
+          PACKAGE_CLASS_LOOKUP.map((p) => [
+            p.footprintName,
+            {
+              packageClass: p.packageClass,
+              mountType: p.mountType,
+              pinCount: p.pinCount,
+            },
+          ]),
         ),
       },
       ...(extra.supplied ? { supplied: extra.supplied } : {}),
     };
     const form = new FormData();
     form.append('manifest', JSON.stringify(manifest));
-    for (const f of files) form.append('files', new Blob([new Uint8Array(f.bytes)]), f.name);
+    for (const f of files)
+      form.append('files', new Blob([new Uint8Array(f.bytes)]), f.name);
 
     let response: Response;
     try {
@@ -127,16 +149,28 @@ export class BoardExtractionClient {
         signal: AbortSignal.timeout(TIMEOUT_MS),
       });
     } catch (error) {
-      this.logger.warn(`extraction engine unreachable: ${error instanceof Error ? error.name : 'error'}`);
+      this.logger.warn(
+        `extraction engine unreachable: ${error instanceof Error ? error.name : 'error'}`,
+      );
       throw new ExtractionUnavailable('The extraction engine could not be reached.');
     }
 
     if (response.ok) return (await response.json()) as T;
-    const body = (await response.json().catch(() => ({}))) as { code?: string; message?: string; detail?: string };
+    const body = (await response.json().catch(() => ({}))) as {
+      code?: string;
+      message?: string;
+      detail?: string;
+    };
     if (response.status === 413 || response.status === 422) {
-      throw new ExtractionRejected(body.code ?? 'extraction_failed', body.message ?? 'The extraction engine rejected the files.');
+      throw new ExtractionRejected(
+        body.code ?? 'extraction_failed',
+        body.message ?? 'The extraction engine rejected the files.',
+      );
     }
     this.logger.warn(`extraction engine answered ${response.status}`);
-    throw new ExtractionUnavailable(`The extraction engine answered ${response.status}${body.detail ? `: ${body.detail}` : ''}.`, [502, 503, 504].includes(response.status));
+    throw new ExtractionUnavailable(
+      `The extraction engine answered ${response.status}${body.detail ? `: ${body.detail}` : ''}.`,
+      [502, 503, 504].includes(response.status),
+    );
   }
 }

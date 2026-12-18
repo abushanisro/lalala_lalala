@@ -5,7 +5,7 @@ import { BACKOFF_CAP_MS, pollDelay } from '@/lib/api/poll-backoff';
 describe('pollDelay', () => {
   it('polls at the normal rate while answers are good', () => {
     expect(pollDelay(2000, false, 0)).toBe(2000);
-    expect(pollDelay(2000, false, 7)).toBe(2000); // old failures do not matter once the last answer was good
+    expect(pollDelay(2000, false, 7)).toBe(2000);
   });
 
   it('doubles the wait with each failure in a row while the last answer failed', () => {

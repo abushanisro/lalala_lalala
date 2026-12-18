@@ -1,7 +1,5 @@
 import { test, expect } from '@playwright/test';
 
-// Phase 8 (migration 897): the Raw Materials page filters by material class.
-// Read-only: it only filters the list.
 test('Phase 8: filtering by Ferrous lists only Ferrous materials', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));

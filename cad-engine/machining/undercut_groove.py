@@ -1,47 +1,34 @@
-"""
-Undercut (dovetail) grooves, read from the model.
-
-A groove whose walls lean in over its floor (an O-ring's dovetail seal groove, a dovetail slideway) is its own feature: its walls face
-away from the tool that cuts it, and the small fillet at a wall's foot is that cutter's corner radius, not an inside corner of the
-part. It is the reference catalogue's "Finish Dovetail Milling//Slot": a Slot, variant dovetail (machining_feature_recognizer.py), cut
-by a dovetail mill (cam/undercut_groove.py).
-
-Read from the faces alone, for a tool direction: a wall faces away from the tool by one lean all along its foot, stands on a floor that
-faces the tool, and reaches up to a face that faces the tool too (the face the groove is cut into). Nothing is taken from names or sizes.
-"""
 import math
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 
-# A wall is undercut when it faces away from the tool by more than a draft's error and is not a ceiling: its normal along the tool's
-# direction between these (3 to 80 degrees of lean).
 LEAN_SIN_MIN, LEAN_SIN_MAX = 0.05, 0.985
-FACING = 0.995              # a floor or the face the groove is cut into: its normal along the tool's direction
-LEAN_SAME = 0.02            # a wall's lean is one all along its foot: its normal along the tool's direction, to this
-SAMPLE_MM = 2.0             # a point every so far along a wall
-OFF_THE_WALL = 1e-5         # a width is measured from this far off the wall it starts at, mm
+FACING = 0.995
+LEAN_SAME = 0.02
+SAMPLE_MM = 2.0
+OFF_THE_WALL = 1e-5
 
 
-FOOT_FILLET_MAX_MM = 6.35   # the fillet at a wall's foot is the cutter's corner radius: no wider than an edge tool's round
-SAME_DIRECTION = 0.9995     # two faces' normals are one tool direction (within 1.8 degrees)
+FOOT_FILLET_MAX_MM = 6.35
+SAME_DIRECTION = 0.9995
 
 
 @dataclass
 class Groove:
-    direction: np.ndarray               # the tool's direction (unit, model): from the part towards the tool
-    faces: List[int]                    # its walls, and the fillets at their feet: the model's faces, in the order an explorer visits them
-    floors: List[int]                   # its own floor (the faces between two walls' feet); none for a groove open on one side
-    lean_deg: float                     # how far its walls lean in from the tool's direction, degrees
-    depth: float                        # floor to mouth, mm
-    undercut: float                     # how far a wall's top stands in over its foot, mm
-    mouth: float                        # the opening between the walls' tops (inf: open on one side)
-    floor_width: float                  # between the walls' feet, where they meet their fillets (inf: open on one side)
-    entry: float                        # the widest way in: the mouth, or a hole on the groove
-    entry_point: Optional[np.ndarray]   # that hole's centre at the floor's level (None: through the mouth)
-    feet: List[np.ndarray] = field(default_factory=list)       # each wall's foot at the floor's level, a polyline (n x 3, model)
-    into: List[np.ndarray] = field(default_factory=list)       # and, at each of its points, the unit direction from the wall into the groove
+    direction: np.ndarray
+    faces: List[int]
+    floors: List[int]
+    lean_deg: float
+    depth: float
+    undercut: float
+    mouth: float
+    floor_width: float
+    entry: float
+    entry_point: Optional[np.ndarray]
+    feet: List[np.ndarray] = field(default_factory=list)
+    into: List[np.ndarray] = field(default_factory=list)
 
     @property
     def length(self) -> float:
@@ -49,7 +36,6 @@ class Groove:
 
 
 class ModelFaces:
-    """The model's faces as the grooves are read off them: each face once, its neighbours across each edge, a ray through the part."""
 
     def __init__(self, shape: Any):
         from OCC.Core.TopAbs import TopAbs_EDGE, TopAbs_FACE  # type: ignore
@@ -68,7 +54,6 @@ class ModelFaces:
         return topods.Face(self.faces.FindKey(i))
 
     def edges(self, i: int) -> List[Tuple[Any, List[int]]]:
-        """A face's edges, each with the other faces on it."""
         from OCC.Core.TopAbs import TopAbs_EDGE  # type: ignore
         from OCC.Core.TopExp import TopExp_Explorer  # type: ignore
         from OCC.Core.TopTools import TopTools_ListIteratorOfListOfShape  # type: ignore
@@ -94,7 +79,6 @@ class ModelFaces:
         return sorted({j for _e, others in self.edges(i) for j in others})
 
     def kind(self, i: int) -> Dict[str, Any]:
-        """A face's surface, once: {type, normal (outward, at its middle), points (its vertices), and by type its axis, radius, lean}."""
         if i in self._kinds:
             return self._kinds[i]
         from OCC.Core.BRep import BRep_Tool  # type: ignore
@@ -141,7 +125,6 @@ class ModelFaces:
         return out
 
     def first_hit(self, start: np.ndarray, direction: np.ndarray, within: float) -> float:
-        """How far from `start` along `direction` the part's surface is first met (inf when not `within` mm)."""
         from OCC.Core.gp import gp_Dir, gp_Lin, gp_Pnt  # type: ignore
         if self._lines is None:
             from OCC.Core.IntCurvesFace import IntCurvesFace_ShapeIntersector  # type: ignore
@@ -154,7 +137,6 @@ class ModelFaces:
 
 
 def _along_edge(edge: Any, face: Any) -> Tuple[np.ndarray, np.ndarray]:
-    """An edge of a face sampled every SAMPLE_MM (its two ends at least): the points, and the face's outward normal at each."""
     from OCC.Core.BRepAdaptor import BRepAdaptor_Curve, BRepAdaptor_Curve2d, BRepAdaptor_Surface  # type: ignore
     from OCC.Core.GCPnts import GCPnts_AbscissaPoint  # type: ignore
     from OCC.Core.gp import gp_Pnt, gp_Vec  # type: ignore
@@ -176,12 +158,6 @@ def _along_edge(edge: Any, face: Any) -> Tuple[np.ndarray, np.ndarray]:
 
 
 def find_undercut_grooves(shape: Any, directions: Sequence[np.ndarray], blend_max: float = FOOT_FILLET_MAX_MM) -> List[Groove]:
-    """
-    The undercut grooves a tool along one of `directions` makes (unit, model, from the part towards the tool). A wall of one faces
-    away from the tool by one lean all along its foot (LEAN_SIN_MIN to LEAN_SIN_MAX: a plane, or round a corner a cone or the spline a
-    CAD system draws for one), stands on a floor facing the tool and reaches up to a face facing the tool (the one the groove is cut
-    into), each met directly or through a fillet of at most `blend_max`. Walls that share a floor, a fillet or a hole are one groove.
-    """
     model = ModelFaces(shape)
     count = model.faces.Size()
     grooves: List[Groove] = []
@@ -206,11 +182,9 @@ def find_undercut_grooves(shape: Any, directions: Sequence[np.ndarray], blend_ma
             k = model.kind(i)
             lean_sin = -float(np.dot(k["normal"], d))
             if k["type"] in ("cylinder", "torus") or not (LEAN_SIN_MIN < lean_sin < LEAN_SIN_MAX) or len(k["points"]) == 0:
-                continue        # a fillet or a round; a face that looks at the tool, or is a ceiling
+                continue
             lo, hi = float(level(k["points"]).min()), float(level(k["points"]).max())
-            # The faces facing the tool that the wall meets, directly or across one blend: below its foot a floor, above its top the
-            # face the groove is cut into.
-            below: Dict[int, int] = {}      # the floor -> the face at the wall's foot (the floor itself, or the fillet between)
+            below: Dict[int, int] = {}
             above: List[int] = []
             beside = model.neighbours(i)
             for j in beside:
@@ -221,15 +195,13 @@ def find_undercut_grooves(shape: Any, directions: Sequence[np.ndarray], blend_ma
                     elif at >= hi - 1e-6:
                         above.append(f)
             if not below or not above:
-                continue        # it stands on no floor, or reaches no face the groove is cut into: the underside of a chamfer or a step
+                continue
             floor = min(float(level(model.kind(f)["points"]).mean()) for f in below)
             top = max(float(level(model.kind(f)["points"]).mean()) for f in above)
-            # What it touches, the face the groove is cut into apart (every groove of that face touches it).
             touches = (set(beside) | set(below) | {n for j in beside if blend(j) for n in model.neighbours(j)}) - set(above)
             walls[i] = {"lean_sin": lean_sin, "floor": floor, "top": top, "wall_top": hi, "feet": set(below.values()),
                         "floors": set(below), "touches": touches}
 
-        # Walls of one groove: joined by a floor, a fillet, an edge round or a hole between them.
         group = {i: i for i in walls}
 
         def root(i: int) -> int:
@@ -260,14 +232,12 @@ def find_undercut_grooves(shape: Any, directions: Sequence[np.ndarray], blend_ma
                         continue
                     pts, normals = _along_edge(edge, model.face(i))
                     if np.abs(normals @ d + w["lean_sin"]).max() > LEAN_SAME:
-                        continue        # the lean changes along it: a free-form face, not a groove's wall
-                    h = normals - np.outer(normals @ d, d)      # across the wall, into the groove
+                        continue
+                    h = normals - np.outer(normals @ d, d)
                     h = h / np.linalg.norm(h, axis=1)[:, None]
                     foot = pts - np.outer(level(pts) - floor, d)
                     feet.append(foot)
                     into.append(h)
-                    # The groove's width across from the middle of the wall, at its foot (this edge, above the fillet: under it
-                    # is material) and at its top, and how far the top stands in over the foot.
                     m = len(pts) // 2
                     rise = w["wall_top"] - float(level(pts[m]))
                     lean = rise * w["lean_sin"] / math.sqrt(1.0 - w["lean_sin"] ** 2)
@@ -277,7 +247,6 @@ def find_undercut_grooves(shape: Any, directions: Sequence[np.ndarray], blend_ma
                     mouth = min(mouth, model.first_hit(pts[m] + d * (rise - OFF_THE_WALL) + h[m] * (lean + OFF_THE_WALL), h[m], reach))
             if not feet:
                 continue
-            # A way in wider than the mouth: a hole along the tool's direction drawn on the groove.
             entry, entry_point = mouth, None
             for i in members:
                 for j in walls[i]["touches"] | {n for f in walls[i]["floors"] for n in model.neighbours(f)}:
@@ -286,7 +255,6 @@ def find_undercut_grooves(shape: Any, directions: Sequence[np.ndarray], blend_ma
                             and 2.0 * k["radius"] > entry):
                         entry = 2.0 * k["radius"]
                         entry_point = k["origin"] - d * (float(np.dot(k["origin"], d)) - floor)
-            # Its own floor: what lies between two walls' feet. A groove open on one side stands on a face that is not the groove's.
             floors = {f for i in members for f in walls[i]["floors"]} if math.isfinite(floor_width) else set()
             lean = math.degrees(math.asin(max(walls[i]["lean_sin"] for i in members)))
             grooves.append(Groove(d, sorted(j - 1 for j in faces), sorted(j - 1 for j in floors), lean, depth, undercut, mouth, floor_width,
@@ -295,7 +263,6 @@ def find_undercut_grooves(shape: Any, directions: Sequence[np.ndarray], blend_ma
 
 
 def floor_directions(shape: Any) -> List[np.ndarray]:
-    """The directions a groove's floor can face: the outward normal of each plane of the model, each direction once."""
     model = ModelFaces(shape)
     out: List[np.ndarray] = []
     for i in range(1, model.faces.Size() + 1):

@@ -1,19 +1,3 @@
-/**
- * Writes migration 1137 (the machining workbook's cutting data) from memory/machining/workbook/*.csv:
- *   node scripts/generate-machining-workbook-reference-migration.js
- *
- * The user's workbook memory/Machining - Calculator Database (1).xlsx times every cutting operation the same way: spindle speed from a
- * cutting speed, passes, the cut length plus an approach allowance over the feed, rounded up to whole seconds per use. Its cutting
- * speeds and feeds are tables on the sheets (extracted by scripts/extract-machining-workbook-tables.js) and pictures pasted into them
- * (the Uddeholm Corrax tables, written by hand with their source). Each CSV is staged whole as one lookup_table row of
- * machining_reference_data, the shape MachiningLookupService.loadTable reads.
- *
- * A table added after 1137 was applied names its own migration (LATER below): 1137 never changes once applied, and the later table
- * ships in a file of its own, written by this same script from the same folder.
- *
- * MACHINING_WORKBOOK_MEMORY / MACHINING_WORKBOOK_OUT: another copy of memory/ to read and a folder to write to (to check that another
- * copy of the reference data, CI's, writes the committed files byte for byte).
- */
 const { writeFileSync } = require('fs');
 const { join } = require('path');
 const { readCsv } = require('../migrations/scripts/lib/memory-machine-seed.js');
@@ -23,22 +7,104 @@ const DIR = 'machining/workbook';
 const MIGRATIONS = process.env.MACHINING_WORKBOOK_OUT ?? join(__dirname, '../migrations');
 const OUT = join(MIGRATIONS, '1137_machining_workbook_cutting_data.sql');
 
-// Each table, where in the workbook it comes from, and the columns every row must fill.
 const TABLES = [
-  { key: 'tblTurningConditions', from: 'Turning!A27:F59 "Turning cutting conditions"', required: ['WorkGroup', 'ToolMaterial', 'DepthMinMm', 'DepthMaxMm', 'FeedMinMmPerRev', 'FeedMaxMmPerRev', 'SpeedMinMPerMin', 'SpeedMaxMPerMin'] },
-  { key: 'tblDrillReamData', from: 'Reaming!J1:U61 (drilling and reaming speed, feed per hole diameter band)', required: ['WorkMaterial', 'Operation', 'SpeedMinMPerMin', 'SpeedMaxMPerMin', 'DiameterMinMm', 'DiameterMaxMm', 'FeedMmPerRev'] },
-  { key: 'tblHssHoleSpeeds', from: 'Tapping!A33:D58 (HSS drilling, reaming and tapping speed)', required: ['WorkGroup', 'Operation', 'SpeedMinMPerMin', 'SpeedMaxMPerMin'] },
-  { key: 'tblBoringFeed', from: 'Boring!K26:L49 (boring feed per hole diameter band)', required: ['DiameterMinMm', 'FeedMinMmPerRev', 'FeedMaxMmPerRev'] },
-  { key: 'tblMillingConditions', from: 'End Milling and Sawing!O8:Q61 (milling speed and feed per tooth)', required: ['WorkMaterial', 'SpeedMinMPerMin', 'SpeedMaxMPerMin', 'FeedPerToothMinMm', 'FeedPerToothMaxMm'] },
-  { key: 'tblCorraxCutData', from: 'Uddeholm Corrax turning, drilling and end milling tables (pictures in the Facing, Step Drilling, Plunge and Slot Milling sheets)', required: ['Operation', 'ToolMaterial', 'SpeedMinMPerMin', 'SpeedMaxMPerMin', 'FeedMin', 'FeedMax', 'FeedUnit', 'Source'] },
-  { key: 'tblCuttingToolCost', from: 'Tool cost and tool life of each sheet, priced from the supplier pictures beside them', required: ['Tool', 'PriceInr', 'ToolLifeParts', 'WorkbookSheets', 'PriceSource'] },
-  { key: 'tblThermalCutFeed', from: 'Laser Cutting!H2:L32 / Plasma Cutting!H2:L32 (feed and kerf by machine and thickness)', required: ['Machine', 'ThicknessMm', 'FeedMmPerMin', 'KerfMm'] },
-  { key: 'tblSawCutRate', from: 'Laser Cutting!I33:K33 (band saw, 2500 sq. mm/min)', required: ['Machine', 'AreaRateMm2PerMin'] },
-  { key: 'tblCuttingMaterialGroup', from: "the engine's material classes mapped to each table's own material names", required: ['MaterialClass', 'DrillReamMaterial', 'MillingMaterial', 'CorraxData'] },
   {
-    key: 'tblBallNoseCutData', migration: 1154,
+    key: 'tblTurningConditions',
+    from: 'Turning!A27:F59 "Turning cutting conditions"',
+    required: [
+      'WorkGroup',
+      'ToolMaterial',
+      'DepthMinMm',
+      'DepthMaxMm',
+      'FeedMinMmPerRev',
+      'FeedMaxMmPerRev',
+      'SpeedMinMPerMin',
+      'SpeedMaxMPerMin',
+    ],
+  },
+  {
+    key: 'tblDrillReamData',
+    from: 'Reaming!J1:U61 (drilling and reaming speed, feed per hole diameter band)',
+    required: [
+      'WorkMaterial',
+      'Operation',
+      'SpeedMinMPerMin',
+      'SpeedMaxMPerMin',
+      'DiameterMinMm',
+      'DiameterMaxMm',
+      'FeedMmPerRev',
+    ],
+  },
+  {
+    key: 'tblHssHoleSpeeds',
+    from: 'Tapping!A33:D58 (HSS drilling, reaming and tapping speed)',
+    required: ['WorkGroup', 'Operation', 'SpeedMinMPerMin', 'SpeedMaxMPerMin'],
+  },
+  {
+    key: 'tblBoringFeed',
+    from: 'Boring!K26:L49 (boring feed per hole diameter band)',
+    required: ['DiameterMinMm', 'FeedMinMmPerRev', 'FeedMaxMmPerRev'],
+  },
+  {
+    key: 'tblMillingConditions',
+    from: 'End Milling and Sawing!O8:Q61 (milling speed and feed per tooth)',
+    required: [
+      'WorkMaterial',
+      'SpeedMinMPerMin',
+      'SpeedMaxMPerMin',
+      'FeedPerToothMinMm',
+      'FeedPerToothMaxMm',
+    ],
+  },
+  {
+    key: 'tblCorraxCutData',
+    from: 'Uddeholm Corrax turning, drilling and end milling tables (pictures in the Facing, Step Drilling, Plunge and Slot Milling sheets)',
+    required: [
+      'Operation',
+      'ToolMaterial',
+      'SpeedMinMPerMin',
+      'SpeedMaxMPerMin',
+      'FeedMin',
+      'FeedMax',
+      'FeedUnit',
+      'Source',
+    ],
+  },
+  {
+    key: 'tblCuttingToolCost',
+    from: 'Tool cost and tool life of each sheet, priced from the supplier pictures beside them',
+    required: ['Tool', 'PriceInr', 'ToolLifeParts', 'WorkbookSheets', 'PriceSource'],
+  },
+  {
+    key: 'tblThermalCutFeed',
+    from: 'Laser Cutting!H2:L32 / Plasma Cutting!H2:L32 (feed and kerf by machine and thickness)',
+    required: ['Machine', 'ThicknessMm', 'FeedMmPerMin', 'KerfMm'],
+  },
+  {
+    key: 'tblSawCutRate',
+    from: 'Laser Cutting!I33:K33 (band saw, 2500 sq. mm/min)',
+    required: ['Machine', 'AreaRateMm2PerMin'],
+  },
+  {
+    key: 'tblCuttingMaterialGroup',
+    from: "the engine's material classes mapped to each table's own material names",
+    required: ['MaterialClass', 'DrillReamMaterial', 'MillingMaterial', 'CorraxData'],
+  },
+  {
+    key: 'tblBallNoseCutData',
+    migration: 1154,
     from: 'Haas Tooling ball nose end mill speeds and feeds, one row per published diameter with its URL',
-    required: ['MillingMaterial', 'Teeth', 'ToolDiameterMm', 'DiameterMinMm', 'DiameterMaxMm', 'SpeedMPerMin', 'FeedPerToothMm', 'HaasRow', 'Source'],
+    required: [
+      'MillingMaterial',
+      'Teeth',
+      'ToolDiameterMm',
+      'DiameterMinMm',
+      'DiameterMaxMm',
+      'SpeedMPerMin',
+      'FeedPerToothMm',
+      'HaasRow',
+      'Source',
+    ],
   },
 ];
 
@@ -47,13 +113,13 @@ const tables = TABLES.map((t) => {
   if (rows.length === 0) throw new Error(`${t.key}: no rows`);
   rows.forEach((r, i) => {
     const missing = t.required.filter((c) => r[c] == null);
-    if (missing.length) throw new Error(`${t.key} row ${i + 2}: ${missing.join(', ')} empty`);
+    if (missing.length)
+      throw new Error(`${t.key} row ${i + 2}: ${missing.join(', ')} empty`);
   });
   return { ...t, rows };
 });
 const byKey = Object.fromEntries(tables.map((t) => [t.key, t.rows]));
 
-// The material map names rows of the other tables: each name must be there, or the lookup would silently find nothing.
 const names = (key, column) => new Set(byKey[key].map((r) => r[column]));
 const checks = [
   ['TurningGroup', 'tblTurningConditions', 'WorkGroup'],
@@ -63,36 +129,48 @@ const checks = [
 ];
 for (const m of byKey.tblCuttingMaterialGroup) {
   for (const [column, key, target] of checks) {
-    if (m[column] != null && !names(key, target).has(m[column])) throw new Error(`tblCuttingMaterialGroup ${m.MaterialClass}: ${column} "${m[column]}" is not a ${key} ${target}`);
+    if (m[column] != null && !names(key, target).has(m[column]))
+      throw new Error(
+        `tblCuttingMaterialGroup ${m.MaterialClass}: ${column} "${m[column]}" is not a ${key} ${target}`,
+      );
   }
 }
-// The ball nose rows are found by the material's milling name (tblCuttingMaterialGroup MillingMaterial): each must be one of those names,
-// with a source URL, and each material's diameter bands must run on from one another (each row from its own diameter to 0.001 mm under the
-// next row's, so a ball the CAD states to 0.001 mm reads the row of its own published size; the first from 0, the last ending at its own).
 const millingNames = names('tblCuttingMaterialGroup', 'MillingMaterial');
 const ballNose = new Map();
 for (const r of byKey.tblBallNoseCutData) {
-  if (!millingNames.has(r.MillingMaterial)) throw new Error(`tblBallNoseCutData: "${r.MillingMaterial}" is no tblCuttingMaterialGroup MillingMaterial`);
-  if (!/^https:[/][/]/.test(r.Source)) throw new Error(`tblBallNoseCutData ${r.MillingMaterial} ${r.ToolDiameterMm} mm: Source is not a URL`);
+  if (!millingNames.has(r.MillingMaterial))
+    throw new Error(
+      `tblBallNoseCutData: "${r.MillingMaterial}" is no tblCuttingMaterialGroup MillingMaterial`,
+    );
+  if (!/^https:[/][/]/.test(r.Source))
+    throw new Error(
+      `tblBallNoseCutData ${r.MillingMaterial} ${r.ToolDiameterMm} mm: Source is not a URL`,
+    );
   ballNose.set(r.MillingMaterial, [...(ballNose.get(r.MillingMaterial) ?? []), r]);
 }
 for (const [material, rows] of ballNose) {
   rows.forEach((r, i) => {
     const min = i === 0 ? 0 : r.ToolDiameterMm;
-    const max = i === rows.length - 1 ? r.ToolDiameterMm : Math.round((rows[i + 1].ToolDiameterMm - 0.001) * 1e6) / 1e6;
+    const max =
+      i === rows.length - 1
+        ? r.ToolDiameterMm
+        : Math.round((rows[i + 1].ToolDiameterMm - 0.001) * 1e6) / 1e6;
     if (r.DiameterMinMm !== min || r.DiameterMaxMm !== max) {
-      throw new Error(`tblBallNoseCutData ${material} ${r.ToolDiameterMm} mm: band ${r.DiameterMinMm}-${r.DiameterMaxMm} does not run on from its neighbours`);
+      throw new Error(
+        `tblBallNoseCutData ${material} ${r.ToolDiameterMm} mm: band ${r.DiameterMinMm}-${r.DiameterMaxMm} does not run on from its neighbours`,
+      );
     }
   });
 }
 
-const insert = (t) => `INSERT INTO machining_reference_data (category, source_region, source_version, key, value, notes, raw)
+const insert = (
+  t,
+) => `INSERT INTO machining_reference_data (category, source_region, source_version, key, value, notes, raw)
 VALUES ('lookup_table', 'USA', '2026-03', '${t.key}', '${t.rows.length}',
   $str$Machining workbook: ${t.from}$str$,
   $jsonb$${JSON.stringify(t.rows)}$jsonb$::jsonb)
 ON CONFLICT (category, source_region, source_version, key) DO UPDATE SET value = EXCLUDED.value, notes = EXCLUDED.notes, raw = EXCLUDED.raw;`;
 
-// 1137 holds the tables that have no later migration of their own.
 const first = tables.filter((t) => t.migration == null);
 
 const sql = `-- ============================================================================
@@ -128,9 +206,10 @@ END $workbook_check$;
 `;
 
 writeFileSync(OUT, sql);
-console.log(`wrote ${OUT} (${first.length} tables, ${first.reduce((n, t) => n + t.rows.length, 0)} rows)`);
+console.log(
+  `wrote ${OUT} (${first.length} tables, ${first.reduce((n, t) => n + t.rows.length, 0)} rows)`,
+);
 
-// The tables added after 1137, each in the migration it names.
 const LATER = {
   1154: {
     file: '1154_machining_ball_nose_cut_data.sql',
@@ -181,5 +260,7 @@ BEGIN
 END $workbook_check$;
 `;
   writeFileSync(join(MIGRATIONS, file), later);
-  console.log(`wrote ${file} (${own.length} tables, ${own.reduce((k, t) => k + t.rows.length, 0)} rows)`);
+  console.log(
+    `wrote ${file} (${own.length} tables, ${own.reduce((k, t) => k + t.rows.length, 0)} rows)`,
+  );
 }

@@ -1,9 +1,3 @@
-"""
-Hole recognition on synthetic parts with known answers: a hole is one feature however many faces carry its wall, a partial arc is not a hole, a
-counterbore is one multi-step hole, blind and through are told apart, and two holes in line on one axis stay two.
-
-Run: docker compose -f docker-compose.dev.yml --profile test run --rm tests pytest test/test_plastic_recognition_holes.py
-"""
 import math
 
 import pytest
@@ -51,7 +45,7 @@ def test_a_through_hole_is_one_through_hole():
 
 
 def test_a_blind_hole_is_blind_and_its_depth_to_diameter_is_measured():
-    out = holes_of(cut(box(100, 60, 10), cyl((50, 30, 3), Z, 2, 8)))  # 7 mm deep from the top face, flat bottom
+    out = holes_of(cut(box(100, 60, 10), cyl((50, 30, 3), Z, 2, 8)))
     h = out["holes"][0]
     assert h["variant"] == "blind"
     assert h["depth_mm"] == pytest.approx(7.0, abs=0.1)
@@ -79,17 +73,17 @@ def _rotated_half(at, radius, length):
 
 
 def test_a_counterbored_hole_is_one_multi_step_hole_with_both_steps():
-    out = holes_of(cut(box(100, 60, 10), cyl((50, 30, -1), Z, 2.5, 12), cyl((50, 30, 6), Z, 5, 5)))  # 5 mm bore, 9 mm counterbore 4 mm deep
+    out = holes_of(cut(box(100, 60, 10), cyl((50, 30, -1), Z, 2.5, 12), cyl((50, 30, 6), Z, 5, 5)))
     assert len(out["holes"]) == 1
     h = out["holes"][0]
     assert h["feature_type"] == "MultiStepHole"
     assert h["variant"] == "through"
     assert sorted(s["diameter_mm"] for s in h["steps"]) == pytest.approx([5.0, 10.0], abs=0.1)
-    assert h["diameter_mm"] == pytest.approx(5.0, abs=0.05)  # the controlling (smallest) diameter
+    assert h["diameter_mm"] == pytest.approx(5.0, abs=0.05)
 
 
 def test_a_countersunk_hole_stays_a_simple_hole_with_its_cone_listed_as_a_step():
-    cone = BRepPrimAPI_MakeCone(gp_Ax2(gp_Pnt(50, 30, 7), gp_Dir(*Z)), 2.5, 5.0, 3.0).Shape()  # 90 deg countersink flaring to the top face
+    cone = BRepPrimAPI_MakeCone(gp_Ax2(gp_Pnt(50, 30, 7), gp_Dir(*Z)), 2.5, 5.0, 3.0).Shape()
     out = holes_of(cut(box(100, 60, 10), cyl((50, 30, -1), Z, 2.5, 12), cone))
     assert len(out["holes"]) == 1
     h = out["holes"][0]
@@ -105,7 +99,6 @@ def test_a_hole_in_a_side_wall_reports_its_angle_to_the_pull():
 
 
 def test_two_holes_in_line_on_one_axis_stay_two_holes():
-    # Blind holes from both ends of a plate along X: same axis line, same radius, a solid web between them.
     out = holes_of(cut(box(100, 60, 20), cyl((-1, 30, 10), (1, 0, 0), 3, 21), cyl((101, 30, 10), (-1, 0, 0), 3, 21)), pull=Z)
     assert len(out["holes"]) == 2
     assert all(h["variant"] == "blind" for h in out["holes"])
@@ -124,7 +117,7 @@ def test_a_rounded_corner_is_an_arc_not_a_hole():
     for e in edges:
         a, b = BRep_Tool.Curve(e)[0], None
         p = BRep_Tool.Pnt(topods.Vertex(_first_vertex(e)))
-        if abs(p.X()) < 1e-6 and abs(p.Y()) < 1e-6:  # the vertical edge at the origin corner
+        if abs(p.X()) < 1e-6 and abs(p.Y()) < 1e-6:
             fillet.Add(4.0, e)
             break
     rounded = fillet.Shape()

@@ -1,15 +1,3 @@
-/**
- * Circuit Breaker Pattern Implementation
- *
- * Prevents cascade failures by tracking error rates and temporarily
- * blocking requests to failing services, allowing them time to recover.
- *
- * States:
- * - CLOSED: Normal operation, requests pass through
- * - OPEN: Service is failing, requests are blocked
- * - HALF_OPEN: Testing if service has recovered
- */
-
 export enum CircuitBreakerState {
   CLOSED = 'CLOSED',
   OPEN = 'OPEN',
@@ -17,10 +5,10 @@ export enum CircuitBreakerState {
 }
 
 export interface CircuitBreakerOptions {
-  failureThreshold: number; // Number of failures before opening circuit
-  successThreshold: number; // Number of successes in HALF_OPEN to close circuit
-  timeout: number; // Time to wait before attempting HALF_OPEN (ms)
-  rollingWindowSize: number; // Number of recent requests to consider
+  failureThreshold: number;
+  successThreshold: number;
+  timeout: number;
+  rollingWindowSize: number;
 }
 
 export interface CircuitBreakerMetrics {
@@ -33,27 +21,20 @@ export interface CircuitBreakerMetrics {
   rejectedRequests: number;
 }
 
-/**
- * Circuit Breaker for protecting against cascade failures
- */
 export class CircuitBreaker {
   private state: CircuitBreakerState = CircuitBreakerState.CLOSED;
   private failures: number = 0;
   private successes: number = 0;
   private lastFailureTime: number | null = null;
   private nextAttemptTime: number | null = null;
-  private recentResults: boolean[] = []; // true = success, false = failure
+  private recentResults: boolean[] = [];
   private totalRequests: number = 0;
   private rejectedRequests: number = 0;
 
   constructor(private options: CircuitBreakerOptions) {}
 
-  /**
-   * Execute a function with circuit breaker protection
-   */
   async execute<T>(fn: () => Promise<T>): Promise<T> {
     if (this.state === CircuitBreakerState.OPEN) {
-      // Check if enough time has passed to try HALF_OPEN
       if (Date.now() >= (this.nextAttemptTime || 0)) {
         this.state = CircuitBreakerState.HALF_OPEN;
         this.successes = 0;
@@ -73,48 +54,39 @@ export class CircuitBreaker {
       this.onSuccess();
       return result;
     } catch (error) {
-      // Only count infrastructure failures, not business logic errors
       if (this.isInfrastructureFailure(error)) {
         this.onFailure();
       } else {
-        this.onSuccess(); // Client errors don't count as failures
+        this.onSuccess();
       }
       throw error;
     }
   }
 
-  /**
-   * Determine if an error represents infrastructure failure vs business logic
-   * Infrastructure failures: Network errors, 5xx server errors, timeouts
-   * Business logic: 4xx client errors, auth failures, validation errors
-   */
   private isInfrastructureFailure(error: any): boolean {
-    // Network errors (DNS, connection refused, etc.)
-    if (error instanceof TypeError && String(error.message || '').includes('Failed to fetch')) {
+    if (
+      error instanceof TypeError &&
+      String(error.message || '').includes('Failed to fetch')
+    ) {
       return true;
     }
-    
-    // Timeout errors
+
     if (error instanceof DOMException && error.name === 'AbortError') {
       return true;
     }
-    
-    // Check for ApiError with status codes
+
     if (error?.statusCode) {
       const statusCode = error.statusCode;
-      
-      // 5xx server errors are infrastructure failures
+
       if (statusCode >= 500 && statusCode < 600) {
         return true;
       }
-      
-      // 4xx client errors are business logic, not infrastructure
+
       if (statusCode >= 400 && statusCode < 500) {
         return false;
       }
     }
-    
-    // Default to infrastructure failure for unknown errors
+
     return true;
   }
 
@@ -138,7 +110,6 @@ export class CircuitBreaker {
     this.successes = 0;
 
     if (this.state === CircuitBreakerState.HALF_OPEN) {
-      // If a single request fails in HALF_OPEN, go back to OPEN
       this.open();
     } else if (this.failures >= this.options.failureThreshold) {
       this.open();
@@ -158,10 +129,6 @@ export class CircuitBreaker {
     this.nextAttemptTime = null;
   }
 
-  /**
-   * Reset circuit breaker when health check confirms backend is healthy
-   * Only call this when you have confirmed the backend is operational
-   */
   resetOnHealthy(): void {
     if (this.state === CircuitBreakerState.OPEN) {
       this.reset();
@@ -175,9 +142,6 @@ export class CircuitBreaker {
     }
   }
 
-  /**
-   * Get current circuit breaker metrics
-   */
   getMetrics(): CircuitBreakerMetrics {
     return {
       state: this.state,
@@ -190,18 +154,12 @@ export class CircuitBreaker {
     };
   }
 
-  /**
-   * Get current failure rate from rolling window
-   */
   getFailureRate(): number {
     if (this.recentResults.length === 0) return 0;
     const failures = this.recentResults.filter((r) => !r).length;
     return failures / this.recentResults.length;
   }
 
-  /**
-   * Manually reset the circuit breaker
-   */
   forceReset(): void {
     this.reset();
     this.recentResults = [];
@@ -209,17 +167,11 @@ export class CircuitBreaker {
     this.rejectedRequests = 0;
   }
 
-  /**
-   * Get current state
-   */
   getState(): CircuitBreakerState {
     return this.state;
   }
 }
 
-/**
- * Error thrown when circuit breaker blocks a request
- */
 export class CircuitBreakerError extends Error {
   constructor(
     message: string,

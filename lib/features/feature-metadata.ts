@@ -1,4 +1,10 @@
-import type { DFMWarning, DFMSeverity, HoleGroup, HoleGroupLocation, FeatureNodeV2 } from '@/lib/types/manufacturing';
+import type {
+  DFMWarning,
+  DFMSeverity,
+  HoleGroup,
+  HoleGroupLocation,
+  FeatureNodeV2,
+} from '@/lib/types/manufacturing';
 
 export interface FeatureMetadata {
   label: string;
@@ -6,7 +12,6 @@ export interface FeatureMetadata {
   process: string;
   dimensions: { label: string; value: string }[];
   location?: HoleGroupLocation;
-  /** Per-instance occurrence data from Feature Graph v2. Takes precedence over location for display. */
   v2Feature?: FeatureNodeV2;
   whyItMatters: string;
   risks: string[];
@@ -17,20 +22,21 @@ export function severityClass(s: DFMSeverity): string {
   return s === 'critical'
     ? 'bg-red-500/10 text-red-400'
     : s === 'warning'
-    ? 'bg-yellow-500/10 text-yellow-400'
-    : 'bg-blue-500/10 text-blue-400';
+      ? 'bg-yellow-500/10 text-yellow-400'
+      : 'bg-blue-500/10 text-blue-400';
 }
 
-// Categories semantically linked to each feature type — used as fallback when
-// the CAD engine hasn't populated featureRef on individual warnings.
 export const BEND_DFM_CATEGORIES = new Set(['sharp_corner', 'fillet', 'thin_wall']);
 
 export const HOLE_DFM_CATEGORIES = new Set(['deep_pocket', 'undercut']);
 
-export function matchWarnings(warnings: DFMWarning[], featureId: string | undefined, fallbackCategories: Set<string>): DFMWarning[] {
+export function matchWarnings(
+  warnings: DFMWarning[],
+  featureId: string | undefined,
+  fallbackCategories: Set<string>,
+): DFMWarning[] {
   const byRef = featureId ? warnings.filter((w) => w.featureRef === featureId) : [];
   if (byRef.length > 0) return byRef;
-  // CAD engine didn't set featureRef — surface all category-relevant warnings
   return warnings.filter((w) => !w.featureRef && fallbackCategories.has(w.category));
 }
 

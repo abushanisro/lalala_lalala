@@ -1,7 +1,3 @@
-// Org-scoped tenancy Phase 2 (the internal plan):
-// proves create() writes organization_id from the resolved org context
-// instead of leaving it unset, mirroring the established mocked-dependency
-// pattern from mhr.service.spec.ts / bom-items.currency.spec.ts.
 import { BOMsService } from '../../../modules/boms/boms.service';
 import { type Logger } from '../../../common/logger/logger.service';
 import { type DatabaseService } from '../../../common/database/database.service';
@@ -28,7 +24,11 @@ describe('BOMsService.create', () => {
       getClient: jest.fn().mockReturnValue(client),
     } as unknown as DatabaseService;
 
-    const service = new BOMsService(databaseService, { log: jest.fn(), error: jest.fn() } as unknown as Logger, {} as unknown as ExchangeRateService);
+    const service = new BOMsService(
+      databaseService,
+      { log: jest.fn(), error: jest.fn() } as unknown as Logger,
+      {} as unknown as ExchangeRateService,
+    );
 
     await service.create({ name: 'Test BOM' } as any, 'user-456', 'token', 'org-789');
 
@@ -57,10 +57,16 @@ describe('BOMsService.create', () => {
       getClient: jest.fn().mockReturnValue(client),
     } as unknown as DatabaseService;
 
-    const service = new BOMsService(databaseService, { log: jest.fn(), error: jest.fn() } as unknown as Logger, {} as unknown as ExchangeRateService);
+    const service = new BOMsService(
+      databaseService,
+      { log: jest.fn(), error: jest.fn() } as unknown as Logger,
+      {} as unknown as ExchangeRateService,
+    );
 
     await service.create({ name: 'Test BOM' } as any, 'user-456', 'token');
 
-    expect(insert).toHaveBeenCalledWith(expect.objectContaining({ organization_id: null }));
+    expect(insert).toHaveBeenCalledWith(
+      expect.objectContaining({ organization_id: null }),
+    );
   });
 });

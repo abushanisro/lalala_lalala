@@ -6,7 +6,13 @@ import { toast } from 'sonner';
 
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import {
   Package,
   Search,
@@ -23,9 +29,15 @@ import {
 } from '@/components/ui/icons';
 import { Input } from '@/components/ui/input';
 import { TableSkeleton } from '@/components/ui/loading-skeleton';
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table';
 import { useVendors } from '@/lib/api/hooks/useVendors';
-
 
 import { EditSupplierEvaluationDialog } from './EditSupplierEvaluationDialog';
 
@@ -41,23 +53,23 @@ export function SupplierEvaluationDashboard({
   evaluationGroups,
   isLoading = false,
   onNewEvaluation,
-  onSelectEvaluationGroup
+  onSelectEvaluationGroup,
 }: SupplierEvaluationDashboardProps) {
   const [searchTerm, setSearchTerm] = useState('');
-  const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'completed' | 'draft'>('all');
+  const [statusFilter, setStatusFilter] = useState<
+    'all' | 'active' | 'completed' | 'draft'
+  >('all');
   const [editDialogOpen, setEditDialogOpen] = useState(false);
   const [groupToEdit, setGroupToEdit] = useState<any>(null);
 
-  // Fetch vendors for OEM network statistics
   const vendorsQuery = useMemo(() => ({ status: 'active' as const, limit: 1000 }), []);
   const { data: vendorsData } = useVendors(vendorsQuery);
 
   const vendors = vendorsData?.vendors || [];
   const totalVendorsInDb = vendorsData?.total || vendors.length;
 
-  // Filter evaluation groups by search & status
   const filteredGroups = useMemo(() => {
-    return (evaluationGroups || []).filter(group => {
+    return (evaluationGroups || []).filter((group) => {
       const matchesSearch =
         group.name?.toLowerCase().includes(searchTerm.toLowerCase()) ||
         group.description?.toLowerCase().includes(searchTerm.toLowerCase());
@@ -67,20 +79,28 @@ export function SupplierEvaluationDashboard({
     });
   }, [evaluationGroups, searchTerm, statusFilter]);
 
-  // Aggregate stats
   const totalParts = useMemo(
-    () => (evaluationGroups || []).reduce((acc, group) => acc + (group.bomItemsCount || group.bomItems?.length || 0), 0),
-    [evaluationGroups]
+    () =>
+      (evaluationGroups || []).reduce(
+        (acc, group) => acc + (group.bomItemsCount || group.bomItems?.length || 0),
+        0,
+      ),
+    [evaluationGroups],
   );
 
   const totalProcesses = useMemo(
-    () => (evaluationGroups || []).reduce((acc, group) => acc + (group.processesCount || group.processes?.length || 0), 0),
-    [evaluationGroups]
+    () =>
+      (evaluationGroups || []).reduce(
+        (acc, group) => acc + (group.processesCount || group.processes?.length || 0),
+        0,
+      ),
+    [evaluationGroups],
   );
 
   const activeProgramsCount = useMemo(
-    () => (evaluationGroups || []).filter(g => (g.status || 'draft') === 'active').length,
-    [evaluationGroups]
+    () =>
+      (evaluationGroups || []).filter((g) => (g.status || 'draft') === 'active').length,
+    [evaluationGroups],
   );
 
   const kpis = [
@@ -90,14 +110,28 @@ export function SupplierEvaluationDashboard({
       value: (evaluationGroups || []).length,
       hint: activeProgramsCount > 0 ? `${activeProgramsCount} active` : undefined,
     },
-    { label: 'BOM Parts Under Audit', icon: Package, value: Number(totalParts), hint: 'parts' },
-    { label: 'OEM Vendor Network', icon: Factory, value: totalVendorsInDb, hint: 'suppliers' },
-    { label: 'Process Routes', icon: Wrench, value: Number(totalProcesses), hint: 'mapped' },
+    {
+      label: 'BOM Parts Under Audit',
+      icon: Package,
+      value: Number(totalParts),
+      hint: 'parts',
+    },
+    {
+      label: 'OEM Vendor Network',
+      icon: Factory,
+      value: totalVendorsInDb,
+      hint: 'suppliers',
+    },
+    {
+      label: 'Process Routes',
+      icon: Wrench,
+      value: Number(totalProcesses),
+      hint: 'mapped',
+    },
   ];
 
   return (
     <div className="space-y-6">
-      {/* KPI strip */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
         {kpis.map(({ label, icon: Icon, value, hint }) => (
           <Card key={label}>
@@ -105,9 +139,13 @@ export function SupplierEvaluationDashboard({
               <div className="min-w-0">
                 <p className="text-xs font-medium text-muted-foreground">{label}</p>
                 <p className="mt-1 flex items-baseline gap-2">
-                  <span className="text-2xl font-semibold tabular-nums tracking-tight">{value}</span>
+                  <span className="text-2xl font-semibold tabular-nums tracking-tight">
+                    {value}
+                  </span>
                   {hint && (
-                    <span className={`text-xs ${label === 'Evaluation Programs' ? 'font-medium text-success' : 'text-muted-foreground'}`}>
+                    <span
+                      className={`text-xs ${label === 'Evaluation Programs' ? 'font-medium text-success' : 'text-muted-foreground'}`}
+                    >
                       {hint}
                     </span>
                   )}
@@ -121,27 +159,37 @@ export function SupplierEvaluationDashboard({
         ))}
       </div>
 
-      {/* Toolbar: search, status filter, primary action */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
         <div className="relative w-full sm:max-w-sm">
-          <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+          <Search
+            className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
+            aria-hidden="true"
+          />
           <Input
             aria-label="Search evaluation programs"
             placeholder="Search programs by name or scope..."
             value={searchTerm}
-            onChange={(e) => { setSearchTerm(e.target.value); }}
+            onChange={(e) => {
+              setSearchTerm(e.target.value);
+            }}
             className="h-9 pl-9"
           />
         </div>
 
-        <div role="group" aria-label="Filter by status" className="flex items-center gap-1 overflow-x-auto rounded-md border bg-muted/40 p-0.5">
+        <div
+          role="group"
+          aria-label="Filter by status"
+          className="flex items-center gap-1 overflow-x-auto rounded-md border bg-muted/40 p-0.5"
+        >
           {(['all', 'active', 'completed', 'draft'] as const).map((status) => {
             const isActive = statusFilter === status;
             return (
               <button
                 key={status}
                 type="button"
-                onClick={() => { setStatusFilter(status); }}
+                onClick={() => {
+                  setStatusFilter(status);
+                }}
                 aria-pressed={isActive}
                 className={`rounded px-3 py-1 text-xs font-medium capitalize transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
                   isActive
@@ -161,7 +209,6 @@ export function SupplierEvaluationDashboard({
         </Button>
       </div>
 
-      {/* Program table (same layout as the Projects list) */}
       {isLoading ? (
         <Card className="overflow-hidden rounded-xl shadow-sm">
           <CardContent className="p-6">
@@ -176,7 +223,9 @@ export function SupplierEvaluationDashboard({
             </div>
             <div className="space-y-1">
               <h3 className="text-base font-semibold text-foreground">
-                {searchTerm || statusFilter !== 'all' ? 'No matching evaluation programs' : 'No supplier evaluation programs yet'}
+                {searchTerm || statusFilter !== 'all'
+                  ? 'No matching evaluation programs'
+                  : 'No supplier evaluation programs yet'}
               </h3>
               <p className="text-sm text-muted-foreground">
                 {searchTerm || statusFilter !== 'all'
@@ -195,8 +244,12 @@ export function SupplierEvaluationDashboard({
       ) : (
         <Card className="overflow-hidden rounded-xl shadow-sm">
           <CardHeader className="flex flex-row items-center justify-between space-y-0 border-b px-6 py-4">
-            <CardTitle className="text-lg font-semibold">All Evaluation Programs</CardTitle>
-            <span className="text-sm text-muted-foreground tabular-nums">{filteredGroups.length}</span>
+            <CardTitle className="text-lg font-semibold">
+              All Evaluation Programs
+            </CardTitle>
+            <span className="text-sm text-muted-foreground tabular-nums">
+              {filteredGroups.length}
+            </span>
           </CardHeader>
           <CardContent className="p-0">
             <Table>
@@ -216,7 +269,9 @@ export function SupplierEvaluationDashboard({
                   <OEMEvaluationRow
                     key={group.id}
                     group={group}
-                    onClick={() => { onSelectEvaluationGroup(group.id); }}
+                    onClick={() => {
+                      onSelectEvaluationGroup(group.id);
+                    }}
                     onEdit={(g) => {
                       setGroupToEdit(g);
                       setEditDialogOpen(true);
@@ -229,7 +284,6 @@ export function SupplierEvaluationDashboard({
         </Card>
       )}
 
-      {/* Edit Dialog */}
       <EditSupplierEvaluationDialog
         open={editDialogOpen}
         onOpenChange={setEditDialogOpen}
@@ -254,34 +308,37 @@ function OEMEvaluationRow({ group, onClick, onEdit }: OEMEvaluationRowProps) {
   const [deletingGroup, setDeletingGroup] = useState(false);
   const queryClient = useQueryClient();
 
-  const status = (group.status || 'draft') as 'draft' | 'active' | 'completed' | 'archived';
+  const status = (group.status || 'draft') as
+    'draft' | 'active' | 'completed' | 'archived';
 
-  const statusBadgeConfigs: Record<'draft' | 'active' | 'completed' | 'archived', { label: string; className: string; dotColor: string }> = {
+  const statusBadgeConfigs: Record<
+    'draft' | 'active' | 'completed' | 'archived',
+    { label: string; className: string; dotColor: string }
+  > = {
     active: {
       label: 'Active Audit',
       className: 'bg-success/10 text-success border-success/20',
-      dotColor: 'bg-success'
+      dotColor: 'bg-success',
     },
     completed: {
       label: 'Qualified / Complete',
       className: 'bg-primary/10 text-primary border-primary/20',
-      dotColor: 'bg-primary'
+      dotColor: 'bg-primary',
     },
     draft: {
       label: 'Draft Program',
       className: 'bg-warning/10 text-warning border-warning/20',
-      dotColor: 'bg-warning'
+      dotColor: 'bg-warning',
     },
     archived: {
       label: 'Archived',
       className: 'bg-muted text-muted-foreground border-border',
-      dotColor: 'bg-muted-foreground/30'
-    }
+      dotColor: 'bg-muted-foreground/30',
+    },
   };
 
   const currentStatusConfig = statusBadgeConfigs[status];
 
-  // Compute qualification funnel stage (for OEM visual indicator)
   const funnelStage = useMemo(() => {
     if (status === 'completed') return 4;
     if (processesCount > 0 && partsCount > 0) return 3;
@@ -292,7 +349,8 @@ function OEMEvaluationRow({ group, onClick, onEdit }: OEMEvaluationRowProps) {
   const handleDeleteGroup = async () => {
     setDeletingGroup(true);
     try {
-      const { validateSupplierEvaluationGroupDeletion, deleteSupplierEvaluationGroup } = await import('@/lib/api/supplier-evaluation-groups');
+      const { validateSupplierEvaluationGroupDeletion, deleteSupplierEvaluationGroup } =
+        await import('@/lib/api/supplier-evaluation-groups');
 
       let validation: any = null;
       let confirmMessage = `Are you sure you want to delete OEM Evaluation Program "${group.name || 'Unnamed Program'}"?\n\nThis action cannot be undone.`;
@@ -307,7 +365,9 @@ function OEMEvaluationRow({ group, onClick, onEdit }: OEMEvaluationRowProps) {
             return;
           }
           if (validation.warnings && validation.warnings.length > 0) {
-            confirmMessage += '\n\nWarnings:\n' + validation.warnings.map((w: string) => `• ${w}`).join('\n');
+            confirmMessage +=
+              '\n\nWarnings:\n' +
+              validation.warnings.map((w: string) => `• ${w}`).join('\n');
           }
         }
       } catch {
@@ -343,9 +403,13 @@ function OEMEvaluationRow({ group, onClick, onEdit }: OEMEvaluationRowProps) {
               {group.name || 'Unnamed Evaluation Program'}
             </p>
             {group.description ? (
-              <p className="line-clamp-1 text-sm text-muted-foreground">{group.description}</p>
+              <p className="line-clamp-1 text-sm text-muted-foreground">
+                {group.description}
+              </p>
             ) : (
-              <p className="text-xs italic text-muted-foreground/60">No program audit notes specified.</p>
+              <p className="text-xs italic text-muted-foreground/60">
+                No program audit notes specified.
+              </p>
             )}
           </div>
         </div>
@@ -370,17 +434,34 @@ function OEMEvaluationRow({ group, onClick, onEdit }: OEMEvaluationRowProps) {
           </span>
           <div className="grid w-40 grid-cols-4 gap-1" aria-hidden="true">
             {[1, 2, 3, 4].map((step) => (
-              <div key={step} className={`h-1.5 rounded-full ${step <= funnelStage ? 'bg-primary' : 'bg-muted'}`} />
+              <div
+                key={step}
+                className={`h-1.5 rounded-full ${step <= funnelStage ? 'bg-primary' : 'bg-muted'}`}
+              />
             ))}
           </div>
         </div>
       </TableCell>
       <TableCell className="whitespace-nowrap text-muted-foreground">
-        {new Date(group.createdAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}
+        {new Date(group.createdAt).toLocaleDateString(undefined, {
+          month: 'short',
+          day: 'numeric',
+          year: 'numeric',
+        })}
       </TableCell>
-      <TableCell className="pr-6 text-right" onClick={(e) => { e.stopPropagation(); }}>
+      <TableCell
+        className="pr-6 text-right"
+        onClick={(e) => {
+          e.stopPropagation();
+        }}
+      >
         <div className="flex items-center justify-end gap-2">
-          <Button size="sm" variant="outline" className="h-8 gap-1 whitespace-nowrap text-xs" onClick={onClick}>
+          <Button
+            size="sm"
+            variant="outline"
+            className="h-8 gap-1 whitespace-nowrap text-xs"
+            onClick={onClick}
+          >
             Open Evaluation
             <ArrowUpRight className="h-3.5 w-3.5" />
           </Button>
@@ -393,7 +474,11 @@ function OEMEvaluationRow({ group, onClick, onEdit }: OEMEvaluationRowProps) {
                 aria-label="Program actions"
                 disabled={deletingGroup}
               >
-                {deletingGroup ? <Loader2 className="h-4 w-4 animate-spin" /> : <MoreVertical className="h-4 w-4" />}
+                {deletingGroup ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <MoreVertical className="h-4 w-4" />
+                )}
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
@@ -401,14 +486,20 @@ function OEMEvaluationRow({ group, onClick, onEdit }: OEMEvaluationRowProps) {
                 <ArrowUpRight className="mr-2 h-4 w-4" />
                 Open Evaluation
               </DropdownMenuItem>
-              <DropdownMenuItem onSelect={() => { onEdit(group); }}>
+              <DropdownMenuItem
+                onSelect={() => {
+                  onEdit(group);
+                }}
+              >
                 <Edit className="mr-2 h-4 w-4" />
                 Edit program
               </DropdownMenuItem>
               <DropdownMenuSeparator />
               <DropdownMenuItem
                 className="text-destructive focus:text-destructive"
-                onSelect={() => { void handleDeleteGroup(); }}
+                onSelect={() => {
+                  void handleDeleteGroup();
+                }}
               >
                 <Trash2 className="mr-2 h-4 w-4" />
                 Delete program

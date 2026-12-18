@@ -1,6 +1,5 @@
 import { apiClient } from './client';
 
-// ─── Types ───────────────────────────────────────────────────
 export type Organization = {
   id: string;
   name: string;
@@ -57,36 +56,41 @@ export type CreateOrgData = {
   under18?: boolean;
 };
 
-export type UpdateOrgData = Partial<Omit<CreateOrgData, 'name'> & {
-  name: string;
-  stateProvince: string;
-  city: string;
-  addressLine1: string;
-  addressLine2: string;
-  postalCode: string;
-  taxId: string;
-  allowDefaultWorkspaceKeys: boolean;
-}>;
+export type UpdateOrgData = Partial<
+  Omit<CreateOrgData, 'name'> & {
+    name: string;
+    stateProvince: string;
+    city: string;
+    addressLine1: string;
+    addressLine2: string;
+    postalCode: string;
+    taxId: string;
+    allowDefaultWorkspaceKeys: boolean;
+  }
+>;
 
-// ─── Organization API ─────────────────────────────────────────
-// Served by the backend (/organizations), which runs every query as the signed-in user so the database's RLS rules apply.
 const orgPath = (orgId: string) => `/organizations/${encodeURIComponent(orgId)}`;
 
 export const organizationApi = {
   getMyOrganization: () => apiClient.get<Organization | null>('/organizations/mine'),
 
-  createOrganization: (data: CreateOrgData) => apiClient.post<Organization>('/organizations', data),
+  createOrganization: (data: CreateOrgData) =>
+    apiClient.post<Organization>('/organizations', data),
 
-  updateOrganization: (id: string, data: UpdateOrgData) => apiClient.patch<Organization>(orgPath(id), data),
+  updateOrganization: (id: string, data: UpdateOrgData) =>
+    apiClient.patch<Organization>(orgPath(id), data),
 
   async deleteOrganization(id: string): Promise<void> {
     await apiClient.delete(orgPath(id));
   },
 
-  // ─── Members ───────────────────────────────────────────────
   getMembers: (orgId: string) => apiClient.get<OrgMember[]>(`${orgPath(orgId)}/members`),
 
-  async inviteMember(orgId: string, email: string, role: OrgMember['role']): Promise<void> {
+  async inviteMember(
+    orgId: string,
+    email: string,
+    role: OrgMember['role'],
+  ): Promise<void> {
     await apiClient.post(`${orgPath(orgId)}/members`, { email, role });
   },
 
@@ -94,14 +98,17 @@ export const organizationApi = {
     await apiClient.delete(`${orgPath(orgId)}/members/${encodeURIComponent(memberId)}`);
   },
 
-  // ─── Workspaces ────────────────────────────────────────────
-  getWorkspaces: (orgId: string) => apiClient.get<Workspace[]>(`${orgPath(orgId)}/workspaces`),
+  getWorkspaces: (orgId: string) =>
+    apiClient.get<Workspace[]>(`${orgPath(orgId)}/workspaces`),
 
   createWorkspace: (orgId: string, name: string, description?: string) =>
     apiClient.post<Workspace>(`${orgPath(orgId)}/workspaces`, { name, description }),
 
   updateWorkspace: (orgId: string, id: string, name: string, description?: string) =>
-    apiClient.patch<Workspace>(`${orgPath(orgId)}/workspaces/${encodeURIComponent(id)}`, { name, description }),
+    apiClient.patch<Workspace>(`${orgPath(orgId)}/workspaces/${encodeURIComponent(id)}`, {
+      name,
+      description,
+    }),
 
   async deleteWorkspace(orgId: string, id: string): Promise<void> {
     await apiClient.delete(`${orgPath(orgId)}/workspaces/${encodeURIComponent(id)}`);

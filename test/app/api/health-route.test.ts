@@ -2,7 +2,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const upstream = vi.fn<typeof fetch>();
 
-// The route remembers the last answer, so each test loads a fresh copy of it.
 const load = async () => {
   vi.resetModules();
   return import('@/app/api/health/route');
@@ -67,14 +66,16 @@ describe('GET /api/health', () => {
   });
 
   it('exposes nothing but the status word', async () => {
-    upstream.mockResolvedValue(new Response('{"version":"1.2.3","db":"postgres://secret"}'));
+    upstream.mockResolvedValue(
+      new Response('{"version":"1.2.3","db":"postgres://secret"}'),
+    );
     const body = (await (await (await load()).GET()).json()) as Record<string, unknown>;
     expect(Object.keys(body)).toEqual(['status']);
   });
 });
 
 describe('GET /api/health/ready (what an outside uptime monitor watches)', () => {
-  it('asks the API\'s readiness endpoint (database and engines), not just its liveness', async () => {
+  it("asks the API's readiness endpoint (database and engines), not just its liveness", async () => {
     upstream.mockResolvedValue(new Response('{"status":"ok"}'));
     const res = await (await loadReady()).GET();
     expect(res.status).toBe(200);
@@ -95,7 +96,18 @@ describe('GET /api/health/ready (what an outside uptime monitor watches)', () =>
 
   it('keeps the two answers apart: liveness being fine says nothing about readiness', async () => {
     vi.resetModules();
-    upstream.mockImplementation((url) => Promise.resolve((typeof url === 'string' ? url : url instanceof URL ? url.href : url.url).endsWith('/ready') ? new Response('x', { status: 503 }) : new Response('{}')));
+    upstream.mockImplementation((url) =>
+      Promise.resolve(
+        (typeof url === 'string'
+          ? url
+          : url instanceof URL
+            ? url.href
+            : url.url
+        ).endsWith('/ready')
+          ? new Response('x', { status: 503 })
+          : new Response('{}'),
+      ),
+    );
     const live = await import('@/app/api/health/route');
     const ready = await import('@/app/api/health/ready/route');
     expect((await live.GET()).status).toBe(200);
@@ -103,11 +115,14 @@ describe('GET /api/health/ready (what an outside uptime monitor watches)', () =>
   });
 
   it('shares one readiness call between callers that arrive together, and exposes only the status word', async () => {
-    upstream.mockResolvedValue(new Response('{"database":"postgres://secret","version":"1.2.3"}'));
+    upstream.mockResolvedValue(
+      new Response('{"database":"postgres://secret","version":"1.2.3"}'),
+    );
     const { GET } = await loadReady();
     const answers = await Promise.all([GET(), GET(), GET()]);
     expect(upstream).toHaveBeenCalledTimes(1);
-    expect(Object.keys((await answers[0].json()) as Record<string, unknown>)).toEqual(['status']);
+    expect(Object.keys((await answers[0].json()) as Record<string, unknown>)).toEqual([
+      'status',
+    ]);
   });
 });
-

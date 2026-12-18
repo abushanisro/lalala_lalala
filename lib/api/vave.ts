@@ -2,8 +2,6 @@ import { spendingAi } from '@/lib/ai/usage-events';
 
 import { apiClient } from './client';
 
-// ─── Types ────────────────────────────────────────────────────────────────────
-
 export interface VaveProject {
   id: string;
   name: string;
@@ -76,25 +74,25 @@ export interface VaveShouldCost {
 }
 
 export interface DrawingThread {
-  size: string;    // e.g. "M4"
-  pitch: number;   // e.g. 0.7
-  count: number;   // e.g. 12
-  extractionConfidence?: number;  // 0.0–1.0; absent on legacy records
+  size: string;
+  pitch: number;
+  count: number;
+  extractionConfidence?: number;
   extractionSource?: 'drawing_ai' | 'drawing_confirmed' | 'engineer_verified';
 }
 
 export interface DrawingGdtCallout {
-  type: string;           // e.g. "Position", "Flatness", "Parallelism"
-  tolerance: number;      // value in mm, e.g. 0.05
-  datum: string;          // e.g. "A|B|C" or "" if no datum
-  confidence?: number;    // 0–1: 1.0 = clearly legible FCF box, 0.5 = partially legible, 0.3 = inferred
+  type: string;
+  tolerance: number;
+  datum: string;
+  confidence?: number;
 }
 
 export interface ClearanceHole {
   diameterMm: number;
   count: number;
-  tolerancePlus?: number;   // e.g. 0.05 from "+0.05"
-  toleranceMinus?: number;  // e.g. 0.00 from "-0.00"
+  tolerancePlus?: number;
+  toleranceMinus?: number;
 }
 
 export interface DrawingAnalysisResult {
@@ -119,7 +117,7 @@ export interface DrawingAnalysisResult {
   drawing_revision: string;
   drawing_notes: string;
   drawing_intelligence_confidence: number;
-  analyzedAt?: string;  // ISO timestamp set by route.ts at extraction time
+  analyzedAt?: string;
 }
 
 export interface CreateVaveProject {
@@ -177,8 +175,6 @@ export interface CreateVaveShouldCost {
   benchmarkSource?: string;
 }
 
-// ─── Cost Analysis AI response types ─────────────────────────────────────────
-
 export interface ParetoItem {
   id: string;
   partNumber: string;
@@ -214,7 +210,6 @@ export interface CostAnalysisResult {
   qfdMatrix?: QFDMatrix;
 }
 
-// A component the AI did not return is null, never estimated.
 export interface ShouldCostResult {
   shouldCost: number;
   materialCost: number | null;
@@ -226,18 +221,12 @@ export interface ShouldCostResult {
   benchmarkSource: string;
 }
 
-// ─── API client ───────────────────────────────────────────────────────────────
-
-/** An AI analysis takes tens of seconds (the backend allows the model 60 s per attempt, up to 3 attempts). Never retried here. */
 const AI_REQUEST = { retry: false, timeout: 200_000 } as const;
 
 export const vaveApi = {
-  // Projects
-  getProjects: () =>
-    apiClient.get<VaveProject[]>('/vave-projects'),
+  getProjects: () => apiClient.get<VaveProject[]>('/vave-projects'),
 
-  getProject: (id: string) =>
-    apiClient.get<VaveProject>(`/vave-projects/${id}`),
+  getProject: (id: string) => apiClient.get<VaveProject>(`/vave-projects/${id}`),
 
   createProject: (data: CreateVaveProject) =>
     apiClient.post<VaveProject>('/vave-projects', data),
@@ -245,10 +234,8 @@ export const vaveApi = {
   updateProject: (id: string, data: UpdateVaveProject) =>
     apiClient.put<VaveProject>(`/vave-projects/${id}`, data),
 
-  deleteProject: (id: string) =>
-    apiClient.delete(`/vave-projects/${id}`),
+  deleteProject: (id: string) => apiClient.delete(`/vave-projects/${id}`),
 
-  // BOM
   getBomItems: (projectId: string) =>
     apiClient.get<VaveBomItem[]>(`/vave-projects/${projectId}/bom`),
 
@@ -258,7 +245,6 @@ export const vaveApi = {
   deleteBomItem: (projectId: string, itemId: string) =>
     apiClient.delete(`/vave-projects/${projectId}/bom/${itemId}`),
 
-  // Ideas
   getIdeas: (projectId: string) =>
     apiClient.get<VaveIdea[]>(`/vave-projects/${projectId}/ideas`),
 
@@ -271,25 +257,39 @@ export const vaveApi = {
   deleteIdea: (projectId: string, ideaId: string) =>
     apiClient.delete(`/vave-projects/${projectId}/ideas/${ideaId}`),
 
-  // Should Costs
   getShouldCosts: (projectId: string) =>
     apiClient.get<VaveShouldCost[]>(`/vave-projects/${projectId}/should-costs`),
 
   upsertShouldCost: (projectId: string, data: CreateVaveShouldCost) =>
     apiClient.post<VaveShouldCost>(`/vave-projects/${projectId}/should-costs`, data),
 
-  // AI analyses: the backend builds every prompt from the project's own data and charges the caller's AI budget. Not retried: a
-  // 429 means the daily allowance is used up (the error message says so), and a retry would only spend more.
   aiCostAnalysis: (projectId: string) =>
-    spendingAi(apiClient.post<CostAnalysisResult>(`/vave-projects/${projectId}/ai/cost-analysis`, {}, AI_REQUEST)),
+    spendingAi(
+      apiClient.post<CostAnalysisResult>(
+        `/vave-projects/${projectId}/ai/cost-analysis`,
+        {},
+        AI_REQUEST,
+      ),
+    ),
 
   aiIdeation: (projectId: string) =>
-    spendingAi(apiClient.post<CreateVaveIdea[]>(`/vave-projects/${projectId}/ai/ideation`, {}, AI_REQUEST)),
+    spendingAi(
+      apiClient.post<CreateVaveIdea[]>(
+        `/vave-projects/${projectId}/ai/ideation`,
+        {},
+        AI_REQUEST,
+      ),
+    ),
 
   aiShouldCost: (projectId: string, itemId: string) =>
-    spendingAi(apiClient.post<ShouldCostResult>(`/vave-projects/${projectId}/should-cost-estimates/${itemId}`, {}, AI_REQUEST)),
+    spendingAi(
+      apiClient.post<ShouldCostResult>(
+        `/vave-projects/${projectId}/should-cost-estimates/${itemId}`,
+        {},
+        AI_REQUEST,
+      ),
+    ),
 
-  /** VAVE insights for one benchmark BOM, from structured metrics only (at most 50 items, bounded text). */
   aiBomAnalysis: <T>(bom: VaveBomAnalysisInput) =>
     spendingAi(apiClient.post<T>('/vave-bom-analyses', bom, AI_REQUEST)),
 };

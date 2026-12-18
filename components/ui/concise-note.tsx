@@ -4,15 +4,29 @@ import { useState } from 'react';
 
 import { splitNote } from '@/lib/text/concise-note';
 
-/** A note shown as its core point; the detail behind it opens in place ("more"). */
-export function ConciseNote({ text, className, as: Tag = 'p' }: { text: string; className?: string | undefined; as?: 'p' | 'span' }) {
+export function ConciseNote({
+  text,
+  className,
+  as: Tag = 'p',
+}: {
+  text: string;
+  className?: string | undefined;
+  as?: 'p' | 'span';
+}) {
   const [open, setOpen] = useState(false);
   const { lead, rest } = splitNote(text);
   return (
     <Tag className={className} title={rest && !open ? text : undefined}>
       {open || !rest ? text : lead}
       {rest && (
-        <button type="button" aria-expanded={open} className="ml-1 underline underline-offset-2 hover:text-foreground" onClick={() => { setOpen(!open); }}>
+        <button
+          type="button"
+          aria-expanded={open}
+          className="ml-1 underline underline-offset-2 hover:text-foreground"
+          onClick={() => {
+            setOpen(!open);
+          }}
+        >
           {open ? 'less' : 'more'}
         </button>
       )}

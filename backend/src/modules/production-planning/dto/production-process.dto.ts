@@ -1,4 +1,15 @@
-import { IsUUID, IsString, IsOptional, IsEnum, IsInt, IsBoolean, IsArray, IsNumber, Min, ValidateNested } from 'class-validator';
+import {
+  IsUUID,
+  IsString,
+  IsOptional,
+  IsEnum,
+  IsInt,
+  IsBoolean,
+  IsArray,
+  IsNumber,
+  Min,
+  ValidateNested,
+} from 'class-validator';
 import { Type } from 'class-transformer';
 
 enum ProcessStatus {
@@ -7,7 +18,7 @@ enum ProcessStatus {
   IN_PROGRESS = 'in_progress',
   COMPLETED = 'completed',
   ON_HOLD = 'on_hold',
-  CANCELLED = 'cancelled'
+  CANCELLED = 'cancelled',
 }
 
 export enum QualityStatus {
@@ -15,7 +26,7 @@ export enum QualityStatus {
   IN_PROGRESS = 'in_progress',
   PASSED = 'passed',
   FAILED = 'failed',
-  REWORK_REQUIRED = 'rework_required'
+  REWORK_REQUIRED = 'rework_required',
 }
 
 export class CreateProductionProcessDto {
@@ -62,7 +73,6 @@ export class CreateProductionProcessDto {
   @IsOptional()
   @IsString()
   remarks?: string;
-
 }
 
 class BomPartRequirementDto {

@@ -1,4 +1,3 @@
-"""The cutting data a part is planned with: the tool makers' values, each with its source and the reference workbook's range beside it."""
 import math
 
 import pytest
@@ -6,7 +5,6 @@ import pytest
 from cam.cutting_data import ASSUMPTION, CALCULATED, MACHINE, MAKER, ball_row, chip_thinning, effective_ball_diameter, with_reference
 from cam.generate import BALL_DEPTH_MM, CUTTING, FINISH_FZ, LEAVE_XY_MM, Planner, _by_diameter, limit_sources
 
-# Made-up reference rows of the workbook's shape.
 STEEL_REF = {
     "material_class": "mild_steel",
     "milling": {"material": "STEEL-LOW & MEDIUM STRENGTH WROUGHT", "vc_min": 60, "vc_max": 120, "fz_min": 0.08, "fz_max": 0.1},
@@ -89,8 +87,8 @@ class TestChipThinning:
         assert chip_thinning(5.0, 10.0) == 1.0 and chip_thinning(8.0, 10.0) == 1.0 and chip_thinning(0.0, 10.0) == 1.0
 
     def test_a_lighter_cut_takes_more_feed_for_the_same_chip(self):
-        assert chip_thinning(3.0, 10.0) == pytest.approx(1 / math.sqrt(1 - 0.4 ** 2))      # 1.091
-        assert chip_thinning(1.0, 10.0) == pytest.approx(1 / 0.6)                          # 1.667
+        assert chip_thinning(3.0, 10.0) == pytest.approx(1 / math.sqrt(1 - 0.4 ** 2))
+        assert chip_thinning(1.0, 10.0) == pytest.approx(1 / 0.6)
         assert chip_thinning(0.3, 8.0) > 2.5
 
 
@@ -108,25 +106,25 @@ class TestPlannerRates:
         p = self.planner()
         rough = _by_diameter(p.cut["fz"], 8.0)
         finish = p.rates("finish", 8.0)
-        assert chip_thinning(LEAVE_XY_MM, 8.0) * FINISH_FZ > 1.0        # the thin chip would allow more than the roughing feed
-        assert finish.fz == pytest.approx(rough, abs=1e-3)              # the tool sheet states it to three decimals
+        assert chip_thinning(LEAVE_XY_MM, 8.0) * FINISH_FZ > 1.0
+        assert finish.fz == pytest.approx(rough, abs=1e-3)
         assert finish.feed == pytest.approx(finish.rpm * rough * finish.teeth, rel=0.02)
 
     def test_a_roughing_stepover_under_half_the_cutter_feeds_more_for_the_same_chip(self):
         t = self.planner("titanium", None).rates("end", 10.0)
         assert CUTTING["titanium"]["ae"] == 0.3
         assert t.fz == pytest.approx(0.047 * chip_thinning(3.0, 10.0), abs=1e-3)
-        assert self.planner("steel", None).rates("end", 10.0).fz == pytest.approx(0.056, abs=1e-3)      # half the cutter: as it is
+        assert self.planner("steel", None).rates("end", 10.0).fz == pytest.approx(0.056, abs=1e-3)
 
     def test_a_ball_nose_takes_its_own_row_and_turns_at_its_speed_on_the_diameter_it_cuts_on(self):
         p = Planner(with_reference(CUTTING["steel"], STEEL_REF, "steel")[0], max_rpm=40000.0, max_feed=50000.0)
         large = p.rates("ball", 10.0)
         cuts_on = effective_ball_diameter(10.0, BALL_DEPTH_MM)
-        assert cuts_on == pytest.approx(2 * math.sqrt(0.3 * 9.7))                       # 3.41 mm of a 10 mm ball
+        assert cuts_on == pytest.approx(2 * math.sqrt(0.3 * 9.7))
         assert (large.teeth, large.fz) == (4, 0.05)
-        assert large.rpm == round(150.0 * 1000 / (math.pi * cuts_on))                   # 150 m/min where it cuts: 14,000 rpm, not 4,775
+        assert large.rpm == round(150.0 * 1000 / (math.pi * cuts_on))
         assert large.feed == pytest.approx(large.rpm * 0.05 * 4, abs=1)
-        assert ball_row(p.cut, 30.0)["d_max"] == 12.0                                   # above every band: the nearest
+        assert ball_row(p.cut, 30.0)["d_max"] == 12.0
 
     def test_the_machines_top_speed_holds_a_ball_nose_as_any_tool(self):
         t = self.planner().rates("ball", 10.0)
@@ -149,7 +147,7 @@ def test_a_sloped_surface_is_cut_further_up_the_ball():
     assert flat == pytest.approx(2 * math.sqrt(0.3 * 9.7))
     leaning = [effective_ball_diameter(10.0, 0.3, math.radians(a)) for a in (0, 15, 30, 45, 60, 90)]
     assert leaning == sorted(leaning) and leaning[0] == pytest.approx(flat)
-    assert leaning[3] == pytest.approx(10.0 * math.sin(math.radians(45) + math.acos(1 - 0.06)))     # 9.06 mm at 45 degrees
+    assert leaning[3] == pytest.approx(10.0 * math.sin(math.radians(45) + math.acos(1 - 0.06)))
     assert leaning[-1] == pytest.approx(10.0) and effective_ball_diameter(10.0, 0.3, math.radians(80)) == pytest.approx(10.0)
 
 
@@ -161,7 +159,7 @@ class TestBallOnASlope:
         p = self.planner(40000.0)
         flat_rpm = p.rates("ball", 10.0).rpm
         assert p.ball_slope_share(10.0, 0.0) == 1.0
-        assert flat_rpm * p.ball_slope_share(10.0, math.pi / 2) == pytest.approx(150.0 * 1000 / (math.pi * 10.0), rel=1e-3)   # 4,775 rpm
+        assert flat_rpm * p.ball_slope_share(10.0, math.pi / 2) == pytest.approx(150.0 * 1000 / (math.pi * 10.0), rel=1e-3)
         shares = [p.ball_slope_share(10.0, math.radians(a)) for a in (0, 20, 45, 70, 90)]
         assert shares == sorted(shares, reverse=True) and shares[-1] < 0.4
 

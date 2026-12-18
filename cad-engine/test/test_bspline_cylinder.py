@@ -1,11 +1,3 @@
-"""
-Cylinders in B-spline faces (shared/bspline_cylinder.py, used by collect_cylinders).
-
-Reported part: a STEP whose 525 faces were ALL written as B-spline surfaces. The recognizers only
-read analytic cylinders, so it got no holes, no diameters, and one CurvedSurface over the whole
-part. Real OCC solids here, converted to B-splines with BRepBuilderAPI_NurbsConvert (the same
-loss of surface type), with sizes known from how each solid is built.
-"""
 import math
 
 import pytest
@@ -36,7 +28,6 @@ def _nurbs(shape):
 
 
 def _plate_with_holes():
-    """60 x 40 x 20 block; Ø10 through hole along Z; Ø6 blind hole 8 deep from the top."""
     body = BRepPrimAPI_MakeBox(60.0, 40.0, 20.0).Shape()
     through = BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(15, 20, -1), gp_Dir(0, 0, 1)), 5.0, 22.0).Shape()
     blind = BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(45, 20, 12), gp_Dir(0, 0, 1)), 3.0, 9.0).Shape()
@@ -57,7 +48,6 @@ def _fitted(shape):
 
 
 def test_the_conversion_really_removes_the_analytic_cylinder():
-    """Guards the fixture: if NurbsConvert kept the surface type the tests below would prove nothing."""
     types = {BRepAdaptor_Surface(f).GetType() for f in _faces(_nurbs(_plate_with_holes()))}
     assert GeomAbs_Cylinder not in types
     assert GeomAbs_BSplineSurface in types
@@ -65,7 +55,7 @@ def test_the_conversion_really_removes_the_analytic_cylinder():
 
 def test_bores_come_back_with_their_real_radius_and_as_internal():
     radii = sorted(round(c.radius, 3) for _, c in _fitted(_nurbs(_plate_with_holes())) if c)
-    assert radii == [3.0, 5.0] or radii == [3.0, 3.0, 5.0, 5.0]  # one face or two halves per bore
+    assert radii == [3.0, 5.0] or radii == [3.0, 3.0, 5.0, 5.0]
     assert all(c.internal for _, c in _fitted(_nurbs(_plate_with_holes())) if c)
 
 
@@ -97,7 +87,6 @@ def test_an_outside_fillet_is_a_convex_cylinder_with_its_real_radius():
 ])
 def test_spheres_cones_and_planes_are_not_cylinders(make):
     for face, c in _fitted(_nurbs(make())):
-        # the cone and the sphere also have flat end caps / seams; none of it is a cylinder
         assert c is None, BRepAdaptor_Surface(face).GetType()
 
 

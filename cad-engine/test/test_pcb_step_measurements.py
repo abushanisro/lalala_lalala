@@ -1,4 +1,3 @@
-"""pcb.feature_extractor: a printed circuit board's thickness, outline, holes, cutouts and the bodies on it, from OCC-built models of known size."""
 import pytest
 
 pytest.importorskip("OCC")
@@ -34,7 +33,6 @@ def compound(*shapes):
 
 
 def board(t=1.6):
-    """A 100 x 80 board `t` thick: 4 mounting holes of 3.2 mm, 6 vias of 0.8 mm, a 20 x 4 mm slot."""
     b = box(100, 80, t)
     for x, y in ((5, 5), (95, 5), (5, 75), (95, 75)):
         b = cut(b, cylinder(1.6, t + 2, at=(x, y, -1)))
@@ -57,7 +55,6 @@ def test_bare_board():
 
 
 def test_board_among_its_components():
-    """An ECAD export: the board with parts standing on both sides. The board, not the model's box, is measured; the parts are counted by side."""
     t = 1.0
     parts = [box(10, 10, 3, at=(20, 20, t)), box(6, 3, 1, at=(50, 50, t)), box(30, 30, 25, at=(60, 40, t)), box(5, 5, 2, at=(40, 10, -2))]
     f = PcbStepFeatureExtractor().extract(compound(board(t), *parts))

@@ -24,10 +24,9 @@ export class SupplierEvaluationGroupsService {
     this.logger.log(`Creating supplier evaluation group for user ${userId}`);
 
     try {
-      // Generate evaluation group name if not provided
-      const evaluationName = createDto.name || `Evaluation ${new Date().toISOString().slice(0, 16)}`;
+      const evaluationName =
+        createDto.name || `Evaluation ${new Date().toISOString().slice(0, 16)}`;
 
-      // 1. Create the main evaluation group
       const database = this.databaseService.getClient(accessToken);
       const { data: groupData, error: groupError } = await database
         .from('supplier_evaluation_groups')
@@ -50,9 +49,8 @@ export class SupplierEvaluationGroupsService {
 
       const groupId = groupData.id;
 
-      // 2. Insert BOM items
       if (createDto.bomItems?.length > 0) {
-        const bomItemsData = createDto.bomItems.map(item => ({
+        const bomItemsData = createDto.bomItems.map((item) => ({
           evaluation_group_id: groupId,
           organization_id: organizationId ?? null,
           bom_item_id: item.id,
@@ -72,9 +70,8 @@ export class SupplierEvaluationGroupsService {
         }
       }
 
-      // 3. Insert processes
       if (createDto.processes?.length > 0) {
-        const processesData = createDto.processes.map(process => ({
+        const processesData = createDto.processes.map((process) => ({
           evaluation_group_id: groupId,
           organization_id: organizationId ?? null,
           process_id: process.id,
@@ -94,7 +91,6 @@ export class SupplierEvaluationGroupsService {
         }
       }
 
-      // 4. Return the complete evaluation group
       return this.findOne(userId, groupId, accessToken);
     } catch (error) {
       this.logger.error('Failed to create supplier evaluation group:', error);
@@ -112,7 +108,8 @@ export class SupplierEvaluationGroupsService {
       const database = this.databaseService.getClient(accessToken);
       const { data, error } = await database
         .from('supplier_evaluation_groups')
-        .select(`
+        .select(
+          `
           id,
           project_id,
           name,
@@ -123,7 +120,8 @@ export class SupplierEvaluationGroupsService {
           updated_at,
           supplier_evaluation_group_bom_items(count),
           supplier_evaluation_group_processes(count)
-        `)
+        `,
+        )
         .order('created_at', { ascending: false });
 
       if (error) {
@@ -133,10 +131,9 @@ export class SupplierEvaluationGroupsService {
 
       const groups: any[] = data || [];
 
-      // supplier_evaluation_groups.project_id has no foreign key to projects, so PostgREST cannot embed projects(name): it fails the
-      // whole query. The names are read in a second query instead. A group whose project can't be read (deleted, or not visible to
-      // this user) is left out, as the former inner join did.
-      const projectIds = [...new Set(groups.map((group) => group.project_id).filter(Boolean))];
+      const projectIds = [
+        ...new Set(groups.map((group) => group.project_id).filter(Boolean)),
+      ];
       const projectNames = new Map<string, string>();
       if (projectIds.length > 0) {
         const { data: projects, error: projectsError } = await database
@@ -144,15 +141,19 @@ export class SupplierEvaluationGroupsService {
           .select('id, name')
           .in('id', projectIds);
         if (projectsError) {
-          this.logger.error('Error fetching project names for evaluation groups:', projectsError.message);
+          this.logger.error(
+            'Error fetching project names for evaluation groups:',
+            projectsError.message,
+          );
           throw new Error(`Failed to fetch evaluation groups: ${projectsError.message}`);
         }
         for (const project of projects || []) projectNames.set(project.id, project.name);
       }
 
-      // An embedded count comes back as [{ count: n }], not as one row per child.
       const embeddedCount = (rows: unknown): number =>
-        Array.isArray(rows) ? Number((rows[0] as { count?: unknown } | undefined)?.count) || 0 : 0;
+        Array.isArray(rows)
+          ? Number((rows[0] as { count?: unknown } | undefined)?.count) || 0
+          : 0;
 
       return groups
         .filter((group) => projectNames.has(group.project_id))
@@ -215,18 +216,19 @@ export class SupplierEvaluationGroupsService {
     }
   }
 
-  async findOne(userId: string, groupId: string, accessToken: string): Promise<SupplierEvaluationGroupDto> {
+  async findOne(
+    userId: string,
+    groupId: string,
+    accessToken: string,
+  ): Promise<SupplierEvaluationGroupDto> {
     this.logger.log(`Finding evaluation group ${groupId}`);
 
     try {
       const database = this.databaseService.getClient(accessToken);
-      const { data, error } = await database.rpc(
-        'get_supplier_evaluation_group',
-        {
-          p_group_id: groupId,
-          p_user_id: userId,
-        },
-      );
+      const { data, error } = await database.rpc('get_supplier_evaluation_group', {
+        p_group_id: groupId,
+        p_user_id: userId,
+      });
 
       if (error) {
         this.logger.error('Error fetching evaluation group:', error.message);
@@ -290,7 +292,11 @@ export class SupplierEvaluationGroupsService {
     }
   }
 
-  async validateDeletion(userId: string, groupId: string, accessToken: string): Promise<{
+  async validateDeletion(
+    userId: string,
+    groupId: string,
+    accessToken: string,
+  ): Promise<{
     canDelete: boolean;
     warnings: string[];
     blockers: string[];
@@ -303,7 +309,6 @@ export class SupplierEvaluationGroupsService {
     try {
       const database = this.databaseService.getClient(accessToken);
 
-      // Get evaluation group details (RLS scopes this to the caller's organization)
       const { data: group } = await database
         .from('supplier_evaluation_groups')
         .select('*')
@@ -315,9 +320,6 @@ export class SupplierEvaluationGroupsService {
         return { canDelete: false, warnings, blockers, impactSummary };
       }
 
-      // Check for active RFQs by looking at RFQ tracking records.
-      // No manual user_id filter — rfq_tracking is org-scoped by RLS
-      // (a stale filter here would have under-counted an org-mate's RFQs).
       const { count: activeRfqCount } = await database
         .from('rfq_tracking')
         .select('*', { count: 'exact' })
@@ -325,10 +327,11 @@ export class SupplierEvaluationGroupsService {
         .in('status', ['sent', 'responses_received']);
 
       if (activeRfqCount && activeRfqCount > 0) {
-        blockers.push(`${activeRfqCount} active RFQ(s) are currently sent to vendors. Cancel these RFQs first.`);
+        blockers.push(
+          `${activeRfqCount} active RFQ(s) are currently sent to vendors. Cancel these RFQs first.`,
+        );
       }
 
-      // Check for RFQs under evaluation
       const { count: evaluatedCount } = await database
         .from('rfq_tracking')
         .select('*', { count: 'exact' })
@@ -336,11 +339,12 @@ export class SupplierEvaluationGroupsService {
         .eq('status', 'evaluated');
 
       if (evaluatedCount && evaluatedCount > 0) {
-        warnings.push(`${evaluatedCount} RFQ(s) are currently under evaluation and will be lost.`);
+        warnings.push(
+          `${evaluatedCount} RFQ(s) are currently under evaluation and will be lost.`,
+        );
         impactSummary.push({ label: 'RFQs Under Evaluation', count: evaluatedCount });
       }
 
-      // Check for completed RFQs (historical data)
       const { count: completedCount } = await database
         .from('rfq_tracking')
         .select('*', { count: 'exact' })
@@ -348,16 +352,12 @@ export class SupplierEvaluationGroupsService {
         .eq('status', 'completed');
 
       if (completedCount && completedCount > 0) {
-        warnings.push('This evaluation contains completed RFQ data that may be valuable for future reference.');
+        warnings.push(
+          'This evaluation contains completed RFQ data that may be valuable for future reference.',
+        );
         impactSummary.push({ label: 'Completed RFQs', count: completedCount });
       }
 
-      // Count related data that will be cascade deleted.
-      // NOTE: these two queries previously filtered on .eq('group_id', groupId),
-      // but the real FK column on both tables is evaluation_group_id — 'group_id'
-      // doesn't exist, so this was silently throwing (caught by the outer
-      // try/catch) and impactSummary never actually included these counts.
-      // Fixed here as a pre-existing bug adjacent to this same function.
       const { count: bomItemsCount } = await database
         .from('supplier_evaluation_group_bom_items')
         .select('*', { count: 'exact' })
@@ -376,7 +376,6 @@ export class SupplierEvaluationGroupsService {
         impactSummary.push({ label: 'Processes', count: processesCount });
       }
 
-      // Check for vendor selections (from enhanced schema)
       const { count: vendorSelectionsCount } = await database
         .from('supplier_evaluation_vendor_selections')
         .select('*', { count: 'exact' })
@@ -386,7 +385,6 @@ export class SupplierEvaluationGroupsService {
         impactSummary.push({ label: 'Vendor Selections', count: vendorSelectionsCount });
       }
 
-      // Business logic warnings based on status
       if (group.status === 'active') {
         warnings.push('This is an active evaluation that may be in progress.');
       }
@@ -416,11 +414,12 @@ export class SupplierEvaluationGroupsService {
     this.logger.log(`Removing evaluation group ${groupId}`);
 
     try {
-      // Validate deletion is allowed
       const validation = await this.validateDeletion(userId, groupId, accessToken);
-      
+
       if (!validation.canDelete) {
-        throw new BadRequestException(`Cannot delete evaluation group: ${validation.blockers.join(', ')}`);
+        throw new BadRequestException(
+          `Cannot delete evaluation group: ${validation.blockers.join(', ')}`,
+        );
       }
 
       const database = this.databaseService.getClient(accessToken);
@@ -431,7 +430,9 @@ export class SupplierEvaluationGroupsService {
 
       if (error) {
         this.logger.error('Error removing evaluation group:', error.message);
-        throw new BadRequestException(`Failed to remove evaluation group: ${error.message}`);
+        throw new BadRequestException(
+          `Failed to remove evaluation group: ${error.message}`,
+        );
       }
 
       this.logger.log(`Successfully removed evaluation group ${groupId}`);
@@ -440,5 +441,4 @@ export class SupplierEvaluationGroupsService {
       throw error;
     }
   }
-
 }

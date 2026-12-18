@@ -1,21 +1,3 @@
-"""
-What a printed circuit board's cost rests on, measured from a 3D model (STEP) when its board files (Gerber, drill, Pick Place) are not given.
-
-A model states the board's shape and nothing of its copper: no layer count, copper weight, nets or placements. So only the bare board is
-measured, and the backend takes the rest from the Cost Guide or the reference, saying so (costing/pcb/pcb-part.ts, basis cad_model):
-
-  board        the board itself, found among the model's bodies (an ECAD export carries the components too, so the model's box is not the
-               board): the largest planar face whose opposite parallel face of about the same area lies a board's thickness away. Its
-               thickness (the gap between them), its outline (the face's outer boundary: length, enclosed area, the smallest rectangle round
-               it, the long and short side) and the side it faces.
-  holes        the round openings through the board (the face's circular inner boundaries), by diameter. A model does not say which are
-               plated: the backend says so on the board's facts.
-  cutouts      the other openings through the board (slots, windows): each one's boundary length, routed with the outline.
-  components   the bodies standing on the board, by side (counted, not classified: a model does not say what a part is or how it is
-               mounted), so the backend can say the board is populated.
-
-These are measurements only. Which steps the board takes and their cost are decided in the backend from the staged reference.
-"""
 from __future__ import annotations
 
 import logging
@@ -27,15 +9,10 @@ from shared import planar_outline
 logger = logging.getLogger(__name__)
 
 VERSION = "pcb-step-1"
-# A board is a plate this thin: the thinnest and thickest boards fabricated (the reference's stack-up tables run 0.4 to 3.2 mm; a margin both
-# ways for flex and heavy copper boards).
 MIN_THICKNESS_MM = 0.2
 MAX_THICKNESS_MM = 6.0
-# The face opposite the board's top covers about the same area (the same outline, holes aside).
 OPPOSITE_AREA_RATIO = 0.8
-# Two normals are parallel within this.
 PARALLEL_COS = math.cos(math.radians(1.0))
-# A circular boundary is a hole when it is one closed circle (a full turn, or arcs of one circle).
 CIRCLE_TOL_MM = 1e-3
 DEFLECTION_MM = 0.05
 
@@ -60,7 +37,6 @@ def _unit(a: Sequence[float]) -> Vec:
 
 
 def _planar_faces(shape: Any) -> List[Dict[str, Any]]:
-    """Every planar face: its outward normal, a point on it, its area."""
     from OCC.Core.BRepAdaptor import BRepAdaptor_Surface  # type: ignore
     from OCC.Core.BRepGProp import brepgprop  # type: ignore
     from OCC.Core.GeomAbs import GeomAbs_Plane  # type: ignore
@@ -88,7 +64,6 @@ def _planar_faces(shape: Any) -> List[Dict[str, Any]]:
 
 
 def find_board(shape: Any) -> Optional[Dict[str, Any]]:
-    """The board: the largest planar face with an opposite parallel face of about its area a board's thickness away (None when there is none)."""
     faces = sorted(_planar_faces(shape), key=lambda f: -f["area"])
     for top in faces[:12]:
         n = top["normal"]
@@ -98,7 +73,6 @@ def find_board(shape: Any) -> Optional[Dict[str, Any]]:
             if other["area"] < OPPOSITE_AREA_RATIO * top["area"] or other["area"] > top["area"] / OPPOSITE_AREA_RATIO:
                 continue
             gap = _dot((top["point"][0] - other["point"][0], top["point"][1] - other["point"][1], top["point"][2] - other["point"][2]), n)
-            # The top faces away from the bottom: the bottom lies behind it.
             if MIN_THICKNESS_MM <= gap <= MAX_THICKNESS_MM:
                 return {"top": top, "bottom": other, "thickness_mm": gap, "normal": n}
     return None
@@ -144,7 +118,6 @@ def _wire_length(wire: Any) -> float:
 
 
 def _circle_diameter(wire: Any) -> Optional[float]:
-    """The diameter of a wire that is one whole circle (its edges arcs of one circle), else None."""
     from OCC.Core.BRepAdaptor import BRepAdaptor_Curve  # type: ignore
     from OCC.Core.GeomAbs import GeomAbs_Circle  # type: ignore
 
@@ -179,7 +152,6 @@ def _wire_points(wire: Any) -> List[Vec]:
 
 
 def _enclosed_area(wire: Any) -> float:
-    """The area a closed planar wire encloses (holes in it not taken off): a face built on it."""
     from OCC.Core.BRepBuilderAPI import BRepBuilderAPI_MakeFace  # type: ignore
     from OCC.Core.BRepGProp import brepgprop  # type: ignore
     from OCC.Core.GProp import GProp_GProps  # type: ignore
@@ -193,14 +165,12 @@ def _enclosed_area(wire: Any) -> float:
 
 
 def _frame(n: Vec) -> Tuple[Vec, Vec]:
-    """Two directions across the board."""
     a = (1.0, 0.0, 0.0) if abs(n[0]) < 0.9 else (0.0, 1.0, 0.0)
     u = _unit(_cross(n, a))
     return u, _unit(_cross(n, u))
 
 
 def _components(shape: Any, board: Dict[str, Any]) -> Dict[str, int]:
-    """The bodies other than the board, by the side of it they stand on (a body's centre above the top, or below the bottom)."""
     from OCC.Core.BRepGProp import brepgprop  # type: ignore
     from OCC.Core.GProp import GProp_GProps  # type: ignore
     from OCC.Core.TopAbs import TopAbs_SOLID  # type: ignore
@@ -223,7 +193,6 @@ def _components(shape: Any, board: Dict[str, Any]) -> Dict[str, int]:
 
 
 class PcbStepFeatureExtractor:
-    """A board's shape from its 3D model: thickness, outline, holes and cutouts, and the bodies standing on it."""
 
     def extract(self, shape: Any, dims: Sequence[float] = ()) -> Dict[str, Any]:
         board = find_board(shape)

@@ -1,9 +1,3 @@
-"""The drawing-to-solid benchmark's judge (drawing3d/compare.py) and gate (drawing3d/bench.py).
-
-The judge must call a solid the same as itself wherever and however it is placed, and must call it different when one
-size is off by a few microns: a `verified` model that is not the part is the one result the benchmark may never pass.
-The real drawings run from DRAWING3D_BENCH (a folder of customer PDFs + STEP models kept outside the repository).
-"""
 from __future__ import annotations
 
 import json
@@ -37,14 +31,12 @@ def _hole(x, y, d, depth=100.0, z=-1.0):
 
 
 def _bracket(hole_x=20.0, hole_d=8.0, step=12.0):
-    """An L-shaped block (not symmetric) with a hole and a step: 60 x 40 x 20."""
     body = BRepPrimAPI_MakeBox(60.0, 40.0, 20.0).Shape()
     body = _cut(body, BRepPrimAPI_MakeBox(gp_Pnt(40.0, -1.0, step), 21.0, 42.0, 10.0).Shape())
     return _cut(body, _hole(hole_x, 15.0, hole_d))
 
 
 def _shaft(cross_angle=17.0, cross_z=30.0, collar=40.0):
-    """A stepped shaft (Ø20 x 60 with a Ø30 collar) and a Ø5 cross hole turned `cross_angle` about the axis."""
     shaft = BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(0, 0, 0), gp_Dir(0, 0, 1)), 10.0, 60.0).Shape()
     shaft = _fuse(shaft, BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(0, 0, collar), gp_Dir(0, 0, 1)), 15.0, 8.0).Shape())
     a = math.radians(cross_angle)
@@ -75,9 +67,9 @@ def test_a_solid_is_the_same_as_itself_moved_and_turned_anywhere():
 
 
 @pytest.mark.parametrize("change", [
-    {"hole_x": 20.01},   # a hole 10 microns off its place
-    {"hole_d": 8.004},   # a hole 4 microns larger
-    {"step": 12.005},    # a step 5 microns higher
+    {"hole_x": 20.01},
+    {"hole_d": 8.004},
+    {"step": 12.005},
 ])
 def test_a_few_microns_off_is_not_the_same(change):
     result = compare(_bracket(**change), _bracket())
@@ -96,9 +88,6 @@ def test_a_turned_part_is_found_at_any_turn_about_its_axis():
 
 def test_a_turned_part_with_its_cross_hole_moved_is_not_the_same():
     assert not compare(_shaft(cross_z=30.02), _shaft()).same
-
-
-# ── the gate ─────────────────────────────────────────────────────────────────
 
 
 def _write_case(tmp_path, name, shape, scope="prismatic"):

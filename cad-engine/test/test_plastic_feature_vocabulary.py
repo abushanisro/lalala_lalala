@@ -1,5 +1,3 @@
-"""The plastic_molding feature vocabulary: the 12 feature types of memory/Plastic Modeling/process/digital_factory_operations.csv, and the gate that
-every extracted feature_type must pass (shared/feature_vocabulary.py)."""
 import pytest
 
 from shared.feature_vocabulary import feature_types, operations_for, require_feature_type

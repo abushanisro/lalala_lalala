@@ -1,10 +1,3 @@
-"""
-Closed 2D outlines: the pure geometry several domains measure a part's section or silhouette with.
-
-An outline is a closed list of (x, y) points in mm. Bar and tube classifies a stock section from these (bar_tube/section.py), roll forming
-measures a profile's section, and machining finds the round, rectangular or hexagonal stock around a part seen along its axis
-(machining/stock_envelope.py). Nothing here knows what the outline is of.
-"""
 from __future__ import annotations
 
 import math
@@ -13,12 +6,11 @@ from typing import Dict, List, Optional, Sequence, Tuple
 
 Pt = Tuple[float, float]
 
-HEX_FILL = (0.72, 0.78)       # a regular hexagon fills 3/4 of its bounding rectangle
-SIMPLIFY_FRACTION = 0.03      # outline simplification, a share of the section's size (fillets and corner radii are smaller)
+HEX_FILL = (0.72, 0.78)
+SIMPLIFY_FRACTION = 0.03
 
 
 def area(poly: Sequence[Pt]) -> float:
-    """Signed area (positive when counter-clockwise)."""
     return 0.5 * sum(poly[i][0] * poly[(i + 1) % len(poly)][1] - poly[(i + 1) % len(poly)][0] * poly[i][1] for i in range(len(poly)))
 
 
@@ -40,7 +32,6 @@ def centroid(poly: Sequence[Pt]) -> Pt:
 
 
 def hull(points: Sequence[Pt]) -> List[Pt]:
-    """Convex hull, counter-clockwise (Andrew's monotone chain)."""
     pts = sorted(set((round(p[0], 6), round(p[1], 6)) for p in points))
     if len(pts) < 3:
         return list(pts)
@@ -61,7 +52,6 @@ def hull(points: Sequence[Pt]) -> List[Pt]:
 
 
 def min_area_rect(points: Sequence[Pt]) -> Tuple[float, float, float]:
-    """The smallest rectangle around the points: (long side, short side, angle of the long side in degrees)."""
     h = hull(points)
     if len(h) < 3:
         return (0.0, 0.0, 0.0)
@@ -80,12 +70,10 @@ def min_area_rect(points: Sequence[Pt]) -> Tuple[float, float, float]:
 
 
 def enclosing_circle_diameter(points: Sequence[Pt]) -> float:
-    """The smallest circle around the points (the extrusion press's circumscribing circle), over the hull's points."""
     h = hull(points)
     if not h:
         return 0.0
     best = 0.0
-    # The smallest enclosing circle passes through two or three hull points; for the few points of a section, try them.
     centre_r: Optional[Tuple[Pt, float]] = None
     n = len(h)
 
@@ -123,11 +111,6 @@ def _circumcentre(a: Pt, b: Pt, c: Pt) -> Optional[Pt]:
 
 
 def enclosing_circle(points: Sequence[Pt]) -> Tuple[Pt, float]:
-    """
-    The smallest circle around the points, as (centre, radius): exact for any number of points (each point outside the circle so far must
-    lie on the new one, taken in a fixed shuffled order so the work stays near linear). enclosing_circle_diameter above tries every pair and
-    triple of a section's few hull points; a part's silhouette has hundreds, and its centre is wanted too.
-    """
     pts = hull(points)
     if not pts:
         return (0.0, 0.0), 0.0
@@ -159,10 +142,8 @@ def enclosing_circle(points: Sequence[Pt]) -> Tuple[Pt, float]:
 
 
 def simplify(poly: Sequence[Pt], eps: float) -> List[Pt]:
-    """Douglas-Peucker on a closed outline: the corners that stand more than eps off the straight line between their neighbours."""
     if len(poly) < 4:
         return list(poly)
-    # Split the ring at its two farthest-apart points, simplify each half as an open line.
     i0 = 0
     i1 = max(range(len(poly)), key=lambda i: math.dist(poly[i0], poly[i]))
     i0 = max(range(len(poly)), key=lambda i: math.dist(poly[i1], poly[i]))
@@ -195,7 +176,6 @@ def _ccw(poly: Sequence[Pt]) -> List[Pt]:
 
 
 def _reflex(poly: Sequence[Pt]) -> List[int]:
-    """Indices of the inside (reflex) corners of a counter-clockwise outline."""
     n = len(poly)
     out = []
     for i in range(n):
@@ -206,8 +186,6 @@ def _reflex(poly: Sequence[Pt]) -> List[int]:
 
 
 def is_regular_hexagon(simple: Sequence[Pt], fill: float) -> bool:
-    """Whether a simplified convex outline is a regular hexagon: six sides equal to within 5 %, the outline filling three quarters of its
-    bounding rectangle (`fill`, its area over that rectangle's)."""
     n = len(simple)
     if n != 6 or not (HEX_FILL[0] <= fill <= HEX_FILL[1]):
         return False
@@ -216,7 +194,6 @@ def is_regular_hexagon(simple: Sequence[Pt], fill: float) -> bool:
 
 
 def regular_hexagon(outline: Sequence[Pt]) -> Optional[Dict[str, object]]:
-    """The outline as a regular hexagon: its six corners (counter-clockwise) and the distance across its flats; None when it is not one."""
     if len(outline) < 6:
         return None
     outer = _ccw(outline)

@@ -1,11 +1,15 @@
-interface User { id: string; email: string; [key: string]: any; }
+interface User {
+  id: string;
+  email: string;
+  [key: string]: any;
+}
 import { BelongsToModule } from '../../common/modules/optional-module';
-import { 
-  Controller, 
-  Get, 
-  Post, 
-  Body, 
-  Param, 
+import {
+  Controller,
+  Get,
+  Post,
+  Body,
+  Param,
   Query,
   Patch,
   Delete,
@@ -15,19 +19,19 @@ import {
   Logger,
   HttpCode,
 } from '@nestjs/common';
-import { 
-  ApiTags, 
-  ApiOperation, 
-  ApiResponse, 
-  ApiParam, 
+import {
+  ApiTags,
+  ApiOperation,
+  ApiResponse,
+  ApiParam,
   ApiQuery,
-  ApiBearerAuth 
+  ApiBearerAuth,
 } from '@nestjs/swagger';
-import { 
-  CreateRfqTrackingDto, 
+import {
+  CreateRfqTrackingDto,
   UpdateTrackingStatusDto,
   RfqTrackingResponseDto,
-  RfqTrackingStatsDto 
+  RfqTrackingStatsDto,
 } from './dto/rfq-tracking.dto';
 import { RfqTrackingService } from './services/rfq-tracking.service';
 import { RequestAuthGuard } from '../../common/guards/request-auth.guard';
@@ -46,32 +50,30 @@ import { OrgRole } from '../../common/authz/authz-policy';
 export class RfqTrackingController {
   private readonly logger = new Logger(RfqTrackingController.name);
 
-  constructor(
-    private readonly rfqTrackingService: RfqTrackingService,
-  ) {}
-
-
-  // ============================================================================
-  // RFQ TRACKING ENDPOINTS (Must be before parameterized routes)
-  // ============================================================================
+  constructor(private readonly rfqTrackingService: RfqTrackingService) {}
 
   @Post()
   @ApiOperation({ summary: 'Create RFQ tracking record' })
   @ApiResponse({
     status: HttpStatus.CREATED,
     description: 'RFQ tracking created successfully',
-    type: RfqTrackingResponseDto
+    type: RfqTrackingResponseDto,
   })
   @UseGuards(OrganizationContextGuard)
   async createTracking(
     @CurrentUser() user: User,
     @AccessToken() token: string,
     @CurrentOrganization() organizationId: string,
-    @Body() createTrackingDto: CreateRfqTrackingDto
+    @Body() createTrackingDto: CreateRfqTrackingDto,
   ): Promise<RfqTrackingResponseDto> {
     try {
       this.logger.log(`Creating RFQ tracking for user ${user.id}`);
-      return await this.rfqTrackingService.createTracking(user.id, token, organizationId, createTrackingDto);
+      return await this.rfqTrackingService.createTracking(
+        user.id,
+        token,
+        organizationId,
+        createTrackingDto,
+      );
     } catch (error) {
       this.logger.error(`Failed to create RFQ tracking: ${error.message}`, error.stack);
       throw error;
@@ -84,31 +86,36 @@ export class RfqTrackingController {
   @ApiQuery({
     name: 'projectId',
     required: true,
-    description: 'Project ID (required for data isolation)'
+    description: 'Project ID (required for data isolation)',
   })
   @ApiResponse({
     status: HttpStatus.OK,
     description: 'RFQ tracking records retrieved successfully',
-    type: [RfqTrackingResponseDto]
+    type: [RfqTrackingResponseDto],
   })
   @ApiResponse({
     status: HttpStatus.BAD_REQUEST,
-    description: 'Project ID is required'
+    description: 'Project ID is required',
   })
   async getTracking(
     @CurrentUser() user: User,
     @AccessToken() token: string,
-    @Query('projectId') projectId: string
+    @Query('projectId') projectId: string,
   ): Promise<RfqTrackingResponseDto[]> {
     if (!projectId) {
       throw new BadRequestException('Project ID is required for data isolation');
     }
-    
+
     try {
-      this.logger.log(`Fetching RFQ tracking records for user ${user.id} in project ${projectId}`);
+      this.logger.log(
+        `Fetching RFQ tracking records for user ${user.id} in project ${projectId}`,
+      );
       return await this.rfqTrackingService.getTrackingByUser(user.id, token, projectId);
     } catch (error) {
-      this.logger.error(`Failed to fetch RFQ tracking records: ${error.message}`, error.stack);
+      this.logger.error(
+        `Failed to fetch RFQ tracking records: ${error.message}`,
+        error.stack,
+      );
       throw error;
     }
   }
@@ -119,31 +126,36 @@ export class RfqTrackingController {
   @ApiQuery({
     name: 'projectId',
     required: true,
-    description: 'Project ID (required for data isolation)'
+    description: 'Project ID (required for data isolation)',
   })
   @ApiResponse({
     status: HttpStatus.OK,
     description: 'RFQ tracking statistics retrieved successfully',
-    type: RfqTrackingStatsDto
+    type: RfqTrackingStatsDto,
   })
   @ApiResponse({
     status: HttpStatus.BAD_REQUEST,
-    description: 'Project ID is required'
+    description: 'Project ID is required',
   })
   async getTrackingStats(
     @CurrentUser() user: User,
     @AccessToken() token: string,
-    @Query('projectId') projectId: string
+    @Query('projectId') projectId: string,
   ): Promise<RfqTrackingStatsDto> {
     if (!projectId) {
       throw new BadRequestException('Project ID is required for data isolation');
     }
-    
+
     try {
-      this.logger.log(`Fetching RFQ tracking stats for user ${user.id} in project ${projectId}`);
+      this.logger.log(
+        `Fetching RFQ tracking stats for user ${user.id} in project ${projectId}`,
+      );
       return await this.rfqTrackingService.getTrackingStats(user.id, token, projectId);
     } catch (error) {
-      this.logger.error(`Failed to fetch RFQ tracking stats: ${error.message}`, error.stack);
+      this.logger.error(
+        `Failed to fetch RFQ tracking stats: ${error.message}`,
+        error.stack,
+      );
       throw error;
     }
   }
@@ -155,19 +167,22 @@ export class RfqTrackingController {
   @ApiResponse({
     status: HttpStatus.OK,
     description: 'RFQ tracking record retrieved successfully',
-    type: RfqTrackingResponseDto
+    type: RfqTrackingResponseDto,
   })
   @ApiResponse({ status: HttpStatus.NOT_FOUND, description: 'RFQ tracking not found' })
   async getTrackingById(
     @Param('id') id: string,
     @CurrentUser() user: User,
-    @AccessToken() token: string
+    @AccessToken() token: string,
   ): Promise<RfqTrackingResponseDto> {
     try {
       this.logger.log(`Fetching RFQ tracking ${id} for user ${user.id}`);
       return await this.rfqTrackingService.getTrackingById(id, user.id, token);
     } catch (error) {
-      this.logger.error(`Failed to fetch RFQ tracking ${id}: ${error.message}`, error.stack);
+      this.logger.error(
+        `Failed to fetch RFQ tracking ${id}: ${error.message}`,
+        error.stack,
+      );
       throw error;
     }
   }
@@ -177,24 +192,31 @@ export class RfqTrackingController {
   @ApiParam({ name: 'id', description: 'RFQ tracking ID' })
   @ApiResponse({
     status: HttpStatus.OK,
-    description: 'RFQ tracking status updated successfully'
+    description: 'RFQ tracking status updated successfully',
   })
   async updateTrackingStatus(
     @Param('id') id: string,
     @CurrentUser() user: User,
     @AccessToken() token: string,
-    @Body() updateStatusDto: UpdateTrackingStatusDto
+    @Body() updateStatusDto: UpdateTrackingStatusDto,
   ): Promise<{ message: string }> {
     try {
       this.logger.log(`Updating RFQ tracking status ${id} to ${updateStatusDto.status}`);
-      await this.rfqTrackingService.updateTrackingStatus(id, user.id, token, updateStatusDto.status);
+      await this.rfqTrackingService.updateTrackingStatus(
+        id,
+        user.id,
+        token,
+        updateStatusDto.status,
+      );
       return { message: 'RFQ tracking status updated successfully' };
     } catch (error) {
-      this.logger.error(`Failed to update RFQ tracking status ${id}: ${error.message}`, error.stack);
+      this.logger.error(
+        `Failed to update RFQ tracking status ${id}: ${error.message}`,
+        error.stack,
+      );
       throw error;
     }
   }
-
 
   @HttpCode(HttpStatus.NO_CONTENT)
   @Delete(':id')
@@ -202,19 +224,22 @@ export class RfqTrackingController {
   @ApiParam({ name: 'id', description: 'RFQ tracking ID' })
   @ApiResponse({
     status: HttpStatus.OK,
-    description: 'RFQ tracking record deleted successfully'
+    description: 'RFQ tracking record deleted successfully',
   })
   async deleteTracking(
     @Param('id') id: string,
     @CurrentUser() user: User,
-    @AccessToken() token: string
+    @AccessToken() token: string,
   ): Promise<{ message: string }> {
     try {
       this.logger.log(`Deleting RFQ tracking ${id}`);
       await this.rfqTrackingService.deleteTracking(id, user.id, token);
       return { message: 'RFQ tracking record deleted successfully' };
     } catch (error) {
-      this.logger.error(`Failed to delete RFQ tracking ${id}: ${error.message}`, error.stack);
+      this.logger.error(
+        `Failed to delete RFQ tracking ${id}: ${error.message}`,
+        error.stack,
+      );
       throw error;
     }
   }

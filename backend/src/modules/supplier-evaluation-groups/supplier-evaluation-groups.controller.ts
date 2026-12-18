@@ -48,7 +48,12 @@ export class SupplierEvaluationGroupsController {
     @CurrentOrganization() organizationId: string,
     @Body() createDto: CreateSupplierEvaluationGroupDto,
   ): Promise<SupplierEvaluationGroupDto> {
-    return this.supplierEvaluationGroupsService.create(userId, createDto, token, organizationId);
+    return this.supplierEvaluationGroupsService.create(
+      userId,
+      createDto,
+      token,
+      organizationId,
+    );
   }
 
   @OrgRole('viewer')
@@ -81,7 +86,6 @@ export class SupplierEvaluationGroupsController {
   ): Promise<SupplierEvaluationGroupSummaryDto[]> {
     return this.supplierEvaluationGroupsService.findByProject(userId, projectId, token);
   }
-
 
   @OrgRole('viewer')
   @Get(':id')
@@ -133,12 +137,12 @@ export class SupplierEvaluationGroupsController {
             type: 'object',
             properties: {
               label: { type: 'string' },
-              count: { type: 'number' }
-            }
-          }
-        }
-      }
-    }
+              count: { type: 'number' },
+            },
+          },
+        },
+      },
+    },
   })
   validateDeletion(
     @CurrentUser('id') userId: string,

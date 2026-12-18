@@ -9,16 +9,17 @@ import {
   type MaterialPrices,
 } from '@/lib/costing/material-location-price';
 
-// The Material Cost dialog used to read each location's price in that location's own currency: the India price as rupees, the China
-// price as yuan, the German price as euros. Every price on a material record is US dollars per kg, so a part made in India and shown
-// in rupees read "2.50 rupees per kg" for a 2.50 USD/kg material, and saving wrote a unit cost divided by the rupee rate.
-
-// Made-up materials and prices. The general price (unitCost / cost) is what the API sends for a record: its India price, or its own
-// `cost` where it has no India price.
-const SAMPLE_ALLOY: MaterialPrices = { unitCost: 2.5, cost: 2.5, costIndia: 2.5, costUsa: 3.1, costChina: 2.2, costGermany: 3.6, costMexico: 2.9 };
+const SAMPLE_ALLOY: MaterialPrices = {
+  unitCost: 2.5,
+  cost: 2.5,
+  costIndia: 2.5,
+  costUsa: 3.1,
+  costChina: 2.2,
+  costGermany: 3.6,
+  costMexico: 2.9,
+};
 const SAMPLE_RESIN: MaterialPrices = { unitCost: 1.8, cost: 1.8, costUsa: 1.9 };
 
-// Made-up rate: one dollar in the display currency of a part shown in rupees.
 const RUPEES_PER_DOLLAR = 80;
 
 describe('materialUnitCostUsd — the price a location gives, USD per kg', () => {
@@ -69,7 +70,6 @@ describe('materialUnitCostUsd — the price a location gives, USD per kg', () =>
   it('is the figure that is saved: the stored dollars, whatever currency the part is shown in', () => {
     const saved = materialUnitCostUsd(SAMPLE_ALLOY, 'India');
     expect(saved).toBe(SAMPLE_ALLOY.costIndia);
-    // The same record shown in rupees and in dollars: the display changes, the saved figure does not.
     expect(priceInDisplayCurrency(saved, RUPEES_PER_DOLLAR)).toBe(200);
     expect(priceInDisplayCurrency(saved, 1)).toBe(2.5);
   });
@@ -77,20 +77,35 @@ describe('materialUnitCostUsd — the price a location gives, USD per kg', () =>
 
 describe('shownUnitPrice — the unit cost figure of the chosen location', () => {
   it('shows the price of the location, in dollars per kg', () => {
-    expect(shownUnitPrice(SAMPLE_ALLOY, 'India')).toEqual({ usdPerKg: 2.5, isLocationPrice: true });
-    expect(shownUnitPrice(SAMPLE_ALLOY, 'China')).toEqual({ usdPerKg: 2.2, isLocationPrice: true });
+    expect(shownUnitPrice(SAMPLE_ALLOY, 'India')).toEqual({
+      usdPerKg: 2.5,
+      isLocationPrice: true,
+    });
+    expect(shownUnitPrice(SAMPLE_ALLOY, 'China')).toEqual({
+      usdPerKg: 2.2,
+      isLocationPrice: true,
+    });
   });
 
-  it('falls back to the general price for a location with no price, and says it is not that location\'s price', () => {
-    expect(shownUnitPrice(SAMPLE_RESIN, 'Germany')).toEqual({ usdPerKg: 1.8, isLocationPrice: false });
+  it("falls back to the general price for a location with no price, and says it is not that location's price", () => {
+    expect(shownUnitPrice(SAMPLE_RESIN, 'Germany')).toEqual({
+      usdPerKg: 1.8,
+      isLocationPrice: false,
+    });
   });
 
   it('shows the general price before a location is chosen', () => {
-    expect(shownUnitPrice(SAMPLE_RESIN, '')).toEqual({ usdPerKg: 1.8, isLocationPrice: false });
+    expect(shownUnitPrice(SAMPLE_RESIN, '')).toEqual({
+      usdPerKg: 1.8,
+      isLocationPrice: false,
+    });
   });
 
   it('takes the general price as the price of a location with no field of its own', () => {
-    expect(shownUnitPrice(SAMPLE_RESIN, 'UK')).toEqual({ usdPerKg: 1.8, isLocationPrice: true });
+    expect(shownUnitPrice(SAMPLE_RESIN, 'UK')).toEqual({
+      usdPerKg: 1.8,
+      isLocationPrice: true,
+    });
   });
 
   it('shows nothing (0) for a material with no price at all', () => {
@@ -99,7 +114,7 @@ describe('shownUnitPrice — the unit cost figure of the chosen location', () =>
 });
 
 describe('listedLocationPrices — the prices to choose a location from', () => {
-  it('lists the locations that have a price, in the dialog\'s order, each in dollars per kg', () => {
+  it("lists the locations that have a price, in the dialog's order, each in dollars per kg", () => {
     expect(listedLocationPrices(SAMPLE_ALLOY)).toEqual([
       { label: 'India', usdPerKg: 2.5 },
       { label: 'USA', usdPerKg: 3.1 },
@@ -110,13 +125,24 @@ describe('listedLocationPrices — the prices to choose a location from', () => 
   });
 
   it('leaves out a location with no price or a zero price', () => {
-    expect(listedLocationPrices({ costIndia: 0, costUsa: 1.9 })).toEqual([{ label: 'USA', usdPerKg: 1.9 }]);
+    expect(listedLocationPrices({ costIndia: 0, costUsa: 1.9 })).toEqual([
+      { label: 'USA', usdPerKg: 1.9 },
+    ]);
     expect(listedLocationPrices({ unitCost: 1.8 })).toEqual([]);
   });
 
   it('converts every listed price by the one dollar rate, whichever location it is for', () => {
-    const shown = listedLocationPrices(SAMPLE_ALLOY).map((p) => [p.label, priceInDisplayCurrency(p.usdPerKg, RUPEES_PER_DOLLAR)]);
-    expect(shown).toEqual([['India', 200], ['USA', 248], ['China', 176], ['Germany', 288], ['Mexico', 232]]);
+    const shown = listedLocationPrices(SAMPLE_ALLOY).map((p) => [
+      p.label,
+      priceInDisplayCurrency(p.usdPerKg, RUPEES_PER_DOLLAR),
+    ]);
+    expect(shown).toEqual([
+      ['India', 200],
+      ['USA', 248],
+      ['China', 176],
+      ['Germany', 288],
+      ['Mexico', 232],
+    ]);
   });
 });
 

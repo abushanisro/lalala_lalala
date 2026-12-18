@@ -1,4 +1,3 @@
-"""Heavy OCC requests must not block the event loop, and a burst queues behind a bounded number of slots."""
 import os
 import threading
 import time
@@ -29,9 +28,9 @@ def test_health_answers_while_a_slow_analysis_is_running(monkeypatch):
         time.sleep(0.3)
         started = time.monotonic()
         assert client.get("/health").status_code == 200
-        assert time.monotonic() - started < 1.0  # was blocked for the whole analysis before
+        assert time.monotonic() - started < 1.0
         worker.join()
-        assert answered["r"].status_code == 422  # it reached the slow reader, not an auth or validation rejection
+        assert answered["r"].status_code == 422
 
 
 def test_a_request_gets_a_retryable_429_when_every_slot_is_busy():
@@ -68,12 +67,10 @@ def test_a_kept_answer_is_given_while_every_analysis_slot_is_taken(monkeypatch, 
         try:
             again = ask("machined")
             assert again.status_code == 200 and again.json() == machined
-            # a model not analysed yet does need a slot, and is asked to come back
             assert ask("forged").status_code == 429
         finally:
             main.analysis_gate._slots.release()
         assert ask("forged").status_code == 200
-
 
 
 NEST_BODY = {

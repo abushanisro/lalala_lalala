@@ -1,13 +1,11 @@
 #!/usr/bin/env node
-/**
- * Writes migration 1102 (the Powder Metal powders: their density, and the process's link to them) from
- * memory/Powder metal/Raw material/raw_materials.csv:
- *   node scripts/generate-powder-metal-materials-migration.js
- * Re-run and diff instead of editing the migration.
- */
 const { writeFileSync } = require('fs');
 const { join } = require('path');
-const { readCsv, sqlStr, sqlNum } = require('../migrations/scripts/lib/memory-machine-seed.js');
+const {
+  readCsv,
+  sqlStr,
+  sqlNum,
+} = require('../migrations/scripts/lib/memory-machine-seed.js');
 
 const MEMORY = join(__dirname, '../../memory');
 const SOURCE = 'Powder metal/Raw material/raw_materials.csv';
@@ -17,10 +15,14 @@ const COLUMN = 'Green Density (kg / m^3)';
 
 const powders = readCsv(join(MEMORY, SOURCE)).rows.map((r) => {
   const density = Number(r[COLUMN]);
-  if (!r['Name'] || !(density > 0)) throw new Error(`${SOURCE}: a powder with no name or ${COLUMN}: ${JSON.stringify(r)}`);
+  if (!r['Name'] || !(density > 0))
+    throw new Error(
+      `${SOURCE}: a powder with no name or ${COLUMN}: ${JSON.stringify(r)}`,
+    );
   return { name: String(r['Name']), density };
 });
-if (powders.length !== 7) throw new Error(`expected the 7 powders of ${SOURCE}, found ${powders.length}`);
+if (powders.length !== 7)
+  throw new Error(`expected the 7 powders of ${SOURCE}, found ${powders.length}`);
 
 const sql = `-- ============================================================================
 -- Migration 1102: the Powder Metal powders -- their density, and the process's link to them

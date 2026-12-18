@@ -1,17 +1,3 @@
-"""
-A Parasolid transmit file (.x_t text, .x_b binary) as a STEP file the rest of the engine reads.
-
-The engine's kernel has no Parasolid reader. The file is parsed by parasolid-kit (its parser only: the source's own definitions),
-each solid body is built by parasolid/solid_builder.py, and the conversion is accepted only when every check passes:
-
-- the file parses completely, and holds solid bodies only (no sheet, wire or general body, no assembly);
-- every face of every body is built, on a surface its own vertices lie on;
-- each body is one valid closed solid of the kernel, with tolerances no wider than the source's own (or a tenth of a millimetre);
-- the STEP written is read back by the kernel as the same solids (as many faces, the same volume).
-
-A file that fails a check is refused with the reason (ParasolidRefused): a wrong solid is worse than no solid, as a part is costed
-from what its model measures. The report says what was built and how exactly, for the part's record.
-"""
 from __future__ import annotations
 
 import logging
@@ -25,19 +11,14 @@ from shared.error_reporting import report_failure
 
 logger = logging.getLogger(__name__)
 
-#: Extensions of a Parasolid transmit file: text and binary, and the names UNIX systems give them.
 PARASOLID_EXTENSIONS = {".x_t", ".x_b", ".xmt_txt", ".xmt_bin"}
 
-#: The widest tolerance (mm) a built solid may carry when the source declares none wider.
 MAX_TOLERANCE_MM = 0.1
-#: How far a face's vertices may be from the surface built for it (mm).
 MAX_SURFACE_FIT_MM = 0.05
-#: How far the STEP read back may differ in volume from the solid written (as a share).
 REREAD_VOLUME_SHARE = 2.0e-3
 
 
 class ParasolidRefused(Exception):
-    """The file is not converted. `code` is stable (for the caller's own wording), `message` says why in words."""
 
     def __init__(self, code: str, message: str) -> None:
         super().__init__(message)
@@ -46,21 +27,16 @@ class ParasolidRefused(Exception):
 
 
 class ParasolidUnavailable(Exception):
-    """The parser is not installed in this build of the engine."""
+    pass
 
 
 def looks_like_parasolid(header: bytes) -> bool:
-    """
-    Whether a file's first bytes are a Parasolid transmit file's. The text form opens with a line of stars around the alphabet
-    (its check that no character was lost in transfer); the binary form with "PS" and a "TRANSMIT FILE" banner.
-    """
     if header.startswith(b"**ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"):
         return True
     return header.startswith(b"PS") and b"TRANSMIT FILE" in header[:256]
 
 
 def header_fields(path: str) -> dict[str, str]:
-    """The text form's own header (KEY=value; lines before END_OF_HEADER): which system wrote the file, and when. Empty for the binary form."""
     fields: dict[str, str] = {}
     try:
         with open(path, "rb") as source:
@@ -79,13 +55,11 @@ def header_fields(path: str) -> dict[str, str]:
 
 @dataclass
 class Conversion:
-    """What a conversion made: the STEP file, and the report kept with the part."""
     step_path: str
     report: dict[str, Any] = field(default_factory=dict)
 
 
 def body_faces(brep, body) -> list[int]:
-    """The faces of a body's solid regions, each once, in the file's order."""
     regions = {r.id: r for r in brep.regions}
     shells = {s.id: s for s in brep.shells}
     wanted: set[int] = set()
@@ -101,10 +75,6 @@ def body_faces(brep, body) -> list[int]:
 
 
 def build_solids(brep) -> tuple[Any, dict[str, Any]]:
-    """
-    Every solid body of a parsed file as one kernel shape (the solid, or a compound of the solids), with the report of how
-    exactly each was built. Raises ParasolidRefused where a body cannot be built as the source means it.
-    """
     from OCC.Core.BRep import BRep_Builder
     from OCC.Core.TopoDS import TopoDS_Compound
 
@@ -185,7 +155,6 @@ def write_step(shape, step_path: str, name: str) -> None:
 
 
 def reread(step_path: str) -> dict[str, Any]:
-    """The STEP as the kernel reads it back: what every later step of the engine will see."""
     from OCC.Core.BRepCheck import BRepCheck_Analyzer
     from OCC.Core.BRepGProp import brepgprop
     from OCC.Core.GProp import GProp_GProps
@@ -204,10 +173,6 @@ def reread(step_path: str) -> dict[str, Any]:
 
 
 def convert_to_step(source_path: str, step_path: str, name: str = "") -> Conversion:
-    """
-    Converts a Parasolid file to STEP. Returns the conversion with its report; raises ParasolidRefused (with the reason) where
-    the file is not one that can be converted truthfully, ParasolidUnavailable where this build has no parser.
-    """
     started = time.time()
     try:
         from parasolid_kit import ParasolidError, read_brep
@@ -217,7 +182,6 @@ def convert_to_step(source_path: str, step_path: str, name: str = "") -> Convers
     try:
         parsed = read_brep(source_path)
     except ParasolidError:
-        # The parser's own text can quote the file: it goes to the log under an id, and the caller gets the id.
         raise ParasolidRefused("unreadable", f"The file could not be read as a Parasolid transmit file. {report_failure('Reading the Parasolid file', logger)}") from None
     brep = parsed.brep
     if not parsed.complete:

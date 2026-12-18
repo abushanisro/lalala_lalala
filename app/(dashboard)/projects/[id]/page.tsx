@@ -29,12 +29,13 @@ export default function ProjectDetail() {
     data: project,
     isLoading: projectLoading,
     error: projectError,
-    isError: isProjectError
+    isError: isProjectError,
   } = useProject(id);
 
   const { data: sourcingListsData } = useBOMs({ projectId: id });
   const sourcingLists = sourcingListsData?.boms || [];
-  const firstBomId = sourcingLists.length > 0 && sourcingLists[0] ? sourcingLists[0].id : undefined;
+  const firstBomId =
+    sourcingLists.length > 0 && sourcingLists[0] ? sourcingLists[0].id : undefined;
 
   const updateProjectMutation = useUpdateProject();
 
@@ -45,8 +46,13 @@ export default function ProjectDetail() {
     state?: string;
     city?: string;
   }) => {
-    // Check if there's any data to update
-    if (!data.name && data.description === undefined && data.country === undefined && data.state === undefined && data.city === undefined) {
+    if (
+      !data.name &&
+      data.description === undefined &&
+      data.country === undefined &&
+      data.state === undefined &&
+      data.city === undefined
+    ) {
       return;
     }
 
@@ -62,14 +68,10 @@ export default function ProjectDetail() {
     });
   };
 
-  // Loading state
   if (projectLoading) {
-    return (
-      <PageSkeleton label="Loading project…" />
-    );
+    return <PageSkeleton label="Loading project…" />;
   }
 
-  // Error state - show detailed error information
   if (isProjectError || !project) {
     const errorMessage = projectError?.message || 'Project not found';
     const is404 = (projectError as any)?.statusCode === 404;
@@ -84,19 +86,21 @@ export default function ProjectDetail() {
             </div>
             <div>
               <h3 className="font-semibold text-lg mb-2">
-                {is404 ? 'Project Not Found' : is400 ? 'Invalid Project ID' : 'Error Loading Project'}
+                {is404
+                  ? 'Project Not Found'
+                  : is400
+                    ? 'Invalid Project ID'
+                    : 'Error Loading Project'}
               </h3>
               <p className="text-sm text-muted-foreground mb-4">
                 {is404
                   ? 'This project may have been deleted or you may not have access to it.'
                   : is400
-                  ? 'The project ID format is invalid.'
-                  : errorMessage}
+                    ? 'The project ID format is invalid.'
+                    : errorMessage}
               </p>
               {!is404 && !is400 && (
-                <p className="text-xs text-muted-foreground">
-                  Error: {errorMessage}
-                </p>
+                <p className="text-xs text-muted-foreground">Error: {errorMessage}</p>
               )}
             </div>
             <div className="flex gap-2 justify-center">
@@ -120,7 +124,9 @@ export default function ProjectDetail() {
     {
       label: 'Target Cost',
       icon: DollarSign,
-      value: project.targetPrice ? `$${Number(project.targetPrice).toLocaleString()}` : '-',
+      value: project.targetPrice
+        ? `$${Number(project.targetPrice).toLocaleString()}`
+        : '-',
     },
     {
       label: 'Should Cost',
@@ -132,7 +138,6 @@ export default function ProjectDetail() {
 
   return (
     <div className="space-y-6 animate-fade-in">
-      {/* Project header */}
       <div className="flex items-start gap-3">
         <Button
           variant="outline"
@@ -149,7 +154,10 @@ export default function ProjectDetail() {
             description={project.description || 'Project overview and cost management'}
           >
             <div className="flex items-center gap-2">
-              <ClipboardList className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
+              <ClipboardList
+                className="h-4 w-4 text-muted-foreground"
+                aria-hidden="true"
+              />
               <span className="text-xs font-medium text-muted-foreground">Status</span>
               <StatusBadge status={project.status} />
             </div>
@@ -157,17 +165,17 @@ export default function ProjectDetail() {
         </div>
       </div>
 
-      {/* Workflow tabs: shared project tab bar, same links as before plus Overview */}
       <ProjectNav projectId={id} className="-mb-2" />
 
-      {/* Cost overview */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
         {stats.map(({ label, icon: Icon, value }) => (
           <Card key={label}>
             <CardContent className="flex items-center justify-between gap-3 p-4">
               <div className="min-w-0">
                 <p className="text-xs font-medium text-muted-foreground">{label}</p>
-                <p className="mt-1 truncate text-2xl font-semibold tabular-nums tracking-tight">{value}</p>
+                <p className="mt-1 truncate text-2xl font-semibold tabular-nums tracking-tight">
+                  {value}
+                </p>
               </div>
               <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
                 <Icon className="h-4 w-4" aria-hidden="true" />
@@ -177,11 +185,13 @@ export default function ProjectDetail() {
         ))}
       </div>
 
-      {/* Project details */}
       <ProjectDetailsCard project={project} onUpdate={handleUpdateProject} />
 
-      {/* Project Modules */}
-      <ProjectModules projectId={id} bomCount={sourcingLists.length} {...(firstBomId !== undefined ? { firstBomId } : {})} />
+      <ProjectModules
+        projectId={id}
+        bomCount={sourcingLists.length}
+        {...(firstBomId !== undefined ? { firstBomId } : {})}
+      />
     </div>
   );
 }

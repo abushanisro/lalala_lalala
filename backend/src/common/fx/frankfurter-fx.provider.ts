@@ -2,18 +2,6 @@ import { Injectable, Logger, ServiceUnavailableException } from '@nestjs/common'
 import axios from 'axios';
 import { FxProviderRate, FxRateProvider } from './fx-provider.interface';
 
-/**
- * Frankfurter (api.frankfurter.dev) — free, open-source, no API key, ECB
- * reference-rate based, updated once daily (~16:00 CET). This is a REFERENCE
- * rate, not an executable transaction rate — the product must always label
- * it "reference rate" / "latest available FX rate," never "live FX," which
- * is why every result this class produces carries providerSource so the UI
- * can say so.
- *
- * The costing engine and controllers never import this class directly —
- * only FxRateCacheService/FxService do — so swapping in a commercial feed
- * later is one new class, not a rewrite of the costing model.
- */
 @Injectable()
 export class FrankfurterFxProvider implements FxRateProvider {
   readonly providerName = 'frankfurter';

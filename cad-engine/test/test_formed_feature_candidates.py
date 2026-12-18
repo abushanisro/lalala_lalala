@@ -1,21 +1,3 @@
-"""
-Tests for sheet_metal.features.formed_feature -- the formed-feature
-(emboss/dimple/louver) FEASIBILITY SPIKE. See that module's docstring for
-full context: this is NOT a production detector and is NOT wired into
-SheetMetalFeatureExtractor.extract().
-
-Most tests exercise _classify_candidates directly (pure, synthetic dicts,
-no OCC) -- the same style bend_relationships.py's own test suite uses for
-its non-geometric assertions. One integration test builds real OCC geometry
-(a real partial-depth blind cylindrical pocket) to prove the wrapper's real
-MachiningFeatureRecognizer._collect_cylinders reuse actually works end-to-end.
-
-The critical test in this file is
-test_shallow_blind_hole_is_geometrically_identical_to_a_dimple_candidate --
-it documents, rather than hides, this spike's central honest finding: this
-approach cannot distinguish a real formed dimple from an ordinary shallow
-blind hole from B-Rep topology alone.
-"""
 import pytest
 
 from sheet_metal.features.formed_feature import (
@@ -39,9 +21,6 @@ def _cyl(kind: str, radius: float, depth: float, cx: float, cy: float, cz: float
 
 class TestPositiveDetection:
     def test_plausible_shallow_blind_cavity_is_a_candidate(self):
-        """A blind cylindrical cavity at a thickness-relative depth, well
-        inside the panel, away from any known hole, is a real candidate --
-        this is the entire feasibility question this spike answers yes to."""
         cyl = _cyl("blind_hole", radius=5.0, depth=THICKNESS * 0.7, cx=100.0, cy=100.0)
         candidates = _classify_candidates([cyl], THICKNESS, BBOX)
         assert len(candidates) == 1
@@ -49,7 +28,7 @@ class TestPositiveDetection:
         assert c["geometry_type"] == "cylindrical_blind_cavity"
         assert c["diameter_mm"] == pytest.approx(10.0)
         assert c["depth_mm"] == pytest.approx(1.4)
-        assert c["recognition_status"] == "ambiguous"  # never 'recognized' -- see module docstring
+        assert c["recognition_status"] == "ambiguous"
 
 
 class TestNegativeDetection:
@@ -68,18 +47,12 @@ class TestNegativeDetection:
         assert _classify_candidates([cyl], THICKNESS, BBOX) == []
 
     def test_edge_adjacent_cavity_is_excluded(self):
-        """A candidate right at the panel boundary is more likely an edge
-        notch/flange remnant than a local formed feature."""
         cyl = _cyl("blind_hole", radius=5.0, depth=THICKNESS * 0.7, cx=2.0, cy=100.0)
         assert _classify_candidates([cyl], THICKNESS, BBOX) == []
 
     def test_cavity_near_known_hole_is_excluded(self):
-        """A candidate spatially close to an already-classified real hole is
-        treated as that hole's own chamfer/counterbore/countersink remnant,
-        not an independent formed feature -- same coarse-correction spirit
-        as extruded_flange_count's existing counterbore/countersink fix."""
         cyl = _cyl("blind_hole", radius=5.0, depth=THICKNESS * 0.7, cx=100.0, cy=100.0)
-        known_holes = [(102.0, 100.0, 0.0)]  # 2mm away -- well inside the 3x-diameter proximity radius
+        known_holes = [(102.0, 100.0, 0.0)]
         assert _classify_candidates([cyl], THICKNESS, BBOX, known_holes) == []
 
     def test_out_of_range_radius_is_excluded(self):
@@ -105,27 +78,13 @@ class TestMultipleInstances:
 
 class TestHonestLimitation:
     def test_shallow_blind_hole_is_geometrically_identical_to_a_dimple_candidate(self):
-        """THE central honest finding of this spike: a genuine formed
-        dimple and an ordinary shallow blind hole (e.g. an undersized
-        tapped-hole pilot bore, drilled but not yet through) produce the
-        EXACT SAME cylinder dict shape -- kind='blind_hole', a
-        thickness-relative depth, no other distinguishing field exists
-        anywhere in _collect_cylinders' output. This test proves that by
-        construction: two geometrically identical inputs, meant to
-        represent two different real manufacturing features, are
-        classified identically by this spike -- because B-Rep topology
-        alone cannot tell them apart. This is why every candidate carries
-        recognition_status='ambiguous', never 'recognized', and why this
-        spike is not wired into extract()."""
         dimple_cyl = _cyl("blind_hole", radius=4.0, depth=THICKNESS * 0.7, cx=100.0, cy=100.0, face_idx=1)
         pilot_bore_cyl = _cyl("blind_hole", radius=4.0, depth=THICKNESS * 0.7, cx=100.0, cy=100.0, face_idx=1)
         dimple_result = _classify_candidates([dimple_cyl], THICKNESS, BBOX)
         pilot_bore_result = _classify_candidates([pilot_bore_cyl], THICKNESS, BBOX)
-        assert dimple_result == pilot_bore_result  # identical input -> identical (ambiguous) output
+        assert dimple_result == pilot_bore_result
         assert dimple_result[0]["recognition_status"] == "ambiguous"
 
-
-# ── Integration: real OCC geometry end-to-end ──────────────────────────────
 
 pytest.importorskip("OCC")
 
@@ -159,11 +118,6 @@ def _find_top_face(shape, min_area=100.0):
 
 
 def test_real_partial_depth_pocket_is_detected_as_a_candidate():
-    """Build a real 200x200x2mm plate with a real blind cylindrical pocket
-    (cut only partway through the thickness via a shorter cutting cylinder,
-    not all the way -- a real, not synthetic, blind cavity), and confirm
-    the full detect_candidate_formed_features() wrapper finds it via the
-    real MachiningFeatureRecognizer._collect_cylinders reuse."""
     from OCC.Core.BRepPrimAPI import BRepPrimAPI_MakeBox, BRepPrimAPI_MakeCylinder  # type: ignore
     from OCC.Core.BRepAlgoAPI import BRepAlgoAPI_Cut  # type: ignore
     from OCC.Core.gp import gp_Pnt, gp_Ax2, gp_Dir  # type: ignore
@@ -173,7 +127,7 @@ def test_real_partial_depth_pocket_is_detected_as_a_candidate():
     thickness = 2.0
     box = BRepPrimAPI_MakeBox(200.0, 200.0, thickness).Shape()
 
-    pocket_depth = thickness * 0.7  # must stay < thickness -- see formed_feature.py stage 1's own physical-constraint comment
+    pocket_depth = thickness * 0.7
     axis = gp_Ax2(gp_Pnt(100.0, 100.0, thickness + 0.5), gp_Dir(0, 0, -1))
     pocket_cutter = BRepPrimAPI_MakeCylinder(axis, 5.0, pocket_depth + 0.5).Shape()
     shape = BRepAlgoAPI_Cut(box, pocket_cutter).Shape()

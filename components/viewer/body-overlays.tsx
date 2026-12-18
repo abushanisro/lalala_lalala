@@ -3,17 +3,20 @@
 import { useEffect, useMemo } from 'react';
 import * as THREE from 'three';
 
-// Rendering budget for the body edge overlay: EdgesGeometry is O(triangles), done once per geometry.
 const BODY_EDGE_MAX_TRIANGLES = 200_000;
 
-/** Thin blue edge lines over the shaded body (creases >= 30 deg and open boundaries). */
 export function BodyEdges({ geometry }: { geometry: THREE.BufferGeometry }) {
   const edges = useMemo(() => {
     const pos = geometry.getAttribute('position');
     if (!pos || pos.count / 3 > BODY_EDGE_MAX_TRIANGLES) return null;
     return new THREE.EdgesGeometry(geometry, 30);
   }, [geometry]);
-  useEffect(() => () => { edges?.dispose(); }, [edges]);
+  useEffect(
+    () => () => {
+      edges?.dispose();
+    },
+    [edges],
+  );
   if (!edges) return null;
   return (
     <lineSegments geometry={edges} renderOrder={2}>
@@ -22,8 +25,13 @@ export function BodyEdges({ geometry }: { geometry: THREE.BufferGeometry }) {
   );
 }
 
-/** Orange setup-axis arrows on both ends of each given direction, pointing at the part. */
-export function SetupAxisArrows({ geometry, axes }: { geometry: THREE.BufferGeometry; axes: Array<[number, number, number]> }) {
+export function SetupAxisArrows({
+  geometry,
+  axes,
+}: {
+  geometry: THREE.BufferGeometry;
+  axes: Array<[number, number, number]>;
+}) {
   const arrows = useMemo(() => {
     geometry.computeBoundingBox();
     const box = geometry.boundingBox;
@@ -34,9 +42,14 @@ export function SetupAxisArrows({ geometry, axes }: { geometry: THREE.BufferGeom
     return axes.flatMap(([x, y, z]) => {
       const dir = new THREE.Vector3(x, y, z).normalize();
       return [1, -1].map((sign) => {
-        const pointing = dir.clone().multiplyScalar(-sign); // toward the part
-        const quaternion = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), pointing);
-        const position = center.clone().add(dir.clone().multiplyScalar(sign * (radius * 1.2 + len / 2)));
+        const pointing = dir.clone().multiplyScalar(-sign);
+        const quaternion = new THREE.Quaternion().setFromUnitVectors(
+          new THREE.Vector3(0, 1, 0),
+          pointing,
+        );
+        const position = center
+          .clone()
+          .add(dir.clone().multiplyScalar(sign * (radius * 1.2 + len / 2)));
         return { position, quaternion, len };
       });
     });
@@ -58,4 +71,3 @@ export function SetupAxisArrows({ geometry, axes }: { geometry: THREE.BufferGeom
     </group>
   );
 }
-

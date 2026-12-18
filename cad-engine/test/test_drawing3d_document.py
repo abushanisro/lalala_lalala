@@ -1,9 +1,3 @@
-"""drawing3d/document.py: every page of a PDF drawing classed, with the counts the class was decided from.
-
-Every file here is written by hand, page by page, so each case states exactly what a page holds: drawn lines, text,
-pictures of a stated pixel size placed into a stated box. A picture of 60 x 40 pixels drawn into 120 x 80 points is half
-a pixel per point: 1.417 pixels per millimetre of paper (72 points are 25.4 mm).
-"""
 from __future__ import annotations
 
 import base64
@@ -24,16 +18,14 @@ FONT = "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"
 
 
 def _picture(x, y, width, height, px=(60, 40), turn=False):
-    """A grey picture of `px` pixels drawn into the box whose top left corner is (x, y) on the shown page."""
     data = "\x80" * (px[0] * px[1])
     head = f"BI /W {px[0]} /H {px[1]} /CS /G /BPC 8 ID {data} EI Q\n"
-    if turn:  # a quarter turn: the picture's width runs up the page
+    if turn:
         return f"q 0 {height} {-width} 0 {x + width} {H - y - height} cm " + head
     return f"q {width} 0 0 {height} {x} {H - y - height} cm " + head
 
 
 def _pages(*contents):
-    """A PDF with one page per content stream, each W x H points."""
     count = len(contents)
     kids = " ".join(f"{4 + 2 * i} 0 R" for i in range(count))
     objects = ["<< /Type /Catalog /Pages 2 0 R >>", f"<< /Type /Pages /Kids [{kids}] /Count {count} >>", FONT]
@@ -51,11 +43,9 @@ def _one(content):
 
 
 TITLE = _text(570, 530, "SCALE 1:1") + _text(570, 562, "PART 100")
-BIG = _picture(100, 100, 400, 300, px=(80, 60))  # 400 x 300 of 842 x 595 points: 24 % of the page, a fifth of a pixel per point
-LOGO = _picture(700, 510, 60, 40)             # 0.5 % of the page
+BIG = _picture(100, 100, 400, 300, px=(80, 60))
+LOGO = _picture(700, 510, 60, 40)
 
-
-# ── the class from the counts ───────────────────────────────────────────────────────────────────────────────────────────
 
 @pytest.mark.parametrize("strokes, text_lines, pictures, expected", [
     (10, 5, 0, "vector"), (10, 5, 2, "mixed"), (10, 0, 1, "mixed"), (10, 0, 0, "outlined"),
@@ -64,8 +54,6 @@ LOGO = _picture(700, 510, 60, 40)             # 0.5 % of the page
 def test_the_class_follows_from_strokes_text_and_pictures(strokes, text_lines, pictures, expected):
     assert class_of(strokes, text_lines, pictures) == expected and expected in CLASSES
 
-
-# ── pages written by hand ───────────────────────────────────────────────────────────────────────────────────────────────
 
 def test_a_cad_page_is_vector_and_the_sheet_reader_reads_it():
     page = _one(_plate())
@@ -125,8 +113,8 @@ def test_pixels_per_millimetre_are_the_same_however_the_picture_is_turned_and_th
     turned = _one(_picture(100, 100, 160, 240, px=(120, 80), turn=True))["pictures"][0]
     assert upright["pxPerMm"] == turned["pxPerMm"] == pytest.approx(0.5 / MM_PER_POINT, abs=1e-3)
     assert turned["box"] == pytest.approx([100, 100, 260, 340], abs=0.01)
-    fine = _picture(100, 100, 240, 160, px=(480, 320))                   # two pixels per point
-    page = _one(fine + _picture(400, 100, 240, 160, px=(60, 40)))        # a quarter of a pixel per point
+    fine = _picture(100, 100, 240, 160, px=(480, 320))
+    page = _one(fine + _picture(400, 100, 240, 160, px=(60, 40)))
     assert sorted(p["pxPerMm"] for p in page["pictures"]) == pytest.approx([0.25 / MM_PER_POINT, 2 / MM_PER_POINT], abs=1e-3)
     assert page["why"]["pxPerMm"] == pytest.approx(0.25 / MM_PER_POINT, abs=1e-3)
 
@@ -146,8 +134,6 @@ def test_a_page_with_more_strokes_than_a_part_drawing_holds_is_vector_but_not_re
     page = _one(_plate())
     assert page["class"] == "vector" and page["readable"] is False and page["why"]["chords"] > 3
 
-
-# ── the document ────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 def _set():
     return _pages(
@@ -193,8 +179,6 @@ def test_what_is_no_pdf_is_refused():
         classify(b"not a pdf")
 
 
-# ── "SHEET n OF N" ──────────────────────────────────────────────────────────────────────────────────────────────────────
-
 @pytest.mark.parametrize("text, expected", [
     ("SHEET 2 OF 10", (2, 10)), ("Sheet 1 of 1", (1, 1)), ("SH 3 OF 4", (3, 4)), ("SHT. 3 OF 4", (3, 4)),
     ("SHEET: 2 OF 3", (2, 3)), ("SHEET 2/3", (2, 3)), ("SCALE 1:2  SHEET 4 OF 4  REV B", (4, 4)),
@@ -213,8 +197,6 @@ def test_what_is_not_one_sheet_number_is_none(texts):
 def test_a_sheet_number_in_two_cells_one_under_the_other_is_read():
     assert _one(_plate() + _text(700, 562, "SHEET") + _text(730, 562, "2 OF 5"))["sheet"] == {"n": 2, "of": 5}
 
-
-# ── the route ───────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 def test_the_route_returns_the_documents_pages():
     import main

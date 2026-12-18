@@ -1,7 +1,3 @@
-/**
- * API functions for production entries
- */
-
 import { apiClient } from './client';
 
 export interface ProductionEntry {
@@ -24,7 +20,6 @@ export interface ProductionEntry {
   entered_by?: string;
   created_at: string;
   updated_at: string;
-  // Legacy or alternative fields for compatibility
   date?: string;
   quantity?: number;
   unit?: string;
@@ -68,54 +63,48 @@ export interface UpdateProductionEntryRequest {
 }
 
 export const productionEntriesApi = {
-  /**
-   * Get production entries for a lot
-   */
   getEntriesByLot: async (lotId: string): Promise<ProductionEntry[]> => {
     return apiClient.get(`/production-lots/${lotId}/production-entries`);
   },
 
-  /**
-   * Create a new production entry
-   */
-  createEntry: async (data: CreateProductionEntryRequest & { lot_id: string }): Promise<ProductionEntry> => {
+  createEntry: async (
+    data: CreateProductionEntryRequest & { lot_id: string },
+  ): Promise<ProductionEntry> => {
     const { lot_id, ...entryData } = data;
     return apiClient.post(`/production-lots/${lot_id}/production-entries`, entryData);
   },
 
-  /**
-   * Update a production entry
-   */
-  updateEntry: async (entryId: string, data: UpdateProductionEntryRequest): Promise<ProductionEntry> => {
+  updateEntry: async (
+    entryId: string,
+    data: UpdateProductionEntryRequest,
+  ): Promise<ProductionEntry> => {
     return apiClient.put(`/production-entries/${entryId}`, data);
   },
 
-  /**
-   * Delete a production entry
-   */
   deleteEntry: async (entryId: string): Promise<void> => {
     return apiClient.delete(`/production-entries/${entryId}`);
   },
 
-  /**
-   * Get weekly production summary
-   */
-  getWeeklySummary: async (lotId: string): Promise<{
-    week: string;
-    totalPlanned: number;
-    totalActual: number;
-    totalRejected: number;
-    totalRework: number;
-    efficiency: number;
-    dailyBreakdown: Array<{
-      date: string;
-      planned: number;
-      actual: number;
-      rejected: number;
-      rework: number;
+  getWeeklySummary: async (
+    lotId: string,
+  ): Promise<
+    {
+      week: string;
+      totalPlanned: number;
+      totalActual: number;
+      totalRejected: number;
+      totalRework: number;
       efficiency: number;
-    }>;
-  }[]> => {
+      dailyBreakdown: Array<{
+        date: string;
+        planned: number;
+        actual: number;
+        rejected: number;
+        rework: number;
+        efficiency: number;
+      }>;
+    }[]
+  > => {
     return apiClient.get(`/production-entries/weekly-summary/${lotId}`);
-  }
+  },
 };

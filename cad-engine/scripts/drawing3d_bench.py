@@ -1,15 +1,3 @@
-"""Run the drawing-to-solid benchmark on a folder of real drawings (see drawing3d/bench.py for the folder's cases.json).
-
-Real customer drawings and their STEP models stay outside the repository. Run inside the CAD engine image, from the
-engine's folder, with the cases mounted read-only:
-
-    docker run --rm -v "$PWD/cad-engine:/app:ro" -v /path/to/cases:/bench:ro -w /app <cad-engine image> \
-        conda run -n cad-env python scripts/drawing3d_bench.py /bench [--out /bench-out/report.json] [--self-check]
-
---self-check first proves the judge on these very parts: each reference against itself turned and moved must be the
-same solid, and a pair named in cases.json's "must_differ" (e.g. a left and a right hand part) must not be.
-Exit status 1 when any case is a false verified (or the judge fails its self-check).
-"""
 from __future__ import annotations
 
 import argparse

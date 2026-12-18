@@ -1,4 +1,3 @@
-"""Thread callouts in the drawing analyzer (text only): whether a callout states how many threads there are."""
 from shared.drawing_analyzer import _extract_threads
 
 
@@ -13,8 +12,6 @@ def test_a_count_before_the_size_is_stated():
 
 
 def test_a_size_named_alone_states_no_count():
-    # R_M-0230-031 CANNULA END BEARING HOUSING: "M3" beside one hole of a pattern the 3D model taps six times. Its 1 is the
-    # analyser's default, never the drawing's word, so it is not compared with the model's count.
     t = by_size("M3 TAPPED 10 DEEP  #8-32 UNC")
     assert (t["M3"]["count"], t["M3"]["countStated"]) == (1, False)
     assert (t["#8-32"]["count"], t["#8-32"]["countStated"]) == (1, False)

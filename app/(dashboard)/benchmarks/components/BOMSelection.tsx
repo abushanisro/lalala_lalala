@@ -1,16 +1,14 @@
-"use client";
+'use client';
 
-
-import { PageHeader } from "@/components/layout/PageHeader";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { PageHeader } from '@/components/layout/PageHeader';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
 import { ArrowLeft, ArrowRight, Package } from '@/components/ui/icons';
 import { Mark } from '@/components/ui/status-mark';
 
+import { formatDate } from '../utils';
 
-import { formatDate } from "../utils";
-
-import type { SelectedBOM, SelectedProject } from "../types";
+import type { SelectedBOM, SelectedProject } from '../types';
 
 interface MultiProjectBOM {
   projectId: string;
@@ -23,11 +21,8 @@ interface Props {
   multiProjectMode: boolean;
   selectedProjects: SelectedProject[];
   selectedBOMs: SelectedBOM[];
-  // Single-project boms
   boms: any[]; // eslint-disable-line @typescript-eslint/no-explicit-any
-  // Multi-project boms
   multiProjectBoms: MultiProjectBOM[];
-  // Item counts per selected BOM index
   bomItemCounts: number[];
   onBack: () => void;
   onBomToggle: (bom: any) => void; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -60,30 +55,29 @@ export function BOMSelection({
           }
           description={
             multiProjectMode
-              ? "Select BOMs from different projects to compare"
-              : "Select multiple BOMs to compare within this project"
+              ? 'Select BOMs from different projects to compare'
+              : 'Select multiple BOMs to compare within this project'
           }
         />
       </div>
 
       <div className="w-full max-w-4xl mx-auto">
-        {/* Hero */}
         <div className="text-center mb-8">
           <div className="inline-flex items-center justify-center h-12 w-12 rounded-xl bg-primary/10 mb-4">
             <Package className="h-6 w-6 text-primary" />
           </div>
           <h2 className="text-xl font-bold mb-2">Select BOMs to Compare</h2>
           <p className="text-muted-foreground text-sm">
-            Choose multiple BOMs to analyze differences and identify optimization opportunities
+            Choose multiple BOMs to analyze differences and identify optimization
+            opportunities
           </p>
           {selectedBOMs.length > 0 && (
             <Badge variant="secondary" className="mt-4 text-sm">
-              {selectedBOMs.length} BOM{selectedBOMs.length !== 1 ? "s" : ""} selected
+              {selectedBOMs.length} BOM{selectedBOMs.length !== 1 ? 's' : ''} selected
             </Badge>
           )}
         </div>
 
-        {/* Selected BOMs */}
         {selectedBOMs.length > 0 && (
           <div className="mb-6">
             <h3 className="text-sm font-semibold uppercase tracking-wider text-muted-foreground mb-3">
@@ -104,9 +98,7 @@ export function BOMSelection({
                     ×
                   </Button>
                   <p className="font-semibold pr-8">{bom.name}</p>
-                  <p className="text-xs text-muted-foreground mt-1">
-                    {bom.status}
-                  </p>
+                  <p className="text-xs text-muted-foreground mt-1">{bom.status}</p>
                   <p className="text-xs text-success mt-1">
                     Parts: {bomItemCounts[idx] ?? 0}
                   </p>
@@ -116,7 +108,6 @@ export function BOMSelection({
           </div>
         )}
 
-        {/* Available BOMs */}
         <div className="mb-8">
           <h3 className="text-sm font-semibold uppercase tracking-wider text-muted-foreground mb-3">
             Available BOMs
@@ -135,7 +126,7 @@ export function BOMSelection({
                         <button
                           key={bom.id}
                           className={`w-full text-left rounded-lg border px-4 py-3 text-sm transition-all hover:bg-muted/50 ml-4 ${
-                            isSelected ? "bg-primary/10 border-primary/50" : ""
+                            isSelected ? 'bg-primary/10 border-primary/50' : ''
                           }`}
                           onClick={() =>
                             onBomToggle({
@@ -148,7 +139,7 @@ export function BOMSelection({
                             <div>
                               <p className="font-semibold">{bom.name}</p>
                               <p className="text-xs text-muted-foreground mt-0.5">
-                                {bom.status ?? "draft"} · Updated{" "}
+                                {bom.status ?? 'draft'} · Updated{' '}
                                 {formatDate(bom.updatedAt ?? new Date().toISOString())}
                               </p>
                             </div>
@@ -162,7 +153,9 @@ export function BOMSelection({
                       );
                     })
                   ) : (
-                    <p className="text-xs text-muted-foreground ml-4">No BOMs available</p>
+                    <p className="text-xs text-muted-foreground ml-4">
+                      No BOMs available
+                    </p>
                   )}
                 </div>
               ))
@@ -173,7 +166,7 @@ export function BOMSelection({
                   <button
                     key={bom.id}
                     className={`w-full text-left rounded-lg border px-4 py-3 text-sm transition-all hover:bg-muted/50 ${
-                      isSelected ? "bg-primary/10 border-primary/50" : ""
+                      isSelected ? 'bg-primary/10 border-primary/50' : ''
                     }`}
                     onClick={() => onBomToggle(bom)}
                   >
@@ -181,7 +174,7 @@ export function BOMSelection({
                       <div>
                         <p className="font-semibold">{bom.name}</p>
                         <p className="text-xs text-muted-foreground mt-0.5">
-                          {bom.status ?? "draft"} · Updated{" "}
+                          {bom.status ?? 'draft'} · Updated{' '}
                           {formatDate(bom.updatedAt ?? new Date().toISOString())}
                         </p>
                       </div>
@@ -199,7 +192,6 @@ export function BOMSelection({
           </div>
         </div>
 
-        {/* Compare button */}
         <div className="flex justify-center">
           <Button
             className="gap-2 px-8"

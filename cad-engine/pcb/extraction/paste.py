@@ -1,4 +1,3 @@
-"""Solder paste opening area from a paste layer: the sum of the flashed pad areas."""
 from __future__ import annotations
 
 import math
@@ -24,7 +23,7 @@ def _flash_area_mm2(obj) -> float:
     if kind == "CircleAperture":
         d = to_mm(aperture.diameter, unit)
         return math.pi * d * d / 4
-    if kind == "ObroundAperture":  # a rectangle with semicircular ends: (long - d) * d + pi d^2 / 4
+    if kind == "ObroundAperture":
         w, h = to_mm(aperture.w, unit), to_mm(aperture.h, unit)
         d, long = min(w, h), max(w, h)
         return (long - d) * d + math.pi * d * d / 4
@@ -32,7 +31,6 @@ def _flash_area_mm2(obj) -> float:
 
 
 def measure_paste(file: GerberFile) -> Paste:
-    """Overlapping openings would be counted twice; paste layers do not overlap openings."""
     total, count = 0.0, 0
     for obj in file.objects:
         kind = type(obj).__name__

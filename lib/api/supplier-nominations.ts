@@ -1,15 +1,9 @@
-/**
- * Supplier Nominations API Client
- * Production-grade supplier evaluation and nomination system
- */
-
 import { apiClient } from './client';
 
-// Types
 export enum NominationType {
   OEM = 'oem',
   MANUFACTURER = 'manufacturer',
-  HYBRID = 'hybrid'
+  HYBRID = 'hybrid',
 }
 
 export enum NominationStatus {
@@ -17,27 +11,27 @@ export enum NominationStatus {
   IN_PROGRESS = 'in_progress',
   COMPLETED = 'completed',
   APPROVED = 'approved',
-  REJECTED = 'rejected'
+  REJECTED = 'rejected',
 }
 
 export enum VendorType {
   OEM = 'oem',
   MANUFACTURER = 'manufacturer',
-  HYBRID = 'hybrid'
+  HYBRID = 'hybrid',
 }
 
 export enum Recommendation {
   APPROVED = 'approved',
   CONDITIONAL = 'conditional',
   REJECTED = 'rejected',
-  PENDING = 'pending'
+  PENDING = 'pending',
 }
 
 export enum RiskLevel {
   LOW = 'low',
   MEDIUM = 'medium',
   HIGH = 'high',
-  CRITICAL = 'critical'
+  CRITICAL = 'critical',
 }
 
 export interface CreateSupplierNominationData {
@@ -57,7 +51,6 @@ export interface CreateSupplierNominationData {
     vendorIds: string[];
   }>;
 }
-
 
 export interface UpdateVendorEvaluationData {
   vendorType?: VendorType;
@@ -101,7 +94,6 @@ export interface EvaluationScore {
   assessedAt: Date;
 }
 
-// Evaluation Data Types
 export interface VendorEvaluation {
   id: string;
   vendorId: string;
@@ -156,39 +148,26 @@ export interface SupplierNominationSummary {
   status: NominationStatus;
   vendorCount: number;
   completionPercentage: number;
-  bomPartsCount?: number; // Number of BOM parts if this is a BOM-based nomination
+  bomPartsCount?: number;
   createdAt: Date;
 }
 
-// ============================================================================
-// API FUNCTIONS
-// ============================================================================
-
-/**
- * Create a new supplier nomination
- */
 export async function createSupplierNomination(
-  data: CreateSupplierNominationData
+  data: CreateSupplierNominationData,
 ): Promise<SupplierNomination> {
   const response = await apiClient.post('/supplier-nominations', data);
   return response;
 }
 
-/**
- * Get all nominations for a project
- */
 export async function getSupplierNominationsByProject(
-  projectId: string
+  projectId: string,
 ): Promise<SupplierNominationSummary[]> {
   const response = await apiClient.get(`/supplier-nominations/project/${projectId}`);
   return Array.isArray(response) ? response : [];
 }
 
-/**
- * Get supplier nomination by ID
- */
 export async function getSupplierNomination(
-  nominationId: string
+  nominationId: string,
 ): Promise<SupplierNomination> {
   const response = await apiClient.get(`/supplier-nominations/${nominationId}`);
   if (!response) {
@@ -197,44 +176,40 @@ export async function getSupplierNomination(
   return response;
 }
 
-/**
- * Update vendor evaluation
- */
 export async function updateVendorEvaluation(
   evaluationId: string,
-  data: UpdateVendorEvaluationData
+  data: UpdateVendorEvaluationData,
 ): Promise<VendorEvaluation> {
-  const response = await apiClient.put(`/supplier-nominations/evaluations/${evaluationId}`, data);
+  const response = await apiClient.put(
+    `/supplier-nominations/evaluations/${evaluationId}`,
+    data,
+  );
   return response;
 }
 
-/**
- * Update evaluation scores for a vendor
- */
 export async function updateEvaluationScores(
   evaluationId: string,
-  scores: CreateEvaluationScoreData[]
+  scores: CreateEvaluationScoreData[],
 ): Promise<EvaluationScore[]> {
-  const response = await apiClient.put(`/supplier-nominations/evaluations/${evaluationId}/scores`, scores);
+  const response = await apiClient.put(
+    `/supplier-nominations/evaluations/${evaluationId}/scores`,
+    scores,
+  );
   return response || [];
 }
 
-/**
- * Add vendors to nomination
- */
 export async function addVendorsToNomination(
   nominationId: string,
-  vendorIds: string[]
+  vendorIds: string[],
 ): Promise<VendorEvaluation[]> {
-  const response = await apiClient.post(`/supplier-nominations/${nominationId}/vendors`, { vendorIds });
+  const response = await apiClient.post(`/supplier-nominations/${nominationId}/vendors`, {
+    vendorIds,
+  });
   return response || [];
 }
 
-/**
- * Complete nomination process
- */
 export async function completeSupplierNomination(
-  nominationId: string
+  nominationId: string,
 ): Promise<SupplierNomination> {
   const response = await apiClient.post(`/supplier-nominations/${nominationId}/complete`);
   if (!response) {
@@ -243,29 +218,22 @@ export async function completeSupplierNomination(
   return response;
 }
 
-/**
- * Delete a supplier nomination
- */
-export async function deleteSupplierNomination(
-  nominationId: string
-): Promise<void> {
+export async function deleteSupplierNomination(nominationId: string): Promise<void> {
   await apiClient.delete(`/supplier-nominations/${nominationId}`);
 }
 
-/**
- * Update supplier nomination basic details
- */
 export async function updateSupplierNomination(
   nominationId: string,
-  data: Partial<Pick<CreateSupplierNominationData, 'nominationName' | 'description' | 'nominationType'>>
+  data: Partial<
+    Pick<
+      CreateSupplierNominationData,
+      'nominationName' | 'description' | 'nominationType'
+    >
+  >,
 ): Promise<SupplierNomination> {
   const response = await apiClient.put(`/supplier-nominations/${nominationId}`, data);
   return response;
 }
-
-// ============================================================================
-// UTILITY FUNCTIONS
-// ============================================================================
 
 export function getStatusColor(status: NominationStatus): string {
   switch (status) {
@@ -331,37 +299,23 @@ export function getRecommendationColor(recommendation: Recommendation): string {
   }
 }
 
-// ============================================================================
-// DEBUG UTILITIES
-// ============================================================================
-
-/**
- * Reset API circuit breaker (for debugging)
- * Call this from browser console: resetApiCircuitBreaker()
- */
 function resetApiCircuitBreaker(): void {
   try {
     apiClient.resetCircuitBreaker();
-    // Circuit breaker reset successfully
   } catch (error) {
     // Failed to reset circuit breaker
   }
 }
 
-/**
- * Get circuit breaker status
- */
 function getApiCircuitBreakerStatus() {
   try {
     const metrics = apiClient.getCircuitBreakerMetrics();
     return metrics;
   } catch (error) {
-    // Failed to get circuit breaker status
     return undefined;
   }
 }
 
-// Expose functions globally for debugging
 if (typeof window !== 'undefined') {
   (window as any).resetApiCircuitBreaker = resetApiCircuitBreaker;
   (window as any).getApiCircuitBreakerStatus = getApiCircuitBreakerStatus;
@@ -380,31 +334,22 @@ export function getNominationTypeLabel(type: NominationType): string {
   }
 }
 
-// ============================================================================
-// RANKING FACTOR WEIGHTS API
-// ============================================================================
-
 export interface FactorWeights {
   costFactor: number;
   developmentCostFactor: number;
   leadTimeFactor: number;
 }
 
-/**
- * Get ranking factor weights for a nomination
- */
 export async function getFactorWeights(nominationId: string): Promise<FactorWeights> {
   try {
-    const response = await apiClient.get(`/supplier-nominations/${nominationId}/factor-weights`);
+    const response = await apiClient.get(
+      `/supplier-nominations/${nominationId}/factor-weights`,
+    );
     return response;
   } catch (error) {
     throw error;
   }
 }
-
-// ============================================================================
-// SUPPLIER RANKING API
-// ============================================================================
 
 export interface SupplierRanking {
   vendorId: string;
@@ -416,16 +361,6 @@ export interface SupplierRanking {
   overallRank: number;
 }
 
-
-// ============================================================================
-// EVALUATION SCORES API
-// ============================================================================
-
-
-// ============================================================================
-// APPROVED VENDORS API
-// ============================================================================
-
 export interface ApprovedVendor {
   vendorId: string;
   vendorName: string;
@@ -436,10 +371,6 @@ export interface ApprovedVendor {
   recommendation: string;
   approvalDate?: string;
 }
-
-// ============================================================================
-// PART-WISE COST ANALYSIS API
-// ============================================================================
 
 export interface PartWiseCostAnalysis {
   id: string;
@@ -525,13 +456,9 @@ export interface BulkUpdatePartWiseCostAnalysisData {
   baseData?: CreatePartWiseCostBaseData;
 }
 
-
-/**
- * Get approved vendors for a specific BOM part from supplier nominations
- */
 export async function getApprovedVendorsByBomPart(
   bomPartId: string,
-  projectId?: string
+  projectId?: string,
 ): Promise<ApprovedVendor[]> {
   try {
     const url = `/supplier-nominations/approved-vendors/bom-part/${bomPartId}`;
@@ -543,51 +470,49 @@ export async function getApprovedVendorsByBomPart(
   }
 }
 
-/**
- * Get part-wise cost analysis for a specific BOM part within nomination
- */
 export async function getPartWiseCostAnalysis(
   nominationId: string,
-  bomItemId: string
+  bomItemId: string,
 ): Promise<{
   costAnalysis: PartWiseCostAnalysis[];
   baseData: PartWiseCostBaseData | null;
 }> {
   try {
-    const response = await apiClient.get(`/supplier-nominations/${nominationId}/part-cost-analyses/${bomItemId}`);
+    const response = await apiClient.get(
+      `/supplier-nominations/${nominationId}/part-cost-analyses/${bomItemId}`,
+    );
     return response || { costAnalysis: [], baseData: null };
   } catch (error) {
     throw error;
   }
 }
 
-/**
- * Initialize part-wise cost analysis for a BOM part
- */
 export async function initializePartWiseCostAnalysis(
   nominationId: string,
-  bomItemId: string
+  bomItemId: string,
 ): Promise<void> {
   try {
-    await apiClient.post(`/supplier-nominations/${nominationId}/part-cost-analyses/${bomItemId}`);
+    await apiClient.post(
+      `/supplier-nominations/${nominationId}/part-cost-analyses/${bomItemId}`,
+    );
   } catch (error) {
     throw error;
   }
 }
 
-/**
- * Bulk update part-wise cost analysis data
- */
 export async function bulkUpdatePartWiseCostAnalysis(
   nominationId: string,
   bomItemId: string,
-  updateData: BulkUpdatePartWiseCostAnalysisData
+  updateData: BulkUpdatePartWiseCostAnalysisData,
 ): Promise<{
   costAnalysis: PartWiseCostAnalysis[];
   baseData: PartWiseCostBaseData | null;
 }> {
   try {
-    const response = await apiClient.put(`/supplier-nominations/${nominationId}/part-cost-analyses/${bomItemId}`, updateData);
+    const response = await apiClient.put(
+      `/supplier-nominations/${nominationId}/part-cost-analyses/${bomItemId}`,
+      updateData,
+    );
     return response || { costAnalysis: [], baseData: null };
   } catch (error) {
     throw error;

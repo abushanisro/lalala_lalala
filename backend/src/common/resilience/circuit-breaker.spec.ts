@@ -1,9 +1,14 @@
-import { CircuitBreaker, CircuitOpenError, isServiceUnavailable } from './circuit-breaker';
+import {
+  CircuitBreaker,
+  CircuitOpenError,
+  isServiceUnavailable,
+} from './circuit-breaker';
 
 describe('CircuitBreaker', () => {
   let clock = 0;
   const now = () => clock;
-  const make = () => new CircuitBreaker('engine', { failureThreshold: 3, openMs: 1000, now });
+  const make = () =>
+    new CircuitBreaker('engine', { failureThreshold: 3, openMs: 1000, now });
   const down = () => Promise.reject(new Error('ECONNREFUSED'));
   const up = () => Promise.resolve('ok');
 
@@ -13,7 +18,8 @@ describe('CircuitBreaker', () => {
 
   it('opens after the threshold of consecutive failures and then fails fast without calling the service', async () => {
     const breaker = make();
-    for (let i = 0; i < 3; i++) await expect(breaker.exec(down)).rejects.toThrow('ECONNREFUSED');
+    for (let i = 0; i < 3; i++)
+      await expect(breaker.exec(down)).rejects.toThrow('ECONNREFUSED');
     const work = jest.fn(up);
     await expect(breaker.exec(work)).rejects.toBeInstanceOf(CircuitOpenError);
     expect(work).not.toHaveBeenCalled();
@@ -43,15 +49,27 @@ describe('CircuitBreaker', () => {
 
   it('does not count errors the caller says are not outages (the service answered 4xx)', async () => {
     const breaker = make();
-    const rejected = () => Promise.reject(Object.assign(new Error('bad file'), { response: { status: 422 } }));
-    for (let i = 0; i < 5; i++) await expect(breaker.exec(rejected, isServiceUnavailable)).rejects.toThrow('bad file');
+    const rejected = () =>
+      Promise.reject(Object.assign(new Error('bad file'), { response: { status: 422 } }));
+    for (let i = 0; i < 5; i++)
+      await expect(breaker.exec(rejected, isServiceUnavailable)).rejects.toThrow(
+        'bad file',
+      );
     expect(breaker.snapshot().state).toBe('closed');
   });
 
   it('a plain 500 (the engine failing on one input) does not open the breaker', async () => {
     const breaker = make();
-    const failedOnInput = () => Promise.reject(Object.assign(new Error('Internal server error during conversion'), { response: { status: 500 } }));
-    for (let i = 0; i < 5; i++) await expect(breaker.exec(failedOnInput, isServiceUnavailable)).rejects.toThrow('conversion');
+    const failedOnInput = () =>
+      Promise.reject(
+        Object.assign(new Error('Internal server error during conversion'), {
+          response: { status: 500 },
+        }),
+      );
+    for (let i = 0; i < 5; i++)
+      await expect(breaker.exec(failedOnInput, isServiceUnavailable)).rejects.toThrow(
+        'conversion',
+      );
     expect(breaker.snapshot().state).toBe('closed');
   });
 

@@ -1,4 +1,3 @@
-"""The development server starts its process again when it has ended by itself, and only then."""
 from __future__ import annotations
 
 import os
@@ -20,7 +19,6 @@ def test_a_running_process_is_left_alone():
 
 
 def test_a_process_that_never_started_waits_for_the_next_change_of_a_file():
-    # A file that does not import ends the process at once: started again by itself it would end again, in a loop.
     assert not starts_again(alive=False, lived_seconds=0.4)
 
 
@@ -37,7 +35,7 @@ def test_the_reloader_asks_for_a_restart_when_the_process_has_died(monkeypatch):
 
     monkeypatch.setattr(WatchFilesReload, "should_restart", lambda self: None)
     dead = Supervised.__new__(Supervised)
-    dead.process, dead._started_at = _Process(False), 0.0           # ended, long after it started
+    dead.process, dead._started_at = _Process(False), 0.0
     assert dead.should_restart() == [Path("the server process, which ended")]
     running = Supervised.__new__(Supervised)
     running.process, running._started_at = _Process(True), 0.0

@@ -2,10 +2,6 @@ import { describe, it, expect } from 'vitest';
 
 import { groupMachineLibraryDetail } from '@/lib/utils/machineLibraryDetail';
 
-// Real payload, captured verbatim from this deployment via
-// GET /api/v1/machine-rates/:id/reference-detail for the press brake that appears on the
-// reported quote. Nothing here is invented — it is the machine library record
-// the cost engine actually costs "Bend Brake" against.
 const PRESS_BRAKE_RAW = {
   annualMaintenanceFactorPct: 5,
   avgUtilization: 1,
@@ -54,22 +50,39 @@ function findEntry(groups: ReturnType<typeof groupMachineLibraryDetail>, key: st
 }
 
 describe('groupMachineLibraryDetail — cost surface (includeCoreFields)', () => {
-  const groups = groupMachineLibraryDetail(PRESS_BRAKE_RAW, undefined, { includeCoreFields: true });
+  const groups = groupMachineLibraryDetail(PRESS_BRAKE_RAW, undefined, {
+    includeCoreFields: true,
+  });
 
   it('surfaces the rate and labour factors a quote is actually built from', () => {
-    // The MHR admin form suppresses these because it renders them as editable
-    // inputs; on the cost page nothing else shows them at all.
-    for (const key of ['laborRateUsdHr', 'directOverheadRateUsdHr', 'indirectOverheadRateUsdHr',
-      'numberOfOperators', 'laborTimeStandard', 'workCenterLaborRateFactor', 'setupTimeHr']) {
+    for (const key of [
+      'laborRateUsdHr',
+      'directOverheadRateUsdHr',
+      'indirectOverheadRateUsdHr',
+      'numberOfOperators',
+      'laborTimeStandard',
+      'workCenterLaborRateFactor',
+      'setupTimeHr',
+    ]) {
       expect(findEntry(groups, key), `expected ${key} to be shown`).not.toBeNull();
       expect(findEntry(groups, key)!.group).toBe('Rates & Labour');
     }
   });
 
   it('surfaces the machine ownership economics', () => {
-    for (const key of ['machinePriceUsd', 'machineLifeYr', 'machineUptimePct', 'avgUtilization',
-      'goodPartYield', 'annualMaintenanceFactorPct', 'installationFactorPct',
-      'salvageValueFactorPct', 'suppliesCostUsdYr', 'footprintAllowanceFactor', 'machinePowerKw']) {
+    for (const key of [
+      'machinePriceUsd',
+      'machineLifeYr',
+      'machineUptimePct',
+      'avgUtilization',
+      'goodPartYield',
+      'annualMaintenanceFactorPct',
+      'installationFactorPct',
+      'salvageValueFactorPct',
+      'suppliesCostUsdYr',
+      'footprintAllowanceFactor',
+      'machinePowerKw',
+    ]) {
       expect(findEntry(groups, key), `expected ${key} to be shown`).not.toBeNull();
       expect(findEntry(groups, key)!.group).toBe('Ownership & Economics');
     }
@@ -83,7 +96,9 @@ describe('groupMachineLibraryDetail — cost surface (includeCoreFields)', () =>
 
   it('keeps the real capability limits in their own engineering groups', () => {
     expect(findEntry(groups, 'pressForceKn')!.group).toBe('Press Process');
-    expect(findEntry(groups, 'maxThicknessSteelMm')!.group).toBe('Thickness & Material Limits');
+    expect(findEntry(groups, 'maxThicknessSteelMm')!.group).toBe(
+      'Thickness & Material Limits',
+    );
     expect(findEntry(groups, 'maxBendLengthMm')!.group).toBe('Bend / Form Process');
     expect(findEntry(groups, 'maxSheetWidthMm')!.group).toBe('Geometry & Envelope');
   });
@@ -93,16 +108,18 @@ describe('groupMachineLibraryDetail — cost surface (includeCoreFields)', () =>
   });
 
   it('drops fields the caller already shows on the process row', () => {
-    const deduped = groupMachineLibraryDetail(PRESS_BRAKE_RAW, { setupTimeHr: 45, numberOfOperators: 1 }, { includeCoreFields: true });
+    const deduped = groupMachineLibraryDetail(
+      PRESS_BRAKE_RAW,
+      { setupTimeHr: 45, numberOfOperators: 1 },
+      { includeCoreFields: true },
+    );
     expect(findEntry(deduped, 'setupTimeHr')).toBeNull();
     expect(findEntry(deduped, 'numberOfOperators')).toBeNull();
-    // ...without collateral damage to the rest of the group.
     expect(findEntry(deduped, 'laborRateUsdHr')).not.toBeNull();
   });
 
   it('accounts for every real field, so nothing is silently dropped', () => {
     const shown = new Set(groups.flatMap((g) => g.entries.map((e) => e.key)));
-    // Only the machine's own name is suppressed; every other real field appears.
     const expected = Object.keys(PRESS_BRAKE_RAW).filter((k) => k !== 'name');
     for (const k of expected) expect(shown.has(k), `${k} missing from panel`).toBe(true);
     expect(shown.size).toBe(expected.length);
@@ -113,8 +130,16 @@ describe('groupMachineLibraryDetail — default (MHR admin form) behaviour is un
   const groups = groupMachineLibraryDetail(PRESS_BRAKE_RAW);
 
   it('still suppresses the fields that form renders as its own editable inputs', () => {
-    for (const key of ['laborRateUsdHr', 'directOverheadRateUsdHr', 'indirectOverheadRateUsdHr',
-      'numberOfOperators', 'machinePriceUsd', 'setupTimeHr', 'machineCategory', 'name']) {
+    for (const key of [
+      'laborRateUsdHr',
+      'directOverheadRateUsdHr',
+      'indirectOverheadRateUsdHr',
+      'numberOfOperators',
+      'machinePriceUsd',
+      'setupTimeHr',
+      'machineCategory',
+      'name',
+    ]) {
       expect(findEntry(groups, key), `${key} should stay hidden by default`).toBeNull();
     }
   });
@@ -128,26 +153,30 @@ describe('groupMachineLibraryDetail — default (MHR admin form) behaviour is un
 
 describe('groupMachineLibraryDetail — edge cases', () => {
   it('returns nothing for a machine with no staged record', () => {
-    expect(groupMachineLibraryDetail(null, undefined, { includeCoreFields: true })).toEqual([]);
+    expect(
+      groupMachineLibraryDetail(null, undefined, { includeCoreFields: true }),
+    ).toEqual([]);
     expect(groupMachineLibraryDetail(undefined)).toEqual([]);
   });
 
   it('omits empty groups rather than rendering an empty heading', () => {
-    const groups = groupMachineLibraryDetail({ pressForceKn: 500 }, undefined, { includeCoreFields: true });
+    const groups = groupMachineLibraryDetail({ pressForceKn: 500 }, undefined, {
+      includeCoreFields: true,
+    });
     expect(groups).toHaveLength(1);
     expect(groups[0]!.title).toBe('Press Process');
   });
 
   it('keeps a real zero, which is a measured value, not a missing one', () => {
-    // suppliesCostUsdYr: 0 and salvageValueFactorPct: 0 are real recorded values.
-    const zeroes = groupMachineLibraryDetail(PRESS_BRAKE_RAW, undefined, { includeCoreFields: true });
+    const zeroes = groupMachineLibraryDetail(PRESS_BRAKE_RAW, undefined, {
+      includeCoreFields: true,
+    });
     expect(findEntry(zeroes, 'suppliesCostUsdYr')!.value).toBe('0');
     expect(findEntry(zeroes, 'salvageValueFactorPct')!.value).toBe('0');
   });
 });
 
 describe('specsReferenceDetail (Die Casting and other memory/-seeded machines)', () => {
-  // Real specs of "Frech DAW 20 S DCRC" (migration 845), as the API returns them.
   const DIE_CASTING_SPECS = {
     source: 'memory/Die Casting/Machine/high_pressure_die_casting_machines.csv',
     sector: 'World Average',
@@ -161,20 +190,37 @@ describe('specsReferenceDetail (Die Casting and other memory/-seeded machines)',
     isPreferred: false,
   };
 
-  it('shows the machine\'s own specs, its source csv as the source', async () => {
+  it("shows the machine's own specs, its source csv as the source", async () => {
     const { specsReferenceDetail } = await import('@/lib/utils/machineLibraryDetail');
-    const d = specsReferenceDetail(DIE_CASTING_SPECS, 'High Pressure Die Casting:Frech DAW 20 S DCRC');
+    const d = specsReferenceDetail(
+      DIE_CASTING_SPECS,
+      'High Pressure Die Casting:Frech DAW 20 S DCRC',
+    );
     expect(d.found).toBe(true);
-    expect(d.sourceKey).toBe('memory/Die Casting/Machine/high_pressure_die_casting_machines.csv');
+    expect(d.sourceKey).toBe(
+      'memory/Die Casting/Machine/high_pressure_die_casting_machines.csv',
+    );
     expect(d.raw).not.toHaveProperty('source');
-    const labels = groupMachineLibraryDetail(d.raw).flatMap((g) => g.entries.map((e) => `${e.label}=${e.value}`));
-    expect(labels).toEqual(expect.arrayContaining(['Clamping Force (kN)=240', 'Plunger Diameter (mm)=45', 'Tie Bar Distance Hor (mm)=250']));
+    const labels = groupMachineLibraryDetail(d.raw).flatMap((g) =>
+      g.entries.map((e) => `${e.label}=${e.value}`),
+    );
+    expect(labels).toEqual(
+      expect.arrayContaining([
+        'Clamping Force (kN)=240',
+        'Plunger Diameter (mm)=45',
+        'Tie Bar Distance Hor (mm)=250',
+      ]),
+    );
   });
 
   it('is not found for empty or provenance-only specs', async () => {
     const { specsReferenceDetail } = await import('@/lib/utils/machineLibraryDetail');
     for (const s of [undefined, null, {}, { source: 'memory/x.csv' }]) {
-      expect(specsReferenceDetail(s, 'k')).toEqual({ found: false, sourceKey: null, raw: null });
+      expect(specsReferenceDetail(s, 'k')).toEqual({
+        found: false,
+        sourceKey: null,
+        raw: null,
+      });
     }
   });
 });

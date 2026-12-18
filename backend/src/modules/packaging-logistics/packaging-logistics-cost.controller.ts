@@ -1,16 +1,3 @@
-/**
- * Packaging & Logistics Cost Controller
- *
- * Production-grade REST API controller
- * - RESTful endpoints with proper HTTP methods
- * - Authentication by the global RequestAuthGuard
- * - Request validation with DTOs
- * - Swagger API documentation
- *
- * @class PackagingLogisticsCostController
- * @version 1.0.0
- */
-
 import {
   Controller,
   Get,
@@ -50,9 +37,6 @@ export class PackagingLogisticsCostController {
     private readonly packagingLogisticsCostService: PackagingLogisticsCostService,
   ) {}
 
-  /**
-   * Get all packaging/logistics costs with pagination and filtering
-   */
   @OrgRole('viewer')
   @Get()
   @ApiOperation({ summary: 'Get all packaging/logistics costs' })
@@ -61,7 +45,7 @@ export class PackagingLogisticsCostController {
     description: 'Returns paginated list of packaging/logistics costs',
     type: PackagingLogisticsCostListResponseDto,
   })
-async findAll(
+  async findAll(
     @Query() query: QueryPackagingLogisticsCostsDto,
     @CurrentUser('id') userId: string,
     @AccessToken() accessToken: string,
@@ -69,11 +53,6 @@ async findAll(
     return this.packagingLogisticsCostService.findAll(query, userId, accessToken);
   }
 
-  /**
-   * Real region-pair freight reference rates — click-to-fill suggestion
-   * source for the "Add Logistics Item" dialog. Declared before the ':id'
-   * route so it isn't captured by that param matcher.
-   */
   @OrgRole('viewer')
   @Get('freight-rate-benchmarks')
   @ApiOperation({ summary: 'Get real region-pair freight reference rates (USD/kg)' })
@@ -84,9 +63,6 @@ async findAll(
     return this.packagingLogisticsCostService.getFreightRateBenchmarks(accessToken);
   }
 
-  /**
-   * Get single packaging/logistics cost by ID
-   */
   @OrgRole('viewer')
   @Get(':id')
   @ApiOperation({ summary: 'Get packaging/logistics cost by ID' })
@@ -104,9 +80,6 @@ async findAll(
     return this.packagingLogisticsCostService.findOne(id, userId, accessToken);
   }
 
-  /**
-   * Create new packaging/logistics cost
-   */
   @Post()
   @UseGuards(OrganizationContextGuard)
   @ApiOperation({ summary: 'Create new packaging/logistics cost' })
@@ -122,12 +95,14 @@ async findAll(
     @AccessToken() accessToken: string | undefined,
     @CurrentOrganization() organizationId: string,
   ): Promise<PackagingLogisticsCostResponseDto> {
-    return this.packagingLogisticsCostService.create(dto, userId, accessToken, organizationId);
+    return this.packagingLogisticsCostService.create(
+      dto,
+      userId,
+      accessToken,
+      organizationId,
+    );
   }
 
-  /**
-   * Update existing packaging/logistics cost
-   */
   @Put(':id')
   @ApiOperation({ summary: 'Update packaging/logistics cost' })
   @ApiResponse({
@@ -145,13 +120,13 @@ async findAll(
     return this.packagingLogisticsCostService.update(id, dto, userId, accessToken);
   }
 
-  /**
-   * Delete packaging/logistics cost
-   */
   @Delete(':id')
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiOperation({ summary: 'Delete packaging/logistics cost' })
-  @ApiResponse({ status: 200, description: 'Packaging/logistics cost deleted successfully' })
+  @ApiResponse({
+    status: 200,
+    description: 'Packaging/logistics cost deleted successfully',
+  })
   @ApiResponse({ status: 404, description: 'Packaging/logistics cost not found' })
   async delete(
     @Param('id') id: string,
@@ -160,5 +135,4 @@ async findAll(
   ): Promise<{ message: string }> {
     return this.packagingLogisticsCostService.delete(id, userId, accessToken);
   }
-
 }

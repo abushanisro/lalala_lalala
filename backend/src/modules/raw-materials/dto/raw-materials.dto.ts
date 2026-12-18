@@ -1,6 +1,9 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { IsString, IsOptional, IsNumber, Min, Max, IsEnum, IsIn } from 'class-validator';
-import { MATERIAL_CLASSES, type MaterialClass } from '../constants/raw-material.constants';
+import {
+  MATERIAL_CLASSES,
+  type MaterialClass,
+} from '../constants/raw-material.constants';
 import { Type } from 'class-transformer';
 import { Currency, MaterialShape } from '../constants/raw-material.constants';
 
@@ -13,7 +16,6 @@ export class CreateRawMaterialDto {
   @IsString()
   material: string;
 
-
   @ApiPropertyOptional({ example: 'ABS' })
   @IsOptional()
   @IsString()
@@ -24,18 +26,19 @@ export class CreateRawMaterialDto {
   @IsString()
   materialType?: string;
 
-  @ApiPropertyOptional({ example: 'High-grade stainless steel for industrial applications' })
+  @ApiPropertyOptional({
+    example: 'High-grade stainless steel for industrial applications',
+  })
   @IsOptional()
   @IsString()
   materialDescription?: string;
-
 
   @ApiPropertyOptional({ example: 'Yes' })
   @IsOptional()
   @IsString()
   regrinding?: string;
 
-  @ApiPropertyOptional({ example: 10.00 })
+  @ApiPropertyOptional({ example: 10.0 })
   @IsOptional()
   @IsNumber()
   @Min(0)
@@ -84,8 +87,6 @@ export class CreateRawMaterialDto {
   @Min(0)
   thermalConductivityMelt?: number;
 
-
-
   @ApiPropertyOptional({ example: 1.53 })
   @IsOptional()
   @IsNumber()
@@ -103,7 +104,6 @@ export class CreateRawMaterialDto {
   @IsEnum(Currency)
   currency?: Currency;
 
-  // Regional costs (USD/kg)
   @ApiPropertyOptional({ example: 2.03 })
   @IsOptional()
   @IsNumber()
@@ -146,19 +146,17 @@ export class CreateRawMaterialDto {
   @Min(0)
   costChina?: number;
 
-  @ApiPropertyOptional({ example: 1.20 })
+  @ApiPropertyOptional({ example: 1.2 })
   @IsOptional()
   @IsNumber()
   @Min(0)
   costMexico?: number;
-
 
   @ApiPropertyOptional({ enum: MaterialShape, example: MaterialShape.GRANULES })
   @IsOptional()
   @IsEnum(MaterialShape)
   shape?: MaterialShape;
 
-  // Material Properties
   @ApiPropertyOptional({ example: 7.85, description: 'Density in g/cm³' })
   @IsOptional()
   @IsNumber()
@@ -183,7 +181,6 @@ export class CreateRawMaterialDto {
   @Min(0)
   shearing_strength?: number;
 
-  // Material Standards
   @ApiPropertyOptional({ example: 'ASTM A240' })
   @IsOptional()
   @IsString()
@@ -209,28 +206,43 @@ export class CreateRawMaterialDto {
   @IsString()
   country?: string;
 
-  @ApiPropertyOptional({ example: 30.0, description: 'Hardness value in the units of hardness_system' })
+  @ApiPropertyOptional({
+    example: 30.0,
+    description: 'Hardness value in the units of hardness_system',
+  })
   @IsOptional()
   @IsNumber()
   @Min(0)
   hardness?: number;
 
-  @ApiPropertyOptional({ example: 341.1, description: 'Strength coefficient K (MPa) in sigma = K * epsilon^n' })
+  @ApiPropertyOptional({
+    example: 341.1,
+    description: 'Strength coefficient K (MPa) in sigma = K * epsilon^n',
+  })
   @IsOptional()
   @IsNumber()
   strengthCoeffKMpa?: number;
 
-  @ApiPropertyOptional({ example: 0.21, description: 'Strain-hardening exponent n in sigma = K * epsilon^n' })
+  @ApiPropertyOptional({
+    example: 0.21,
+    description: 'Strain-hardening exponent n in sigma = K * epsilon^n',
+  })
   @IsOptional()
   @IsNumber()
   strainHardeningExponentN?: number;
 
-  @ApiPropertyOptional({ example: 0.71, description: 'Lankford (normal anisotropy) coefficient R' })
+  @ApiPropertyOptional({
+    example: 0.71,
+    description: 'Lankford (normal anisotropy) coefficient R',
+  })
   @IsOptional()
   @IsNumber()
   lankfordCoefficientR?: number;
 
-  @ApiPropertyOptional({ example: 12.5, description: 'Recommended milling cutting speed (m/min), where sourced' })
+  @ApiPropertyOptional({
+    example: 12.5,
+    description: 'Recommended milling cutting speed (m/min), where sourced',
+  })
   @IsOptional()
   @IsNumber()
   @Min(0)
@@ -243,12 +255,18 @@ export class CreateRawMaterialDto {
   @Max(1)
   scrapFactor?: number;
 
-  @ApiPropertyOptional({ example: 'Brinell', description: 'Brinell, Rockwell, Vickers, Shore' })
+  @ApiPropertyOptional({
+    example: 'Brinell',
+    description: 'Brinell, Rockwell, Vickers, Shore',
+  })
   @IsOptional()
   @IsString()
   hardnessSystem?: string;
 
-  @ApiPropertyOptional({ example: 51.31, description: 'Cutting parameter code from material library' })
+  @ApiPropertyOptional({
+    example: 51.31,
+    description: 'Cutting parameter code from material library',
+  })
   @IsOptional()
   @IsNumber()
   @Min(0)
@@ -296,7 +314,12 @@ export class QueryRawMaterialsDto {
   @IsString()
   search?: string;
 
-  @ApiPropertyOptional({ enum: ['USA', 'India'], default: 'USA', description: 'The location whose stock-form prices each row counts in stockFormsPriced.' })
+  @ApiPropertyOptional({
+    enum: ['USA', 'India'],
+    default: 'USA',
+    description:
+      'The location whose stock-form prices each row counts in stockFormsPriced.',
+  })
   @IsOptional()
   @IsIn(['USA', 'India'])
   stockLocation?: 'USA' | 'India';
@@ -306,14 +329,11 @@ export class QueryRawMaterialsDto {
   @IsString()
   materialGroup?: string;
 
-  // Ferrous | Non-Ferrous | Plastic & Rubber (raw_materials.material_class, migration 897).
   @ApiPropertyOptional({ enum: MATERIAL_CLASSES })
   @IsOptional()
   @IsIn(MATERIAL_CLASSES)
   materialClass?: MaterialClass;
 
-  // The part's process group: only the material groups linked to it
-  // (process_material_groups, migration 879) are listed.
   @ApiPropertyOptional()
   @IsOptional()
   @IsString()
@@ -329,12 +349,10 @@ export class QueryRawMaterialsDto {
   @IsString()
   country?: string;
 
-
   @ApiPropertyOptional({ enum: Currency })
   @IsOptional()
   @IsEnum(Currency)
   currency?: Currency;
-
 
   @ApiPropertyOptional({ enum: MaterialShape })
   @IsOptional()
@@ -365,7 +383,10 @@ export class QueryRawMaterialsDto {
   @IsString()
   sortOrder?: 'asc' | 'desc';
 
-  @ApiPropertyOptional({ description: 'Manufacturing family for form ranking: sheet_metal, milled, turned, casting, forging, injection_moulded' })
+  @ApiPropertyOptional({
+    description:
+      'Manufacturing family for form ranking: sheet_metal, milled, turned, casting, forging, injection_moulded',
+  })
   @IsOptional()
   @IsString()
   partFamily?: string;

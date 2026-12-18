@@ -1,10 +1,3 @@
-"""
-Injection Molding feature extraction — geometry analysis using OpenCASCADE.
-
-Split out of the former feature_extractors.py (2026-09-01 domain-boundary
-refactor) — InjectionMoldedFeatureExtractor, unchanged, verbatim.
-"""
-
 import logging
 import math
 from collections import defaultdict
@@ -19,41 +12,12 @@ logger = logging.getLogger(__name__)
 
 
 class InjectionMoldedFeatureExtractor:
-    """
-    Extracts injection-molded-plastic manufacturing features from an OCC
-    TopoDS_Shape.
-
-    Phase 1 (im_v1_phase1): wall thickness modal/min/max, hole-or-boss count
-      (lumped), fillet radii, rib_count_proxy from pocket-floor faces.
-
-    Phase 2 (im_v2_phase2): adds three new measurement passes:
-      _analyze_wall_uniformity  — std-dev / thin-wall violations, derived from
-        the existing antiparallel-face-pair histogram at zero extra OCC cost.
-      _analyze_draft_angles     — per-wall-face draft angle vs the pull axis
-        (shortest bbox dimension); yields undrafted_face_count, undercut_face_count,
-        and parting_complexity (0-1) consumed by the routing engine.
-      _detect_blind_features    — cylinder adjacency check (cap face detection)
-        that splits hole_or_boss_count into through_hole_count + blind_feature_count;
-        first step toward boss vs blind-hole discrimination (Phase 3).
-
-    Still deferred (no real injection-molded test part to tune against yet):
-      - True rib detection (rib_count_proxy remains the pocket-floor-face proxy)
-      - Boss vs blind-hole discrimination (both counted as blind_feature_count)
-      - Per-instance occurrence graph (feature_graph_v2 = None)
-    """
 
     def __init__(self):
-        # Composition over inheritance — the antiparallel-face-pair histogram and
-        # cylindrical-face collection are family-agnostic OCC primitives already
-        # proven in SheetMetalFeatureExtractor; reuse rather than duplicate.
         self._sm = SheetMetalFeatureExtractor()
 
-    # Cylindrical faces below this radius are corner/edge blends (mold fillets),
-    # not functional holes or bosses.
     FILLET_MAX_RADIUS_MM = 2.0
 
-    # Draft thresholds of this domain (the same two numbers the legacy draft analysis passes): a wall under 0.3 deg is undrafted, over 5 deg is
-    # overdrafted. Passed to the recognition core, which holds no thresholds of its own; the backend will send the staged reference values.
     UNDRAFTED_DEG = 0.3
     MAX_DRAFT_DEG = 5.0
 
@@ -68,23 +32,12 @@ class InjectionMoldedFeatureExtractor:
         face_map_tri_total: int = 0,
         pull_direction_override: Optional[Tuple[float, float, float]] = None,
     ) -> Dict[str, Any]:
-        """
-        raw_cylinders_full: pre-computed 9+-tuple cylinder list from _detect_holes_real
-          — skips a redundant OCC face scan when supplied.
-        sheet_geometry: pre-computed (thickness, dominant_face, confidence, debug)
-          from _extract_sheet_metal_geometry — avoids a second antiparallel-pair scan.
-        pocket_count: pocket-detector floor-face count from the caller; surfaced as
-          rib_count_proxy (pocket floors on a non-sheet, non-rotational part are the
-          most reliable Phase 1 proxy for ribs/bosses).
-        """
-        # ── Wall thickness — antiparallel-face-pair histogram ─────────────────
         if sheet_geometry is not None:
             modal_thickness, _dominant_face, thickness_conf, geom_debug = sheet_geometry
         else:
             modal_thickness, _dominant_face, thickness_conf, geom_debug = (
                 self._sm._extract_sheet_metal_geometry(shape, bbox_dims, collect_modal_pairs=True)
             )
-        # The faces the nominal wall was measured on: the antiparallel pairs that voted for it (kept out of the debug dict that is returned as is).
         modal_pairs = geom_debug.pop("modal_pairs", None) or []
         geom_debug.pop("modal_pair_face_ids", None)
         modal_pair_count = geom_debug.pop("modal_pair_count", 0)
@@ -95,10 +48,8 @@ class InjectionMoldedFeatureExtractor:
         wall_max = thin_bins[-1] if thin_bins else modal_thickness
         wall_confidence = round(min(0.75, thickness_conf * 0.85), 3)
 
-        # ── Phase 2: wall uniformity ──────────────────────────────────────────
         wall_uniformity = self._analyze_wall_uniformity(hist_debug, modal_thickness)
 
-        # ── Cylindrical features ──────────────────────────────────────────────
         if raw_cylinders_full is None:
             try:
                 raw_pairs = self._sm._collect_cylindrical_faces(shape)
@@ -120,27 +71,19 @@ class InjectionMoldedFeatureExtractor:
         )
         fillet_radii_mm = sorted(set(round(c[0], 2) for c in fillets))
 
-        # ── Phase 2: blind feature detection (through vs capped cylinder) ─────
         blind_features = self._detect_blind_features(shape, bbox_dims)
 
-        # ── Phase 3: insert candidate detection ──────────────────────────────
         inserts = self._detect_insert_candidates(
             blind_features.get("blind_feature_diameters_mm", [])
         )
 
-        # ── Phase 4: draft angle analysis + rib detection ────────────────────
         draft = self._analyze_draft_angles(shape, bbox_dims)
 
-        # _detect_ribs reuses wall_face_planes collected inside _analyze_draft_angles
-        # (returned as internal keys so no second OCC scan is needed).
         wall_planes = draft.pop("_wall_face_planes", [])
-        draft.pop("_pull_axis_idx", None)  # extracted but only needed internally
-        # DFM face groups with face_ids for 3D highlighting (populated when face_map supplied)
+        draft.pop("_pull_axis_idx", None)
         im_dfm_groups = draft.pop("_dfm_face_groups", None)
         ribs = self._detect_ribs(wall_planes, modal_thickness)
 
-        # Geometric recognition over every surface (plane, cylinder, cone, free-form): the census, the mold-opening direction and draft/undercut on
-        # all faces. Additive: the legacy fields below are unchanged until the backend moves to it.
         recognition_core = self._recognition_core(shape, bbox_dims, pull_direction_override, ribs)
 
         logger.info(
@@ -158,43 +101,33 @@ class InjectionMoldedFeatureExtractor:
         )
 
         return {
-            # Phase 1 — wall thickness
             "wall_thickness_nominal_mm": round(modal_thickness, 3),
             "wall_thickness_min_mm": round(wall_min, 3),
             "wall_thickness_max_mm": round(wall_max, 3),
             "wall_thickness_confidence": wall_confidence,
             "wall_geometry_debug": geom_debug,
-            # Phase 2 — wall uniformity
             "wall_thickness_std_dev_mm": wall_uniformity["wall_thickness_std_dev_mm"],
             "thin_wall_violation_count": wall_uniformity["thin_wall_violation_count"],
             "thick_wall_violation_count": wall_uniformity["thick_wall_violation_count"],
             "wall_uniformity_ratio": wall_uniformity["wall_uniformity_ratio"],
-            # Phase 1 — cylindrical features (hole/boss lumped)
             "hole_or_boss_count": len(holes_or_bosses),
             "hole_or_boss_groups": hole_or_boss_groups,
             "hole_or_boss_confidence": 0.55,
-            # Phase 2 — blind feature split
             "through_hole_count": blind_features["through_hole_count"],
             "blind_feature_count": blind_features["blind_feature_count"],
             "blind_feature_diameters_mm": blind_features["blind_feature_diameters_mm"],
             "blind_feature_confidence": blind_features["confidence"],
-            # Phase 3 — insert candidates
             "insert_candidate_count": inserts["insert_candidate_count"],
             "insert_candidates": inserts["insert_candidates"],
             "insert_confidence": inserts["insert_confidence"],
-            # Phase 1 — fillets
             "fillet_count": len(fillets),
             "fillet_radii_mm": fillet_radii_mm,
             "fillet_confidence": 0.60,
-            # Phase 1 — rib proxy (pocket-floor-face count, kept for backward compat)
             "rib_count_proxy": pocket_count,
             "rib_count_confidence": 0.40,
-            # Phase 4 — rib detection (antiparallel wall-face pairs at rib separation)
-            # Supersedes rib_count_proxy; higher confidence for straight-rib geometry.
             "rib_count": ribs["rib_count"],
             "rib_groups": ribs["rib_groups"],
             "rib_count_real_confidence": ribs["rib_confidence"],
-            # Phase 2 — draft angles
             "undrafted_face_count": draft["undrafted_face_count"],
             "drafted_face_count": draft["drafted_face_count"],
             "overdrafted_face_count": draft["overdrafted_face_count"],
@@ -204,7 +137,6 @@ class InjectionMoldedFeatureExtractor:
             "parting_complexity": draft["parting_complexity"],
             "pull_axis": draft["pull_axis"],
             "draft_confidence": draft["draft_confidence"],
-            # feature_graph_v2: always built for IM, even for simple parts with no undercuts or undrafted faces.
             "feature_graph_v2": self._build_im_feature_graph(
                 im_dfm_groups, face_map or [], face_map_tri_total,
                 inserts.get("insert_candidates", []),
@@ -217,7 +149,6 @@ class InjectionMoldedFeatureExtractor:
     def _recognition_core(
         self, shape: Any, bbox_dims: List[float], pull_override: Optional[Tuple[float, float, float]], ribs: Dict[str, Any],
     ) -> Dict[str, Any]:
-        """The recognition core's result, or a visible failure: an error here never takes the legacy analysis down with it, but it is never silent."""
         try:
             return recognize_core(
                 shape, bbox_dims, self.UNDRAFTED_DEG, self.MAX_DRAFT_DEG, pull_override,
@@ -226,27 +157,11 @@ class InjectionMoldedFeatureExtractor:
         except Exception:  # noqa: BLE001 - reported in the result (by id) and logged with its traceback, see above
             return {"version": "plastic_recognition_core_v1", "status": "failed", "error": report_failure("Plastic recognition", logger)}
 
-    # ── Phase 2: wall uniformity ──────────────────────────────────────────────
-
     def _analyze_wall_uniformity(
         self,
         hist_debug: Dict[str, Any],
         nominal_mm: float,
     ) -> Dict[str, Any]:
-        """
-        Derive DFM-relevant wall-thickness statistics from the antiparallel-face-pair
-        histogram already computed by _extract_sheet_metal_geometry — zero additional
-        OCC passes required.
-
-        thin_wall_violation_count: distinct histogram bins below 0.60 × nominal —
-          industry minimum for uniform cooling; walls this thin relative to nominal
-          cause differential shrinkage, sink marks, and short-shot risk.
-        thick_wall_violation_count: distinct bins above 2.0 × nominal — excessive
-          local thickness creates sink marks on the opposite surface and extends
-          cooling time non-linearly (t_cool ∝ wall²).
-        wall_uniformity_ratio: std_dev / nominal — < 0.20 = well-controlled,
-          0.20–0.40 = moderate variation, > 0.40 = DFM concern.
-        """
         if not hist_debug or nominal_mm <= 0:
             return {
                 "wall_thickness_std_dev_mm": None,
@@ -255,10 +170,6 @@ class InjectionMoldedFeatureExtractor:
                 "wall_uniformity_ratio": None,
             }
 
-        # Reconstruct a weighted sample from the histogram: each bin key appears
-        # once per pair count so std-dev is pair-count-weighted, not area-weighted.
-        # This matches how a DFM tool would weight: one thick region is one concern
-        # regardless of how large that face happens to be.
         bins: List[float] = []
         for k, v in hist_debug.items():
             bin_val = float(k)
@@ -276,8 +187,6 @@ class InjectionMoldedFeatureExtractor:
         mean = sum(bins) / len(bins)
         std_dev = math.sqrt(sum((b - mean) ** 2 for b in bins) / len(bins))
 
-        # Violations counted per distinct bin key, not per pair — avoids inflating
-        # the count from one thick rib region with many parallel face pairs.
         unique_bins = {float(k) for k in hist_debug.keys()}
         thin_violations = sum(1 for b in unique_bins if 0.3 <= b < nominal_mm * 0.60)
         thick_violations = sum(1 for b in unique_bins if b > nominal_mm * 2.0)
@@ -290,65 +199,28 @@ class InjectionMoldedFeatureExtractor:
             "wall_uniformity_ratio": uniformity_ratio,
         }
 
-    # ── Phase 2: draft angle analysis ────────────────────────────────────────
-
     def _analyze_draft_angles(
         self,
         shape: Any,
         bbox_dims: List[float],
     ) -> Dict[str, Any]:
-        """
-        Thermoplastic draft-angle analysis — thin wrapper over the shared,
-        family-agnostic geometry in shared/draft_angle_geometry.py (extracted
-        2026-10, Die Casting Phase 1 prerequisite refactor). Passes this
-        domain's own industry-standard thresholds (0.3deg undrafted ceiling,
-        5deg draft/undercut range) exactly as before — behavior is unchanged.
-        See analyze_draft_angles's own docstring for the full algorithm.
-        """
         return analyze_draft_angles(
             shape, bbox_dims,
             undrafted_threshold_deg=0.3,
             undercut_threshold_deg=5.0,
         )
 
-    # ── Phase 4: rib detection ────────────────────────────────────────────────
-
     def _detect_ribs(
         self,
         wall_face_planes: List[Tuple[float, float, float, float, float]],
         nominal_wall_mm: float,
     ) -> Dict[str, Any]:
-        """
-        Detect ribs by finding antiparallel planar wall-face pairs at rib-typical
-        separation. Reuses the wall-face plane equations already collected by
-        _analyze_draft_angles — zero additional OCC passes.
-
-        Rib geometry signature: two parallel planar faces (antiparallel normals,
-        |dot(n1, n2)| > 0.97) facing each other, separated by a rib-thickness
-        distance in the rib range [rib_min, rib_max].
-
-        Industry guideline: rib thickness = 0.5–0.75× nominal wall to prevent
-        sink marks on the opposite surface. Upper limit 0.85× wall to avoid
-        misclassifying structural wall sections as ribs.
-
-        Offset sign convention for antiparallel pairs:
-          n2 = -n1 → offset2 = dot(P2, n2) = dot(P2, -n1) = -dot(P2, n1)
-          separation = |dot(P1-P2, n1)| = |offset1 + offset2|
-
-        Height: the overlap of the two walls' extents along the pull (the 9th and 10th plane elements, from the
-        faces' vertices), measured; a plane without extents falls back to sqrt(area), labelled estimated, and is
-        left out of the group heights (the backend compares those with machinedRibThreshold for EDM'd inserts).
-
-        Returns: {rib_count, rib_groups [{thickness_mm, count, heights_mm, max_height_mm}], rib_confidence}
-        Confidence 0.55: detects straight axis-aligned ribs well; diagonal/curved
-        rib walls may be missed. Validated against straight-rib enclosure covers.
-        """
         if not wall_face_planes or nominal_wall_mm <= 0:
             return {"rib_count": 0, "rib_groups": [], "rib_confidence": 0.0}
 
-        ANTIPARALLEL_THRESHOLD = 0.97   # |dot(n1, n2)| > this → same direction family
-        rib_min = max(0.4, nominal_wall_mm * 0.30)  # thinnest practical rib
-        rib_max = nominal_wall_mm * 0.85            # max before it's just a thick wall
+        ANTIPARALLEL_THRESHOLD = 0.97
+        rib_min = max(0.4, nominal_wall_mm * 0.30)
+        rib_max = nominal_wall_mm * 0.85
 
         rib_pairs = 0
         rib_separations: List[float] = []
@@ -361,12 +233,10 @@ class InjectionMoldedFeatureExtractor:
             for j in range(i + 1, n_faces):
                 nx2, ny2, nz2, off2, _area2 = wall_face_planes[j][:5]
 
-                # Must be antiparallel (facing each other)
                 dot_nn = nx1 * nx2 + ny1 * ny2 + nz1 * nz2
                 if dot_nn > -ANTIPARALLEL_THRESHOLD:
-                    continue  # same-direction normals or oblique → not a rib pair
+                    continue
 
-                # Plane separation = |offset1 + offset2| (see docstring for derivation)
                 sep = abs(off1 + off2)
                 if not (rib_min <= sep <= rib_max):
                     continue
@@ -374,16 +244,13 @@ class InjectionMoldedFeatureExtractor:
                 rib_pairs += 1
                 rib_separations.append(round(sep, 2))
 
-                # Height: the overlap of the two walls along the pull, when the planes carry their extents; not measured otherwise.
                 ext1, ext2 = wall_face_planes[i][8:10], wall_face_planes[j][8:10]
                 measured = None
                 if len(ext1) == 2 and len(ext2) == 2 and all(math.isfinite(v) for v in (*ext1, *ext2)):
                     measured = round(max(0.0, min(ext1[1], ext2[1]) - max(ext1[0], ext2[0])), 2)
                 rib_heights.append(measured)
-                # A rib wall is about its length x its height: the smaller wall over the measured height is the rib's length.
                 rib_lengths.append(round(min(_area1, _area2) / measured, 2) if measured else None)
 
-        # Bin into 0.5 mm groups for DFM reporting
         binned: Dict[float, int] = {}
         bin_heights: Dict[float, List[float]] = {}
         bin_ribs: Dict[float, List[Dict[str, float]]] = {}
@@ -411,34 +278,11 @@ class InjectionMoldedFeatureExtractor:
             "rib_confidence": confidence,
         }
 
-    # ── Phase 2: blind feature detection ─────────────────────────────────────
-
     def _detect_blind_features(
         self,
         shape: Any,
         bbox_dims: List[float],
     ) -> Dict[str, Any]:
-        """
-        Split functional cylindrical features (radius > FILLET_MAX_RADIUS_MM, axis ≈ pull)
-        into through-holes and blind features (bosses or blind holes) by checking
-        whether a cylinder's rim edge has an adjacent planar cap face.
-
-        Algorithm:
-          For each qualifying cylinder:
-            Walk its edges. For each edge, query the edge→face adjacency map.
-            If any adjacent planar face has a normal roughly parallel to the cylinder
-            axis (|dot(face_normal, cyl_axis)| > 0.70) AND area ≤ 3× cylinder
-            cross-section → this cylinder is capped = blind feature.
-          If no cap found → through-hole.
-
-        Phase 2 limitation: boss vs blind-hole discrimination is deferred — both are
-        counted together as blind_feature_count. Use for routing is limited (insert
-        installation is triggered by user-confirmed insert_count, not boss count).
-        blind_feature_count is a DFM signal only in Phase 2.
-
-        Confidence: 0.60 — the cap-area heuristic can misfire on shells where a thin
-        rib floor face lies adjacent to a boss cylinder edge. Tune against real parts.
-        """
         _FALLBACK = {"through_hole_count": 0, "blind_feature_count": 0, "confidence": 0.0}
         try:
             from OCC.Core.TopExp import TopExp_Explorer, topexp  # type: ignore
@@ -455,7 +299,6 @@ class InjectionMoldedFeatureExtractor:
         except ImportError:
             return _FALLBACK
 
-        # Use the same dominant-face pull axis as _analyze_draft_angles.
         _bfd_area = [0.0, 0.0, 0.0]
         try:
             _bfd_pre = TopExp_Explorer(shape, TopAbs_FACE)
@@ -478,7 +321,6 @@ class InjectionMoldedFeatureExtractor:
         else:
             pull_axis_idx = min(range(len(bbox_dims)), key=lambda i: bbox_dims[i])
 
-        # Edge → adjacent face map for the whole shape (one build, reused per cylinder)
         try:
             edge_face_map = TopTools_IndexedDataMapOfShapeListOfShape()
             topexp.MapShapesAndAncestors(shape, TopAbs_EDGE, TopAbs_FACE, edge_face_map)  # type: ignore
@@ -487,7 +329,7 @@ class InjectionMoldedFeatureExtractor:
             return _FALLBACK
         through_count = 0
         blind_count = 0
-        blind_diameters_mm: List[float] = []  # Phase 3: diameters for insert matching
+        blind_diameters_mm: List[float] = []
 
         explorer = TopExp_Explorer(shape, TopAbs_FACE)
         while explorer.More():
@@ -563,12 +405,6 @@ class InjectionMoldedFeatureExtractor:
             "confidence": 0.60,
         }
 
-    # ── Phase 3: insert candidate detection ──────────────────────────────────
-
-    # Standard heat-stake / ultrasonic / press-fit threaded insert OD bands (mm
-    # diameter of the host blind hole). Sources: Spirol CL400/CL410, Penn
-    # Engineering PEM, B-Tite, E-Z LOK BSO/SO series — all published catalogs.
-    # Each entry: (min_hole_dia_mm, max_hole_dia_mm, thread_spec_label)
     _THREADED_INSERT_OD_BANDS: List[Tuple[float, float, str]] = [
         (3.0,  4.3,  "M2"),
         (4.4,  5.7,  "M3"),
@@ -582,21 +418,6 @@ class InjectionMoldedFeatureExtractor:
         self,
         blind_feature_diameters_mm: List[float],
     ) -> Dict[str, Any]:
-        """
-        From the blind-feature diameter list produced by _detect_blind_features,
-        identify candidates whose hole diameter matches a standard threaded insert
-        OD band (Spirol / Penn Engineering / B-Tite series).
-
-        insert_candidate_count: total blind holes matching any insert OD band.
-        insert_candidates: [{spec, count}] breakdown by thread size.
-
-        Confidence: 0.55 — a blind hole at an insert OD could also be a locating
-        peg, snap-fit boss attachment, or stud boss. Drawing thread callouts (Phase 4
-        drawing analysis) will confirm which blind holes are genuine inserts. The
-        routing engine routes insert_installation conservatively on this count — the
-        cost of over-routing one insert station (~$0.05/part) is less than the cost
-        of under-quoting genuine inserts.
-        """
         per_spec: Dict[str, int] = {}
         for d in blind_feature_diameters_mm:
             for lo, hi, spec in self._THREADED_INSERT_OD_BANDS:
@@ -613,8 +434,6 @@ class InjectionMoldedFeatureExtractor:
             "insert_confidence": 0.55,
         }
 
-    # ── feature_graph_v2 for injection molded parts ───────────────────────────
-
     def _build_im_feature_graph(
         self,
         dfm_groups: Dict[str, Any],
@@ -623,18 +442,6 @@ class InjectionMoldedFeatureExtractor:
         insert_candidates: List[Dict],
         measurements: Optional[Dict[str, Any]] = None,
     ) -> Optional[Dict[str, Any]]:
-        """
-        Build feature_graph_v2 for injection molded DFM groups so the 3D viewer
-        can highlight undercut and undrafted faces by category.
-
-        Structure mirrors SheetMetalFeatureExtractor's feature_graph_v2:
-          metadata.face_map    — face_id → {tri_start, tri_count} for STL highlighting
-          features             — list of FeatureNodeV2-compatible dicts per DFM category
-
-        Color semantics (resolved by frontend):
-          undercut  → severity 'high'   (ejection blocker, must have slide/lifter)
-          undrafted → severity 'medium' (draft DFM warning, may stick on ejection)
-        """
         try:
             features = []
 
@@ -675,21 +482,17 @@ class InjectionMoldedFeatureExtractor:
                         ],
                     })
 
-            # Always return metadata for IM, even when no undercuts or undrafted faces exist.
             return {
                 "metadata": {
                     "face_map": face_map,
                     "stl_tri_total": face_map_tri_total or None,
                 },
                 "features": features,
-                # Quantities with the faces they were measured on (the same shape sheet metal's graph uses), for the calculator's CAD eye.
                 **({"measurements": measurements} if measurements else {}),
             }
         except Exception as e:
             logger.warning(f"[InjectionMolded] feature_graph_v2 build failed: {e}")
             return None
-
-    # ── Evidence for calculator inputs ────────────────────────────────────────
 
     @staticmethod
     def _evidence_measurements(
@@ -699,17 +502,6 @@ class InjectionMoldedFeatureExtractor:
         modal_pair_count: int,
         face_map: List[Dict],
     ) -> Dict[str, Any]:
-        """
-        The CAD quantities a molding calculator takes as inputs, each with the faces it was measured on, so the cost dialog can show only
-        those faces (feature_graph_v2.measurements; the frontend's lib/features/field-highlight.ts reads them by key).
-
-          wall_thickness  the nominal wall: the antiparallel planar face pairs whose separation voted for it (one occurrence per pair, the two
-                          faces and the separation); `reconciles` says whether every listed pair lies in the reported thickness' bin.
-          part_volume     the solid's volume (mm3): the whole body, so every face.
-
-        A quantity whose faces were not recorded (a precomputed wall passed in, no face map) is simply absent: the UI then asks for a re-analysis
-        and never highlights a guess.
-        """
         out: Dict[str, Any] = {}
         if modal_pairs:
             out["wall_thickness"] = {
@@ -719,7 +511,6 @@ class InjectionMoldedFeatureExtractor:
                 "occurrences": [
                     {"kind": "wall_pair", "face_ids": [int(a), int(b)], "length_mm": float(d)} for a, b, d, _area in modal_pairs
                 ],
-                # The occurrences are capped, so they account for the value only when none was dropped.
                 "reconciles": len(modal_pairs) == modal_pair_count,
             }
         face_ids = [int(f["face_id"]) for f in face_map if "face_id" in f]
@@ -739,6 +530,6 @@ class InjectionMoldedFeatureExtractor:
                         "occurrences": [{"kind": "body", "face_ids": face_ids}],
                         "reconciles": True,
                     }
-            except Exception as e:  # volume is evidence only: never fail the analysis for it
+            except Exception as e:
                 logger.warning(f"[InjectionMolded] part volume evidence failed: {e}")
         return out

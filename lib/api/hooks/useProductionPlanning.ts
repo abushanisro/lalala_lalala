@@ -1,13 +1,18 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { apiClient } from '../client';
 
-// Types
 export interface ProductionLot {
   id: string;
   bomId: string;
   lotNumber: string;
   productionQuantity: number;
-  status: 'planned' | 'materials_ordered' | 'in_production' | 'completed' | 'cancelled' | 'on_hold';
+  status:
+    | 'planned'
+    | 'materials_ordered'
+    | 'in_production'
+    | 'completed'
+    | 'cancelled'
+    | 'on_hold';
   plannedStartDate: string;
   plannedEndDate: string;
   actualStartDate?: string;
@@ -38,7 +43,8 @@ export interface VendorAssignment {
   requiredQuantity: number;
   unitCost: number;
   totalCost: number;
-  deliveryStatus: 'pending' | 'ordered' | 'confirmed' | 'shipped' | 'delivered' | 'delayed';
+  deliveryStatus:
+    'pending' | 'ordered' | 'confirmed' | 'shipped' | 'delivered' | 'delayed';
   expectedDeliveryDate?: string;
   actualDeliveryDate?: string;
   qualityStatus: 'pending' | 'inspected' | 'approved' | 'rejected' | 'rework_required';
@@ -94,52 +100,55 @@ export interface ProcessSubtask {
   remarks?: string;
 }
 
-
-// API functions
 const productionPlanningApi = {
-  // Production Lots
-  getProductionLots: (filters?: { status?: string; bomId?: string; priority?: string; projectId?: string }) =>
-    apiClient.get('/production-lots', { ...(filters !== undefined ? { params: filters } : {}) }),
+  getProductionLots: (filters?: {
+    status?: string;
+    bomId?: string;
+    priority?: string;
+    projectId?: string;
+  }) =>
+    apiClient.get('/production-lots', {
+      ...(filters !== undefined ? { params: filters } : {}),
+    }),
 
-  getProductionLotById: (id: string) =>
-    apiClient.get(`/production-lots/${id}`),
+  getProductionLotById: (id: string) => apiClient.get(`/production-lots/${id}`),
 
-  createProductionLot: (data: any) =>
-    apiClient.post('/production-lots', data),
+  createProductionLot: (data: any) => apiClient.post('/production-lots', data),
 
   updateProductionLot: (id: string, data: any) =>
     apiClient.put(`/production-lots/${id}`, data),
 
-  deleteProductionLot: (id: string) =>
-    apiClient.delete(`/production-lots/${id}`),
+  deleteProductionLot: (id: string) => apiClient.delete(`/production-lots/${id}`),
 
-  // Vendor Assignments
   getVendorAssignments: (lotId: string) =>
     apiClient.get(`/production-lots/${lotId}/vendor-assignments`),
 
   createVendorAssignment: (lotId: string, data: any) =>
     apiClient.post(`/production-lots/${lotId}/vendor-assignments`, data),
 
-  // Production Processes
   getProductionProcesses: (lotId: string, filters?: { status?: string }) =>
-    apiClient.get(`/production-lots/${lotId}/processes`, { ...(filters !== undefined ? { params: filters } : {}) }),
+    apiClient.get(`/production-lots/${lotId}/processes`, {
+      ...(filters !== undefined ? { params: filters } : {}),
+    }),
 
   createProductionProcess: (lotId: string, data: any) =>
     apiClient.post(`/production-lots/${lotId}/processes`, data),
 
-  // Process Subtasks
   createProcessSubtask: (processId: string, data: any) =>
     apiClient.post(`/production-processes/${processId}/subtasks`, data),
 
   updateProcessSubtask: (id: string, data: any) =>
     apiClient.put(`/production-subtasks/${id}`, data),
 
-  deleteProcessSubtask: (id: string) =>
-    apiClient.delete(`/production-subtasks/${id}`),
+  deleteProcessSubtask: (id: string) => apiClient.delete(`/production-subtasks/${id}`),
 
-  // Daily Production Entries
-  getDailyProductionEntries: (lotId: string, filters?: { startDate?: string; endDate?: string; entryType?: string }) =>
-    apiClient.get(`/production-lots/${lotId}/production-entries`, { ...(filters !== undefined ? { params: filters } : {}) }),
+  getDailyProductionEntries: (
+    lotId: string,
+    filters?: { startDate?: string; endDate?: string; entryType?: string },
+  ) =>
+    apiClient.get(`/production-lots/${lotId}/production-entries`, {
+      ...(filters !== undefined ? { params: filters } : {}),
+    }),
 
   createDailyProductionEntry: (lotId: string, data: any) =>
     apiClient.post(`/production-lots/${lotId}/production-entries`, data),
@@ -147,34 +156,41 @@ const productionPlanningApi = {
   updateDailyProductionEntry: (id: string, data: any) =>
     apiClient.put(`/production-entries/${id}`, data),
 
-  // Dashboard & Reporting
   getDashboardData: (filters?: { startDate?: string; endDate?: string }) =>
-    apiClient.get('/production-lots/dashboard', { ...(filters !== undefined ? { params: filters } : {}) }),
+    apiClient.get('/production-lots/dashboard', {
+      ...(filters !== undefined ? { params: filters } : {}),
+    }),
 };
 
-// Query keys
 export const PRODUCTION_PLANNING_QUERY_KEYS = {
   all: ['production-planning'] as const,
   lots: () => [...PRODUCTION_PLANNING_QUERY_KEYS.all, 'lots'] as const,
   lot: (id: string) => [...PRODUCTION_PLANNING_QUERY_KEYS.lots(), id] as const,
-  lotVendorAssignments: (lotId: string) => [...PRODUCTION_PLANNING_QUERY_KEYS.lot(lotId), 'vendor-assignments'] as const,
-  lotProcesses: (lotId: string) => [...PRODUCTION_PLANNING_QUERY_KEYS.lot(lotId), 'processes'] as const,
-  processSubtasks: (processId: string) => [...PRODUCTION_PLANNING_QUERY_KEYS.all, 'process-subtasks', processId] as const,
-  lotProductionEntries: (lotId: string) => [...PRODUCTION_PLANNING_QUERY_KEYS.lot(lotId), 'production-entries'] as const,
-  lotSummary: (lotId: string) => [...PRODUCTION_PLANNING_QUERY_KEYS.lot(lotId), 'summary'] as const,
+  lotVendorAssignments: (lotId: string) =>
+    [...PRODUCTION_PLANNING_QUERY_KEYS.lot(lotId), 'vendor-assignments'] as const,
+  lotProcesses: (lotId: string) =>
+    [...PRODUCTION_PLANNING_QUERY_KEYS.lot(lotId), 'processes'] as const,
+  processSubtasks: (processId: string) =>
+    [...PRODUCTION_PLANNING_QUERY_KEYS.all, 'process-subtasks', processId] as const,
+  lotProductionEntries: (lotId: string) =>
+    [...PRODUCTION_PLANNING_QUERY_KEYS.lot(lotId), 'production-entries'] as const,
+  lotSummary: (lotId: string) =>
+    [...PRODUCTION_PLANNING_QUERY_KEYS.lot(lotId), 'summary'] as const,
   dashboard: () => [...PRODUCTION_PLANNING_QUERY_KEYS.all, 'dashboard'] as const,
-  gantt: (lotId: string) => [...PRODUCTION_PLANNING_QUERY_KEYS.lot(lotId), 'gantt'] as const,
+  gantt: (lotId: string) =>
+    [...PRODUCTION_PLANNING_QUERY_KEYS.lot(lotId), 'gantt'] as const,
 };
 
-// React Query hooks
-export function useProductionLots(filters?: { status?: string; bomId?: string; priority?: string; projectId?: string }) {
+export function useProductionLots(filters?: {
+  status?: string;
+  bomId?: string;
+  priority?: string;
+  projectId?: string;
+}) {
   return useQuery({
     queryKey: [...PRODUCTION_PLANNING_QUERY_KEYS.lots(), filters],
     queryFn: () => productionPlanningApi.getProductionLots(filters),
     select: (data) => {
-
-
-      // Backend response structure: { data: ProductionLot[], timestamp: string, correlationId?: string }
       const result = data.data || [];
 
       return result;
@@ -188,15 +204,13 @@ export function useCreateProductionLot() {
   return useMutation({
     mutationFn: productionPlanningApi.createProductionLot,
     onSuccess: () => {
-      // Invalidate all production lots queries (with any filters)
       queryClient.invalidateQueries({
         queryKey: PRODUCTION_PLANNING_QUERY_KEYS.lots(),
-        exact: false
+        exact: false,
       });
-      // Also invalidate dashboard data
       queryClient.invalidateQueries({
         queryKey: PRODUCTION_PLANNING_QUERY_KEYS.dashboard(),
-        exact: false
+        exact: false,
       });
     },
   });
@@ -231,7 +245,7 @@ export function useCreateProductionProcess() {
       productionPlanningApi.createProductionProcess(lotId, data),
     onSuccess: (_, variables) => {
       queryClient.invalidateQueries({
-        queryKey: PRODUCTION_PLANNING_QUERY_KEYS.lotProcesses(variables.lotId)
+        queryKey: PRODUCTION_PLANNING_QUERY_KEYS.lotProcesses(variables.lotId),
       });
     },
   });
@@ -245,7 +259,7 @@ export function useCreateProcessSubtask() {
       productionPlanningApi.createProcessSubtask(processId, data),
     onSuccess: (_, variables) => {
       queryClient.invalidateQueries({
-        queryKey: PRODUCTION_PLANNING_QUERY_KEYS.processSubtasks(variables.processId)
+        queryKey: PRODUCTION_PLANNING_QUERY_KEYS.processSubtasks(variables.processId),
       });
     },
   });
@@ -281,7 +295,10 @@ export function useDeleteProcessSubtask() {
   });
 }
 
-export function useProductionDashboard(filters?: { startDate?: string; endDate?: string }) {
+export function useProductionDashboard(filters?: {
+  startDate?: string;
+  endDate?: string;
+}) {
   return useQuery({
     queryKey: [...PRODUCTION_PLANNING_QUERY_KEYS.dashboard(), filters],
     queryFn: () => productionPlanningApi.getDashboardData(filters),

@@ -55,14 +55,11 @@ import { isModuleEnabled, type OptionalModule } from '@/lib/features/modules';
 import { intakeChats } from '@/lib/intake/draft';
 import { useAuth } from '@/lib/providers/auth';
 
-
-// ─── nav config ──────────────────────────────────────────────
 type NavItem = {
   title: string;
   url: string;
   icon: React.ComponentType<{ className?: string }>;
   exact?: boolean;
-  /** The optional module this page belongs to: the entry is left out when a deployment switches it off. */
   module?: OptionalModule;
 };
 
@@ -78,7 +75,12 @@ const allNavGroups: { label: string; items: NavItem[] }[] = [
   {
     label: 'Insights',
     items: [
-      { title: 'Benchmarking', url: '/benchmarks', icon: DuoCompare, module: 'benchmarks' },
+      {
+        title: 'Benchmarking',
+        url: '/benchmarks',
+        icon: DuoCompare,
+        module: 'benchmarks',
+      },
       { title: 'VAVE', url: '/vave', icon: DuoLightbulb, module: 'vave' },
     ],
   },
@@ -89,16 +91,23 @@ const allNavGroups: { label: string; items: NavItem[] }[] = [
       { title: 'Raw Materials', url: '/raw-materials', icon: DuoDatabase },
       { title: 'HR Rates', url: '/hr-rates', icon: DuoCalculator },
       { title: 'Process', url: '/process', icon: DuoTable },
-      { title: 'Calculators', url: '/calculators', icon: DuoSigma, module: 'calculators' },
+      {
+        title: 'Calculators',
+        url: '/calculators',
+        icon: DuoSigma,
+        module: 'calculators',
+      },
     ],
   },
 ];
 
 export const navGroups = allNavGroups
-  .map((group) => ({ ...group, items: group.items.filter((item) => !item.module || isModuleEnabled(item.module)) }))
+  .map((group) => ({
+    ...group,
+    items: group.items.filter((item) => !item.module || isModuleEnabled(item.module)),
+  }))
   .filter((group) => group.items.length > 0);
 
-// ─────────────────────────────────────────────────────────────
 export function AppSidebar() {
   const { state } = useSidebar();
   const collapsed = state === 'collapsed';
@@ -128,9 +137,13 @@ export function AppSidebar() {
 
   const userInitials =
     (profile?.displayName || (user as any)?.user_metadata?.full_name)
-      ?.split(' ').map((n: string) => n[0]).join('').toUpperCase().slice(0, 2)
-    || user?.email?.[0]?.toUpperCase()
-    || 'U';
+      ?.split(' ')
+      .map((n: string) => n[0])
+      .join('')
+      .toUpperCase()
+      .slice(0, 2) ||
+    user?.email?.[0]?.toUpperCase() ||
+    'U';
 
   const navItem = (item: NavItem) => {
     const active = isActive(item.url, item.exact);
@@ -142,8 +155,17 @@ export function AppSidebar() {
           tooltip={item.title}
           className="data-[active=true]:[&>svg]:text-primary"
         >
-          {/* New is a new chat each time: the chat that was open stays in the list under it (not while it is busy: then New leads to it). */}
-          <NavLink to={item.url} end={!!item.exact} {...(item.url === '/new' ? { onClick: () => { intakeChats.startNew(); } } : {})}>
+          <NavLink
+            to={item.url}
+            end={!!item.exact}
+            {...(item.url === '/new'
+              ? {
+                  onClick: () => {
+                    intakeChats.startNew();
+                  },
+                }
+              : {})}
+          >
             <item.icon />
             <span>{item.title}</span>
           </NavLink>
@@ -167,8 +189,12 @@ export function AppSidebar() {
                   <EmithranMark className="h-7" />
                 </div>
                 <div className="grid flex-1 text-left leading-tight">
-                  <span className="truncate font-display text-sm font-semibold tracking-tight text-sidebar-foreground">EMITHRAN</span>
-                  <span className="truncate text-xs text-sidebar-foreground/60">Manufacturing intelligence</span>
+                  <span className="truncate font-display text-sm font-semibold tracking-tight text-sidebar-foreground">
+                    EMITHRAN
+                  </span>
+                  <span className="truncate text-xs text-sidebar-foreground/60">
+                    Manufacturing intelligence
+                  </span>
                 </div>
               </div>
             </SidebarMenuButton>
@@ -185,114 +211,116 @@ export function AppSidebar() {
                 <SidebarMenu>{group.items.map(navItem)}</SidebarMenu>
               </SidebarGroupContent>
             </SidebarGroup>
-            {/* The person's chats, under Work where New is. */}
             {index === 0 && <ChatList />}
           </Fragment>
         ))}
       </SidebarContent>
 
-      {/* ── Profile footer with account dropdown ── */}
       <SidebarFooter>
         <SidebarMenu>
-        <SidebarMenuItem>
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <SidebarMenuButton
-              size="lg"
-              tooltip={String(getUserDisplayName())}
-              className="data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground"
-            >
-              <Avatar className="h-8 w-8 shrink-0 rounded-lg border border-sidebar-border">
-                <AvatarImage src={profile?.avatarUrl ?? undefined} alt={getUserDisplayName()} />
-                <AvatarFallback className="rounded-lg bg-primary/10 text-primary text-sm font-medium">
-                  {userInitials}
-                </AvatarFallback>
-              </Avatar>
-              <div className="grid flex-1 text-left leading-tight">
-                <span className="truncate text-sm font-medium text-sidebar-foreground">
-                  {getUserDisplayName()}
-                </span>
-                <span className="truncate text-xs text-sidebar-foreground/60">{user?.email}</span>
-              </div>
-              <ChevronsUpDown className="ml-auto size-4 shrink-0 text-sidebar-foreground/50" />
-            </SidebarMenuButton>
-          </DropdownMenuTrigger>
+          <SidebarMenuItem>
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <SidebarMenuButton
+                  size="lg"
+                  tooltip={String(getUserDisplayName())}
+                  className="data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground"
+                >
+                  <Avatar className="h-8 w-8 shrink-0 rounded-lg border border-sidebar-border">
+                    <AvatarImage
+                      src={profile?.avatarUrl ?? undefined}
+                      alt={getUserDisplayName()}
+                    />
+                    <AvatarFallback className="rounded-lg bg-primary/10 text-primary text-sm font-medium">
+                      {userInitials}
+                    </AvatarFallback>
+                  </Avatar>
+                  <div className="grid flex-1 text-left leading-tight">
+                    <span className="truncate text-sm font-medium text-sidebar-foreground">
+                      {getUserDisplayName()}
+                    </span>
+                    <span className="truncate text-xs text-sidebar-foreground/60">
+                      {user?.email}
+                    </span>
+                  </div>
+                  <ChevronsUpDown className="ml-auto size-4 shrink-0 text-sidebar-foreground/50" />
+                </SidebarMenuButton>
+              </DropdownMenuTrigger>
 
-          <DropdownMenuContent
-            side={collapsed ? 'right' : 'top'}
-            align={collapsed ? 'end' : 'start'}
-            sideOffset={8}
-            className="w-64 rounded-xl border border-border bg-popover shadow-xl shadow-black/15 p-1"
-          >
-            {/* User email header */}
-            <DropdownMenuLabel className="px-3 py-2 font-normal">
-              <p className="text-xs text-muted-foreground truncate">{user?.email}</p>
-            </DropdownMenuLabel>
+              <DropdownMenuContent
+                side={collapsed ? 'right' : 'top'}
+                align={collapsed ? 'end' : 'start'}
+                sideOffset={8}
+                className="w-64 rounded-xl border border-border bg-popover shadow-xl shadow-black/15 p-1"
+              >
+                <DropdownMenuLabel className="px-3 py-2 font-normal">
+                  <p className="text-xs text-muted-foreground truncate">{user?.email}</p>
+                </DropdownMenuLabel>
 
-            <DropdownMenuSeparator />
+                <DropdownMenuSeparator />
 
-            <DropdownMenuItem
-              className="flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm cursor-pointer"
-              onSelect={() => router.push('/settings')}
-            >
-              <DuoSettings className="h-4 w-4 text-muted-foreground" />
-              Settings
-            </DropdownMenuItem>
+                <DropdownMenuItem
+                  className="flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm cursor-pointer"
+                  onSelect={() => router.push('/settings')}
+                >
+                  <DuoSettings className="h-4 w-4 text-muted-foreground" />
+                  Settings
+                </DropdownMenuItem>
 
-            <DropdownMenuItem
-              className="flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm cursor-pointer"
-              onSelect={() => router.push('/settings?tab=preferences')}
-            >
-              <DuoPreferences className="h-4 w-4 text-muted-foreground" />
-              Preferences
-            </DropdownMenuItem>
+                <DropdownMenuItem
+                  className="flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm cursor-pointer"
+                  onSelect={() => router.push('/settings?tab=preferences')}
+                >
+                  <DuoPreferences className="h-4 w-4 text-muted-foreground" />
+                  Preferences
+                </DropdownMenuItem>
 
-            <DropdownMenuItem
-              className="flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm cursor-pointer"
-              onSelect={() => router.push('/settings?tab=organization')}
-            >
-              <DuoBuilding className="h-4 w-4 text-muted-foreground" />
-              Organization
-            </DropdownMenuItem>
+                <DropdownMenuItem
+                  className="flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm cursor-pointer"
+                  onSelect={() => router.push('/settings?tab=organization')}
+                >
+                  <DuoBuilding className="h-4 w-4 text-muted-foreground" />
+                  Organization
+                </DropdownMenuItem>
 
-            <DropdownMenuItem
-              className="flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm cursor-pointer"
-              onSelect={() => router.push('/settings?tab=workspaces')}
-            >
-              <DuoGrid className="h-4 w-4 text-muted-foreground" />
-              Workspaces
-            </DropdownMenuItem>
+                <DropdownMenuItem
+                  className="flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm cursor-pointer"
+                  onSelect={() => router.push('/settings?tab=workspaces')}
+                >
+                  <DuoGrid className="h-4 w-4 text-muted-foreground" />
+                  Workspaces
+                </DropdownMenuItem>
 
-            <DropdownMenuSeparator />
+                <DropdownMenuSeparator />
 
-            <DropdownMenuItem
-              className="flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm cursor-pointer"
-              onSelect={() => window.open('mailto:support@mithran.dev', '_blank')}
-            >
-              <DuoHelp className="h-4 w-4 text-muted-foreground" />
-              Get help
-            </DropdownMenuItem>
+                <DropdownMenuItem
+                  className="flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm cursor-pointer"
+                  onSelect={() => window.open('mailto:support@mithran.dev', '_blank')}
+                >
+                  <DuoHelp className="h-4 w-4 text-muted-foreground" />
+                  Get help
+                </DropdownMenuItem>
 
-            <DropdownMenuItem
-              className="flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm cursor-pointer"
-              onSelect={() => window.open('/docs', '_blank')}
-            >
-              <DuoInfo className="h-4 w-4 text-muted-foreground" />
-              Learn more
-            </DropdownMenuItem>
+                <DropdownMenuItem
+                  className="flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm cursor-pointer"
+                  onSelect={() => window.open('/docs', '_blank')}
+                >
+                  <DuoInfo className="h-4 w-4 text-muted-foreground" />
+                  Learn more
+                </DropdownMenuItem>
 
-            <DropdownMenuSeparator />
+                <DropdownMenuSeparator />
 
-            <DropdownMenuItem
-              className="flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm cursor-pointer text-destructive focus:text-destructive focus:bg-destructive/10"
-              onSelect={() => signOut().catch(() => {})}
-            >
-              <DuoLogOut className="h-4 w-4" />
-              Log out
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
-        </SidebarMenuItem>
+                <DropdownMenuItem
+                  className="flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm cursor-pointer text-destructive focus:text-destructive focus:bg-destructive/10"
+                  onSelect={() => signOut().catch(() => {})}
+                >
+                  <DuoLogOut className="h-4 w-4" />
+                  Log out
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </SidebarMenuItem>
         </SidebarMenu>
       </SidebarFooter>
       <SidebarRail />

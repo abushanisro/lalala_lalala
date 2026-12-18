@@ -1,20 +1,3 @@
-"""
-A concave torus is a groove only when its cross-section is a groove's (machining/toroid_features.py).
-
-Before (geo_v88) every concave toroidal face was a groove -- Slot:groove on a milled part, Ring:groove on a turned one -- and
-the backend priced each as a full circle of its major diameter. On the Cannula Holder Right (liner sample) every concave torus is
-a quarter-round inside fillet (profile 90 degrees) along a partial arc: R18/r2 sweeping 14 and 8.8 degrees, R4.5/r2 142 and 154,
-R8/r2 40 and 50. Its six "grooves" were priced over 411 mm of path; the arcs are 55 mm.
-
-Now each toroid states its sweep, profile, path (R x sweep: the path of the centre of a ball of radius r), axis and side, and:
-- concave with a profile of at least 135 degrees: a groove (Ring:groove only on the lathe -- on the turning line, all the way
-  round -- else Slot:groove), with its depth and width;
-- concave with a smaller profile: an inside fillet, Edge:round with concave=True; on the lathe, a shoulder fillet the finish
-  turning forms (turned_shoulder=True);
-- convex: Edge:round, as before.
-
-Built on OCC solids with known sizes; the real sample is read when CAD_LINER_SAMPLES_DIR names the unzipped liner.zip.
-"""
 import math
 import os
 
@@ -75,14 +58,10 @@ def _fillet(shape, edges, r):
     return mk.Shape()
 
 
-# ── Shapes ──────────────────────────────────────────────────────────────────────
-
 CORNER_R, FLOOR_R = 5.0, 2.0
 
 
 def _pocket_with_floor_fillets():
-    """A 60 x 40 x 20 block with a 40 x 20 pocket 10 deep, its corners rounded R5 and its floor edges filleted R2: at each corner the
-    floor fillet runs round a quarter turn, a torus of R = 5 - 2 = 3 and r = 2 whose cross-section is a quarter round."""
     tool = BRepPrimAPI_MakeBox(gp_Pnt(10, 10, 10), 40.0, 20.0, 20.0).Shape()
     vertical = [e for e in _edges(tool) if BRepAdaptor_Curve(e).GetType() == GeomAbs_Line
                 and abs(BRepAdaptor_Curve(e).Line().Direction().Z()) > 0.99]
@@ -104,7 +83,6 @@ SHAFT_R, GROOVE_R = 10.0, 2.0
 
 
 def _grooved_shaft(centre=(0.0, 0.0, 20.0)):
-    """A Ø20 x 40 shaft with a full-turn half-round groove of r2 cut round it (the shaft minus a torus of R10 r2 on its axis)."""
     shaft = BRepPrimAPI_MakeCylinder(SHAFT_R, 40.0).Shape()
     torus = BRepPrimAPI_MakeTorus(gp_Ax2(gp_Pnt(*centre), gp_Dir(0, 0, 1)), SHAFT_R, GROOVE_R).Shape()
     return BRepAlgoAPI_Cut(shaft, torus).Shape()
@@ -114,8 +92,6 @@ BODY_R, NECK_R, SHOULDER_R = 15.0, 8.0, 2.0
 
 
 def _shoulder_fillet_shaft():
-    """A Ø30 x 20 body with a Ø16 x 30 neck on it, the inside corner at the shoulder filleted R2: a full-turn torus of R = 8 + 2 and
-    r = 2, a quarter round, on the shaft's axis."""
     body = BRepPrimAPI_MakeCylinder(BODY_R, 20.0).Shape()
     neck = BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(0, 0, 20), gp_Dir(0, 0, 1)), NECK_R, 30.0).Shape()
     shaft = BRepAlgoAPI_Fuse(body, neck).Shape()
@@ -131,14 +107,10 @@ def _torus_face(major_r, minor_r, u0_deg, u1_deg, v0_deg=0.0, v1_deg=90.0, axis=
     return BRepBuilderAPI_MakeFace(surf, math.radians(u0_deg), math.radians(u1_deg), math.radians(v0_deg), math.radians(v1_deg), 1e-7).Face()
 
 
-# ── Measured facts ─────────────────────────────────────────────────────────────
-
 def test_a_torus_face_states_its_sweep_profile_and_the_path_of_a_ball_along_it():
-    # The Cannula Holder Right's R18/r2 fillet face: 14 degrees of its major circle, a quarter of its cross-section.
     facts = torus_face_facts(_torus_face(18.0, 2.0, 306.2, 320.2), 7)
     assert math.degrees(facts["sweep_rad"]) == pytest.approx(14.0)
     assert math.degrees(facts["profile_rad"]) == pytest.approx(90.0)
-    # R x sweep: the centre of a ball of r2 runs along the major circle (not R - r or R + r, the face's own edges).
     assert 18.0 * facts["sweep_rad"] == pytest.approx(4.398, abs=1e-3)
     assert facts["axis"] == pytest.approx(Z) and facts["face_indices"] == [7]
 
@@ -159,8 +131,6 @@ def test_patches_on_other_tori_or_with_another_profile_stay_apart():
     assert len(merge_torus_patches([a, other_r, other_profile])) == 3
 
 
-# ── Rules ──────────────────────────────────────────────────────────────────────
-
 def _tor(profile_deg, sweep_deg=360.0, concave=True, centre=(0.0, 0.0, 0.0), axis=Z, major_r=10.0, minor_r=2.0):
     return {"major_radius": major_r, "minor_radius": minor_r, "is_concave": concave, "sweep_rad": math.radians(sweep_deg),
             "profile_rad": math.radians(profile_deg), "axis": axis, "centre": centre, "centroid": (0.0, 0.0, 0.0), "face_indices": [0]}
@@ -169,31 +139,29 @@ def _tor(profile_deg, sweep_deg=360.0, concave=True, centre=(0.0, 0.0, 0.0), axi
 def test_the_groove_profile_threshold():
     assert classify_toroid(_tor(GROOVE_MIN_PROFILE_DEG))[:2] == ("Slot", "groove")
     assert classify_toroid(_tor(GROOVE_MIN_PROFILE_DEG - 1.0))[:2] == ("Edge", "round")
-    assert classify_toroid(_tor(180.0, concave=False))[:2] == ("Edge", "round")  # a convex bead is a rounded edge
+    assert classify_toroid(_tor(180.0, concave=False))[:2] == ("Edge", "round")
 
 
 def test_a_groove_states_its_depth_and_width():
-    assert groove_section(2.0, math.pi) == pytest.approx((2.0, 4.0))  # half round: r deep, 2r wide
+    assert groove_section(2.0, math.pi) == pytest.approx((2.0, 4.0))
     depth, width = groove_section(2.0, math.radians(135.0))
     assert depth == pytest.approx(2.0 * (1 - math.cos(math.radians(67.5))))
     assert width == pytest.approx(4.0 * math.sin(math.radians(67.5)))
-    assert groove_section(2.0, math.radians(270.0))[1] == pytest.approx(4.0)  # an undercut groove's width is capped at its ball's
+    assert groove_section(2.0, math.radians(270.0))[1] == pytest.approx(4.0)
 
 
 def test_on_the_lathe_only_a_full_turn_on_the_turning_line_is_turned():
     on = dict(turned=True, turning_axis=Z, on_axis=(0.0, 0.0, 0.0))
     assert classify_toroid(_tor(180.0), **on)[:2] == ("Ring", "groove")
     assert classify_toroid(_tor(180.0, sweep_deg=FULL_TURN_MIN_SWEEP_DEG - 1.0), **on)[:2] == ("Slot", "groove")
-    assert classify_toroid(_tor(180.0, centre=(5.0, 0.0, 0.0)), **on)[:2] == ("Slot", "groove")  # off the turning line: milled
+    assert classify_toroid(_tor(180.0, centre=(5.0, 0.0, 0.0)), **on)[:2] == ("Slot", "groove")
     assert classify_toroid(_tor(180.0, axis=(1.0, 0.0, 0.0)), **on)[:2] == ("Slot", "groove")
-    assert classify_toroid(_tor(180.0), turned=True, turning_axis=Z, on_axis=None)[:2] == ("Slot", "groove")  # no turned diameter
+    assert classify_toroid(_tor(180.0), turned=True, turning_axis=Z, on_axis=None)[:2] == ("Slot", "groove")
     ftype, variant, params = classify_toroid(_tor(90.0), **on)
     assert (ftype, variant, params["turned_shoulder"]) == ("Edge", "round", True)
     assert "turned_shoulder" not in classify_toroid(_tor(90.0, centre=(5.0, 0.0, 0.0)), **on)[2]
-    assert "turned_shoulder" not in classify_toroid(_tor(90.0))[2]  # a milled part has no lathe
+    assert "turned_shoulder" not in classify_toroid(_tor(90.0))[2]
 
-
-# ── Whole parts ────────────────────────────────────────────────────────────────
 
 def test_a_pockets_floor_fillet_round_its_corners_is_a_fillet_along_a_quarter_turn_not_a_groove():
     features = _features(_pocket_with_floor_fillets(), "milled")
@@ -219,7 +187,6 @@ def test_a_full_turn_half_round_groove_on_a_shaft_is_a_plunged_ring_groove_with_
     assert p["depth_mm"] == pytest.approx(GROOVE_R) and p["width_mm"] == pytest.approx(2 * GROOVE_R)
     assert p["path_length_mm"] == pytest.approx(2 * math.pi * SHAFT_R, abs=1e-3)
     assert p["concave"] is True and p["axis"] == pytest.approx(list(Z))
-    # The same groove on a part the engine mills is milled.
     (milled,) = _toroids(_features(_grooved_shaft(), "milled"))
     assert (milled.type, milled.variant) == ("Slot", "groove")
 
@@ -231,7 +198,6 @@ def test_a_shoulder_fillet_on_a_turned_part_is_a_fillet_the_finish_turning_forms
     assert p["concave"] is True and p["turned_shoulder"] is True
     assert p["major_diameter_mm"] == pytest.approx(2 * (NECK_R + SHOULDER_R)) and p["radius_mm"] == pytest.approx(SHOULDER_R)
     assert p["sweep_deg"] == pytest.approx(360.0) and p["profile_deg"] == pytest.approx(90.0)
-    # Milled, it is an inside fillet cut along its path.
     (milled,) = _toroids(_features(_shoulder_fillet_shaft(), "milled"))
     assert (milled.type, milled.variant, milled.params["concave"]) == ("Edge", "round", True)
     assert "turned_shoulder" not in milled.params
@@ -247,8 +213,6 @@ def test_the_feature_graph_carries_the_groove_and_fillet_facts():
     assert occ["path_length_mm"] == pytest.approx(62.832, abs=1e-3) and occ["concave"] is True
     assert occ["material_removed_mm3"] == 0.0
 
-
-# ── The real sample ────────────────────────────────────────────────────────────
 
 _LINER = os.environ.get("CAD_LINER_SAMPLES_DIR")
 
@@ -269,4 +233,4 @@ def test_cannula_holder_rights_concave_tori_are_fillets_along_55_mm_of_arc():
     concave = [f for f in _toroids(_features(shape, "milled")) if f.params["concave"]]
     assert {(f.type, f.variant) for f in concave} == {("Edge", "round")}
     assert all(f.params["profile_deg"] == pytest.approx(90.0) for f in concave)
-    assert sum(f.params["path_length_mm"] for f in concave) == pytest.approx(55.16, abs=0.05)  # was priced over 411 mm
+    assert sum(f.params["path_length_mm"] for f in concave) == pytest.approx(55.16, abs=0.05)

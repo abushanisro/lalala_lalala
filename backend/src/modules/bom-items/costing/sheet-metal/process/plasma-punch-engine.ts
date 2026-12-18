@@ -1,19 +1,20 @@
 import { resolveYieldPct } from '../../shared/core/default-rates.constants';
 import type { MHRRateInput } from '../../shared/core/cost-engine';
 import type { ProcessLineCost } from '../../../dto/cost-breakdown.dto';
-import type { CuttingProcessContext, CuttingProcessResult } from '../../shared/core/manufacturing-process.types';
-import { noRateFallback, eMithranTerms, resolveSetupMinutes } from '../../shared/core/engine-kernel';
-import { BaseCuttingEngine, buildCuttingProcessLine } from '../../shared/core/engine-orchestrator';
+import type {
+  CuttingProcessContext,
+  CuttingProcessResult,
+} from '../../shared/core/manufacturing-process.types';
+import {
+  noRateFallback,
+  eMithranTerms,
+  resolveSetupMinutes,
+} from '../../shared/core/engine-kernel';
+import {
+  BaseCuttingEngine,
+  buildCuttingProcessLine,
+} from '../../shared/core/engine-orchestrator';
 
-// Despite the "Punch" name, the only real data available for this class is a
-// feed-rate/pierce-time cutting model (sm_reference_data 'nestingCutRate:*:
-// PlasmaPunch:*', 139 rows) keyed by material+thickness+power — identical in
-// shape to Plasma Cut/OxyFuel Cut. These are plasma torches mounted on
-// punch-press-style machines, not discrete-cycle punches like Laser Punch's
-// real punch_rate_cycles_min/nibble_rate_cycles_min data. No punch-cycle
-// data exists for this class anywhere in the sourced reference data, so this
-// engine is deliberately NOT modeled like LaserPunchEngine — the real data
-// available determines the model, not the taxonomy name.
 export interface PlasmaPunchInput {
   sheetThicknessMm: number;
   cutLengthMm: number;
@@ -37,9 +38,6 @@ export interface PlasmaPunchInput {
 interface PlasmaPunchResult {
   processLines: ProcessLineCost[];
   cuttingMin: number;
-  // Always 0 — no abrasive/nozzle-wear rate table exists for this class yet.
-  // Kept only so this result shape satisfies the shared
-  // CuttingProcessResult contract.
   abrasiveCost: number;
   warnings: string[];
 }
@@ -51,7 +49,10 @@ export function computePlasmaPunchCost(input: PlasmaPunchInput): PlasmaPunchResu
   let cuttingSec = 0;
   let pierceSec = 0;
   if (input.feedRateLargeFeaturesMmPerMin != null && input.pierceTimeSec != null) {
-    cuttingSec = input.cutLengthMm > 0 ? (input.cutLengthMm / input.feedRateLargeFeaturesMmPerMin) * 60 : 0;
+    cuttingSec =
+      input.cutLengthMm > 0
+        ? (input.cutLengthMm / input.feedRateLargeFeaturesMmPerMin) * 60
+        : 0;
     pierceSec = input.pierceCount * input.pierceTimeSec;
   } else if (input.cutLengthMm > 0 || input.pierceCount > 0) {
     warnings.push(
@@ -60,9 +61,6 @@ export function computePlasmaPunchCost(input: PlasmaPunchInput): PlasmaPunchResu
   }
   const cuttingMin = (cuttingSec + pierceSec) / 60;
 
-  // Real setup time, most-specific real source first: this machine's own
-  // mhr_records.setup_time_hr, then the per-operation sm_lookup_op_setup_time
-  // row, then the cited class constant. See resolveSetupMinutes().
   const setup = resolveSetupMinutes({
     process: 'Plasma Punch',
     machineSetupTimeHr: rate.setupTimeHr,
@@ -106,10 +104,6 @@ export function computePlasmaPunchCost(input: PlasmaPunchInput): PlasmaPunchResu
   return { processLines, cuttingMin, abrasiveCost: 0, warnings };
 }
 
-// Thin ManufacturingProcessEngine wrapper around the real formula above —
-// registered in manufacturing-process-registry.ts. machine_class
-// 'plasma_punch' is wired to the 12 real machines in machine_library.json's
-// "Plasma Punch" category (2026-09-01).
 export class PlasmaPunchEngine extends BaseCuttingEngine {
   readonly machineClass = 'plasma_punch';
   readonly processFamily = 'sheet_metal_cutting';
@@ -132,13 +126,17 @@ export class PlasmaPunchEngine extends BaseCuttingEngine {
       netMatCost: context.netMatCost,
       netWeightKg: context.netWeightKg,
       scrapPricePerKg: context.scrapPricePerKg,
-      ...(context.plasmaPunchParams?.dataFound ? {
-        feedRateLargeFeaturesMmPerMin: context.plasmaPunchParams.feedRateLargeFeaturesMmPerMin,
-        pierceTimeSec: context.plasmaPunchParams.pierceTimeSec,
-      } : {}),
+      ...(context.plasmaPunchParams?.dataFound
+        ? {
+            feedRateLargeFeaturesMmPerMin:
+              context.plasmaPunchParams.feedRateLargeFeaturesMmPerMin,
+            pierceTimeSec: context.plasmaPunchParams.pierceTimeSec,
+          }
+        : {}),
     });
-    // A feed read elsewhere than the plasma cut data (the machining workbook's curve for a non-ferrous plate) is said on the line.
-    const source = context.plasmaPunchParams?.dataFound ? context.plasmaPunchParams.source : undefined;
+    const source = context.plasmaPunchParams?.dataFound
+      ? context.plasmaPunchParams.source
+      : undefined;
     return source ? { ...result, warnings: [...result.warnings, source] } : result;
   }
 }

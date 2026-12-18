@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
-import { buildGanttPrintHtml, type GanttPrintInput } from '@/components/features/production-planning/gantt-print-html';
+import {
+  buildGanttPrintHtml,
+  type GanttPrintInput,
+} from '@/components/features/production-planning/gantt-print-html';
 import { html, SafeHtml } from '@/lib/utils/escape-html';
 
 const PAYLOAD = '<img src=x onerror="alert(1)">';
@@ -26,7 +29,14 @@ function input(overrides: Partial<GanttPrintInput> = {}): GanttPrintInput {
             estimatedDuration: 4,
             actualDuration: 2,
             bomRequirements: [
-              { partNumber: PAYLOAD, partName: `<script>alert(3)</script>`, requiredQuantity: 4, consumedQuantity: 1, unit: ATTR, status: ATTR },
+              {
+                partNumber: PAYLOAD,
+                partName: `<script>alert(3)</script>`,
+                requiredQuantity: 4,
+                consumedQuantity: 1,
+                unit: ATTR,
+                status: ATTR,
+              },
             ],
           },
         ],
@@ -37,8 +47,6 @@ function input(overrides: Partial<GanttPrintInput> = {}): GanttPrintInput {
   };
 }
 
-// Regression: the print window of the production Gantt (ScheduleView export) is written with innerHTML in the app's origin, and
-// operator, task, part and lot names are user-editable.
 describe('buildGanttPrintHtml', () => {
   const page = buildGanttPrintHtml(input());
 
@@ -52,7 +60,6 @@ describe('buildGanttPrintHtml', () => {
   });
 
   it('cannot break out of an attribute through a BOM status', () => {
-    // An unknown status falls back to a fixed class; the raw status is never written into the class attribute.
     expect(page).toContain('class="bom-available"');
     expect(page).not.toContain(`class="x"`);
   });
@@ -65,7 +72,9 @@ describe('buildGanttPrintHtml', () => {
   });
 
   it('says there is nothing to show when the lot has no processes', () => {
-    expect(buildGanttPrintHtml(input({ hasProcesses: false, viewMode: 'daily' }))).toContain('colspan="8"');
+    expect(
+      buildGanttPrintHtml(input({ hasProcesses: false, viewMode: 'daily' })),
+    ).toContain('colspan="8"');
   });
 });
 

@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 
 import { isOrganizationAdmin } from '@/lib/providers/auth-context';
 
-// The Exchange Rates card shows its edit control only to those the API lets change budget rates (@OrgRole('admin')).
 describe('isOrganizationAdmin', () => {
   it('is true for an admin and the owner only', () => {
     expect(isOrganizationAdmin({ id: 'u', organizationRole: 'admin' })).toBe(true);
@@ -14,6 +13,8 @@ describe('isOrganizationAdmin', () => {
   });
 
   it('does not treat a platform administrator as an organization admin', () => {
-    expect(isOrganizationAdmin({ id: 'u', organizationRole: 'member', platformAdmin: true })).toBe(false);
+    expect(
+      isOrganizationAdmin({ id: 'u', organizationRole: 'member', platformAdmin: true }),
+    ).toBe(false);
   });
 });

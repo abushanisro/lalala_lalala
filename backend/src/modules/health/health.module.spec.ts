@@ -6,7 +6,6 @@ import { StorageModule } from '../../common/storage/storage.module';
 import { HealthController } from './health.controller';
 import { HealthModule } from './health.module';
 
-// The real module graph: the controller resolves with every indicator it probes. No database is contacted (providers are only constructed).
 describe('HealthModule wiring', () => {
   it('resolves the controller from the real module graph', async () => {
     const moduleRef = await Test.createTestingModule({
@@ -28,8 +27,8 @@ describe('HealthModule wiring', () => {
             }),
           ],
         }),
-        AuditModule, // global in the app
-        StorageModule, // global in the app
+        AuditModule,
+        StorageModule,
         HealthModule,
       ],
     }).compile();

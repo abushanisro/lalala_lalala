@@ -9,7 +9,11 @@ import type {
 const QUERY_KEYS = {
   balloonDiagrams: (projectId: string) => ['balloon-diagrams', projectId],
   balloonDiagram: (id: string) => ['balloon-diagram', id],
-  inspectionReport: (projectId: string, options?: any) => ['inspection-report', projectId, options],
+  inspectionReport: (projectId: string, options?: any) => [
+    'inspection-report',
+    projectId,
+    options,
+  ],
   completeReport: (projectId: string) => ['complete-report', projectId],
 } as const;
 
@@ -17,7 +21,7 @@ export function useBalloonDiagrams(projectId: string) {
   return useQuery({
     queryKey: QUERY_KEYS.balloonDiagrams(projectId),
     queryFn: () => projectReportsApi.getBalloonDiagrams(projectId),
-    staleTime: 1000 * 60 * 5, // 5 minutes
+    staleTime: 1000 * 60 * 5,
   });
 }
 
@@ -44,8 +48,13 @@ export function useAddAnnotation() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: ({ diagramId, data }: { diagramId: string; data: DiagramAnnotationRequest }) =>
-      projectReportsApi.addAnnotation(diagramId, data),
+    mutationFn: ({
+      diagramId,
+      data,
+    }: {
+      diagramId: string;
+      data: DiagramAnnotationRequest;
+    }) => projectReportsApi.addAnnotation(diagramId, data),
     onSuccess: (_, variables) => {
       toast.success('Annotation added successfully');
       queryClient.invalidateQueries({
@@ -63,14 +72,14 @@ export function useUpdateAnnotation() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: ({ 
-      diagramId, 
-      annotationId, 
-      data 
-    }: { 
-      diagramId: string; 
-      annotationId: string; 
-      data: DiagramAnnotationRequest 
+    mutationFn: ({
+      diagramId,
+      annotationId,
+      data,
+    }: {
+      diagramId: string;
+      annotationId: string;
+      data: DiagramAnnotationRequest;
     }) => projectReportsApi.updateAnnotation(diagramId, annotationId, data),
     onSuccess: (_, variables) => {
       toast.success('Annotation updated successfully');
@@ -89,8 +98,13 @@ export function useDeleteAnnotation() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: ({ diagramId, annotationId }: { diagramId: string; annotationId: string }) =>
-      projectReportsApi.deleteAnnotation(diagramId, annotationId),
+    mutationFn: ({
+      diagramId,
+      annotationId,
+    }: {
+      diagramId: string;
+      annotationId: string;
+    }) => projectReportsApi.deleteAnnotation(diagramId, annotationId),
     onSuccess: (_, variables) => {
       toast.success('Annotation deleted successfully');
       queryClient.invalidateQueries({
@@ -106,13 +120,13 @@ export function useDeleteAnnotation() {
 
 export function useInspectionReport(
   projectId: string,
-  options?: { partName?: string; drawingNumber?: string }
+  options?: { partName?: string; drawingNumber?: string },
 ) {
   return useQuery({
     queryKey: QUERY_KEYS.inspectionReport(projectId, options),
     queryFn: () => projectReportsApi.generateInspectionReport(projectId, options),
     enabled: !!projectId,
-    staleTime: 1000 * 60 * 2, // 2 minutes
+    staleTime: 1000 * 60 * 2,
   });
 }
 
@@ -121,6 +135,6 @@ export function useCompleteReport(projectId: string) {
     queryKey: QUERY_KEYS.completeReport(projectId),
     queryFn: () => projectReportsApi.generateCompleteReport(projectId),
     enabled: !!projectId,
-    staleTime: 1000 * 60 * 2, // 2 minutes
+    staleTime: 1000 * 60 * 2,
   });
 }

@@ -19,31 +19,26 @@ export interface CostVendorValue {
   textValue?: string;
 }
 
-
-/**
- * Get cost competency analysis data for a nomination
- */
-export async function getCostAnalysis(nominationId: string): Promise<CostCompetencyAnalysis[]> {
-  const response = await apiClient.get(`/supplier-nominations/${nominationId}/cost-analysis`);
+export async function getCostAnalysis(
+  nominationId: string,
+): Promise<CostCompetencyAnalysis[]> {
+  const response = await apiClient.get(
+    `/supplier-nominations/${nominationId}/cost-analysis`,
+  );
   return Array.isArray(response) ? response : [];
 }
 
-
-/**
- * Transform cost competency data from API format to component format
- */
 export function transformCostAnalysisToComponentData(
   costAnalysis: CostCompetencyAnalysis[],
-  vendors: Array<{ id: string; name: string }>
+  vendors: Array<{ id: string; name: string }>,
 ) {
-  return costAnalysis.map(analysis => {
+  return costAnalysis.map((analysis) => {
     const supplierValues: number[] = [];
     const paymentTerms: string[] = [];
-    
-    // Sort vendor values by vendor order
-    vendors.forEach(vendor => {
-      const vendorValue = analysis.vendorValues.find(vv => vv.vendorId === vendor.id);
-      
+
+    vendors.forEach((vendor) => {
+      const vendorValue = analysis.vendorValues.find((vv) => vv.vendorId === vendor.id);
+
       if (analysis.costComponent === 'Payment Terms') {
         paymentTerms.push(vendorValue?.textValue || '');
       } else {
@@ -52,14 +47,14 @@ export function transformCostAnalysisToComponentData(
     });
 
     return {
-      id: parseInt(analysis.id.slice(-3), 16) || analysis.sortOrder, // Convert UUID to number for compatibility
+      id: parseInt(analysis.id.slice(-3), 16) || analysis.sortOrder,
       costComponent: analysis.costComponent,
       baseValue: analysis.baseValue || 0,
       basePaymentTerm: analysis.basePaymentTerm,
       supplierValues,
       paymentTerms: analysis.costComponent === 'Payment Terms' ? paymentTerms : undefined,
       isRanking: analysis.isRanking,
-      unit: analysis.unit
+      unit: analysis.unit,
     };
   });
 }

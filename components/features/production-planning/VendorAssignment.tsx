@@ -5,7 +5,13 @@ import { toast } from 'sonner';
 
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from '@/components/ui/card';
 import {
   Dialog,
   DialogContent,
@@ -14,7 +20,7 @@ import {
   DialogHeader,
   DialogTitle,
   DialogTrigger,
-} from "@/components/ui/dialog";
+} from '@/components/ui/dialog';
 import {
   Users,
   CheckCircle,
@@ -24,7 +30,7 @@ import {
   Trash2,
   Calendar,
   DollarSign,
-  Package
+  Package,
 } from '@/components/ui/icons';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -34,11 +40,21 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
-} from "@/components/ui/select";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+} from '@/components/ui/select';
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table';
 import { apiClient } from '@/lib/api/client';
 import { useVendors } from '@/lib/api/hooks/useVendors';
-import { getApprovedVendorsByBomPart, type ApprovedVendor } from '@/lib/api/supplier-nominations';
+import {
+  getApprovedVendorsByBomPart,
+  type ApprovedVendor,
+} from '@/lib/api/supplier-nominations';
 import { useAuth, useAuthReady } from '@/lib/providers/auth';
 
 interface LotBOMItem {
@@ -59,7 +75,6 @@ interface Vendor {
   contact_email?: string;
   contact_phone?: string;
   city?: string;
-  // Added from supplier nominations
   nominationId?: string;
   nominationName?: string;
   overallScore?: number;
@@ -98,8 +113,9 @@ export const VendorAssignment = ({ lotId }: VendorAssignmentProps) => {
   const [lotBOMItems, setLotBOMItems] = useState<LotBOMItem[]>([]);
   const [vendorAssignments, setVendorAssignments] = useState<VendorAssignment[]>([]);
   const [availableVendors, setAvailableVendors] = useState<Vendor[]>([]);
-  const [approvedVendorsByPart, setApprovedVendorsByPart] = useState<Record<string, ApprovedVendor[]>>({});
-  // const [loading, setLoading] = useState(true);
+  const [approvedVendorsByPart, setApprovedVendorsByPart] = useState<
+    Record<string, ApprovedVendor[]>
+  >({});
   const [searchTerm, setSearchTerm] = useState('');
   const [filterStatus, setFilterStatus] = useState('all');
   const [showNewAssignment, setShowNewAssignment] = useState(false);
@@ -107,27 +123,30 @@ export const VendorAssignment = ({ lotId }: VendorAssignmentProps) => {
   const [selectedVendor, setSelectedVendor] = useState<string>('');
   const [quotedPrice, setQuotedPrice] = useState<string>('');
   const [deliveryDate, setDeliveryDate] = useState<string>('');
-  // const [leadTimeDays, setLeadTimeDays] = useState<string>('');
-  const [editingAssignment, setEditingAssignment] = useState<VendorAssignment | null>(null);
+  const [editingAssignment, setEditingAssignment] = useState<VendorAssignment | null>(
+    null,
+  );
 
-  const { } = useAuth(); // User unused
+  const {} = useAuth();
   const isAuthReady = useAuthReady();
   const { data: rawNetworkVendors } = useVendors();
-  const networkVendorsList = useMemo(() => extractVendorsList(rawNetworkVendors), [rawNetworkVendors]);
+  const networkVendorsList = useMemo(
+    () => extractVendorsList(rawNetworkVendors),
+    [rawNetworkVendors],
+  );
   const hasFetchedRef = React.useRef(false);
 
   useEffect(() => {
     const fetchLotData = async () => {
       try {
-        // Fetch production lot details
         const lotResponse: any = await apiClient.get(`/production-lots/${lotId}`);
         const lotData = lotResponse.data;
 
-        // Fetch BOM items for this production lot from the dedicated endpoint
-        const bomItemsResponse: any = await apiClient.get(`/production-lots/${lotId}/bom-items`);
+        const bomItemsResponse: any = await apiClient.get(
+          `/production-lots/${lotId}/bom-items`,
+        );
         const bomItems = bomItemsResponse.data || [];
 
-        // Transform BOM items for display
         const lotBomItems = bomItems.map((bomItem: any) => ({
           id: bomItem.id,
           bom_item_id: bomItem.id,
@@ -137,19 +156,17 @@ export const VendorAssignment = ({ lotId }: VendorAssignmentProps) => {
           material: bomItem.material_grade || bomItem.material || 'Not specified',
           quantity: bomItem.quantity,
           unit_cost: bomItem.unit_cost,
-          make_buy: bomItem.make_buy
+          make_buy: bomItem.make_buy,
         }));
 
         setLotBOMItems(lotBomItems);
 
-        // Fetch approved vendors for each BOM part from supplier nominations (in parallel)
         const approvedVendorsPromises = lotBomItems.map((bomItem: any) =>
           getApprovedVendorsByBomPart(bomItem.bom_item_id, lotData.projectId)
-            .then(vendors => ({ bomItemId: bomItem.bom_item_id, vendors }))
-            .catch(() => ({ bomItemId: bomItem.bom_item_id, vendors: [] }))
+            .then((vendors) => ({ bomItemId: bomItem.bom_item_id, vendors }))
+            .catch(() => ({ bomItemId: bomItem.bom_item_id, vendors: [] })),
         );
 
-        // Fetch only approved vendors (no need for all vendors)
         const approvedVendorsResults = await Promise.all(approvedVendorsPromises);
 
         const approvedVendorsMap: Record<string, ApprovedVendor[]> = {};
@@ -159,7 +176,6 @@ export const VendorAssignment = ({ lotId }: VendorAssignmentProps) => {
 
         setApprovedVendorsByPart(approvedVendorsMap);
 
-        // Fetch all vendors from vendor database directly as fallback/sync
         let dbVendorsList: any[] = [];
         try {
           const vendorsResponse: any = await apiClient.get('/vendors');
@@ -168,10 +184,8 @@ export const VendorAssignment = ({ lotId }: VendorAssignmentProps) => {
           dbVendorsList = [];
         }
 
-        // Combine all approved vendors and general database vendors
         const combinedVendorsMap = new Map<string, Vendor>();
-        
-        // Add general database vendors first
+
         dbVendorsList.forEach((v: any) => {
           if (v && (v.id || v.vendorId)) {
             const vid = v.id || v.vendorId;
@@ -188,9 +202,8 @@ export const VendorAssignment = ({ lotId }: VendorAssignmentProps) => {
           }
         });
 
-        // Upgrade/add approved vendors from supplier nominations
-        Object.values(approvedVendorsMap).forEach(vendors => {
-          vendors.forEach(vendor => {
+        Object.values(approvedVendorsMap).forEach((vendors) => {
+          vendors.forEach((vendor) => {
             const existing = combinedVendorsMap.get(vendor.vendorId);
             combinedVendorsMap.set(vendor.vendorId, {
               id: vendor.vendorId,
@@ -204,27 +217,22 @@ export const VendorAssignment = ({ lotId }: VendorAssignmentProps) => {
           });
         });
 
-        // Set available vendors
         setAvailableVendors(Array.from(combinedVendorsMap.values()));
 
-        // Process vendor assignments - get existing assignments for this lot
         let assignments: VendorAssignment[] = [];
         try {
-          const assignmentsResponse: any = await apiClient.get(`/production-lots/${lotId}/vendor-assignments`);
+          const assignmentsResponse: any = await apiClient.get(
+            `/production-lots/${lotId}/vendor-assignments`,
+          );
           assignments = assignmentsResponse.data || [];
-          
         } catch (assignmentError) {
-          
           assignments = [];
         }
 
-setVendorAssignments(assignments);
-
-        // setLoading(false);
+        setVendorAssignments(assignments);
       } catch (error) {
         console.error('Error fetching lot data:', error);
         toast.error('Failed to load production lot data');
-        // setLoading(false);
       }
     };
 
@@ -234,13 +242,12 @@ setVendorAssignments(assignments);
     }
   }, [lotId, isAuthReady]);
 
-  // Keep availableVendors synced whenever networkVendorsList from useVendors updates
   useEffect(() => {
     if (!networkVendorsList || networkVendorsList.length === 0) return;
-    setAvailableVendors(prev => {
+    setAvailableVendors((prev) => {
       const combined = new Map<string, Vendor>();
-      prev.forEach(v => combined.set(v.id, v));
-      
+      prev.forEach((v) => combined.set(v.id, v));
+
       networkVendorsList.forEach((v: any) => {
         if (v && (v.id || v.vendorId)) {
           const vid = v.id || v.vendorId;
@@ -263,19 +270,16 @@ setVendorAssignments(assignments);
     });
   }, [networkVendorsList]);
 
-  // Reset vendor selection when BOM item changes
   useEffect(() => {
     setSelectedVendor('');
   }, [selectedBOMItem]);
 
-  // Get all vendors for assignment, prioritizing approved vendors for the selected BOM item
   const getVendorsForSelectedBOMItem = (): Vendor[] => {
     if (!selectedBOMItem) return availableVendors;
 
     const approvedForThisPart = approvedVendorsByPart[selectedBOMItem] || [];
-    const approvedVendorIds = approvedForThisPart.map(v => v.vendorId);
+    const approvedVendorIds = approvedForThisPart.map((v) => v.vendorId);
 
-    // Return all vendors from network + nominations, sorted with part-approved vendors at the top
     return [...availableVendors].sort((a, b) => {
       const aApproved = approvedVendorIds.includes(a.id);
       const bApproved = approvedVendorIds.includes(b.id);
@@ -287,12 +291,14 @@ setVendorAssignments(assignments);
     });
   };
 
-  // Filter assignments based on search term
-  const filteredAssignments = vendorAssignments.filter(assignment => {
-    const bomItem = lotBOMItems.find(item => item.bom_item_id === assignment.bom_item_id);
-    const matchesSearch = searchTerm === '' ||
-      (bomItem?.bom_item_name?.toLowerCase().includes(searchTerm.toLowerCase())) ||
-      (bomItem?.part_number?.toLowerCase().includes(searchTerm.toLowerCase())) ||
+  const filteredAssignments = vendorAssignments.filter((assignment) => {
+    const bomItem = lotBOMItems.find(
+      (item) => item.bom_item_id === assignment.bom_item_id,
+    );
+    const matchesSearch =
+      searchTerm === '' ||
+      bomItem?.bom_item_name?.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      bomItem?.part_number?.toLowerCase().includes(searchTerm.toLowerCase()) ||
       assignment.vendor_name.toLowerCase().includes(searchTerm.toLowerCase());
 
     return matchesSearch;
@@ -305,15 +311,15 @@ setVendorAssignments(assignments);
     }
 
     try {
-      // Get the selected BOM item to retrieve quantity
-      const selectedItem = lotBOMItems.find(item => item.bom_item_id === selectedBOMItem);
+      const selectedItem = lotBOMItems.find(
+        (item) => item.bom_item_id === selectedBOMItem,
+      );
 
       if (!selectedItem) {
         toast.error('Selected BOM item not found');
         return;
       }
 
-      // Validate and convert quantity to number
       const requiredQuantity = Number(selectedItem.quantity);
       if (isNaN(requiredQuantity) || requiredQuantity <= 0) {
         toast.error('Invalid quantity for selected BOM item');
@@ -321,7 +327,6 @@ setVendorAssignments(assignments);
         return;
       }
 
-      // Format the data to match CreateLotVendorAssignmentDto
       const assignmentData = {
         productionLotId: lotId,
         bomItemId: selectedBOMItem,
@@ -329,23 +334,25 @@ setVendorAssignments(assignments);
         requiredQuantity: requiredQuantity,
         unitCost: parseFloat(quotedPrice),
         expectedDeliveryDate: deliveryDate,
-        remarks: 'Assigned via production planning'
+        remarks: 'Assigned via production planning',
       };
 
-await apiClient.post(`/production-lots/${lotId}/vendor-assignments`, assignmentData);
+      await apiClient.post(
+        `/production-lots/${lotId}/vendor-assignments`,
+        assignmentData,
+      );
 
       toast.success('Vendor assigned successfully');
       setShowNewAssignment(false);
 
-      // Reset form
       setSelectedBOMItem('');
       setSelectedVendor('');
       setQuotedPrice('');
       setDeliveryDate('');
-      // setLeadTimeDays('');
 
-      // Refresh assignments
-      const assignmentsResponse: any = await apiClient.get(`/production-lots/${lotId}/vendor-assignments`);
+      const assignmentsResponse: any = await apiClient.get(
+        `/production-lots/${lotId}/vendor-assignments`,
+      );
       const assignments = assignmentsResponse.data || [];
 
       setVendorAssignments(assignments);
@@ -361,11 +368,12 @@ await apiClient.post(`/production-lots/${lotId}/vendor-assignments`, assignmentD
     }
 
     try {
-      await apiClient.delete(`/production-lots/${lotId}/vendor-assignments/${assignmentId}`);
+      await apiClient.delete(
+        `/production-lots/${lotId}/vendor-assignments/${assignmentId}`,
+      );
       toast.success('Vendor assignment deleted successfully');
 
-      // Remove from local state
-      setVendorAssignments(prev => prev.filter(a => a.id !== assignmentId));
+      setVendorAssignments((prev) => prev.filter((a) => a.id !== assignmentId));
     } catch (error) {
       console.error('Error deleting assignment:', error);
       toast.error('Failed to delete vendor assignment');
@@ -373,24 +381,34 @@ await apiClient.post(`/production-lots/${lotId}/vendor-assignments`, assignmentD
   };
 
   const handleEditAssignment = (assignment: VendorAssignment) => {
-    // const bomItem = lotBOMItems.find(item => item.bom_item_id === assignment.bom_item_id);
-
     setEditingAssignment(assignment);
     setSelectedBOMItem(assignment.bom_item_id);
     setSelectedVendor(assignment.vendor_id);
     setQuotedPrice(assignment.quoted_price.toString());
-    setDeliveryDate(assignment.delivery_date ? new Date(assignment.delivery_date).toISOString().split('T')[0] || '' : '');
+    setDeliveryDate(
+      assignment.delivery_date
+        ? new Date(assignment.delivery_date).toISOString().split('T')[0] || ''
+        : '',
+    );
     setShowNewAssignment(true);
   };
 
   const handleUpdateAssignment = async () => {
-    if (!editingAssignment || !selectedBOMItem || !selectedVendor || !quotedPrice || !deliveryDate.trim()) {
+    if (
+      !editingAssignment ||
+      !selectedBOMItem ||
+      !selectedVendor ||
+      !quotedPrice ||
+      !deliveryDate.trim()
+    ) {
       toast.error('Please fill in all required fields');
       return;
     }
 
     try {
-      const selectedItem = lotBOMItems.find(item => item.bom_item_id === selectedBOMItem);
+      const selectedItem = lotBOMItems.find(
+        (item) => item.bom_item_id === selectedBOMItem,
+      );
 
       if (!selectedItem) {
         toast.error('Selected BOM item not found');
@@ -408,24 +426,26 @@ await apiClient.post(`/production-lots/${lotId}/vendor-assignments`, assignmentD
         requiredQuantity: requiredQuantity,
         unitCost: parseFloat(quotedPrice),
         expectedDeliveryDate: deliveryDate,
-        remarks: 'Updated via production planning'
+        remarks: 'Updated via production planning',
       };
 
-      await apiClient.patch(`/production-lots/${lotId}/vendor-assignments/${editingAssignment.id}`, updateData);
+      await apiClient.patch(
+        `/production-lots/${lotId}/vendor-assignments/${editingAssignment.id}`,
+        updateData,
+      );
 
       toast.success('Vendor assignment updated successfully');
       setShowNewAssignment(false);
       setEditingAssignment(null);
 
-      // Reset form
       setSelectedBOMItem('');
       setSelectedVendor('');
       setQuotedPrice('');
       setDeliveryDate('');
-      // setLeadTimeDays('');
 
-      // Refresh assignments
-      const assignmentsResponse: any = await apiClient.get(`/production-lots/${lotId}/vendor-assignments`);
+      const assignmentsResponse: any = await apiClient.get(
+        `/production-lots/${lotId}/vendor-assignments`,
+      );
       const assignments = assignmentsResponse.data || [];
 
       setVendorAssignments(assignments);
@@ -441,7 +461,6 @@ await apiClient.post(`/production-lots/${lotId}/vendor-assignments`, assignmentD
 
   return (
     <div className="space-y-6">
-      {/* Summary Cards */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
         <Card>
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
@@ -450,9 +469,7 @@ await apiClient.post(`/production-lots/${lotId}/vendor-assignments`, assignmentD
           </CardHeader>
           <CardContent>
             <div className="text-2xl font-bold">{lotBOMItems.length}</div>
-            <p className="text-xs text-muted-foreground">
-              Parts in production lot
-            </p>
+            <p className="text-xs text-muted-foreground">Parts in production lot</p>
           </CardContent>
         </Card>
 
@@ -468,8 +485,8 @@ await apiClient.post(`/production-lots/${lotId}/vendor-assignments`, assignmentD
             <p className="text-xs text-muted-foreground">
               {(() => {
                 const uniqueApprovedVendors = new Set();
-                Object.values(approvedVendorsByPart).forEach(vendors => {
-                  vendors.forEach(v => uniqueApprovedVendors.add(v.vendorId));
+                Object.values(approvedVendorsByPart).forEach((vendors) => {
+                  vendors.forEach((v) => uniqueApprovedVendors.add(v.vendorId));
                 });
                 return `${uniqueApprovedVendors.size} approved from nominations`;
               })()}
@@ -484,9 +501,7 @@ await apiClient.post(`/production-lots/${lotId}/vendor-assignments`, assignmentD
           </CardHeader>
           <CardContent>
             <div className="text-2xl font-bold">{vendorAssignments.length}</div>
-            <p className="text-xs text-muted-foreground">
-              Vendors assigned
-            </p>
+            <p className="text-xs text-muted-foreground">Vendors assigned</p>
           </CardContent>
         </Card>
 
@@ -496,15 +511,17 @@ await apiClient.post(`/production-lots/${lotId}/vendor-assignments`, assignmentD
             <DollarSign className="h-4 w-4 text-muted-foreground" />
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold">${vendorAssignments.reduce((sum, a) => sum + (a.quoted_price || 0), 0).toLocaleString()}</div>
-            <p className="text-xs text-muted-foreground">
-              Total quoted amount
-            </p>
+            <div className="text-2xl font-bold">
+              $
+              {vendorAssignments
+                .reduce((sum, a) => sum + (a.quoted_price || 0), 0)
+                .toLocaleString()}
+            </div>
+            <p className="text-xs text-muted-foreground">Total quoted amount</p>
           </CardContent>
         </Card>
       </div>
 
-      {/* Vendor Assignments */}
       <Card>
         <CardHeader>
           <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
@@ -523,27 +540,42 @@ await apiClient.post(`/production-lots/${lotId}/vendor-assignments`, assignmentD
               </DialogTrigger>
               <DialogContent className="max-w-2xl">
                 <DialogHeader>
-                  <DialogTitle>{editingAssignment ? 'Edit Vendor Assignment' : 'Assign Vendor to Part'}</DialogTitle>
+                  <DialogTitle>
+                    {editingAssignment
+                      ? 'Edit Vendor Assignment'
+                      : 'Assign Vendor to Part'}
+                  </DialogTitle>
                   <DialogDescription>
-                    {editingAssignment ? 'Update vendor assignment details' : 'Select a vendor and configure assignment details'}
+                    {editingAssignment
+                      ? 'Update vendor assignment details'
+                      : 'Select a vendor and configure assignment details'}
                   </DialogDescription>
                 </DialogHeader>
-                {/* New assignment form would go here */}
                 <div className="grid gap-4 py-4">
-                  {/* Select BOM Part */}
                   <div className="grid grid-cols-4 items-center gap-4">
-                    <Label htmlFor="bom-part" className="text-right">BOM Part</Label>
+                    <Label htmlFor="bom-part" className="text-right">
+                      BOM Part
+                    </Label>
                     <Select value={selectedBOMItem} onValueChange={setSelectedBOMItem}>
                       <SelectTrigger className="col-span-3">
                         <SelectValue placeholder="Select a BOM part" />
                       </SelectTrigger>
                       <SelectContent className="max-w-[460px] max-h-[280px]">
-                        {lotBOMItems.map(item => {
-                          const partName = item.bom_item_name !== item.description ? item.bom_item_name : '';
-                          const label = partName ? `${item.part_number} - ${partName}` : item.part_number;
+                        {lotBOMItems.map((item) => {
+                          const partName =
+                            item.bom_item_name !== item.description
+                              ? item.bom_item_name
+                              : '';
+                          const label = partName
+                            ? `${item.part_number} - ${partName}`
+                            : item.part_number;
 
                           return (
-                            <SelectItem key={item.bom_item_id} value={item.bom_item_id} className="py-2">
+                            <SelectItem
+                              key={item.bom_item_id}
+                              value={item.bom_item_id}
+                              className="py-2"
+                            >
                               <span className="truncate block pr-2 text-sm" title={label}>
                                 {label}
                               </span>
@@ -554,20 +586,30 @@ await apiClient.post(`/production-lots/${lotId}/vendor-assignments`, assignmentD
                     </Select>
                   </div>
 
-                  {/* Select Vendor */}
                   <div className="grid grid-cols-4 items-center gap-4">
-                    <Label htmlFor="vendor" className="text-right">Vendor</Label>
+                    <Label htmlFor="vendor" className="text-right">
+                      Vendor
+                    </Label>
                     <Select value={selectedVendor} onValueChange={setSelectedVendor}>
                       <SelectTrigger className="col-span-3">
                         <SelectValue placeholder="Select a vendor" />
                       </SelectTrigger>
                       <SelectContent className="max-w-[460px] max-h-[280px]">
-                        {getVendorsForSelectedBOMItem().map(vendor => {
-                          const approvedForPart = selectedBOMItem && (approvedVendorsByPart[selectedBOMItem] || []).some(av => av.vendorId === vendor.id);
-                          const isApprovedGenerally = vendor.isApproved || approvedForPart;
+                        {getVendorsForSelectedBOMItem().map((vendor) => {
+                          const approvedForPart =
+                            selectedBOMItem &&
+                            (approvedVendorsByPart[selectedBOMItem] || []).some(
+                              (av) => av.vendorId === vendor.id,
+                            );
+                          const isApprovedGenerally =
+                            vendor.isApproved || approvedForPart;
                           const displayName = `${vendor.name} ${vendor.supplier_code ? `(${vendor.supplier_code})` : ''}`;
                           return (
-                            <SelectItem key={vendor.id} value={vendor.id} className="py-2">
+                            <SelectItem
+                              key={vendor.id}
+                              value={vendor.id}
+                              className="py-2"
+                            >
                               <div className="flex items-center justify-between w-full min-w-0 gap-3 pr-2">
                                 <div className="flex items-center gap-2 min-w-0 flex-1">
                                   {isApprovedGenerally ? (
@@ -575,25 +617,38 @@ await apiClient.post(`/production-lots/${lotId}/vendor-assignments`, assignmentD
                                   ) : (
                                     <Users className="h-3.5 w-3.5 text-primary shrink-0" />
                                   )}
-                                  <span className="truncate text-sm font-medium" title={displayName}>
+                                  <span
+                                    className="truncate text-sm font-medium"
+                                    title={displayName}
+                                  >
                                     {displayName}
                                   </span>
                                 </div>
                                 <div className="flex items-center gap-1.5 shrink-0">
                                   {approvedForPart ? (
-                                    <Badge variant="outline" className="text-[10px] px-1.5 py-0 h-5 text-green-600 border-green-600 bg-green-500/10 shrink-0 font-medium">
+                                    <Badge
+                                      variant="outline"
+                                      className="text-[10px] px-1.5 py-0 h-5 text-green-600 border-green-600 bg-green-500/10 shrink-0 font-medium"
+                                    >
                                       Approved
                                     </Badge>
                                   ) : isApprovedGenerally ? (
-                                    <Badge variant="outline" className="text-[10px] px-1.5 py-0 h-5 text-emerald-600 border-emerald-600 bg-emerald-500/10 shrink-0 font-medium">
+                                    <Badge
+                                      variant="outline"
+                                      className="text-[10px] px-1.5 py-0 h-5 text-emerald-600 border-emerald-600 bg-emerald-500/10 shrink-0 font-medium"
+                                    >
                                       Nominated
                                     </Badge>
                                   ) : null}
-                                  {vendor.overallScore !== undefined && vendor.overallScore > 0 && (
-                                    <Badge variant="outline" className="text-[10px] px-1 py-0 h-5 shrink-0">
-                                      {vendor.overallScore.toFixed(0)}%
-                                    </Badge>
-                                  )}
+                                  {vendor.overallScore !== undefined &&
+                                    vendor.overallScore > 0 && (
+                                      <Badge
+                                        variant="outline"
+                                        className="text-[10px] px-1 py-0 h-5 shrink-0"
+                                      >
+                                        {vendor.overallScore.toFixed(0)}%
+                                      </Badge>
+                                    )}
                                 </div>
                               </div>
                             </SelectItem>
@@ -603,9 +658,10 @@ await apiClient.post(`/production-lots/${lotId}/vendor-assignments`, assignmentD
                     </Select>
                   </div>
 
-                  {/* Quote Details */}
                   <div className="grid grid-cols-4 items-center gap-4">
-                    <Label htmlFor="price" className="text-right">Quoted Price</Label>
+                    <Label htmlFor="price" className="text-right">
+                      Quoted Price
+                    </Label>
                     <Input
                       id="price"
                       placeholder="0.00"
@@ -618,7 +674,9 @@ await apiClient.post(`/production-lots/${lotId}/vendor-assignments`, assignmentD
                   </div>
 
                   <div className="grid grid-cols-4 items-center gap-4">
-                    <Label htmlFor="delivery" className="text-right">Delivery Date</Label>
+                    <Label htmlFor="delivery" className="text-right">
+                      Delivery Date
+                    </Label>
                     <div className="col-span-3">
                       <Input
                         id="delivery"
@@ -645,7 +703,9 @@ await apiClient.post(`/production-lots/${lotId}/vendor-assignments`, assignmentD
                   </Button>
                   <Button
                     type="submit"
-                    onClick={editingAssignment ? handleUpdateAssignment : handleAssignVendor}
+                    onClick={
+                      editingAssignment ? handleUpdateAssignment : handleAssignVendor
+                    }
                   >
                     {editingAssignment ? 'Update Assignment' : 'Assign Vendor'}
                   </Button>
@@ -686,7 +746,6 @@ await apiClient.post(`/production-lots/${lotId}/vendor-assignments`, assignmentD
             </div>
           </div>
 
-          {/* Vendor Assignment Table */}
           <div className="border rounded-lg">
             <Table>
               <TableHeader>
@@ -701,15 +760,23 @@ await apiClient.post(`/production-lots/${lotId}/vendor-assignments`, assignmentD
               </TableHeader>
               <TableBody>
                 {filteredAssignments.map((assignment) => {
-                  const bomItem = lotBOMItems.find(item => item.bom_item_id === assignment.bom_item_id);
+                  const bomItem = lotBOMItems.find(
+                    (item) => item.bom_item_id === assignment.bom_item_id,
+                  );
 
-return (
+                  return (
                     <TableRow key={assignment.id}>
                       <TableCell>
                         <div className="space-y-1">
-                          <div className="font-medium">{bomItem?.bom_item_name || 'Unknown Part'}</div>
-                          <div className="text-sm text-muted-foreground">{bomItem?.part_number || 'N/A'}</div>
-                          <div className="text-xs text-muted-foreground">{bomItem?.material || 'Material not specified'}</div>
+                          <div className="font-medium">
+                            {bomItem?.bom_item_name || 'Unknown Part'}
+                          </div>
+                          <div className="text-sm text-muted-foreground">
+                            {bomItem?.part_number || 'N/A'}
+                          </div>
+                          <div className="text-xs text-muted-foreground">
+                            {bomItem?.material || 'Material not specified'}
+                          </div>
                         </div>
                       </TableCell>
                       <TableCell>
@@ -717,34 +784,49 @@ return (
                           <div className="flex items-center gap-2">
                             <div className="font-medium">
                               {(() => {
-                                // First try vendor.name from assignment
-                                if (assignment.vendor?.name) return assignment.vendor.name;
+                                if (assignment.vendor?.name)
+                                  return assignment.vendor.name;
 
-                                // Fallback: try to find vendor name from approved vendors
-                                const bomApprovedVendors = approvedVendorsByPart[assignment.bom_item_id] || [];
-                                const approvedVendor = bomApprovedVendors.find(av => av.vendorId === assignment.vendor_id);
+                                const bomApprovedVendors =
+                                  approvedVendorsByPart[assignment.bom_item_id] || [];
+                                const approvedVendor = bomApprovedVendors.find(
+                                  (av) => av.vendorId === assignment.vendor_id,
+                                );
                                 if (approvedVendor) return approvedVendor.vendorName;
 
-                                // Last resort: show vendor ID if available
-                                return assignment.vendor_id ? `Vendor ${assignment.vendor_id}` : 'Unknown Vendor';
+                                return assignment.vendor_id
+                                  ? `Vendor ${assignment.vendor_id}`
+                                  : 'Unknown Vendor';
                               })()}
                             </div>
                             {(() => {
-                              const bomApprovedVendors = approvedVendorsByPart[assignment.bom_item_id] || [];
-                              const isApprovedForPart = bomApprovedVendors.some(av => av.vendorId === assignment.vendor_id);
-                              const netVendor = availableVendors.find(v => v.id === assignment.vendor_id);
-                              const isNominated = netVendor?.isApproved || isApprovedForPart;
+                              const bomApprovedVendors =
+                                approvedVendorsByPart[assignment.bom_item_id] || [];
+                              const isApprovedForPart = bomApprovedVendors.some(
+                                (av) => av.vendorId === assignment.vendor_id,
+                              );
+                              const netVendor = availableVendors.find(
+                                (v) => v.id === assignment.vendor_id,
+                              );
+                              const isNominated =
+                                netVendor?.isApproved || isApprovedForPart;
 
                               if (isApprovedForPart) {
                                 return (
-                                  <Badge variant="outline" className="text-xs text-green-600 border-green-600 bg-green-500/10">
+                                  <Badge
+                                    variant="outline"
+                                    className="text-xs text-green-600 border-green-600 bg-green-500/10"
+                                  >
                                     <CheckCircle className="h-3 w-3 mr-1" />
                                     Approved for Part
                                   </Badge>
                                 );
                               } else if (isNominated) {
                                 return (
-                                  <Badge variant="outline" className="text-xs text-emerald-600 border-emerald-600 bg-emerald-500/10">
+                                  <Badge
+                                    variant="outline"
+                                    className="text-xs text-emerald-600 border-emerald-600 bg-emerald-500/10"
+                                  >
                                     Nominated
                                   </Badge>
                                 );
@@ -755,8 +837,11 @@ return (
                           </div>
                           <div className="text-sm text-muted-foreground">
                             {(() => {
-                              const bomApprovedVendors = approvedVendorsByPart[assignment.bom_item_id] || [];
-                              const approvedVendor = bomApprovedVendors.find(av => av.vendorId === assignment.vendor_id);
+                              const bomApprovedVendors =
+                                approvedVendorsByPart[assignment.bom_item_id] || [];
+                              const approvedVendor = bomApprovedVendors.find(
+                                (av) => av.vendorId === assignment.vendor_id,
+                              );
 
                               if (approvedVendor) {
                                 return `From: ${approvedVendor.nominationName} (Score: ${approvedVendor.overallScore.toFixed(1)}%)`;
@@ -782,11 +867,17 @@ return (
                           <div className="flex items-center gap-2">
                             <Calendar className="h-4 w-4 text-muted-foreground" />
                             <span className="text-sm">
-                              {assignment.expected_delivery_date ? new Date(assignment.expected_delivery_date).toLocaleDateString() : 'Not set'}
+                              {assignment.expected_delivery_date
+                                ? new Date(
+                                    assignment.expected_delivery_date,
+                                  ).toLocaleDateString()
+                                : 'Not set'}
                             </span>
                           </div>
                           <div className="text-xs text-muted-foreground">
-                            {assignment.expected_delivery_date ? `${Math.ceil((new Date(assignment.expected_delivery_date).getTime() - new Date().getTime()) / (1000 * 60 * 60 * 24))} days from now` : 'Lead time not calculated'}
+                            {assignment.expected_delivery_date
+                              ? `${Math.ceil((new Date(assignment.expected_delivery_date).getTime() - new Date().getTime()) / (1000 * 60 * 60 * 24))} days from now`
+                              : 'Lead time not calculated'}
                           </div>
                         </div>
                       </TableCell>
@@ -799,7 +890,9 @@ return (
                             </Badge>
                           </div>
                           <div className="text-xs text-muted-foreground">
-                            {assignment.created_at ? new Date(assignment.created_at).toLocaleDateString() : 'Unknown date'}
+                            {assignment.created_at
+                              ? new Date(assignment.created_at).toLocaleDateString()
+                              : 'Unknown date'}
                           </div>
                         </div>
                       </TableCell>
@@ -829,13 +922,13 @@ return (
             </Table>
           </div>
 
-          {/* Empty State */}
           {vendorAssignments.length === 0 && (
             <div className="text-center py-12">
               <Users className="h-16 w-16 text-muted-foreground mx-auto mb-4" />
               <div className="text-xl font-medium mb-2">No Vendor Assignments Yet</div>
               <div className="text-muted-foreground mb-6 max-w-md mx-auto">
-                Start by selecting a BOM part from your production lot and assign vendors from your supplier nominations.
+                Start by selecting a BOM part from your production lot and assign vendors
+                from your supplier nominations.
               </div>
               <div className="space-y-2 text-sm text-muted-foreground">
                 <div>• BOM Parts Available: {lotBOMItems.length}</div>
@@ -845,7 +938,6 @@ return (
           )}
         </CardContent>
       </Card>
-
     </div>
   );
 };

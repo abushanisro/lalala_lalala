@@ -1,47 +1,3 @@
-"""
-Drawn-shell recognition: a sheet part formed by drawing (deep draw / fluid
-cell hydroforming), as opposed to one folded on a press brake.
-
-The positive signal is topological and exact. Drawing stretches the sheet over
-a punch, so the part carries DOUBLE-curved shell faces -- the torus of a cup's
-bottom radius, the sphere patch of a drawn box's corner -- each with an offset
-twin exactly one sheet thickness away (coaxial tori whose minor radii differ by
-t; concentric spheres whose radii differ by t). Folding never makes one: a
-press-brake bend is a single-curved cylinder. One such twin pair is the
-recognition.
-
-The drawn region is then the connected network of curved faces (cylinders,
-cones, tori, spheres) that contains a twin pair and is itself sheet: every face
-of it has an offset twin (it is one skin of the sheet). The cup wall, its
-bottom and flange radii, a box's corner and bottom radii are; the bore of a
-hole pierced through a drawn wall is not (it crosses the sheet, it has no
-twin), so the region stops at it and the hole stays a hole. The region's faces
-are not bends, holes or rolled forms, and the extractor removes them from those
-detectors.
-
-Measured, never assumed:
-  draw axis          the base panel normal the extractor already computed
-  depth_mm           the part's extent along that axis
-  opening_width_mm   the drawn region's minimum width across the axis
-                     (rotating calipers on its projected outline)
-  developed_area_mm2 half the area of every face that has an offset twin
-                     (inner + outer skin of the sheet), the blank's area by
-                     constant-volume drawing
-  form_projected_area_mm2  the area inside the outer outline of the drawn
-                     region seen along the axis (the footprint the form
-                     covers; openings inside it are counted in)
-  form_developed_area_mm2  half the area of the drawn region's own faces (all
-                     of them twinned): the sheet the form is made of
-
-depth_to_width is reported for routing (the hydroforming variable
-fluidCellFormingRatioThreshold separates Fluid Cell from Deep Draw); this
-module does not route.
-
-analyse_sheet_faces() is the one pass over the faces (surface type, area, offset
-twins, adjacency) that detect_drawn_shell and the hydroforming measurement
-(sheet_metal/features/hydroform.py) both read, so the twin search runs once
-per part.
-"""
 from __future__ import annotations
 
 import math
@@ -71,7 +27,6 @@ def _cross(a: Vec, b: Vec) -> Vec:
 
 
 def _same_axis(d1: Vec, p1: Vec, d2: Vec, p2: Vec) -> bool:
-    """Two lines coincide: parallel directions and p2 on line 1."""
     if abs(abs(_dot(d1, d2)) - 1.0) > _ANG_TOL:
         return False
     off = _sub(p2, p1)
@@ -84,8 +39,6 @@ def _thickness_match(a: float, b: float, t: float) -> bool:
 
 
 def _face_records(shape: Any) -> List[Dict[str, Any]]:
-    """Every face with its index (TopExp_Explorer order, the face_ids
-    convention of the whole extractor), surface type and parameters."""
     from OCC.Core.TopExp import TopExp_Explorer  # type: ignore
     from OCC.Core.TopAbs import TopAbs_FACE  # type: ignore
     from OCC.Core.TopoDS import topods  # type: ignore
@@ -130,7 +83,6 @@ def _face_records(shape: Any) -> List[Dict[str, Any]]:
 
 
 def _twins(a: Dict[str, Any], b: Dict[str, Any], t: float) -> bool:
-    """a and b are the two skins of the same sheet region, one thickness apart."""
     if a["kind"] != b["kind"]:
         return False
     k = a["kind"]
@@ -162,7 +114,6 @@ def _sample_points(rec: Dict[str, Any], n: int = 6) -> List[Vec]:
 
 
 def _min_width_2d(points: List[Tuple[float, float]]) -> float:
-    """Minimum caliper width of a 2D point set (convex hull, rotating calipers)."""
     pts = sorted(set((round(x, 4), round(y, 4)) for x, y in points))
     if len(pts) < 3:
         return 0.0
@@ -194,21 +145,15 @@ def _min_width_2d(points: List[Tuple[float, float]]) -> float:
 
 
 _CURVED = ("cylinder", "cone", "torus", "sphere")
-# The extent of a face's sample grid used for the part's depth (as before: the corners and middles of its UV box).
 _DEPTH_SAMPLES = 2
-# The silhouette's mesh: the one the engine already builds for the 3D view (memory_optimizer: 0.1 mm linear,
-# 0.5 rad angular), so measuring it never re-meshes the part.
 SILHOUETTE_DEFLECTION_MM = 0.1
 
 
 def _twin_partners(records: List[Dict[str, Any]], t: float) -> Dict[int, List[int]]:
-    """Every face with the faces that are its offset twin (_twins, evaluated for all pairs at once per surface
-    kind: the same tests and tolerances, without a Python call per pair, so a part with thousands of faces stays
-    fast). A face may have more than one twin: the opposite skin split into several faces."""
     import numpy as np  # type: ignore
 
     partners: Dict[int, List[int]] = {}
-    gap_tol = max(0.1 * t, 0.02)  # _thickness_match / the plane test
+    gap_tol = max(0.1 * t, 0.02)
 
     def link(a: int, b: int) -> None:
         partners.setdefault(a, []).append(b)
@@ -247,9 +192,6 @@ def _twin_partners(records: List[Dict[str, Any]], t: float) -> Dict[int, List[in
 
 
 def analyse_sheet_faces(shape: Any, thickness: float) -> Dict[str, Any]:
-    """The faces of a sheet part, read once: each face's record (_face_records), its offset twins, the set of faces
-    that have one (the sheet's two skins: everything else crosses the sheet -- its cut edges and hole bores), and
-    the face adjacency (faces sharing an edge)."""
     from sheet_metal.bend_relationships import _build_edge_face_adjacency
 
     records = _face_records(shape)
@@ -272,15 +214,11 @@ def _basis(axis: Vec) -> Tuple[Vec, Vec]:
 
 
 def region_measures(shape: Any, sheet_faces: Dict[str, Any], region: Sequence[int], axis: Vec) -> Dict[str, Any]:
-    """What the drawn region (or any part of it) measures across the draw axis: its narrowest width, the area
-    inside its outer outline seen along the axis, the sheet it is made of, and its centroid."""
     from shared.casting_geometry import projected_outline
 
     by_index = sheet_faces["by_index"]
     axis = _unit(axis)
     u, v = _basis(axis)
-    # Fine sampling: a full circle sampled at n points reads as a polygon
-    # whose narrowest width is D*cos(pi/n) -- 64 keeps that under 0.13%.
     region_pts = [p for i in region for p in _sample_points(by_index[i], 64)]
     width = _min_width_2d([(_dot(p, u), _dot(p, v)) for p in region_pts])
     centroid = tuple(sum(c) / len(region_pts) for c in zip(*region_pts))
@@ -300,8 +238,6 @@ def region_measures(shape: Any, sheet_faces: Dict[str, Any], region: Sequence[in
 
 def detect_drawn_shell(shape: Any, thickness: float, base_normal: Optional[Vec],
                        faces: Optional[Dict[str, Any]] = None) -> Optional[Dict[str, Any]]:
-    """The drawn shell of a sheet part, or None when the part has none. faces: analyse_sheet_faces(shape, thickness)
-    when the caller already has it."""
     if thickness <= 0 or base_normal is None:
         return None
     sheet = faces if faces is not None else analyse_sheet_faces(shape, thickness)
@@ -311,8 +247,6 @@ def detect_drawn_shell(shape: Any, thickness: float, base_normal: Optional[Vec],
     if not seeds:
         return None
 
-    # Grown through the sheet only: a curved face with no offset twin crosses the sheet (a hole's bore through a
-    # drawn wall) and is not part of the form.
     region: set = set()
     stack = list(seeds)
     while stack:
@@ -352,8 +286,6 @@ def detect_drawn_shell(shape: Any, thickness: float, base_normal: Optional[Vec],
 
 def is_drawn_cylinder(shell: Optional[Dict[str, Any]], direction: Sequence[float], axis_point: Sequence[float],
                       radius: float, thickness: float) -> bool:
-    """A bend candidate (axis + radius) that is really one of the drawn shell's
-    own cylinders -- same axis line, radius within one thickness."""
     if not shell:
         return False
     d = _unit(tuple(direction))  # type: ignore[arg-type]

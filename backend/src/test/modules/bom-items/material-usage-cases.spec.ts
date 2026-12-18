@@ -1,4 +1,3 @@
-// The cases of the material usage rule, moved from the web app's copy (deleted: the backend writes the material record).
 import {
   deriveMaterialUsage,
   isStockDrivenBlank,
@@ -6,8 +5,6 @@ import {
 } from '../../../modules/bom-items/costing/shared/material-usage';
 import type { BlankSpecDto } from '../../../modules/bom-items/dto/blank-spec.dto';
 
-// Mirrors how the backend builds a machining blankSpec (bom-items.service.ts):
-// gross = stock volume x density, both rounded to 3 dp.
 const r3 = (n: number) => Math.round(n * 1000) / 1000;
 function machiningBlank(
   form: BlankSpecDto['form'],
@@ -38,19 +35,19 @@ const none = {
 } as const;
 
 describe('deriveMaterialUsage — machining stock drives Gross Usage', () => {
-  // The reported part: Aluminum ANSI 6061 (2700 kg/m3), 86 x 66 x 31 mm billet,
-  // 48,000 mm3 finished part (0.1296 kg).
-  const stock = 86 * 66 * 31; // 175,956 mm3
+  const stock = 86 * 66 * 31;
   const blank = machiningBlank('billet', stock, 2700, 48_000);
 
   it('uses the selected stock weight, not net / (1 - 10%)', () => {
     const r = deriveMaterialUsage({
-      ...none, blankSpec: blank, itemVolumeMm3: 48_000, densityKgM3: 2700,
+      ...none,
+      blankSpec: blank,
+      itemVolumeMm3: 48_000,
+      densityKgM3: 2700,
     });
     expect(r.source).toBe('stock_blank');
     expect(r.grossUsage).toBeCloseTo(0.475, 3);
     expect(r.netUsage).toBeCloseTo(0.13, 3);
-    // The old wrong answer for this same part.
     expect(r.grossUsage).not.toBeCloseTo(0.144, 2);
   });
 
@@ -62,18 +59,21 @@ describe('deriveMaterialUsage — machining stock drives Gross Usage', () => {
   });
 
   it('gives a different gross for a different stock size and material', () => {
-    // Round bar of 304 stainless (8073 kg/m3): pi/4 * 40^2 * 100 mm.
     const bar = machiningBlank('round_bar', (Math.PI / 4) * 40 * 40 * 100, 8073, 60_000);
     const a = deriveMaterialUsage({ ...none, blankSpec: blank });
     const b = deriveMaterialUsage({ ...none, blankSpec: bar });
     expect(b.source).toBe('stock_blank');
-    expect(b.grossUsage).toBeCloseTo(((Math.PI / 4) * 40 * 40 * 100 / 1e9) * 8073, 3);
+    expect(b.grossUsage).toBeCloseTo((((Math.PI / 4) * 40 * 40 * 100) / 1e9) * 8073, 3);
     expect(b.grossUsage).not.toBeCloseTo(a.grossUsage, 2);
   });
 
   it('takes precedence over the volume x density fallback even when both are present', () => {
     const r = deriveMaterialUsage({
-      ...none, blankSpec: blank, itemVolumeMm3: 48_000, densityKgM3: 2700, cadWeightKg: 0.1296,
+      ...none,
+      blankSpec: blank,
+      itemVolumeMm3: 48_000,
+      densityKgM3: 2700,
+      cadWeightKg: 0.1296,
     });
     expect(r.source).toBe('stock_blank');
   });
@@ -82,11 +82,19 @@ describe('deriveMaterialUsage — machining stock drives Gross Usage', () => {
 describe('deriveMaterialUsage — falls back only when there is no real stock', () => {
   it('density unresolved (backend zeroes gross) -> disclosed 10% estimate', () => {
     const noDensity: BlankSpecDto = {
-      form: 'billet', sizeLabel: '86x66x31', grossWeightKg: 0, netWeightKg: 0,
-      utilizationPct: 0, wasteKg: 0, wasteCost: 0,
+      form: 'billet',
+      sizeLabel: '86x66x31',
+      grossWeightKg: 0,
+      netWeightKg: 0,
+      utilizationPct: 0,
+      wasteKg: 0,
+      wasteCost: 0,
     };
     const r = deriveMaterialUsage({
-      ...none, blankSpec: noDensity, itemVolumeMm3: 48_000, densityKgM3: 2700,
+      ...none,
+      blankSpec: noDensity,
+      itemVolumeMm3: 48_000,
+      densityKgM3: 2700,
     });
     expect(r.source).toBe('scrap_allowance_fallback');
     expect(r.netUsage).toBeCloseTo(0.1296, 4);
@@ -98,19 +106,27 @@ describe('deriveMaterialUsage — falls back only when there is no real stock', 
     const impossible = machiningBlank('billet', 20_000, 2700, 48_000);
     expect(isStockDrivenBlank(impossible)).toBe(false);
     const r = deriveMaterialUsage({
-      ...none, blankSpec: impossible, itemVolumeMm3: 48_000, densityKgM3: 2700,
+      ...none,
+      blankSpec: impossible,
+      itemVolumeMm3: 48_000,
+      densityKgM3: 2700,
     });
     expect(r.source).toBe('scrap_allowance_fallback');
   });
 
   it('casting / granules forms are out of scope and never stock-driven', () => {
-    expect(isStockDrivenBlank(machiningBlank('casting', 100_000, 2700, 48_000))).toBe(false);
-    expect(isStockDrivenBlank(machiningBlank('granules', 100_000, 1000, 48_000))).toBe(false);
+    expect(isStockDrivenBlank(machiningBlank('casting', 100_000, 2700, 48_000))).toBe(
+      false,
+    );
+    expect(isStockDrivenBlank(machiningBlank('granules', 100_000, 1000, 48_000))).toBe(
+      false,
+    );
   });
 
   it('cad weight, then engine gross, then nothing', () => {
-    expect(deriveMaterialUsage({ ...none, blankSpec: undefined, cadWeightKg: 0.9 }).grossUsage)
-      .toBeCloseTo(1.0, 6);
+    expect(
+      deriveMaterialUsage({ ...none, blankSpec: undefined, cadWeightKg: 0.9 }).grossUsage,
+    ).toBeCloseTo(1.0, 6);
     const eng = deriveMaterialUsage({ ...none, blankSpec: undefined, engineGrossKg: 1 });
     expect(eng.netUsage).toBeCloseTo(0.9, 6);
     expect(eng.source).toBe('scrap_allowance_fallback');
@@ -121,11 +137,20 @@ describe('deriveMaterialUsage — falls back only when there is no real stock', 
 describe('deriveMaterialUsage — sheet metal path is unchanged', () => {
   it('uses the nesting engine gross/net and derives real scrap %', () => {
     const sheetBlank: BlankSpecDto = {
-      form: 'sheet', sizeLabel: '1220x2440', grossWeightKg: 0.5, netWeightKg: 0.3,
-      utilizationPct: 60, wasteKg: 0.2, wasteCost: 0,
+      form: 'sheet',
+      sizeLabel: '1220x2440',
+      grossWeightKg: 0.5,
+      netWeightKg: 0.3,
+      utilizationPct: 60,
+      wasteKg: 0.2,
+      wasteCost: 0,
     };
     const r = deriveMaterialUsage({
-      ...none, blankSpec: sheetBlank, isSheetMetal: true, engineGrossKg: 0.5, engineNetKg: 0.3,
+      ...none,
+      blankSpec: sheetBlank,
+      isSheetMetal: true,
+      engineGrossKg: 0.5,
+      engineNetKg: 0.3,
     });
     expect(r.source).toBe('sheet_nesting');
     expect(r.scrapPct).toBeCloseTo(40, 2);
@@ -135,11 +160,15 @@ describe('deriveMaterialUsage — sheet metal path is unchanged', () => {
 
 describe('deriveMaterialUsage -- die casting', () => {
   it('records the part metal as net and the charged metal as gross, not the scrap allowance', () => {
-    // AA 3105 part, 144138 mm3 at 2720 kg/m3, charged with a 1.05 Yield Loss Factor.
     const partKg = (144138.18 / 1e9) * 2720;
     const r = deriveMaterialUsage({
-      blankSpec: null, isSheetMetal: false, engineGrossKg: 0.43, engineNetKg: null,
-      itemVolumeMm3: 144138.18, densityKgM3: 2720, cadWeightKg: null,
+      blankSpec: null,
+      isSheetMetal: false,
+      engineGrossKg: 0.43,
+      engineNetKg: null,
+      itemVolumeMm3: 144138.18,
+      densityKgM3: 2720,
+      cadWeightKg: null,
       castingMetal: { partKg, chargedKg: partKg * 1.05 },
     });
     expect(r.source).toBe('casting_charge');

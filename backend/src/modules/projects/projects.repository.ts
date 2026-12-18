@@ -29,14 +29,7 @@ export class ProjectsRepository extends BaseRepository<ProjectEntity> {
     super('projects', logger);
   }
 
-  /**
-   * Find projects by search term
-   */
-  async findBySearch(
-    client: DbClient,
-    searchTerm: string,
-    options: any = {}
-  ) {
+  async findBySearch(client: DbClient, searchTerm: string, options: any = {}) {
     const page = options.page || 1;
     const limit = Math.min(options.limit || 10, 100);
     const from = (page - 1) * limit;
@@ -58,7 +51,9 @@ export class ProjectsRepository extends BaseRepository<ProjectEntity> {
       const { data, error, count } = await query;
 
       if (error) {
-        this.logger.error(`Database error in ${this.tableName}.findBySearch: ${error.message}`);
+        this.logger.error(
+          `Database error in ${this.tableName}.findBySearch: ${error.message}`,
+        );
         throw error;
       }
 
@@ -74,14 +69,7 @@ export class ProjectsRepository extends BaseRepository<ProjectEntity> {
     }
   }
 
-  /**
-   * Find projects by status
-   */
-  async findByStatus(
-    client: DbClient,
-    status: string,
-    options: any = {}
-  ) {
+  async findByStatus(client: DbClient, status: string, options: any = {}) {
     const page = options.page || 1;
     const limit = Math.min(options.limit || 10, 100);
     const from = (page - 1) * limit;
@@ -103,7 +91,9 @@ export class ProjectsRepository extends BaseRepository<ProjectEntity> {
       const { data, error, count } = await query;
 
       if (error) {
-        this.logger.error(`Database error in ${this.tableName}.findByStatus: ${error.message}`);
+        this.logger.error(
+          `Database error in ${this.tableName}.findByStatus: ${error.message}`,
+        );
         throw error;
       }
 
@@ -119,19 +109,13 @@ export class ProjectsRepository extends BaseRepository<ProjectEntity> {
     }
   }
 
-  /**
-   * Check if project name exists (excluding current project)
-   */
   async isNameExists(
     client: DbClient,
     name: string,
-    excludeId?: string
+    excludeId?: string,
   ): Promise<boolean> {
     try {
-      let query = client
-        .from(this.tableName)
-        .select('id')
-        .ilike('name', name);
+      let query = client.from(this.tableName).select('id').ilike('name', name);
 
       if (excludeId) {
         query = query.neq('id', excludeId);
@@ -140,7 +124,9 @@ export class ProjectsRepository extends BaseRepository<ProjectEntity> {
       const { data, error } = await query.limit(1);
 
       if (error) {
-        this.logger.error(`Database error in ${this.tableName}.isNameExists: ${error.message}`);
+        this.logger.error(
+          `Database error in ${this.tableName}.isNameExists: ${error.message}`,
+        );
         throw error;
       }
 
@@ -150,5 +136,4 @@ export class ProjectsRepository extends BaseRepository<ProjectEntity> {
       throw error;
     }
   }
-
 }

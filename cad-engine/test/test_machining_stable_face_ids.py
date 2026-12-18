@@ -1,21 +1,3 @@
-"""
-Real-OCC regression test for Phase 1 of the machining feature-extraction
-plan: Machining never adopted shared/stable_face_id.py (Sheet Metal's own,
-already-proven content-based face identity) -- its face references were
-still raw TopExp_Explorer enumeration ordinals, unstable across STEP
-regeneration.
-
-build_machining_feature_graph_v2 now accepts an optional stable_face_ids map
-(same shape shared/stable_face_id.build_stable_face_id_map produces) and,
-when supplied, attaches source_face_stable_ids per occurrence and exposes
-the full map in feature_graph_v2.metadata.stable_face_ids -- purely
-additive, same integration pattern already proven for Sheet Metal in
-sheet_metal/feature_extractor.py.
-
-Real B-Rep throughout: a real box with a real through hole drilled via
-BRepAlgoAPI_Cut, recognized by the real MachiningFeatureRecognizer -- not a
-synthetic dict.
-"""
 import pytest
 
 from OCC.Core.BRepPrimAPI import BRepPrimAPI_MakeBox, BRepPrimAPI_MakeCylinder  # type: ignore
@@ -31,7 +13,6 @@ from shared.stable_face_id import build_stable_face_id_map
 
 
 def _make_drilled_box(dx=40.0, dy=30.0, dz=20.0, hole_diam=6.0):
-    """A real box with one real through hole drilled top-to-bottom."""
     box = BRepPrimAPI_MakeBox(dx, dy, dz).Shape()
     axis = gp_Ax2(gp_Pnt(dx / 2, dy / 2, -1.0), gp_Dir(0, 0, 1))
     drill = BRepPrimAPI_MakeCylinder(axis, hole_diam / 2, dz + 2.0).Shape()
@@ -84,9 +65,6 @@ def test_stable_ids_are_deterministic_across_repeated_synthesis():
 
 
 def test_omitting_stable_face_ids_is_backward_compatible():
-    """No stable_face_ids argument -> no source_face_stable_ids key at all,
-    and metadata.stable_face_ids is an empty dict, not a fabricated one --
-    proves this is purely additive for callers that don't pass it."""
     shape = _make_drilled_box()
     _, fgv2, _ = _synthesize(shape, with_stable_ids=False)
 

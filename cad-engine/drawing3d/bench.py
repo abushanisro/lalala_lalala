@@ -1,17 +1,3 @@
-"""The benchmark: drawings whose part has its own CAD model, rebuilt and judged against that model.
-
-A case is a PDF drawing, the part's STEP model and its scope: `prismatic` or `turned` (what the pipeline is meant to
-build and verify) or `out_of_scope` (castings, free-form, sheet metal, scans: never to be verified). A folder of cases
-holds a `cases.json`:
-
-    [{"name": "bracket", "pdf": "bracket.pdf", "step": "bracket.step", "scope": "prismatic"}, ...]
-
-with paths relative to the folder. Real customer drawings are never in the repository: point DRAWING3D_BENCH at a
-folder of them (see scripts/drawing3d_bench.py); the tests build their own cases.
-
-The gate: a case is a FALSE VERIFIED when the pipeline says `verified` and its solid is not the reference solid
-(compare.py). The benchmark passes only with none, and an out-of-scope case must never be `verified` at all.
-"""
 from __future__ import annotations
 
 import json

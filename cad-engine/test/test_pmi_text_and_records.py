@@ -1,8 +1,3 @@
-"""
-Typed values from decoded text (shared/pmi_text.py) and the engineering records built from RMP-00015's PMI
-(shared/pmi_records.py): native values are authoritative, decoded values are flagged and never
-automation-ready, a native/decoded disagreement is a conflict, and an unreadable callout stays unresolved.
-"""
 import copy
 import json
 import os
@@ -24,14 +19,12 @@ def _records(pmi=None, **kw):
     return {r["annotation_ref"]: r for r in out}
 
 
-# ── text ─────────────────────────────────────────────────────────────────────
-
 @pytest.mark.parametrize("text,expected", [
     ("15.00±0.25", dict(nominal=15.0, tolerance=0.25, prefix=None, count=1)),
     ("R45.75 ±0.15", dict(nominal=45.75, tolerance=0.15, prefix="R", count=1)),
     ("4 x R4.75 ±0.15", dict(nominal=4.75, tolerance=0.15, prefix="R", count=4)),
     ("4 x 5.50±0.15", dict(nominal=5.5, tolerance=0.15, prefix=None, count=4)),
-    ("15,04 ±0,1", dict(nominal=15.04, tolerance=0.1, prefix=None, count=1)),   # decimal comma
+    ("15,04 ±0,1", dict(nominal=15.04, tolerance=0.1, prefix=None, count=1)),
     ("6.00", dict(nominal=6.0, tolerance=None, prefix=None, count=1)),
     ("Ø26.50±0.25", dict(nominal=26.5, tolerance=0.25, prefix="Ø", count=1)),
 ])
@@ -54,8 +47,6 @@ def test_frame_and_datum_text():
     assert parse_datum_text("▼A") == "A" and parse_datum_text("A▼") == "A"
     assert parse_datum_text("▼?") is None and parse_datum_text("AB") is None
 
-
-# ── records: the slot ────────────────────────────────────────────────────────
 
 def test_the_slot_width_callout_becomes_a_typed_record_with_limits():
     r = _records()["Width2@Width1(15)"]
@@ -81,8 +72,6 @@ def test_the_other_width_has_limits_but_matches_no_feature():
     assert r["feature_ref"]["engine_feature_ids"] == []
 
 
-# ── records: native values are authoritative ─────────────────────────────────
-
 def test_native_dimensions_are_verified_and_their_drawn_text_agrees():
     recs = _records()
     for name in ("Radius1@Cylinder2(45.75)", "Radius8@Cylinder Pattern1(4.75)", "Diameter5@Simple Hole7(40.08)",
@@ -105,15 +94,13 @@ def test_native_and_drawn_values_that_disagree_are_a_conflict_not_resolved_silen
     pmi = copy.deepcopy(PMI)
     for it in pmi["items"]:
         if it.get("label") == "Radius1@Cylinder2(45.75)":
-            it["lower_mm"], it["upper_mm"] = -0.5, 0.5  # the file's data says +/-0.5, its drawing says +/-0.15
+            it["lower_mm"], it["upper_mm"] = -0.5, 0.5
     r = _records(pmi)["Radius1@Cylinder2(45.75)"]
     assert r["validation"]["status"] == "conflict"
     assert r["validation"]["automation_ready"] is False
-    assert r["tolerance"]["upper_mm"] == 0.5  # the native value is kept, flagged, not overwritten
+    assert r["tolerance"]["upper_mm"] == 0.5
     assert any("disagrees" in x for x in r["validation"]["reasons"])
 
-
-# ── records: GD&T ────────────────────────────────────────────────────────────
 
 def test_a_native_position_tolerance_takes_its_datum_references_from_the_drawing_flagged():
     r = _records()["Position1@Hole Pattern2"]
@@ -134,10 +121,8 @@ def test_a_frame_with_no_tolerance_entity_is_decoded_and_never_verified():
 def test_datum_letters_are_cross_checked_between_label_and_drawing():
     r = _records()["Datum451@Simple Hole1(C)"]
     assert (r["letter"], r["validation"]["status"]) == ("C", "decoded_cross_checked")
-    assert r["feature_ref"]["engine_feature_ids"] == ["bore_2"]  # datum C is the Ø26.5 hole
+    assert r["feature_ref"]["engine_feature_ids"] == ["bore_2"]
 
-
-# ── records: nothing decodable ───────────────────────────────────────────────
 
 def test_without_glyph_decoding_native_values_stay_verified_and_label_only_ones_are_unresolved():
     recs = _records(decode=False)
@@ -148,10 +133,10 @@ def test_without_glyph_decoding_native_values_stay_verified_and_label_only_ones_
 
 
 def test_unreadable_glyphs_leave_the_callout_unresolved_with_the_original_graphics_as_the_only_source():
-    recs = _records(templates={"1": []})  # a library that knows nothing
+    recs = _records(templates={"1": []})
     assert recs["Width2@Width1(15)"]["validation"]["status"] == "unresolved"
     assert recs["Perpendicularity1@Plane11"]["validation"]["status"] == "unresolved"
-    assert recs["Radius1@Cylinder2(45.75)"]["validation"]["status"] == "verified"  # native does not need the drawing
+    assert recs["Radius1@Cylinder2(45.75)"]["validation"]["status"] == "verified"
 
 
 def test_only_verified_native_values_are_automation_ready():
@@ -175,17 +160,15 @@ def test_every_record_names_its_original_annotation_and_every_tolerance_has_cons
             assert tol["min_mm"] < tol["max_mm"]
 
 
-# ── fingerprints: what an approval is bound to ───────────────────────────────
-
 from shared.pmi_records import datum_refs_fingerprint, record_fingerprint
 
 
 def test_every_record_has_a_stable_content_fingerprint():
     a = build_pmi_records(copy.deepcopy(PMI), FEATURES)["records"]
     b = build_pmi_records(copy.deepcopy(PMI), FEATURES)["records"]
-    assert [r["fingerprint"] for r in a] == [r["fingerprint"] for r in b]  # deterministic
+    assert [r["fingerprint"] for r in a] == [r["fingerprint"] for r in b]
     assert all(len(r["fingerprint"]) == 64 for r in a)
-    assert len({r["fingerprint"] for r in a}) == len(a)  # distinct annotations never collide
+    assert len({r["fingerprint"] for r in a}) == len(a)
 
 
 def test_the_fingerprint_changes_when_anything_an_approval_depends_on_changes():

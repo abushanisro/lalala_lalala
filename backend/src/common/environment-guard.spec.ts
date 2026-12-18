@@ -12,7 +12,9 @@ describe('environment guard', () => {
   });
 
   it('throws a message that says what to do', () => {
-    expect(() => assertNotProduction({ APP_ENV: 'prd' })).toThrow(/Refusing to run the data-creating e2e suites.*local or stage/);
+    expect(() => assertNotProduction({ APP_ENV: 'prd' })).toThrow(
+      /Refusing to run the data-creating e2e suites.*local or stage/,
+    );
     expect(() => assertNotProduction({ APP_ENV: 'stage' })).not.toThrow();
   });
 });

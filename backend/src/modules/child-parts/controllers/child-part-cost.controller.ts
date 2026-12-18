@@ -1,13 +1,3 @@
-/**
- * Child Part Cost Controller
- *
- * REST API endpoints for child part cost calculations
- * Provides CRUD operations and calculation preview
- *
- * @author Manufacturing Cost Engineering Team
- * @version 1.0.0
- */
-
 import {
   Controller,
   Get,
@@ -50,9 +40,6 @@ import { OrgRole } from '../../../common/authz/authz-policy';
 export class ChildPartCostController {
   constructor(private readonly childPartCostService: ChildPartCostService) {}
 
-  /**
-   * Get all child part cost records with pagination and filtering
-   */
   @OrgRole('viewer')
   @Get()
   @ApiOperation({
@@ -75,15 +62,11 @@ export class ChildPartCostController {
     return this.childPartCostService.findAll(query, userId, accessToken);
   }
 
-  /**
-   * Create or update a child part cost record
-   * Due to the unique constraint (one cost record per BOM item per user),
-   * this endpoint will update an existing record if one already exists for the BOM item.
-   */
   @Post()
   @ApiOperation({
     summary: 'Create or update child part cost',
-    description: 'Create a new child part cost record with automatic calculation. If a record already exists for this BOM item, it will be updated instead.',
+    description:
+      'Create a new child part cost record with automatic calculation. If a record already exists for this BOM item, it will be updated instead.',
   })
   @ApiResponse({
     status: 201,
@@ -100,12 +83,14 @@ export class ChildPartCostController {
   ): Promise<ChildPartCostResponseDto> {
     const userId = req.user?.id;
     const accessToken = req.headers.authorization?.replace('Bearer ', '');
-    return this.childPartCostService.create(createDto, userId, accessToken, req.organizationId);
+    return this.childPartCostService.create(
+      createDto,
+      userId,
+      accessToken,
+      req.organizationId,
+    );
   }
 
-  /**
-   * Update an existing child part cost record
-   */
   @Put(':id')
   @ApiOperation({
     summary: 'Update child part cost',
@@ -128,12 +113,15 @@ export class ChildPartCostController {
   ): Promise<ChildPartCostResponseDto> {
     const userId = req.user?.id;
     const accessToken = req.headers.authorization?.replace('Bearer ', '');
-    return this.childPartCostService.update(id, updateDto, userId, accessToken, req.organizationId);
+    return this.childPartCostService.update(
+      id,
+      updateDto,
+      userId,
+      accessToken,
+      req.organizationId,
+    );
   }
 
-  /**
-   * Delete a child part cost record
-   */
   @HttpCode(HttpStatus.NO_CONTENT)
   @Delete(':id')
   @ApiOperation({
@@ -154,19 +142,20 @@ export class ChildPartCostController {
   @ApiResponse({ status: 404, description: 'Child part cost not found' })
   @ApiResponse({ status: 401, description: 'Unauthorized' })
   @UseGuards(OrganizationContextGuard)
-  async remove(@Param('id') id: string, @Request() req: any): Promise<{ message: string }> {
+  async remove(
+    @Param('id') id: string,
+    @Request() req: any,
+  ): Promise<{ message: string }> {
     const userId = req.user?.id;
     const accessToken = req.headers.authorization?.replace('Bearer ', '');
     return this.childPartCostService.remove(id, userId, accessToken, req.organizationId);
   }
 
-  /**
-   * Calculate child part cost without saving (preview/what-if analysis)
-   */
   @Post('calculations')
   @ApiOperation({
     summary: 'Calculate child part cost (preview)',
-    description: 'Calculate child part cost without saving to database. Useful for what-if analysis and previewing costs.',
+    description:
+      'Calculate child part cost without saving to database. Useful for what-if analysis and previewing costs.',
   })
   @ApiResponse({
     status: 200,
@@ -187,7 +176,6 @@ export class ChildPartCostController {
         defectAdjustment: { type: 'number' },
         totalCostPerPart: { type: 'number' },
         extendedCost: { type: 'number' },
-        // ... additional fields
       },
     },
   })

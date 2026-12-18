@@ -1,6 +1,3 @@
-
-
-
 import { ApiProperty, ApiPropertyOptional, PartialType } from '@nestjs/swagger';
 import { IsString, IsOptional, IsNumber, IsEnum, Max, Min } from 'class-validator';
 import { PAGE_LIMIT_PICKER_MAX } from '../../../common/dto/page-query';
@@ -20,9 +17,10 @@ export enum ProjectStatus {
 }
 
 export class CreateProjectDto {
-  @ApiProperty({ 
+  @ApiProperty({
     example: 'Project Alpha',
-    description: 'Project name (2-100 characters, letters, numbers, spaces, hyphens, dashes, underscores, periods, and common punctuation allowed)'
+    description:
+      'Project name (2-100 characters, letters, numbers, spaces, hyphens, dashes, underscores, periods, and common punctuation allowed)',
   })
   @IsProjectName()
   name: string;
@@ -44,18 +42,21 @@ export class CreateProjectDto {
   city?: string;
 
   @ApiPropertyOptional({ example: ProjectStatus.DRAFT, enum: ProjectStatus })
-  @IsOptionalEnum(ProjectStatus, 'Status must be one of: draft, active, completed, on_hold, cancelled')
+  @IsOptionalEnum(
+    ProjectStatus,
+    'Status must be one of: draft, active, completed, on_hold, cancelled',
+  )
   status?: ProjectStatus;
 
   @ApiPropertyOptional({ example: 'Medical' })
   @IsOptionalString('Industry must be text')
   industry?: string;
 
-  @ApiPropertyOptional({ 
+  @ApiPropertyOptional({
     example: 10000,
     description: 'Expected annual production volume',
     minimum: 1,
-    maximum: 999999999
+    maximum: 999999999,
   })
   @IsOptional()
   @IsNumber({}, { message: 'Estimated annual volume must be a number' })
@@ -67,17 +68,20 @@ export class CreateProjectDto {
     example: 150.75,
     description: 'Target BOM cost',
     minimum: 0,
-    maximum: 999999.99
+    maximum: 999999.99,
   })
   @IsOptional()
-  @IsNumber({ maxDecimalPlaces: 2 }, { message: 'Target BOM cost must be a valid amount with up to 2 decimal places' })
+  @IsNumber(
+    { maxDecimalPlaces: 2 },
+    { message: 'Target BOM cost must be a valid amount with up to 2 decimal places' },
+  )
   @Min(0, { message: 'Target BOM cost must be non-negative' })
   @Max(999999.99, { message: 'Target BOM cost cannot exceed 999,999.99' })
   targetBomCost?: number;
 
-  @ApiPropertyOptional({ 
+  @ApiPropertyOptional({
     example: 'USD',
-    description: 'Currency for target BOM cost (USD, INR, EUR, GBP)'
+    description: 'Currency for target BOM cost (USD, INR, EUR, GBP)',
   })
   @IsOptional()
   @IsString({ message: 'Target BOM cost currency must be a string' })

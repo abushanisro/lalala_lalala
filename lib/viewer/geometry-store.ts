@@ -1,12 +1,3 @@
-/**
- * Loads a part's triangle mesh once and shares it: concurrent requests for the
- * same part wait on one load, finished meshes stay in a byte-bounded LRU, and a
- * mesh is only evicted when nothing holds it. Keyed by storage path, because
- * the signed URL's token changes every minute.
- *
- * The fetch and the parse are injected (see viewerGeometryStore for the real
- * ones), so the cache logic is testable without a network or a worker.
- */
 export interface LoadedMesh {
   positions: Float32Array;
   triTotal: number;
@@ -14,7 +5,6 @@ export interface LoadedMesh {
 
 export interface MeshHandle {
   mesh: LoadedMesh;
-  /** Give the mesh back; an unreferenced mesh becomes evictable. Safe to call twice. */
   release: () => void;
 }
 
@@ -30,7 +20,6 @@ export interface GeometryStoreOptions {
   parse: (buffer: ArrayBuffer) => Promise<Float32Array>;
 }
 
-/** Storage path without the signed query string. */
 export function storageKey(url: string): string {
   try {
     return new URL(url, 'http://local').pathname;
@@ -40,7 +29,7 @@ export function storageKey(url: string): string {
 }
 
 export class GeometryStore {
-  private readonly entries = new Map<string, Entry>(); // insertion order = LRU order
+  private readonly entries = new Map<string, Entry>();
   private readonly loading = new Map<string, Promise<Entry>>();
   private bytes = 0;
 
@@ -50,12 +39,14 @@ export class GeometryStore {
     const key = storageKey(url);
     let entry = this.entries.get(key);
     if (entry) {
-      this.entries.delete(key); // refresh recency
+      this.entries.delete(key);
       this.entries.set(key, entry);
     } else {
       let pending = this.loading.get(key);
       if (!pending) {
-        pending = this.load(url).finally(() => { this.loading.delete(key); });
+        pending = this.load(url).finally(() => {
+          this.loading.delete(key);
+        });
         this.loading.set(key, pending);
       }
       entry = await pending;
@@ -82,10 +73,13 @@ export class GeometryStore {
   private async load(url: string): Promise<Entry> {
     const buffer = await this.opts.fetchBuffer(url);
     const positions = await this.opts.parse(buffer);
-    return { mesh: { positions, triTotal: positions.length / 9 }, bytes: positions.byteLength, holders: 0 };
+    return {
+      mesh: { positions, triTotal: positions.length / 9 },
+      bytes: positions.byteLength,
+      holders: 0,
+    };
   }
 
-  /** Drop least-recently-used unreferenced meshes until under budget. `keep` is never dropped. */
   private evict(keep?: string): void {
     for (const [key, entry] of this.entries) {
       if (this.bytes <= this.opts.maxBytes) break;
@@ -95,7 +89,6 @@ export class GeometryStore {
     }
   }
 
-  /** Test/diagnostic view. */
   stats(): { entries: number; bytes: number } {
     return { entries: this.entries.size, bytes: this.bytes };
   }

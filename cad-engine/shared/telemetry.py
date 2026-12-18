@@ -1,16 +1,3 @@
-"""OpenTelemetry for a mithran Python engine: tracing, one bounded metric, log correlation. Off by default.
-
-Contract (the same one the NestJS backend keeps, backend/src/telemetry):
-  * OFF unless OTEL_EXPORTER_OTLP_ENDPOINT is set. When off, nothing from opentelemetry is imported, stage() is a
-    plain nullcontext, and logs are untouched. A bad value turns telemetry off with a warning; it never stops the engine.
-  * Inbound W3C `traceparent` is continued, so a backend -> engine call is one trace. No baggage.
-  * Fail open. Spans and metrics leave through bounded queues with hard export timeouts, in background threads, so a
-    dead or hanging collector costs the request nothing; beyond the queue, spans are dropped. Shutdown is bounded.
-  * Nothing sensitive leaves the process. Spans pass through an attribute allow-list (no URL, query, header, filename,
-    exception message or stack); a span that cannot be sanitised is dropped, never exported raw. Metric labels are a
-    closed set (stage name, outcome, HTTP method/status).
-  * Exporter problems are logged at most once a minute, as one line, without a traceback.
-"""
 from __future__ import annotations
 
 import atexit
@@ -23,7 +10,6 @@ from typing import Any, ContextManager, Mapping, Optional
 
 log = logging.getLogger("telemetry")
 
-# The only stage names that may become a span name or a metric label. Closed so a label can never carry request data.
 STAGES = frozenset({"step_load", "geometry_analysis", "component_features", "assembly_analysis", "assembly_interference", "extract_board", "render_board"})
 
 _ALLOWED_SPAN_ATTRIBUTES = frozenset(
@@ -35,19 +21,16 @@ _ALLOWED_SPAN_ATTRIBUTES = frozenset(
 )
 _ALLOWED_SPAN_ATTRIBUTE_PREFIXES = ("emithran.",)
 _ALLOWED_EVENT_ATTRIBUTES = frozenset({"exception.type"})
-# Labels the FastAPI instrumentation's own http.server.* metrics may carry (never the raw target/path or host).
 _ALLOWED_HTTP_METRIC_KEYS = frozenset(
     {"http.method", "http.request.method", "http.status_code", "http.response.status_code", "http.scheme", "url.scheme",
      "http.flavor", "network.protocol.version"}
 )
-# Health probes would dominate the traces and say nothing.
 _EXCLUDED_URLS = "/health,/ready"
 
 
 @dataclass(frozen=True)
 class TelemetryConfig:
     endpoint: str
-    # Full URL metrics go to when it differs from <endpoint>/v1/metrics (e.g. Prometheus' OTLP receiver).
     metrics_endpoint: str
     service_name: str
     environment: str
@@ -61,7 +44,6 @@ class TelemetryConfig:
 
 
 def read_config(env: Mapping[str, str], default_service: str, environment: str) -> tuple[Optional[TelemetryConfig], Optional[str]]:
-    """(config, warning). config is None when telemetry is off or the configuration is unusable."""
     endpoint = (env.get("OTEL_EXPORTER_OTLP_ENDPOINT") or "").strip()
     if not endpoint:
         return None, None
@@ -114,14 +96,9 @@ def is_active() -> bool:
     return _state.active
 
 
-# ---------------------------------------------------------------------------------------------------------------------
-# Logging
-# ---------------------------------------------------------------------------------------------------------------------
 class _TraceCorrelationFilter(logging.Filter):
-    """Appends the active trace and span id to a log message. Only while a trace is active; otherwise the record is untouched."""
 
     def filter(self, record: logging.LogRecord) -> bool:
-        # The same record passes through every handler this filter is on; append the ids once.
         if getattr(record, "_trace_correlated", False):
             return True
         try:
@@ -138,7 +115,6 @@ class _TraceCorrelationFilter(logging.Filter):
 
 
 class _RateLimitedExporterLogs(logging.Filter):
-    """The SDK logs every failed export (with a traceback). Keep one short line a minute, with how many were held back."""
 
     def __init__(self, interval_s: float = 60.0, clock=time.monotonic) -> None:
         super().__init__()
@@ -168,7 +144,6 @@ class _RateLimitedExporterLogs(logging.Filter):
 
 def _install_log_filters() -> None:
     correlation = _TraceCorrelationFilter()
-    # Root handlers and uvicorn.error carry plain messages. uvicorn.access formats from record.args, so it is left alone.
     for owner in (logging.getLogger(), logging.getLogger("uvicorn.error")):
         for handler in owner.handlers:
             handler.addFilter(correlation)
@@ -185,9 +160,6 @@ def _remove_log_filters() -> None:
     _state.filters.clear()
 
 
-# ---------------------------------------------------------------------------------------------------------------------
-# Setup
-# ---------------------------------------------------------------------------------------------------------------------
 def setup(
     app: Any,
     *,
@@ -197,10 +169,6 @@ def setup(
     span_exporter: Any = None,
     metric_reader: Any = None,
 ) -> bool:
-    """Instrument `app` and start exporting. Returns whether telemetry is on. Never raises.
-
-    span_exporter / metric_reader are test seams (in-memory exporters); production passes neither.
-    """
     import os
 
     config, warning = read_config(env if env is not None else os.environ, service_name, environment)
@@ -218,7 +186,6 @@ def setup(
 
 
 def _start(app: Any, config: TelemetryConfig, span_exporter: Any, metric_reader: Any) -> None:
-    # Imported here, not at module top, so a disabled telemetry imports nothing from opentelemetry.
     from opentelemetry import propagate
     from opentelemetry.exporter.otlp.proto.http.metric_exporter import OTLPMetricExporter
     from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
@@ -233,7 +200,6 @@ def _start(app: Any, config: TelemetryConfig, span_exporter: Any, metric_reader:
     from opentelemetry.trace.propagation.tracecontext import TraceContextTextMapPropagator
 
     class SanitizingExporter(SpanExporter):
-        """Rebuilds each span with only allow-listed attributes. A span it cannot rebuild is dropped, never exported raw."""
 
         def __init__(self, inner: SpanExporter) -> None:
             self._inner = inner
@@ -288,7 +254,7 @@ def _start(app: Any, config: TelemetryConfig, span_exporter: Any, metric_reader:
     tracer_provider = TracerProvider(
         sampler=ParentBased(root=TraceIdRatioBased(config.sampler_ratio)),
         resource=resource,
-        shutdown_on_exit=False,  # shutdown() below is the one, bounded, shutdown path
+        shutdown_on_exit=False,
     )
     tracer_provider.add_span_processor(
         BatchSpanProcessor(
@@ -312,7 +278,6 @@ def _start(app: Any, config: TelemetryConfig, span_exporter: Any, metric_reader:
         views=[View(instrument_name="http.server.*", attribute_keys=set(_ALLOWED_HTTP_METRIC_KEYS))],
     )
 
-    # W3C trace context only: no baggage, so nothing a caller attaches is forwarded.
     propagate.set_global_textmap(TraceContextTextMapPropagator())
     FastAPIInstrumentor.instrument_app(
         app,
@@ -327,7 +292,6 @@ def _start(app: Any, config: TelemetryConfig, span_exporter: Any, metric_reader:
         "emithran.engine.stage.duration",
         unit="s",
         description="Duration of a heavy engine stage by stage name and outcome",
-        # Stages run from under a second to the 30-70 s component walk and the 10-minute backend timeout.
         explicit_bucket_boundaries_advisory=[0.1, 0.5, 1, 2.5, 5, 10, 30, 60, 120, 300, 600],
     )
     _state.tracer_provider = tracer_provider
@@ -341,15 +305,7 @@ def _start(app: Any, config: TelemetryConfig, span_exporter: Any, metric_reader:
         _state.atexit_registered = True
 
 
-# ---------------------------------------------------------------------------------------------------------------------
-# Stages
-# ---------------------------------------------------------------------------------------------------------------------
 def stage(name: str, expected: tuple[type[BaseException], ...] = ()) -> ContextManager[Any]:
-    """Span + duration around one heavy stage. `name` must be in STAGES.
-
-    `expected` are exceptions that are a deterministic refusal, not a failure (a rejected upload): they are recorded
-    with outcome "rejected" and still propagate. Off, this is a plain nullcontext: no behaviour added.
-    """
     if name not in STAGES:
         raise ValueError(f"unknown telemetry stage {name!r}")
     if not _state.active:
@@ -363,8 +319,6 @@ def _stage(name: str, expected: tuple[type[BaseException], ...]):
 
     started = time.perf_counter()
     outcome = "ok"
-    # The SDK would otherwise record every exception and mark the span ERROR itself, which would paint an expected
-    # refusal red and record the exception twice. The classification below is the only one.
     with _state.tracer.start_as_current_span(
         f"engine.{name}",
         attributes={"emithran.stage": name},
@@ -389,9 +343,6 @@ def _stage(name: str, expected: tuple[type[BaseException], ...]):
                 pass
 
 
-# ---------------------------------------------------------------------------------------------------------------------
-# Shutdown
-# ---------------------------------------------------------------------------------------------------------------------
 def _teardown_quietly() -> None:
     try:
         if _state.app is not None:
@@ -406,12 +357,11 @@ def _teardown_quietly() -> None:
 
 
 def shutdown(timeout_s: Optional[float] = None) -> None:
-    """Flush and stop, bounded by the shutdown timeout. Idempotent; never raises; a hung collector cannot hold the process."""
     if not _state.active:
         return
     tracer_provider, meter_provider = _state.tracer_provider, _state.meter_provider
     bound = _state.shutdown_timeout_s if timeout_s is None else timeout_s
-    _teardown_quietly()  # stop creating spans first
+    _teardown_quietly()
 
     def flush_and_stop() -> None:
         for provider in (tracer_provider, meter_provider):

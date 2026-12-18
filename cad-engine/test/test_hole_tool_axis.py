@@ -20,7 +20,6 @@ def _box_with(*holes):
 
 
 def test_blind_hole_tool_axis_points_out_of_its_open_end():
-    # Drilled 10 mm down from the top face (z = 20): reachable only from +z.
     blind = BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(20, 25, 10), gp_Dir(0, 0, 1)), 4.0, 11.0).Shape()
     holes = detect_holes(_box_with(blind), BBOX, [0.0, 0.0, 1.0])["simple_hole_candidates"]
     occ = next(h for h in holes if h["variant"] == "blind")
@@ -41,6 +40,5 @@ def test_planar_face_tool_axis_is_the_outward_normal():
     faces = classify_surfaces(shape, set())["planar_face_candidates"]
     for f in faces:
         cx, cy, cz = f["centroid_mm"]
-        # The outward normal points away from the box centre (30, 25, 10).
         n = f["tool_axis"]
         assert (cx - 30) * n[0] + (cy - 25) * n[1] + (cz - 10) * n[2] > 0

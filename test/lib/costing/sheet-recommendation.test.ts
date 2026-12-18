@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
-import { estimateRectPartsPerSheet, recommendSheets } from '@/lib/costing/sheet-recommendation';
+import {
+  estimateRectPartsPerSheet,
+  recommendSheets,
+} from '@/lib/costing/sheet-recommendation';
 
-// Salvagnini L3-30 (bed 3050 x 1525) candidates: standard sheet + library laser sheets that fit.
 const candidates = [
   { widthMm: 1219.2, lengthMm: 2438.4, source: 'Standard sheet' },
   { widthMm: 1524, lengthMm: 3048, source: 'Laser nominal sheet' },
@@ -11,7 +13,6 @@ const candidates = [
 ];
 
 describe('estimateRectPartsPerSheet (laser_cutting_costing_params §6a)', () => {
-  // §6b worked example: 1219 x 2438 sheet -> 47 x 95 = 4465 parts (25 x 25 mm part, 0 kerf/margin).
   it('reproduces the §6b worked example: 1219 x 2438 sheet -> 4465 parts', () => {
     expect(estimateRectPartsPerSheet(1219, 2438, 25.6, 25.6, 0, 0)).toBe(4465);
   });
@@ -45,7 +46,14 @@ describe('recommendSheets', () => {
   });
 
   it('recommends nothing when the part fits no candidate', () => {
-    expect(recommendSheets(candidates, { widthMm: 5000, lengthMm: 5000, areaMm2: 1 }, 2, 2).some((s) => s.recommended)).toBe(false);
+    expect(
+      recommendSheets(
+        candidates,
+        { widthMm: 5000, lengthMm: 5000, areaMm2: 1 },
+        2,
+        2,
+      ).some((s) => s.recommended),
+    ).toBe(false);
   });
 
   it('no candidates -> nothing to show', () => {

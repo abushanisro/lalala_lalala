@@ -1,18 +1,27 @@
 import { describe, expect, it } from 'vitest';
 
-import { calculatorProcessGroups, OTHER_GROUP, processGroupTabs } from '@/lib/calculators/process-group-tabs';
+import {
+  calculatorProcessGroups,
+  OTHER_GROUP,
+  processGroupTabs,
+} from '@/lib/calculators/process-group-tabs';
 
-const calc = (id: string, name: string, processGroups: string[] = [], calcCategory = 'process') => ({ id, name, processGroups, calcCategory });
+const calc = (
+  id: string,
+  name: string,
+  processGroups: string[] = [],
+  calcCategory = 'process',
+) => ({ id, name, processGroups, calcCategory });
 
 describe('the Calculators page tabs, one per process group', () => {
   const calculators = [
     calc('a', 'Machining - Drilling', ['Machining', 'Sheet Metal']),
     calc('b', 'Machining - Milling', ['Machining']),
-    calc('c', 'Machining - Tool life'), // a helper: goes with the other Machining calculators
+    calc('c', 'Machining - Tool life'),
     calc('d', 'Rapid Prototyping - Cleaning', ['Rapid Prototyping']),
     calc('e', 'Rapid Prototyping - Feature cleaning'),
-    calc('f', 'Press Brake Time Calculator', [], 'sheet_metal'), // no mapping, no family: its category's group
-    calc('g', 'Shot Weight Calculator', [], 'tooling'), // nothing to go on: Other
+    calc('f', 'Press Brake Time Calculator', [], 'sheet_metal'),
+    calc('g', 'Shot Weight Calculator', [], 'tooling'),
   ];
   const groups = calculatorProcessGroups(calculators);
 
@@ -26,7 +35,7 @@ describe('the Calculators page tabs, one per process group', () => {
     expect(groups.get('e')).toEqual(['Rapid Prototyping']);
   });
 
-  it('one with neither is under its category\'s group, else Other', () => {
+  it("one with neither is under its category's group, else Other", () => {
     expect(groups.get('f')).toEqual(['Sheet Metal']);
     expect(groups.get('g')).toEqual([OTHER_GROUP]);
   });

@@ -1,9 +1,3 @@
-"""
-The PMI graphics of a STEP (shared/step_pmi_graphics.py): curve sets and glyph triangles, read as geometry.
-
-The statements are the real forms of RMP-00015's 'Width2@Width1(15)' callout, whose tolerance
-("15.00 +/-0.25") exists only as drawn glyph triangles.
-"""
 import pytest
 
 from shared.step_pmi_graphics import read_step_pmi_graphics
@@ -32,9 +26,8 @@ def test_a_callout_is_read_as_its_polylines_and_triangles():
 
 def test_strips_and_fans_become_triangles():
     tri = read_step_pmi_graphics(_text(CALLOUT))["graphics"][0]["triangles"]
-    # two single-triangle strips + a fan of 4 indices (= 2 triangles) = 4 triangles = 36 numbers
     assert len(tri) == 4 * 9
-    assert tri[:9] == [0.0, 0.0, -6.9, 1.0, 0.0, -6.9, 1.0, 1.0, -6.9]  # strip (1,2,3)
+    assert tri[:9] == [0.0, 0.0, -6.9, 1.0, 0.0, -6.9, 1.0, 1.0, -6.9]
 
 
 def test_a_file_that_is_not_in_millimetres_is_reported_not_scaled():
@@ -56,5 +49,5 @@ def test_an_out_of_range_index_is_reported_not_crashing():
 
 def test_each_filled_set_is_reported_with_its_triangle_count_so_characters_can_be_cut_apart():
     g = read_step_pmi_graphics(_text(CALLOUT))["graphics"][0]
-    assert g["glyph_triangle_counts"] == [4]  # one filled set: 2 strip triangles + a 4-index fan (2 triangles)
+    assert g["glyph_triangle_counts"] == [4]
     assert sum(g["glyph_triangle_counts"]) * 9 == len(g["triangles"])

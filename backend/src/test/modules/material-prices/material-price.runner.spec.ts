@@ -9,30 +9,55 @@ const INDICES: PriceIndex[] = [
   { code: 'WB_COPPER', source: 'world_bank_pink_sheet', series: 'Copper' },
   { code: 'BLS_STEEL_MILL', source: 'bls_ppi', series: 'WPU1017' },
 ];
-// Months that are never in the future, whenever the test runs.
 const LAST = '2026-11-01';
 const BEFORE = '2026-10-01';
 
-function setup(options: { due?: boolean; sources?: Partial<Record<PriceSource, Map<string, Observation[]> | Error>>; stored?: Record<string, Observation> } = {}) {
+function setup(
+  options: {
+    due?: boolean;
+    sources?: Partial<Record<PriceSource, Map<string, Observation[]> | Error>>;
+    stored?: Record<string, Observation>;
+  } = {},
+) {
   const saved: Record<string, Observation[]> = {};
   const failures: Record<string, string> = {};
   const store = {
     claim: jest.fn(() => Promise.resolve(options.due ?? true)),
     finish: jest.fn(() => Promise.resolve()),
     indices: jest.fn(() => Promise.resolve(INDICES)),
-    lastStored: jest.fn((code: string) => Promise.resolve(options.stored?.[code] ?? null)),
-    save: jest.fn((code: string, observations: Observation[]) => { saved[code] = observations; return Promise.resolve(); }),
-    failed: jest.fn((code: string, why: string) => { failures[code] = why; return Promise.resolve(); }),
+    lastStored: jest.fn((code: string) =>
+      Promise.resolve(options.stored?.[code] ?? null),
+    ),
+    save: jest.fn((code: string, observations: Observation[]) => {
+      saved[code] = observations;
+      return Promise.resolve();
+    }),
+    failed: jest.fn((code: string, why: string) => {
+      failures[code] = why;
+      return Promise.resolve();
+    }),
     apply: jest.fn(() => Promise.resolve(7)),
   };
-  const sources: Partial<Record<PriceSource, Map<string, Observation[]> | Error>> = options.sources ?? {
-    world_bank_pink_sheet: new Map([['Aluminum', [{ period: BEFORE, value: 3061 }, { period: LAST, value: 3093 }]], ['Copper', [{ period: LAST, value: 13109 }]]]),
-    bls_ppi: new Map([['WPU1017', [{ period: BEFORE, value: 399.645 }]]]),
-  };
+  const sources: Partial<Record<PriceSource, Map<string, Observation[]> | Error>> =
+    options.sources ?? {
+      world_bank_pink_sheet: new Map([
+        [
+          'Aluminum',
+          [
+            { period: BEFORE, value: 3061 },
+            { period: LAST, value: 3093 },
+          ],
+        ],
+        ['Copper', [{ period: LAST, value: 13109 }]],
+      ]),
+      bls_ppi: new Map([['WPU1017', [{ period: BEFORE, value: 399.645 }]]]),
+    };
   const reader = {
     read: jest.fn((source: PriceSource) => {
       const answer = sources[source];
-      return !answer || answer instanceof Error ? Promise.reject(answer ?? new Error('no answer')) : Promise.resolve(answer);
+      return !answer || answer instanceof Error
+        ? Promise.reject(answer ?? new Error('no answer'))
+        : Promise.resolve(answer);
     }),
   };
   const runner = new MaterialPriceRunner(store as never, reader as never);
@@ -40,7 +65,9 @@ function setup(options: { due?: boolean; sources?: Partial<Record<PriceSource, M
 }
 
 describe('MaterialPriceRunner', () => {
-  afterEach(() => { delete process.env.MATERIAL_PRICE_RUNNER; });
+  afterEach(() => {
+    delete process.env.MATERIAL_PRICE_RUNNER;
+  });
 
   it('does nothing when no refresh is due or another instance has the turn', async () => {
     const { runner, store, reader } = setup({ due: false });
@@ -54,9 +81,16 @@ describe('MaterialPriceRunner', () => {
     const { runner, store, reader, saved } = setup();
     await runner.tick();
     expect(reader.read).toHaveBeenCalledTimes(2);
-    expect(reader.read).toHaveBeenCalledWith('world_bank_pink_sheet', ['Aluminum', 'Copper']);
+    expect(reader.read).toHaveBeenCalledWith('world_bank_pink_sheet', [
+      'Aluminum',
+      'Copper',
+    ]);
     expect(reader.read).toHaveBeenCalledWith('bls_ppi', ['WPU1017']);
-    expect(Object.keys(saved).sort()).toEqual(['BLS_STEEL_MILL', 'WB_ALUMINIUM', 'WB_COPPER']);
+    expect(Object.keys(saved).sort()).toEqual([
+      'BLS_STEEL_MILL',
+      'WB_ALUMINIUM',
+      'WB_COPPER',
+    ]);
     expect(saved.WB_ALUMINIUM).toHaveLength(2);
     expect(store.apply).toHaveBeenCalledTimes(1);
     expect(store.finish).toHaveBeenCalledWith(true, '3 indices read, 7 prices changed');
@@ -64,19 +98,29 @@ describe('MaterialPriceRunner', () => {
 
   it('a source that is down takes only its own indices with it: the rest is stored, the catalog is still priced, and the turn comes round sooner', async () => {
     const { runner, store, saved, failures } = setup({
-      sources: { world_bank_pink_sheet: new Error('timeout of 60000ms exceeded'), bls_ppi: new Map([['WPU1017', [{ period: BEFORE, value: 399.645 }]]]) },
+      sources: {
+        world_bank_pink_sheet: new Error('timeout of 60000ms exceeded'),
+        bls_ppi: new Map([['WPU1017', [{ period: BEFORE, value: 399.645 }]]]),
+      },
     });
     await runner.tick();
     expect(Object.keys(saved)).toEqual(['BLS_STEEL_MILL']);
-    expect(failures).toEqual({ WB_ALUMINIUM: 'timeout of 60000ms exceeded', WB_COPPER: 'timeout of 60000ms exceeded' });
+    expect(failures).toEqual({
+      WB_ALUMINIUM: 'timeout of 60000ms exceeded',
+      WB_COPPER: 'timeout of 60000ms exceeded',
+    });
     expect(store.apply).toHaveBeenCalledTimes(1);
-    expect(store.finish).toHaveBeenCalledWith(false, expect.stringContaining('not read: WB_ALUMINIUM (timeout of 60000ms exceeded); WB_COPPER'));
+    expect(store.finish).toHaveBeenCalledWith(
+      false,
+      expect.stringContaining(
+        'not read: WB_ALUMINIUM (timeout of 60000ms exceeded); WB_COPPER',
+      ),
+    );
   });
 
   it('does not store a series that fails its check, and says which and why', async () => {
     const { runner, store, saved, failures } = setup({
       sources: {
-        // Copper's column read where aluminium's was stored: more than a month's move from what is on file.
         world_bank_pink_sheet: new Map([['Aluminum', [{ period: LAST, value: 13109 }]]]),
         bls_ppi: new Map([['WPU1017', [{ period: BEFORE, value: 399.645 }]]]),
       },
@@ -92,9 +136,14 @@ describe('MaterialPriceRunner', () => {
 
   it('closes the turn as failed when the database cannot price, and never throws out of a tick', async () => {
     const { runner, store } = setup();
-    store.apply.mockRejectedValueOnce(new Error('could not price the materials from the indices: timeout'));
+    store.apply.mockRejectedValueOnce(
+      new Error('could not price the materials from the indices: timeout'),
+    );
     await expect(runner.tick()).resolves.toBeUndefined();
-    expect(store.finish).toHaveBeenCalledWith(false, 'stopped: could not price the materials from the indices: timeout');
+    expect(store.finish).toHaveBeenCalledWith(
+      false,
+      'stopped: could not price the materials from the indices: timeout',
+    );
   });
 
   it('is single-flight: a tick that finds one running does nothing', async () => {

@@ -1,29 +1,3 @@
-"""
-Cores of a cast part: the regions of air no die half can reach by a straight
-pull, measured from the solid itself.
-
-Method: cast lines parallel to the pull axis through a regular grid on the
-parting plane. Along one line the solid is a run of [entry, exit] intervals;
-the air BETWEEN two solid intervals has solid on both sides along the pull,
-so neither die half (they move only along the pull axis) can form it -- it
-needs a core (a sand core in gravity die casting, a slide or core pin in a
-pressure die). Air before the first or after the last interval is open to a
-die half and is not a core. Trapped segments in neighbouring grid columns
-whose spans along the pull overlap belong to the same core (union-find), so
-each core is one connected region.
-
-Per core: volume (sum of segment length x cell area), box (extent along the
-two grid axes and along the pull) and outer area. The area is the boundary of
-the column model: the two caps of every segment plus the side walls not
-shared with a neighbouring segment -- exact for faces parallel or normal to
-the pull, a staircase over-estimate for oblique ones (reported as such).
-
-Grid resolution: memory/Die Casting/Die casting_variables.csv voxelCount
-(100000, "an approximation of the number of voxels in the part bounding box")
--- the cell edge is chosen so the part box holds that many cells. A line that
-grazes an edge or a tangent face can report an odd number of crossings; such
-columns are skipped and counted, never guessed.
-"""
 from __future__ import annotations
 
 import math
@@ -32,10 +6,7 @@ from typing import Any, Dict, List, Sequence, Tuple
 from shared import analysis_progress
 from shared.casting_geometry import _ensure_mesh, _face_triangles, _faces, _plane_basis, _dot
 
-# memory/Die Casting/Die casting_variables.csv: voxelCount = 100000.
 VOXEL_COUNT = 100_000
-# Crossings closer than this along a line are one crossing (a line through a
-# shared edge reports it once per face).
 _SAME_HIT_MM = 1e-6
 
 
@@ -60,7 +31,6 @@ def trapped_cores(shape: Any, pull_axis: Sequence[float], voxel_count: int = VOX
     n = tuple(float(x) / n_len for x in pull_axis)
     u, v = _plane_basis(n)
 
-    # Part extent in the (u, v, n) frame, from the mesh.
     _ensure_mesh(shape, linear_deflection)
     lo = [math.inf] * 3
     hi = [-math.inf] * 3
@@ -85,7 +55,6 @@ def trapped_cores(shape: Any, pull_axis: Sequence[float], voxel_count: int = VOX
     margin = 1.0
     length = span[2] + 2 * margin
 
-    # Trapped segments per column: (i, j, start, end) along n, absolute.
     segments: List[Tuple[int, int, float, float]] = []
     by_column: Dict[Tuple[int, int], List[int]] = {}
     skipped = 0
@@ -99,15 +68,12 @@ def trapped_cores(shape: Any, pull_axis: Sequence[float], voxel_count: int = VOX
             if len(ts) % 2 == 1:
                 skipped += 1
                 continue
-            # Solid intervals are [ts[0], ts[1]], [ts[2], ts[3]], ...; the air
-            # between consecutive intervals is trapped.
             for k in range(1, len(ts) - 1, 2):
                 a, b = start_n + ts[k], start_n + ts[k + 1]
                 if b - a > _SAME_HIT_MM:
                     by_column.setdefault((i, j), []).append(len(segments))
                     segments.append((i, j, a, b))
 
-    # Union-find over segments overlapping along n in 4-neighbouring columns.
     parent = list(range(len(segments)))
 
     def find(x: int) -> int:

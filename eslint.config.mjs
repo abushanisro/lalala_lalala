@@ -1,89 +1,57 @@
-// eslint.config.mjs
+import js from '@eslint/js';
+import tseslint from 'typescript-eslint';
 
-import js from "@eslint/js";
-import tseslint from "typescript-eslint";
+import nextPlugin from '@next/eslint-plugin-next';
 
-import nextPlugin from "@next/eslint-plugin-next";
+import importPlugin from 'eslint-plugin-import';
+import unusedImports from 'eslint-plugin-unused-imports';
+import reactHooks from 'eslint-plugin-react-hooks';
+import jsxA11y from 'eslint-plugin-jsx-a11y';
 
-import importPlugin from "eslint-plugin-import";
-import unusedImports from "eslint-plugin-unused-imports";
-import reactHooks from "eslint-plugin-react-hooks";
-import jsxA11y from "eslint-plugin-jsx-a11y";
-
-import globals from "globals";
-import prettier from "eslint-config-prettier";
+import globals from 'globals';
+import prettier from 'eslint-config-prettier';
 
 export default tseslint.config(
-  /**
-   * ==========================================
-   * GLOBAL IGNORES
-   * 
-   *
-   * ==========================================
-   */
   {
     ignores: [
-      // Build output at any depth: "dist/**" alone missed backend/dist, ~2,000 compiled files that ran lint out of memory.
-      "**/.next/**",
-      "**/out/**",
-      "**/build/**",
-      "**/dist/**",
-      "**/coverage/**",
-      "node_modules/**",
+      '**/.next/**',
+      '**/out/**',
+      '**/build/**',
+      '**/dist/**',
+      '**/coverage/**',
+      'node_modules/**',
 
-      "*.config.js",
-      "*.config.mjs",
+      '*.config.js',
+      '*.config.mjs',
 
-      "**/*.generated.*",
-      "**/generated/**",
+      '**/*.generated.*',
+      '**/generated/**',
 
-      // Playwright output (generated)
-      "e2e/report/**",
-      "test-results/**",
+      'e2e/report/**',
+      'test-results/**',
 
-      // Agent worktrees are full copies of the repository: linting them crashed `npm run lint` (QA BUG-05).
-      ".claude/**",
+      '.claude/**',
     ],
   },
 
-  /**
-   * ==========================================
-   * BASE JS
-   * ==========================================
-   */
   js.configs.recommended,
 
-  /**
-   * ==========================================
-   * TYPESCRIPT
-   * ==========================================
-   */
   ...tseslint.configs.strictTypeChecked,
   ...tseslint.configs.stylisticTypeChecked,
 
-  /**
-   * ==========================================
-   * NEXT.JS
-   * ==========================================
-   */
   {
     plugins: {
-      "@next/next": nextPlugin,
+      '@next/next': nextPlugin,
     },
 
     rules: {
       ...nextPlugin.configs.recommended.rules,
-      ...nextPlugin.configs["core-web-vitals"].rules,
+      ...nextPlugin.configs['core-web-vitals'].rules,
     },
   },
 
-  /**
-   * ==========================================
-   * APP CONFIG
-   * ==========================================
-   */
   {
-    files: ["**/*.{ts,tsx,js,jsx,mts,cts}"],
+    files: ['**/*.{ts,tsx,js,jsx,mts,cts}'],
 
     languageOptions: {
       parser: tseslint.parser,
@@ -100,196 +68,147 @@ export default tseslint.config(
     },
 
     plugins: {
-      "@typescript-eslint": tseslint.plugin,
+      '@typescript-eslint': tseslint.plugin,
 
       import: importPlugin,
 
-      "unused-imports": unusedImports,
+      'unused-imports': unusedImports,
 
-      "react-hooks": reactHooks,
+      'react-hooks': reactHooks,
 
-      "jsx-a11y": jsxA11y,
+      'jsx-a11y': jsxA11y,
     },
 
     settings: {
       react: {
-        version: "detect",
+        version: 'detect',
       },
 
-      "import/resolver": {
+      'import/resolver': {
         typescript: true,
       },
     },
 
     rules: {
-      /**
-       * ======================================
-       * UNUSED IMPORTS
-       * ======================================
-       */
+      '@typescript-eslint/no-unused-vars': 'off',
 
-      "@typescript-eslint/no-unused-vars": "off",
+      'unused-imports/no-unused-imports': 'error',
 
-      "unused-imports/no-unused-imports": "error",
-
-      "unused-imports/no-unused-vars": [
-        "warn",
+      'unused-imports/no-unused-vars': [
+        'warn',
         {
-          vars: "all",
-          varsIgnorePattern: "^_",
+          vars: 'all',
+          varsIgnorePattern: '^_',
 
-          args: "after-used",
-          argsIgnorePattern: "^_",
+          args: 'after-used',
+          argsIgnorePattern: '^_',
 
           ignoreRestSiblings: true,
         },
       ],
 
-      /**
-       * ======================================
-       * TYPESCRIPT
-       * ======================================
-       */
+      '@typescript-eslint/no-explicit-any': 'warn',
 
-      "@typescript-eslint/no-explicit-any": "warn",
-
-      "@typescript-eslint/consistent-type-imports": [
-        "error",
+      '@typescript-eslint/consistent-type-imports': [
+        'error',
         {
-          prefer: "type-imports",
-          fixStyle: "inline-type-imports",
+          prefer: 'type-imports',
+          fixStyle: 'inline-type-imports',
         },
       ],
 
-      "@typescript-eslint/no-floating-promises": "error",
-      // Numbers in template strings are safe (`${n} mm`); undefined/null/objects stay errors.
-      "@typescript-eslint/restrict-template-expressions": ["error", {
-        allowNumber: true, allowAny: false, allowBoolean: false, allowNullish: false, allowRegExp: false, allowNever: false,
-      }],
-
-      "@typescript-eslint/await-thenable": "error",
-
-      "@typescript-eslint/prefer-nullish-coalescing": "error",
-
-      "@typescript-eslint/prefer-optional-chain": "error",
-
-      "@typescript-eslint/consistent-type-definitions": [
-        "error",
-        "interface",
+      '@typescript-eslint/no-floating-promises': 'error',
+      '@typescript-eslint/restrict-template-expressions': [
+        'error',
+        {
+          allowNumber: true,
+          allowAny: false,
+          allowBoolean: false,
+          allowNullish: false,
+          allowRegExp: false,
+          allowNever: false,
+        },
       ],
 
-      /**
-       * ======================================
-       * REACT
-       * ======================================
-       */
+      '@typescript-eslint/await-thenable': 'error',
 
-      "react-hooks/rules-of-hooks": "error",
+      '@typescript-eslint/prefer-nullish-coalescing': 'error',
 
-      "react-hooks/exhaustive-deps": "warn",
+      '@typescript-eslint/prefer-optional-chain': 'error',
 
-      /**
-       * ======================================
-       * IMPORTS
-       * ======================================
-       */
+      '@typescript-eslint/consistent-type-definitions': ['error', 'interface'],
 
-      "import/order": [
-        "error",
+      'react-hooks/rules-of-hooks': 'error',
+
+      'react-hooks/exhaustive-deps': 'warn',
+
+      'import/order': [
+        'error',
         {
           groups: [
-            "builtin",
-            "external",
-            "internal",
-            ["parent", "sibling", "index"],
-            "type",
+            'builtin',
+            'external',
+            'internal',
+            ['parent', 'sibling', 'index'],
+            'type',
           ],
 
           pathGroups: [
             {
-              pattern: "@/**",
-              group: "internal",
+              pattern: '@/**',
+              group: 'internal',
             },
           ],
 
           alphabetize: {
-            order: "asc",
+            order: 'asc',
             caseInsensitive: true,
           },
 
-          "newlines-between": "always",
+          'newlines-between': 'always',
         },
       ],
 
-      "import/no-duplicates": "error",
+      'import/no-duplicates': 'error',
 
-      "import/newline-after-import": [
-        "error",
+      'import/newline-after-import': [
+        'error',
         {
           count: 1,
         },
       ],
 
-      /**
-       * ======================================
-       * ACCESSIBILITY
-       * ======================================
-       */
+      'jsx-a11y/alt-text': 'warn',
 
-      "jsx-a11y/alt-text": "warn",
+      'jsx-a11y/anchor-is-valid': 'error',
 
-      "jsx-a11y/anchor-is-valid": "error",
+      eqeqeq: ['error', 'always', { null: 'ignore' }],
 
-      /**
-       * ======================================
-       * GENERAL
-       * ======================================
-       */
+      curly: ['error', 'all'],
 
-      // `x == null` is the idiomatic null-or-undefined check; every other loose comparison stays banned.
-      eqeqeq: ["error", "always", { null: "ignore" }],
+      'no-console':
+        process.env.NODE_ENV === 'production'
+          ? ['warn', { allow: ['warn', 'error'] }]
+          : 'off',
 
-      curly: ["error", "all"],
+      'no-debugger': process.env.NODE_ENV === 'production' ? 'error' : 'warn',
 
-      "no-console":
-        process.env.NODE_ENV === "production"
-          ? ["warn", { allow: ["warn", "error"] }]
-          : "off",
+      'prefer-const': 'error',
 
-      "no-debugger":
-        process.env.NODE_ENV === "production"
-          ? "error"
-          : "warn",
+      'object-shorthand': ['error', 'always'],
 
-      "prefer-const": "error",
+      'prefer-template': 'error',
 
-      "object-shorthand": ["error", "always"],
+      'arrow-body-style': ['error', 'as-needed'],
 
-      "prefer-template": "error",
+      '@next/next/no-img-element': 'warn',
 
-      "arrow-body-style": ["error", "as-needed"],
-
-      /**
-       * ======================================
-       * NEXT.JS 16
-       * ======================================
-       */
-
-      "@next/next/no-img-element": "warn",
-
-      "@next/next/no-html-link-for-pages": "off",
+      '@next/next/no-html-link-for-pages': 'off',
     },
   },
 
-  /**
-   * ==========================================
-   * PLAIN SCRIPTS (.mjs / .cjs)
-   * ==========================================
-   * These are outside the TypeScript project, so the typed rules above have no type information for them and ESLint
-   * stopped with "You have used a rule which requires type information" (QA BUG-05). They keep the untyped rules.
-   */
   {
-    files: ["**/*.{mjs,cjs}"],
+    files: ['**/*.{mjs,cjs}'],
     ...tseslint.configs.disableTypeChecked,
     languageOptions: {
       ...tseslint.configs.disableTypeChecked.languageOptions,
@@ -299,16 +218,10 @@ export default tseslint.config(
     },
   },
   {
-    // require() is how a CommonJS file imports.
-    files: ["**/*.cjs"],
-    languageOptions: { sourceType: "commonjs" },
-    rules: { "@typescript-eslint/no-require-imports": "off" },
+    files: ['**/*.cjs'],
+    languageOptions: { sourceType: 'commonjs' },
+    rules: { '@typescript-eslint/no-require-imports': 'off' },
   },
 
-  /**
-   * ==========================================
-   * PRETTIER
-   * ==========================================
-   */
-  prettier
+  prettier,
 );

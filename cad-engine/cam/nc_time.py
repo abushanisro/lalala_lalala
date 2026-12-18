@@ -1,11 +1,3 @@
-"""
-An NC program's machining time on one machine: in total, by operation and by tool, split into cutting, rapid, the travel to the
-tool-change position and back (retract), tool change, table turn, dwell and spindle starts, each counted once, with the CAM system's
-own estimate (length over programmed feed, rapids at their rate) beside it.
-
-A part's time is then known two ways: the costing calculators' (the workbook's formulas on the CAD features) and this one (the program
-that will cut it). The result says what it assumed, what it could not read, and whether its time is complete.
-"""
 from __future__ import annotations
 
 from dataclasses import asdict
@@ -14,15 +6,7 @@ from typing import Any, Dict, Iterator, List, Optional, Tuple
 from cam.gcode import Event, Move, Program, UNREAD_MOTION, parse
 from cam.motion import MachineLimits, time_feed_chain, time_rapid, time_to_change_position
 
-VERSION = "nc-time-7"  # 2: a G96 move that changes the diameter is timed at every radius (gcode.py CSS_PIECE_MM)
-# 3: an M6 that calls the tool already in the spindle takes no tool change time
-# 4: each operation states the feed and the spindle speed it cuts most of its length at (feed_mm_min, rpm)
-# 5: a work-plane call inside a program (G68.2 + G53.1) is read: the table's turn takes the machine's index time (index_s, and
-#    counts.table_turns), and the moves after it are in that plane
-# 6: a mill's travel between the part and its tool-change position is timed (retract_s): up at a G28, a G53 or a tool change, down
-#    at the first Z move after it, each the machine's change_travel_mm at its Z rapid. It was read as no move at all.
-# 7: a wire EDM's program is read (kind "wire"): each slot an operation, the wire's threading (M60) at the machine's threading time
-#    (thread_s), its own figure in every result. A mill's and a lathe's times are as they were.
+VERSION = "nc-time-7"
 
 
 def _bucket() -> Dict[str, float]:
@@ -31,11 +15,6 @@ def _bucket() -> Dict[str, float]:
 
 
 def timed_steps(prog: Program, m: MachineLimits) -> Iterator[Tuple[object, float, float]]:
-    """
-    Every step of the program in order with its seconds on the machine and the CAM-style seconds (length over programmed feed): a move,
-    a tool change, a dwell, a spindle start. A feed move with no feed rate is given (step, -1, 0): it is not timed. Feed moves are timed
-    as one chain with look-ahead, so they are given when the chain ends.
-    """
     chain: List[Move] = []
 
     def flush() -> Iterator[Tuple[object, float, float]]:
@@ -60,18 +39,14 @@ def timed_steps(prog: Program, m: MachineLimits) -> Iterator[Tuple[object, float
             if step.kind == "tool_change":
                 yield step, m.tool_change_s, m.tool_change_s
             elif step.kind in ("to_change", "from_change"):
-                # The spindle's way up to the tool-change position, or back down: the machine's own distance (a program states none,
-                # and a CAM screen's length over feed has none).
                 yield step, time_to_change_position(m), 0.0
             elif step.kind == "index":
-                # The table's turn to another work plane: the machine's own index time (a CAM screen's length over feed has none).
                 yield step, m.index_s, 0.0
             elif step.kind == "dwell":
                 yield step, step.seconds, step.seconds
             elif step.kind == "spindle_start":
                 yield step, m.spindle_start_s, 0.0
             elif step.kind == "thread":
-                # A wire EDM threads its wire in the machine's own time: a program states none.
                 yield step, m.thread_s, m.thread_s
             else:
                 yield step, 0.0, 0.0
@@ -79,7 +54,6 @@ def timed_steps(prog: Program, m: MachineLimits) -> Iterator[Tuple[object, float
 
 
 def time_program(prog: Program, m: MachineLimits) -> Dict[str, Any]:
-    """The program's time on the machine, from its parsed motion."""
     total = _bucket()
     per_op: Dict[int, Dict[str, float]] = {}
 
@@ -87,7 +61,6 @@ def time_program(prog: Program, m: MachineLimits) -> Dict[str, Any]:
         total[key] += value
         per_op.setdefault(op, _bucket())[key] += value
 
-    # Per operation, the cut length at each programmed feed and each spindle speed: what it mostly cuts at.
     at_feed: Dict[int, Dict[float, float]] = {}
     at_rpm: Dict[int, Dict[float, float]] = {}
     no_feed = 0
@@ -120,7 +93,6 @@ def time_program(prog: Program, m: MachineLimits) -> Dict[str, Any]:
         return out
 
     def most(lengths: Optional[Dict[float, float]]) -> Optional[float]:
-        """The value the most length is cut at (the higher of two that tie), None for none."""
         return max(lengths.items(), key=lambda kv: (round(kv[1], 6), kv[0]))[0] if lengths else None
 
     operations = []
@@ -166,16 +138,11 @@ def time_program(prog: Program, m: MachineLimits) -> Dict[str, Any]:
 
 def nc_program_time(text: str, machine: MachineLimits, kind: str = "mill", peck_clearance_mm: float = 0.5,
                     tapping_reverse_s: float = 0.0, spindle_limit_rpm: Optional[float] = None) -> Dict[str, Any]:
-    """Read and time an NC program (see gcode.parse for what is read; `spindle_limit_rpm`, the machine's top spindle speed)."""
     return time_program(parse(text, kind, peck_clearance_mm, tapping_reverse_s, spindle_limit_rpm), machine)
 
 
 def nc_program_times(text: str, machines: List[Tuple[str, MachineLimits, Optional[float]]], kind: str = "mill",
                      peck_clearance_mm: float = 0.5, tapping_reverse_s: float = 0.0) -> Dict[str, Dict[str, Any]]:
-    """
-    One NC program timed on several machines, by key: (key, the machine's dynamics, its top spindle speed or None). The program is read
-    once for each top spindle speed among them (the speed changes the feeds it is read with, gcode.parse), then timed on each machine.
-    """
     read: Dict[Optional[float], Program] = {}
     out: Dict[str, Dict[str, Any]] = {}
     for key, limits, rpm in machines:

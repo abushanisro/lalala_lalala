@@ -16,10 +16,6 @@ interface RfqStatusBadgeProps {
   className?: string;
 }
 
-/**
- * Presentation-only status pill for RFQ lists and tables: a coloured dot and
- * tint per tone. Callers keep deciding the tone and the label from their data.
- */
 export function RfqStatusBadge({ tone, children, className }: RfqStatusBadgeProps) {
   return (
     <span

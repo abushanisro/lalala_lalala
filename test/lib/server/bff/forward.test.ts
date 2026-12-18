@@ -1,6 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { clientAddressHeaders, forwardRequest, forwardSecretProblem, upstreamUrl } from '@/lib/server/bff/forward';
+import {
+  clientAddressHeaders,
+  forwardRequest,
+  forwardSecretProblem,
+  upstreamUrl,
+} from '@/lib/server/bff/forward';
 
 const API = 'http://api.internal:4000/api/v1';
 
@@ -12,14 +17,16 @@ describe('upstreamUrl', () => {
   });
 
   it('re-encodes each segment, so a decoded value stays inside its segment', () => {
-    expect(upstreamUrl(['files', 'a b?c#d'], '', API)?.pathname).toBe('/api/v1/files/a%20b%3Fc%23d');
+    expect(upstreamUrl(['files', 'a b?c#d'], '', API)?.pathname).toBe(
+      '/api/v1/files/a%20b%3Fc%23d',
+    );
   });
 
   it.each([
     [['..', 'admin']],
     [['projects', '.']],
     [['projects', '']],
-    [['a/b']], // an encoded slash arrives decoded inside one segment
+    [['a/b']],
     [['a\\b']],
     [[]],
   ])('refuses %j, which could leave the API path', (path) => {
@@ -70,7 +77,6 @@ describe('forwardRequest', () => {
     expect(headers.get('cookie')).toBeNull();
     expect(headers.get('x-user-id')).toBeNull();
     expect(headers.get('x-organization-id')).toBe('org-1');
-    // what an AI call is spent on (lib/ai/subject.ts): the API records it with the call
     expect(headers.get('x-ai-chat-id')).toBe('chat-1');
     expect(headers.get('x-ai-bom-id')).toBe('bom-1');
     expect(headers.get('x-request-id')).toBe('req-1');
@@ -79,7 +85,12 @@ describe('forwardRequest', () => {
 
   it('streams the request body and does not follow redirects', async () => {
     const { fetcher, sent } = capture(new Response('{}'));
-    await forwardRequest(browserRequest({ method: 'POST', body: '{"name":"x"}' }), url, 't', fetcher);
+    await forwardRequest(
+      browserRequest({ method: 'POST', body: '{"name":"x"}' }),
+      url,
+      't',
+      fetcher,
+    );
 
     const { init } = sent();
     expect(init.method).toBe('POST');
@@ -88,7 +99,12 @@ describe('forwardRequest', () => {
   });
 
   it('returns an upstream redirect as it is', async () => {
-    const { fetcher } = capture(new Response(null, { status: 302, headers: { location: 'https://elsewhere.example' } }));
+    const { fetcher } = capture(
+      new Response(null, {
+        status: 302,
+        headers: { location: 'https://elsewhere.example' },
+      }),
+    );
     const res = await forwardRequest(browserRequest(), url, 't', fetcher);
     expect(res.status).toBe(302);
     expect(res.headers.get('location')).toBe('https://elsewhere.example');
@@ -111,7 +127,9 @@ describe('forwardRequest', () => {
         };
       },
     });
-    const { fetcher } = capture(new Response(stream, { headers: { 'content-type': 'text/event-stream' } }));
+    const { fetcher } = capture(
+      new Response(stream, { headers: { 'content-type': 'text/event-stream' } }),
+    );
     const res = await forwardRequest(browserRequest(), url, 't', fetcher);
 
     if (!res.body) throw new Error('expected a streamed body');
@@ -124,7 +142,13 @@ describe('forwardRequest', () => {
 
   it('drops upstream cookies and encoding headers that no longer match the decoded body', async () => {
     const { fetcher } = capture(
-      new Response('{}', { headers: { 'set-cookie': 'a=b', 'content-encoding': 'gzip', 'x-request-id': 'req-1' } }),
+      new Response('{}', {
+        headers: {
+          'set-cookie': 'a=b',
+          'content-encoding': 'gzip',
+          'x-request-id': 'req-1',
+        },
+      }),
     );
     const res = await forwardRequest(browserRequest(), url, 't', fetcher);
     expect(res.headers.get('set-cookie')).toBeNull();
@@ -134,20 +158,28 @@ describe('forwardRequest', () => {
 
   it('answers 204 without a body', async () => {
     const { fetcher } = capture(new Response(null, { status: 204 }));
-    const res = await forwardRequest(browserRequest({ method: 'DELETE' }), url, 't', fetcher);
+    const res = await forwardRequest(
+      browserRequest({ method: 'DELETE' }),
+      url,
+      't',
+      fetcher,
+    );
     expect(res.status).toBe(204);
   });
 
   it('refuses a body declared larger than the limit with 413, without calling the API', async () => {
     const { fetcher } = capture(new Response('{}'));
-    const req = new Request('https://app.example.com/api/v1/files', { method: 'POST', body: 'x', headers: { 'content-length': '100' } });
+    const req = new Request('https://app.example.com/api/v1/files', {
+      method: 'POST',
+      body: 'x',
+      headers: { 'content-length': '100' },
+    });
     const res = await forwardRequest(req, url, 't', fetcher, 10);
     expect(res.status).toBe(413);
     expect(fetcher).not.toHaveBeenCalled();
   });
 
   it('answers 413 when a chunked body passes the limit while streaming, instead of sending it truncated', async () => {
-    // The fetcher reads the body as the API would; the cap errors the stream once it passes the limit.
     const fetcher = vi.fn<typeof fetch>(async (_url, init) => {
       await new Response(init?.body).arrayBuffer();
       return new Response('{}');
@@ -158,7 +190,11 @@ describe('forwardRequest', () => {
         controller.close();
       },
     });
-    const req = new Request('https://app.example.com/api/v1/files', { method: 'POST', body: stream, duplex: 'half' } as RequestInit & { duplex: 'half' });
+    const req = new Request('https://app.example.com/api/v1/files', {
+      method: 'POST',
+      body: stream,
+      duplex: 'half',
+    } as RequestInit & { duplex: 'half' });
     const res = await forwardRequest(req, url, 't', fetcher, 25);
     expect(res.status).toBe(413);
   });
@@ -167,19 +203,28 @@ describe('forwardRequest', () => {
 describe('the client address forwarded to the API', () => {
   const SECRET = 'a-shared-secret-of-at-least-32-characters';
   const fromCloudflare = (ip: string, extra: Record<string, string> = {}) =>
-    new Request('https://app.example.com/api/v1/projects', { headers: { 'cf-connecting-ip': ip, ...extra } });
+    new Request('https://app.example.com/api/v1/projects', {
+      headers: { 'cf-connecting-ip': ip, ...extra },
+    });
 
   it('signs the Cloudflare address with the secret the API shares (same vector as backend client-ip.spec.ts)', () => {
-    expect(clientAddressHeaders(fromCloudflare('203.0.113.7'), SECRET, 1_800_000_000)).toEqual({
+    expect(
+      clientAddressHeaders(fromCloudflare('203.0.113.7'), SECRET, 1_800_000_000),
+    ).toEqual({
       'x-emithran-client-ip': '203.0.113.7',
-      'x-emithran-client-ip-signature': '1800000000.d8520f7e2398d5c93fea926eb6d44339f2b30d7caeabf60e25dfabc5fce79401',
+      'x-emithran-client-ip-signature':
+        '1800000000.d8520f7e2398d5c93fea926eb6d44339f2b30d7caeabf60e25dfabc5fce79401',
     });
   });
 
   it('sends nothing without a secret, without an address, or with something that is not an address', () => {
     expect(clientAddressHeaders(fromCloudflare('203.0.113.7'), undefined, 1)).toEqual({});
-    expect(clientAddressHeaders(new Request('https://app.example.com/'), SECRET, 1)).toEqual({});
-    expect(clientAddressHeaders(fromCloudflare('1.2.3.4, 5.6.7.8'), SECRET, 1)).toEqual({});
+    expect(
+      clientAddressHeaders(new Request('https://app.example.com/'), SECRET, 1),
+    ).toEqual({});
+    expect(clientAddressHeaders(fromCloudflare('1.2.3.4, 5.6.7.8'), SECRET, 1)).toEqual(
+      {},
+    );
   });
 
   it('forwards the signed address, and never a client-supplied one', async () => {
@@ -196,9 +241,15 @@ describe('the client address forwarded to the API', () => {
   });
 
   it('is required in production', () => {
-    expect(forwardSecretProblem({ NODE_ENV: 'production' })).toMatch(/BFF_FORWARD_SECRET/);
-    expect(forwardSecretProblem({ NODE_ENV: 'production', BFF_FORWARD_SECRET: 'short' })).toMatch(/BFF_FORWARD_SECRET/);
-    expect(forwardSecretProblem({ NODE_ENV: 'production', BFF_FORWARD_SECRET: SECRET })).toBeNull();
+    expect(forwardSecretProblem({ NODE_ENV: 'production' })).toMatch(
+      /BFF_FORWARD_SECRET/,
+    );
+    expect(
+      forwardSecretProblem({ NODE_ENV: 'production', BFF_FORWARD_SECRET: 'short' }),
+    ).toMatch(/BFF_FORWARD_SECRET/);
+    expect(
+      forwardSecretProblem({ NODE_ENV: 'production', BFF_FORWARD_SECRET: SECRET }),
+    ).toBeNull();
     expect(forwardSecretProblem({ NODE_ENV: 'development' })).toBeNull();
   });
 });

@@ -1,11 +1,11 @@
-"use client";
+'use client';
 
-import { useQueryClient, useMutation } from "@tanstack/react-query";
-import { useRouter } from "next/navigation";
-import { useState, useMemo } from "react";
-import { toast } from "sonner";
+import { useQueryClient, useMutation } from '@tanstack/react-query';
+import { useRouter } from 'next/navigation';
+import { useState, useMemo } from 'react';
+import { toast } from 'sonner';
 
-import { Button } from "@/components/ui/button";
+import { Button } from '@/components/ui/button';
 import {
   Dialog,
   DialogContent,
@@ -13,16 +13,23 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+} from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
 import { Mark } from '@/components/ui/status-mark';
-import { useCreateRfq } from "@/lib/api/hooks/useRfq";
-import { useCreateSupplierNomination, supplierNominationKeys } from "@/lib/api/hooks/useSupplierNominations";
-import { useVendorMatch, type RankedVendor, type RankedProcessGroup } from "@/lib/api/hooks/useVendors";
-import { createSupplierEvaluationGroup } from "@/lib/api/supplier-evaluation-groups";
-import { NominationType } from "@/lib/api/supplier-nominations";
-import { cn } from "@/lib/utils";
+import { useCreateRfq } from '@/lib/api/hooks/useRfq';
+import {
+  useCreateSupplierNomination,
+  supplierNominationKeys,
+} from '@/lib/api/hooks/useSupplierNominations';
+import {
+  useVendorMatch,
+  type RankedVendor,
+  type RankedProcessGroup,
+} from '@/lib/api/hooks/useVendors';
+import { createSupplierEvaluationGroup } from '@/lib/api/supplier-evaluation-groups';
+import { NominationType } from '@/lib/api/supplier-nominations';
+import { cn } from '@/lib/utils';
 
 interface VendorNetworkPanelProps {
   projectId: string;
@@ -41,15 +48,32 @@ function confidenceDots(score: number): { filled: number; label: string } {
 
 function classificationChip(cls: string) {
   const map: Record<string, { label: string; cls: string }> = {
-    preferred:   { label: 'PREFERRED',   cls: 'bg-emerald-500/20 text-emerald-400 border-emerald-500/40' },
+    preferred: {
+      label: 'PREFERRED',
+      cls: 'bg-emerald-500/20 text-emerald-400 border-emerald-500/40',
+    },
     approved: { label: 'APPROVED', cls: 'bg-primary/20 text-primary border-primary/40' },
-    conditional: { label: 'CONDITIONAL', cls: 'bg-amber-500/20 text-amber-400 border-amber-500/40' },
-    restricted:  { label: 'RESTRICTED',  cls: 'bg-red-500/20 text-red-400 border-red-500/40' },
-    unrated: { label: 'UNRATED', cls: 'bg-muted-foreground/20 text-muted-foreground border-border/40' },
+    conditional: {
+      label: 'CONDITIONAL',
+      cls: 'bg-amber-500/20 text-amber-400 border-amber-500/40',
+    },
+    restricted: {
+      label: 'RESTRICTED',
+      cls: 'bg-red-500/20 text-red-400 border-red-500/40',
+    },
+    unrated: {
+      label: 'UNRATED',
+      cls: 'bg-muted-foreground/20 text-muted-foreground border-border/40',
+    },
   };
   const entry = map[cls.toLowerCase()] ?? map['unrated']!;
   return (
-    <span className={cn('text-[8px] font-bold px-1 py-0.5 rounded border tracking-wide', entry.cls)}>
+    <span
+      className={cn(
+        'text-[8px] font-bold px-1 py-0.5 rounded border tracking-wide',
+        entry.cls,
+      )}
+    >
       {entry.label}
     </span>
   );
@@ -60,15 +84,28 @@ function ScoreBar({ score }: { score: number }) {
   return (
     <div className="flex items-center gap-1.5 min-w-0">
       <div className="flex-1 h-1 rounded-full bg-muted overflow-hidden">
-        <div className="h-full rounded-full transition-all" style={{ width: `${score}%`, backgroundColor: color }} />
+        <div
+          className="h-full rounded-full transition-all"
+          style={{ width: `${score}%`, backgroundColor: color }}
+        />
       </div>
-      <span className="text-[10px] font-bold tabular-nums shrink-0" style={{ color }}>{score}</span>
+      <span className="text-[10px] font-bold tabular-nums shrink-0" style={{ color }}>
+        {score}
+      </span>
     </div>
   );
 }
 
-function RatingTrio({ q, d, c }: { q: number | null; d: number | null; c: number | null }) {
-  const fmt = (v: number | null) => v != null ? v.toFixed(1) : '—';
+function RatingTrio({
+  q,
+  d,
+  c,
+}: {
+  q: number | null;
+  d: number | null;
+  c: number | null;
+}) {
+  const fmt = (v: number | null) => (v != null ? v.toFixed(1) : '—');
   return (
     <span className="text-[9px] text-muted-foreground tabular-nums font-mono">
       Q:{fmt(q)} D:{fmt(d)} C:{fmt(c)}
@@ -90,11 +127,12 @@ function VendorCard({
   const dots = confidenceDots(vendor.confidenceScore);
 
   return (
-    <div className={cn(
-      'rounded border p-2 mb-1.5 text-[10px] transition-colors',
-      selected ? 'border-primary/60 bg-primary/20' : 'border-border/60 bg-card/40',
-    )}>
-      {/* Row 1: name + code + classification */}
+    <div
+      className={cn(
+        'rounded border p-2 mb-1.5 text-[10px] transition-colors',
+        selected ? 'border-primary/60 bg-primary/20' : 'border-border/60 bg-card/40',
+      )}
+    >
       <div className="flex items-center gap-1.5 mb-1">
         <input
           type="checkbox"
@@ -102,21 +140,35 @@ function VendorCard({
           onChange={() => onToggle(vendor.id)}
           className="accent-brand-500 shrink-0"
         />
-        <span className="font-semibold text-foreground truncate flex-1 text-[10px]">{vendor.name}</span>
+        <span className="font-semibold text-foreground truncate flex-1 text-[10px]">
+          {vendor.name}
+        </span>
         {vendor.supplierCode && (
-          <span className="text-[8px] text-muted-foreground bg-card rounded px-1 shrink-0">{vendor.supplierCode}</span>
+          <span className="text-[8px] text-muted-foreground bg-card rounded px-1 shrink-0">
+            {vendor.supplierCode}
+          </span>
         )}
         {classificationChip(vendor.classification)}
       </div>
 
-      {/* Row 2: score bar + confidence dots + coverage */}
       <div className="flex items-center gap-2 mb-1">
         <div className="flex-1 min-w-0">
           <ScoreBar score={vendor.overallScore} />
         </div>
-        <div className="flex items-center gap-0.5 shrink-0" title={`${dots.label} (${vendor.confidenceScore}%)`}>
+        <div
+          className="flex items-center gap-0.5 shrink-0"
+          title={`${dots.label} (${vendor.confidenceScore}%)`}
+        >
           {[0, 1, 2].map((i) => (
-            <span key={i} className={cn('text-[8px]', i < dots.filled ? 'text-primary' : 'text-muted-foreground')}>●</span>
+            <span
+              key={i}
+              className={cn(
+                'text-[8px]',
+                i < dots.filled ? 'text-primary' : 'text-muted-foreground',
+              )}
+            >
+              ●
+            </span>
           ))}
         </div>
         {totalCategories > 1 && (
@@ -126,8 +178,8 @@ function VendorCard({
               vendor.coveredCategoriesCount >= totalCategories
                 ? 'bg-emerald-500/20 text-emerald-400'
                 : vendor.coveredCategoriesCount > 1
-                ? 'bg-amber-500/20 text-amber-400'
-                : 'bg-muted/60 text-muted-foreground',
+                  ? 'bg-amber-500/20 text-amber-400'
+                  : 'bg-muted/60 text-muted-foreground',
             )}
             title={`Covers ${vendor.coveredCategoriesCount} of ${totalCategories} operation types`}
           >
@@ -136,20 +188,26 @@ function VendorCard({
         )}
       </div>
 
-      {/* Row 3: why best bullets */}
       {vendor.whyBest.length > 0 && (
         <div className="flex flex-col gap-0.5 mb-1">
           {vendor.whyBest.slice(0, 3).map((why, i) => (
-            <span key={i} className="text-[9px] text-muted-foreground"><Mark kind="ok" /> {why}</span>
+            <span key={i} className="text-[9px] text-muted-foreground">
+              <Mark kind="ok" /> {why}
+            </span>
           ))}
         </div>
       )}
 
-      {/* Row 4: ratings + location + view link */}
       <div className="flex items-center justify-between gap-1">
-        <RatingTrio q={vendor.qualityRating} d={vendor.deliveryRating} c={vendor.costRating} />
+        <RatingTrio
+          q={vendor.qualityRating}
+          d={vendor.deliveryRating}
+          c={vendor.costRating}
+        />
         {(vendor.city || vendor.country) && (
-          <span className="text-[9px] text-muted-foreground truncate mx-1">{vendor.city || vendor.country}</span>
+          <span className="text-[9px] text-muted-foreground truncate mx-1">
+            {vendor.city || vendor.country}
+          </span>
         )}
         <a
           href={`/vendors/${vendor.id}`}
@@ -182,15 +240,21 @@ function ProcessGroup({
     <div className="mb-3">
       <div className="flex items-center justify-between mb-1 flex-wrap gap-1">
         <div className="flex items-center gap-1.5 min-w-0">
-          <span className="text-[10px] font-semibold text-foreground shrink-0">{group.categoryLabel}</span>
-          <span className="text-[9px] text-muted-foreground tabular-nums shrink-0">{group.totalFound} vendors</span>
+          <span className="text-[10px] font-semibold text-foreground shrink-0">
+            {group.categoryLabel}
+          </span>
+          <span className="text-[9px] text-muted-foreground tabular-nums shrink-0">
+            {group.totalFound} vendors
+          </span>
         </div>
       </div>
-      {/* Show all merged operation names */}
       {group.mergedProcessNames.length > 0 && (
         <div className="flex flex-wrap gap-1 mb-1.5">
           {group.mergedProcessNames.map((op) => (
-            <span key={op} className="text-[8px] bg-card text-muted-foreground border border-border/60 rounded px-1 py-0.5">
+            <span
+              key={op}
+              className="text-[8px] bg-card text-muted-foreground border border-border/60 rounded px-1 py-0.5"
+            >
               {op}
             </span>
           ))}
@@ -200,7 +264,9 @@ function ProcessGroup({
       {group.vendors.length === 0 ? (
         <div className="text-[9px] text-muted-foreground italic py-1">
           No vendors in your network handle this process.{' '}
-          <a href="/vendors" className="text-primary hover:underline">Import vendors →</a>
+          <a href="/vendors" className="text-primary hover:underline">
+            Import vendors →
+          </a>
         </div>
       ) : (
         <>
@@ -242,7 +308,12 @@ function SkeletonGroup() {
   );
 }
 
-function buildRfqEmailBody(itemName: string, processNames: string[], material?: string, batchSize?: number): string {
+function buildRfqEmailBody(
+  itemName: string,
+  processNames: string[],
+  material?: string,
+  batchSize?: number,
+): string {
   const lines = [
     `Dear Supplier,`,
     ``,
@@ -294,7 +365,8 @@ export function VendorNetworkPanel({
     mutationFn: createSupplierEvaluationGroup,
   });
 
-  const isSending = createEvaluationGroup.isPending || createNomination.isPending || createRfq.isPending;
+  const isSending =
+    createEvaluationGroup.isPending || createNomination.isPending || createRfq.isPending;
 
   const toggleVendor = (id: string) => {
     setSelectedIds((prev) => {
@@ -306,7 +378,9 @@ export function VendorNetworkPanel({
   };
 
   const openConfirm = () => {
-    setNominationName(`Nomination – ${itemName} – ${new Date().toISOString().slice(0, 10)}`);
+    setNominationName(
+      `Nomination – ${itemName} – ${new Date().toISOString().slice(0, 10)}`,
+    );
     setConfirmOpen(true);
   };
 
@@ -316,39 +390,40 @@ export function VendorNetworkPanel({
     const today = new Date().toISOString().slice(0, 10);
     let step: 'evaluation' | 'nomination' | 'rfq' = 'evaluation';
     try {
-      // Step 1: create evaluation group — gives vendors a workspace to manage the RFQ
       const evalGroup = await createEvaluationGroup.mutateAsync({
         projectId,
         name: `${itemName} – Evaluation – ${today}`,
         description: nominationName,
-        bomItems: [{
-          id: itemId,
-          name: itemName,
-          quantity: batchSize || 1,
-          ...(material ? { material } : {}),
-        }],
-        processes: [], // user adds processes from the evaluation group page
+        bomItems: [
+          {
+            id: itemId,
+            name: itemName,
+            quantity: batchSize || 1,
+            ...(material ? { material } : {}),
+          },
+        ],
+        processes: [],
       });
       step = 'nomination';
 
-      // Step 2: create nomination linked to the evaluation group
       await createNomination.mutateAsync({
         nominationName,
         nominationType: NominationType.MANUFACTURER,
         projectId,
         evaluationGroupId: evalGroup.id,
         vendorIds,
-        bomParts: [{
-          bomItemId: itemId,
-          bomItemName: itemName,
-          quantity: batchSize || 1,
-          ...(material ? { material } : {}),
-          vendorIds,
-        }],
+        bomParts: [
+          {
+            bomItemId: itemId,
+            bomItemName: itemName,
+            quantity: batchSize || 1,
+            ...(material ? { material } : {}),
+            vendorIds,
+          },
+        ],
       });
       step = 'rfq';
 
-      // Step 3: create RFQ
       await createRfq.mutateAsync({
         rfqName: `RFQ – ${itemName} – ${today}`,
         projectId,
@@ -359,7 +434,6 @@ export function VendorNetworkPanel({
         emailBody: buildRfqEmailBody(itemName, processNames, material, batchSize),
       });
 
-      // Force-refresh both lists so data is ready when user navigates
       await Promise.all([
         queryClient.invalidateQueries({
           queryKey: supplierNominationKeys.list(projectId),
@@ -371,37 +445,45 @@ export function VendorNetworkPanel({
         }),
       ]);
 
-      toast.success(`Evaluation group + nomination + RFQ sent to ${vendorIds.length} vendor${vendorIds.length !== 1 ? 's' : ''}`, {
-        action: {
-          label: 'View Evaluation',
-          onClick: () => router.push(`/projects/${projectId}/supplier-evaluation`),
+      toast.success(
+        `Evaluation group + nomination + RFQ sent to ${vendorIds.length} vendor${vendorIds.length !== 1 ? 's' : ''}`,
+        {
+          action: {
+            label: 'View Evaluation',
+            onClick: () => router.push(`/projects/${projectId}/supplier-evaluation`),
+          },
         },
-      });
+      );
       setSelectedIds(new Set());
     } catch (err: any) {
       const descriptions: Record<typeof step, string> = {
-        evaluation: 'Could not create the evaluation group. No nomination or RFQ was sent.',
-        nomination: 'Evaluation group was created but the nomination failed. No RFQ was sent.',
+        evaluation:
+          'Could not create the evaluation group. No nomination or RFQ was sent.',
+        nomination:
+          'Evaluation group was created but the nomination failed. No RFQ was sent.',
         rfq: 'Evaluation group and nomination were created but the RFQ could not be sent.',
       };
       toast.error(`${step.charAt(0).toUpperCase() + step.slice(1)} creation failed`, {
         description: err?.message ?? descriptions[step],
-        action: step !== 'evaluation' ? {
-          label: 'View Evaluation',
-          onClick: () => router.push(`/projects/${projectId}/supplier-evaluation`),
-        } : undefined,
+        action:
+          step !== 'evaluation'
+            ? {
+                label: 'View Evaluation',
+                onClick: () => router.push(`/projects/${projectId}/supplier-evaluation`),
+              }
+            : undefined,
       });
     }
   };
 
-  // Show all unique process names as chips at the top
   const processChips = useMemo(() => [...new Set(processNames)], [processNames]);
 
   if (processNames.length === 0) {
     return (
       <div className="flex flex-col items-center justify-center h-32 gap-2 text-muted-foreground p-4">
         <p className="text-[10px] text-center text-muted-foreground">
-          Generate a process route first — vendor matching uses the route operations to find qualified suppliers.
+          Generate a process route first — vendor matching uses the route operations to
+          find qualified suppliers.
         </p>
       </div>
     );
@@ -409,10 +491,12 @@ export function VendorNetworkPanel({
 
   return (
     <div className="flex flex-col min-h-0">
-      {/* Process chips */}
       <div className="flex flex-wrap gap-1 px-2 pt-2 pb-1.5">
         {processChips.map((p) => (
-          <span key={p} className="text-[8px] bg-card text-foreground/80 border border-border rounded px-1.5 py-0.5">
+          <span
+            key={p}
+            className="text-[8px] bg-card text-foreground/80 border border-border rounded px-1.5 py-0.5"
+          >
             {p}
           </span>
         ))}
@@ -440,7 +524,9 @@ export function VendorNetworkPanel({
         {groups && groups.length === 0 && (
           <div className="text-[10px] text-muted-foreground p-2 text-center">
             No vendors found for these processes.{' '}
-            <a href="/vendors" className="text-primary hover:underline">Import vendors →</a>
+            <a href="/vendors" className="text-primary hover:underline">
+              Import vendors →
+            </a>
           </div>
         )}
 
@@ -455,10 +541,10 @@ export function VendorNetworkPanel({
         ))}
       </div>
 
-      {/* Sticky RFQ footer */}
       <div className="shrink-0 border-t border-border/60 bg-background px-2 py-2">
         <div className="text-[9px] text-muted-foreground mb-1.5">
-          {itemName} · {material ?? 'material TBD'} · {processChips.length} operation{processChips.length !== 1 ? 's' : ''}
+          {itemName} · {material ?? 'material TBD'} · {processChips.length} operation
+          {processChips.length !== 1 ? 's' : ''}
         </div>
         <div className="flex items-center gap-2">
           <span className="text-[10px] text-muted-foreground flex-1">
@@ -481,7 +567,6 @@ export function VendorNetworkPanel({
         </div>
       </div>
 
-      {/* Confirmation dialog */}
       <Dialog open={confirmOpen} onOpenChange={setConfirmOpen}>
         <DialogContent>
           <DialogHeader>
@@ -489,8 +574,9 @@ export function VendorNetworkPanel({
               Send RFQ to {selectedIds.size} vendor{selectedIds.size !== 1 ? 's' : ''}
             </DialogTitle>
             <DialogDescription>
-              Creates an <strong>Evaluation Group</strong>, a Supplier Nomination, and an RFQ for <strong>{itemName}</strong>.
-              Manage vendor responses and scoring from the Evaluation Group page.
+              Creates an <strong>Evaluation Group</strong>, a Supplier Nomination, and an
+              RFQ for <strong>{itemName}</strong>. Manage vendor responses and scoring
+              from the Evaluation Group page.
             </DialogDescription>
           </DialogHeader>
 

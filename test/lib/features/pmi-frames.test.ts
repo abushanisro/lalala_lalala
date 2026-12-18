@@ -4,7 +4,6 @@ import { buildDimensionAnnotations } from '@/lib/features/dimension-annotations'
 import { gdtSymbol, layoutPmi, type PmiItem } from '@/lib/features/pmi-frames';
 import part from '../../fixtures/dimension-annotations/bspline-pmi.json';
 
-// RMP-00015: a B-spline STEP with AP242 PMI. Real machining features and the PMI the engine read.
 const annotations = buildDimensionAnnotations(part as any);
 const items = (part.pmi as any).items as PmiItem[];
 const layout = layoutPmi(items, annotations);
@@ -14,7 +13,12 @@ const labelOf = (id: string | null) => annotations.find((a) => a.id === id)?.lab
 describe('PMI frames on the real part', () => {
   it('reads all four semantic geometric tolerances', () => {
     expect(layout.frames.map((f) => [f.type, f.zoneMm]).sort()).toEqual(
-      [['cylindricity', 0.015], ['flatness', 0.25], ['position', 0.05], ['position', 0.15]].sort(),
+      [
+        ['cylindricity', 0.015],
+        ['flatness', 0.25],
+        ['position', 0.05],
+        ['position', 0.15],
+      ].sort(),
     );
   });
 
@@ -37,7 +41,12 @@ describe('PMI frames on the real part', () => {
     expect(flat.via).toMatch(/no radius or diameter dimension/);
     const pos = frame('Simple Hole8');
     expect(pos.annotationId).toBeNull();
-    expect(layout.datums.filter((d) => d.annotationId === null).map((d) => d.letter).sort()).toEqual(['A', 'B']);
+    expect(
+      layout.datums
+        .filter((d) => d.annotationId === null)
+        .map((d) => d.letter)
+        .sort(),
+    ).toEqual(['A', 'B']);
   });
 
   it('no frame carries a datum reference: the file stores none', () => {
@@ -52,9 +61,33 @@ describe('PMI frames on the real part', () => {
 });
 
 describe('PMI frame rules', () => {
-  const callouts = [{ id: 'd8-f1', kind: 'diameter', valueMm: 8, label: 'Ø8', faceIds: [1], count: 1, instances: [[1]], tolerance: null, featureType: 'SimpleHole' }] as any;
-  const dim = (feature: string, nominal: number, kind = 'diameter'): PmiItem => ({ id: `d:${feature}:${nominal}`, kind: 'dimension', cad_feature: feature, dimension_kind: kind, nominal_mm: nominal });
-  const geo = (feature: string): PmiItem => ({ id: `g:${feature}`, kind: 'geometric', type: 'position', zone_mm: 0.1, cad_feature: feature });
+  const callouts = [
+    {
+      id: 'd8-f1',
+      kind: 'diameter',
+      valueMm: 8,
+      label: 'Ø8',
+      faceIds: [1],
+      count: 1,
+      instances: [[1]],
+      tolerance: null,
+      featureType: 'SimpleHole',
+    },
+  ] as any;
+  const dim = (feature: string, nominal: number, kind = 'diameter'): PmiItem => ({
+    id: `d:${feature}:${nominal}`,
+    kind: 'dimension',
+    cad_feature: feature,
+    dimension_kind: kind,
+    nominal_mm: nominal,
+  });
+  const geo = (feature: string): PmiItem => ({
+    id: `g:${feature}`,
+    kind: 'geometric',
+    type: 'position',
+    zone_mm: 0.1,
+    cad_feature: feature,
+  });
 
   it('a feature dimensioned twice to different sizes that both exist is ambiguous', () => {
     const two = [...callouts, { ...callouts[0], id: 'd9-f2', valueMm: 9, label: 'Ø9' }];
@@ -74,7 +107,8 @@ describe('PMI frame rules', () => {
   });
 
   it('a curve-length dimension is not a size to place by', () => {
-    const f = layoutPmi([dim('Hole1', 8, 'curve length'), geo('Hole1')], callouts).frames[0]!;
+    const f = layoutPmi([dim('Hole1', 8, 'curve length'), geo('Hole1')], callouts)
+      .frames[0]!;
     expect(f.annotationId).toBeNull();
   });
 
@@ -83,7 +117,12 @@ describe('PMI frame rules', () => {
   });
 
   it('maps the symbols of the supported tolerance types', () => {
-    expect([gdtSymbol('position'), gdtSymbol('flatness'), gdtSymbol('cylindricity'), gdtSymbol('perpendicularity')]).toEqual(['⌖', '⏥', '⌭', '⟂']);
+    expect([
+      gdtSymbol('position'),
+      gdtSymbol('flatness'),
+      gdtSymbol('cylindricity'),
+      gdtSymbol('perpendicularity'),
+    ]).toEqual(['⌖', '⏥', '⌭', '⟂']);
     expect(gdtSymbol('unknown_type')).toBe('unknown_type');
   });
 });
@@ -92,12 +131,17 @@ import { visibleAnnotations } from '@/lib/features/dimension-annotations';
 
 describe('PMI view mode', () => {
   it('shows only the callouts the PMI speaks about: a stated tolerance, or a frame / datum placed on it', () => {
-    const onModel = new Set(layout.frames.concat(layout.datums as any).map((f) => f.annotationId).filter((x): x is string => !!x));
+    const onModel = new Set(
+      layout.frames
+        .concat(layout.datums as any)
+        .map((f) => f.annotationId)
+        .filter((x): x is string => !!x),
+    );
     const shown = visibleAnnotations(annotations, 'pmi', onModel);
     expect(shown.length).toBeGreaterThan(0);
     expect(shown.length).toBeLessThan(annotations.length);
-    for (const a of shown) expect(a.tolerance !== null || a.pmiNote !== null || onModel.has(a.id)).toBe(true);
-    // the many R1.5 blends have no PMI and are not part of the PMI view
+    for (const a of shown)
+      expect(a.tolerance !== null || a.pmiNote !== null || onModel.has(a.id)).toBe(true);
     expect(shown.some((a) => /R1\.5$/.test(a.label))).toBe(false);
     expect(shown.map((a) => a.label)).toContain('R45.75 ±0.15');
   });
@@ -114,7 +158,6 @@ describe('the centre slot', () => {
   });
 
   it('states what the PMI says about it: the decoded Width record, 15 ±0.25, flagged for review', () => {
-    // the engine's typed record: decoded from the drawn glyphs, with its limits, never presented as authoritative
     expect(slot.pmiNote).toMatch(/Width 15 ±0\.25 \(14\.75–15\.25 mm\)/);
     expect(slot.pmiNote).toMatch(/decoded from drawing/);
     expect(slot.pmiNote).toMatch(/review/);
@@ -122,7 +165,9 @@ describe('the centre slot', () => {
   });
 
   it('a slot the PMI never mentions carries no note and no tolerance', () => {
-    const other = annotations.find((a) => a.kind === 'slot' && a.label !== 'Slot 15 × 29')!;
+    const other = annotations.find(
+      (a) => a.kind === 'slot' && a.label !== 'Slot 15 × 29',
+    )!;
     expect(other.pmiNote).toBeNull();
     expect(other.tolerance).toBeNull();
   });
@@ -133,10 +178,12 @@ describe('the centre slot', () => {
     expect(visibleAnnotations(annotations, 'radius')).not.toContain(slot);
     const pmiView = visibleAnnotations(annotations, 'pmi', new Set());
     expect(pmiView).toContain(slot);
-    expect(pmiView.filter((a) => a.kind === 'slot')).toEqual([slot]); // only the slot the PMI speaks about
+    expect(pmiView.filter((a) => a.kind === 'slot')).toEqual([slot]);
   });
 
   it('its end arcs are no longer separate R7.5 callouts', () => {
-    expect(annotations.find((a) => a.kind === 'radius' && a.valueMm === 7.5)).toBeUndefined();
+    expect(
+      annotations.find((a) => a.kind === 'radius' && a.valueMm === 7.5),
+    ).toBeUndefined();
   });
 });

@@ -1,14 +1,3 @@
-"""
-A bend's length is the face's own extent along its axis. Measuring it by
-projecting the face's bounding box onto the axis overstates it whenever the
-bend is tilted to the global axes: the same part, tilted, reported longer bends
-(and let a 1.6 mm corner round on a tilted flange pass as an 8.8 mm bend, so the
-quote counted 18 bends where the feature tree listed 17).
-
-A real 90-degree bend (quarter of a thick tube: outer cylinder sector minus the
-inner cylinder), then rotated about two global axes so its axis is parallel to
-no bounding-box edge.
-"""
 import math
 
 import pytest
@@ -28,7 +17,6 @@ WIDTH_MM = 50.0
 
 
 def _quarter_tube_bend():
-    """Axis along Z, so the sheet normal at the bend is any direction in the XY plane."""
     axes = gp_Ax2(gp_Pnt(0, 0, 0), gp_Dir(0, 0, 1))
     outer = BRepPrimAPI_MakeCylinder(axes, INNER_RADIUS_MM + THICKNESS_MM, WIDTH_MM, math.pi / 2).Shape()
     inner = BRepPrimAPI_MakeCylinder(axes, INNER_RADIUS_MM, WIDTH_MM).Shape()
@@ -40,7 +28,7 @@ def _tilted(shape, about_z_deg, about_x_deg):
     t1.SetRotation(gp_Ax1(gp_Pnt(0, 0, 0), gp_Dir(0, 0, 1)), math.radians(about_z_deg))
     t2.SetRotation(gp_Ax1(gp_Pnt(0, 0, 0), gp_Dir(1, 0, 0)), math.radians(about_x_deg))
     t2.Multiply(t1)
-    normal = gp_Vec(1, 0, 0).Transformed(t2)  # perpendicular to the bend axis, as a sheet normal is
+    normal = gp_Vec(1, 0, 0).Transformed(t2)
     return BRepBuilderAPI_Transform(shape, t2, True).Shape(), (normal.X(), normal.Y(), normal.Z())
 
 

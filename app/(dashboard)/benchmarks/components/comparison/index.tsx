@@ -1,22 +1,27 @@
-"use client";
+'use client';
 
-import { useState } from "react";
+import { useState } from 'react';
 
-import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Button } from '@/components/ui/button';
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from '@/components/ui/card';
 import { ArrowLeft, Download } from '@/components/ui/icons';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 
+import { ComplexityTab } from './ComplexityTab';
+import { MaterialsTab } from './MaterialsTab';
+import { OverviewTab } from './OverviewTab';
+import { PartsTab } from './PartsTab';
+import { VAVETab } from './VAVETab';
+import { formatPrice } from '../../utils';
+import { SelectedPartsAnalysis } from '../SelectedPartsAnalysis';
 
-import { ComplexityTab } from "./ComplexityTab";
-import { MaterialsTab } from "./MaterialsTab";
-import { OverviewTab } from "./OverviewTab";
-import { PartsTab } from "./PartsTab";
-import { VAVETab } from "./VAVETab";
-import { formatPrice } from "../../utils";
-import { SelectedPartsAnalysis } from "../SelectedPartsAnalysis";
-
-import type { BOMMetricEntry, SelectedBOM, SelectedProject } from "../../types";
+import type { BOMMetricEntry, SelectedBOM, SelectedProject } from '../../types';
 
 interface Props {
   bomMetrics: BOMMetricEntry[];
@@ -41,7 +46,7 @@ export function ComparisonView({
   vendors,
   onBack,
 }: Props) {
-  const [activeTab, setActiveTab] = useState("parts");
+  const [activeTab, setActiveTab] = useState('parts');
   const [selectedParts, setSelectedParts] = useState<Set<string>>(new Set());
   const [showSelectedOnly, setShowSelectedOnly] = useState(false);
   const [showPartAnalysis, setShowPartAnalysis] = useState(false);
@@ -57,7 +62,9 @@ export function ComparisonView({
   const handleSelectAll = () => {
     const keys = new Set<string>();
     bomMetrics.forEach(({ items }) =>
-      items?.forEach((item) => keys.add(item.partNumber ?? item.name ?? `item-${item.id}`))
+      items?.forEach((item) =>
+        keys.add(item.partNumber ?? item.name ?? `item-${item.id}`),
+      ),
     );
     setSelectedParts(keys);
   };
@@ -67,7 +74,6 @@ export function ComparisonView({
     setShowSelectedOnly(false);
   };
 
-  // Show selected parts analysis
   if (showPartAnalysis && selectedParts.size > 0) {
     return (
       <SelectedPartsAnalysis
@@ -80,7 +86,6 @@ export function ComparisonView({
 
   return (
     <div className="animate-fade-in space-y-6">
-      {/* Header */}
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-3">
           <Button variant="ghost" size="icon" onClick={onBack}>
@@ -92,9 +97,9 @@ export function ComparisonView({
             </h1>
             <p className="text-xs text-muted-foreground">
               {multiProjectMode
-                ? `Multi-Project: ${selectedProjects.map((p) => p.name).join(", ")}`
-                : `Project: ${selectedProject?.name}`}{" "}
-              · {selectedBOMs.map((b) => b.name).join(", ")}
+                ? `Multi-Project: ${selectedProjects.map((p) => p.name).join(', ')}`
+                : `Project: ${selectedProject?.name}`}{' '}
+              · {selectedBOMs.map((b) => b.name).join(', ')}
             </p>
           </div>
         </div>
@@ -104,7 +109,6 @@ export function ComparisonView({
         </Button>
       </div>
 
-      {/* Overview table */}
       <Card>
         <CardHeader>
           <CardTitle>BOM Comparison Overview</CardTitle>
@@ -129,17 +133,23 @@ export function ComparisonView({
                   <tr key={bd.bom.id} className="border-b hover:bg-muted/50">
                     <td className="py-3 px-2">
                       <p className="font-medium">{bd.bom.name}</p>
-                      <p className="text-xs text-muted-foreground">
-                        {bd.bom.status}
-                      </p>
+                      <p className="text-xs text-muted-foreground">{bd.bom.status}</p>
                     </td>
-                    <td className="text-right py-3 px-2 font-mono">{bd.metrics.totalParts}</td>
+                    <td className="text-right py-3 px-2 font-mono">
+                      {bd.metrics.totalParts}
+                    </td>
                     <td className="text-right py-3 px-2 font-mono">
                       {bd.metrics.totalWeight.toFixed(1)}
                     </td>
-                    <td className="text-right py-3 px-2">{formatPrice(bd.metrics.totalCost)}</td>
-                    <td className="text-right py-3 px-2 font-mono">{bd.metrics.makeVsBuy.make}</td>
-                    <td className="text-right py-3 px-2 font-mono">{bd.metrics.makeVsBuy.buy}</td>
+                    <td className="text-right py-3 px-2">
+                      {formatPrice(bd.metrics.totalCost)}
+                    </td>
+                    <td className="text-right py-3 px-2 font-mono">
+                      {bd.metrics.makeVsBuy.make}
+                    </td>
+                    <td className="text-right py-3 px-2 font-mono">
+                      {bd.metrics.makeVsBuy.buy}
+                    </td>
                     <td className="text-right py-3 px-2 font-mono">
                       {bd.metrics.complexityMetrics.assemblyParts * 3 +
                         bd.metrics.complexityMetrics.subAssemblyParts * 2 +
@@ -153,7 +163,6 @@ export function ComparisonView({
         </CardContent>
       </Card>
 
-      {/* Tabs */}
       <Tabs value={activeTab} onValueChange={setActiveTab}>
         <TabsList className="grid w-full grid-cols-5">
           <TabsTrigger value="parts">Parts Comparison</TabsTrigger>

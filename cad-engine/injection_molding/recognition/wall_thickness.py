@@ -1,18 +1,3 @@
-"""
-Wall thickness at every face: the diameter of the largest ball that fits inside the material and touches the surface at a sample point on the face. A thin zone is where
-that is small, a thick section where it is large, and both are located: the thickness belongs to a face.
-
-Why a ball and not just a ray along the inward normal: from the end face of a wall (a rim top) that ray runs the length of the wall and reports its height, not its
-thickness. The ball starts as the one the ray gives (centre half way to the first surface it leaves the material through) and shrinks until nothing else touches it
-(the shrinking-ball algorithm), so the end of a 2.5 mm wall reads 2.5 mm however tall the wall is.
-
-The nominal wall of the part comes from the antiparallel flat faces (a few of them on a curved cover); this measures every face, curved ones included, from the same mesh
-the draft and undercut analyses use. The mesh is a tessellation, so a thickness is good to about the deflection the mesh was cut at (reported as `resolution_mm`); the
-rules that read it judge limits far above that.
-
-A ray that leaves through no surface (an open or broken mesh) gives no thickness for that sample, and a face none of whose samples gave one is left out: it is never
-given a guessed number.
-"""
 from __future__ import annotations
 
 from typing import Any, Dict, List, Optional, Sequence, Tuple
@@ -24,26 +9,18 @@ from shared import analysis_progress
 from .mesh import FaceMesh
 from .triangle_grid import TriangleGrid
 
-# The ray starts this far inside the material so it does not meet the triangle it leaves; a hit nearer than the same distance is that triangle's own neighbour edge.
 _START_INSIDE_MM = 1e-3
 _MIN_HIT_MM = 1e-3
-# Most rays to cast for the whole part, and the most (ray x triangle) tests to spend on them: a larger mesh gets fewer samples per face, never a truncated face list.
-# A face is judged by several points: one point of a small curved face can sit where the wall reads very differently from the rest of it (a face read 0.36 mm from its
-# one largest triangle and 1.9 mm at other points of the same face). The budget is rays x triangles, and a larger mesh gets fewer samples per face, never fewer than _MIN.
 _MAX_RAYS = 40000
 _WORK_BUDGET = 1.5e9
 _MAX_SAMPLES_PER_FACE = 6
 _MIN_SAMPLES_PER_FACE = 3
 _MAX_SHRINKS = 8
-# A mesh of at least this many triangles is searched through a grid (triangle_grid.py): each ray and each ball then tests the triangles near
-# it, not every triangle of the part. The measurement is the same either way; below this the grid costs more to build than it saves.
 _GRID_MIN_TRIANGLES = 2000
-# A ray is followed through the grid in stretches this many cells long, until it has left the material.
 _RAY_STRETCH_CELLS = 8.0
 
 
 def _closest_distance_sq(c: np.ndarray, V0: np.ndarray, E1: np.ndarray, E2: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
-    """Closest point on each triangle (V0, V0+E1, V0+E2) to the point c, and the squared distance to it (Ericson, Real-Time Collision Detection 5.1.5)."""
     a = V0
     ap = c[None, :] - a
     d1 = np.einsum("nj,nj->n", E1, ap)
@@ -58,7 +35,6 @@ def _closest_distance_sq(c: np.ndarray, V0: np.ndarray, E1: np.ndarray, E2: np.n
     vb = d5 * d2 - d1 * d6
     va = d3 * d6 - d5 * d4
     with np.errstate(divide="ignore", invalid="ignore"):
-        # barycentric (v, w) of the closest point, by region
         v = np.zeros_like(d1)
         w = np.zeros_like(d1)
         reg_a = (d1 <= 0) & (d2 <= 0)
@@ -92,13 +68,8 @@ def _shrink_ball(
     p: np.ndarray, n: np.ndarray, radius: float, V0: np.ndarray, E1: np.ndarray, E2: np.ndarray, tri_min: np.ndarray, tri_max: np.ndarray,
     grid: Optional[TriangleGrid] = None,
 ) -> float:
-    """
-    The radius of the largest ball inside the material that touches the surface at p (outward normal n), starting from `radius` (the ball the inward ray gives): while some
-    surface point is nearer to the centre than the radius, the ball is moved down the normal until it touches that point too.
-    """
     for _ in range(_MAX_SHRINKS):
         c = p - n * radius
-        # the triangles whose bounding box the ball's box meets: of the ones the grid names when there is a grid, else of all
         some = grid.near(c - radius, c + radius) if grid is not None else None
         if some is None:
             near = np.nonzero(np.all((tri_min <= c + radius) & (tri_max >= c - radius), axis=1))[0]
@@ -122,7 +93,6 @@ def _shrink_ball(
 
 
 def _area_centroid_on_face(face: FaceMesh, offset: int, V0: np.ndarray, E1: np.ndarray, E2: np.ndarray):
-    """The area centroid of a planar face and the triangle it lies in, or None when it lies in no triangle (a ring around a hole has its centroid in the hole)."""
     total = sum(t.area for t in face.triangles)
     if total <= 0:
         return None
@@ -143,16 +113,11 @@ def _area_centroid_on_face(face: FaceMesh, offset: int, V0: np.ndarray, E1: np.n
 
 
 def samples_per_face(n_faces: int, n_triangles: int) -> int:
-    """
-    Points sampled on each face: as many as the ray budget allows (a ray costs about the number of triangles), between _MIN_SAMPLES_PER_FACE and _MAX_SAMPLES_PER_FACE. A planar
-    face also gets three edge midpoints per sample, so each sample counts as four rays.
-    """
     budget_rays = min(_MAX_RAYS, int(_WORK_BUDGET // max(1, n_triangles)))
     return max(_MIN_SAMPLES_PER_FACE, min(_MAX_SAMPLES_PER_FACE, budget_rays // (4 * max(1, n_faces))))
 
 
 def _samples(face: FaceMesh, k: int) -> List[int]:
-    """Up to k triangles of the face: the largest first, then others spread along the face's triangle order, so a long curved face is not sampled at one end only."""
     n = len(face.triangles)
     if n <= k:
         return list(range(n))
@@ -169,10 +134,6 @@ def _samples(face: FaceMesh, k: int) -> List[int]:
 
 @analysis_progress.named("Measuring the wall thickness")
 def measure_wall_thickness(meshes: Sequence[FaceMesh], resolution_mm: float, indexed: Optional[bool] = None) -> Dict[str, Any]:
-    """
-    The wall thickness at every face (see the module text). `indexed` says whether the triangles are searched through a grid (True) or every
-    triangle is tested for every ray and ball (False); None chooses by the size of the mesh. The result is the same either way.
-    """
     tri_face: List[int] = []
     v0: List[Tuple[float, float, float]] = []
     e1: List[Tuple[float, float, float]] = []
@@ -193,8 +154,6 @@ def measure_wall_thickness(meshes: Sequence[FaceMesh], resolution_mm: float, ind
     corners = np.stack([V0, V0 + E1, V0 + E2])
     tri_min, tri_max = corners.min(axis=0), corners.max(axis=0)
 
-    # Where each ray starts: a sampled triangle's centroid, and on a planar face the face's own area centroid too (when it lies on the face). A narrow strip (the end of a
-    # wall) is measured at its middle that way: a ball touching an off-centre point of a strip is smaller than the strip is wide.
     ray_face: List[int] = []
     ray_p: List[Tuple[float, float, float]] = []
     ray_n: List[Tuple[float, float, float]] = []
@@ -214,8 +173,6 @@ def measure_wall_thickness(meshes: Sequence[FaceMesh], resolution_mm: float, ind
             ray_n.append(tuple(N[g]))  # type: ignore[arg-type]
             ray_tri.append(g)
         if f.surface == "plane":
-            # The midpoints of a sampled triangle's edges as well: a strip (the end of a wall, a ring) is cut into triangles by diagonals, and a diagonal's midpoint is on the
-            # strip's centre line, where a ball touching the face is as large as the wall is thick. A midpoint on the face's boundary reads smaller and loses to it.
             for i in _samples(f, per_face):
                 g = offsets[f.index] + i
                 for mid in (V0[g] + E1[g] / 2.0, V0[g] + E2[g] / 2.0, V0[g] + (E1[g] + E2[g]) / 2.0):
@@ -236,13 +193,10 @@ def measure_wall_thickness(meshes: Sequence[FaceMesh], resolution_mm: float, ind
 
     grid = TriangleGrid(tri_min, tri_max) if (n_tri >= _GRID_MIN_TRIANGLES if indexed is None else indexed) else None
     box_lo, box_hi = tri_min.min(axis=0), tri_max.max(axis=0)
-    # a hit is looked for this far around a stretch of the ray: far more than rounding can move a hit point, far less than a triangle
     pad = max(1e-6, 1e-9 * float(np.linalg.norm(box_hi - box_lo)))
 
     def exit_among(o: np.ndarray, d: np.ndarray, own: int, some: Optional[np.ndarray]) -> float:
-        """Distance from o along d to the nearest surface the ray leaves the material through, of the triangles `some` (all of them when None); inf when there is none."""
         lo, hi = (tri_min, tri_max) if some is None else (tri_min[some], tri_max[some])
-        # the triangles whose bounding box the ray passes through (slab test), then the exact ray-triangle test on those only
         with np.errstate(divide="ignore", invalid="ignore"):
             inv_d = np.where(np.abs(d) > 1e-12, 1.0 / np.where(np.abs(d) > 1e-12, d, 1.0), np.inf)
             t1 = (lo - o) * inv_d
@@ -265,20 +219,16 @@ def measure_wall_thickness(meshes: Sequence[FaceMesh], resolution_mm: float, ind
         qvec = np.cross(svec, e1)
         v = (qvec @ d) * invdet
         t = np.einsum("nj,nj->n", e2, qvec) * invdet
-        # a surface the ray leaves the material through faces along the ray; the triangle it started on is not a hit
         hit = ok & (u >= 0) & (v >= 0) & (u + v <= 1) & (t > _MIN_HIT_MM) & ((N[cand] @ d) > 0) & (cand != own)
         return float(t[hit].min()) if hit.any() else float("inf")
 
     def first_exit(p: np.ndarray, d: np.ndarray, own: int) -> float:
-        """The thickness the inward ray from the surface point p gives: the distance to the first surface it leaves the material through; inf when it leaves through none."""
         o = p + d * _START_INSIDE_MM
         if grid is None:
             return exit_among(o, d, own, None) + _START_INSIDE_MM
-        # Followed through the grid a stretch at a time. A hit at distance t lies on its triangle, so that triangle's bounding box meets the
-        # stretch t falls in: once the nearest hit found lies within the stretches already searched, no nearer one is left to find.
         with np.errstate(divide="ignore", invalid="ignore"):
             leaves = np.where(d > 1e-12, (box_hi - o) / d, np.where(d < -1e-12, (box_lo - o) / d, np.inf))
-        end = float(leaves.min()) + pad                      # where the ray leaves the part's bounding box: nothing lies beyond
+        end = float(leaves.min()) + pad
         stretch = _RAY_STRETCH_CELLS * grid.cell
         best = float("inf")
         reached = 0.0

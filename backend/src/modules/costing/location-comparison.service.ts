@@ -1,13 +1,21 @@
-import { Injectable, BadRequestException, InternalServerErrorException, NotFoundException } from '@nestjs/common';
-import { DatabaseService } from '../../common/database/database.service';
-import { ExchangeRateService, organizationIdOf } from '../../common/exchange-rate/exchange-rate.service';
-import { readSellingPriceSettings } from './cost-aggregation.service';
 import {
-  LOCATION_INFO,
-} from '../bom-items/costing/shared/core/default-rates.constants';
-import { MACHINE_RATE_COLUMNS, machineRateUsd, type MachineRateColumns } from '../bom-items/costing/shared/capability/machine-selection/machine-rate-usd';
-
-// ── Types ─────────────────────────────────────────────────────────────────────
+  Injectable,
+  BadRequestException,
+  InternalServerErrorException,
+  NotFoundException,
+} from '@nestjs/common';
+import { DatabaseService } from '../../common/database/database.service';
+import {
+  ExchangeRateService,
+  organizationIdOf,
+} from '../../common/exchange-rate/exchange-rate.service';
+import { readSellingPriceSettings } from './cost-aggregation.service';
+import { LOCATION_INFO } from '../bom-items/costing/shared/core/default-rates.constants';
+import {
+  MACHINE_RATE_COLUMNS,
+  machineRateUsd,
+  type MachineRateColumns,
+} from '../bom-items/costing/shared/capability/machine-selection/machine-rate-usd';
 
 interface LocationProcessLine {
   operation: string;
@@ -47,23 +55,24 @@ export interface LocationComparisonDto {
   warnings: string[];
 }
 
-// ── Constants ─────────────────────────────────────────────────────────────────
-
 const ALL_LOCATIONS = [
-  'India', 'USA', 'China', 'Germany', 'France',
-  'W. Europe', 'E. Europe', 'UK', 'Vietnam', 'Mexico',
+  'India',
+  'USA',
+  'China',
+  'Germany',
+  'France',
+  'W. Europe',
+  'E. Europe',
+  'UK',
+  'Vietnam',
+  'Mexico',
 ] as const;
 
-// ── Service ───────────────────────────────────────────────────────────────────
-
-/**
- * The average machine hour rate, in USD, of the machines of each location and process group, keyed `location||process group`.
- * HR Rates holds a machine's rate in USD whatever its location (machineRateUsd), so it is averaged as dollars: reading it as the
- * location's own currency divided an Indian machine's dollar rate by the rupee rate, which made India about 94 times cheaper than
- * it is. The machine rate only: the burdened figure includes the labour the comparison adds on its own line.
- */
 export function averageMachineRateUsd(
-  rows: readonly (MachineRateColumns & { location?: string | null; process_group?: string | null })[],
+  rows: readonly (MachineRateColumns & {
+    location?: string | null;
+    process_group?: string | null;
+  })[],
 ): Map<string, number> {
   const sums = new Map<string, { sumUsd: number; count: number }>();
   for (const row of rows) {
@@ -90,49 +99,55 @@ export class LocationComparisonService {
     bomItemId: string,
     token: string,
   ): Promise<LocationComparisonDto> {
-    const db      = this.databaseService.getClient(token);
-    const adminDb = this.databaseService.getPrivilegedClient('reference-data: costing_settings and rate benchmarks, global');
+    const db = this.databaseService.getClient(token);
+    const adminDb = this.databaseService.getPrivilegedClient(
+      'reference-data: costing_settings and rate benchmarks, global',
+    );
     const serviceWarnings: string[] = [];
 
-    // The part's organization decides which budget exchange rates apply (read as the caller, so RLS decides visibility).
-    const { data: item, error: itemError } = await db.from('bom_items').select('organization_id').eq('id', bomItemId).maybeSingle();
-    if (itemError) throw new InternalServerErrorException(`Unable to read the BOM item: ${itemError.message}`);
+    const { data: item, error: itemError } = await db
+      .from('bom_items')
+      .select('organization_id')
+      .eq('id', bomItemId)
+      .maybeSingle();
+    if (itemError)
+      throw new InternalServerErrorException(
+        `Unable to read the BOM item: ${itemError.message}`,
+      );
     if (!item) throw new NotFoundException('BOM item not found');
 
-    // 0. Load exchange rates (one snapshot for this whole comparison — every
-    // location below converts through the exact same rates) and costing
-    // settings. ExchangeRateService is the single FX source of truth for the
-    // whole app — throws if exchange_rates has no active rates, rather than
-    // silently comparing locations at a stale/guessed rate.
     const [rates, settingsResult] = await Promise.all([
       this.exchangeRateService.getSnapshot(token, organizationIdOf(item)),
-      adminDb
-        .from('costing_settings')
-        .select('key, value'),
+      adminDb.from('costing_settings').select('key, value'),
     ]);
 
-    // Load SGA and profit from costing_settings table. A failed read is an
-    // error: comparing selling prices without SG&A and profit would understate them.
     if (settingsResult.error) {
-      throw new InternalServerErrorException(`Unable to read costing_settings (SG&A and profit): ${settingsResult.error.message}`);
+      throw new InternalServerErrorException(
+        `Unable to read costing_settings (SG&A and profit): ${settingsResult.error.message}`,
+      );
     }
-    const { sgaPct, profitPct, pricingGaps } = readSellingPriceSettings(settingsResult.data ?? []);
+    const { sgaPct, profitPct, pricingGaps } = readSellingPriceSettings(
+      settingsResult.data ?? [],
+    );
     serviceWarnings.push(...pricingGaps);
 
-    // 1. Fetch active process cost records for this BOM item
     const { data: processRows, error: pcErr } = await db
       .from('process_cost_records')
-      .select('op_nbr, operation, process_group, setup_manning, setup_time, batch_size, heads, cycle_time, parts_per_cycle, scrap')
+      .select(
+        'op_nbr, operation, process_group, setup_manning, setup_time, batch_size, heads, cycle_time, parts_per_cycle, scrap',
+      )
       .eq('bom_item_id', bomItemId)
       .eq('is_active', true)
       .order('op_nbr', { ascending: true });
 
-    if (pcErr) throw new BadRequestException(`Failed to fetch process records: ${pcErr.message}`);
+    if (pcErr)
+      throw new BadRequestException(`Failed to fetch process records: ${pcErr.message}`);
     if (!processRows?.length) {
-      throw new BadRequestException('No route applied to this part — apply a route from Process Planning first');
+      throw new BadRequestException(
+        'No route applied to this part — apply a route from Process Planning first',
+      );
     }
 
-    // 2. Fetch raw material cost (same for all locations)
     const { data: rmRows } = await db
       .from('raw_material_cost_records')
       .select('gross_usage, unit_cost, overhead')
@@ -140,13 +155,21 @@ export class LocationComparisonService {
       .eq('is_active', true);
 
     const rawMaterialCostUsd = (rmRows ?? []).reduce((sum, r) => {
-      return sum + (parseFloat(r.gross_usage) || 0) * (parseFloat(r.unit_cost) || 0) * (1 + (parseFloat(r.overhead) || 0) / 100);
+      return (
+        sum +
+        (parseFloat(r.gross_usage) || 0) *
+          (parseFloat(r.unit_cost) || 0) *
+          (1 + (parseFloat(r.overhead) || 0) / 100)
+      );
     }, 0);
 
-    // Unique process groups present in this part's route
-    const processGroups = [...new Set(
-      processRows.map(r => r.process_group as string | null).filter((g): g is string => !!g),
-    )];
+    const processGroups = [
+      ...new Set(
+        processRows
+          .map((r) => r.process_group as string | null)
+          .filter((g): g is string => !!g),
+      ),
+    ];
 
     if (!processGroups.length) {
       serviceWarnings.push(
@@ -154,8 +177,6 @@ export class LocationComparisonService {
       );
     }
 
-    // 3. Batch-fetch MHR rates for all locations from mhr_records through the
-    // caller's RLS client: own-org rows plus global rows, never another org's custom rates.
     const mhrQuery = db
       .from('mhr_records')
       .select(`location, process_group, ${MACHINE_RATE_COLUMNS}`)
@@ -165,7 +186,6 @@ export class LocationComparisonService {
 
     const { data: mhrRows } = await mhrQuery;
 
-    // 4. Fetch LHR benchmark rates
     const lhrQuery = db
       .from('lhr_benchmark_rates')
       .select('location, process_group, lhr, lhr_usd_effective, currency')
@@ -175,22 +195,25 @@ export class LocationComparisonService {
 
     const { data: LhrRows } = await lhrQuery;
 
-    // 5. Build rate maps
-    const mhrRateMap = new Map<string, Map<string, { usd: number; source: 'db' | 'default' }>>();
-    const lhrRateMap = new Map<string, Map<string, { usd: number; source: 'db' | 'default' }>>();
+    const mhrRateMap = new Map<
+      string,
+      Map<string, { usd: number; source: 'db' | 'default' }>
+    >();
+    const lhrRateMap = new Map<
+      string,
+      Map<string, { usd: number; source: 'db' | 'default' }>
+    >();
 
     for (const loc of ALL_LOCATIONS) {
       mhrRateMap.set(loc, new Map());
       lhrRateMap.set(loc, new Map());
     }
 
-    // Aggregate MHR from DB: average per (location, process_group)
     for (const [key, usd] of averageMachineRateUsd(mhrRows ?? [])) {
       const [loc, pg] = key.split('||');
       mhrRateMap.get(loc)?.set(pg, { usd, source: 'db' });
     }
 
-    // Fill MHR gaps — zero surfaces in comparison table rather than a wrong static rate
     for (const loc of ALL_LOCATIONS) {
       if (!LOCATION_INFO[loc]) continue;
       for (const pg of processGroups) {
@@ -200,7 +223,6 @@ export class LocationComparisonService {
       }
     }
 
-    // Populate LHR from lhr_benchmark_rates
     for (const row of LhrRows ?? []) {
       if (!row.location || !row.process_group) continue;
       const usd = parseFloat(row.lhr_usd_effective) || 0;
@@ -209,7 +231,6 @@ export class LocationComparisonService {
       }
     }
 
-    // Fill LHR gaps
     for (const loc of ALL_LOCATIONS) {
       if (!LOCATION_INFO[loc]) continue;
       for (const pg of processGroups) {
@@ -219,7 +240,6 @@ export class LocationComparisonService {
       }
     }
 
-    // 6. Compute cost per location
     const locationEntries: LocationCostEntry[] = [];
 
     for (const loc of ALL_LOCATIONS) {
@@ -230,42 +250,43 @@ export class LocationComparisonService {
       const lhrMap = lhrRateMap.get(loc)!;
 
       let totalMachineUsd = 0;
-      let totalLabourUsd  = 0;
-      let dbCount         = 0;
-      let defaultCount    = 0;
+      let totalLabourUsd = 0;
+      let dbCount = 0;
+      let defaultCount = 0;
       const lines: LocationProcessLine[] = [];
 
       for (const row of processRows) {
-        const pg       = (row.process_group as string | null) ?? '';
+        const pg = (row.process_group as string | null) ?? '';
         const mhrEntry = mhrMap.get(pg) ?? { usd: 0, source: 'default' as const };
         const lhrEntry = lhrMap.get(pg) ?? { usd: 0, source: 'default' as const };
-        const mhrUsd   = mhrEntry.usd;
-        const lhrUsd   = lhrEntry.usd;
+        const mhrUsd = mhrEntry.usd;
+        const lhrUsd = lhrEntry.usd;
 
         const setupManning = parseFloat(row.setup_manning) || 0;
-        const setupTimeMin = parseFloat(row.setup_time)    || 0;
-        const batchSize    = Math.max(parseFloat(row.batch_size) || 1, 1);
-        const heads        = parseFloat(row.heads)         || 0;
-        const cycleTimeSec = parseFloat(row.cycle_time)    || 0;
-        const ppc          = Math.max(parseFloat(row.parts_per_cycle) || 1, 1);
-        const scrap        = parseFloat(row.scrap)         || 0;
+        const setupTimeMin = parseFloat(row.setup_time) || 0;
+        const batchSize = Math.max(parseFloat(row.batch_size) || 1, 1);
+        const heads = parseFloat(row.heads) || 0;
+        const cycleTimeSec = parseFloat(row.cycle_time) || 0;
+        const ppc = Math.max(parseFloat(row.parts_per_cycle) || 1, 1);
+        const scrap = parseFloat(row.scrap) || 0;
 
-        const setupCostUsd = (setupTimeMin / 60) * (mhrUsd + lhrUsd * setupManning) / batchSize;
-        const cycleCostUsd = (cycleTimeSec / 3600) * (mhrUsd + lhrUsd * heads) / ppc;
+        const setupCostUsd =
+          ((setupTimeMin / 60) * (mhrUsd + lhrUsd * setupManning)) / batchSize;
+        const cycleCostUsd = ((cycleTimeSec / 3600) * (mhrUsd + lhrUsd * heads)) / ppc;
         const totalCostUsd = (setupCostUsd + cycleCostUsd) * (1 + scrap / 100);
 
-        const setupMachine = (setupTimeMin / 60) * mhrUsd / batchSize;
-        const cycleMachine = (cycleTimeSec / 3600) * mhrUsd / ppc;
-        const setupLabour  = (setupTimeMin / 60) * lhrUsd * setupManning / batchSize;
-        const cycleLabour  = (cycleTimeSec / 3600) * lhrUsd * heads / ppc;
+        const setupMachine = ((setupTimeMin / 60) * mhrUsd) / batchSize;
+        const cycleMachine = ((cycleTimeSec / 3600) * mhrUsd) / ppc;
+        const setupLabour = ((setupTimeMin / 60) * lhrUsd * setupManning) / batchSize;
+        const cycleLabour = ((cycleTimeSec / 3600) * lhrUsd * heads) / ppc;
         totalMachineUsd += (setupMachine + cycleMachine) * (1 + scrap / 100);
-        totalLabourUsd  += (setupLabour  + cycleLabour)  * (1 + scrap / 100);
+        totalLabourUsd += (setupLabour + cycleLabour) * (1 + scrap / 100);
 
         if (mhrEntry.source === 'db' || lhrEntry.source === 'db') dbCount++;
         else defaultCount++;
 
         lines.push({
-          operation:    String(row.operation ?? '—'),
+          operation: String(row.operation ?? '—'),
           processGroup: pg,
           mhrUsd,
           lhrUsd,
@@ -275,20 +296,22 @@ export class LocationComparisonService {
         });
       }
 
-      const processCostUsd  = lines.reduce((s, l) => s + l.totalCostUsd, 0);
+      const processCostUsd = lines.reduce((s, l) => s + l.totalCostUsd, 0);
       const totalMfgCostUsd = rawMaterialCostUsd + processCostUsd;
-      const sgaCostUsd      = sgaPct != null ? totalMfgCostUsd * sgaPct : 0;
+      const sgaCostUsd = sgaPct != null ? totalMfgCostUsd * sgaPct : 0;
       const sellingPriceUsd = totalMfgCostUsd * (1 + (sgaPct ?? 0) + (profitPct ?? 0));
 
-      // Local-currency process cost
       const processCostLocal = processCostUsd * rates.convertStrict('USD', locInfo.code);
 
-      const avgMhrUsd = lines.length ? lines.reduce((s, l) => s + l.mhrUsd, 0) / lines.length : 0;
-      const avgLhrUsd = lines.length ? lines.reduce((s, l) => s + l.lhrUsd, 0) / lines.length : 0;
+      const avgMhrUsd = lines.length
+        ? lines.reduce((s, l) => s + l.mhrUsd, 0) / lines.length
+        : 0;
+      const avgLhrUsd = lines.length
+        ? lines.reduce((s, l) => s + l.lhrUsd, 0) / lines.length
+        : 0;
 
       const ratesSource: 'db' | 'default' | 'mixed' =
-        dbCount > 0 && defaultCount > 0 ? 'mixed' :
-        dbCount > 0 ? 'db' : 'default';
+        dbCount > 0 && defaultCount > 0 ? 'mixed' : dbCount > 0 ? 'db' : 'default';
 
       locationEntries.push({
         location: loc,
@@ -297,31 +320,31 @@ export class LocationComparisonService {
         avgMhrUsd,
         avgLhrUsd,
         machineCostUsd: totalMachineUsd,
-        labourCostUsd:  totalLabourUsd,
+        labourCostUsd: totalLabourUsd,
         processCostUsd,
         processCostLocal,
         rawMaterialCostUsd,
         totalMfgCostUsd,
         sgaCostUsd,
         sellingPriceUsd,
-        vsCurrentPct: 0, // computed after sorting
+        vsCurrentPct: 0,
         ratesSource,
         processLines: lines,
       });
     }
 
-    // 7. Sort cheapest → most expensive and compute relative percentages
     locationEntries.sort((a, b) => a.totalMfgCostUsd - b.totalMfgCostUsd);
     const baseUsd = locationEntries[0]?.totalMfgCostUsd ?? 1;
     for (const entry of locationEntries) {
-      entry.vsCurrentPct = baseUsd > 0 ? ((entry.totalMfgCostUsd - baseUsd) / baseUsd) * 100 : 0;
+      entry.vsCurrentPct =
+        baseUsd > 0 ? ((entry.totalMfgCostUsd - baseUsd) / baseUsd) * 100 : 0;
     }
 
     return {
       bomItemId,
       processLinesCount: processRows.length,
       locations: locationEntries,
-      cheapestLocation:     locationEntries[0]?.location ?? '',
+      cheapestLocation: locationEntries[0]?.location ?? '',
       mostExpensiveLocation: locationEntries[locationEntries.length - 1]?.location ?? '',
       warnings: serviceWarnings,
     };

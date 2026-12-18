@@ -1,7 +1,3 @@
-// Storage egress / request-count reductions (Phase 1–3): the signed-link
-// reuse, the path-only file lookup, clearing a stale thumbnail, and the
-// memoised reference lookups. Mocked-dependency pattern as in
-// bom-items.currency.spec.ts.
 import { NotFoundException } from '@nestjs/common';
 import { BOMItemsService } from '../../../modules/bom-items/bom-items.service';
 import { MachiningLookupService } from '../../../modules/bom-items/costing/machining/lookup/machining-lookup.service';
@@ -18,8 +14,10 @@ function buildService(database: unknown = {}) {
   return new BOMItemsService(database as DatabaseService, none);
 }
 
-/** A user client whose bom_items select resolves to `rows`, recording the columns asked for. */
-function userClientReturning(rows: unknown[] | null, error: { message: string } | null = null) {
+function userClientReturning(
+  rows: unknown[] | null,
+  error: { message: string } | null = null,
+) {
   const select = jest.fn();
   const chain: any = {
     select: (cols: string) => (select(cols), chain),
@@ -39,7 +37,7 @@ describe('signed link reuse', () => {
     expect(getReusableSignedUrl('u1:a.stl', 50 * 60_000)).toBeUndefined();
   });
 
-  it('never hands one user\'s link to another', () => {
+  it("never hands one user's link to another", () => {
     rememberSignedUrl('u1:a.stl', 'https://signed/1', SIGNED_URL_TTL_SEC, 0);
     expect(getReusableSignedUrl('u2:a.stl', 1)).toBeUndefined();
   });
@@ -52,7 +50,9 @@ describe('signed link reuse', () => {
 
 describe('BOMItemsService.findFilePath', () => {
   it('reads only the two path columns, as the caller', async () => {
-    const { database, select } = userClientReturning([{ file_2d_path: 'd.pdf', file_3d_path: 'm.stl' }]);
+    const { database, select } = userClientReturning([
+      { file_2d_path: 'd.pdf', file_3d_path: 'm.stl' },
+    ]);
     const service = buildService(database);
     await expect(service.findFilePath('i1', '3d', 'tok')).resolves.toBe('m.stl');
     await expect(service.findFilePath('i1', '2d', 'tok')).resolves.toBe('d.pdf');
@@ -61,31 +61,44 @@ describe('BOMItemsService.findFilePath', () => {
   });
 
   it('returns null when the item has no file of that kind', async () => {
-    const { database } = userClientReturning([{ file_2d_path: null, file_3d_path: 'm.stl' }]);
-    await expect(buildService(database).findFilePath('i1', '2d', 'tok')).resolves.toBeNull();
+    const { database } = userClientReturning([
+      { file_2d_path: null, file_3d_path: 'm.stl' },
+    ]);
+    await expect(
+      buildService(database).findFilePath('i1', '2d', 'tok'),
+    ).resolves.toBeNull();
   });
 
   it('is not found when RLS hides the item or it does not exist', async () => {
     const { database } = userClientReturning([]);
-    await expect(buildService(database).findFilePath('i1', '3d', 'tok')).rejects.toThrow(NotFoundException);
+    await expect(buildService(database).findFilePath('i1', '3d', 'tok')).rejects.toThrow(
+      NotFoundException,
+    );
   });
 });
 
 describe('stored thumbnail on a new 3D model', () => {
-  const transform = (dto: Record<string, unknown>) => (buildService() as any).transformDtoToDb(dto);
+  const transform = (dto: Record<string, unknown>) =>
+    (buildService() as any).transformDtoToDb(dto);
 
   it('is cleared when the 3D or STEP file changes', () => {
-    expect(transform({ file3dPath: 'new.stl' })).toMatchObject({ file_3d_path: 'new.stl', thumbnail_url: null });
-    expect(transform({ fileStepPath: 'new.step' })).toMatchObject({ thumbnail_url: null });
+    expect(transform({ file3dPath: 'new.stl' })).toMatchObject({
+      file_3d_path: 'new.stl',
+      thumbnail_url: null,
+    });
+    expect(transform({ fileStepPath: 'new.step' })).toMatchObject({
+      thumbnail_url: null,
+    });
   });
 
   it('is left alone by every other update', () => {
-    expect(transform({ name: 'x', file2dPath: 'd.pdf' })).not.toHaveProperty('thumbnail_url');
+    expect(transform({ name: 'x', file2dPath: 'd.pdf' })).not.toHaveProperty(
+      'thumbnail_url',
+    );
   });
 });
 
 describe('memoised machining reference lookups', () => {
-  /** A privileged client whose variable read fails `failures` times, then succeeds. */
   function lookupWithVariableReads(failures: number) {
     let calls = 0;
     const variableRead = jest.fn(() => {
@@ -99,7 +112,9 @@ describe('memoised machining reference lookups', () => {
       eq: () => chain,
       maybeSingle: () => Promise.resolve(variableRead()),
     };
-    const database = { getPrivilegedClient: () => ({ from: () => chain }) } as unknown as DatabaseService;
+    const database = {
+      getPrivilegedClient: () => ({ from: () => chain }),
+    } as unknown as DatabaseService;
     const service = new MachiningLookupService(database);
     jest.spyOn(service as any, 'loadTable').mockResolvedValue([{ row: 1 }]);
     return { service, variableRead };
@@ -114,8 +129,12 @@ describe('memoised machining reference lookups', () => {
 
   it('never remembers a failed read: the next call asks again', async () => {
     const { service, variableRead } = lookupWithVariableReads(1);
-    await expect(service.getHobbingReference()).resolves.toMatchObject({ defaultNumStarts: null });
-    await expect(service.getHobbingReference()).resolves.toMatchObject({ defaultNumStarts: 2 });
+    await expect(service.getHobbingReference()).resolves.toMatchObject({
+      defaultNumStarts: null,
+    });
+    await expect(service.getHobbingReference()).resolves.toMatchObject({
+      defaultNumStarts: 2,
+    });
     expect(variableRead).toHaveBeenCalledTimes(2);
   });
 });

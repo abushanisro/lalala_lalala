@@ -6,11 +6,22 @@ import { OBJECT_STORE } from './object-store';
 import { S3ObjectStore } from './s3-object-store';
 import { StorageModule } from './storage.module';
 
-const S3 = { S3_BUCKET: 'b', S3_REGION: 'r', S3_ACCESS_KEY_ID: 'a', S3_SECRET_ACCESS_KEY: 's' };
+const S3 = {
+  S3_BUCKET: 'b',
+  S3_REGION: 'r',
+  S3_ACCESS_KEY_ID: 'a',
+  S3_SECRET_ACCESS_KEY: 's',
+};
 
 const build = (env: Record<string, string>) =>
-  Test.createTestingModule({ imports: [ConfigModule.forRoot({ ignoreEnvFile: true, isGlobal: true, load: [() => env] }), StorageModule] })
-    .overrideProvider(DatabaseService).useValue({})
+  Test.createTestingModule({
+    imports: [
+      ConfigModule.forRoot({ ignoreEnvFile: true, isGlobal: true, load: [() => env] }),
+      StorageModule,
+    ],
+  })
+    .overrideProvider(DatabaseService)
+    .useValue({})
     .compile();
 
 describe('StorageModule', () => {

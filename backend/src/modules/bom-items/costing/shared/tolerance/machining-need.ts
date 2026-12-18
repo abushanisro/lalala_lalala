@@ -1,43 +1,42 @@
-// Which features does the primary process leave short, and which machining
-// operations can finish them. Pure; any primary process (casting, forging,
-// sheet metal, ...) whose capability is in tblGtolProcessCapabilities.
-//
-// Per feature instance (feature-tolerances.ts) a feature needs machining when
-//   - a required tolerance is finer than the primary process holds
-//     (process-capability.ts, ISO 286 at the feature size), or
-//   - the caller says the primary process cannot form it at all
-//     (e.g. a hole below the casting minimum diameter -- formability).
-// The operations, in order:
-//   forming     when the primary process cannot form the feature, it is made
-//               from solid by the machining engine's own operation for that
-//               feature type and variant (canonical-operation.ts: a through or
-//               blind hole is Drilling, a stepped hole Step Drilling). A hole
-//               cannot be reamed, bored, tapped or ground before it exists.
-//   finishing   when a requirement is finer than the feature's previous
-//               operation holds (the forming operation, else the primary
-//               process): the memory/Machining catalog operations for the
-//               feature type (REFERENCE_FEATURE_OPERATIONS.machining) that link
-//               to a capability process (operation_capability_process, migration
-//               882) holding EVERY requirement -- the last operation on a
-//               feature sets all its tolerances.
-// Choosing among finishing candidates (cheapest) is the costing step's job.
-
 import { REFERENCE_FEATURE_OPERATIONS } from '../reference-features.generated';
 import { resolveCanonicalOperation } from '../../machining/process/canonical-operation';
 import type { InstanceRequirements, ResolvedRequirement } from './feature-tolerances';
-import { GTOL_CATEGORIES, processAchieves, processHolds, type Achieved, type CapabilityRow, type GtolCategory, type IsoToleranceRow } from './process-capability';
+import {
+  GTOL_CATEGORIES,
+  processAchieves,
+  processHolds,
+  type Achieved,
+  type CapabilityRow,
+  type GtolCategory,
+  type IsoToleranceRow,
+} from './process-capability';
 
-export interface OperationLink { operation: string; capabilityProcess: string }
+export interface OperationLink {
+  operation: string;
+  capabilityProcess: string;
+}
 
-export function resolveOperationLinks(rows: ReadonlyArray<Record<string, unknown>>): OperationLink[] {
+export function resolveOperationLinks(
+  rows: ReadonlyArray<Record<string, unknown>>,
+): OperationLink[] {
   return rows
-    .map((r) => ({ operation: String(r['Operation'] ?? '').trim(), capabilityProcess: String(r['Capability Process'] ?? '').trim() }))
+    .map((r) => ({
+      operation: String(r['Operation'] ?? '').trim(),
+      capabilityProcess: String(r['Capability Process'] ?? '').trim(),
+    }))
     .filter((l) => l.operation && l.capabilityProcess);
 }
 
-type Formability = { formable: true; detail: string } | { formable: false; detail: string } | { formable: null; detail: string };
+type Formability =
+  | { formable: true; detail: string }
+  | { formable: false; detail: string }
+  | { formable: null; detail: string };
 
-interface MachiningCandidate { operation: string; capabilityProcess: string; detail: string[] }
+interface MachiningCandidate {
+  operation: string;
+  capabilityProcess: string;
+  detail: string[];
+}
 
 type FeatureVerdict = 'as_primary' | 'needs_machining' | 'undecided';
 
@@ -46,62 +45,50 @@ interface FeatureMachiningNeed {
   label: string;
   featureType: string;
   faceIds: number[];
-  /** feature_graph_v2 entry id + occurrence index of this analysis (viewer highlighting). */
   featureId: string | null;
   occurrenceIndex: number;
   verdict: FeatureVerdict;
-  /** The process the feature is judged as made by: the part's primary process, or on a machined part the feature's own operation. Null when no operation is on file for it. */
   primaryProcess: string | null;
-  /** What that process holds on this feature (its size, form and finish), from the capability table. Empty when it has no row. */
   achieved: Achieved[];
-  /**
-   * What a tolerance left on Auto amounts to: the process that makes the feature (the operation that forms it from solid where the primary process cannot,
-   * else the process it is judged as made by) and what that process holds in every category the capability table has a row for. A requirement no finer than
-   * `best` is held without another operation; a finer one calls for a finishing operation. `process` is null, and `holds` empty, when no process with a
-   * capability on file makes the feature.
-   */
   assumed: { process: string | null; holds: Achieved[] };
-  /** Why: each requirement against the primary process, and formability. */
   reasons: string[];
   requirements: ResolvedRequirement[];
-  /** Makes the feature from solid when the primary process cannot form it; null otherwise. */
   forming: MachiningCandidate | null;
-  /** Finishing operations that hold every requirement (empty when none is needed or none is on file). */
   candidates: MachiningCandidate[];
-  /** Catalog operations rejected for this feature, with why. */
   rejected: Array<{ operation: string; reason: string }>;
-  /** The tolerance categories the primary process does not hold on this feature (the requirements that make it short). */
   shortCategories: string[];
 }
 
 export interface MachiningNeedResult {
   primaryProcess: string;
   features: FeatureMachiningNeed[];
-  /** Any feature needs machining. */
   machiningRequired: boolean;
 }
 
 const machiningOperationsFor = (featureType: string): readonly string[] =>
-  (REFERENCE_FEATURE_OPERATIONS.machining as Readonly<Record<string, readonly string[]>>)[featureType] ?? [];
+  (REFERENCE_FEATURE_OPERATIONS.machining as Readonly<Record<string, readonly string[]>>)[
+    featureType
+  ] ?? [];
 
 const HOLE_TYPES = new Set(['SimpleHole', 'MultiStepHole']);
 
-/**
- * The catalog operations that grind an inside diameter. The reference links them to its one capability for cylindrical grinding, outside
- * and inside (operation_capability_process), so what tells them apart is their name.
- */
-export const INSIDE_DIAMETER_GRINDING = new Set(['ID Finish Plunge Grinding', 'ID Finish Traverse Grinding', 'Internal Grinder']);
-/**
- * What the catalog lists for a Ring that cannot finish one. It names a feature type's operations whatever the variant, and the part's
- * analysis finds a Ring as an outside diameter or a groove only: neither is ground inside, and neither on a surface grinder, which
- * grinds flats. An outside diameter is ground on a cylindrical grinder.
- */
-const NOT_FOR_A_RING: ReadonlySet<string> = new Set([...INSIDE_DIAMETER_GRINDING, 'Reciprocating Surface Grinder', 'Rotary Surface Grinder']);
+export const INSIDE_DIAMETER_GRINDING = new Set([
+  'ID Finish Plunge Grinding',
+  'ID Finish Traverse Grinding',
+  'Internal Grinder',
+]);
+const NOT_FOR_A_RING: ReadonlySet<string> = new Set([
+  ...INSIDE_DIAMETER_GRINDING,
+  'Reciprocating Surface Grinder',
+  'Rotary Surface Grinder',
+]);
 
-/** The categories a feature's capability is reported in: a hole by its diameter and position, any other feature by its size; a flat face by its flatness too; all by finish. */
 function achievedCategories(featureType: string): GtolCategory[] {
-  if (HOLE_TYPES.has(featureType)) return ['diamTolerance', 'positionTolerance', 'roughness'];
-  return featureType === 'PlanarFace' ? ['tolerance', 'flatness', 'roughness'] : ['tolerance', 'roughness'];
+  if (HOLE_TYPES.has(featureType))
+    return ['diamTolerance', 'positionTolerance', 'roughness'];
+  return featureType === 'PlanarFace'
+    ? ['tolerance', 'flatness', 'roughness']
+    : ['tolerance', 'roughness'];
 }
 
 export function evaluateMachiningNeed(input: {
@@ -110,12 +97,7 @@ export function evaluateMachiningNeed(input: {
   capability: readonly CapabilityRow[];
   iso: readonly IsoToleranceRow[];
   links: readonly OperationLink[];
-  /** Whether the primary process can form this feature at all (holes). Absent = not assessed. */
   formability?: (f: InstanceRequirements) => Formability | null;
-  /**
-   * On a machined part every feature is made by its own operation, and that operation's capability is what its tolerances are judged against: the capability process
-   * of each feature (null when it has no operation on file). Absent = every feature is made by `primaryProcess`.
-   */
   primaryProcessOf?: (f: InstanceRequirements) => string | null;
 }): MachiningNeedResult {
   const linkOf = new Map(input.links.map((l) => [l.operation, l.capabilityProcess]));
@@ -125,7 +107,9 @@ export function evaluateMachiningNeed(input: {
     let undecided = false;
     const shortCategories: string[] = [];
 
-    const primary = input.primaryProcessOf ? input.primaryProcessOf({ instance, requirements }) : input.primaryProcess;
+    const primary = input.primaryProcessOf
+      ? input.primaryProcessOf({ instance, requirements })
+      : input.primaryProcess;
     const form = input.formability?.({ instance, requirements }) ?? null;
     if (form) {
       reasons.push(form.detail);
@@ -133,14 +117,19 @@ export function evaluateMachiningNeed(input: {
       if (form.formable === null) undecided = true;
     }
     if (primary == null && requirements.length > 0) {
-      reasons.push(`no operation with a capability on file makes a ${instance.featureType}${instance.variant ? ` (${instance.variant})` : ''}: its tolerances are not judged`);
+      reasons.push(
+        `no operation with a capability on file makes a ${instance.featureType}${instance.variant ? ` (${instance.variant})` : ''}: its tolerances are not judged`,
+      );
       undecided = true;
     }
     for (const req of requirements) {
       if (primary == null) break;
       const h = processHolds(primary, req, instance.sizeMm, input.capability, input.iso);
       reasons.push(`${h.detail} [${req.source}]`);
-      if (h.held === false) { short = true; if (!shortCategories.includes(req.category)) shortCategories.push(req.category); }
+      if (h.held === false) {
+        short = true;
+        if (!shortCategories.includes(req.category)) shortCategories.push(req.category);
+      }
       if (h.held === null) undecided = true;
     }
 
@@ -148,61 +137,128 @@ export function evaluateMachiningNeed(input: {
     const rejected: FeatureMachiningNeed['rejected'] = [];
     let forming: MachiningCandidate | null = null;
     if (short) {
-      // Forming: the feature is not formed by the primary process.
       if (form?.formable === false) {
-        const label = resolveCanonicalOperation(instance.featureType, instance.variant, 'milling');
+        const label = resolveCanonicalOperation(
+          instance.featureType,
+          instance.variant,
+          'milling',
+        );
         const operation = label?.split(' // ')[0] ?? null;
         const cap = operation ? linkOf.get(operation) : undefined;
         if (!operation || !cap) {
-          reasons.push(`no machining operation on file forms a ${instance.featureType}${instance.variant ? ` (${instance.variant})` : ''} from solid`);
+          reasons.push(
+            `no machining operation on file forms a ${instance.featureType}${instance.variant ? ` (${instance.variant})` : ''} from solid`,
+          );
         } else {
-          forming = { operation, capabilityProcess: cap, detail: ['forms the feature from solid (canonical-operation.ts)'] };
+          forming = {
+            operation,
+            capabilityProcess: cap,
+            detail: ['forms the feature from solid (canonical-operation.ts)'],
+          };
         }
       }
-      // Finishing: requirements the last operation does not hold.
       const after = forming?.capabilityProcess ?? primary;
-      const unmet = after == null ? [] : requirements.filter((r) => processHolds(after, r, instance.sizeMm, input.capability, input.iso).held !== true);
+      const unmet =
+        after == null
+          ? []
+          : requirements.filter(
+              (r) =>
+                processHolds(after, r, instance.sizeMm, input.capability, input.iso)
+                  .held !== true,
+            );
       if (unmet.length > 0) {
         for (const operation of machiningOperationsFor(instance.featureType)) {
           if (operation === forming?.operation) continue;
           if (instance.featureType === 'Ring' && NOT_FOR_A_RING.has(operation)) {
-            rejected.push({ operation, reason: `${operation} does not grind an outside diameter or a groove` });
+            rejected.push({
+              operation,
+              reason: `${operation} does not grind an outside diameter or a groove`,
+            });
             continue;
           }
           const cap = linkOf.get(operation);
-          // The operation that already makes the feature is not a finishing step for it.
           if (input.primaryProcessOf && cap && cap === after) continue;
-          if (!cap) { rejected.push({ operation, reason: 'no capability process linked (operation_capability_process)' }); continue; }
-          const checks = requirements.map((r) => processHolds(cap, r, instance.sizeMm, input.capability, input.iso));
+          if (!cap) {
+            rejected.push({
+              operation,
+              reason: 'no capability process linked (operation_capability_process)',
+            });
+            continue;
+          }
+          const checks = requirements.map((r) =>
+            processHolds(cap, r, instance.sizeMm, input.capability, input.iso),
+          );
           const fail = checks.find((c) => c.held !== true);
           if (fail) rejected.push({ operation, reason: `${cap}: ${fail.detail}` });
-          else candidates.push({ operation, capabilityProcess: cap, detail: checks.map((c) => c.detail) });
+          else
+            candidates.push({
+              operation,
+              capabilityProcess: cap,
+              detail: checks.map((c) => c.detail),
+            });
         }
-        if (candidates.length === 0) reasons.push(`no ${instance.featureType} finishing operation on file holds every requirement`);
+        if (candidates.length === 0)
+          reasons.push(
+            `no ${instance.featureType} finishing operation on file holds every requirement`,
+          );
       }
     }
 
-    const verdict: FeatureVerdict = short ? 'needs_machining' : undecided ? 'undecided' : 'as_primary';
-    // The process that makes the feature: a hole the primary process cannot form is drilled, and it is the drilling that sets its tolerances.
+    const verdict: FeatureVerdict = short
+      ? 'needs_machining'
+      : undecided
+        ? 'undecided'
+        : 'as_primary';
     const madeBy = forming?.capabilityProcess ?? primary;
     return {
-      featureKey: instance.key, label: instance.label, featureType: instance.featureType, faceIds: instance.faceIds,
-      featureId: instance.featureId, occurrenceIndex: instance.occurrenceIndex,
-      verdict, primaryProcess: primary,
-      achieved: primary == null ? [] : achievedCategories(instance.featureType).flatMap((c) => {
-        const a = processAchieves(primary, c, instance.sizeMm, input.capability, input.iso);
-        return a ? [a] : [];
-      }),
+      featureKey: instance.key,
+      label: instance.label,
+      featureType: instance.featureType,
+      faceIds: instance.faceIds,
+      featureId: instance.featureId,
+      occurrenceIndex: instance.occurrenceIndex,
+      verdict,
+      primaryProcess: primary,
+      achieved:
+        primary == null
+          ? []
+          : achievedCategories(instance.featureType).flatMap((c) => {
+              const a = processAchieves(
+                primary,
+                c,
+                instance.sizeMm,
+                input.capability,
+                input.iso,
+              );
+              return a ? [a] : [];
+            }),
       assumed: {
         process: madeBy,
-        holds: madeBy == null ? [] : GTOL_CATEGORIES.flatMap((c) => {
-          const a = processAchieves(madeBy, c, instance.sizeMm, input.capability, input.iso);
-          // A bend angle is in degrees: a grade of ISO 286 does not give one, so only a row written in degrees is stated.
-          return a && !(c === 'bendAngleTolerance' && a.grade !== null) ? [a] : [];
-        }),
+        holds:
+          madeBy == null
+            ? []
+            : GTOL_CATEGORIES.flatMap((c) => {
+                const a = processAchieves(
+                  madeBy,
+                  c,
+                  instance.sizeMm,
+                  input.capability,
+                  input.iso,
+                );
+                return a && !(c === 'bendAngleTolerance' && a.grade !== null) ? [a] : [];
+              }),
       },
-      reasons, requirements, forming, candidates, rejected, shortCategories,
+      reasons,
+      requirements,
+      forming,
+      candidates,
+      rejected,
+      shortCategories,
     };
   });
-  return { primaryProcess: input.primaryProcess, features, machiningRequired: features.some((f) => f.verdict === 'needs_machining') };
+  return {
+    primaryProcess: input.primaryProcess,
+    features,
+    machiningRequired: features.some((f) => f.verdict === 'needs_machining'),
+  };
 }

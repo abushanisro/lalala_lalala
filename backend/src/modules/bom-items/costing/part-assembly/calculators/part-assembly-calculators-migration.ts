@@ -3,13 +3,14 @@ import { buildDomainCalculatorsMigrationSql } from '../../shared/calculators/dom
 
 export const PART_ASSEMBLY_CALCULATORS_MIGRATION = 1100;
 
-/** The SQL of migrations/1100_part_assembly_calculators.sql, built from the spec. */
 export function buildPartAssemblyCalculatorsMigrationSql(): string {
   return buildDomainCalculatorsMigrationSql(loadPartAssemblyCalculatorSpec(), {
     number: PART_ASSEMBLY_CALCULATORS_MIGRATION,
-    title: 'Part Assembly calculators -- welding a weldment (MIG, spot, laser seam), its bevel prep and its grinding and brushing as real database calculators.',
+    title:
+      'Part Assembly calculators -- welding a weldment (MIG, spot, laser seam), its bevel prep and its grinding and brushing as real database calculators.',
     generator: 'scripts/generate-part-assembly-calculators-migration.ts',
-    specPath: 'src/modules/bom-items/costing/part-assembly/calculators/part-assembly-calculators.json',
+    specPath:
+      'src/modules/bom-items/costing/part-assembly/calculators/part-assembly-calculators.json',
     rootCause: [
       'Part Assembly (memory/Part Assembly: welded parts) was staged (reference data 2026-PartAssembly: component load and weldment unload by weight,',
       'bevel cut speed by depth, laser seam travel speed; its machines in HR Rates, migrations 795 and 1098) but had no calculator and no cost engine:',

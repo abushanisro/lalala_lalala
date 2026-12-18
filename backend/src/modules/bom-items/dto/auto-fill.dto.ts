@@ -21,12 +21,10 @@ export class AutoFillSuggestionsDto {
   materialGrade: string;
   materialId: string | null;
   density: number | null;
-  /** The CAD family's real process_taxonomy group (e.g. "Machining"), or null. */
   processType: string | null;
-  /** Real catalog machine for machining parts (e.g. "3 Axis Mill"), else null. */
   suggestedMachine: string | null;
-  familyClassification: string | null;     // detected part family (sheet_metal, milled, etc.)
-  familyConfidence: number | null;         // 0–1 confidence from CAD engine
+  familyClassification: string | null;
+  familyConfidence: number | null;
 }
 
 export class AutoFillResponseDto {

@@ -1,29 +1,3 @@
-"""What an extruded body shows only in its edge views: a hole drilled across it, and the seat cut around that hole.
-
-The profile view gives the body its outline and the edge views its depth. A hole drilled across the body (a clamp's
-screw hole, a cross pin's) is a circle in an edge view and nothing but two lines in the profile view: its walls, drawn
-where a section cuts along it or as hidden lines. It is built from exactly that evidence:
-
-  where      the circle's centre in its edge view: along the depth from the printed dimension to the view's edge (else
-             the scale), across the body from the printed dimension to the view's centre (else the scale).
-  which way  a view two steps from the profile view (the end view beside the view above it) shows the body mirrored or
-             not, depending on the projection. The side is the one on which the profile view draws two lines along the
-             hole, one diameter apart: the hole's walls.
-  how far    through the material the walls run along. A hole printed THRU runs through each wall it is drawn in, out
-             to the open air on both sides; two holes on one line printed in opposite views (a tapping drill and a
-             clearance hole either side of a slot) are each cut in the wall their own walls are drawn in.
-  a chamfer  a line in an edge view, with "2 X 45°" printed on it, from a face of the body to a circle of the profile
-             (the bore, or the outside): the chamfer of that circle's edge on that face, all the way round, as it is turned.
-  its seat   an arc about the hole in its edge view, with the radius printed on it, closed by two lines running to the
-             body's edge (a U), or a whole circle (a spot face): cut along the hole from outside the body to the hole's
-             mouth. The mouth is where the view that looks across the hole draws the seat's end line, at that view's
-             printed dimension when one stands on it.
-
-Which face of the body an edge view's side is, is what the section's arrows say when the profile view is a section cut
-on that edge view (it is seen along them); otherwise what third-angle projection gives, and the flag says so.
-
-Anything short of that evidence is not built, and said so in the flags: the solid then stays at review for it.
-"""
 from __future__ import annotations
 
 import math
@@ -33,31 +7,25 @@ from typing import Any, Optional
 
 from drawing3d.round_chains import DRAWN_PT, MATCH_SHARE, merge_round_chains, printed_radius
 
-# A wall line lies this close (sheet points) to where the hole's diameter puts it.
 WALL_PT = 0.5
-# A centre line, a dimension's arrow or a seat's arc is the hole's when it lies this close to its centre.
 CENTRE_PT = 1.0
 TIP_PT = 1.0
-# A seat's opening runs along a sheet axis to within this (degrees).
 OPENING_DEG = 15.0
 HOLE_KINDS = ("hole", "threaded_hole")
 NOT_BUILT_KINDS = ("countersink", "counterbore")
-# A chamfer's callout: its length, then 45 degrees ("2 X 45°", "C1 x 45°").
 _CHAMFER = re.compile(r"^\s*(?:C\s*)?(\d+(?:[.,]\d+)?)\s*[xX×]\s*45\s*°")
-# Model axes: a view's sheet axis 0 (x) or 1 (y) is model X or Y in the profile view; the depth is model Z, from 0 at
-# the profile's face down to -depth. The sheet's y runs down, the model's Y up.
 P_SIGN = (1.0, -1.0)
 
 
 @dataclass
 class _EdgeView:
     view: dict[str, Any]
-    sight: int                    # the model axis the view looks along: 0 (X) or 1 (Y)
-    depth_axis: int               # the view's sheet axis that is the body's depth
-    direct: bool                  # in line with the profile view (its other axis is the profile's own)
-    near_at_max: bool             # the profile's face is on the view's larger depth coordinate
-    mirror: float                 # third angle: +1 when the view's across axis runs as the profile's does, -1 when against
-    depth_by: str = "third-angle projection"      # what says which face is which: that, or the section's arrows
+    sight: int
+    depth_axis: int
+    direct: bool
+    near_at_max: bool
+    mirror: float
+    depth_by: str = "third-angle projection"
 
     @property
     def across_axis(self) -> int:
@@ -70,7 +38,6 @@ class _EdgeView:
 
 @dataclass
 class _Frame:
-    """The profile view on the model: a sheet point of it, where that point is in the model, and the view's scale."""
     sheet: tuple[float, float]
     model: tuple[float, float]
     mm: float
@@ -88,8 +55,8 @@ class _Hole:
     edge: _EdgeView
     diameter: float
     token: str
-    centre: list[float] = field(default_factory=lambda: [0.0, 0.0, 0.0])      # model; the sight coordinate is unused
-    walls: Optional[list[tuple[float, float]]] = None                         # along the sight axis (model), or None: through all
+    centre: list[float] = field(default_factory=lambda: [0.0, 0.0, 0.0])
+    walls: Optional[list[tuple[float, float]]] = None
     seat: Optional[dict[str, Any]] = None
     notes: list[str] = field(default_factory=list)
 
@@ -104,8 +71,6 @@ def _columns(a: list[float], b: list[float]) -> bool:
 
 def _edge_views(views: dict[str, dict[str, Any]], view: dict[str, Any], depth: float, extent: tuple[float, float],
                 first_angle: bool, seen_along: Optional[dict[str, tuple[float, float]]] = None) -> list[_EdgeView]:
-    """The views that show the body edge on: beside or above/below the profile view, or in line with one that is.
-    `seen_along`: for a view the profile is a section of, the way that section is seen (its arrows), on the sheet."""
     p = view["box"]
     out = []
 
@@ -121,9 +86,9 @@ def _edge_views(views: dict[str, dict[str, Any]], view: dict[str, Any], depth: f
             continue
         b = e["box"]
         found: Optional[_EdgeView] = None
-        if _rows(b, p):          # beside: looks along X, its y is the profile's y
+        if _rows(b, p):
             found = _EdgeView(e, 0, 0, True, near_at_max=b[0] < p[0], mirror=1.0)
-        elif _columns(b, p):     # above or below: looks along Y, its x is the profile's x
+        elif _columns(b, p):
             found = _EdgeView(e, 1, 1, True, near_at_max=b[1] < p[1], mirror=1.0)
         else:
             for n in views.values():
@@ -131,8 +96,6 @@ def _edge_views(views: dict[str, dict[str, Any]], view: dict[str, Any], depth: f
                     continue
                 nb = n["box"]
                 if _columns(nb, p) and _rows(b, nb):
-                    # Beside the view above (or below) the profile: an end view. Third angle: the side of it next to
-                    # that view is the side of the body that view is seen from.
                     above = nb[1] < p[1]
                     left = b[0] < nb[0]
                     found = _EdgeView(e, 0, 1, False, near_at_max=above, mirror=-1.0 if left == above else 1.0)
@@ -147,8 +110,6 @@ def _edge_views(views: dict[str, dict[str, Any]], view: dict[str, Any], depth: f
         if first_angle:
             found.near_at_max = not found.near_at_max
             found.mirror = -found.mirror if not found.direct else found.mirror
-        # The profile is a section cut on this view (or on the view this one stands in line with): it is seen along the
-        # section's arrows, so its face is on the side of the view the arrows come from.
         for of, sight in (seen_along or {}).items():
             cut_on = views.get(of)
             if cut_on is None:
@@ -163,8 +124,6 @@ def _edge_views(views: dict[str, dict[str, Any]], view: dict[str, Any], depth: f
 
 def _printed_offset(sheet: dict[str, Any], tokens: dict[str, dict[str, Any]], view: str, axis: int, at: float,
                     marks: list[float]) -> Optional[tuple[float, int, str]]:
-    """The printed distance, along a sheet axis of the view, from the point `at` to one of the marks: (the value, which
-    mark, its token). A dimension along that axis with one arrow on the point and the other on a mark."""
     for d in sheet.get("dimensions", []):
         t = tokens.get(d["token"])
         if d.get("view") != view or not t or t.get("value") is None or t.get("reference") or t.get("kind") != "linear":
@@ -185,10 +144,6 @@ def _printed_offset(sheet: dict[str, Any], tokens: dict[str, dict[str, Any]], vi
 def cut_edge_features(shape, sheet: dict[str, Any], interpretation: dict[str, Any], views: dict[str, dict[str, Any]],
                       view: dict[str, Any], tokens: dict[str, dict[str, Any]], depth: float, flags: list[str],
                       anchor: Optional[tuple[tuple[float, float], tuple[float, float]]] = None):
-    """The body with the holes and seats of its edge views cut. Returns the shape unchanged when it has none.
-
-    `anchor`: a point of the profile view and where it is in the model (the centre its circles are drawn about): what a
-    dimension "from the centre" is measured from. Without one, the middle of the view's box is the middle of the body."""
     def in_edge_view(kinds: tuple[str, ...]) -> list[dict[str, Any]]:
         return [f for f in interpretation.get("features", []) if f.get("kind") in kinds and f.get("view") in views and f.get("view") != view["id"]]
 
@@ -249,7 +204,6 @@ def _box(shape) -> tuple[list[float], list[float]]:
 
 
 def unified(shape):
-    """Faces and edges that lie on one surface or line joined: a cylinder cut in several steps is one cylinder."""
     from OCC.Core.ShapeUpgrade import ShapeUpgrade_UnifySameDomain
 
     unify = ShapeUpgrade_UnifySameDomain(shape, True, True, True)
@@ -267,7 +221,6 @@ def _holes_in(sheet, feature, edge: _EdgeView, size, tokens, depth, frame: _Fram
              and abs(2 * s["r"] * mm - d) <= max(MATCH_SHARE * d, DRAWN_PT * mm)]
     if not drawn:
         return []
-    # One hole per centre the circles of that size are drawn about; of each, the stroke that shows most of the circle.
     groups: list[list[dict[str, Any]]] = []
     for s in sorted(drawn, key=lambda s: -(360.0 if s["kind"] == "circle" else abs(s["a1"] - s["a0"]))):
         for g in groups:
@@ -280,7 +233,6 @@ def _holes_in(sheet, feature, edge: _EdgeView, size, tokens, depth, frame: _Fram
     out = []
     for g in groups:
         c = [g[0]["cx"], g[0]["cy"]]
-        # A centre line drawn through the circle is where its centre is.
         for s in raw:
             if s["kind"] == "line" and s.get("style") == "centre":
                 if abs(s["x0"] - s["x1"]) <= 0.5 and abs(s["x0"] - c[0]) <= CENTRE_PT:
@@ -290,7 +242,6 @@ def _holes_in(sheet, feature, edge: _EdgeView, size, tokens, depth, frame: _Fram
         hole = _Hole(feature, edge, d, size["id"])
         da, aa = edge.depth_axis, edge.across_axis
 
-        # Along the depth: from the view's edge, printed or by the scale.
         d0, d1 = box[da], box[2 + da]
         printed = _printed_offset(sheet, tokens, e["id"], da, c[da], [d0, d1])
         if printed is not None:
@@ -306,7 +257,6 @@ def _holes_in(sheet, feature, edge: _EdgeView, size, tokens, depth, frame: _Fram
             hole.notes.append(f"its side along the depth is the one {edge.depth_by} gives")
         hole.centre[2] = z
 
-        # Across the body: from the view's centre, printed or by the scale.
         a0, a1 = box[aa], box[2 + aa]
         mid = _middle(edge, raw)
         printed = _printed_offset(sheet, tokens, e["id"], aa, c[aa], [mid, a0, a1])
@@ -320,7 +270,7 @@ def _holes_in(sheet, feature, edge: _EdgeView, size, tokens, depth, frame: _Fram
         on_centre = off <= DRAWN_PT * mm
         side_e = 0.0 if on_centre else math.copysign(1.0, c[aa] - mid)
         k = edge.across_model
-        given = P_SIGN[k] * side_e * (1.0 if edge.direct else edge.mirror)       # the side third-angle projection gives
+        given = P_SIGN[k] * side_e * (1.0 if edge.direct else edge.mirror)
         candidates = [given] if edge.direct or on_centre else [given, -given]
         walled = {s: _walls(sheet, view, edge, frame, frame.model[k] + s * off, d) for s in candidates}
         with_walls = [s for s in candidates if walled[s]]
@@ -340,7 +290,6 @@ def _holes_in(sheet, feature, edge: _EdgeView, size, tokens, depth, frame: _Fram
                 hole.notes.append("the profile view draws no walls for it: cut through the whole body along the view"
                                   + (", on the side third-angle projection gives" if len(candidates) > 1 else ""))
         hole.centre[k] = frame.model[k] + side * off
-        # How the view's across axis runs in the model, for the seat's opening.
         across_sign = side * side_e if side_e else P_SIGN[k] * (1.0 if edge.direct else edge.mirror)
         hole.seat = _seat(sheet, e, raw, c, d, tokens, edge, across_sign, depth, hole)
         out.append(hole)
@@ -348,8 +297,6 @@ def _holes_in(sheet, feature, edge: _EdgeView, size, tokens, depth, frame: _Fram
 
 
 def _middle(edge: _EdgeView, raw: list[dict[str, Any]]) -> float:
-    """The middle of an edge view across the body: its own centre line, when it draws one down its middle (what "from
-    the centre" is measured from), else the middle of its box."""
     box = edge.view["box"]
     da, aa = edge.depth_axis, edge.across_axis
     mid = (box[aa] + box[2 + aa]) / 2
@@ -363,7 +310,6 @@ def _middle(edge: _EdgeView, raw: list[dict[str, Any]]) -> float:
 
 
 def _axial_radii(shape, centre: tuple[float, float]) -> list[float]:
-    """The radii of the body's cylinders about the profile's centre, along the depth."""
     from OCC.Core.BRepAdaptor import BRepAdaptor_Surface
     from OCC.Core.GeomAbs import GeomAbs_Cylinder
     from OCC.Core.TopAbs import TopAbs_FACE
@@ -384,7 +330,6 @@ def _axial_radii(shape, centre: tuple[float, float]) -> list[float]:
 
 
 def _cut_chamfer(shape, sheet, feature, edge: Optional[_EdgeView], tokens, depth: float, frame: _Frame, flags: list[str]):
-    """A chamfer drawn in an edge view as a line from a face of the body to a circle of the profile: cut all round."""
     from OCC.Core.BRepPrimAPI import BRepPrimAPI_MakeCone, BRepPrimAPI_MakeCylinder
     from OCC.Core.gp import gp_Ax2, gp_Dir, gp_Pnt
 
@@ -427,9 +372,9 @@ def _cut_chamfer(shape, sheet, feature, edge: Optional[_EdgeView], tokens, depth
     bore = r_face > r_inner
     at_max = abs(face_end[da] - d1) < abs(face_end[da] - d0)
     z_face = 0.0 if at_max == edge.near_at_max else -depth
-    into = -1.0 if z_face == 0.0 else 1.0          # into the body from that face, along z
+    into = -1.0 if z_face == 0.0 else 1.0
     start = gp_Ax2(gp_Pnt(frame.model[0], frame.model[1], z_face + into * leg), gp_Dir(0, 0, -into))
-    over = 1.0                                     # the cut runs on past the face, on the same cone
+    over = 1.0
     if bore:
         tool = BRepPrimAPI_MakeCone(start, r, r + leg + over, leg + over).Shape()
     else:
@@ -444,10 +389,8 @@ def _cut_chamfer(shape, sheet, feature, edge: Optional[_EdgeView], tokens, depth
 
 
 def _walls(sheet, view, edge: _EdgeView, frame: _Frame, across: float, d: float) -> list[tuple[float, float]]:
-    """Where the profile view draws the hole's two walls: pairs of lines along the hole, one diameter apart about its
-    axis. As intervals along the hole (model)."""
     k, s = edge.across_model, edge.sight
-    at = frame.to_sheet(k, across)          # the axis, on the sheet axis the walls are constant on
+    at = frame.to_sheet(k, across)
     half = d / 2 / frame.mm
     sides: tuple[list[tuple[float, float]], list[tuple[float, float]]] = ([], [])
     for g in sheet["segments"]:
@@ -478,8 +421,6 @@ def _walls(sheet, view, edge: _EdgeView, frame: _Frame, across: float, d: float)
 
 
 def _seat(sheet, e, raw, c, d, tokens, edge: _EdgeView, across_sign: float, depth: float, hole: _Hole) -> Optional[dict[str, Any]]:
-    """The seat drawn about the hole in its edge view: an arc about the hole's centre with a printed radius, a whole
-    circle (a spot face) or closed by two lines along a sheet axis (a U)."""
     mm = e["scale"]["mmPerPt"]
     visible = [s for s in raw if s.get("style") == "visible"]
     strokes = merge_round_chains(visible, sheet, tokens, mm)
@@ -506,7 +447,6 @@ def _seat(sheet, e, raw, c, d, tokens, edge: _EdgeView, across_sign: float, dept
         hole.notes.append(f"its seat's radius R{radius:.3f} is measured on the drawing: no radius is printed on it")
     if arc["kind"] == "circle" or arc["a1"] - arc["a0"] >= 359.0:
         return seat
-    # A U: it opens away from the middle of its arc, along a sheet axis, between two lines that leave the arc's ends.
     ang = math.radians((arc["a0"] + arc["a1"]) / 2)
     away = (-math.cos(ang), -math.sin(ang))
     limit = math.cos(math.radians(OPENING_DEG))
@@ -530,7 +470,6 @@ def _seat(sheet, e, raw, c, d, tokens, edge: _EdgeView, across_sign: float, dept
         hole.notes.append("the arc about it is not closed by two lines along its view: its seat is not cut")
         return None
     seat["far"] = min(r for _, r in reach) * mm
-    # The opening in the model: along the depth, or across the body.
     if axis == edge.depth_axis:
         seat["opening"] = (2, (1.0 if edge.near_at_max else -1.0) * sign)
         hole.notes.append(f"its seat opens along the depth, to the side {edge.depth_by} gives")
@@ -540,8 +479,6 @@ def _seat(sheet, e, raw, c, d, tokens, edge: _EdgeView, across_sign: float, dept
 
 
 def _stop(sheet, views, view, tokens, edge: _EdgeView, frame: _Frame, mouth: float, radius: float) -> Optional[tuple[float, str]]:
-    """The seat's end as the view that looks across the hole prints it: a line across the hole where its mouth is, with
-    a dimension standing on it to the body's centre or to its mirror line about the centre."""
     p = view["box"]
     pc, centre = frame.sheet, frame.model
     s = edge.sight
@@ -550,7 +487,6 @@ def _stop(sheet, views, view, tokens, edge: _EdgeView, frame: _Frame, mouth: flo
         if v["id"] in (view["id"], edge.view["id"]) or not v["scale"]["mmPerPt"]:
             continue
         b = v["box"]
-        # In line with the profile along the hole: above or below it for a hole along X, beside it for one along Y.
         if not (_columns(b, p) if s == 0 else _rows(b, p)):
             continue
         mm = v["scale"]["mmPerPt"]
@@ -604,12 +540,10 @@ def _cylinder(start: list[float], axis: int, length: float, radius: float):
 
 
 def _mouth(hole: _Hole, lo, hi) -> Optional[tuple[float, float]]:
-    """The end of the hole its seat is cut to, and the way out of the body from it (+1 or -1 along the hole)."""
     s = hole.edge.sight
     if not hole.walls:
         return None
     ends = [(w[0], -1.0) for w in hole.walls] + [(w[1], 1.0) for w in hole.walls]
-    # The mouth is the wall end nearest the outside of the body on its own side.
     return min(ends, key=lambda e: (hi[s] - e[0]) if e[1] > 0 else (e[0] - lo[s]))
 
 
@@ -639,7 +573,6 @@ def _cut_seat(shape, original, hole: _Hole, lo, hi, flags: list[str]):
     how = "a spot face"
     if seat["opening"] is not None:
         axis, sign = seat["opening"]
-        # Open to the outside when the body ends where the U's lines do: the cut then runs out of the body.
         beyond = list(hole.centre)
         beyond[s] = mouth + out * min(0.5, reach / 2)
         beyond[axis] += sign * (seat["far"] + 0.2)
@@ -664,7 +597,6 @@ def _cut_seat(shape, original, hole: _Hole, lo, hi, flags: list[str]):
 
 
 def _material(shape, hole: _Hole) -> list[tuple[float, float]]:
-    """The stretches of the hole's axis that run inside the body."""
     from OCC.Core.gp import gp_Dir, gp_Lin, gp_Pnt
     from OCC.Core.IntCurvesFace import IntCurvesFace_ShapeIntersector
 
@@ -700,7 +632,6 @@ def _cut_hole(shape, hole: _Hole, lo, hi, flags: list[str]):
     if hole.walls is None:
         cuts = [(lo[s] - 1.0, hi[s] + 1.0)] if material else []
     elif through:
-        # Through each stretch of material its walls are drawn in, out into the open on both sides.
         for i, (a, b) in enumerate(material):
             drawn = sum(max(0.0, min(b, w1) - max(a, w0)) for w0, w1 in hole.walls)
             if drawn < 0.5 * (b - a):

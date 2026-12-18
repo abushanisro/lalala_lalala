@@ -1,16 +1,8 @@
-/**
- * Procured Parts Cost Service
- *
- * Production-grade business logic for procured/purchased parts
- * - CRUD operations with proper error handling
- * - Type-safe database interactions
- * - Comprehensive logging
- *
- * @class ProcuredPartsCostService
- * @version 1.0.0
- */
-
-import { Injectable, NotFoundException, InternalServerErrorException } from '@nestjs/common';
+import {
+  Injectable,
+  NotFoundException,
+  InternalServerErrorException,
+} from '@nestjs/common';
 import { Logger } from '../../common/logger/logger.service';
 import { DatabaseService } from '../../common/database/database.service';
 import { declareCostRecordCurrency } from '../bom-items/costing/shared/core/persisted-currency-contract';
@@ -30,9 +22,6 @@ export class ProcuredPartsCostService {
     private readonly logger: Logger,
   ) {}
 
-  /**
-   * Get all procured parts costs with pagination
-   */
   async findAll(
     query: QueryProcuredPartsCostsDto,
     userId: string,
@@ -53,7 +42,6 @@ export class ProcuredPartsCostService {
         .order('created_at', { ascending: false })
         .range(from, to);
 
-      // Apply filters
       if (query.bomItemId) {
         queryBuilder = queryBuilder.eq('bom_item_id', query.bomItemId);
       }
@@ -64,7 +52,7 @@ export class ProcuredPartsCostService {
 
       if (query.search) {
         queryBuilder = queryBuilder.or(
-          orIlikeContains(['part_name', 'part_number'], query.search)
+          orIlikeContains(['part_name', 'part_number'], query.search),
         );
       }
 
@@ -91,9 +79,6 @@ export class ProcuredPartsCostService {
     }
   }
 
-  /**
-   * Get single procured part cost by ID
-   */
   async findOne(
     id: string,
     userId: string,
@@ -115,9 +100,6 @@ export class ProcuredPartsCostService {
     return data;
   }
 
-  /**
-   * Create new procured part cost record
-   */
   async create(
     dto: CreateProcuredPartsCostDto,
     userId: string,
@@ -144,14 +126,6 @@ export class ProcuredPartsCostService {
         duty_cost: dto.dutyCost || 0,
         moq: dto.moq,
         lead_time_days: dto.leadTimeDays,
-        // Currency provenance (migration 708, P1b-i). This is the one producer
-        // whose caller can actually state a currency, so a supplied
-        // dto.currency is a real declaration and the row is marked accordingly.
-        // When it is absent the stored value stays 'USD' exactly as before --
-        // behaviour unchanged -- but the row is marked unverified, because
-        // `dto.currency || 'USD'` makes a stored USD indistinguishable from a
-        // defaulted one after the fact. Live data shows why that matters: both
-        // existing rows are INR.
         ...declareCostRecordCurrency({
           declaredCurrency: dto.currency,
           storedCurrencyFallback: 'USD',
@@ -181,9 +155,6 @@ export class ProcuredPartsCostService {
     }
   }
 
-  /**
-   * Update existing procured part cost
-   */
   async update(
     id: string,
     dto: UpdateProcuredPartsCostDto,
@@ -192,7 +163,6 @@ export class ProcuredPartsCostService {
   ): Promise<ProcuredPartsCostResponseDto> {
     this.logger.log(`Updating procured part cost: ${id}`, 'ProcuredPartsCostService');
 
-    // Verify existence and ownership
     await this.findOne(id, userId, accessToken);
 
     const updateData: any = {};
@@ -203,23 +173,24 @@ export class ProcuredPartsCostService {
     if (dto.supplierId !== undefined) updateData.supplier_id = dto.supplierId;
     if (dto.unitCost !== undefined) updateData.unit_cost = dto.unitCost;
     if (dto.quantity !== undefined) updateData.quantity = dto.quantity;
-    if (dto.scrapPercentage !== undefined) updateData.scrap_percentage = dto.scrapPercentage;
-    if (dto.defectRatePercentage !== undefined) updateData.defect_rate_percentage = dto.defectRatePercentage;
-    if (dto.overheadPercentage !== undefined) updateData.overhead_percentage = dto.overheadPercentage;
+    if (dto.scrapPercentage !== undefined)
+      updateData.scrap_percentage = dto.scrapPercentage;
+    if (dto.defectRatePercentage !== undefined)
+      updateData.defect_rate_percentage = dto.defectRatePercentage;
+    if (dto.overheadPercentage !== undefined)
+      updateData.overhead_percentage = dto.overheadPercentage;
     if (dto.freightCost !== undefined) updateData.freight_cost = dto.freightCost;
     if (dto.dutyCost !== undefined) updateData.duty_cost = dto.dutyCost;
     if (dto.moq !== undefined) updateData.moq = dto.moq;
     if (dto.leadTimeDays !== undefined) updateData.lead_time_days = dto.leadTimeDays;
-    // Re-declare provenance whenever the currency changes, never the currency
-    // alone. ck_ppcr_currency_traceable requires a 'local' row to have
-    // currency = cost_currency_local, so updating one without the other would
-    // either violate the constraint or silently leave a row claiming it holds
-    // a currency it no longer holds.
     if (dto.currency !== undefined) {
-      Object.assign(updateData, declareCostRecordCurrency({
-        declaredCurrency: dto.currency,
-        storedCurrencyFallback: dto.currency,
-      }));
+      Object.assign(
+        updateData,
+        declareCostRecordCurrency({
+          declaredCurrency: dto.currency,
+          storedCurrencyFallback: dto.currency,
+        }),
+      );
     }
     if (dto.costBreakdown !== undefined) updateData.cost_breakdown = dto.costBreakdown;
     if (dto.notes !== undefined) updateData.notes = dto.notes;
@@ -241,13 +212,13 @@ export class ProcuredPartsCostService {
     return data;
   }
 
-  /**
-   * Delete procured part cost
-   */
-  async delete(id: string, userId: string, accessToken?: string): Promise<{ message: string }> {
+  async delete(
+    id: string,
+    userId: string,
+    accessToken?: string,
+  ): Promise<{ message: string }> {
     this.logger.log(`Deleting procured part cost: ${id}`, 'ProcuredPartsCostService');
 
-    // Verify existence
     await this.findOne(id, userId, accessToken);
 
     const { error } = await this.databaseService

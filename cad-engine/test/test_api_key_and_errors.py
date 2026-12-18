@@ -1,4 +1,3 @@
-"""The API key is required in every environment, and an unexpected failure answers with an error id, never exception text."""
 import logging
 
 import pytest
@@ -35,7 +34,7 @@ def test_a_failed_analysis_returns_an_error_id_and_logs_the_traceback(client, mo
     monkeypatch.setattr(main.StepReader, "read", lambda self, path: object())
     monkeypatch.setattr(main, "analyze_part", boom)
     with caplog.at_level(logging.ERROR):
-        with client:  # startup builds app.state; then let any upload through validation
+        with client:
             monkeypatch.setattr(client.app.state.file_validator, "validate_file", lambda *a: (".step", 1))
             response = client.post("/analyze/geometry", files=STEP, headers={"X-API-Key": main._CAD_API_KEY})
     assert response.status_code == 500
@@ -66,18 +65,14 @@ def test_the_same_model_asked_the_same_way_is_analysed_once(client, monkeypatch,
 
         machined = ask("machined")
         forged = ask("forged")
-        # back to a process already analysed, and to the other: neither is worked again, and each gets its own answer
         assert ask("machined") == machined and ask("forged") == forged
         assert calls == ["machined", "forged"]
-        # another model, or the same one along a fixed pull axis, is another analysis
         other = client.post("/analyze/geometry", files={"file": ("part.step", b"ISO-10303-21; other", "application/step")}, data={"family_hint": "machined"}, headers=key)
         assert other.json()["analysis"] == 3 and ask("machined", pull_direction="z")["analysis"] == 4
-        # and it is worked again when asked to be
         assert ask("machined", force_reanalysis="true")["analysis"] == 5 and ask("machined")["analysis"] == 5
 
 
 def test_a_parts_nc_programs_are_planned_once_and_given_again_when_asked_again(client, monkeypatch, tmp_path):
-    """Planning a large part's programs takes minutes: a caller that stopped waiting and asks again must get them, not start them again."""
     import cam.generate as cam_generate
 
     planned = []
@@ -99,12 +94,10 @@ def test_a_parts_nc_programs_are_planned_once_and_given_again_when_asked_again(c
         first = ask()
         assert first.status_code == 200 and ask().json() == first.json()
         assert planned == [("aluminium", 12000.0)]
-        # Anything asked differently is other programs: another material, another machine, another model.
         assert ask(material="steel").json()["material"] == "steel"
         assert ask(max_rpm="8000").json()["programs"] == [{"name": "SETUP 3"}]
         other = client.post("/cam/generate", files={"file": ("part.step", b"ISO-10303-21; other", "application/step")}, data={"material": "aluminium"}, headers=key)
         assert other.json()["programs"] == [{"name": "SETUP 4"}] and len(planned) == 4
-        # Programs that could not be planned are not kept: asked again, they are tried again.
         monkeypatch.setattr(cam_generate, "generate", lambda *a, **k: (_ for _ in ()).throw(ValueError("the model has no surface to machine")))
         assert ask(material="titanium").status_code == 422
         monkeypatch.setattr(cam_generate, "generate", plan)
@@ -128,5 +121,5 @@ def test_an_analysis_can_be_followed_by_its_run_id_while_it_runs(client, monkeyp
         assert client.get("/analyze/progress/run-1", headers=key).status_code == 404
         assert client.post("/analyze/geometry", files=STEP, data={"run_id": "run-1"}, headers=key).status_code == 200
         assert seen["during"]["step"] == "Measuring the geometry" and seen["during"]["percent"] is None
-        assert client.get("/analyze/progress/run-1", headers=key).status_code == 404   # over
+        assert client.get("/analyze/progress/run-1", headers=key).status_code == 404
         assert client.get("/analyze/progress/run-1").status_code == 403

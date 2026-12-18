@@ -5,7 +5,13 @@ import { useState } from 'react';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from '@/components/ui/card';
 import { Database, RefreshCw, CheckCircle2, XCircle } from '@/components/ui/icons';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useBOMs } from '@/lib/api/hooks/useBOM';
@@ -16,10 +22,22 @@ import { useVendors } from '@/lib/api/hooks/useVendors';
 export default function DatabaseViewerPage() {
   const [selectedBomId, setSelectedBomId] = useState<string | undefined>();
 
-  const { data: projectsData, isLoading: projectsLoading, refetch: refreshProjects } = useProjects();
+  const {
+    data: projectsData,
+    isLoading: projectsLoading,
+    refetch: refreshProjects,
+  } = useProjects();
   const { data: bomsData, isLoading: bomsLoading, refetch: refreshBOMs } = useBOMs();
-  const { data: bomItemsData, isLoading: itemsLoading, refetch: refreshItems } = useBOMItems(selectedBomId);
-  const { data: vendorsData, isLoading: vendorsLoading, refetch: refreshVendors } = useVendors();
+  const {
+    data: bomItemsData,
+    isLoading: itemsLoading,
+    refetch: refreshItems,
+  } = useBOMItems(selectedBomId);
+  const {
+    data: vendorsData,
+    isLoading: vendorsLoading,
+    refetch: refreshVendors,
+  } = useVendors();
 
   const projects = projectsData?.projects || [];
   const boms = bomsData?.boms || [];
@@ -60,7 +78,6 @@ export default function DatabaseViewerPage() {
         </Button>
       </PageHeader>
 
-      {/* Status Cards */}
       <div className="grid gap-4 md:grid-cols-4">
         <Card>
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
@@ -68,7 +85,9 @@ export default function DatabaseViewerPage() {
             <Database className="h-4 w-4 text-muted-foreground" />
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold">{projectsLoading ? '...' : projects.length}</div>
+            <div className="text-2xl font-bold">
+              {projectsLoading ? '...' : projects.length}
+            </div>
             <p className="text-xs text-muted-foreground mt-1">
               {renderDataStatus(projectsLoading, projects.length)}
             </p>
@@ -109,7 +128,9 @@ export default function DatabaseViewerPage() {
             <Database className="h-4 w-4 text-muted-foreground" />
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold">{vendorsLoading ? '...' : vendors.length}</div>
+            <div className="text-2xl font-bold">
+              {vendorsLoading ? '...' : vendors.length}
+            </div>
             <p className="text-xs text-muted-foreground mt-1">
               {renderDataStatus(vendorsLoading, vendors.length)}
             </p>
@@ -117,7 +138,6 @@ export default function DatabaseViewerPage() {
         </Card>
       </div>
 
-      {/* Data Tables */}
       <Tabs defaultValue="projects" className="space-y-4">
         <TabsList>
           <TabsTrigger value="projects">Projects</TabsTrigger>
@@ -136,7 +156,9 @@ export default function DatabaseViewerPage() {
               {projectsLoading ? (
                 <p className="text-muted-foreground">Loading...</p>
               ) : projects.length === 0 ? (
-                <p className="text-muted-foreground">No projects found. Create a project first.</p>
+                <p className="text-muted-foreground">
+                  No projects found. Create a project first.
+                </p>
               ) : (
                 <div className="space-y-4">
                   {projects.map((project) => (
@@ -144,11 +166,15 @@ export default function DatabaseViewerPage() {
                       <div className="flex items-start justify-between">
                         <div>
                           <h4 className="font-semibold">{project.name}</h4>
-                          <p className="text-sm text-muted-foreground">{project.description}</p>
+                          <p className="text-sm text-muted-foreground">
+                            {project.description}
+                          </p>
                         </div>
                         <Badge>{project.status}</Badge>
                       </div>
-                      <div className="mt-2 text-xs text-muted-foreground">ID: {project.id}</div>
+                      <div className="mt-2 text-xs text-muted-foreground">
+                        ID: {project.id}
+                      </div>
                     </div>
                   ))}
                 </div>
@@ -167,7 +193,9 @@ export default function DatabaseViewerPage() {
               {bomsLoading ? (
                 <p className="text-muted-foreground">Loading...</p>
               ) : boms.length === 0 ? (
-                <p className="text-muted-foreground">No BOMs found. Create a BOM first.</p>
+                <p className="text-muted-foreground">
+                  No BOMs found. Create a BOM first.
+                </p>
               ) : (
                 <div className="space-y-4">
                   {boms.map((bom) => (
@@ -212,12 +240,15 @@ export default function DatabaseViewerPage() {
             <CardContent>
               {!selectedBomId ? (
                 <p className="text-muted-foreground">
-                  Go to the BOMs tab and click &quot;View Items&quot; on a BOM to see its items here.
+                  Go to the BOMs tab and click &quot;View Items&quot; on a BOM to see its
+                  items here.
                 </p>
               ) : itemsLoading ? (
                 <p className="text-muted-foreground">Loading...</p>
               ) : bomItems.length === 0 ? (
-                <p className="text-muted-foreground">No items found in this BOM. Add items first.</p>
+                <p className="text-muted-foreground">
+                  No items found in this BOM. Add items first.
+                </p>
               ) : (
                 <div className="space-y-4">
                   {bomItems.map((item: any) => (
@@ -233,19 +264,25 @@ export default function DatabaseViewerPage() {
                       </div>
                       <div className="mt-2 grid grid-cols-2 md:grid-cols-4 gap-2 text-xs">
                         <div>
-                          <span className="text-muted-foreground">Quantity:</span> {item.quantity} {item.unit}
+                          <span className="text-muted-foreground">Quantity:</span>{' '}
+                          {item.quantity} {item.unit}
                         </div>
                         <div>
-                          <span className="text-muted-foreground">Annual Volume:</span> {item.annualVolume}
+                          <span className="text-muted-foreground">Annual Volume:</span>{' '}
+                          {item.annualVolume}
                         </div>
                         <div>
-                          <span className="text-muted-foreground">Material:</span> {item.materialGrade || 'N/A'}
+                          <span className="text-muted-foreground">Material:</span>{' '}
+                          {item.materialGrade || 'N/A'}
                         </div>
                         <div>
-                          <span className="text-muted-foreground">Sort:</span> {item.sortOrder}
+                          <span className="text-muted-foreground">Sort:</span>{' '}
+                          {item.sortOrder}
                         </div>
                       </div>
-                      <div className="mt-2 text-xs text-muted-foreground">ID: {item.id}</div>
+                      <div className="mt-2 text-xs text-muted-foreground">
+                        ID: {item.id}
+                      </div>
                     </div>
                   ))}
                 </div>
@@ -278,7 +315,9 @@ export default function DatabaseViewerPage() {
                         </div>
                         <Badge>{vendor.status}</Badge>
                       </div>
-                      <div className="mt-2 text-xs text-muted-foreground">ID: {vendor.id}</div>
+                      <div className="mt-2 text-xs text-muted-foreground">
+                        ID: {vendor.id}
+                      </div>
                     </div>
                   ))}
                 </div>
@@ -288,16 +327,27 @@ export default function DatabaseViewerPage() {
         </TabsContent>
       </Tabs>
 
-      {/* Instructions */}
       <Card>
         <CardHeader>
           <CardTitle>How to Use Database Viewer</CardTitle>
         </CardHeader>
         <CardContent className="space-y-2 text-sm">
-          <p><strong>1. Check Status Cards:</strong> See how many records you have in each table</p>
-          <p><strong>2. View Data:</strong> Click through tabs to see actual data from your database</p>
-          <p><strong>3. Verify BOM Items:</strong> Go to BOMs tab → Click &quot;View Items&quot; → Check Items tab</p>
-          <p><strong>4. Refresh Data:</strong> Click &quot;Refresh All&quot; button to reload all data from database</p>
+          <p>
+            <strong>1. Check Status Cards:</strong> See how many records you have in each
+            table
+          </p>
+          <p>
+            <strong>2. View Data:</strong> Click through tabs to see actual data from your
+            database
+          </p>
+          <p>
+            <strong>3. Verify BOM Items:</strong> Go to BOMs tab → Click &quot;View
+            Items&quot; → Check Items tab
+          </p>
+          <p>
+            <strong>4. Refresh Data:</strong> Click &quot;Refresh All&quot; button to
+            reload all data from database
+          </p>
           <p className="text-muted-foreground pt-2">
             This page reads your data through the API. If you don&apos;t see data here but
             you created it, check:

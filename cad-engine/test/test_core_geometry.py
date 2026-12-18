@@ -34,8 +34,6 @@ def test_enclosed_cavity_is_one_core_of_its_volume():
     assert r["core_count"] == 1
     core = r["cores"][0]
     h = r["cell_mm"]
-    # Column model: the width is exact to within one grid cell (h, set by
-    # voxelCount); along the pull it is exact.
     assert (20 - h) ** 2 * 10 <= core["volume_mm3"] <= (20 + h) ** 2 * 10
     assert core["box_mm"][0] == pytest.approx(20, abs=h)
     assert core["box_mm"][1] == pytest.approx(20, abs=h)
@@ -50,7 +48,6 @@ def test_hole_across_the_pull_is_a_core():
     r = trapped_cores(part, Z)
     assert r["core_count"] == 1
     assert r["cores"][0]["volume_mm3"] == pytest.approx(math.pi * 25 * 60, rel=0.08)
-    # Along the pull the same hole is open to both halves: no core.
     assert trapped_cores(part, [1, 0, 0])["core_count"] == 0
 
 

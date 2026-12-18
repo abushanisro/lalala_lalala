@@ -20,16 +20,14 @@ export class MatchVendorsDto {
   batchSize?: number;
 }
 
-// ── Response types ────────────────────────────────────────────────────────────
-
 interface VendorScoreBreakdown {
-  capability: number;     // 0–35
-  quality: number;        // 0–20
-  delivery: number;       // 0–15
-  cost: number;           // 0–15
-  certifications: number; // 0–10
-  proximity: number;      // 0–5
-  bonusPoints: number;    // 0–28
+  capability: number;
+  quality: number;
+  delivery: number;
+  cost: number;
+  certifications: number;
+  proximity: number;
+  bonusPoints: number;
 }
 
 export interface RankedVendor {
@@ -50,14 +48,12 @@ export interface RankedVendor {
   classification: string;
   processTermsMatched: string[];
   materialMatch: boolean;
-  /** How many of this part's required operation categories this vendor can cover */
   coveredCategoriesCount: number;
 }
 
 export interface RankedProcessGroup {
   processName: string;
   categoryLabel: string;
-  /** All operation names from the route that were merged into this category group */
   mergedProcessNames: string[];
   vendors: RankedVendor[];
   totalFound: number;

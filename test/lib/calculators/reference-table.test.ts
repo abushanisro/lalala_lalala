@@ -5,9 +5,18 @@ import { cellText, outputColumn, pickedValue } from '@/lib/calculators/reference
 
 describe('reference table', () => {
   it('the value picked is the last column (the variables panel: Variable, Unit, Notes, Value)', () => {
-    const panel = variablePanel({ kind: 'variable', domain: 'sand_casting', name: 'ambientTemp' } as never, [
-      { key: 'ambientTemp', category: 'Temperature', value: '21', unitType: 'Temperature', notes: 'A long note '.repeat(30) },
-    ]);
+    const panel = variablePanel(
+      { kind: 'variable', domain: 'sand_casting', name: 'ambientTemp' } as never,
+      [
+        {
+          key: 'ambientTemp',
+          category: 'Temperature',
+          value: '21',
+          unitType: 'Temperature',
+          notes: 'A long note '.repeat(30),
+        },
+      ],
+    );
     expect(outputColumn(panel.column_definitions)?.name).toBe('value');
   });
 

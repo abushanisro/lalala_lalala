@@ -1,12 +1,3 @@
-"""
-Builds shared/pmi_glyph_templates.json from a STEP file and the verified-text manifest.
-
-    python scripts/build_pmi_glyph_templates.py <file.step> [manifest.json]
-
-The manifest lists callouts whose text a person read off the rendered glyphs. Re-run it to add a CAD
-tool's font or characters (a file that draws a character the library lacks, e.g. a diameter symbol,
-decodes that glyph as '?' until it is added here).
-"""
 import json
 import os
 import sys

@@ -1,13 +1,4 @@
-/**
- * Supplier Evaluation Groups API
- * Manages BOM + Process selections for vendor evaluation
- */
-
 import { apiClient } from './client';
-
-// ============================================================================
-// TYPES
-// ============================================================================
 
 export type BomItemForEvaluation = {
   id: string;
@@ -71,87 +62,66 @@ export type UpdateSupplierEvaluationGroupData = {
   processes?: ProcessForEvaluation[];
 };
 
-// ============================================================================
-// API FUNCTIONS
-// ============================================================================
-
-/**
- * Create a new supplier evaluation group
- */
 export async function createSupplierEvaluationGroup(
-  data: CreateSupplierEvaluationGroupData
+  data: CreateSupplierEvaluationGroupData,
 ): Promise<SupplierEvaluationGroup> {
   const response = await apiClient.post<SupplierEvaluationGroup>(
     '/supplier-evaluation-groups',
-    data
+    data,
   );
   return response;
 }
 
-/**
- * Get all supplier evaluation groups for current user
- */
-export async function getAllSupplierEvaluationGroups(): Promise<SupplierEvaluationGroupSummary[]> {
+export async function getAllSupplierEvaluationGroups(): Promise<
+  SupplierEvaluationGroupSummary[]
+> {
   const response = await apiClient.get<SupplierEvaluationGroupSummary[]>(
-    '/supplier-evaluation-groups'
+    '/supplier-evaluation-groups',
   );
   return response || [];
 }
 
-/**
- * Get all supplier evaluation groups for a project
- */
 export async function getSupplierEvaluationGroupsByProject(
-  projectId: string
+  projectId: string,
 ): Promise<SupplierEvaluationGroupSummary[]> {
   const response = await apiClient.get<SupplierEvaluationGroupSummary[]>(
-    `/supplier-evaluation-groups/project/${projectId}`
+    `/supplier-evaluation-groups/project/${projectId}`,
   );
   return response || [];
 }
 
-/**
- * Get supplier evaluation group by ID
- */
 export async function getSupplierEvaluationGroup(
-  groupId: string
+  groupId: string,
 ): Promise<SupplierEvaluationGroup> {
   const response = await apiClient.get<SupplierEvaluationGroup>(
-    `/supplier-evaluation-groups/${groupId}`
+    `/supplier-evaluation-groups/${groupId}`,
   );
   return response;
 }
 
-/**
- * Update supplier evaluation group
- */
 export async function updateSupplierEvaluationGroup(
   groupId: string,
-  data: UpdateSupplierEvaluationGroupData
+  data: UpdateSupplierEvaluationGroupData,
 ): Promise<SupplierEvaluationGroup> {
   const response = await apiClient.patch<SupplierEvaluationGroup>(
     `/supplier-evaluation-groups/${groupId}`,
-    data
+    data,
   );
   return response;
 }
 
-/**
- * Validate if supplier evaluation group can be deleted
- */
 export async function validateSupplierEvaluationGroupDeletion(groupId: string): Promise<{
   canDelete: boolean;
   warnings: string[];
   blockers: string[];
   impactSummary: Array<{ label: string; count: number }>;
 }> {
-  const response = await apiClient.get(`/supplier-evaluation-groups/${groupId}/deletion-check`);
+  const response = await apiClient.get(
+    `/supplier-evaluation-groups/${groupId}/deletion-check`,
+  );
   return response;
 }
 
-/**
- * Delete supplier evaluation group
- */
 export async function deleteSupplierEvaluationGroup(groupId: string): Promise<void> {
   await apiClient.delete(`/supplier-evaluation-groups/${groupId}`);
 }

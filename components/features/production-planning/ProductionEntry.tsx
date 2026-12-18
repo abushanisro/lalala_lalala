@@ -4,7 +4,13 @@ import { useState, useEffect } from 'react';
 
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from '@/components/ui/card';
 import {
   Dialog,
   DialogContent,
@@ -13,7 +19,7 @@ import {
   DialogHeader,
   DialogTitle,
   DialogTrigger,
-} from "@/components/ui/dialog";
+} from '@/components/ui/dialog';
 import {
   TrendingUp,
   TrendingDown,
@@ -24,7 +30,7 @@ import {
   Edit,
   BarChart3,
   Target,
-  XCircle
+  XCircle,
 } from '@/components/ui/icons';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -35,8 +41,15 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
-} from "@/components/ui/select";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+} from '@/components/ui/select';
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Textarea } from '@/components/ui/textarea';
 import { productionEntriesApi } from '@/lib/api/production-entries';
@@ -112,7 +125,7 @@ export const ProductionEntry = ({ lotId = '' }: ProductionEntryProps) => {
     downtimeReason: '',
     qualityIssues: '',
     operatorNotes: '',
-    processName: ''
+    processName: '',
   });
 
   useEffect(() => {
@@ -122,47 +135,48 @@ export const ProductionEntry = ({ lotId = '' }: ProductionEntryProps) => {
       try {
         setLoading(true);
 
-        // Fetch production entries from API
         const entriesData = await productionEntriesApi.getEntriesByLot(lotId);
 
-        // API client returns data directly
-        const entries = Array.isArray(entriesData) ? entriesData : (entriesData as any)?.data || [];
+        const entries = Array.isArray(entriesData)
+          ? entriesData
+          : (entriesData as any)?.data || [];
 
-        // Check if entries is an array before mapping
         if (Array.isArray(entries)) {
-          setEntries(entries.map(entry => ({
-            id: entry.id,
-            date: entry.entry_date || entry.date || '',
-            shift: (entry.shift as 'MORNING' | 'AFTERNOON' | 'NIGHT') || 'MORNING',
-            processId: entry.production_process_id || '',
-            processName: entry.production_process?.process_name || 'General Production',
-            targetQuantity: entry.planned_quantity || entry.quantity || 0,
-            producedQuantity: entry.actual_quantity || entry.quantity || 0,
-            rejectedQuantity: entry.rejected_quantity || 0,
-            reworkQuantity: entry.rework_quantity || 0,
-            downtimeMinutes: Math.floor((entry.downtime_hours || 0) * 60),
-            downtimeReason: entry.downtime_reason || '',
-            qualityIssues: entry.issues_encountered || '',
-            operatorNotes: entry.remarks || entry.notes || '',
-            enteredBy: entry.entered_by || '',
-            enteredAt: entry.created_at
-          })));
+          setEntries(
+            entries.map((entry) => ({
+              id: entry.id,
+              date: entry.entry_date || entry.date || '',
+              shift: (entry.shift as 'MORNING' | 'AFTERNOON' | 'NIGHT') || 'MORNING',
+              processId: entry.production_process_id || '',
+              processName: entry.production_process?.process_name || 'General Production',
+              targetQuantity: entry.planned_quantity || entry.quantity || 0,
+              producedQuantity: entry.actual_quantity || entry.quantity || 0,
+              rejectedQuantity: entry.rejected_quantity || 0,
+              reworkQuantity: entry.rework_quantity || 0,
+              downtimeMinutes: Math.floor((entry.downtime_hours || 0) * 60),
+              downtimeReason: entry.downtime_reason || '',
+              qualityIssues: entry.issues_encountered || '',
+              operatorNotes: entry.remarks || entry.notes || '',
+              enteredBy: entry.entered_by || '',
+              enteredAt: entry.created_at,
+            })),
+          );
         } else {
           setEntries([]);
         }
 
-        // Fetch weekly summary from API
         const weeklyData = await productionEntriesApi.getWeeklySummary(lotId);
 
-        // Check if weeklyData is an array before mapping
         if (Array.isArray(weeklyData)) {
-          setWeeklyEntries(weeklyData.map(week => ({
-            week: week.week,
-            targetQuantity: week.totalPlanned,
-            producedQuantity: week.totalActual,
-            rejectedQuantity: week.totalRejected,
-            efficiency: week.efficiency
-          })));
+          setWeeklyEntries(
+            weeklyData.map((week) => ({
+              week: week.week,
+              targetQuantity: week.totalPlanned,
+              producedQuantity: week.totalActual,
+              rejectedQuantity: week.totalRejected,
+              efficiency: week.efficiency,
+            })),
+          );
         } else {
           setWeeklyEntries([]);
         }
@@ -183,25 +197,29 @@ export const ProductionEntry = ({ lotId = '' }: ProductionEntryProps) => {
     if (!lotId) return;
     try {
       const entriesData = await productionEntriesApi.getEntriesByLot(lotId);
-      const entries = Array.isArray(entriesData) ? entriesData : (entriesData as any)?.data || [];
+      const entries = Array.isArray(entriesData)
+        ? entriesData
+        : (entriesData as any)?.data || [];
       if (Array.isArray(entries)) {
-        setEntries(entries.map(entry => ({
-          id: entry.id,
-          date: entry.entry_date || entry.date || '',
-          shift: (entry.shift as 'MORNING' | 'AFTERNOON' | 'NIGHT') || 'MORNING',
-          processId: entry.production_process_id || '',
-          processName: entry.production_process?.process_name || 'General Production',
-          targetQuantity: entry.planned_quantity || entry.quantity || 0,
-          producedQuantity: entry.actual_quantity || entry.quantity || 0,
-          rejectedQuantity: entry.rejected_quantity || 0,
-          reworkQuantity: entry.rework_quantity || 0,
-          downtimeMinutes: Math.floor((entry.downtime_hours || 0) * 60),
-          downtimeReason: entry.downtime_reason || '',
-          qualityIssues: entry.issues_encountered || '',
-          operatorNotes: entry.remarks || entry.notes || '',
-          enteredBy: entry.entered_by || '',
-          enteredAt: entry.created_at
-        })));
+        setEntries(
+          entries.map((entry) => ({
+            id: entry.id,
+            date: entry.entry_date || entry.date || '',
+            shift: (entry.shift as 'MORNING' | 'AFTERNOON' | 'NIGHT') || 'MORNING',
+            processId: entry.production_process_id || '',
+            processName: entry.production_process?.process_name || 'General Production',
+            targetQuantity: entry.planned_quantity || entry.quantity || 0,
+            producedQuantity: entry.actual_quantity || entry.quantity || 0,
+            rejectedQuantity: entry.rejected_quantity || 0,
+            reworkQuantity: entry.rework_quantity || 0,
+            downtimeMinutes: Math.floor((entry.downtime_hours || 0) * 60),
+            downtimeReason: entry.downtime_reason || '',
+            qualityIssues: entry.issues_encountered || '',
+            operatorNotes: entry.remarks || entry.notes || '',
+            enteredBy: entry.entered_by || '',
+            enteredAt: entry.created_at,
+          })),
+        );
       }
     } catch (error) {
       console.error('Error refreshing data:', error);
@@ -217,31 +235,26 @@ export const ProductionEntry = ({ lotId = '' }: ProductionEntryProps) => {
       setSaving(true);
 
       const entryData: CreateProductionEntryRequest = {
-        lot_id: lotId, // This will be extracted for URL path
+        lot_id: lotId,
         productionLotId: lotId,
-        // productionProcessId omitted: optional and not selected in this form
-        entryDate: formData.entryDate, // Should be in YYYY-MM-DD format
+        entryDate: formData.entryDate,
         entryType: 'daily',
         plannedQuantity: Math.floor(Number(formData.targetQuantity) || 0),
         actualQuantity: Math.floor(Number(formData.producedQuantity) || 0),
         rejectedQuantity: Math.floor(Number(formData.rejectedQuantity) || 0),
         reworkQuantity: Math.floor(Number(formData.reworkQuantity) || 0),
-        downtimeHours: Number(((formData.downtimeMinutes || 0) / 60).toFixed(2)), // Convert minutes to hours with 2 decimal places
+        downtimeHours: Number(((formData.downtimeMinutes || 0) / 60).toFixed(2)),
         downtimeReason: formData.downtimeReason || '',
         shift: formData.shift,
         operatorsCount: 1,
-        // supervisor omitted: optional and not collected in this form
         remarks: formData.operatorNotes || '',
-        issuesEncountered: formData.qualityIssues || ''
+        issuesEncountered: formData.qualityIssues || '',
       };
-
 
       await productionEntriesApi.createEntry(entryData as any);
 
-      // Refresh data after successful save
       await refreshData();
 
-      // Reset form and close dialog
       setFormData({
         lotId: lotId,
         entryDate: new Date().toISOString().split('T')[0] || '',
@@ -254,10 +267,9 @@ export const ProductionEntry = ({ lotId = '' }: ProductionEntryProps) => {
         downtimeReason: '',
         qualityIssues: '',
         operatorNotes: '',
-        processName: ''
+        processName: '',
       });
       setShowNewEntry(false);
-
     } catch (error) {
       console.error('Error saving production entry:', error);
     } finally {
@@ -280,13 +292,18 @@ export const ProductionEntry = ({ lotId = '' }: ProductionEntryProps) => {
       downtimeMinutes: entry.downtimeMinutes,
       downtimeReason: entry.downtimeReason,
       qualityIssues: entry.qualityIssues,
-      operatorNotes: entry.operatorNotes
+      operatorNotes: entry.operatorNotes,
     });
     setShowEditEntry(true);
   };
 
   const handleUpdateEntry = async () => {
-    if (!editingEntry || !formData.processName || !formData.entryDate || !formData.shift) {
+    if (
+      !editingEntry ||
+      !formData.processName ||
+      !formData.entryDate ||
+      !formData.shift
+    ) {
       return;
     }
 
@@ -304,13 +321,11 @@ export const ProductionEntry = ({ lotId = '' }: ProductionEntryProps) => {
         downtimeMinutes: formData.downtimeMinutes,
         downtimeReason: formData.downtimeReason,
         qualityIssues: formData.qualityIssues,
-        operatorNotes: formData.operatorNotes
+        operatorNotes: formData.operatorNotes,
       });
 
-      // Refresh data after successful update
       await refreshData();
 
-      // Reset form and close dialog
       setFormData({
         lotId: lotId,
         entryDate: new Date().toISOString().split('T')[0] || '',
@@ -323,11 +338,10 @@ export const ProductionEntry = ({ lotId = '' }: ProductionEntryProps) => {
         downtimeReason: '',
         qualityIssues: '',
         operatorNotes: '',
-        processName: ''
+        processName: '',
       });
       setEditingEntry(null);
       setShowEditEntry(false);
-
     } catch (error) {
       console.error('Error updating production entry:', error);
     } finally {
@@ -345,9 +359,7 @@ export const ProductionEntry = ({ lotId = '' }: ProductionEntryProps) => {
 
       await productionEntriesApi.deleteEntry(entryId);
 
-      // Refresh data after successful delete
       await refreshData();
-
     } catch (error) {
       console.error('Error deleting production entry:', error);
     } finally {
@@ -359,7 +371,7 @@ export const ProductionEntry = ({ lotId = '' }: ProductionEntryProps) => {
     const colors = {
       MORNING: 'bg-yellow-100 text-yellow-600',
       AFTERNOON: 'bg-primary/10 text-primary',
-      NIGHT: 'bg-primary/10 text-primary'
+      NIGHT: 'bg-primary/10 text-primary',
     };
     return colors[shift as keyof typeof colors] || 'bg-muted text-muted-foreground';
   };
@@ -376,28 +388,25 @@ export const ProductionEntry = ({ lotId = '' }: ProductionEntryProps) => {
     return <TrendingDown className="h-4 w-4 text-red-600" />;
   };
 
-  const filteredEntries = entries.filter(entry => {
+  const filteredEntries = entries.filter((entry) => {
     const matchesDate = !filterDate || entry.date === filterDate;
     const matchesProcess = filterProcess === 'all' || entry.processId === filterProcess;
     return matchesDate && matchesProcess;
   });
 
-  // Calculate totals
   const totalTarget = entries.reduce((sum, entry) => sum + entry.targetQuantity, 0);
   const totalProduced = entries.reduce((sum, entry) => sum + entry.producedQuantity, 0);
   const totalRejected = entries.reduce((sum, entry) => sum + entry.rejectedQuantity, 0);
   const totalDowntime = entries.reduce((sum, entry) => sum + entry.downtimeMinutes, 0);
-  const overallEfficiency = totalTarget > 0 ? Math.round((totalProduced / totalTarget) * 100) : 0;
+  const overallEfficiency =
+    totalTarget > 0 ? Math.round((totalProduced / totalTarget) * 100) : 0;
 
   if (loading) {
-    return (
-      <PageSkeleton label="Loading…" />
-    );
+    return <PageSkeleton label="Loading…" />;
   }
 
   return (
     <div className="space-y-6">
-      {/* Summary Cards */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
         <Card>
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
@@ -405,10 +414,10 @@ export const ProductionEntry = ({ lotId = '' }: ProductionEntryProps) => {
             <Target className="h-4 w-4 text-muted-foreground" />
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold">{totalProduced}/{totalTarget}</div>
-            <p className="text-xs text-muted-foreground">
-              Units produced vs target
-            </p>
+            <div className="text-2xl font-bold">
+              {totalProduced}/{totalTarget}
+            </div>
+            <p className="text-xs text-muted-foreground">Units produced vs target</p>
           </CardContent>
         </Card>
 
@@ -418,12 +427,12 @@ export const ProductionEntry = ({ lotId = '' }: ProductionEntryProps) => {
             {getEfficiencyIcon(overallEfficiency)}
           </CardHeader>
           <CardContent>
-            <div className={`text-2xl font-bold ${getEfficiencyColor(overallEfficiency)}`}>
+            <div
+              className={`text-2xl font-bold ${getEfficiencyColor(overallEfficiency)}`}
+            >
               {overallEfficiency}%
             </div>
-            <p className="text-xs text-muted-foreground">
-              Production efficiency
-            </p>
+            <p className="text-xs text-muted-foreground">Production efficiency</p>
           </CardContent>
         </Card>
 
@@ -435,7 +444,9 @@ export const ProductionEntry = ({ lotId = '' }: ProductionEntryProps) => {
           <CardContent>
             <div className="text-2xl font-bold text-red-600">{totalRejected}</div>
             <p className="text-xs text-muted-foreground">
-              {totalProduced > 0 ? `${((totalRejected / totalProduced) * 100).toFixed(1)}% rejection rate` : 'No production yet'}
+              {totalProduced > 0
+                ? `${((totalRejected / totalProduced) * 100).toFixed(1)}% rejection rate`
+                : 'No production yet'}
             </p>
           </CardContent>
         </Card>
@@ -446,15 +457,14 @@ export const ProductionEntry = ({ lotId = '' }: ProductionEntryProps) => {
             <Clock className="h-4 w-4 text-orange-500" />
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold">{Math.floor(totalDowntime / 60)}h {totalDowntime % 60}m</div>
-            <p className="text-xs text-muted-foreground">
-              Equipment downtime
-            </p>
+            <div className="text-2xl font-bold">
+              {Math.floor(totalDowntime / 60)}h {totalDowntime % 60}m
+            </div>
+            <p className="text-xs text-muted-foreground">Equipment downtime</p>
           </CardContent>
         </Card>
       </div>
 
-      {/* Production Entry Tabs */}
       <Card>
         <CardHeader>
           <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
@@ -486,18 +496,30 @@ export const ProductionEntry = ({ lotId = '' }: ProductionEntryProps) => {
                         id="entry-date"
                         type="date"
                         value={formData.entryDate || ''}
-                        onChange={(e) => setFormData({ ...formData, entryDate: e.target.value })}
+                        onChange={(e) =>
+                          setFormData({ ...formData, entryDate: e.target.value })
+                        }
                       />
                     </div>
                     <div>
                       <Label htmlFor="shift">Shift</Label>
-                      <Select value={formData.shift} onValueChange={(value) => setFormData({ ...formData, shift: value as 'MORNING' | 'AFTERNOON' | 'NIGHT' })}>
+                      <Select
+                        value={formData.shift}
+                        onValueChange={(value) =>
+                          setFormData({
+                            ...formData,
+                            shift: value as 'MORNING' | 'AFTERNOON' | 'NIGHT',
+                          })
+                        }
+                      >
                         <SelectTrigger>
                           <SelectValue placeholder="Select shift" />
                         </SelectTrigger>
                         <SelectContent>
                           <SelectItem value="MORNING">Morning (6 AM - 2 PM)</SelectItem>
-                          <SelectItem value="AFTERNOON">Afternoon (2 PM - 10 PM)</SelectItem>
+                          <SelectItem value="AFTERNOON">
+                            Afternoon (2 PM - 10 PM)
+                          </SelectItem>
                           <SelectItem value="NIGHT">Night (10 PM - 6 AM)</SelectItem>
                         </SelectContent>
                       </Select>
@@ -508,7 +530,9 @@ export const ProductionEntry = ({ lotId = '' }: ProductionEntryProps) => {
                     <Input
                       id="process"
                       value={formData.processName || ''}
-                      onChange={(e) => setFormData({ ...formData, processName: e.target.value })}
+                      onChange={(e) =>
+                        setFormData({ ...formData, processName: e.target.value })
+                      }
                       placeholder="Enter process name"
                     />
                   </div>
@@ -519,7 +543,12 @@ export const ProductionEntry = ({ lotId = '' }: ProductionEntryProps) => {
                         id="target"
                         type="number"
                         value={formData.targetQuantity || 0}
-                        onChange={(e) => setFormData({ ...formData, targetQuantity: Number(e.target.value) })}
+                        onChange={(e) =>
+                          setFormData({
+                            ...formData,
+                            targetQuantity: Number(e.target.value),
+                          })
+                        }
                         placeholder="10"
                       />
                     </div>
@@ -529,7 +558,12 @@ export const ProductionEntry = ({ lotId = '' }: ProductionEntryProps) => {
                         id="produced"
                         type="number"
                         value={formData.producedQuantity || 0}
-                        onChange={(e) => setFormData({ ...formData, producedQuantity: Number(e.target.value) })}
+                        onChange={(e) =>
+                          setFormData({
+                            ...formData,
+                            producedQuantity: Number(e.target.value),
+                          })
+                        }
                         placeholder="8"
                       />
                     </div>
@@ -539,7 +573,12 @@ export const ProductionEntry = ({ lotId = '' }: ProductionEntryProps) => {
                         id="rejected"
                         type="number"
                         value={formData.rejectedQuantity || 0}
-                        onChange={(e) => setFormData({ ...formData, rejectedQuantity: Number(e.target.value) })}
+                        onChange={(e) =>
+                          setFormData({
+                            ...formData,
+                            rejectedQuantity: Number(e.target.value),
+                          })
+                        }
                         placeholder="1"
                       />
                     </div>
@@ -549,7 +588,12 @@ export const ProductionEntry = ({ lotId = '' }: ProductionEntryProps) => {
                         id="rework"
                         type="number"
                         value={formData.reworkQuantity || 0}
-                        onChange={(e) => setFormData({ ...formData, reworkQuantity: Number(e.target.value) })}
+                        onChange={(e) =>
+                          setFormData({
+                            ...formData,
+                            reworkQuantity: Number(e.target.value),
+                          })
+                        }
                         placeholder="1"
                       />
                     </div>
@@ -561,7 +605,12 @@ export const ProductionEntry = ({ lotId = '' }: ProductionEntryProps) => {
                         id="downtime"
                         type="number"
                         value={formData.downtimeMinutes || 0}
-                        onChange={(e) => setFormData({ ...formData, downtimeMinutes: Number(e.target.value) })}
+                        onChange={(e) =>
+                          setFormData({
+                            ...formData,
+                            downtimeMinutes: Number(e.target.value),
+                          })
+                        }
                         placeholder="30"
                       />
                     </div>
@@ -570,7 +619,9 @@ export const ProductionEntry = ({ lotId = '' }: ProductionEntryProps) => {
                       <Input
                         id="downtime-reason"
                         value={formData.downtimeReason || ''}
-                        onChange={(e) => setFormData({ ...formData, downtimeReason: e.target.value })}
+                        onChange={(e) =>
+                          setFormData({ ...formData, downtimeReason: e.target.value })
+                        }
                         placeholder="Equipment maintenance"
                       />
                     </div>
@@ -580,7 +631,9 @@ export const ProductionEntry = ({ lotId = '' }: ProductionEntryProps) => {
                     <Textarea
                       id="quality-issues"
                       value={formData.qualityIssues || ''}
-                      onChange={(e) => setFormData({ ...formData, qualityIssues: e.target.value })}
+                      onChange={(e) =>
+                        setFormData({ ...formData, qualityIssues: e.target.value })
+                      }
                       placeholder="Describe any quality issues observed"
                     />
                   </div>
@@ -589,23 +642,21 @@ export const ProductionEntry = ({ lotId = '' }: ProductionEntryProps) => {
                     <Textarea
                       id="notes"
                       value={formData.operatorNotes || ''}
-                      onChange={(e) => setFormData({ ...formData, operatorNotes: e.target.value })}
+                      onChange={(e) =>
+                        setFormData({ ...formData, operatorNotes: e.target.value })
+                      }
                       placeholder="Additional notes or observations"
                     />
                   </div>
                 </div>
                 <DialogFooter>
-                  <Button
-                    onClick={handleSaveEntry}
-                    disabled={saving}
-                  >
+                  <Button onClick={handleSaveEntry} disabled={saving}>
                     {saving ? 'Saving...' : 'Save Entry'}
                   </Button>
                 </DialogFooter>
               </DialogContent>
             </Dialog>
 
-            {/* Edit Entry Dialog */}
             <Dialog open={showEditEntry} onOpenChange={setShowEditEntry}>
               <DialogContent className="max-w-2xl">
                 <DialogHeader>
@@ -622,18 +673,30 @@ export const ProductionEntry = ({ lotId = '' }: ProductionEntryProps) => {
                         id="edit-entry-date"
                         type="date"
                         value={formData.entryDate || ''}
-                        onChange={(e) => setFormData({ ...formData, entryDate: e.target.value })}
+                        onChange={(e) =>
+                          setFormData({ ...formData, entryDate: e.target.value })
+                        }
                       />
                     </div>
                     <div>
                       <Label htmlFor="edit-shift">Shift</Label>
-                      <Select value={formData.shift} onValueChange={(value) => setFormData({ ...formData, shift: value as 'MORNING' | 'AFTERNOON' | 'NIGHT' })}>
+                      <Select
+                        value={formData.shift}
+                        onValueChange={(value) =>
+                          setFormData({
+                            ...formData,
+                            shift: value as 'MORNING' | 'AFTERNOON' | 'NIGHT',
+                          })
+                        }
+                      >
                         <SelectTrigger>
                           <SelectValue placeholder="Select shift" />
                         </SelectTrigger>
                         <SelectContent>
                           <SelectItem value="MORNING">Morning (6 AM - 2 PM)</SelectItem>
-                          <SelectItem value="AFTERNOON">Afternoon (2 PM - 10 PM)</SelectItem>
+                          <SelectItem value="AFTERNOON">
+                            Afternoon (2 PM - 10 PM)
+                          </SelectItem>
                           <SelectItem value="NIGHT">Night (10 PM - 6 AM)</SelectItem>
                         </SelectContent>
                       </Select>
@@ -644,7 +707,9 @@ export const ProductionEntry = ({ lotId = '' }: ProductionEntryProps) => {
                     <Input
                       id="edit-process"
                       value={formData.processName || ''}
-                      onChange={(e) => setFormData({ ...formData, processName: e.target.value })}
+                      onChange={(e) =>
+                        setFormData({ ...formData, processName: e.target.value })
+                      }
                       placeholder="Enter process name"
                     />
                   </div>
@@ -655,7 +720,12 @@ export const ProductionEntry = ({ lotId = '' }: ProductionEntryProps) => {
                         id="edit-target"
                         type="number"
                         value={formData.targetQuantity || 0}
-                        onChange={(e) => setFormData({ ...formData, targetQuantity: Number(e.target.value) })}
+                        onChange={(e) =>
+                          setFormData({
+                            ...formData,
+                            targetQuantity: Number(e.target.value),
+                          })
+                        }
                         placeholder="10"
                       />
                     </div>
@@ -665,7 +735,12 @@ export const ProductionEntry = ({ lotId = '' }: ProductionEntryProps) => {
                         id="edit-produced"
                         type="number"
                         value={formData.producedQuantity || 0}
-                        onChange={(e) => setFormData({ ...formData, producedQuantity: Number(e.target.value) })}
+                        onChange={(e) =>
+                          setFormData({
+                            ...formData,
+                            producedQuantity: Number(e.target.value),
+                          })
+                        }
                         placeholder="8"
                       />
                     </div>
@@ -675,7 +750,12 @@ export const ProductionEntry = ({ lotId = '' }: ProductionEntryProps) => {
                         id="edit-rejected"
                         type="number"
                         value={formData.rejectedQuantity || 0}
-                        onChange={(e) => setFormData({ ...formData, rejectedQuantity: Number(e.target.value) })}
+                        onChange={(e) =>
+                          setFormData({
+                            ...formData,
+                            rejectedQuantity: Number(e.target.value),
+                          })
+                        }
                         placeholder="1"
                       />
                     </div>
@@ -685,7 +765,12 @@ export const ProductionEntry = ({ lotId = '' }: ProductionEntryProps) => {
                         id="edit-rework"
                         type="number"
                         value={formData.reworkQuantity || 0}
-                        onChange={(e) => setFormData({ ...formData, reworkQuantity: Number(e.target.value) })}
+                        onChange={(e) =>
+                          setFormData({
+                            ...formData,
+                            reworkQuantity: Number(e.target.value),
+                          })
+                        }
                         placeholder="1"
                       />
                     </div>
@@ -697,7 +782,12 @@ export const ProductionEntry = ({ lotId = '' }: ProductionEntryProps) => {
                         id="edit-downtime"
                         type="number"
                         value={formData.downtimeMinutes || 0}
-                        onChange={(e) => setFormData({ ...formData, downtimeMinutes: Number(e.target.value) })}
+                        onChange={(e) =>
+                          setFormData({
+                            ...formData,
+                            downtimeMinutes: Number(e.target.value),
+                          })
+                        }
                         placeholder="30"
                       />
                     </div>
@@ -706,7 +796,9 @@ export const ProductionEntry = ({ lotId = '' }: ProductionEntryProps) => {
                       <Input
                         id="edit-downtime-reason"
                         value={formData.downtimeReason || ''}
-                        onChange={(e) => setFormData({ ...formData, downtimeReason: e.target.value })}
+                        onChange={(e) =>
+                          setFormData({ ...formData, downtimeReason: e.target.value })
+                        }
                         placeholder="Equipment maintenance"
                       />
                     </div>
@@ -716,7 +808,9 @@ export const ProductionEntry = ({ lotId = '' }: ProductionEntryProps) => {
                     <Textarea
                       id="edit-quality-issues"
                       value={formData.qualityIssues || ''}
-                      onChange={(e) => setFormData({ ...formData, qualityIssues: e.target.value })}
+                      onChange={(e) =>
+                        setFormData({ ...formData, qualityIssues: e.target.value })
+                      }
                       placeholder="Describe any quality issues observed"
                     />
                   </div>
@@ -725,16 +819,15 @@ export const ProductionEntry = ({ lotId = '' }: ProductionEntryProps) => {
                     <Textarea
                       id="edit-notes"
                       value={formData.operatorNotes || ''}
-                      onChange={(e) => setFormData({ ...formData, operatorNotes: e.target.value })}
+                      onChange={(e) =>
+                        setFormData({ ...formData, operatorNotes: e.target.value })
+                      }
                       placeholder="Additional notes or observations"
                     />
                   </div>
                 </div>
                 <DialogFooter>
-                  <Button
-                    onClick={handleUpdateEntry}
-                    disabled={saving}
-                  >
+                  <Button onClick={handleUpdateEntry} disabled={saving}>
                     {saving ? 'Updating...' : 'Update Entry'}
                   </Button>
                 </DialogFooter>
@@ -750,7 +843,6 @@ export const ProductionEntry = ({ lotId = '' }: ProductionEntryProps) => {
             </TabsList>
 
             <TabsContent value="daily" className="space-y-4">
-              {/* Filters */}
               <div className="flex flex-col sm:flex-row gap-4">
                 <div className="flex-1">
                   <Label htmlFor="date-filter">Filter by Date</Label>
@@ -777,7 +869,6 @@ export const ProductionEntry = ({ lotId = '' }: ProductionEntryProps) => {
                 </div>
               </div>
 
-              {/* Daily Entries Table */}
               <div className="border rounded-lg">
                 <Table>
                   <TableHeader>
@@ -793,7 +884,9 @@ export const ProductionEntry = ({ lotId = '' }: ProductionEntryProps) => {
                   </TableHeader>
                   <TableBody>
                     {filteredEntries.map((entry) => {
-                      const efficiency = Math.round((entry.producedQuantity / entry.targetQuantity) * 100);
+                      const efficiency = Math.round(
+                        (entry.producedQuantity / entry.targetQuantity) * 100,
+                      );
                       return (
                         <TableRow key={entry.id}>
                           <TableCell>
@@ -801,7 +894,10 @@ export const ProductionEntry = ({ lotId = '' }: ProductionEntryProps) => {
                               <div className="font-medium">
                                 {new Date(entry.date).toLocaleDateString()}
                               </div>
-                              <Badge className={getShiftColor(entry.shift)} variant="outline">
+                              <Badge
+                                className={getShiftColor(entry.shift)}
+                                variant="outline"
+                              >
                                 {entry.shift}
                               </Badge>
                             </div>
@@ -812,8 +908,12 @@ export const ProductionEntry = ({ lotId = '' }: ProductionEntryProps) => {
                           <TableCell>
                             <div className="space-y-1">
                               <div className="flex items-center gap-2">
-                                <span className="font-medium">{entry.producedQuantity}/{entry.targetQuantity}</span>
-                                <div className={`text-sm ${getEfficiencyColor(efficiency)}`}>
+                                <span className="font-medium">
+                                  {entry.producedQuantity}/{entry.targetQuantity}
+                                </span>
+                                <div
+                                  className={`text-sm ${getEfficiencyColor(efficiency)}`}
+                                >
                                   ({efficiency}%)
                                 </div>
                               </div>
@@ -829,7 +929,9 @@ export const ProductionEntry = ({ lotId = '' }: ProductionEntryProps) => {
                               {entry.rejectedQuantity > 0 ? (
                                 <div className="flex items-center gap-2">
                                   <XCircle className="h-4 w-4 text-red-500" />
-                                  <span className="text-red-600">{entry.rejectedQuantity} rejected</span>
+                                  <span className="text-red-600">
+                                    {entry.rejectedQuantity} rejected
+                                  </span>
                                 </div>
                               ) : (
                                 <div className="flex items-center gap-2">
@@ -896,19 +998,19 @@ export const ProductionEntry = ({ lotId = '' }: ProductionEntryProps) => {
               {filteredEntries.length === 0 && (
                 <div className="text-center py-8">
                   <BarChart3 className="h-12 w-12 text-muted-foreground mx-auto mb-4" />
-                  <div className="text-lg font-medium mb-2">No production entries found</div>
+                  <div className="text-lg font-medium mb-2">
+                    No production entries found
+                  </div>
                   <div className="text-muted-foreground">
                     {filterDate || filterProcess !== 'all'
                       ? 'Try adjusting your filter criteria'
-                      : 'Start recording daily production data'
-                    }
+                      : 'Start recording daily production data'}
                   </div>
                 </div>
               )}
             </TabsContent>
 
             <TabsContent value="weekly" className="space-y-4">
-              {/* Weekly Summary Table */}
               <div className="border rounded-lg">
                 <Table>
                   <TableHeader>
@@ -934,12 +1036,16 @@ export const ProductionEntry = ({ lotId = '' }: ProductionEntryProps) => {
                           <div className="font-medium">{week.producedQuantity}</div>
                         </TableCell>
                         <TableCell>
-                          <div className={`font-medium ${week.rejectedQuantity > 0 ? 'text-red-600' : 'text-green-600'}`}>
+                          <div
+                            className={`font-medium ${week.rejectedQuantity > 0 ? 'text-red-600' : 'text-green-600'}`}
+                          >
                             {week.rejectedQuantity}
                           </div>
                         </TableCell>
                         <TableCell>
-                          <div className={`flex items-center gap-2 font-medium ${getEfficiencyColor(week.efficiency)}`}>
+                          <div
+                            className={`flex items-center gap-2 font-medium ${getEfficiencyColor(week.efficiency)}`}
+                          >
                             {getEfficiencyIcon(week.efficiency)}
                             {week.efficiency}%
                           </div>

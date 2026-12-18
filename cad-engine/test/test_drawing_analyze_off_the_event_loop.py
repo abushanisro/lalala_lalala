@@ -1,5 +1,3 @@
-"""The drawing parser's route runs on the server's thread pool: its PDF text extraction is CPU work that held every other request to the
-engine (health checks, part analyses) while one drawing was parsed, when it ran on the event loop."""
 import inspect
 
 from shared.drawing_analyzer import analyze_drawing

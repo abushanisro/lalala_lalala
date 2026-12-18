@@ -1,6 +1,10 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-import { SessionIdleController, type IdleControllerDeps, type ServerResult } from '@/lib/auth/session-idle/controller';
+import {
+  SessionIdleController,
+  type IdleControllerDeps,
+  type ServerResult,
+} from '@/lib/auth/session-idle/controller';
 import {
   DEFAULT_SESSION_IDLE_POLICY,
   sessionDeadline,
@@ -10,16 +14,22 @@ import {
   protectedJobCount,
   runProtectedJob,
 } from '@/lib/auth/session-idle/protected-jobs';
-import { getNumber, type IdleStorage, type SharedField } from '@/lib/auth/session-idle/shared-state';
+import {
+  getNumber,
+  type IdleStorage,
+  type SharedField,
+} from '@/lib/auth/session-idle/shared-state';
 
 const SEC = 1_000;
 const MIN = 60 * SEC;
 const T0 = Date.parse('2026-10-15T09:00:00Z');
 
-/** localStorage shared by "tabs": a write in one notifies the others, like the storage event. */
 function sharedStorage() {
   const map = new Map<SharedField, string>();
-  const listeners = new Set<{ owner: object; fn: (f: SharedField, v: string | null) => void }>();
+  const listeners = new Set<{
+    owner: object;
+    fn: (f: SharedField, v: string | null) => void;
+  }>();
   const forTab = (owner: object): IdleStorage => ({
     get: (f) => map.get(f) ?? null,
     set: (f, v) => {
@@ -39,7 +49,6 @@ function sharedStorage() {
   return { map, forTab };
 }
 
-/** Lets the fake server calls (which resolve as microtasks) and their handlers finish. */
 async function flush() {
   for (let i = 0; i < 10; i++) await Promise.resolve();
 }
@@ -54,7 +63,9 @@ function makeTab(
   const deps: IdleControllerDeps = {
     now: () => clock.now,
     storage: shared.forTab({}),
-    status: vi.fn((): Promise<ServerResult> => Promise.resolve({ ok: true, policy: DEFAULT_SESSION_IDLE_POLICY })),
+    status: vi.fn((): Promise<ServerResult> =>
+      Promise.resolve({ ok: true, policy: DEFAULT_SESSION_IDLE_POLICY }),
+    ),
     beat: vi.fn((kind: 'user' | 'job'): Promise<ServerResult> => {
       beats.push(kind);
       return Promise.resolve({ ok: true });
@@ -67,7 +78,6 @@ function makeTab(
   return { controller, deps, beats };
 }
 
-/** Advances the clock one second at a time, ticking every tab, like the 1 s interval. */
 async function run(clock: { now: number }, ms: number, ...tabs: SessionIdleController[]) {
   const end = clock.now + ms;
   while (clock.now < end) {
@@ -80,10 +90,18 @@ async function run(clock: { now: number }, ms: number, ...tabs: SessionIdleContr
 describe('session idle policy (browser copy)', () => {
   it('matches the server rule: 30 min idle, job grace 2 min, job cap 15 min past the idle deadline', () => {
     const p = DEFAULT_SESSION_IDLE_POLICY;
-    expect(sessionDeadline({ lastActivityAt: T0, lastJobAt: null }, p)).toBe(T0 + 30 * MIN);
-    expect(sessionDeadline({ lastActivityAt: T0, lastJobAt: T0 + 35 * MIN }, p)).toBe(T0 + 37 * MIN);
-    expect(sessionDeadline({ lastActivityAt: T0, lastJobAt: T0 + 90 * MIN }, p)).toBe(T0 + 45 * MIN);
-    expect(sessionDeadline({ lastActivityAt: T0, lastJobAt: T0 + 5 * MIN }, p)).toBe(T0 + 30 * MIN);
+    expect(sessionDeadline({ lastActivityAt: T0, lastJobAt: null }, p)).toBe(
+      T0 + 30 * MIN,
+    );
+    expect(sessionDeadline({ lastActivityAt: T0, lastJobAt: T0 + 35 * MIN }, p)).toBe(
+      T0 + 37 * MIN,
+    );
+    expect(sessionDeadline({ lastActivityAt: T0, lastJobAt: T0 + 90 * MIN }, p)).toBe(
+      T0 + 45 * MIN,
+    );
+    expect(sessionDeadline({ lastActivityAt: T0, lastJobAt: T0 + 5 * MIN }, p)).toBe(
+      T0 + 30 * MIN,
+    );
   });
 });
 
@@ -110,7 +128,10 @@ describe('SessionIdleController', () => {
     await run(clock, 28 * MIN - SEC, tab.controller);
     expect(tab.controller.tick().phase).toBe('active');
     await run(clock, SEC, tab.controller);
-    expect(tab.controller.tick()).toMatchObject({ phase: 'warning', remainingMs: 2 * MIN });
+    expect(tab.controller.tick()).toMatchObject({
+      phase: 'warning',
+      remainingMs: 2 * MIN,
+    });
     await run(clock, 2 * MIN - SEC, tab.controller);
     expect(tab.deps.onExpire).not.toHaveBeenCalled();
     await run(clock, SEC, tab.controller);
@@ -128,7 +149,10 @@ describe('SessionIdleController', () => {
     tab.beats.length = 0;
     tab.controller.staySignedIn();
     await flush();
-    expect(tab.controller.tick()).toMatchObject({ phase: 'active', remainingMs: 30 * MIN });
+    expect(tab.controller.tick()).toMatchObject({
+      phase: 'active',
+      remainingMs: 30 * MIN,
+    });
     expect(tab.beats).toEqual(['user']);
   });
 
@@ -142,12 +166,10 @@ describe('SessionIdleController', () => {
       await run(clock, SEC, tab.controller);
     }
     expect(tab.beats.length).toBe(3);
-    // Activity just after a beat is still delivered, by the next one 5 minutes on...
     await run(clock, 5 * SEC, tab.controller);
     tab.controller.recordActivity();
     await run(clock, 10 * MIN, tab.controller);
     expect(tab.beats.length).toBe(4);
-    // ...and with no further activity nothing more is sent.
     await run(clock, 10 * MIN, tab.controller);
     expect(tab.beats.length).toBe(4);
   });
@@ -189,7 +211,9 @@ describe('SessionIdleController', () => {
 
   it('signs out at once when the server reports the session idle', async () => {
     const tab = makeTab(shared, clock, {
-      beat: vi.fn((): Promise<ServerResult> => Promise.resolve({ ok: false, idle: true })),
+      beat: vi.fn((): Promise<ServerResult> =>
+        Promise.resolve({ ok: false, idle: true }),
+      ),
     });
     tab.controller.start();
     await flush();
@@ -200,7 +224,7 @@ describe('SessionIdleController', () => {
     const first = makeTab(shared, clock);
     first.controller.start();
     first.controller.stop();
-    clock.now += 40 * MIN; // e.g. the browser restored the tab the next morning
+    clock.now += 40 * MIN;
     const restored = makeTab(shared, clock);
     expect(restored.controller.start().phase).toBe('expired');
     await flush();
@@ -214,14 +238,19 @@ describe('SessionIdleController', () => {
     old.controller.stop();
     clock.now += 50 * MIN;
     const fresh = makeTab(shared, clock, {}, 'new-session');
-    expect(fresh.controller.start()).toMatchObject({ phase: 'active', remainingMs: 30 * MIN });
+    expect(fresh.controller.start()).toMatchObject({
+      phase: 'active',
+      remainingMs: 30 * MIN,
+    });
     expect(fresh.deps.onExpire).not.toHaveBeenCalled();
   });
 
   it('retries an activity heartbeat that did not reach the server', async () => {
     let fail = true;
     const tab = makeTab(shared, clock, {
-      beat: vi.fn((): Promise<ServerResult> => Promise.resolve(fail ? { ok: false, idle: false } : { ok: true })),
+      beat: vi.fn((): Promise<ServerResult> =>
+        Promise.resolve(fail ? { ok: false, idle: false } : { ok: true }),
+      ),
     });
     tab.controller.start();
     await flush();
@@ -233,10 +262,17 @@ describe('SessionIdleController', () => {
 
   it('adopts the policy the server enforces', async () => {
     const tab = makeTab(shared, clock, {
-      status: vi.fn((): Promise<ServerResult> => Promise.resolve({
-        ok: true,
-        policy: { idleTimeoutMs: 10 * MIN, warningMs: MIN, jobExtensionMaxMs: 5 * MIN, jobGraceMs: MIN },
-      })),
+      status: vi.fn((): Promise<ServerResult> =>
+        Promise.resolve({
+          ok: true,
+          policy: {
+            idleTimeoutMs: 10 * MIN,
+            warningMs: MIN,
+            jobExtensionMaxMs: 5 * MIN,
+            jobGraceMs: MIN,
+          },
+        }),
+      ),
     });
     tab.controller.start();
     await flush();
@@ -261,7 +297,7 @@ describe('SessionIdleController', () => {
       let jobs = 1;
       const tab = makeTab(shared, clock, { localJobCount: () => jobs });
       tab.controller.start();
-      await run(clock, 33 * MIN, tab.controller); // last job beat sent at 33:00
+      await run(clock, 33 * MIN, tab.controller);
       jobs = 0;
       await run(clock, 2 * MIN - SEC, tab.controller);
       expect(tab.deps.onExpire).not.toHaveBeenCalled();
@@ -272,9 +308,8 @@ describe('SessionIdleController', () => {
     it('do not extend the session when the job heartbeat is not accepted by the server', async () => {
       const tab = makeTab(shared, clock, {
         localJobCount: () => 1,
-        beat: vi.fn(
-          (kind: 'user' | 'job'): Promise<ServerResult> =>
-            Promise.resolve(kind === 'job' ? { ok: false, idle: false } : { ok: true }),
+        beat: vi.fn((kind: 'user' | 'job'): Promise<ServerResult> =>
+          Promise.resolve(kind === 'job' ? { ok: false, idle: false } : { ok: true }),
         ),
       });
       tab.controller.start();
@@ -320,7 +355,9 @@ describe('isSessionIdleBody', () => {
   it('reads the problem-details code (/api/v1) and the nested envelope code', async () => {
     const { isSessionIdleBody } = await import('@/lib/auth/session-idle/policy');
     expect(isSessionIdleBody({ status: 401, code: 'SESSION_IDLE_TIMEOUT' })).toBe(true);
-    expect(isSessionIdleBody({ success: false, error: { code: 'SESSION_IDLE_TIMEOUT' } })).toBe(true);
+    expect(
+      isSessionIdleBody({ success: false, error: { code: 'SESSION_IDLE_TIMEOUT' } }),
+    ).toBe(true);
     expect(isSessionIdleBody({ status: 401, code: 'UNAUTHORIZED' })).toBe(false);
     expect(isSessionIdleBody(null)).toBe(false);
     expect(isSessionIdleBody('SESSION_IDLE_TIMEOUT')).toBe(false);

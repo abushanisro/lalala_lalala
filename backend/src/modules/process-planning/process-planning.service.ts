@@ -1,6 +1,14 @@
-import { Injectable, Logger, BadRequestException, ForbiddenException } from '@nestjs/common';
+import {
+  Injectable,
+  Logger,
+  BadRequestException,
+  ForbiddenException,
+} from '@nestjs/common';
 import { DatabaseService } from '../../common/database/database.service';
-import { CreateProcessPlanningSpecDto, ProcessPlanningSpecResponseDto } from './dto/process-planning.dto';
+import {
+  CreateProcessPlanningSpecDto,
+  ProcessPlanningSpecResponseDto,
+} from './dto/process-planning.dto';
 
 @Injectable()
 export class ProcessPlanningService {
@@ -8,10 +16,10 @@ export class ProcessPlanningService {
 
   constructor(private readonly databaseService: DatabaseService) {}
 
-  /**
-   * Get process planning specifications for a BOM item
-   */
-  async getSpecificationsByBomItem(bomItemId: string, userId: string): Promise<ProcessPlanningSpecResponseDto | null> {
+  async getSpecificationsByBomItem(
+    bomItemId: string,
+    userId: string,
+  ): Promise<ProcessPlanningSpecResponseDto | null> {
     try {
       const client = this.databaseService.getUserClient();
 
@@ -23,7 +31,6 @@ export class ProcessPlanningService {
 
       if (error) {
         if (error.code === 'PGRST116') {
-          // No rows found
           return null;
         }
         throw error;
@@ -31,40 +38,49 @@ export class ProcessPlanningService {
 
       return this.mapToResponseDto(data);
     } catch (error) {
-      this.logger.error(`Error getting process planning specs for BOM item ${bomItemId}:`, error);
+      this.logger.error(
+        `Error getting process planning specs for BOM item ${bomItemId}:`,
+        error,
+      );
       if (error.message?.includes('row-level security')) {
-        throw new ForbiddenException('You do not have permission to access these specifications.');
+        throw new ForbiddenException(
+          'You do not have permission to access these specifications.',
+        );
       }
-      throw new BadRequestException('Failed to retrieve process planning specifications.');
+      throw new BadRequestException(
+        'Failed to retrieve process planning specifications.',
+      );
     }
   }
 
-
-  /**
-   * Upsert (create or update) process planning specifications
-   */
-  async upsertSpecifications(dto: CreateProcessPlanningSpecDto, userId: string): Promise<ProcessPlanningSpecResponseDto> {
+  async upsertSpecifications(
+    dto: CreateProcessPlanningSpecDto,
+    userId: string,
+  ): Promise<ProcessPlanningSpecResponseDto> {
     try {
       const client = this.databaseService.getUserClient();
 
       const { data, error } = await client
         .from('process_planning_specifications')
-        .upsert({
-          bom_item_id: dto.bomItemId,
-          project_id: dto.projectId,
-          tolerance_grade: dto.toleranceGrade || 'IT8',
-          surface_finish: dto.surfaceFinish || 'Ra 3.2 μm',
-          heat_treatment: dto.heatTreatment || 'As Required',
-          hardness: dto.hardness,
-          manufacturing_method: dto.manufacturingMethod,
-          tooling_required: dto.toolingRequired,
-          special_instructions: dto.specialInstructions,
-          coating_specification: dto.coatingSpecification,
-          created_by: userId,
-          updated_by: userId
-        }, {
-          onConflict: 'bom_item_id,project_id'
-        })
+        .upsert(
+          {
+            bom_item_id: dto.bomItemId,
+            project_id: dto.projectId,
+            tolerance_grade: dto.toleranceGrade || 'IT8',
+            surface_finish: dto.surfaceFinish || 'Ra 3.2 μm',
+            heat_treatment: dto.heatTreatment || 'As Required',
+            hardness: dto.hardness,
+            manufacturing_method: dto.manufacturingMethod,
+            tooling_required: dto.toolingRequired,
+            special_instructions: dto.specialInstructions,
+            coating_specification: dto.coatingSpecification,
+            created_by: userId,
+            updated_by: userId,
+          },
+          {
+            onConflict: 'bom_item_id,project_id',
+          },
+        )
         .select()
         .single();
 
@@ -76,16 +92,14 @@ export class ProcessPlanningService {
     } catch (error) {
       this.logger.error(`Error upserting process planning specs:`, error);
       if (error.message?.includes('row-level security')) {
-        throw new ForbiddenException('You do not have permission to modify specifications for this project.');
+        throw new ForbiddenException(
+          'You do not have permission to modify specifications for this project.',
+        );
       }
       throw new BadRequestException('Failed to save process planning specifications.');
     }
   }
 
-
-  /**
-   * Map database row to response DTO
-   */
   private mapToResponseDto(row: any): ProcessPlanningSpecResponseDto {
     return {
       id: row.id,
@@ -103,13 +117,12 @@ export class ProcessPlanningService {
       updatedAt: row.updated_at,
       createdBy: row.created_by,
       updatedBy: row.updated_by,
-      // BOM item details from view
       bomItemName: row.bom_item_name,
       partNumber: row.part_number,
       bomItemDescription: row.bom_item_description,
       itemType: row.item_type,
       material: row.material,
-      materialGrade: row.material_grade
+      materialGrade: row.material_grade,
     };
   }
 }

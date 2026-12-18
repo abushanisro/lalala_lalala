@@ -15,10 +15,6 @@ const INACTIVE_STYLE = {
   badge: 'bg-muted text-muted-foreground border-border',
 };
 
-/**
- * Presentation-only status indicator for vendors. Shows the vendor's existing
- * status text unchanged, with a coloured dot and tint per state.
- */
 export function VendorStatusBadge({ status, className }: VendorStatusBadgeProps) {
   const style = STATUS_STYLES[status] ?? INACTIVE_STYLE;
   return (

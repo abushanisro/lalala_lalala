@@ -1,8 +1,3 @@
-"""Copper reverse engineering on the smallest possible hand-made inputs.
-
-These shapes and strings exercise the geometry and tracing only; they are not sample boards. A real set is verified by
-uploading it (the two OPT boards: 89 chains of 6 LEDs + 1 resistor, and 12 chains of 7 THT LEDs + 1 resistor per board).
-"""
 from __future__ import annotations
 
 import math
@@ -22,11 +17,10 @@ def layer(body: str):
     return load_gerber("t.gtl", (HEADER + body + "M02*\n").encode())
 
 
-# ---------------------------------------------------------------------------------------------------- geometry
 def test_two_strokes_that_overlap_touch_and_two_apart_do_not():
     a = capsule(0, 0, 10, 0, 0.5)
     assert gap(a, capsule(5, 0.9, 5, 5, 0.5)) < 0
-    assert gap(a, capsule(5, 2.0, 5, 5, 0.5)) == pytest.approx(1.0)  # 2.0 between centre lines, minus both radii
+    assert gap(a, capsule(5, 2.0, 5, 5, 0.5)) == pytest.approx(1.0)
 
 
 def test_a_stroke_ending_inside_a_pad_touches_it():
@@ -56,12 +50,11 @@ def test_layers_are_joined_only_through_a_hole_not_by_overlapping_in_plan():
 def test_clearance_is_measured_between_different_nets_only():
     shapes = [capsule(0, 0, 10, 0, 0.1, "t"), capsule(0, 0.5, 10, 0.5, 0.1, "t"), capsule(10, 0, 10, 0.5, 0.1, "t")]
     uf = connect(shapes)
-    assert min_clearance(shapes, [uf.find(i) for i in range(3)], 1.0) is None  # all one conductor
+    assert min_clearance(shapes, [uf.find(i) for i in range(3)], 1.0) is None
     found = min_clearance(shapes[:2], [0, 1], 1.0)
     assert found is not None and found[0] == pytest.approx(0.3)
 
 
-# ---------------------------------------------------------------------------------------------------- Gerber input
 def test_flashes_strokes_and_regions_become_shapes():
     shapes = copper_shapes(layer("%ADD10C,0.20*%\n%ADD11R,1.0X2.0*%\nD10*\nX0Y0D02*\nX100000Y0D01*\nD11*\nX0Y0D03*\nG36*\nX0Y50000D02*\nX10000Y50000D01*\nX10000Y60000D01*\nX0Y60000D01*\nX0Y50000D01*\nG37*\n"), "t")
     kinds = sorted((s.kind, s.flash) for s in shapes)
@@ -73,9 +66,7 @@ def test_clear_polarity_is_refused_not_traced():
         copper_shapes(layer("%ADD10C,0.20*%\n%LPC*%\nD10*\nX0Y0D03*\n"), "t")
 
 
-# ---------------------------------------------------------------------------------------------------- circuits
 def _strip(n_led: int, holes: bool):
-    """n LEDs and one resistor in series between two rails, pads 2 mm apart, one part every 5 mm along x."""
     top: list = []
     comps: list[Component] = []
     hole_list: list[Hole] = []
@@ -88,10 +79,10 @@ def _strip(n_led: int, holes: bool):
             if holes and fp == "LED":
                 hole_list.append(Hole(x + dx, 0.0, 0.6, True, 1))
         if k:
-            top.append(capsule(x - 4.0, 0, x - 1.0, 0, 0.2, "t.gtl"))  # previous part's right pad to this part's left pad
+            top.append(capsule(x - 4.0, 0, x - 1.0, 0, 0.2, "t.gtl"))
     first, last = 5.0, 5.0 * len(parts)
-    top.append(capsule(first - 1.0, 0, first - 1.0, 10, 0.4, "t.gtl"))  # rail +
-    top.append(capsule(last + 1.0, 0, last + 1.0, -10, 0.4, "t.gtl"))  # rail -
+    top.append(capsule(first - 1.0, 0, first - 1.0, 10, 0.4, "t.gtl"))
+    top.append(capsule(last + 1.0, 0, last + 1.0, -10, 0.4, "t.gtl"))
     return [CopperLayer("t.gtl", "top", top), CopperLayer("b.gbl", "bottom", [])], hole_list, comps
 
 
@@ -107,7 +98,7 @@ def test_pins_on_plated_holes_make_a_footprint_through_hole():
     layers, holes, comps = _strip(3, holes=True)
     result = analyse(layers, holes, comps, [])
     assert result.mount["LED"] == ("tht", 2) and result.mount["RES"] == ("smd", 2)
-    assert result.copper["viaCount"] == 0  # every hole is a part's pin
+    assert result.copper["viaCount"] == 0
 
 
 def test_a_hole_that_belongs_to_no_part_is_a_via():
@@ -122,4 +113,4 @@ def test_a_hole_that_belongs_to_no_part_is_a_via():
 def test_copper_to_edge_is_measured_to_the_outline_centre_line():
     layers, holes, comps = _strip(2, holes=False)
     result = analyse(layers, holes, comps, [(-1.0, -20.0, -1.0, 20.0)])
-    assert result.min_copper_to_edge_mm == pytest.approx(4.5)  # first pad edge at x = 3.5, outline at x = -1
+    assert result.min_copper_to_edge_mm == pytest.approx(4.5)

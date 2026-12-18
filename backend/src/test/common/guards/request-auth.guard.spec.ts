@@ -1,13 +1,21 @@
-import { type ExecutionContext, ForbiddenException, HttpException, ServiceUnavailableException, UnauthorizedException } from '@nestjs/common';
+import {
+  type ExecutionContext,
+  ForbiddenException,
+  HttpException,
+  ServiceUnavailableException,
+  UnauthorizedException,
+} from '@nestjs/common';
 import { type Reflector } from '@nestjs/core';
 
 import { IS_PUBLIC_KEY } from '../../../common/decorators/public.decorator';
 import { RequestAuthGuard } from '../../../common/guards/request-auth.guard';
 import { type SessionActivityService } from '../../../common/session/session-activity.service';
 import { type DatabaseService } from '../../../common/database/database.service';
-import { type AuthenticatedRequestUser, type IdentityService } from '../../../modules/auth/identity.service';
+import {
+  type AuthenticatedRequestUser,
+  type IdentityService,
+} from '../../../modules/auth/identity.service';
 
-/** The guard only calls these few methods; the fakes implement exactly them. */
 const fake = <T>(impl: Partial<T>): T => impl as T;
 
 interface Request {
@@ -34,12 +42,17 @@ function setup(
   } = {},
 ) {
   const authenticate = opts.authenticate ?? jest.fn().mockResolvedValue(AUTH0_USER);
-  const assertActive = opts.assertActive ?? jest.fn().mockResolvedValue({ lastActivityAt: 0, lastJobAt: null });
+  const assertActive =
+    opts.assertActive ??
+    jest.fn().mockResolvedValue({ lastActivityAt: 0, lastJobAt: null });
   const getAdminUserId = opts.adminUserId ?? jest.fn().mockResolvedValue('admin-1');
   const mintDbUserToken = jest.fn((id: string) => `db-token-for-${id}`);
   const metadata: Record<string, unknown> = { [IS_PUBLIC_KEY]: opts.isPublic ?? false };
   const guard = new RequestAuthGuard(
-    fake<Reflector>({ getAllAndOverride: ((key: string) => metadata[key]) as unknown as Reflector['getAllAndOverride'] }),
+    fake<Reflector>({
+      getAllAndOverride: ((key: string) =>
+        metadata[key]) as unknown as Reflector['getAllAndOverride'],
+    }),
     fake<DatabaseService>({
       isDevAuthBypassEnabled: () => opts.bypass ?? false,
       getAdminFallbackEmail: () => 'dev@acme.com',
@@ -49,18 +62,34 @@ function setup(
     fake<SessionActivityService>({ assertActive }),
     fake<IdentityService>({ authenticate }),
   );
-  /** The headers the guard set on the answer (Retry-After). */
   const responseHeaders: Record<string, string> = {};
-  const response = { setHeader: (name: string, value: string) => { responseHeaders[name] = value; } };
+  const response = {
+    setHeader: (name: string, value: string) => {
+      responseHeaders[name] = value;
+    },
+  };
   const run = (request: Request) =>
     guard.canActivate(
       fake<ExecutionContext>({
         getHandler: () => () => undefined,
         getClass: <T>() => class {} as T,
-        switchToHttp: () => fake<ReturnType<ExecutionContext['switchToHttp']>>({ getRequest: <T>() => request as T, getResponse: (() => response) as ReturnType<ExecutionContext['switchToHttp']>['getResponse'] }),
+        switchToHttp: () =>
+          fake<ReturnType<ExecutionContext['switchToHttp']>>({
+            getRequest: <T>() => request as T,
+            getResponse: (() => response) as ReturnType<
+              ExecutionContext['switchToHttp']
+            >['getResponse'],
+          }),
       }),
     );
-  return { run, authenticate, assertActive, getAdminUserId, mintDbUserToken, responseHeaders };
+  return {
+    run,
+    authenticate,
+    assertActive,
+    getAdminUserId,
+    mintDbUserToken,
+    responseHeaders,
+  };
 }
 
 describe('RequestAuthGuard (Auth0)', () => {
@@ -78,23 +107,38 @@ describe('RequestAuthGuard (Auth0)', () => {
 
     expect(authenticate).toHaveBeenCalledWith('auth0-token');
     expect(assertActive).toHaveBeenCalledWith('sid-1', 'user-1');
-    expect(request).toMatchObject({ user: AUTH0_USER.user, accessToken: 'db-token-for-user-1', sessionId: 'sid-1' });
+    expect(request).toMatchObject({
+      user: AUTH0_USER.user,
+      accessToken: 'db-token-for-user-1',
+      sessionId: 'sid-1',
+    });
   });
 
   it('rejects an invalid token even with the development bypass on: the bypass never rescues a bad token', async () => {
-    const { run, getAdminUserId } = setup({ bypass: true, authenticate: jest.fn().mockRejectedValue(new UnauthorizedException()) });
-    await expect(run({ headers: { authorization: 'Bearer forged' } })).rejects.toBeInstanceOf(UnauthorizedException);
+    const { run, getAdminUserId } = setup({
+      bypass: true,
+      authenticate: jest.fn().mockRejectedValue(new UnauthorizedException()),
+    });
+    await expect(
+      run({ headers: { authorization: 'Bearer forged' } }),
+    ).rejects.toBeInstanceOf(UnauthorizedException);
     expect(getAdminUserId).not.toHaveBeenCalled();
   });
 
   it('rejects an idle session', async () => {
-    const { run } = setup({ assertActive: jest.fn().mockRejectedValue(new UnauthorizedException('idle')) });
-    await expect(run({ headers: { authorization: 'Bearer auth0-token' } })).rejects.toThrow('idle');
+    const { run } = setup({
+      assertActive: jest.fn().mockRejectedValue(new UnauthorizedException('idle')),
+    });
+    await expect(
+      run({ headers: { authorization: 'Bearer auth0-token' } }),
+    ).rejects.toThrow('idle');
   });
 
   it('no longer accepts a token in the query string', async () => {
     const { run, authenticate } = setup();
-    await expect(run({ headers: {}, query: { token: 'auth0-token' } })).rejects.toBeInstanceOf(UnauthorizedException);
+    await expect(
+      run({ headers: {}, query: { token: 'auth0-token' } }),
+    ).rejects.toBeInstanceOf(UnauthorizedException);
     expect(authenticate).not.toHaveBeenCalled();
   });
 
@@ -110,12 +154,18 @@ describe('RequestAuthGuard (Auth0)', () => {
 
     await expect(run(request)).resolves.toBe(true);
 
-    expect(request).toMatchObject({ user: { id: 'admin-1', email: 'dev@acme.com' }, accessToken: 'db-token-for-admin-1' });
+    expect(request).toMatchObject({
+      user: { id: 'admin-1', email: 'dev@acme.com' },
+      accessToken: 'db-token-for-admin-1',
+    });
     expect(mintDbUserToken).toHaveBeenCalledWith('admin-1', { email: 'dev@acme.com' });
   });
 
   it('rejects when the bypass account cannot be found, and looks it up again on the next request', async () => {
-    const getAdminUserId = jest.fn().mockResolvedValueOnce(null).mockResolvedValueOnce('admin-1');
+    const getAdminUserId = jest
+      .fn()
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce('admin-1');
     const { run } = setup({ bypass: true, adminUserId: getAdminUserId });
 
     await expect(run({ headers: {} })).rejects.toBeInstanceOf(UnauthorizedException);
@@ -124,18 +174,27 @@ describe('RequestAuthGuard (Auth0)', () => {
   });
 });
 
-// The rate limiter runs once the caller is known, so a request refused at sign-in is never counted by it. A login that Auth0 accepts
-// but that is not invited here costs database calls (and a row in the link log) on every attempt.
 describe('RequestAuthGuard: a login that keeps being refused', () => {
-  const bearer = (token: string): Request => ({ headers: { authorization: `Bearer ${token}` } });
-  const statusOf = async (attempt: Promise<boolean>): Promise<number> => attempt.then(() => 200, (e: unknown) => (e instanceof HttpException ? e.getStatus() : 0));
+  const bearer = (token: string): Request => ({
+    headers: { authorization: `Bearer ${token}` },
+  });
+  const statusOf = async (attempt: Promise<boolean>): Promise<number> =>
+    attempt.then(
+      () => 200,
+      (e: unknown) => (e instanceof HttpException ? e.getStatus() : 0),
+    );
 
   afterEach(() => jest.restoreAllMocks());
 
   it('is looked at 30 times in a minute, then answered 429 with Retry-After and no further sign-in work', async () => {
-    const authenticate = jest.fn().mockRejectedValue(new ForbiddenException('This account has not been invited to EMITHRAN'));
+    const authenticate = jest
+      .fn()
+      .mockRejectedValue(
+        new ForbiddenException('This account has not been invited to EMITHRAN'),
+      );
     const { run, responseHeaders } = setup({ authenticate });
-    for (let i = 0; i < 30; i++) expect(await statusOf(run(bearer('uninvited')))).toBe(403);
+    for (let i = 0; i < 30; i++)
+      expect(await statusOf(run(bearer('uninvited')))).toBe(403);
     expect(authenticate).toHaveBeenCalledTimes(30);
 
     expect(await statusOf(run(bearer('uninvited')))).toBe(429);
@@ -146,14 +205,20 @@ describe('RequestAuthGuard: a login that keeps being refused', () => {
   });
 
   it('counts a bad or expired token (401) the same way', async () => {
-    const authenticate = jest.fn().mockRejectedValue(new UnauthorizedException('Invalid or expired token'));
+    const authenticate = jest
+      .fn()
+      .mockRejectedValue(new UnauthorizedException('Invalid or expired token'));
     const { run } = setup({ authenticate });
     for (let i = 0; i < 30; i++) expect(await statusOf(run(bearer('expired')))).toBe(401);
     expect(await statusOf(run(bearer('expired')))).toBe(429);
   });
 
   it('holds back that login only: another person signs in as usual, from the same place or not', async () => {
-    const authenticate = jest.fn((token: string) => (token === 'uninvited' ? Promise.reject(new ForbiddenException()) : Promise.resolve(AUTH0_USER)));
+    const authenticate = jest.fn((token: string) =>
+      token === 'uninvited'
+        ? Promise.reject(new ForbiddenException())
+        : Promise.resolve(AUTH0_USER),
+    );
     const { run } = setup({ authenticate });
     for (let i = 0; i < 31; i++) await statusOf(run(bearer('uninvited')));
     expect(await statusOf(run(bearer('uninvited')))).toBe(429);
@@ -173,29 +238,38 @@ describe('RequestAuthGuard: a login that keeps being refused', () => {
   });
 
   it('does not count an outage (503) against anyone, nor a sign-in that succeeds', async () => {
-    const outage = jest.fn().mockRejectedValue(new ServiceUnavailableException('Sign-in is temporarily unavailable'));
+    const outage = jest
+      .fn()
+      .mockRejectedValue(
+        new ServiceUnavailableException('Sign-in is temporarily unavailable'),
+      );
     const down = setup({ authenticate: outage });
-    for (let i = 0; i < 40; i++) expect(await statusOf(down.run(bearer('someone')))).toBe(503);
+    for (let i = 0; i < 40; i++)
+      expect(await statusOf(down.run(bearer('someone')))).toBe(503);
     expect(outage).toHaveBeenCalledTimes(40);
 
     const fine = setup();
-    for (let i = 0; i < 40; i++) expect(await statusOf(fine.run(bearer('member')))).toBe(200);
+    for (let i = 0; i < 40; i++)
+      expect(await statusOf(fine.run(bearer('member')))).toBe(200);
   });
 
   it('counts an ended or idle session like any other refusal, so it is answered 429 before the session row is read again', async () => {
-    const assertActive = jest.fn().mockRejectedValue(new UnauthorizedException('Session timed out'));
+    const assertActive = jest
+      .fn()
+      .mockRejectedValue(new UnauthorizedException('Session timed out'));
     const { run } = setup({ assertActive });
     for (let i = 0; i < 30; i++) expect(await statusOf(run(bearer('idle')))).toBe(401);
     expect(assertActive).toHaveBeenCalledTimes(30);
     expect(await statusOf(run(bearer('idle')))).toBe(429);
     expect(assertActive).toHaveBeenCalledTimes(30);
-    // only that token is held back: a fresh sign-in of the same person (a new token) is looked at as usual
     assertActive.mockResolvedValue({ lastActivityAt: 0, lastJobAt: null });
     expect(await statusOf(run(bearer('new-sign-in')))).toBe(200);
   });
 
   it('does not count a session check that fails for an outage (503)', async () => {
-    const assertActive = jest.fn().mockRejectedValue(new ServiceUnavailableException('down'));
+    const assertActive = jest
+      .fn()
+      .mockRejectedValue(new ServiceUnavailableException('down'));
     const { run } = setup({ assertActive });
     for (let i = 0; i < 40; i++) expect(await statusOf(run(bearer('someone')))).toBe(503);
     expect(assertActive).toHaveBeenCalledTimes(40);

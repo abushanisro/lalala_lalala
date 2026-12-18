@@ -1,4 +1,7 @@
-import { referenceYieldNote, yieldVariableFor } from '../../../../../modules/bom-items/costing/casting/sand/sand-yield';
+import {
+  referenceYieldNote,
+  yieldVariableFor,
+} from '../../../../../modules/bom-items/costing/casting/sand/sand-yield';
 import { realSandReference } from './sand-test-data';
 
 const ref = realSandReference();

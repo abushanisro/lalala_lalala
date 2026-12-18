@@ -11,7 +11,11 @@ import { DatabaseModule } from '../../common/database/database.module';
 @Module({
   imports: [TerminusModule, HttpModule, DatabaseModule],
   controllers: [HealthController],
-  // The file store itself (OBJECT_STORE) comes from the global StorageModule.
-  providers: [DatabaseHealthIndicator, EngineHealthIndicator, CastingWorkerHealthIndicator, FileStoreHealthIndicator],
+  providers: [
+    DatabaseHealthIndicator,
+    EngineHealthIndicator,
+    CastingWorkerHealthIndicator,
+    FileStoreHealthIndicator,
+  ],
 })
 export class HealthModule {}

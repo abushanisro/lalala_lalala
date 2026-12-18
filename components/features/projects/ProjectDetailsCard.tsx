@@ -17,20 +17,35 @@ import {
   DropdownMenuSeparator,
   DropdownMenuLabel,
 } from '@/components/ui/dropdown-menu';
-import { Edit2, Check, X, Mail, Plus, Trash2, Users, ChevronDown, Shield, Eye, UserCog, Wrench, PenTool, ShoppingCart, ClipboardCheck, DollarSign, Settings } from '@/components/ui/icons';
+import {
+  Edit2,
+  Check,
+  X,
+  Mail,
+  Plus,
+  Trash2,
+  Users,
+  ChevronDown,
+  Shield,
+  Eye,
+  UserCog,
+  Wrench,
+  PenTool,
+  ShoppingCart,
+  ClipboardCheck,
+  DollarSign,
+  Settings,
+} from '@/components/ui/icons';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
-import { useProjectTeam, useAddTeamMember, useRemoveTeamMember, useUpdateTeamMember } from '@/lib/api/hooks/useProjectTeam';
+import {
+  useProjectTeam,
+  useAddTeamMember,
+  useRemoveTeamMember,
+  useUpdateTeamMember,
+} from '@/lib/api/hooks/useProjectTeam';
 import type { TeamMemberRole } from '@/lib/api/project-team';
 
-
-/**
- * The backend's project-team-member DTO (backend/src/modules/projects/dto/project-team-member.dto.ts)
- * accepts a wider set of manufacturing roles at runtime (validated via class-validator's
- * @IsEnum(TeamMemberRole) against that same enum) than the frontend's `TeamMemberRole` type in
- * lib/api/project-team.ts, which only models the legacy 'owner' | 'admin' | 'member' | 'viewer' set.
- * This UI offers the full manufacturing role set, so we track it locally here.
- */
 type ManufacturingTeamRole =
   | TeamMemberRole
   | 'project_manager'
@@ -58,7 +73,17 @@ interface ProjectDetailsCardProps {
     targetBomCost?: number;
     targetBomCostCurrency?: string;
   };
-  onUpdate?: (data: { name?: string; description?: string; country?: string; state?: string; city?: string; industry?: string; estimatedAnnualVolume?: number; targetBomCost?: number; targetBomCostCurrency?: string }) => Promise<void>;
+  onUpdate?: (data: {
+    name?: string;
+    description?: string;
+    country?: string;
+    state?: string;
+    city?: string;
+    industry?: string;
+    estimatedAnnualVolume?: number;
+    targetBomCost?: number;
+    targetBomCostCurrency?: string;
+  }) => Promise<void>;
 }
 
 export function ProjectDetailsCard({ project, onUpdate }: ProjectDetailsCardProps) {
@@ -74,12 +99,10 @@ export function ProjectDetailsCard({ project, onUpdate }: ProjectDetailsCardProp
   const [isAddingMember, setIsAddingMember] = useState(false);
   const [newMemberEmail, setNewMemberEmail] = useState('');
 
-  // For cascading dropdowns - store ISO codes
   const [selectedCountryCode, setSelectedCountryCode] = useState('');
   const [availableStates, setAvailableStates] = useState<any[]>([]);
   const [availableCities, setAvailableCities] = useState<any[]>([]);
 
-  // Sync form with project data when project updates
   useEffect(() => {
     setEditForm({
       name: project.name,
@@ -90,17 +113,16 @@ export function ProjectDetailsCard({ project, onUpdate }: ProjectDetailsCardProp
     });
   }, [project.name, project.description, project.country, project.state, project.city]);
 
-  // Initialize ISO codes from project data
   useEffect(() => {
     if (project.country) {
-      const country = Country.getAllCountries().find(c => c.name === project.country);
+      const country = Country.getAllCountries().find((c) => c.name === project.country);
       if (country) {
         setSelectedCountryCode(country.isoCode);
         const states = State.getStatesOfCountry(country.isoCode);
         setAvailableStates(states);
 
         if (project.state) {
-          const state = states.find(s => s.name === project.state);
+          const state = states.find((s) => s.name === project.state);
           if (state) {
             setAvailableCities(City.getCitiesOfState(country.isoCode, state.isoCode));
           }
@@ -109,14 +131,13 @@ export function ProjectDetailsCard({ project, onUpdate }: ProjectDetailsCardProp
     }
   }, [project.country, project.state]);
 
-  // Prepare options for Combobox
   const countryOptions: ComboboxOption[] = useMemo(
     () =>
       Country.getAllCountries().map((country) => ({
         value: country.name,
         label: country.name,
       })),
-    []
+    [],
   );
 
   const stateOptions: ComboboxOption[] = useMemo(
@@ -125,7 +146,7 @@ export function ProjectDetailsCard({ project, onUpdate }: ProjectDetailsCardProp
         value: state.name,
         label: state.name,
       })),
-    [availableStates]
+    [availableStates],
   );
 
   const cityOptions: ComboboxOption[] = useMemo(
@@ -134,10 +155,9 @@ export function ProjectDetailsCard({ project, onUpdate }: ProjectDetailsCardProp
         value: city.name,
         label: city.name,
       })),
-    [availableCities]
+    [availableCities],
   );
 
-  // Team management hooks
   const { data: teamData, isLoading: isLoadingTeam } = useProjectTeam(project.id);
   const addMemberMutation = useAddTeamMember(project.id);
   const removeMemberMutation = useRemoveTeamMember(project.id);
@@ -166,13 +186,14 @@ export function ProjectDetailsCard({ project, onUpdate }: ProjectDetailsCardProp
   };
 
   const handleUpdateRole = async (memberId: string, newRole: ManufacturingTeamRole) => {
-    // The frontend `TeamMemberRole` type only lists the legacy roles, but the backend DTO
-    // (see ManufacturingTeamRole comment above) accepts the full manufacturing role set.
-    await updateMemberMutation.mutateAsync({ memberId, data: { role: newRole as unknown as TeamMemberRole } });
+    await updateMemberMutation.mutateAsync({
+      memberId,
+      data: { role: newRole as unknown as TeamMemberRole },
+    });
   };
 
   const handleCountryChange = (countryName: string) => {
-    const country = Country.getAllCountries().find(c => c.name === countryName);
+    const country = Country.getAllCountries().find((c) => c.name === countryName);
     if (country) {
       setSelectedCountryCode(country.isoCode);
       const states = State.getStatesOfCountry(country.isoCode);
@@ -183,7 +204,7 @@ export function ProjectDetailsCard({ project, onUpdate }: ProjectDetailsCardProp
   };
 
   const handleStateChange = (stateName: string) => {
-    const state = availableStates.find(s => s.name === stateName);
+    const state = availableStates.find((s) => s.name === stateName);
     if (state && selectedCountryCode) {
       const cities = City.getCitiesOfState(selectedCountryCode, state.isoCode);
       setAvailableCities(cities);
@@ -249,7 +270,7 @@ export function ProjectDetailsCard({ project, onUpdate }: ProjectDetailsCardProp
     }
   };
 
-  const ownerMember = teamData?.members.find(m => m.role === 'owner');
+  const ownerMember = teamData?.members.find((m) => m.role === 'owner');
 
   const handleSave = async () => {
     if (!onUpdate) return;
@@ -264,11 +285,19 @@ export function ProjectDetailsCard({ project, onUpdate }: ProjectDetailsCardProp
         city?: string;
       } = {};
 
-      if (editForm.name !== project.name && editForm.name !== undefined) payload.name = editForm.name;
-      if (editForm.description !== (project.description || '') && editForm.description !== undefined) payload.description = editForm.description;
-      if (editForm.country !== (project.country || '') && editForm.country !== undefined) payload.country = editForm.country;
-      if (editForm.state !== (project.state || '') && editForm.state !== undefined) payload.state = editForm.state;
-      if (editForm.city !== (project.city || '') && editForm.city !== undefined) payload.city = editForm.city;
+      if (editForm.name !== project.name && editForm.name !== undefined)
+        payload.name = editForm.name;
+      if (
+        editForm.description !== (project.description || '') &&
+        editForm.description !== undefined
+      )
+        payload.description = editForm.description;
+      if (editForm.country !== (project.country || '') && editForm.country !== undefined)
+        payload.country = editForm.country;
+      if (editForm.state !== (project.state || '') && editForm.state !== undefined)
+        payload.state = editForm.state;
+      if (editForm.city !== (project.city || '') && editForm.city !== undefined)
+        payload.city = editForm.city;
 
       await onUpdate(payload);
       setIsEditing(false);
@@ -302,9 +331,7 @@ export function ProjectDetailsCard({ project, onUpdate }: ProjectDetailsCardProp
     <Card>
       <CardHeader className="border-b px-6 py-3">
         <div className="flex items-center justify-between">
-          <h2 className="m-0 text-sm font-semibold">
-            Project Details
-          </h2>
+          <h2 className="m-0 text-sm font-semibold">Project Details</h2>
           {!isEditing && onUpdate && (
             <Button
               variant="ghost"
@@ -343,7 +370,6 @@ export function ProjectDetailsCard({ project, onUpdate }: ProjectDetailsCardProp
         </div>
       </CardHeader>
       <CardContent className="p-6 space-y-6">
-        {/* Project Name */}
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
           <div>
             <label className="text-xs font-medium uppercase tracking-wide text-muted-foreground mb-1.5 block">
@@ -361,7 +387,6 @@ export function ProjectDetailsCard({ project, onUpdate }: ProjectDetailsCardProp
             )}
           </div>
 
-          {/* Status */}
           <div>
             <label className="text-xs font-medium uppercase tracking-wide text-muted-foreground mb-1.5 block">
               Status
@@ -371,8 +396,8 @@ export function ProjectDetailsCard({ project, onUpdate }: ProjectDetailsCardProp
                 project.status === 'active'
                   ? 'default'
                   : project.status === 'completed'
-                  ? 'secondary'
-                  : 'outline'
+                    ? 'secondary'
+                    : 'outline'
               }
               className="text-xs capitalize"
             >
@@ -381,7 +406,6 @@ export function ProjectDetailsCard({ project, onUpdate }: ProjectDetailsCardProp
           </div>
         </div>
 
-        {/* Description */}
         <div className="grid grid-cols-1">
           <div>
             <label className="text-xs font-medium uppercase tracking-wide text-muted-foreground mb-1.5 block">
@@ -390,21 +414,23 @@ export function ProjectDetailsCard({ project, onUpdate }: ProjectDetailsCardProp
             {isEditing ? (
               <Textarea
                 value={editForm.description}
-                onChange={(e) => setEditForm({ ...editForm, description: e.target.value })}
+                onChange={(e) =>
+                  setEditForm({ ...editForm, description: e.target.value })
+                }
                 className="max-w-2xl min-h-[100px]"
                 placeholder="Enter project description"
               />
             ) : (
               <div className="text-sm">
-                {project.description || <span className="text-muted-foreground italic">No description</span>}
+                {project.description || (
+                  <span className="text-muted-foreground italic">No description</span>
+                )}
               </div>
             )}
           </div>
         </div>
 
-        {/* Location Section */}
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-          {/* Country */}
           <div>
             <label className="text-xs font-medium uppercase tracking-wide text-muted-foreground mb-1.5 block">
               Country
@@ -420,12 +446,13 @@ export function ProjectDetailsCard({ project, onUpdate }: ProjectDetailsCardProp
               />
             ) : (
               <div className="text-sm">
-                {project.country || <span className="text-muted-foreground italic">Not specified</span>}
+                {project.country || (
+                  <span className="text-muted-foreground italic">Not specified</span>
+                )}
               </div>
             )}
           </div>
 
-          {/* State/Province */}
           <div>
             <label className="text-xs font-medium uppercase tracking-wide text-muted-foreground mb-1.5 block">
               State/Province
@@ -442,12 +469,13 @@ export function ProjectDetailsCard({ project, onUpdate }: ProjectDetailsCardProp
               />
             ) : (
               <div className="text-sm">
-                {project.state || <span className="text-muted-foreground italic">Not specified</span>}
+                {project.state || (
+                  <span className="text-muted-foreground italic">Not specified</span>
+                )}
               </div>
             )}
           </div>
 
-          {/* City */}
           <div>
             <label className="text-xs font-medium uppercase tracking-wide text-muted-foreground mb-1.5 block">
               City
@@ -464,16 +492,16 @@ export function ProjectDetailsCard({ project, onUpdate }: ProjectDetailsCardProp
               />
             ) : (
               <div className="text-sm">
-                {project.city || <span className="text-muted-foreground italic">Not specified</span>}
+                {project.city || (
+                  <span className="text-muted-foreground italic">Not specified</span>
+                )}
               </div>
             )}
           </div>
         </div>
 
-        {/* Timestamps Section */}
         <div className="pt-4 border-t border-border">
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            {/* Created Information */}
             <div className="space-y-4">
               <div>
                 <label className="text-xs font-medium uppercase tracking-wide text-muted-foreground mb-1.5 block">
@@ -499,7 +527,6 @@ export function ProjectDetailsCard({ project, onUpdate }: ProjectDetailsCardProp
               )}
             </div>
 
-            {/* Modified Information */}
             <div className="space-y-4">
               <div>
                 <label className="text-xs font-medium uppercase tracking-wide text-muted-foreground mb-1.5 block">
@@ -527,14 +554,17 @@ export function ProjectDetailsCard({ project, onUpdate }: ProjectDetailsCardProp
           </div>
         </div>
 
-        {/* Project Summary Snapshot */}
         <div className="pt-4 border-t border-border">
           <div className="mb-4">
-            <h3 className="text-sm font-semibold text-foreground">Project Summary Snapshot</h3>
+            <h3 className="text-sm font-semibold text-foreground">
+              Project Summary Snapshot
+            </h3>
           </div>
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
             <div className="space-y-2">
-              <label className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Industry</label>
+              <label className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                Industry
+              </label>
               <div className="text-sm">
                 {project.industry ? (
                   <span className="capitalize">{project.industry.replace('-', ' ')}</span>
@@ -544,7 +574,9 @@ export function ProjectDetailsCard({ project, onUpdate }: ProjectDetailsCardProp
               </div>
             </div>
             <div className="space-y-2">
-              <label className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Estimated Annual Volume</label>
+              <label className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                Estimated Annual Volume
+              </label>
               <div className="text-sm">
                 {project.estimatedAnnualVolume ? (
                   <span>{project.estimatedAnnualVolume.toLocaleString()} units</span>
@@ -554,11 +586,14 @@ export function ProjectDetailsCard({ project, onUpdate }: ProjectDetailsCardProp
               </div>
             </div>
             <div className="space-y-2">
-              <label className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Target BOM Cost</label>
+              <label className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                Target BOM Cost
+              </label>
               <div className="text-sm">
                 {project.targetBomCost ? (
                   <span>
-                    {project.targetBomCostCurrency || 'USD'} {project.targetBomCost.toLocaleString()}
+                    {project.targetBomCostCurrency || 'USD'}{' '}
+                    {project.targetBomCost.toLocaleString()}
                   </span>
                 ) : (
                   <span className="text-muted-foreground italic">Not specified</span>
@@ -568,7 +603,6 @@ export function ProjectDetailsCard({ project, onUpdate }: ProjectDetailsCardProp
           </div>
         </div>
 
-        {/* Team Members Section */}
         <div className="pt-4 border-t border-border">
           <div className="flex items-center justify-between mb-4">
             <div className="flex items-center gap-2">
@@ -595,7 +629,6 @@ export function ProjectDetailsCard({ project, onUpdate }: ProjectDetailsCardProp
             )}
           </div>
 
-          {/* Project Owner/Admin Display */}
           {ownerMember && (
             <div className="mb-4 rounded-lg border bg-muted/40 p-4">
               <div className="flex items-center gap-3">
@@ -627,7 +660,6 @@ export function ProjectDetailsCard({ project, onUpdate }: ProjectDetailsCardProp
             </div>
           )}
 
-          {/* Add Member Form */}
           {isAddingMember && (
             <div className="mb-4 p-4 bg-muted/50 rounded-lg border border-border">
               <div className="flex gap-2">
@@ -670,174 +702,185 @@ export function ProjectDetailsCard({ project, onUpdate }: ProjectDetailsCardProp
             </div>
           )}
 
-          {/* Team Members List */}
           {isLoadingTeam ? (
             <div className="text-center py-8 text-muted-foreground">
               Loading team members...
             </div>
-          ) : teamData && teamData.members.filter(m => m.role !== 'owner').length > 0 ? (
+          ) : teamData &&
+            teamData.members.filter((m) => m.role !== 'owner').length > 0 ? (
             <div className="space-y-2">
               {teamData.members
-                .filter(m => m.role !== 'owner')
+                .filter((m) => m.role !== 'owner')
                 .map((member) => {
-                  // See ManufacturingTeamRole comment above: `member.role` is declared as the
-                  // narrower legacy TeamMemberRole, but the backend can populate it with any of
-                  // the manufacturing roles too.
                   const memberRole = member.role as unknown as ManufacturingTeamRole;
                   return (
-                  <div
-                    key={member.id}
-                    className="flex items-center justify-between p-3 bg-muted/30 rounded-lg border border-border hover:bg-muted/60 transition-colors"
-                  >
-                    <div className="flex items-center gap-3 flex-1">
-                      <div className="h-8 w-8 rounded-full bg-primary/10 flex items-center justify-center">
-                        <span className="text-sm font-medium text-primary">
-                          {member.name ? member.name.charAt(0).toUpperCase() : member.email.charAt(0).toUpperCase()}
-                        </span>
-                      </div>
-                      <div className="flex-1 min-w-0">
-                        {member.name && (
-                          <div className="text-sm font-medium truncate">{member.name}</div>
-                        )}
-                        <button
-                          onClick={() => handleEmailClick(member.email)}
-                          className="text-sm text-primary hover:underline flex items-center gap-1 group"
-                        >
-                          <Mail className="h-3 w-3 opacity-0 group-hover:opacity-100 transition-opacity" />
-                          <span className="truncate">{member.email}</span>
-                        </button>
-                        <div className="text-xs text-muted-foreground mt-0.5">
-                          {getRoleDescription(memberRole)}
+                    <div
+                      key={member.id}
+                      className="flex items-center justify-between p-3 bg-muted/30 rounded-lg border border-border hover:bg-muted/60 transition-colors"
+                    >
+                      <div className="flex items-center gap-3 flex-1">
+                        <div className="h-8 w-8 rounded-full bg-primary/10 flex items-center justify-center">
+                          <span className="text-sm font-medium text-primary">
+                            {member.name
+                              ? member.name.charAt(0).toUpperCase()
+                              : member.email.charAt(0).toUpperCase()}
+                          </span>
+                        </div>
+                        <div className="flex-1 min-w-0">
+                          {member.name && (
+                            <div className="text-sm font-medium truncate">
+                              {member.name}
+                            </div>
+                          )}
+                          <button
+                            onClick={() => handleEmailClick(member.email)}
+                            className="text-sm text-primary hover:underline flex items-center gap-1 group"
+                          >
+                            <Mail className="h-3 w-3 opacity-0 group-hover:opacity-100 transition-opacity" />
+                            <span className="truncate">{member.email}</span>
+                          </button>
+                          <div className="text-xs text-muted-foreground mt-0.5">
+                            {getRoleDescription(memberRole)}
+                          </div>
                         </div>
                       </div>
-                    </div>
-                    <div className="flex items-center gap-2 ml-3">
-                      {/* Role Selector Dropdown */}
-                      <DropdownMenu>
-                        <DropdownMenuTrigger asChild>
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            className="h-8 text-xs capitalize"
-                            disabled={updateMemberMutation.isPending}
-                          >
-                            {getRoleIcon(memberRole)}
-                            <span className="ml-1.5">{memberRole}</span>
-                            <ChevronDown className="h-3 w-3 ml-1.5 opacity-50" />
-                          </Button>
-                        </DropdownMenuTrigger>
-                        <DropdownMenuContent align="end" className="w-64">
-                          <DropdownMenuLabel>Change Role</DropdownMenuLabel>
-                          <DropdownMenuSeparator />
-                          
-                          <DropdownMenuItem
-                            onClick={() => handleUpdateRole(member.id, 'project_manager')}
-                            disabled={memberRole === 'project_manager'}
-                          >
-                            <Settings className="h-4 w-4 mr-2" />
-                            <div>
-                              <div className="font-medium">Project Manager</div>
-                              <div className="text-xs text-muted-foreground">
-                                All modules + team management
-                              </div>
-                            </div>
-                          </DropdownMenuItem>
-                          
-                          <DropdownMenuItem
-                            onClick={() => handleUpdateRole(member.id, 'design_engineer')}
-                            disabled={memberRole === 'design_engineer'}
-                          >
-                            <PenTool className="h-4 w-4 mr-2" />
-                            <div>
-                              <div className="font-medium">Design Engineer</div>
-                              <div className="text-xs text-muted-foreground">
-                                BOM Management & CAD access
-                              </div>
-                            </div>
-                          </DropdownMenuItem>
-                          
-                          <DropdownMenuItem
-                            onClick={() => handleUpdateRole(member.id, 'manufacturing_engineer')}
-                            disabled={memberRole === 'manufacturing_engineer'}
-                          >
-                            <Wrench className="h-4 w-4 mr-2" />
-                            <div>
-                              <div className="font-medium">Manufacturing Engineer</div>
-                              <div className="text-xs text-muted-foreground">
-                                Process Planning & Costing
-                              </div>
-                            </div>
-                          </DropdownMenuItem>
-                          
-                          <DropdownMenuItem
-                            onClick={() => handleUpdateRole(member.id, 'procurement_manager')}
-                            disabled={memberRole === 'procurement_manager'}
-                          >
-                            <ShoppingCart className="h-4 w-4 mr-2" />
-                            <div>
-                              <div className="font-medium">Procurement Manager</div>
-                              <div className="text-xs text-muted-foreground">
-                                Supplier Evaluation & Nomination
-                              </div>
-                            </div>
-                          </DropdownMenuItem>
-                          
-                          <DropdownMenuItem
-                            onClick={() => handleUpdateRole(member.id, 'quality_engineer')}
-                            disabled={memberRole === 'quality_engineer'}
-                          >
-                            <ClipboardCheck className="h-4 w-4 mr-2" />
-                            <div>
-                              <div className="font-medium">Quality Engineer</div>
-                              <div className="text-xs text-muted-foreground">
-                                Quality Control & Compliance
-                              </div>
-                            </div>
-                          </DropdownMenuItem>
-                          
-                          <DropdownMenuItem
-                            onClick={() => handleUpdateRole(member.id, 'finance_analyst')}
-                            disabled={memberRole === 'finance_analyst'}
-                          >
-                            <DollarSign className="h-4 w-4 mr-2" />
-                            <div>
-                              <div className="font-medium">Finance Analyst</div>
-                              <div className="text-xs text-muted-foreground">
-                                Cost Analysis & Financial Reporting
-                              </div>
-                            </div>
-                          </DropdownMenuItem>
-                          
-                          <DropdownMenuSeparator />
-                          
-                          <DropdownMenuItem
-                            onClick={() => handleUpdateRole(member.id, 'viewer')}
-                            disabled={member.role === 'viewer'}
-                          >
-                            <Eye className="h-4 w-4 mr-2" />
-                            <div>
-                              <div className="font-medium">Viewer</div>
-                              <div className="text-xs text-muted-foreground">
-                                Read-only access to modules
-                              </div>
-                            </div>
-                          </DropdownMenuItem>
-                        </DropdownMenuContent>
-                      </DropdownMenu>
+                      <div className="flex items-center gap-2 ml-3">
+                        <DropdownMenu>
+                          <DropdownMenuTrigger asChild>
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              className="h-8 text-xs capitalize"
+                              disabled={updateMemberMutation.isPending}
+                            >
+                              {getRoleIcon(memberRole)}
+                              <span className="ml-1.5">{memberRole}</span>
+                              <ChevronDown className="h-3 w-3 ml-1.5 opacity-50" />
+                            </Button>
+                          </DropdownMenuTrigger>
+                          <DropdownMenuContent align="end" className="w-64">
+                            <DropdownMenuLabel>Change Role</DropdownMenuLabel>
+                            <DropdownMenuSeparator />
 
-                      {/* Remove Button */}
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => handleRemoveMember(member.id)}
-                        disabled={removeMemberMutation.isPending}
-                        className="h-8 w-8 p-0 text-destructive hover:text-destructive hover:bg-destructive/10"
-                        title="Remove member"
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </Button>
+                            <DropdownMenuItem
+                              onClick={() =>
+                                handleUpdateRole(member.id, 'project_manager')
+                              }
+                              disabled={memberRole === 'project_manager'}
+                            >
+                              <Settings className="h-4 w-4 mr-2" />
+                              <div>
+                                <div className="font-medium">Project Manager</div>
+                                <div className="text-xs text-muted-foreground">
+                                  All modules + team management
+                                </div>
+                              </div>
+                            </DropdownMenuItem>
+
+                            <DropdownMenuItem
+                              onClick={() =>
+                                handleUpdateRole(member.id, 'design_engineer')
+                              }
+                              disabled={memberRole === 'design_engineer'}
+                            >
+                              <PenTool className="h-4 w-4 mr-2" />
+                              <div>
+                                <div className="font-medium">Design Engineer</div>
+                                <div className="text-xs text-muted-foreground">
+                                  BOM Management & CAD access
+                                </div>
+                              </div>
+                            </DropdownMenuItem>
+
+                            <DropdownMenuItem
+                              onClick={() =>
+                                handleUpdateRole(member.id, 'manufacturing_engineer')
+                              }
+                              disabled={memberRole === 'manufacturing_engineer'}
+                            >
+                              <Wrench className="h-4 w-4 mr-2" />
+                              <div>
+                                <div className="font-medium">Manufacturing Engineer</div>
+                                <div className="text-xs text-muted-foreground">
+                                  Process Planning & Costing
+                                </div>
+                              </div>
+                            </DropdownMenuItem>
+
+                            <DropdownMenuItem
+                              onClick={() =>
+                                handleUpdateRole(member.id, 'procurement_manager')
+                              }
+                              disabled={memberRole === 'procurement_manager'}
+                            >
+                              <ShoppingCart className="h-4 w-4 mr-2" />
+                              <div>
+                                <div className="font-medium">Procurement Manager</div>
+                                <div className="text-xs text-muted-foreground">
+                                  Supplier Evaluation & Nomination
+                                </div>
+                              </div>
+                            </DropdownMenuItem>
+
+                            <DropdownMenuItem
+                              onClick={() =>
+                                handleUpdateRole(member.id, 'quality_engineer')
+                              }
+                              disabled={memberRole === 'quality_engineer'}
+                            >
+                              <ClipboardCheck className="h-4 w-4 mr-2" />
+                              <div>
+                                <div className="font-medium">Quality Engineer</div>
+                                <div className="text-xs text-muted-foreground">
+                                  Quality Control & Compliance
+                                </div>
+                              </div>
+                            </DropdownMenuItem>
+
+                            <DropdownMenuItem
+                              onClick={() =>
+                                handleUpdateRole(member.id, 'finance_analyst')
+                              }
+                              disabled={memberRole === 'finance_analyst'}
+                            >
+                              <DollarSign className="h-4 w-4 mr-2" />
+                              <div>
+                                <div className="font-medium">Finance Analyst</div>
+                                <div className="text-xs text-muted-foreground">
+                                  Cost Analysis & Financial Reporting
+                                </div>
+                              </div>
+                            </DropdownMenuItem>
+
+                            <DropdownMenuSeparator />
+
+                            <DropdownMenuItem
+                              onClick={() => handleUpdateRole(member.id, 'viewer')}
+                              disabled={member.role === 'viewer'}
+                            >
+                              <Eye className="h-4 w-4 mr-2" />
+                              <div>
+                                <div className="font-medium">Viewer</div>
+                                <div className="text-xs text-muted-foreground">
+                                  Read-only access to modules
+                                </div>
+                              </div>
+                            </DropdownMenuItem>
+                          </DropdownMenuContent>
+                        </DropdownMenu>
+
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => handleRemoveMember(member.id)}
+                          disabled={removeMemberMutation.isPending}
+                          className="h-8 w-8 p-0 text-destructive hover:text-destructive hover:bg-destructive/10"
+                          title="Remove member"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </Button>
+                      </div>
                     </div>
-                  </div>
                   );
                 })}
             </div>

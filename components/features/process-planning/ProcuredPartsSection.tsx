@@ -13,32 +13,36 @@ import {
 
 import { ProcuredPartDialog } from './ProcuredPartDialog';
 
-
 interface ProcuredPartsSectionProps {
   bomItemId: string;
   compact?: boolean;
-  currencySymbol?: string; // e.g. '₹', '$', '€' — default '$'
-  conversionRate?: number; // multiply stored USD values by this to get factory currency — default 1
+  currencySymbol?: string;
+  conversionRate?: number;
 }
 
-export function ProcuredPartsSection({ bomItemId, compact, currencySymbol = '$', conversionRate = 1 }: ProcuredPartsSectionProps) {
+export function ProcuredPartsSection({
+  bomItemId,
+  compact,
+  currencySymbol = '$',
+  conversionRate = 1,
+}: ProcuredPartsSectionProps) {
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editItemId, setEditItemId] = useState<string | null>(null);
 
-  // Fetch data from database
   const { data, isLoading } = useProcuredPartsCosts({
     bomItemId,
     isActive: true,
     limit: 100,
   });
 
-  // Mutations
   const createMutation = useCreateProcuredPartsCost();
   const updateMutation = useUpdateProcuredPartsCost();
   const deleteMutation = useDeleteProcuredPartsCost();
 
   const procuredParts = data?.items || [];
-  const editItem = editItemId ? procuredParts.find(item => item.id === editItemId) : null;
+  const editItem = editItemId
+    ? procuredParts.find((item) => item.id === editItemId)
+    : null;
 
   const handleAddProcuredPart = () => {
     setEditItemId(null);
@@ -53,7 +57,6 @@ export function ProcuredPartsSection({ bomItemId, compact, currencySymbol = '$',
   const handleDialogSubmit = async (formData: any) => {
     try {
       if (editItemId) {
-        // Update existing part
         await updateMutation.mutateAsync({
           id: editItemId,
           data: {
@@ -65,7 +68,6 @@ export function ProcuredPartsSection({ bomItemId, compact, currencySymbol = '$',
           },
         });
       } else {
-        // Create new part
         await createMutation.mutateAsync({
           bomItemId,
           partName: formData.part,
@@ -78,8 +80,7 @@ export function ProcuredPartsSection({ bomItemId, compact, currencySymbol = '$',
 
       setDialogOpen(false);
       setEditItemId(null);
-    } catch (error) {
-    }
+    } catch (error) {}
   };
 
   const handleDeleteProcuredPart = async (id: string) => {
@@ -89,26 +90,18 @@ export function ProcuredPartsSection({ bomItemId, compact, currencySymbol = '$',
   };
 
   const computePartCost = (p: any): number => {
-    const unit     = Number(p.unitCost || 0);
-    const qty      = Number(p.quantity || 1);
-    const scrap    = Number(p.scrapPercentage || 0);
+    const unit = Number(p.unitCost || 0);
+    const qty = Number(p.quantity || 1);
+    const scrap = Number(p.scrapPercentage || 0);
     const overhead = Number(p.overheadPercentage || 0);
     const base = unit * qty;
     return base * (1 + scrap / 100 + overhead / 100);
   };
 
-  // Returns a NUMBER, not a pre-rounded string — rounding here (as this used
-  // to, via .toFixed(2)) collapsed any sub-cent total to "0.00" BEFORE the
-  // currency conversion at each display site even ran. Precision is applied
-  // once, at final display, via fmtCurrency below.
   const calculateTotal = () => {
     return procuredParts.reduce((sum, p) => sum + computePartCost(p), 0);
   };
 
-  // Same small-value-aware precision used across the other cost sections
-  // (RawMaterialsSection's fmtCurrency) — a cheap procured part can total
-  // under a cent, which rounds to "0.00" at a flat 2 decimal places even
-  // though the real value is non-zero.
   const fmtCurrency = (v: number): string =>
     v > 0 && v < 0.01 ? v.toFixed(4) : v.toFixed(2);
 
@@ -117,44 +110,77 @@ export function ProcuredPartsSection({ bomItemId, compact, currencySymbol = '$',
       <div>
         <div className="divide-y divide-border">
           {isLoading ? (
-            <div className="px-3 py-3 text-center text-xs text-muted-foreground">Loading…</div>
+            <div className="px-3 py-3 text-center text-xs text-muted-foreground">
+              Loading…
+            </div>
           ) : procuredParts.length === 0 ? (
             <div className="px-3 py-3 text-center">
               <p className="text-xs text-muted-foreground">No procured parts</p>
-              <p className="text-[10px] text-muted-foreground/60 mt-0.5">Add bought-in components with unit cost, quantity, and overhead</p>
+              <p className="text-[10px] text-muted-foreground/60 mt-0.5">
+                Add bought-in components with unit cost, quantity, and overhead
+              </p>
             </div>
           ) : (
             <>
               {procuredParts.map((part) => (
-                <div key={part.id} className="flex items-center gap-2 px-3 py-2 hover:bg-muted/30 transition-colors">
+                <div
+                  key={part.id}
+                  className="flex items-center gap-2 px-3 py-2 hover:bg-muted/30 transition-colors"
+                >
                   <div className="flex-1 min-w-0">
                     <p className="text-xs font-medium truncate">{part.partName}</p>
                     <p className="text-[11px] text-muted-foreground">
-                      qty {part.quantity} · {currencySymbol}{(part.unitCost * conversionRate).toFixed(2)}/ea
+                      qty {part.quantity} · {currencySymbol}
+                      {(part.unitCost * conversionRate).toFixed(2)}/ea
                       {part.scrapPercentage ? ` · ${part.scrapPercentage}% scrap` : ''}
                       {part.overheadPercentage ? ` · ${part.overheadPercentage}% OH` : ''}
                     </p>
                   </div>
-                  <span className="text-xs font-semibold tabular-nums shrink-0">{currencySymbol}{(computePartCost(part) * conversionRate).toFixed(4)}</span>
+                  <span className="text-xs font-semibold tabular-nums shrink-0">
+                    {currencySymbol}
+                    {(computePartCost(part) * conversionRate).toFixed(4)}
+                  </span>
                   <div className="flex items-center gap-0.5 shrink-0">
-                    <Button variant="ghost" size="sm" className="h-6 w-6 p-0" onClick={() => handleEditProcuredPart(part.id)} title="Edit">
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="h-6 w-6 p-0"
+                      onClick={() => handleEditProcuredPart(part.id)}
+                      title="Edit"
+                    >
                       <Edit className="h-3 w-3" />
                     </Button>
-                    <Button variant="ghost" size="sm" className="h-6 w-6 p-0 text-destructive hover:text-destructive" onClick={() => handleDeleteProcuredPart(part.id)} title="Delete">
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="h-6 w-6 p-0 text-destructive hover:text-destructive"
+                      onClick={() => handleDeleteProcuredPart(part.id)}
+                      title="Delete"
+                    >
                       <Trash2 className="h-3 w-3" />
                     </Button>
                   </div>
                 </div>
               ))}
               <div className="flex justify-between items-center px-3 py-1.5 bg-muted/20">
-                <span className="text-[11px] font-semibold text-muted-foreground">Total</span>
-                <span className="text-xs font-bold tabular-nums">{currencySymbol}{fmtCurrency(Number(calculateTotal()) * conversionRate)}</span>
+                <span className="text-[11px] font-semibold text-muted-foreground">
+                  Total
+                </span>
+                <span className="text-xs font-bold tabular-nums">
+                  {currencySymbol}
+                  {fmtCurrency(Number(calculateTotal()) * conversionRate)}
+                </span>
               </div>
             </>
           )}
         </div>
         <div className="px-3 pt-2 pb-1">
-          <Button variant="outline" size="sm" className="h-7 text-xs" onClick={handleAddProcuredPart}>
+          <Button
+            variant="outline"
+            size="sm"
+            className="h-7 text-xs"
+            onClick={handleAddProcuredPart}
+          >
             <Plus className="h-3 w-3 mr-1" /> Add Procured Part
           </Button>
         </div>
@@ -162,7 +188,11 @@ export function ProcuredPartsSection({ bomItemId, compact, currencySymbol = '$',
           open={dialogOpen}
           onOpenChange={setDialogOpen}
           onSubmit={handleDialogSubmit}
-          editData={editItem ? { ...editItem, part: editItem.partName, noOff: editItem.quantity } : null}
+          editData={
+            editItem
+              ? { ...editItem, part: editItem.partName, noOff: editItem.quantity }
+              : null
+          }
         />
       </div>
     );
@@ -191,27 +221,17 @@ export function ProcuredPartsSection({ bomItemId, compact, currencySymbol = '$',
           <table className="w-full border-collapse">
             <thead>
               <tr className="bg-muted/40 text-muted-foreground">
-                <th className="p-3 text-left text-xs font-semibold">
-                  Part
-                </th>
+                <th className="p-3 text-left text-xs font-semibold">Part</th>
                 <th className="p-3 text-left text-xs font-semibold">
                   Unit Cost ({currencySymbol})
                 </th>
-                <th className="p-3 text-left text-xs font-semibold">
-                  Quantity
-                </th>
-                <th className="p-3 text-left text-xs font-semibold">
-                  Scrap %
-                </th>
-                <th className="p-3 text-left text-xs font-semibold">
-                  Overhead %
-                </th>
+                <th className="p-3 text-left text-xs font-semibold">Quantity</th>
+                <th className="p-3 text-left text-xs font-semibold">Scrap %</th>
+                <th className="p-3 text-left text-xs font-semibold">Overhead %</th>
                 <th className="p-3 text-left text-xs font-semibold">
                   Total Cost ({currencySymbol})
                 </th>
-                <th className="p-3 text-center text-xs font-semibold">
-                  Actions
-                </th>
+                <th className="p-3 text-center text-xs font-semibold">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
@@ -219,30 +239,28 @@ export function ProcuredPartsSection({ bomItemId, compact, currencySymbol = '$',
                 <tr>
                   <td colSpan={7} className="p-8 text-center text-muted-foreground">
                     <p className="text-sm">No procured parts added yet</p>
-                    <p className="text-xs mt-1">Click "Add Procured Part" to get started</p>
+                    <p className="text-xs mt-1">
+                      Click "Add Procured Part" to get started
+                    </p>
                   </td>
                 </tr>
               ) : (
                 <>
                   {procuredParts.map((part) => (
                     <tr key={part.id} className="hover:bg-muted/40">
-                      <td className="p-3 text-xs font-medium">
-                        {part.partName}
-                      </td>
+                      <td className="p-3 text-xs font-medium">{part.partName}</td>
                       <td className="p-3 text-xs text-right">
-                        {currencySymbol}{(part.unitCost * conversionRate).toFixed(2)}
+                        {currencySymbol}
+                        {(part.unitCost * conversionRate).toFixed(2)}
                       </td>
-                      <td className="p-3 text-xs text-right">
-                        {part.quantity}
-                      </td>
-                      <td className="p-3 text-xs text-right">
-                        {part.scrapPercentage}%
-                      </td>
+                      <td className="p-3 text-xs text-right">{part.quantity}</td>
+                      <td className="p-3 text-xs text-right">{part.scrapPercentage}%</td>
                       <td className="p-3 text-xs text-right">
                         {part.overheadPercentage}%
                       </td>
                       <td className="p-3 text-xs text-right font-semibold">
-                        {currencySymbol}{(computePartCost(part) * conversionRate).toFixed(2)}
+                        {currencySymbol}
+                        {(computePartCost(part) * conversionRate).toFixed(2)}
                       </td>
                       <td className="p-3 text-center">
                         <div className="flex items-center justify-center gap-2">
@@ -273,7 +291,8 @@ export function ProcuredPartsSection({ bomItemId, compact, currencySymbol = '$',
                       Total:
                     </td>
                     <td className="p-3 text-xs text-right">
-                      {currencySymbol}{fmtCurrency(Number(calculateTotal()) * conversionRate)}
+                      {currencySymbol}
+                      {fmtCurrency(Number(calculateTotal()) * conversionRate)}
                     </td>
                     <td className="p-3"></td>
                   </tr>
@@ -284,11 +303,7 @@ export function ProcuredPartsSection({ bomItemId, compact, currencySymbol = '$',
         </div>
 
         <div className="mt-4">
-          <Button
-            onClick={handleAddProcuredPart}
-            variant="outline"
-            size="sm"
-          >
+          <Button onClick={handleAddProcuredPart} variant="outline" size="sm">
             <Plus className="h-3 w-3 mr-1" />
             Add Procured Part
           </Button>
@@ -299,11 +314,15 @@ export function ProcuredPartsSection({ bomItemId, compact, currencySymbol = '$',
         open={dialogOpen}
         onOpenChange={setDialogOpen}
         onSubmit={handleDialogSubmit}
-        editData={editItem ? {
-          ...editItem,
-          part: editItem.partName,
-          noOff: editItem.quantity,
-        } : null}
+        editData={
+          editItem
+            ? {
+                ...editItem,
+                part: editItem.partName,
+                noOff: editItem.quantity,
+              }
+            : null
+        }
       />
     </div>
   );

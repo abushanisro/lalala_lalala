@@ -9,7 +9,13 @@ import * as z from 'zod';
 
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from '@/components/ui/card';
 import {
   Form,
   FormControl,
@@ -27,8 +33,6 @@ import { useBOMs } from '@/lib/api/hooks/useBOM';
 import { useBOMItems } from '@/lib/api/hooks/useBOMItems';
 import { useCreateProductionLot } from '@/lib/api/hooks/useProductionPlanning';
 import { cn } from '@/lib/utils';
-
-
 
 const createLotSchema = z.object({
   bomId: z.string().min(1, 'Please select a BOM'),
@@ -50,14 +54,20 @@ interface CreateProductionLotModalProps {
   projectId?: string;
 }
 
-export function CreateProductionLotModal({ open, onOpenChange, projectId }: CreateProductionLotModalProps) {
+export function CreateProductionLotModal({
+  open,
+  onOpenChange,
+  projectId,
+}: CreateProductionLotModalProps) {
   const [bomSearch, setBomSearch] = useState('');
   const [selectedBomId, setSelectedBomId] = useState<string>('');
   const [selectedItemIds, setSelectedItemIds] = useState<string[]>([]);
   const [itemSearch, setItemSearch] = useState('');
 
   const { data: bomsData, isLoading: isLoadingBOMs } = useBOMs();
-  const { data: bomItemsData, isLoading: isLoadingBOMItems } = useBOMItems(selectedBomId || undefined);
+  const { data: bomItemsData, isLoading: isLoadingBOMItems } = useBOMItems(
+    selectedBomId || undefined,
+  );
   const createLotMutation = useCreateProductionLot();
 
   const form = useForm<CreateLotFormValues>({
@@ -74,20 +84,23 @@ export function CreateProductionLotModal({ open, onOpenChange, projectId }: Crea
   });
 
   let boms = bomsData?.boms || [];
-  
+
   if (projectId) {
-    boms = boms.filter(bom => bom.projectId === projectId);
+    boms = boms.filter((bom) => bom.projectId === projectId);
   }
-  
-  const filteredBOMs = boms.filter(bom =>
-    bom.name.toLowerCase().includes(bomSearch.toLowerCase()) ||
-    bom.description?.toLowerCase().includes(bomSearch.toLowerCase())
+
+  const filteredBOMs = boms.filter(
+    (bom) =>
+      bom.name.toLowerCase().includes(bomSearch.toLowerCase()) ||
+      bom.description?.toLowerCase().includes(bomSearch.toLowerCase()),
   );
 
   const generateLotNumber = () => {
     const date = new Date();
     const dateStr = format(date, 'yyyyMMdd');
-    const randomNum = Math.floor(Math.random() * 1000).toString().padStart(3, '0');
+    const randomNum = Math.floor(Math.random() * 1000)
+      .toString()
+      .padStart(3, '0');
     return `LOT-${dateStr}-${randomNum}`;
   };
 
@@ -99,29 +112,33 @@ export function CreateProductionLotModal({ open, onOpenChange, projectId }: Crea
   };
 
   const handleItemToggle = useCallback((itemId: string) => {
-    setSelectedItemIds(prev => {
+    setSelectedItemIds((prev) => {
       const newSelection = prev.includes(itemId)
-        ? prev.filter(id => id !== itemId)
+        ? prev.filter((id) => id !== itemId)
         : [...prev, itemId];
       return newSelection;
     });
   }, []);
 
-  const filteredBomItems = bomItemsData?.items.filter(item =>
-    item.partNumber?.toLowerCase().includes(itemSearch.toLowerCase()) ||
-    item.description?.toLowerCase().includes(itemSearch.toLowerCase()) ||
-    item.itemType?.toLowerCase().includes(itemSearch.toLowerCase()) ||
-    item.materialGrade?.toLowerCase().includes(itemSearch.toLowerCase())
-  ) || [];
+  const filteredBomItems =
+    bomItemsData?.items.filter(
+      (item) =>
+        item.partNumber?.toLowerCase().includes(itemSearch.toLowerCase()) ||
+        item.description?.toLowerCase().includes(itemSearch.toLowerCase()) ||
+        item.itemType?.toLowerCase().includes(itemSearch.toLowerCase()) ||
+        item.materialGrade?.toLowerCase().includes(itemSearch.toLowerCase()),
+    ) || [];
 
   const handleSelectAllItems = () => {
-    const visibleItemIds = filteredBomItems.map(item => item.id);
-    const areAllVisibleSelected = visibleItemIds.length > 0 && visibleItemIds.every(id => selectedItemIds.includes(id));
-    
-    setSelectedItemIds(prev => {
+    const visibleItemIds = filteredBomItems.map((item) => item.id);
+    const areAllVisibleSelected =
+      visibleItemIds.length > 0 &&
+      visibleItemIds.every((id) => selectedItemIds.includes(id));
+
+    setSelectedItemIds((prev) => {
       let newSelection: string[];
       if (areAllVisibleSelected) {
-        newSelection = prev.filter(id => !visibleItemIds.includes(id));
+        newSelection = prev.filter((id) => !visibleItemIds.includes(id));
       } else {
         newSelection = [...new Set([...prev, ...visibleItemIds])];
       }
@@ -147,7 +164,6 @@ export function CreateProductionLotModal({ open, onOpenChange, projectId }: Crea
     }
   }, [open, form]);
 
-  // Sync selected items with form field
   useEffect(() => {
     form.setValue('selectedBomItemIds', selectedItemIds);
   }, [selectedItemIds, form]);
@@ -184,15 +200,9 @@ export function CreateProductionLotModal({ open, onOpenChange, projectId }: Crea
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center">
-      {/* Backdrop */}
-      <div 
-        className="fixed inset-0 bg-black/80" 
-        onClick={() => onOpenChange(false)}
-      />
-      
-      {/* Modal */}
+      <div className="fixed inset-0 bg-black/80" onClick={() => onOpenChange(false)} />
+
       <div className="relative z-10 w-full max-w-2xl max-h-[90vh] overflow-y-auto bg-background border rounded-lg shadow-lg">
-        {/* Header */}
         <div className="flex items-center justify-between p-6 border-b">
           <div>
             <h2 className="text-lg font-semibold">Create Production Lot</h2>
@@ -210,12 +220,10 @@ export function CreateProductionLotModal({ open, onOpenChange, projectId }: Crea
           </Button>
         </div>
 
-        {/* Content */}
         <div className="p-6">
           <Form {...form}>
             <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-6">
               <div className="grid grid-cols-2 gap-6">
-                {/* Left Column */}
                 <div className="space-y-6">
                   <FormField
                     control={form.control}
@@ -255,7 +263,8 @@ export function CreateProductionLotModal({ open, onOpenChange, projectId }: Crea
                           </FormControl>
                         </div>
                         <FormDescription>
-                          Select the BOM that defines what will be manufactured in this lot
+                          Select the BOM that defines what will be manufactured in this
+                          lot
                         </FormDescription>
                         <FormMessage />
                       </FormItem>
@@ -270,10 +279,7 @@ export function CreateProductionLotModal({ open, onOpenChange, projectId }: Crea
                         <FormLabel>Lot Number *</FormLabel>
                         <div className="flex gap-2">
                           <FormControl>
-                            <Input 
-                              placeholder="LOT-20260204-001" 
-                              {...field} 
-                            />
+                            <Input placeholder="LOT-20260204-001" {...field} />
                           </FormControl>
                           <Button
                             type="button"
@@ -298,11 +304,13 @@ export function CreateProductionLotModal({ open, onOpenChange, projectId }: Crea
                       <FormItem>
                         <FormLabel>Production Quantity *</FormLabel>
                         <FormControl>
-                          <Input 
-                            type="number" 
+                          <Input
+                            type="number"
                             placeholder="100"
                             {...field}
-                            onChange={(e) => field.onChange(parseInt(e.target.value) || 0)}
+                            onChange={(e) =>
+                              field.onChange(parseInt(e.target.value) || 0)
+                            }
                           />
                         </FormControl>
                         <FormDescription>
@@ -340,7 +348,6 @@ export function CreateProductionLotModal({ open, onOpenChange, projectId }: Crea
                   />
                 </div>
 
-                {/* Right Column */}
                 <div className="space-y-6">
                   <FormField
                     control={form.control}
@@ -354,7 +361,9 @@ export function CreateProductionLotModal({ open, onOpenChange, projectId }: Crea
                               type="date"
                               value={field.value ? format(field.value, 'yyyy-MM-dd') : ''}
                               onChange={(e) => {
-                                const date = e.target.value ? new Date(e.target.value) : null;
+                                const date = e.target.value
+                                  ? new Date(e.target.value)
+                                  : null;
                                 field.onChange(date);
                               }}
                               min={format(new Date(), 'yyyy-MM-dd')}
@@ -366,9 +375,7 @@ export function CreateProductionLotModal({ open, onOpenChange, projectId }: Crea
                             )}
                           </div>
                         </FormControl>
-                        <FormDescription>
-                          When production should begin
-                        </FormDescription>
+                        <FormDescription>When production should begin</FormDescription>
                         <FormMessage />
                       </FormItem>
                     )}
@@ -386,12 +393,17 @@ export function CreateProductionLotModal({ open, onOpenChange, projectId }: Crea
                               type="date"
                               value={field.value ? format(field.value, 'yyyy-MM-dd') : ''}
                               onChange={(e) => {
-                                const date = e.target.value ? new Date(e.target.value) : null;
+                                const date = e.target.value
+                                  ? new Date(e.target.value)
+                                  : null;
                                 field.onChange(date);
                               }}
                               min={
-                                form.getValues().plannedStartDate 
-                                  ? format(form.getValues().plannedStartDate, 'yyyy-MM-dd')
+                                form.getValues().plannedStartDate
+                                  ? format(
+                                      form.getValues().plannedStartDate,
+                                      'yyyy-MM-dd',
+                                    )
                                   : format(new Date(), 'yyyy-MM-dd')
                               }
                             />
@@ -443,7 +455,7 @@ export function CreateProductionLotModal({ open, onOpenChange, projectId }: Crea
                       <FormItem>
                         <FormLabel>Remarks</FormLabel>
                         <FormControl>
-                          <Textarea 
+                          <Textarea
                             placeholder="Additional notes or special instructions..."
                             className="resize-none"
                             {...field}
@@ -459,7 +471,6 @@ export function CreateProductionLotModal({ open, onOpenChange, projectId }: Crea
                 </div>
               </div>
 
-              {/* BOM Items Selection */}
               {selectedBomId && (
                 <Card className="mt-6">
                   <CardHeader>
@@ -471,20 +482,21 @@ export function CreateProductionLotModal({ open, onOpenChange, projectId }: Crea
                         </CardDescription>
                       </div>
                       {bomItemsData?.items && bomItemsData.items.length > 0 && (
-                        <Button 
-                          type="button" 
-                          variant="outline" 
+                        <Button
+                          type="button"
+                          variant="outline"
                           size="sm"
                           onClick={handleSelectAllItems}
                         >
-                          {filteredBomItems.every(item => selectedItemIds.includes(item.id)) && filteredBomItems.length > 0 
-                            ? 'Deselect All' 
-                            : 'Select All'
-                          }
+                          {filteredBomItems.every((item) =>
+                            selectedItemIds.includes(item.id),
+                          ) && filteredBomItems.length > 0
+                            ? 'Deselect All'
+                            : 'Select All'}
                         </Button>
                       )}
                     </div>
-                    
+
                     {bomItemsData?.items && bomItemsData.items.length > 0 && (
                       <div className="mt-4">
                         <Input
@@ -501,58 +513,65 @@ export function CreateProductionLotModal({ open, onOpenChange, projectId }: Crea
                       <ListSkeleton rows={4} label="Loading BOM items..." />
                     ) : bomItemsData?.items && bomItemsData.items.length > 0 ? (
                       filteredBomItems.length > 0 ? (
-                      <div className="space-y-3">
-                        {filteredBomItems.map((item) => (
-                          <div 
-                            key={item.id} 
-                            className={cn(
-                              "flex items-center gap-3 p-3 border rounded-lg cursor-pointer hover:bg-muted/50 transition-colors",
-                              selectedItemIds.includes(item.id) && "border-primary bg-primary/5"
-                            )}
-                            onClick={() => handleItemToggle(item.id)}
-                          >
-                            <input
-                              type="checkbox"
-                              checked={selectedItemIds.includes(item.id)}
-                              className="h-4 w-4 rounded border border-primary text-primary focus:ring-primary pointer-events-none"
-                              readOnly
-                            />
-                            <div className="flex-1">
-                              <div className="flex items-center gap-2">
-                                <span className="font-medium">{item.partNumber}</span>
-                                <Badge variant="outline" className="text-xs">
-                                  {item.itemType}
-                                </Badge>
-                                {item.makeBuy && (
-                                  <Badge variant={item.makeBuy === 'make' ? 'default' : 'secondary'} className="text-xs">
-                                    {item.makeBuy.toUpperCase()}
+                        <div className="space-y-3">
+                          {filteredBomItems.map((item) => (
+                            <div
+                              key={item.id}
+                              className={cn(
+                                'flex items-center gap-3 p-3 border rounded-lg cursor-pointer hover:bg-muted/50 transition-colors',
+                                selectedItemIds.includes(item.id) &&
+                                  'border-primary bg-primary/5',
+                              )}
+                              onClick={() => handleItemToggle(item.id)}
+                            >
+                              <input
+                                type="checkbox"
+                                checked={selectedItemIds.includes(item.id)}
+                                className="h-4 w-4 rounded border border-primary text-primary focus:ring-primary pointer-events-none"
+                                readOnly
+                              />
+                              <div className="flex-1">
+                                <div className="flex items-center gap-2">
+                                  <span className="font-medium">{item.partNumber}</span>
+                                  <Badge variant="outline" className="text-xs">
+                                    {item.itemType}
                                   </Badge>
+                                  {item.makeBuy && (
+                                    <Badge
+                                      variant={
+                                        item.makeBuy === 'make' ? 'default' : 'secondary'
+                                      }
+                                      className="text-xs"
+                                    >
+                                      {item.makeBuy.toUpperCase()}
+                                    </Badge>
+                                  )}
+                                </div>
+                                <p className="text-sm text-muted-foreground mt-1">
+                                  {item.description}
+                                </p>
+                                {item.materialGrade && (
+                                  <p className="text-xs text-muted-foreground">
+                                    Material: {item.materialGrade}
+                                  </p>
                                 )}
                               </div>
-                              <p className="text-sm text-muted-foreground mt-1">
-                                {item.description}
-                              </p>
-                              {item.materialGrade && (
-                                <p className="text-xs text-muted-foreground">
-                                  Material: {item.materialGrade}
-                                </p>
-                              )}
+                              <div className="text-right">
+                                <div className="font-medium">Qty: {item.quantity}</div>
+                                {item.unitCost && (
+                                  <div className="text-sm text-muted-foreground">
+                                    ${item.unitCost.toFixed(2)} each
+                                  </div>
+                                )}
+                              </div>
                             </div>
-                            <div className="text-right">
-                              <div className="font-medium">Qty: {item.quantity}</div>
-                              {item.unitCost && (
-                                <div className="text-sm text-muted-foreground">
-                                  ${item.unitCost.toFixed(2)} each
-                                </div>
-                              )}
-                            </div>
-                          </div>
-                        ))}
-                        
-                      </div>
+                          ))}
+                        </div>
                       ) : (
                         <div className="text-center py-8 text-muted-foreground">
-                          {itemSearch ? `No items found matching "${itemSearch}"` : 'No items found'}
+                          {itemSearch
+                            ? `No items found matching "${itemSearch}"`
+                            : 'No items found'}
                         </div>
                       )
                     ) : (
@@ -572,8 +591,8 @@ export function CreateProductionLotModal({ open, onOpenChange, projectId }: Crea
                 >
                   Cancel
                 </Button>
-                <Button 
-                  type="submit" 
+                <Button
+                  type="submit"
                   disabled={createLotMutation.isPending}
                   className="min-w-[120px]"
                 >

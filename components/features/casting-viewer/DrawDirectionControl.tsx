@@ -1,24 +1,20 @@
-"use client";
+'use client';
 
-import { useState } from "react";
+import { useState } from 'react';
 
-import type { CastingDrawDirection, DrawAxis } from "@/lib/api/casting-analyses";
+import type { CastingDrawDirection, DrawAxis } from '@/lib/api/casting-analyses';
 import {
   useClearDrawDirection,
   useSetDrawDirection,
-} from "@/lib/api/hooks/useCastingAnalyses";
+} from '@/lib/api/hooks/useCastingAnalyses';
 import {
   DRAW_AXES,
   REASON_MAX,
   describeDrawDirection,
   drawDirectionError,
   heldBack,
-} from "@/lib/casting/draw-direction";
+} from '@/lib/casting/draw-direction';
 
-/**
- * The part's draw direction: what it is now, and the engineer's way to fix it to an axis (with the reason, which is kept in the audit trail)
- * or to return to the automatic choice. Changing it asks for the analysis along the new axis; the other analyses of the part are kept.
- */
 export function DrawDirectionControl({
   itemId,
   direction,
@@ -26,16 +22,14 @@ export function DrawDirectionControl({
 }: {
   itemId: string;
   direction: CastingDrawDirection | undefined;
-  /** The axis the worker chose, when the analysis shown is an automatic one. */
   autoAxis: DrawAxis | null;
 }) {
   const set = useSetDrawDirection(itemId);
   const clear = useClearDrawDirection(itemId);
-  const [axis, setAxis] = useState<string>("");
-  const [reason, setReason] = useState("");
+  const [axis, setAxis] = useState<string>('');
+  const [reason, setReason] = useState('');
   const [touched, setTouched] = useState(false);
   const current = direction?.axis ?? null;
-  // The choice may exist without applying (the item's file was replaced): it can still be confirmed for the new file or removed.
   const held = heldBack(direction);
   const declared = direction?.declaredAxis ?? null;
   const error = drawDirectionError({ axis, reason }, current);
@@ -67,7 +61,7 @@ export function DrawDirectionControl({
               className="rounded border border-border bg-background px-2 py-0.5 text-foreground hover:bg-muted/50 disabled:opacity-50"
             >
               {set.isPending
-                ? "Confirming…"
+                ? 'Confirming…'
                 : `Confirm ${held.axis.toUpperCase()} for this file`}
             </button>
           )}
@@ -83,8 +77,8 @@ export function DrawDirectionControl({
             { axis: axis as DrawAxis, reason: reason.trim() },
             {
               onSuccess: () => {
-                setAxis("");
-                setReason("");
+                setAxis('');
+                setReason('');
                 setTouched(false);
               },
             },
@@ -129,7 +123,7 @@ export function DrawDirectionControl({
         )}
         {failure && (
           <div className="text-red-600" role="alert">
-            {failure.message ?? "The draw direction could not be changed."}
+            {failure.message ?? 'The draw direction could not be changed.'}
           </div>
         )}
         <div className="flex gap-1">
@@ -138,7 +132,7 @@ export function DrawDirectionControl({
             disabled={busy}
             className="rounded border border-border px-2 py-0.5 text-foreground hover:bg-muted/50 disabled:opacity-50"
           >
-            {set.isPending ? "Applying…" : "Apply"}
+            {set.isPending ? 'Applying…' : 'Apply'}
           </button>
           {declared && (
             <button
@@ -149,7 +143,7 @@ export function DrawDirectionControl({
               }}
               className="rounded border border-border px-2 py-0.5 text-foreground hover:bg-muted/50 disabled:opacity-50"
             >
-              {clear.isPending ? "Returning…" : "Return to automatic"}
+              {clear.isPending ? 'Returning…' : 'Return to automatic'}
             </button>
           )}
         </div>

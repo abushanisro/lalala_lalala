@@ -1,7 +1,3 @@
-/**
- * BOM (Bill of Materials) API
- */
-
 import { apiClient } from './client';
 
 export type BOMItem = {
@@ -28,7 +24,6 @@ export type BOM = {
   status: 'draft' | 'approved' | 'released' | 'obsolete';
   totalItems: number;
   totalCost?: number;
-  /** The currency totalCost is in: its parts' factory currency (INR for a BOM made in India), USD where they differ. */
   totalCostCurrency?: string;
   createdBy: string;
   approvedBy?: string;
@@ -47,7 +42,6 @@ export type CreateBOMData = {
 
 export type UpdateBOMData = Partial<Omit<CreateBOMData, 'projectId'>>;
 
-
 export type BOMQuery = {
   projectId?: string;
   status?: BOM['status'];
@@ -64,9 +58,6 @@ export type BOMsResponse = {
 };
 
 export const bomApi = {
-  /**
-   * Get all BOMs
-   */
   getAll: async (query?: BOMQuery): Promise<BOMsResponse> => {
     const params = new URLSearchParams();
     if (query?.projectId) params.append('projectId', query.projectId);
@@ -76,37 +67,21 @@ export const bomApi = {
     if (query?.limit) params.append('limit', query.limit.toString());
 
     const queryString = params.toString();
-    return apiClient.get<BOMsResponse>(
-      `/boms${queryString ? `?${queryString}` : ''}`,
-    );
+    return apiClient.get<BOMsResponse>(`/boms${queryString ? `?${queryString}` : ''}`);
   },
 
-  /**
-   * Get BOM by ID
-   */
   getById: async (id: string, includeItems = true): Promise<BOM> => {
-    return apiClient.get<BOM>(
-      `/boms/${id}${includeItems ? '?includeItems=true' : ''}`,
-    );
+    return apiClient.get<BOM>(`/boms/${id}${includeItems ? '?includeItems=true' : ''}`);
   },
 
-  /**
-   * Create new BOM
-   */
   create: async (data: CreateBOMData): Promise<BOM> => {
     return apiClient.post<BOM>('/boms', data) as Promise<BOM>;
   },
 
-  /**
-   * Update BOM
-   */
   update: async (id: string, data: UpdateBOMData): Promise<BOM> => {
     return apiClient.put<BOM>(`/boms/${id}`, data) as Promise<BOM>;
   },
 
-  /**
-   * Delete BOM
-   */
   delete: async (id: string): Promise<void> => {
     return apiClient.delete(`/boms/${id}`) as Promise<void>;
   },

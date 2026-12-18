@@ -1,9 +1,3 @@
-"""
-Dimensions, datums and label-only callouts read from the STEP text (shared/step_pmi_dimensions.py).
-
-The statements are the real entity forms of RMP-00015 (an AP242 export whose shape aspects carry no
-model faces): the complex measure item, TOLERANCE_VALUE(lower, upper), the PMI-to-presentation link.
-"""
 import pytest
 
 from shared.step_pmi_dimensions import read_step_dimensions
@@ -107,8 +101,6 @@ def test_a_file_with_no_pmi_reads_as_empty():
     r = read_step_dimensions("ISO-10303-21;\nDATA;\n#1=CARTESIAN_POINT('',(0.,0.,0.));\nENDSEC;\n")
     assert r == {"dimensions": [], "datums": [], "presentation_only": [], "unresolved": []}
 
-
-# ── pmi.items[]: one record per PMI item ─────────────────────────────────────
 
 from shared.step_pmi_dimensions import build_pmi_items, cad_feature_of
 

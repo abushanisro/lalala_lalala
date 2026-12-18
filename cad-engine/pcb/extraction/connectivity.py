@@ -1,14 +1,3 @@
-"""Copper reverse engineering: nets, component pins, mount type, series chains, spacing, copper area, vias.
-
-Everything here is read from the copper layers, the drill file and the Pick Place positions; nothing is assumed about the
-circuit. Two shapes on the same copper layer that touch are one conductor; a plated hole joins the conductors it passes
-through on every copper layer (through-holes: a blind or buried via cannot be told from a Gerber set and is reported as a
-finding when there are more than two copper layers).
-
-A part's pins are the copper pads (flashes) on its placement side that lie closer to its Pick Place centre than to any other
-part's. That attribution is reported with medium confidence: a large part (a connector, a module) whose pads sit nearer to a
-small neighbour can lose a pad to it, and parts left with fewer than two pads are listed instead of guessed.
-"""
 from __future__ import annotations
 
 import math
@@ -30,13 +19,13 @@ DECIMALS = 3
 
 
 class ClearPolarity(ValueError):
-    """The layer subtracts copper (clear polarity); conductors cannot be traced from dark objects alone."""
+    pass
 
 
 @dataclass
 class CopperLayer:
-    name: str  # file name
-    side: str  # "top" | "bottom" | inner label
+    name: str
+    side: str
     shapes: list[Shape]
 
 
@@ -44,15 +33,14 @@ class CopperLayer:
 class Analysis:
     copper: dict[str, Any] = field(default_factory=dict)
     connectivity: dict[str, Any] | None = None
-    min_spacing: tuple[float, str] | None = None  # (mm, layer file)
+    min_spacing: tuple[float, str] | None = None
     min_annular_ring_mm: float | None = None
     min_copper_to_edge_mm: float | None = None
-    mount: dict[str, tuple[str, int]] = field(default_factory=dict)  # footprint -> (smd|tht, pins per part)
-    findings: list[tuple[str, str, str]] = field(default_factory=list)  # (severity, message, field)
+    mount: dict[str, tuple[str, int]] = field(default_factory=dict)
+    findings: list[tuple[str, str, str]] = field(default_factory=list)
     unresolved: list[tuple[str, str]] = field(default_factory=list)
 
 
-# ---------------------------------------------------------------------------------------------------- shapes
 def _arc_points(x1, y1, x2, y2, cx, cy, clockwise) -> list[tuple[float, float]]:
     r = math.hypot(x1 - cx, y1 - cy)
     a1, a2 = math.atan2(y1 - cy, x1 - cx), math.atan2(y2 - cy, x2 - cx)
@@ -67,7 +55,6 @@ def _arc_points(x1, y1, x2, y2, cx, cy, clockwise) -> list[tuple[float, float]]:
 
 
 def copper_shapes(file: GerberFile, layer: str) -> list[Shape]:
-    """Every dark copper object of the layer as capsules and polygons, in mm. Clear polarity is refused."""
     shapes: list[Shape] = []
     for obj in file.objects:
         flash = type(obj).__name__ == "Flash"
@@ -100,7 +87,6 @@ def copper_shapes(file: GerberFile, layer: str) -> list[Shape]:
     return shapes
 
 
-# ---------------------------------------------------------------------------------------------------- analysis
 def analyse(layers: list[CopperLayer], holes: list[Hole], components: list[Component] | None,
             outline_segments: list[tuple[float, float, float, float]]) -> Analysis:
     result = Analysis()
@@ -110,7 +96,6 @@ def analyse(layers: list[CopperLayer], holes: list[Hole], components: list[Compo
         return result
     layer_of_file = {layer.name: layer for layer in layers}
 
-    # ---- conductors on each layer, joined through plated holes ---------------------------------------------
     uf = connect(shapes)
     grid = Grid(shapes)
     hole_hits: list[tuple[Hole, list[int]]] = []
@@ -128,7 +113,6 @@ def analyse(layers: list[CopperLayer], holes: list[Hole], components: list[Compo
     if unlanded:
         result.findings.append(("warning", f"{unlanded} plated hole(s) land on no copper", "connectivity"))
 
-    # ---- copper area per layer, and spacing --------------------------------------------------------------
     for layer in layers:
         result.copper.setdefault("areaMm2", {})[layer.side] = round(union_area(layer.shapes, AREA_STEP_MM), 1)
     best: tuple[float, str] | None = None
@@ -142,7 +126,6 @@ def analyse(layers: list[CopperLayer], holes: list[Hole], components: list[Compo
     else:
         result.unresolved.append(("fabrication.minSpacingMm", f"no two conductors of different nets come within {CLEARANCE_SEARCH_MM} mm"))
 
-    # ---- annular ring and copper to the board edge --------------------------------------------------------
     rings: list[float] = []
     for hole, hits in hole_hits:
         pads = [shapes[i] for i in hits if shapes[i].flash]
@@ -162,7 +145,6 @@ def analyse(layers: list[CopperLayer], holes: list[Hole], components: list[Compo
         if nearest is not None:
             result.min_copper_to_edge_mm = round(max(nearest, 0.0), DECIMALS)
 
-    # ---- pins, mount type, nets, chains ------------------------------------------------------------------
     sites = _pin_sites(shapes, layers, hole_hits)
     if components:
         pins = _attribute_sites(sites, components)
@@ -171,7 +153,7 @@ def analyse(layers: list[CopperLayer], holes: list[Hole], components: list[Compo
         mounts: dict[str, Counter] = defaultdict(Counter)
         for comp in components:
             ks = pins.get(comp.designator, [])
-            if len(ks) < 2:  # a fiducial or a mechanical part: no mount type to read
+            if len(ks) < 2:
                 continue
             holed = sum(1 for k in ks if sites[k].holed)
             kind = "tht" if holed == len(ks) else ("smd" if holed == 0 else "mixed")
@@ -200,11 +182,10 @@ class Site:
     y: float
     shapes: list[int]
     holed: bool
-    side: str | None  # None: a plated hole, reachable from either side
+    side: str | None
 
 
 def _pin_sites(shapes: list[Shape], layers: list[CopperLayer], hole_hits) -> list[Site]:
-    """One site per plated hole that lands on pads, and one per pad no hole passes through."""
     side_of = {layer.name: layer.side for layer in layers}
     sites: list[Site] = []
     pierced: set[int] = set()
@@ -225,9 +206,6 @@ NEAREST_LIMIT_MM = 15.0
 
 
 def _attribute_sites(sites: list[Site], components: list[Component]) -> dict[str, list[int]]:
-    """Each site goes to the nearest part that can reach it; then, per footprint, only the pad offsets that recur on
-    at least half of its parts are kept. The recurring offsets are the footprint's pad pattern; a via or a stray pad
-    that happens to sit near one part does not recur and is dropped."""
     cell = 5.0
     cgrid: dict[tuple[int, int], list[Component]] = defaultdict(list)
     for c in components:
@@ -270,21 +248,16 @@ def _attribute_sites(sites: list[Site], components: list[Component]) -> dict[str
             votes.update({offset(by_designator[d], sites[k]) for k in nearest.get(d, [])})
         need = max(1, math.ceil(len(members) / 2))
         pattern = {o for o, n in votes.items() if n >= need}
-        # tolerate one grid step of rounding at the boundary
         def matches(o: tuple[int, int]) -> bool:
             return any(abs(o[0] - p[0]) <= 1 and abs(o[1] - p[1]) <= 1 for p in pattern)
         for d in members:
             kept = [k for k in nearest.get(d, []) if matches(offset(by_designator[d], sites[k]))]
-            # A part with two or more surface pads is surface-mount: a plated hole beside or inside it is a via, not a pin.
-            # (With a single part of a footprint there are no other parts to learn its pad pattern from, so this is what
-            # keeps a neighbouring via out of it.)
             surface = [k for k in kept if not sites[k].holed]
             pins[d] = surface if len(surface) >= 2 else kept
     return pins
 
 
 def _chains(components: list[Component], pin_net: dict[str, list[int]]) -> dict[str, Any]:
-    """Nets with their pin counts, and series chains: runs of two-pin parts joined by nets that carry exactly two pins."""
     comp_nets: dict[str, list[int]] = {}
     net_pins: Counter[int] = Counter()
     pin_total = 0
@@ -304,13 +277,12 @@ def _chains(components: list[Component], pin_net: dict[str, list[int]]) -> dict[
     for d, (a, b) in two_pin.items():
         adjacency[a].append(d)
         adjacency[b].append(d)
-    is_link = lambda n: net_pins[n] == 2  # an internal node of a series chain
+    is_link = lambda n: net_pins[n] == 2
     seen: set[str] = set()
     chains: list[dict[str, Any]] = []
     for start, parts in two_pin.items():
         if start in seen:
             continue
-        # walk both ways from this part while the joining net carries exactly two pins
         chain = [start]
         seen.add(start)
         ends = []

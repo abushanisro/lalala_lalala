@@ -1,14 +1,3 @@
-"""
-The process-independent measurements of a solid: volume, surface area and
-the bounding box (sorted so length >= width >= height, whatever the STEP axis
-orientation). One function, used by the full analysis
-(memory_optimizer._analyze_geometry_advanced) and by POST /measure/geometry,
-which fills a BOM item's physical properties before its process is known, so
-the two can never report different numbers for the same file.
-
-principal_axes: the solid's principal axes of inertia, which bar and tube tries
-as a straight part's axis and the machining stock envelope as a box frame.
-"""
 from __future__ import annotations
 
 from typing import Any, Dict, List, Tuple
@@ -27,10 +16,6 @@ def measure_solid(shape: Any) -> Dict[str, Any]:
     brepgprop.VolumeProperties(shape, volume_props)
     brepgprop.SurfaceProperties(shape, surface_props)
 
-    # The box of the true surfaces (AddOptimal, without the mesh and without the shape's tolerance). The plain Add takes, for each
-    # face, the box of its whole parametric patch: a domed top trimmed to a 250 x 120 outline read as 277 x 277, the reach of its
-    # sphere. Once the shape is meshed it takes the mesh's box widened by the mesh's deflection, about a millimetre too large on a
-    # curved part. Neither is the part's size, and tooling and machines are chosen from it.
     bbox = Bnd_Box()
     brepbndlib.AddOptimal(shape, bbox, False, False)
     xmin, ymin, zmin, xmax, ymax, zmax = bbox.Get()
@@ -49,7 +34,6 @@ def measure_solid(shape: Any) -> Dict[str, Any]:
 
 
 def principal_axes(shape: Any) -> Tuple[Vec, List[Vec]]:
-    """The solid's centre of mass and its three principal axes of inertia (unit vectors), the axis of least moment first: the long axis."""
     from OCC.Core.BRepGProp import brepgprop  # type: ignore
     from OCC.Core.GProp import GProp_GProps  # type: ignore
 

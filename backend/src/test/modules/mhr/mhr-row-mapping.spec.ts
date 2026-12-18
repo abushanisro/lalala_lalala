@@ -52,7 +52,6 @@ describe('mapMhrRowToDto', () => {
       shifts_per_day: undefined,
       interest_rate_percentage: '',
     });
-    // One default per field, from one place: utilisation is the constants' 85, not a second, different 95.
     expect(dto.capacityUtilizationRate).toBe(DEFAULTS.CAPACITY_UTILIZATION_RATE);
     expect(dto.shiftsPerDay).toBe(DEFAULTS.SHIFTS_PER_DAY);
     expect(dto.interestRatePercentage).toBe(DEFAULTS.INTEREST_RATE);
@@ -64,17 +63,32 @@ describe('mapMhrRowToDto', () => {
   });
 
   it('reads camelCase rows (an already-mapped record) the same way', () => {
-    const { dto, assumedDefaults } = mapMhrRowToDto({ shiftsPerDay: 1, capacityUtilizationRate: 0, landedMachineCost: 5, paybackPeriodYears: 5 });
+    const { dto, assumedDefaults } = mapMhrRowToDto({
+      shiftsPerDay: 1,
+      capacityUtilizationRate: 0,
+      landedMachineCost: 5,
+      paybackPeriodYears: 5,
+    });
     expect(dto.shiftsPerDay).toBe(1);
     expect(dto.capacityUtilizationRate).toBe(0);
-    expect(assumedDefaults).toContain(`hoursPerShift=${DEFAULTS.HOURS_PER_SHIFT} (default)`);
+    expect(assumedDefaults).toContain(
+      `hoursPerShift=${DEFAULTS.HOURS_PER_SHIFT} (default)`,
+    );
   });
 
   it('reports a missing landed cost and an unusable payback period instead of hiding them', () => {
-    const { dto, assumedDefaults } = mapMhrRowToDto({ ...fullRow, landed_machine_cost: null, payback_period_years: 0 });
+    const { dto, assumedDefaults } = mapMhrRowToDto({
+      ...fullRow,
+      landed_machine_cost: null,
+      payback_period_years: 0,
+    });
     expect(dto.landedMachineCost).toBe(0);
     expect(dto.paybackPeriodYears).toBe(DEFAULTS.PAYBACK_PERIOD_YEARS);
-    expect(assumedDefaults.some((d) => d.startsWith('landedMachineCost missing'))).toBe(true);
-    expect(assumedDefaults.some((d) => d.includes('stored 0 is not a usable payback period'))).toBe(true);
+    expect(assumedDefaults.some((d) => d.startsWith('landedMachineCost missing'))).toBe(
+      true,
+    );
+    expect(
+      assumedDefaults.some((d) => d.includes('stored 0 is not a usable payback period')),
+    ).toBe(true);
   });
 });

@@ -1,11 +1,9 @@
-"""What the kernel says of a solid a reader has built (parasolid/convert.py, mesh/convert.py), before it is trusted."""
 from __future__ import annotations
 
 from typing import Any
 
 
 def count(shape, kind) -> int:
-    """How many sub-shapes of a kind a shape holds."""
     from OCC.Core.TopExp import TopExp_Explorer
     n, explorer = 0, TopExp_Explorer(shape, kind)
     while explorer.More():
@@ -15,7 +13,6 @@ def count(shape, kind) -> int:
 
 
 def measure(shape) -> dict[str, Any]:
-    """What the kernel says of a built shape: whether it is a valid closed solid, and its size."""
     from OCC.Core.Bnd import Bnd_Box
     from OCC.Core.BRepBndLib import brepbndlib
     from OCC.Core.BRepCheck import BRepCheck_Analyzer
@@ -24,8 +21,6 @@ def measure(shape) -> dict[str, Any]:
     from OCC.Core.ShapeAnalysis import ShapeAnalysis_FreeBounds, ShapeAnalysis_ShapeTolerance
     from OCC.Core.TopAbs import TopAbs_EDGE, TopAbs_FACE, TopAbs_SOLID, TopAbs_VERTEX, TopAbs_WIRE
 
-    # The kernel's plain integration is poor on faces bounded by long curves of many pieces (a free-form part): the volume and
-    # the area reported are the adaptive ones.
     volume, area, plain = GProp_GProps(), GProp_GProps(), GProp_GProps()
     brepgprop.VolumeProperties(shape, volume, 1.0e-6)
     brepgprop.SurfaceProperties(shape, area, 1.0e-6)

@@ -4,7 +4,6 @@ import * as path from 'path';
 
 import { codeHashOf, costingBuildId } from './costing-build';
 
-// The identifier a saved cost records of the code that worked it out (costing-build.ts).
 describe('codeHashOf: the code under a folder', () => {
   let root: string;
   const write = (name: string, text: string) => {
@@ -16,7 +15,9 @@ describe('codeHashOf: the code under a folder', () => {
     write('engine.ts', 'export const rate = 1;\n');
     write('costing/turning.ts', 'export const feed = 2;\n');
   });
-  afterEach(() => { fs.rmSync(root, { recursive: true, force: true }); });
+  afterEach(() => {
+    fs.rmSync(root, { recursive: true, force: true });
+  });
 
   it('is the same for the same code, and another for one changed line, a new file or a renamed one', () => {
     const before = codeHashOf(root);
@@ -27,7 +28,10 @@ describe('codeHashOf: the code under a folder', () => {
     write('costing/milling.ts', 'export const feed = 2;\n');
     const added = codeHashOf(root);
     expect(added).not.toBe(changed);
-    fs.renameSync(path.join(root, 'costing/milling.ts'), path.join(root, 'costing/boring.ts'));
+    fs.renameSync(
+      path.join(root, 'costing/milling.ts'),
+      path.join(root, 'costing/boring.ts'),
+    );
     expect(codeHashOf(root)).not.toBe(added);
   });
 
@@ -42,7 +46,7 @@ describe('codeHashOf: the code under a folder', () => {
 });
 
 describe('costingBuildId', () => {
-  it('names this process\'s costing code, the same each time it is asked', () => {
+  it("names this process's costing code, the same each time it is asked", () => {
     expect(costingBuildId()).toMatch(/^[0-9a-f]{16}$/);
     expect(costingBuildId()).toBe(costingBuildId());
   });

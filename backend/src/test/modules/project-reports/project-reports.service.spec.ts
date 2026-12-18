@@ -8,7 +8,6 @@ import type {
 
 type FakeClient = Record<string, unknown>;
 
-// A chainable stand-in for the PostgREST query builder: every builder call returns itself, and awaiting it gives an empty result.
 function fakeClient(): FakeClient {
   const result = { data: null, error: null };
   const builder: FakeClient = new Proxy(
@@ -29,8 +28,6 @@ const createDto = { project_id: ID, name: 'd' } as unknown as CreateBalloonDiagr
 const annotation = {} as unknown as DiagramAnnotationDto;
 
 describe('ProjectReportsService database client', () => {
-  // BUG-02 (QA 2026-12-03): every method passed the user's UUID to getClient(), so PostgREST got a UUID as its bearer token and
-  // answered 400 ("Expected 3 parts in JWT; got 1"). The service must use the request's own token.
   const calls: [string, (s: ProjectReportsService) => Promise<unknown>][] = [
     ['createBalloonDiagram', (s) => s.createBalloonDiagram(createDto, USER_ID)],
     ['getBalloonDiagrams', (s) => s.getBalloonDiagrams(ID, USER_ID)],
@@ -41,24 +38,27 @@ describe('ProjectReportsService database client', () => {
     ['generateCompleteReport', (s) => s.generateCompleteReport(ID, USER_ID)],
   ];
 
-  it.each(calls)('%s uses the request-scoped client, never the user id as a token', async (_name, call) => {
-    const db = {
-      getClient: jest.fn((): FakeClient => fakeClient()),
-      getUserClient: jest.fn((): FakeClient => fakeClient()),
-    };
-    const service = new ProjectReportsService(db as unknown as DatabaseService);
+  it.each(calls)(
+    '%s uses the request-scoped client, never the user id as a token',
+    async (_name, call) => {
+      const db = {
+        getClient: jest.fn((): FakeClient => fakeClient()),
+        getUserClient: jest.fn((): FakeClient => fakeClient()),
+      };
+      const service = new ProjectReportsService(db as unknown as DatabaseService);
 
-    // The empty fake result may make a method throw (e.g. "not found"); only which client it asked for matters here.
-    await call(service).catch(() => undefined);
+      await call(service).catch(() => undefined);
 
-    expect(db.getUserClient).toHaveBeenCalled();
-    expect(db.getClient).not.toHaveBeenCalled();
-  });
+      expect(db.getUserClient).toHaveBeenCalled();
+      expect(db.getClient).not.toHaveBeenCalled();
+    },
+  );
 });
 
 describe('ProjectReportsService.generateInspectionReport', () => {
-  // A builder whose awaited result depends on the table it was opened on.
-  function clientWith(results: Record<string, { data: unknown; error: null }>): FakeClient {
+  function clientWith(
+    results: Record<string, { data: unknown; error: null }>,
+  ): FakeClient {
     return {
       from: (table: string): FakeClient => {
         const result = results[table] ?? { data: null, error: null };
@@ -66,7 +66,8 @@ describe('ProjectReportsService.generateInspectionReport', () => {
           {},
           {
             get: (_t, prop): unknown => {
-              if (prop === 'then') return (resolve: (v: unknown) => unknown) => resolve(result);
+              if (prop === 'then')
+                return (resolve: (v: unknown) => unknown) => resolve(result);
               return () => builder;
             },
           },
@@ -94,7 +95,15 @@ describe('ProjectReportsService.generateInspectionReport', () => {
     expect(report.inspected_by).toBe('');
     expect(report.approved_by).toBe('');
     expect(report.part_name).toBe('Pump housing');
-    for (const field of ['company_name', 'part_number', 'drawing_no', 'revision', 'material', 'surface_treatment', 'raw_material'] as const) {
+    for (const field of [
+      'company_name',
+      'part_number',
+      'drawing_no',
+      'revision',
+      'material',
+      'surface_treatment',
+      'raw_material',
+    ] as const) {
       expect(report[field]).toBe('');
     }
   });
@@ -111,51 +120,84 @@ describe('ProjectReportsService.generateInspectionReport', () => {
         inspector: 'R. Iyer',
         approved_by_name: 'S. Rao',
         actual_end_date: '2026-12-02T10:00:00Z',
-        quality_inspection_results: [{ description: 'Flatness', result: 'fail', notes: 'Rework' }],
+        quality_inspection_results: [
+          { description: 'Flatness', result: 'fail', notes: 'Rework' },
+        ],
       },
     ]).generateInspectionReport(ID, USER_ID);
 
     expect(report.inspected_by).toBe('R. Iyer');
     expect(report.approved_by).toBe('S. Rao');
-    expect(report.inspection_date).toBe(new Date('2026-12-02T10:00:00Z').toLocaleDateString('en-GB'));
-    expect(report.inspection_details.map((d) => [d.description, d.measurements, d.specification, d.remarks])).toEqual([
+    expect(report.inspection_date).toBe(
+      new Date('2026-12-02T10:00:00Z').toLocaleDateString('en-GB'),
+    );
+    expect(
+      report.inspection_details.map((d) => [
+        d.description,
+        d.measurements,
+        d.specification,
+        d.remarks,
+      ]),
+    ).toEqual([
       ['Bore', [], '', 'OK'],
       ['Flatness', [], '', 'Rework'],
     ]);
   });
 
   it('prints no sample notes or section view on the complete report', async () => {
-    const complete = (await serviceWith([]).generateCompleteReport(ID, USER_ID)) as { balloon_drawing: { general_notes: string[]; section: string } };
+    const complete = (await serviceWith([]).generateCompleteReport(ID, USER_ID)) as {
+      balloon_drawing: { general_notes: string[]; section: string };
+    };
     expect(complete.balloon_drawing.general_notes).toEqual([]);
     expect(complete.balloon_drawing.section).toBe('');
   });
 });
 
 describe('ProjectReportsService project scoping', () => {
-  // The user client sees no project and no diagram: a caller outside the owner's scope. Writes are recorded.
   function foreignCaller() {
     const writes: string[] = [];
     const from = (table: string): FakeClient => {
-      const b: FakeClient = new Proxy({}, {
-        get: (_t, prop): unknown => {
-          if (prop === 'then') return (resolve: (v: unknown) => unknown) => resolve({ data: null, error: null });
-          if (prop === 'insert' || prop === 'update' || prop === 'delete') return () => { writes.push(`${table}.${String(prop)}`); return b; };
-          return () => b;
+      const b: FakeClient = new Proxy(
+        {},
+        {
+          get: (_t, prop): unknown => {
+            if (prop === 'then')
+              return (resolve: (v: unknown) => unknown) =>
+                resolve({ data: null, error: null });
+            if (prop === 'insert' || prop === 'update' || prop === 'delete')
+              return () => {
+                writes.push(`${table}.${String(prop)}`);
+                return b;
+              };
+            return () => b;
+          },
         },
-      });
+      );
       return b;
     };
-    const service = new ProjectReportsService({ getUserClient: () => ({ from }) } as unknown as DatabaseService);
+    const service = new ProjectReportsService({
+      getUserClient: () => ({ from }),
+    } as unknown as DatabaseService);
     return { service, writes };
   }
 
   it('answers not found and writes nothing for a project or diagram the caller cannot open', async () => {
     const { service, writes } = foreignCaller();
-    await expect(service.createBalloonDiagram(createDto, USER_ID)).rejects.toThrow('Project not found');
-    await expect(service.getBalloonDiagrams(ID, USER_ID)).rejects.toThrow('Project not found');
-    await expect(service.addAnnotation(ID, annotation, USER_ID)).rejects.toThrow('Balloon diagram not found');
-    await expect(service.updateAnnotation(ID, ID, annotation, USER_ID)).rejects.toThrow('Balloon diagram not found');
-    await expect(service.deleteAnnotation(ID, ID, USER_ID)).rejects.toThrow('Balloon diagram not found');
+    await expect(service.createBalloonDiagram(createDto, USER_ID)).rejects.toThrow(
+      'Project not found',
+    );
+    await expect(service.getBalloonDiagrams(ID, USER_ID)).rejects.toThrow(
+      'Project not found',
+    );
+    await expect(service.addAnnotation(ID, annotation, USER_ID)).rejects.toThrow(
+      'Balloon diagram not found',
+    );
+    await expect(service.updateAnnotation(ID, ID, annotation, USER_ID)).rejects.toThrow(
+      'Balloon diagram not found',
+    );
+    await expect(service.deleteAnnotation(ID, ID, USER_ID)).rejects.toThrow(
+      'Balloon diagram not found',
+    );
     expect(writes).toEqual([]);
   });
 });

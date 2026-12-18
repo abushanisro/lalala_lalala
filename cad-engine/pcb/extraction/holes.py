@@ -1,4 +1,3 @@
-"""Drilled holes grouped by finished diameter and plating, checked against the drill report."""
 from __future__ import annotations
 
 from collections import Counter
@@ -24,7 +23,6 @@ def group_holes(holes: list[Hole]) -> list[HoleGroup]:
 
 
 def compare_with_report(groups: list[HoleGroup], report: list[ReportedTool]) -> list[tuple[str, str]]:
-    """(severity, message) for each disagreement; a single info entry when everything matches."""
     findings: list[tuple[str, str]] = []
     unmatched = list(groups)
     for tool in report:

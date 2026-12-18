@@ -1,17 +1,11 @@
-/** What decides which of a project's BOMs is its main one. */
 export interface BomSummary {
   id: string;
   projectId: string;
   itemCount: number;
-  /** Whether the BOM holds an assembly item. */
   hasAssembly: boolean;
   createdAt: string;
 }
 
-/**
- * The BOM to open for a project: the one that holds its main assembly, else the one with the most items; of equal standing the earliest
- * created, then the lowest id, so the choice does not change when something is added elsewhere. Returns project id to BOM id. Pure.
- */
 export function pickMainBoms(boms: readonly BomSummary[]): Map<string, string> {
   const better = (a: BomSummary, b: BomSummary): boolean => {
     if (a.hasAssembly !== b.hasAssembly) return a.hasAssembly;

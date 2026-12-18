@@ -1,8 +1,3 @@
-"""
-Voids, combo voids, slide and lifter bundles and the parting line, on synthetic parts whose answers are known, plus the staged rules file against its source.
-
-Run: docker compose -f docker-compose.dev.yml --profile test run --rm tests pytest test/test_plastic_side_actions.py
-"""
 import json
 import math
 from pathlib import Path
@@ -39,7 +34,6 @@ def core(part, dims=(100, 60, 20)):
 
 
 def side_pocket(y0, y1=None, x0=50.0):
-    """A pocket cut into the +x face under an overhang (z 5..15 of a 20 mm block): the main halves cannot form it."""
     return box(100.0 - x0 + 1, (y1 or y0 + 10) - y0, 10, at=(x0, y0, 5))
 
 
@@ -51,7 +45,7 @@ class TestVoids:
         v = voids[0]
         assert v["accessible_direction"] == pytest.approx([1.0, 0.0, 0.0], abs=0.01)
         assert v["angle_to_pull_deg"] == pytest.approx(90.0, abs=0.5)
-        assert v["depth_mm"] == pytest.approx(50.0, abs=0.5)  # the pocket is cut from x=50 to the face at x=100
+        assert v["depth_mm"] == pytest.approx(50.0, abs=0.5)
         assert v["equivalent_diameter_mm"] > 10
         item = next(i for i in out["feature_graph"]["items"] if i["feature_type"] == "Void")
         assert item["attributes"]["reading"] == "side_action_reading_v1"
@@ -61,12 +55,11 @@ class TestVoids:
         items = core(cut(box(100, 60, 20), side_pocket(10, 30)))["feature_graph"]["items"]
         void = next(i for i in items if i["feature_type"] == "Void")
         cx, cy, cz = void["occurrences"][0]["centroid"]
-        # the pocket is on the +x side of the block (x 50..100), y 10..30, z 5..15; the block's centre is (50, 30, 10)
         assert cx > 0 and cy < 0 and abs(cz) < 6
         assert all("centroid" in o for i in items for o in i["occurrences"])
 
     def test_a_pocket_the_halves_can_form_is_not_a_void(self):
-        out = core(cut(box(100, 60, 20), box(30, 20, 10, at=(20, 20, 10))))  # open to +z: formed by the mold half
+        out = core(cut(box(100, 60, 20), box(30, 20, 10, at=(20, 20, 10))))
         assert out["side_actions"]["voids"] == []
 
     def test_a_plain_plate_with_holes_along_the_pull_has_no_side_actions(self):
@@ -79,7 +72,7 @@ class TestIsolatedUndercutFaces:
     def test_a_single_undercut_face_is_counted_apart_and_not_a_void(self, monkeypatch):
         from injection_molding.recognition import side_actions
 
-        monkeypatch.setattr(side_actions, "MIN_VOID_FACES", 99)  # every cluster is now "too small to be a cavity"
+        monkeypatch.setattr(side_actions, "MIN_VOID_FACES", 99)
         out = core(cut(box(100, 60, 20), side_pocket(10, 30)))
         assert out["side_actions"]["voids"] == []
         iso = out["feature_graph"]["isolated_undercut_faces"]
@@ -112,9 +105,9 @@ class TestBundles:
         assert len(sa["bundles"]) == 1
         b = sa["bundles"][0]
         assert b["count"] == 2 and b["feature_type"] in ("SlideBundle", "LifterBundle")
-        assert b["width_mm"] == pytest.approx(30.0, abs=1.0)  # across the parting plane: y 5..35
-        assert b["slide_alternative"] is True  # square to the pull, so a lifter could serve it and so could a slide: not decided here
-        assert b["size_class"] == "small"  # 30 mm is under the 76.2 mm threshold
+        assert b["width_mm"] == pytest.approx(30.0, abs=1.0)
+        assert b["slide_alternative"] is True
+        assert b["size_class"] == "small"
 
     def test_pockets_further_apart_than_the_pitch_are_separate_bundles(self):
         gap = staged_rules()["maxGCDPitch"]
@@ -124,7 +117,7 @@ class TestBundles:
         assert len(sa["voids"]) == 2 and len(sa["bundles"]) == 2
 
     def test_an_oblique_hole_is_reported_unbundled_not_forced_into_a_bundle(self):
-        axis = (math.cos(math.radians(50)), 0.0, math.sin(math.radians(50)))  # 50 deg from the pull: outside both epsilons
+        axis = (math.cos(math.radians(50)), 0.0, math.sin(math.radians(50)))
         part = cut(box(100, 60, 20), cyl((50 - 20 * axis[0], 30, 10 - 20 * axis[2]), axis, 2.0, 60))
         sa = core(part)["side_actions"]
         assert sa["bundles"] == []
@@ -133,7 +126,6 @@ class TestBundles:
 
 class TestComboVoid:
     def test_a_side_pocket_with_a_side_hole_beside_it_is_one_combo_replacing_both(self):
-        # the hole runs along x through the wall beside the pocket, within the pitch
         part = cut(box(100, 60, 20), side_pocket(10, 20), cyl((50, 35, 10), (1, 0, 0), 2.0, 60))
         out = core(part)
         sa = out["side_actions"]
@@ -141,7 +133,7 @@ class TestComboVoid:
         assert len(sa["combo_voids"][0]["member_ids"]) == 2
         graph_types = [i["feature_type"] for i in out["feature_graph"]["items"]]
         assert graph_types.count("ComboVoid") == 1
-        assert "Void" not in graph_types  # the members are replaced by the combo, not counted twice
+        assert "Void" not in graph_types
         assert not [i for i in out["feature_graph"]["items"] if i["feature_type"] == "SimpleHole"]
 
 

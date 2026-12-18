@@ -1,7 +1,12 @@
 import { Module } from '@nestjs/common';
 
 import {
-  DrawingReadingsController, IntakeAnswersController, IntakeBriefsController, IntakePicksController, IntakePlansController, IntakeProcessOptionsController,
+  DrawingReadingsController,
+  IntakeAnswersController,
+  IntakeBriefsController,
+  IntakePicksController,
+  IntakePlansController,
+  IntakeProcessOptionsController,
   IntakeTitlesController,
 } from './drawing-readings.controller';
 import { PartDrawingReadService } from './part-drawing-read.service';
@@ -22,15 +27,37 @@ import { ProcessesModule } from '../processes/processes.module';
 import { RawMaterialsModule } from '../raw-materials/raw-materials.module';
 import { VendorsModule } from '../vendors/vendors.module';
 
-/**
- * AiBudgetService comes from the global AiModule; the organization guard reads memberships through DatabaseModule. The five Master
- * Data modules are what "Ask" and the planner look things up in (intake-tools.ts).
- */
 @Module({
-  imports: [DatabaseModule, RawMaterialsModule, MHRModule, VendorsModule, ProcessesModule, CalculatorsModule, BOMsModule, BOMItemsModule, DfmModule],
-  controllers: [DrawingReadingsController, IntakeAnswersController, IntakeBriefsController, IntakePicksController, IntakePlansController, IntakeProcessOptionsController, IntakeTitlesController],
-  providers: [DrawingReadingsService, PartDrawingReadService, IntakeAnswersService, IntakeBriefsService, IntakePicksService, IntakePlansService, IntakeProcessOptionsService, IntakeTitlesService],
-  // The drawings a CAD pack holds are read by the same reader (modules/cad-uploads).
+  imports: [
+    DatabaseModule,
+    RawMaterialsModule,
+    MHRModule,
+    VendorsModule,
+    ProcessesModule,
+    CalculatorsModule,
+    BOMsModule,
+    BOMItemsModule,
+    DfmModule,
+  ],
+  controllers: [
+    DrawingReadingsController,
+    IntakeAnswersController,
+    IntakeBriefsController,
+    IntakePicksController,
+    IntakePlansController,
+    IntakeProcessOptionsController,
+    IntakeTitlesController,
+  ],
+  providers: [
+    DrawingReadingsService,
+    PartDrawingReadService,
+    IntakeAnswersService,
+    IntakeBriefsService,
+    IntakePicksService,
+    IntakePlansService,
+    IntakeProcessOptionsService,
+    IntakeTitlesService,
+  ],
   exports: [DrawingReadingsService],
 })
 export class DrawingReadingsModule {}

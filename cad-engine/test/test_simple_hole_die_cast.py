@@ -15,12 +15,6 @@ def _box():
 
 
 def _stepped_tool(cx, cy, cz, steps):
-    """steps: [(radius, depth), ...] widest/shallowest first -- same proven
-    construction as test_multistep_holes.py's _make_3step_tool: every cylinder
-    shares the SAME axis origin and direction, only height/radius differ, then
-    fused -- not cut individually at different start points (which gives each
-    face a different reported Location() and fails the real coaxial-centroid
-    tolerance detect_multistep_holes uses)."""
     axis = gp_Ax2(gp_Pnt(cx, cy, cz), gp_Dir(0, 0, -1))
     tool = BRepPrimAPI_MakeCylinder(axis, steps[0][0], steps[0][1]).Shape()
     for radius, depth in steps[1:]:
@@ -41,13 +35,10 @@ def test_three_coaxial_decreasing_diameters_is_one_multistep_hole():
     assert occ["monotonic"] is True
     assert occ["max_diameter_mm"] == pytest.approx(10.0, abs=0.1)
     assert occ["min_diameter_mm"] == pytest.approx(3.0, abs=0.1)
-    # No simple holes left over once claimed by the multistep group.
     assert result["simple_hole_count"] == 0
 
 
 def test_two_coaxial_cylinders_is_one_stepped_hole():
-    # A counterbore: Ø10 x 10 then Ø6 to 20. One hole with two steps, as the shared hole recogniser reads it for every die- and
-    # mold-formed part (forging, powder metal, molding); it was two separate holes here when casting had a bore collector of its own.
     box = _box()
     tool = _stepped_tool(30.0, 25.0, 40.0, [(5.0, 10.0), (3.0, 20.0)])
     shape = BRepAlgoAPI_Cut(box, tool).Shape()
@@ -62,8 +53,6 @@ def test_two_coaxial_cylinders_is_one_stepped_hole():
 
 def test_blind_hole_exceeding_generic_ld_ceiling_is_flagged():
     box = _box()
-    # A single blind hole: radius 1.2mm, depth 8mm -> L/D ~ 6.67, exceeds the
-    # real generic ceiling (2.00, memory/Die Casting/Lookup/tblDTCLimits.csv).
     axis = gp_Ax2(gp_Pnt(30.0, 25.0, 40.0), gp_Dir(0, 0, -1))
     cutter = BRepPrimAPI_MakeCylinder(axis, 1.2, 8.0).Shape()
     shape = BRepAlgoAPI_Cut(box, cutter).Shape()
@@ -78,7 +67,6 @@ def test_blind_hole_exceeding_generic_ld_ceiling_is_flagged():
 
 
 def test_a_cross_hole_across_the_pull_is_a_hole():
-    # Ø5 through the box along X, across the pull (Z): the old bore collector kept only holes about the setup axis.
     cutter = BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(-1.0, 25.0, 20.0), gp_Dir(1, 0, 0)), 2.5, 62.0).Shape()
     shape = BRepAlgoAPI_Cut(_box(), cutter).Shape()
     result = detect_holes(shape, part_bounding_box(shape), primary_setup_axis=[0.0, 0.0, 1.0])
@@ -90,7 +78,6 @@ def test_a_cross_hole_across_the_pull_is_a_hole():
 
 
 def test_a_rounded_corner_is_no_hole():
-    # A box whose vertical edge is filleted R3: a quarter of a cylinder, an arc, not a hole.
     from OCC.Core.BRepFilletAPI import BRepFilletAPI_MakeFillet
     from OCC.Core.TopExp import TopExp_Explorer
     from OCC.Core.TopAbs import TopAbs_EDGE

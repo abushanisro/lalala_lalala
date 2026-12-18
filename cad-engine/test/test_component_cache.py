@@ -1,4 +1,3 @@
-"""ComponentFeatureCache: LRU in memory, files on disk that survive a restart, keyed by the analyzer's own source."""
 import json
 import time
 
@@ -10,7 +9,7 @@ def test_a_value_survives_a_restart_through_the_disk_file(tmp_path):
     first = ComponentFeatureCache(tmp_path)
     key = first.key("abc123")
     first.put(key, {"blank": 1})
-    assert ComponentFeatureCache(tmp_path).get(key) == {"blank": 1}  # new instance = empty memory
+    assert ComponentFeatureCache(tmp_path).get(key) == {"blank": 1}
 
 
 def test_memory_keeps_only_the_most_recently_used_entries(tmp_path, monkeypatch):
@@ -18,10 +17,10 @@ def test_memory_keeps_only_the_most_recently_used_entries(tmp_path, monkeypatch)
     cache = ComponentFeatureCache(tmp_path)
     cache.put("a", 1)
     cache.put("b", 2)
-    cache.get("a")  # a is now newer than b
+    cache.get("a")
     cache.put("c", 3)
     assert list(cache._memory) == ["a", "c"]
-    assert cache.get("b") == 2  # evicted from memory, still on disk
+    assert cache.get("b") == 2
 
 
 def test_an_expired_disk_entry_is_a_miss_and_is_removed(tmp_path, monkeypatch):

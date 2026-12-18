@@ -15,15 +15,25 @@ const upstreamCall = () => {
   return { url: url instanceof URL ? url.href : url, init: init ?? {} };
 };
 
-const call = (handler: typeof GET, path: string[], init: { method?: string; headers?: Record<string, string>; body?: string } = {}) =>
-  handler(new NextRequest(`${APP}/api/v1/${path.join('/')}`, init), { params: Promise.resolve({ path }) });
+const call = (
+  handler: typeof GET,
+  path: string[],
+  init: { method?: string; headers?: Record<string, string>; body?: string } = {},
+) =>
+  handler(new NextRequest(`${APP}/api/v1/${path.join('/')}`, init), {
+    params: Promise.resolve({ path }),
+  });
 
 beforeEach(() => {
   vi.stubEnv('APP_BASE_URL', APP);
   vi.stubEnv('API_URL', 'http://api.internal:4000/api/v1');
   vi.stubGlobal('fetch', upstream);
   sessionAccessToken.mockResolvedValue('server-token');
-  upstream.mockReset().mockResolvedValue(new Response('{"data":[]}', { headers: { 'content-type': 'application/json' } }));
+  upstream
+    .mockReset()
+    .mockResolvedValue(
+      new Response('{"data":[]}', { headers: { 'content-type': 'application/json' } }),
+    );
 });
 
 afterEach(() => {
@@ -50,14 +60,25 @@ describe('/api/v1/[...path]', () => {
   });
 
   it('refuses a POST from another origin, or with none, before reading the session', async () => {
-    expect((await call(POST, ['projects'], { method: 'POST', headers: { origin: 'https://evil.example' } })).status).toBe(403);
+    expect(
+      (
+        await call(POST, ['projects'], {
+          method: 'POST',
+          headers: { origin: 'https://evil.example' },
+        })
+      ).status,
+    ).toBe(403);
     expect((await call(POST, ['projects'], { method: 'POST' })).status).toBe(403);
     expect(sessionAccessToken).not.toHaveBeenCalled();
     expect(upstream).not.toHaveBeenCalled();
   });
 
   it('forwards a POST from the app origin', async () => {
-    const res = await call(POST, ['projects'], { method: 'POST', headers: { origin: APP }, body: '{"name":"x"}' });
+    const res = await call(POST, ['projects'], {
+      method: 'POST',
+      headers: { origin: APP },
+      body: '{"name":"x"}',
+    });
     expect(res.status).toBe(200);
     expect(upstreamCall().init.method).toBe('POST');
   });

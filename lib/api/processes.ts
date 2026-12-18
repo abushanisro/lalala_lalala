@@ -1,13 +1,4 @@
-/**
- * Processes API
- * Manufacturing processes with reference tables
- */
-
 import { apiClient } from './client';
-
-// ========================================
-// TYPES
-// ========================================
 
 export type Process = {
   id: string;
@@ -54,7 +45,6 @@ export type TableRow = {
   updatedAt: string;
 };
 
-// Request Types
 export type CreateProcessData = {
   processName: string;
   processCategory: string;
@@ -93,7 +83,6 @@ export type BulkUpdateTableRowsData = {
   }>;
 };
 
-// Query Types
 export type ProcessQuery = {
   category?: string;
   search?: string;
@@ -102,7 +91,6 @@ export type ProcessQuery = {
   limit?: number;
 };
 
-// Response Types
 export type ProcessListResponse = {
   processes: Process[];
   count: number;
@@ -110,12 +98,7 @@ export type ProcessListResponse = {
   limit: number;
 };
 
-// ========================================
-// API CLIENT
-// ========================================
-
 export const processesApi = {
-  // Process CRUD
   getAll: async (query?: ProcessQuery): Promise<ProcessListResponse> => {
     const params = new URLSearchParams();
     if (query?.category) params.append('category', query.category);
@@ -146,7 +129,6 @@ export const processesApi = {
     return apiClient.delete(`/processes/${id}`);
   },
 
-  // Reference Tables
   getReferenceTables: async (processId: string): Promise<ReferenceTable[]> => {
     return apiClient.get<ReferenceTable[]>(`/processes/${processId}/reference-tables`);
   },
@@ -155,16 +137,14 @@ export const processesApi = {
     return apiClient.get<ReferenceTable>(`/processes/reference-tables/${tableId}`);
   },
 
-  // Live sm_lookup_* cost-engine table, by name — used by a calculator
-  // popup's "eye" button (any lookup-backed input) to show the real table a
-  // value came from. Same shape as a ReferenceTable (columnDefinitions/rows)
-  // so callers reuse the identical viewer UI, not a second rendering path.
-  // A machining reference table a machining calculator field reads
-  // (machining_reference_data, flattened server-side). outputColumn = the
-  // field's source column, returned last (the viewer's selectable value).
-  getMachiningLookupTableByName: async (table: string, outputColumn?: string): Promise<ReferenceTable> => {
+  getMachiningLookupTableByName: async (
+    table: string,
+    outputColumn?: string,
+  ): Promise<ReferenceTable> => {
     const q = outputColumn ? `?outputColumn=${encodeURIComponent(outputColumn)}` : '';
-    return apiClient.get<ReferenceTable>(`/processes/machining-lookup-tables/by-name/${encodeURIComponent(table)}${q}`);
+    return apiClient.get<ReferenceTable>(
+      `/processes/machining-lookup-tables/by-name/${encodeURIComponent(table)}${q}`,
+    );
   },
 
   getDeslagAllowanceTable: async (): Promise<ReferenceTable> => {
@@ -179,21 +159,33 @@ export const processesApi = {
     return apiClient.get<ReferenceTable>('/processes/waterjet-machines-table');
   },
 
-  /** A reference-data domain's staged variables (memory/<domain>), for a calculator input read from one. */
   getDomainVariables: async (domain: string) =>
-    apiClient.get<{ variables: { key: string; category: string | null; value: string | null; unitType: string | null; notes: string | null }[] }>(
-      `/processes/variables?${new URLSearchParams({ domain }).toString()}`,
-    ),
+    apiClient.get<{
+      variables: {
+        key: string;
+        category: string | null;
+        value: string | null;
+        unitType: string | null;
+        notes: string | null;
+      }[];
+    }>(`/processes/variables?${new URLSearchParams({ domain }).toString()}`),
 
-  /** One staged lookup table of a reference-data domain. */
   getReferenceLookup: async (domain: string, key: string) =>
     apiClient.get<{ key: string; columns: string[]; rows: Record<string, unknown>[] }>(
       `/processes/reference-lookup?${new URLSearchParams({ domain, key }).toString()}`,
     ),
 
-  /** The machine (HR Rates) or material (Raw Materials) record a calculator input was read from, among its peers, the record's row matched. */
-  getRecordSourceTable: async (kind: 'machine' | 'material', id: string, column: string) =>
-    apiClient.get<{ tableName: string; columnDefinitions: { name: string; label: string; unit?: string }[]; rows: Record<string, unknown>[]; matchedRowKeys: Record<string, unknown> }>(
+  getRecordSourceTable: async (
+    kind: 'machine' | 'material',
+    id: string,
+    column: string,
+  ) =>
+    apiClient.get<{
+      tableName: string;
+      columnDefinitions: { name: string; label: string; unit?: string }[];
+      rows: Record<string, unknown>[];
+      matchedRowKeys: Record<string, unknown>;
+    }>(
       kind === 'machine'
         ? `/processes/source-tables/machine/${encodeURIComponent(id)}?${new URLSearchParams({ column }).toString()}`
         : `/processes/source-tables/material/${encodeURIComponent(id)}?${new URLSearchParams({ column }).toString()}`,
@@ -203,30 +195,42 @@ export const processesApi = {
     return apiClient.get<ReferenceTable>('/processes/stroke-rate-factor-table');
   },
 
-  /** Every press brake of the machine library with its bend cycle time (the Press Brake calculator's time per stroke for that machine). */
-  getPressBrakeMachinesTable: async (): Promise<ReferenceTable> => apiClient.get<ReferenceTable>('/processes/press-brake-machines-table'),
+  getPressBrakeMachinesTable: async (): Promise<ReferenceTable> =>
+    apiClient.get<ReferenceTable>('/processes/press-brake-machines-table'),
 
   getSmLookupTableByName: async (table: string): Promise<ReferenceTable> => {
-    return apiClient.get<ReferenceTable>(`/processes/sm-lookup-tables/by-name/${encodeURIComponent(table)}`);
+    return apiClient.get<ReferenceTable>(
+      `/processes/sm-lookup-tables/by-name/${encodeURIComponent(table)}`,
+    );
   },
 
-  createReferenceTable: async (data: CreateReferenceTableData): Promise<ReferenceTable> => {
+  createReferenceTable: async (
+    data: CreateReferenceTableData,
+  ): Promise<ReferenceTable> => {
     const { processId, ...tableData } = data;
-    return apiClient.post<ReferenceTable>(`/processes/${processId}/reference-tables`, tableData);
+    return apiClient.post<ReferenceTable>(
+      `/processes/${processId}/reference-tables`,
+      tableData,
+    );
   },
 
   deleteReferenceTable: async (tableId: string): Promise<void> => {
     return apiClient.delete(`/processes/reference-tables/${tableId}`);
   },
 
-  // Table Rows
   createTableRow: async (data: CreateTableRowData): Promise<TableRow> => {
     const { tableId, ...rowData } = data;
-    return apiClient.post<TableRow>(`/processes/reference-tables/${tableId}/rows`, rowData);
+    return apiClient.post<TableRow>(
+      `/processes/reference-tables/${tableId}/rows`,
+      rowData,
+    );
   },
 
   bulkUpdateTableRows: async (data: BulkUpdateTableRowsData): Promise<TableRow[]> => {
     const { tableId, ...bulkData } = data;
-    return apiClient.post<TableRow[]>(`/processes/reference-tables/${tableId}/row-batches`, bulkData);
+    return apiClient.post<TableRow[]>(
+      `/processes/reference-tables/${tableId}/row-batches`,
+      bulkData,
+    );
   },
 };

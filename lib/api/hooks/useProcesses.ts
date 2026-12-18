@@ -3,10 +3,6 @@ import { apiClient } from '../client';
 import { useAuth } from '@/lib/providers/auth';
 import { toast } from 'sonner';
 
-// ============================================================================
-// TYPES
-// ============================================================================
-
 export interface Process {
   id: string;
   processName: string;
@@ -106,27 +102,21 @@ export interface BulkUpdateTableRowsData {
   }>;
 }
 
-// ============================================================================
-// QUERY HOOKS
-// ============================================================================
-
 export function useProcesses(params?: QueryProcessesParams) {
   const { user, loading: authLoading } = useAuth();
 
   return useQuery({
     queryKey: ['processes', 'list', params],
     queryFn: async () => {
-      const response = await apiClient.get<ProcessListResponse>('/processes', { ...(params !== undefined ? { params } : {}) });
+      const response = await apiClient.get<ProcessListResponse>('/processes', {
+        ...(params !== undefined ? { params } : {}),
+      });
       return response;
     },
     enabled: !authLoading && !!user,
-    staleTime: 1000 * 60 * 5, // 5 minutes
+    staleTime: 1000 * 60 * 5,
   });
 }
-
-// ============================================================================
-// MUTATION HOOKS
-// ============================================================================
 
 export function useCreateProcess() {
   const queryClient = useQueryClient();
@@ -146,10 +136,6 @@ export function useCreateProcess() {
   });
 }
 
-// ============================================================================
-// REFERENCE TABLE QUERY HOOKS
-// ============================================================================
-
 export function useReferenceTables(processId: string | undefined) {
   const { user, loading: authLoading } = useAuth();
 
@@ -157,21 +143,16 @@ export function useReferenceTables(processId: string | undefined) {
     queryKey: ['processes', processId, 'reference-tables'],
     queryFn: async () => {
       if (!processId) throw new Error('Process ID is required');
-      const response = await apiClient.get<ReferenceTable[]>(`/processes/${processId}/reference-tables`);
+      const response = await apiClient.get<ReferenceTable[]>(
+        `/processes/${processId}/reference-tables`,
+      );
       return response;
     },
     enabled: !authLoading && !!user && !!processId,
-    staleTime: 1000 * 60 * 2, // 2 minutes
+    staleTime: 1000 * 60 * 2,
   });
 }
 
-// Live bridge to the real sm_lookup_* cost-engine tables for a process route
-// (see backend's sm-lookup-bridge.config.ts) — a SEPARATE data source from
-// process_reference_tables, merged into the same dialog on the frontend so
-// admins see and can correct the tables the cost engine actually uses, not
-// just user-managed custom ones. Editable per-row (see
-// useUpdateSmLookupRow) — adding/deleting rows or whole tables is
-// intentionally not exposed here.
 export function useSmLookupTables(group: string | undefined, route: string | undefined) {
   const { user, loading: authLoading } = useAuth();
 
@@ -189,17 +170,23 @@ export function useSmLookupTables(group: string | undefined, route: string | und
   });
 }
 
-// Updates one row of a real sm_lookup_* table by its real DB id. `table` is
-// the real table name (e.g. "sm_lookup_waterjet_cut"), parsed from the live
-// entry's synthetic table id (`live:<tableName>`) — see handleSaveTable in
-// process/page.tsx. The backend re-validates `table` against the same
-// allowlist regardless of what the client sends.
 export function useUpdateSmLookupRow() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: async ({ table, rowId, updates }: { table: string; rowId: string; updates: Record<string, unknown> }) => {
-      const response = await apiClient.put<TableRow>(`/processes/sm-lookup-table-rows/${table}/${rowId}`, updates);
+    mutationFn: async ({
+      table,
+      rowId,
+      updates,
+    }: {
+      table: string;
+      rowId: string;
+      updates: Record<string, unknown>;
+    }) => {
+      const response = await apiClient.put<TableRow>(
+        `/processes/sm-lookup-table-rows/${table}/${rowId}`,
+        updates,
+      );
       return response;
     },
     onSuccess: () => {
@@ -208,11 +195,6 @@ export function useUpdateSmLookupRow() {
   });
 }
 
-// Domain reference-data variables (sm_reference_data / im_reference_data /
-// machining_reference_data — backend migrations 479, 636, and 638) — the
-// licensed Digital Factory reference dataset's named engineering constants,
-// rate-profile settings, and tool-material properties, surfaced as one
-// flat, searchable, domain-wide list.
 export interface DomainVariable {
   id: number;
   category: string;
@@ -231,16 +213,16 @@ export interface DomainVariablesResponse {
   variables: DomainVariable[];
 }
 
-/** A reference-data domain key (backend processes/reference-domains.ts; the
- *  list itself comes from GET /processes/reference-domains). */
 export type ReferenceDomain = string;
 
-/** Every reference-data domain, from the backend manifest of memory/ folders. */
 export function useReferenceDomains() {
   const { user, loading: authLoading } = useAuth();
   return useQuery({
     queryKey: ['processes', 'reference-domains'],
-    queryFn: () => apiClient.get<Array<{ key: string; label: string }>>('/processes/reference-domains'),
+    queryFn: () =>
+      apiClient.get<Array<{ key: string; label: string }>>(
+        '/processes/reference-domains',
+      ),
     enabled: !authLoading && !!user,
     staleTime: 1000 * 60 * 60,
   });
@@ -253,14 +235,14 @@ export interface ReferenceLookupResponse {
   rows: Record<string, unknown>[];
 }
 
-/** One staged lookup table of a reference-data domain (null key = disabled). */
 export function useReferenceLookup(domain: ReferenceDomain, key: string | null) {
   const { user, loading: authLoading } = useAuth();
   return useQuery({
     queryKey: ['processes', 'reference-lookup', domain, key],
-    queryFn: () => apiClient.get<ReferenceLookupResponse>(
-      `/processes/reference-lookup?${new URLSearchParams({ domain, key: key ?? '' }).toString()}`,
-    ),
+    queryFn: () =>
+      apiClient.get<ReferenceLookupResponse>(
+        `/processes/reference-lookup?${new URLSearchParams({ domain, key: key ?? '' }).toString()}`,
+      ),
     enabled: !authLoading && !!user && !!key,
     staleTime: 1000 * 60 * 5,
   });
@@ -295,14 +277,15 @@ export function useBulkUpdateTableRows() {
     mutationFn: async (data: BulkUpdateTableRowsData) => {
       const response = await apiClient.post<TableRow[]>(
         `/processes/reference-tables/${data.tableId}/row-batches`,
-        data
+        data,
       );
       return response;
     },
     onSuccess: (_, variables) => {
-      // Invalidate both cache patterns to ensure data refresh
-      queryClient.invalidateQueries({ queryKey: ['reference-tables', variables.tableId] });
-      queryClient.invalidateQueries({ queryKey: ['processes'] }); // This will catch all process-related queries
+      queryClient.invalidateQueries({
+        queryKey: ['reference-tables', variables.tableId],
+      });
+      queryClient.invalidateQueries({ queryKey: ['processes'] });
       toast.success('Table rows updated successfully');
     },
     onError: (error: any) => {
@@ -310,7 +293,3 @@ export function useBulkUpdateTableRows() {
     },
   });
 }
-
-// ============================================================================
-// VENDOR PROCESS CAPABILITIES (OEM-Standard Sourcing)
-// ============================================================================

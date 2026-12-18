@@ -1,8 +1,11 @@
 import { ApiProperty } from '@nestjs/swagger';
 
-/** A figure with how it was found and where: what the HR Rates "how this rate is worked out" view shows beside each input. */
 export class SourcedDto {
-  @ApiProperty({ nullable: true, description: 'listed (read on a price page), derived or estimate' }) basis: string | null;
+  @ApiProperty({
+    nullable: true,
+    description: 'listed (read on a price page), derived or estimate',
+  })
+  basis: string | null;
   @ApiProperty({ nullable: true }) source: string | null;
   @ApiProperty({ nullable: true, description: 'YYYY-MM-DD' }) asOf: string | null;
 }
@@ -15,9 +18,18 @@ export class RateBasisMachineDto {
   @ApiProperty() location: string;
   @ApiProperty({ nullable: true }) wageGrade: string | null;
   @ApiProperty({ nullable: true }) operators: number | null;
-  @ApiProperty({ nullable: true, description: 'The reference list price, USD' }) referencePriceUsd: number | null;
-  @ApiProperty({ description: 'Years the machine is written off over (10 where the reference gives none)' }) lifeYears: number;
-  @ApiProperty({ nullable: true, description: 'Length x width, m2; null where the reference gives no size' }) footprintM2: number | null;
+  @ApiProperty({ nullable: true, description: 'The reference list price, USD' })
+  referencePriceUsd: number | null;
+  @ApiProperty({
+    description:
+      'Years the machine is written off over (10 where the reference gives none)',
+  })
+  lifeYears: number;
+  @ApiProperty({
+    nullable: true,
+    description: 'Length x width, m2; null where the reference gives no size',
+  })
+  footprintM2: number | null;
   @ApiProperty({ nullable: true }) ratedPowerKw: number | null;
 }
 
@@ -42,10 +54,18 @@ export class RateBasisParametersDto extends SourcedDto {
   @ApiProperty() installationPct: number;
   @ApiProperty() importLandedPct: number;
   @ApiProperty() salvagePct: number;
-  @ApiProperty({ description: 'Machine hours a year: the class\'s own where it has them, else the location\'s' }) productiveHours: number;
+  @ApiProperty({
+    description:
+      "Machine hours a year: the class's own where it has them, else the location's",
+  })
+  productiveHours: number;
   @ApiProperty() shopOverheadPct: number;
   @ApiProperty() spaceAllowance: number;
-  @ApiProperty({ description: 'Units of the location\'s currency in a US dollar when the inputs were researched' }) baseFx: number;
+  @ApiProperty({
+    description:
+      "Units of the location's currency in a US dollar when the inputs were researched",
+  })
+  baseFx: number;
 }
 
 export class RateBasisClassDto extends SourcedDto {
@@ -62,9 +82,23 @@ export class RateBasisClassDto extends SourcedDto {
   @ApiProperty() energyInRate: boolean;
   @ApiProperty({ nullable: true }) footprintM2: number | null;
   @ApiProperty({ nullable: true }) labourGrade: number | null;
-  @ApiProperty({ description: 'How a machine is placed in the class: rank (its place among the machines by reference price) or price (where its reference price lies between the cheapest, the middle and the dearest machine, on a ratio scale)', enum: ['rank', 'price'] }) placement: 'rank' | 'price';
-  @ApiProperty({ description: 'Machines of the class (same location and process group) the place is taken among' }) machinesInClass: number;
-  @ApiProperty({ nullable: true, description: 'This machine\'s place among them by reference price: 0 the cheapest, 1 the dearest; null for one machine or no price' }) placeInClass: number | null;
+  @ApiProperty({
+    description:
+      'How a machine is placed in the class: rank (its place among the machines by reference price) or price (where its reference price lies between the cheapest, the middle and the dearest machine, on a ratio scale)',
+    enum: ['rank', 'price'],
+  })
+  placement: 'rank' | 'price';
+  @ApiProperty({
+    description:
+      'Machines of the class (same location and process group) the place is taken among',
+  })
+  machinesInClass: number;
+  @ApiProperty({
+    nullable: true,
+    description:
+      "This machine's place among them by reference price: 0 the cheapest, 1 the dearest; null for one machine or no price",
+  })
+  placeInClass: number | null;
 }
 
 export class RateBasisRateDto {
@@ -74,9 +108,15 @@ export class RateBasisRateDto {
   @ApiProperty() indirectRate: number;
   @ApiProperty() machineRate: number;
   @ApiProperty({ nullable: true }) labourRate: number | null;
-  @ApiProperty({ type: 'object', additionalProperties: { type: 'number' } }) components: Record<string, number>;
+  @ApiProperty({ type: 'object', additionalProperties: { type: 'number' } })
+  components: Record<string, number>;
   @ApiProperty({ nullable: true }) computedAt: string | null;
-  @ApiProperty({ nullable: true, description: 'Units of the currency in a US dollar the stored dollar figures were worked out at' }) localPerUsd: number | null;
+  @ApiProperty({
+    nullable: true,
+    description:
+      'Units of the currency in a US dollar the stored dollar figures were worked out at',
+  })
+  localPerUsd: number | null;
 }
 
 export class RateBasisLabourDto extends SourcedDto {
@@ -84,7 +124,8 @@ export class RateBasisLabourDto extends SourcedDto {
   @ApiProperty() role: string;
   @ApiProperty() grossPerMonth: number;
   @ApiProperty() burdenPct: number;
-  @ApiProperty({ description: 'Hours a year the pay is spread over' }) hoursPerYear: number;
+  @ApiProperty({ description: 'Hours a year the pay is spread over' })
+  hoursPerYear: number;
   @ApiProperty() ratePerHour: number;
 }
 
@@ -92,17 +133,24 @@ export class RateBasisMarketDto extends SourcedDto {
   @ApiProperty() rateLow: number;
   @ApiProperty() rateTypical: number;
   @ApiProperty() rateHigh: number;
-  @ApiProperty({ description: 'The margin a job shop\'s price carries over its cost, percent' }) marginPct: number;
+  @ApiProperty({
+    description: "The margin a job shop's price carries over its cost, percent",
+  })
+  marginPct: number;
 }
 
-/** Everything a machine's hour rate in a region is worked out from. `rated` false: the machine is not rated by region and has its stored rate. */
 export class MachineRateBasisDto {
   @ApiProperty() rated: boolean;
   @ApiProperty({ type: RateBasisMachineDto }) machine: RateBasisMachineDto;
-  @ApiProperty({ type: RateBasisRegionDto, nullable: true }) region: RateBasisRegionDto | null;
-  @ApiProperty({ type: RateBasisParametersDto, nullable: true }) parameters: RateBasisParametersDto | null;
-  @ApiProperty({ type: RateBasisClassDto, nullable: true }) classEconomics: RateBasisClassDto | null;
+  @ApiProperty({ type: RateBasisRegionDto, nullable: true })
+  region: RateBasisRegionDto | null;
+  @ApiProperty({ type: RateBasisParametersDto, nullable: true })
+  parameters: RateBasisParametersDto | null;
+  @ApiProperty({ type: RateBasisClassDto, nullable: true })
+  classEconomics: RateBasisClassDto | null;
   @ApiProperty({ type: RateBasisRateDto, nullable: true }) rate: RateBasisRateDto | null;
-  @ApiProperty({ type: RateBasisLabourDto, nullable: true }) labour: RateBasisLabourDto | null;
-  @ApiProperty({ type: RateBasisMarketDto, nullable: true }) market: RateBasisMarketDto | null;
+  @ApiProperty({ type: RateBasisLabourDto, nullable: true })
+  labour: RateBasisLabourDto | null;
+  @ApiProperty({ type: RateBasisMarketDto, nullable: true })
+  market: RateBasisMarketDto | null;
 }

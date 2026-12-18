@@ -1,33 +1,31 @@
-import { domainFieldToRow, type DomainCalculatorSpec, type DomainSpecCalculator } from './domain-calculator-spec';
+import {
+  domainFieldToRow,
+  type DomainCalculatorSpec,
+  type DomainSpecCalculator,
+} from './domain-calculator-spec';
 
 export interface DomainMigrationText {
   number: number;
   title: string;
-  /** The generator script and spec paths, for the header. */
   generator: string;
   specPath: string;
   rootCause: string;
 }
 
-/**
- * The first migration whose links also mark the catalog row active. process_calculator_mappings.is_active means "a calculator is wired", and the
- * Process dialog and the process catalog read only active rows: a row linked but left inactive has a calculator nobody can open. The migrations
- * before this one linked without activating; they are applied and never change, and migration 1056 activates the rows they linked. A row with no
- * machine class stays inactive (chk_machine_class_required): the dialog finds a calculator by machine class.
- */
 export const ACTIVATES_LINKED_MAPPINGS_FROM = 1056;
 
 const q = (v: string | number | null | undefined) =>
-  v === null || v === undefined ? 'NULL' : typeof v === 'number' ? String(v) : `$q$${v}$q$`;
+  v === null || v === undefined
+    ? 'NULL'
+    : typeof v === 'number'
+      ? String(v)
+      : `$q$${v}$q$`;
 
-/**
- * The SQL of a domain calculators migration, built from its spec. The domain's
- * generator script writes it to disk; a test asserts the committed migration
- * still equals it. Idempotent: calculators are matched by name, their fields
- * replaced, and the catalog rows of the domain linked to them.
- */
-export function buildDomainCalculatorsMigrationSql(spec: DomainCalculatorSpec, text: DomainMigrationText, only?: (c: DomainSpecCalculator) => boolean): string {
-  // `only` writes the migration for the calculators that changed since an earlier one (a calculator in use is not edited in its first migration).
+export function buildDomainCalculatorsMigrationSql(
+  spec: DomainCalculatorSpec,
+  text: DomainMigrationText,
+  only?: (c: DomainSpecCalculator) => boolean,
+): string {
   const calculators = only ? spec.calculators.filter(only) : spec.calculators;
   const out: string[] = [];
   out.push(`-- ${text.number}: ${text.title}
@@ -38,7 +36,10 @@ export function buildDomainCalculatorsMigrationSql(spec: DomainCalculatorSpec, t
 --
 -- ROOT CAUSE
 --
-${text.rootCause.split('\n').map((l) => `-- ${l}`.trimEnd()).join('\n')}
+${text.rootCause
+  .split('\n')
+  .map((l) => `-- ${l}`.trimEnd())
+  .join('\n')}
 --
 -- This migration creates one global calculator per spec entry (inputs are the
 -- values the cost engine seeds, each shown with its source in the calculation
@@ -73,16 +74,22 @@ BEGIN
     (calculator_id, field_name, display_label, field_type, unit, data_source, source_table, source_field, default_value, display_order, is_required)
   VALUES
 ${rows.map((r) => `    (v_id, ${q(r.field_name)}, ${q(r.display_label)}, ${q(r.field_type)}, ${q(r.unit)}, ${q(r.data_source)}, ${q(r.source_table)}, ${q(r.source_field)}, ${q(r.default_value as string | null)}, ${r.display_order}, ${r.field_type !== 'calculated'})`).join(',\n')};
-${c.operations.length === 0 ? '' : `
+${
+  c.operations.length === 0
+    ? ''
+    : `
   UPDATE public.process_calculator_mappings
   SET calculator_id = v_id, calculator_name = ${q(c.name)}${text.number >= ACTIVATES_LINKED_MAPPINGS_FROM ? ', is_active = is_active OR machine_class IS NOT NULL' : ''}
   WHERE process_group = ${q(spec.processGroup)} AND operation IN (${c.operations.map((o) => q(o)).join(', ')});
-`}END
+`
+}END
 $calc$;
 `);
   }
 
-  const expected = calculators.map((c) => `(${q(c.name)}, ${c.fields.length}, ${c.operations.length})`).join(',\n    ');
+  const expected = calculators
+    .map((c) => `(${q(c.name)}, ${c.fields.length}, ${c.operations.length})`)
+    .join(',\n    ');
   out.push(`
 -- Post-check: every calculator exists once, with all its fields, linked to every operation it computes.
 DO $post$

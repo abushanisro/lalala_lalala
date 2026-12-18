@@ -14,8 +14,12 @@ describe("a grade is a material's designation whatever separates its parts", () 
   });
 
   it('is not a material whose designation only starts with it, holds it, or is another', () => {
-    expect(isDesignationOf('Ti 6Al 4V', 'Generic Titanium, Ti-6Al-4V (G-TiAl6V4)')).toBe(false);
-    expect(isDesignationOf('Ti 6Al 4V', 'Generic Titanium TI64ELI (Low Interstitial)')).toBe(false);
+    expect(isDesignationOf('Ti 6Al 4V', 'Generic Titanium, Ti-6Al-4V (G-TiAl6V4)')).toBe(
+      false,
+    );
+    expect(
+      isDesignationOf('Ti 6Al 4V', 'Generic Titanium TI64ELI (Low Interstitial)'),
+    ).toBe(false);
     expect(isDesignationOf('Ti 6Al 4V ELI', 'Titanium, Ti-6Al-4V')).toBe(false);
     expect(isDesignationOf('6061', 'Aluminum, ANSI 6061')).toBe(false);
     expect(isDesignationOf('304', 'Stainless Steel, 304L')).toBe(false);

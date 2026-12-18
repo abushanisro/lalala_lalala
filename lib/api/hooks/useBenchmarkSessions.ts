@@ -7,15 +7,11 @@ import type {
   UpdateBenchmarkSession,
 } from '../benchmark-sessions';
 
-// ─── Query Keys ───────────────────────────────────────────────────────────────
-
 const benchmarkKeys = {
   all: ['benchmark-sessions'] as const,
   sessions: () => [...benchmarkKeys.all, 'sessions'] as const,
   session: (id: string) => [...benchmarkKeys.all, 'session', id] as const,
 };
-
-// ─── Query Hooks ──────────────────────────────────────────────────────────────
 
 export function useBenchmarkSessions() {
   const { user, loading: authLoading } = useAuth();
@@ -38,8 +34,6 @@ export function useBenchmarkSession(id: string | null) {
     enabled: !authLoading && !!user && !!id,
   });
 }
-
-// ─── Mutation Hooks ───────────────────────────────────────────────────────────
 
 export function useCreateBenchmarkSession() {
   const queryClient = useQueryClient();

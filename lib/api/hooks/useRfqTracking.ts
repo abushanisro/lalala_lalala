@@ -1,7 +1,3 @@
-/**
- * React Query hooks for RFQ tracking
- */
-
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   getRfqTrackingRecords,
@@ -16,10 +12,6 @@ import type {
   RfqTrackingRecord,
 } from '../rfq-tracking';
 
-// ============================================================================
-// QUERY KEYS
-// ============================================================================
-
 export const rfqTrackingKeys = {
   all: ['rfqTracking'] as const,
   lists: () => [...rfqTrackingKeys.all, 'list'] as const,
@@ -30,14 +22,6 @@ export const rfqTrackingKeys = {
   stat: (projectId?: string) => [...rfqTrackingKeys.stats(), projectId] as const,
 };
 
-// ============================================================================
-// QUERY HOOKS
-// ============================================================================
-
-/**
- * Get all RFQ tracking records for the current user
- * Production-ready with graceful degradation
- */
 export function useRfqTrackingRecords(projectId?: string) {
   return useQuery({
     queryKey: rfqTrackingKeys.list(projectId),
@@ -46,10 +30,11 @@ export function useRfqTrackingRecords(projectId?: string) {
         const data = await getRfqTrackingRecords(projectId);
         return data || [];
       } catch (error: any) {
-        // Graceful degradation - return empty array for production
-        if (error?.message?.includes('not found') || 
-            error?.message?.includes('does not exist') ||
-            error?.status === 404) {
+        if (
+          error?.message?.includes('not found') ||
+          error?.message?.includes('does not exist') ||
+          error?.status === 404
+        ) {
           return [];
         }
         throw error;
@@ -57,10 +42,11 @@ export function useRfqTrackingRecords(projectId?: string) {
     },
     staleTime: 2 * 60 * 1000,
     retry: (failureCount, error: any) => {
-      // Don't retry database schema errors
-      if (error?.message?.includes('not found') || 
-          error?.message?.includes('does not exist') ||
-          error?.status === 404) {
+      if (
+        error?.message?.includes('not found') ||
+        error?.message?.includes('does not exist') ||
+        error?.status === 404
+      ) {
         return false;
       }
       return failureCount < 2;
@@ -70,10 +56,6 @@ export function useRfqTrackingRecords(projectId?: string) {
   });
 }
 
-/**
- * Get RFQ tracking statistics
- * Production-ready with graceful degradation
- */
 export function useRfqTrackingStats(projectId?: string) {
   return useQuery({
     queryKey: rfqTrackingKeys.stat(projectId),
@@ -81,27 +63,29 @@ export function useRfqTrackingStats(projectId?: string) {
       try {
         return await getRfqTrackingStats(projectId);
       } catch (error: any) {
-        // Graceful degradation - return default stats for production
-        if (error?.message?.includes('not found') || 
-            error?.message?.includes('does not exist') ||
-            error?.status === 404) {
+        if (
+          error?.message?.includes('not found') ||
+          error?.message?.includes('does not exist') ||
+          error?.status === 404
+        ) {
           return {
             totalSent: 0,
             totalResponded: 0,
             totalCompleted: 0,
             avgResponseTime: 0,
-            recentActivity: 0
+            recentActivity: 0,
           };
         }
         throw error;
       }
     },
-    staleTime: 10 * 60 * 1000, // 10 minutes cache for stats
+    staleTime: 10 * 60 * 1000,
     retry: (failureCount, error: any) => {
-      // Don't retry database schema errors
-      if (error?.message?.includes('not found') || 
-          error?.message?.includes('does not exist') ||
-          error?.status === 404) {
+      if (
+        error?.message?.includes('not found') ||
+        error?.message?.includes('does not exist') ||
+        error?.status === 404
+      ) {
         return false;
       }
       return failureCount < 2;
@@ -111,43 +95,32 @@ export function useRfqTrackingStats(projectId?: string) {
   });
 }
 
-// ============================================================================
-// MUTATION HOOKS
-// ============================================================================
-
-/**
- * Create new RFQ tracking record
- */
 export function useCreateRfqTracking() {
   const queryClient = useQueryClient();
 
   return useMutation({
     mutationFn: (data: CreateRfqTrackingData) => createRfqTracking(data),
     onSuccess: (newRecord: RfqTrackingRecord) => {
-      // Update all tracking lists that might include this record
       queryClient.invalidateQueries({ queryKey: rfqTrackingKeys.lists() });
       queryClient.invalidateQueries({ queryKey: rfqTrackingKeys.stats() });
-      
-      // Set the new record in cache
-      queryClient.setQueryData(
-        rfqTrackingKeys.detail(newRecord.id),
-        newRecord
-      );
+
+      queryClient.setQueryData(rfqTrackingKeys.detail(newRecord.id), newRecord);
     },
   });
 }
 
-/**
- * Update RFQ tracking status
- */
 export function useUpdateRfqTrackingStatus(projectId?: string) {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: ({ trackingId, data }: { trackingId: string; data: UpdateTrackingStatusData }) =>
-      updateRfqTrackingStatus(trackingId, data),
+    mutationFn: ({
+      trackingId,
+      data,
+    }: {
+      trackingId: string;
+      data: UpdateTrackingStatusData;
+    }) => updateRfqTrackingStatus(trackingId, data),
     onSuccess: (_, { trackingId, data }) => {
-      // Update specific tracking record cache
       queryClient.setQueryData(
         rfqTrackingKeys.detail(trackingId),
         (old: RfqTrackingRecord | undefined) => {
@@ -155,92 +128,74 @@ export function useUpdateRfqTrackingStatus(projectId?: string) {
           return {
             ...old,
             status: data.status,
-            ...(data.status === 'completed' && { completedAt: new Date() })
+            ...(data.status === 'completed' && { completedAt: new Date() }),
           };
-        }
+        },
       );
 
-      // Update the list cache with the new status
       queryClient.setQueryData(
         rfqTrackingKeys.list(projectId),
         (old: RfqTrackingRecord[] | undefined) => {
           if (!old || !Array.isArray(old)) return old;
-          return old.map(record => 
-            record.id === trackingId 
-              ? { 
-                  ...record, 
+          return old.map((record) =>
+            record.id === trackingId
+              ? {
+                  ...record,
                   status: data.status,
-                  ...(data.status === 'completed' && { completedAt: new Date() })
+                  ...(data.status === 'completed' && { completedAt: new Date() }),
                 }
-              : record
+              : record,
           );
-        }
+        },
       );
 
-      // Update stats if status changed to completed
       if (data.status === 'completed') {
-        queryClient.setQueryData(
-          rfqTrackingKeys.stat(projectId),
-          (old: any) => {
-            if (!old) return old;
-            return {
-              ...old,
-              totalCompleted: (old.totalCompleted || 0) + 1,
-            };
-          }
-        );
+        queryClient.setQueryData(rfqTrackingKeys.stat(projectId), (old: any) => {
+          if (!old) return old;
+          return {
+            ...old,
+            totalCompleted: (old.totalCompleted || 0) + 1,
+          };
+        });
       }
     },
   });
 }
 
-/**
- * Delete RFQ tracking record - Production-grade with targeted cache updates
- */
 export function useDeleteRfqTracking(projectId?: string) {
   const queryClient = useQueryClient();
 
   return useMutation({
     mutationFn: (trackingId: string) => deleteRfqTracking(trackingId),
     onMutate: async (trackingId) => {
-      // Cancel only relevant queries
       await queryClient.cancelQueries({ queryKey: rfqTrackingKeys.list(projectId) });
       await queryClient.cancelQueries({ queryKey: rfqTrackingKeys.stat(projectId) });
-      
-      // Snapshot specific queries
+
       const previousList = queryClient.getQueryData<RfqTrackingRecord[]>(
-        rfqTrackingKeys.list(projectId)
+        rfqTrackingKeys.list(projectId),
       );
-      const previousStats = queryClient.getQueryData(
-        rfqTrackingKeys.stat(projectId)
-      );
-      
-      // Optimistically remove from list
+      const previousStats = queryClient.getQueryData(rfqTrackingKeys.stat(projectId));
+
       queryClient.setQueryData(
         rfqTrackingKeys.list(projectId),
         (old: RfqTrackingRecord[] | undefined) => {
           if (!old || !Array.isArray(old)) return old;
-          return old.filter(record => record.id !== trackingId);
-        }
+          return old.filter((record) => record.id !== trackingId);
+        },
       );
-      
-      // Update stats optimistically
-      queryClient.setQueryData(
-        rfqTrackingKeys.stat(projectId),
-        (old: any) => {
-          if (!old) return old;
-          return {
-            ...old,
-            totalSent: Math.max(0, (old.totalSent || 0) - 1),
-            recentActivity: Math.max(0, (old.recentActivity || 0) - 1)
-          };
-        }
-      );
-      
+
+      queryClient.setQueryData(rfqTrackingKeys.stat(projectId), (old: any) => {
+        if (!old) return old;
+        return {
+          ...old,
+          totalSent: Math.max(0, (old.totalSent || 0) - 1),
+          recentActivity: Math.max(0, (old.recentActivity || 0) - 1),
+        };
+      });
+
       return { previousList, previousStats };
     },
     onError: (_err, _trackingId, context) => {
-      // Rollback specific queries on error
       if (context?.previousList) {
         queryClient.setQueryData(rfqTrackingKeys.list(projectId), context.previousList);
       }
@@ -249,19 +204,14 @@ export function useDeleteRfqTracking(projectId?: string) {
       }
     },
     onSuccess: (_, trackingId) => {
-      // Remove specific tracking record from cache
       queryClient.removeQueries({ queryKey: rfqTrackingKeys.detail(trackingId) });
-      
-      // Invalidate queries to fetch fresh server state
+
       queryClient.invalidateQueries({ queryKey: rfqTrackingKeys.lists() });
       queryClient.invalidateQueries({ queryKey: rfqTrackingKeys.stats() });
     },
   });
 }
 
-/**
- * Invalidate all RFQ tracking queries (useful after major operations)
- */
 export function useInvalidateRfqTracking() {
   const queryClient = useQueryClient();
 

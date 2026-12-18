@@ -1,10 +1,6 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { apiClient } from '../client';
 
-// ============================================================================
-// API FUNCTIONS
-// ============================================================================
-
 const getIntegratedDashboardData = async (lotId: string) => {
   const response = await apiClient.get(`/production-lots/${lotId}/integrated-dashboard`);
   return response.data;
@@ -26,13 +22,17 @@ const getProductionAlerts = async (lotId: string) => {
 };
 
 const updateMaterialStatus = async (materialId: string, updateData: any) => {
-  const response = await apiClient.put(`/production-materials/${materialId}/status`, updateData);
+  const response = await apiClient.put(
+    `/production-materials/${materialId}/status`,
+    updateData,
+  );
   return response.data;
 };
 
-
 const resolveAlert = async (alertId: string, notes: string) => {
-  const response = await apiClient.put(`/production-alerts/${alertId}/resolve`, { notes });
+  const response = await apiClient.put(`/production-alerts/${alertId}/resolve`, {
+    notes,
+  });
   return response.data;
 };
 
@@ -40,11 +40,6 @@ const initializeLotMaterials = async (lotId: string) => {
   const response = await apiClient.post(`/production-lots/${lotId}/materials`);
   return response.data;
 };
-
-
-// ============================================================================
-// REACT QUERY HOOKS
-// ============================================================================
 
 export const useIntegratedDashboard = (lotId: string) => {
   return useQuery({
@@ -82,29 +77,26 @@ export const useProductionAlerts = (lotId: string) => {
   });
 };
 
-// ============================================================================
-// MUTATION HOOKS
-// ============================================================================
-
 export const useUpdateMaterialStatus = () => {
   const queryClient = useQueryClient();
-  
+
   return useMutation({
     mutationFn: ({ materialId, updateData }: { materialId: string; updateData: any }) =>
       updateMaterialStatus(materialId, updateData),
     onSuccess: (_data, variables) => {
-      // Invalidate related queries
       queryClient.invalidateQueries({ queryKey: ['lot-materials'] });
       queryClient.invalidateQueries({ queryKey: ['integrated-dashboard'] });
       queryClient.invalidateQueries({ queryKey: ['production-monitoring'] });
-      queryClient.invalidateQueries({ queryKey: ['material-tracking', variables.materialId] });
+      queryClient.invalidateQueries({
+        queryKey: ['material-tracking', variables.materialId],
+      });
     },
   });
 };
 
 export const useResolveAlert = () => {
   const queryClient = useQueryClient();
-  
+
   return useMutation({
     mutationFn: ({ alertId, notes }: { alertId: string; notes: string }) =>
       resolveAlert(alertId, notes),
@@ -117,7 +109,7 @@ export const useResolveAlert = () => {
 
 export const useInitializeLotMaterials = () => {
   const queryClient = useQueryClient();
-  
+
   return useMutation({
     mutationFn: (lotId: string) => initializeLotMaterials(lotId),
     onSuccess: (_data, lotId) => {
@@ -127,22 +119,15 @@ export const useInitializeLotMaterials = () => {
   });
 };
 
-// ============================================================================
-// UTILITY HOOKS
-// ============================================================================
-
 export const useRefreshDashboard = (lotId: string) => {
   const queryClient = useQueryClient();
-  
+
   const refreshAll = () => {
     queryClient.invalidateQueries({ queryKey: ['integrated-dashboard', lotId] });
     queryClient.invalidateQueries({ queryKey: ['production-monitoring', lotId] });
     queryClient.invalidateQueries({ queryKey: ['lot-materials', lotId] });
     queryClient.invalidateQueries({ queryKey: ['production-alerts', lotId] });
   };
-  
+
   return { refreshAll };
 };
-
-// Real-time updates are handled through refetchInterval in individual queries
-// This provides better performance and more granular control

@@ -1,28 +1,26 @@
-/**
- * The brief of a job on the intake page: what the person's own words already state that a cost needs, so they are not asked for it
- * again. "10,000 a year for 5 years, made in India" gives three of the answers. Only what is stated counts: a value the words do
- * not give is null, and every value is checked here against what the cost engines take, whatever the model returned.
- *
- * Pure: no model call, no database.
- */
-
 const MAX_SAID = 2000;
 const MAX_PLACES = 200;
 
 export interface IntakeBrief {
-  /** Parts made in a year. */
   annualVolume: number | null;
-  /** Years the part is made for. */
   productionLifeYears: number | null;
-  /** Where the parts are made: one of the places given, in its own spelling. */
   location: string | null;
-  /** How the part is made, when the person's own words say so. It rules over what a picture suggests: they know how their part is made. */
   process: StatedProcess | null;
 }
-/** The ways of making a part a person can state. */
-export const STATED_PROCESSES = ['machining', 'sheet_metal', 'casting', 'forging', 'plastic_molding'] as const;
+export const STATED_PROCESSES = [
+  'machining',
+  'sheet_metal',
+  'casting',
+  'forging',
+  'plastic_molding',
+] as const;
 export type StatedProcess = (typeof STATED_PROCESSES)[number];
-export const NO_BRIEF: IntakeBrief = { annualVolume: null, productionLifeYears: null, location: null, process: null };
+export const NO_BRIEF: IntakeBrief = {
+  annualVolume: null,
+  productionLifeYears: null,
+  location: null,
+  process: null,
+};
 
 export const INTAKE_BRIEF_SYSTEM = `You read what a person wrote when they asked a manufacturing cost estimator to cost a part, and report the facts a cost needs that their words state.
 
@@ -36,41 +34,68 @@ Rules
 
 const number = { anyOf: [{ type: 'number' }, { type: 'null' }] };
 export const INTAKE_BRIEF_SCHEMA = {
-  type: 'object', additionalProperties: false, required: ['annualVolume', 'productionLifeYears', 'location', 'process'],
+  type: 'object',
+  additionalProperties: false,
+  required: ['annualVolume', 'productionLifeYears', 'location', 'process'],
   properties: {
-    annualVolume: number, productionLifeYears: number,
+    annualVolume: number,
+    productionLifeYears: number,
     location: { anyOf: [{ type: 'string' }, { type: 'null' }] },
-    process: { anyOf: [{ type: 'string', enum: [...STATED_PROCESSES] }, { type: 'null' }] },
+    process: {
+      anyOf: [{ type: 'string', enum: [...STATED_PROCESSES] }, { type: 'null' }],
+    },
   },
 };
 
 export class IntakeBriefError extends Error {}
-export interface BriefRequest { said: string; places: string[] }
+export interface BriefRequest {
+  said: string;
+  places: string[];
+}
 
-/** The request as it is sent to the model: the person's words on one line, and the places a part can be made in. */
 export function briefRequestFrom(raw: unknown): BriefRequest {
-  const given = typeof raw === 'object' && raw !== null ? raw as Record<string, unknown> : {};
-  const said = typeof given.said === 'string' ? given.said.replace(/\s+/g, ' ').trim().slice(0, MAX_SAID) : '';
+  const given =
+    typeof raw === 'object' && raw !== null ? (raw as Record<string, unknown>) : {};
+  const said =
+    typeof given.said === 'string'
+      ? given.said.replace(/\s+/g, ' ').trim().slice(0, MAX_SAID)
+      : '';
   if (said === '') throw new IntakeBriefError('Give what the person wrote.');
   const listed: unknown[] = Array.isArray(given.places) ? given.places : [];
-  const places = [...new Set(listed.flatMap(place => (typeof place === 'string' && place.trim() !== '' ? [place.trim().slice(0, 80)] : [])))].slice(0, MAX_PLACES);
+  const places = [
+    ...new Set(
+      listed.flatMap((place) =>
+        typeof place === 'string' && place.trim() !== ''
+          ? [place.trim().slice(0, 80)]
+          : [],
+      ),
+    ),
+  ].slice(0, MAX_PLACES);
   return { said, places };
 }
 
 export const briefPrompt = (request: BriefRequest): string =>
   `The person wrote: "${request.said}"\n\nPlaces a part can be made in\n${request.places.length > 0 ? request.places.join('\n') : '(none listed)'}`;
 
-const within = (value: unknown, min: number, max: number): number | null => (typeof value === 'number' && Number.isFinite(value) && value >= min && value <= max ? value : null);
+const within = (value: unknown, min: number, max: number): number | null =>
+  typeof value === 'number' && Number.isFinite(value) && value >= min && value <= max
+    ? value
+    : null;
 
-/** The brief from the model's answer, each value kept only when it is one the cost engines take. Anything else is null. */
 export function briefFrom(raw: unknown, request: BriefRequest): IntakeBrief {
-  const given = typeof raw === 'object' && raw !== null ? raw as Record<string, unknown> : {};
+  const given =
+    typeof raw === 'object' && raw !== null ? (raw as Record<string, unknown>) : {};
   const volume = within(given.annualVolume, 1, 1e9);
-  const place = typeof given.location === 'string' ? request.places.find(p => p.toLowerCase() === (given.location as string).trim().toLowerCase()) : undefined;
+  const place =
+    typeof given.location === 'string'
+      ? request.places.find(
+          (p) => p.toLowerCase() === (given.location as string).trim().toLowerCase(),
+        )
+      : undefined;
   return {
     annualVolume: volume === null ? null : Math.round(volume),
     productionLifeYears: within(given.productionLifeYears, 0.1, 100),
     location: place ?? null,
-    process: STATED_PROCESSES.find(process => process === given.process) ?? null,
+    process: STATED_PROCESSES.find((process) => process === given.process) ?? null,
   };
 }

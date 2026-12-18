@@ -1,7 +1,5 @@
 import { apiClient } from './client';
 
-// ─── Types ────────────────────────────────────────────────────────────────────
-
 export interface BenchmarkSession {
   id: string;
   name: string;
@@ -37,11 +35,8 @@ export interface UpdateBenchmarkSession {
   savedInsights?: any;
 }
 
-// ─── API client ───────────────────────────────────────────────────────────────
-
 export const benchmarkSessionsApi = {
-  getSessions: () =>
-    apiClient.get<BenchmarkSession[]>('/benchmark-sessions'),
+  getSessions: () => apiClient.get<BenchmarkSession[]>('/benchmark-sessions'),
 
   getSession: (id: string) =>
     apiClient.get<BenchmarkSession>(`/benchmark-sessions/${id}`),
@@ -52,6 +47,5 @@ export const benchmarkSessionsApi = {
   updateSession: (id: string, data: UpdateBenchmarkSession) =>
     apiClient.put<BenchmarkSession>(`/benchmark-sessions/${id}`, data),
 
-  deleteSession: (id: string) =>
-    apiClient.delete(`/benchmark-sessions/${id}`),
+  deleteSession: (id: string) => apiClient.delete(`/benchmark-sessions/${id}`),
 };

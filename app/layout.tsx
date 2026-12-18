@@ -1,10 +1,9 @@
-import { headers } from 'next/headers'
-import type { Metadata, Viewport } from 'next'
-import { Inter, Sora, JetBrains_Mono } from 'next/font/google'
-import './globals.css'
-import { Providers } from './providers'
+import { headers } from 'next/headers';
+import type { Metadata, Viewport } from 'next';
+import { Inter, Sora, JetBrains_Mono } from 'next/font/google';
+import './globals.css';
+import { Providers } from './providers';
 
-// The brand's typefaces (ubaabu brand-identity): Inter for text, Sora for headings and the EMITHRAN wordmark.
 const inter = Inter({
   subsets: ['latin'],
   weight: ['400', '500', '600', '700'],
@@ -12,7 +11,7 @@ const inter = Inter({
   display: 'swap',
   preload: true,
   fallback: ['system-ui', 'arial'],
-})
+});
 
 const sora = Sora({
   subsets: ['latin'],
@@ -21,42 +20,39 @@ const sora = Sora({
   display: 'swap',
   preload: true,
   fallback: ['system-ui', 'arial'],
-})
+});
 
 const jetbrainsMono = JetBrains_Mono({
   subsets: ['latin'],
-  weight: ['400'], // Reduced to single weight to minimize preloads
+  weight: ['400'],
   variable: '--font-mono',
-  display: 'optional', // Changed from 'swap' to 'optional' for non-critical font
+  display: 'optional',
   preload: false,
   fallback: ['Monaco', 'Menlo', 'monospace'],
-})
+});
 
-const SITE_TITLE = 'Manufacturing Intelligence Platform India | EMITHRAN'
+const SITE_TITLE = 'Manufacturing Intelligence Platform India | EMITHRAN';
 const SITE_DESCRIPTION =
-  'AI manufacturing intelligence for space, defence & aerospace OEMs in India. Trusted by Ashok Leyland, TATA Power, Pixxel & Digantara. 99.4% BOM accuracy.'
+  'AI manufacturing intelligence for space, defence & aerospace OEMs in India. Trusted by Ashok Leyland, TATA Power, Pixxel & Digantara. 99.4% BOM accuracy.';
 const OG_DESCRIPTION =
-  'AI-powered BOM management, should-cost analysis, and supplier intelligence for defence, aerospace, and space OEMs in India. 99.4% BOM accuracy.'
+  'AI-powered BOM management, should-cost analysis, and supplier intelligence for defence, aerospace, and space OEMs in India. 99.4% BOM accuracy.';
 const TWITTER_DESCRIPTION =
-  "India's leading AI-powered BOM, should-cost, and supplier intelligence platform. Trusted by India's top OEMs."
-const COMPANY = 'Emithran Technologies Pvt. Ltd.'
-const BRAND_COLOR = '#0d9e8a'
-// The link-preview card WhatsApp, LinkedIn, Slack, X, etc. show when app.emithran.com is shared (same artwork as www.emithran.com).
-// Crawlers need an absolute URL, which metadataBase supplies; the file is served from public/ (proxy.ts skips .jpg, so no auth or CSP
-// sits in front of it). 1200x630 is the size every platform renders as a large card.
+  "India's leading AI-powered BOM, should-cost, and supplier intelligence platform. Trusted by India's top OEMs.";
+const COMPANY = 'Emithran Technologies Pvt. Ltd.';
+const BRAND_COLOR = '#0d9e8a';
 const SHARE_IMAGE = {
   url: '/og-image.jpg',
   width: 1200,
   height: 630,
   alt: 'EMITHRAN - Manufacturing Intelligence Platform',
   type: 'image/jpeg',
-}
+};
 
 export const viewport: Viewport = {
   width: 'device-width',
   initialScale: 1,
   themeColor: BRAND_COLOR,
-}
+};
 
 export const metadata: Metadata = {
   metadataBase: new URL('https://app.emithran.com'),
@@ -141,28 +137,25 @@ export const metadata: Metadata = {
     'ai:llms-txt': 'https://www.emithran.com/llms.txt',
   },
   icons: {
-    icon: [
-      { url: '/favicon.svg', type: 'image/svg+xml' },
-      { url: '/favicon.ico' },
-    ],
+    icon: [{ url: '/favicon.svg', type: 'image/svg+xml' }, { url: '/favicon.ico' }],
   },
-}
+};
 
 export default async function RootLayout({
   children,
 }: Readonly<{
-  children: React.ReactNode
+  children: React.ReactNode;
 }>) {
-  // The per-request CSP nonce set by proxy.ts: production CSP runs only scripts that carry it (Next.js adds it to its own scripts).
-  // Reading headers makes every page render per request, which a nonce requires.
-  const nonce = (await headers()).get('x-nonce') ?? undefined
+  const nonce = (await headers()).get('x-nonce') ?? undefined;
   return (
-    <html lang="en" suppressHydrationWarning className={`${inter.variable} ${sora.variable} ${jetbrainsMono.variable}`}>
-      {/* No preconnect to a font host: next/font builds the typefaces into the app, so no page fetches one at run time. */}
+    <html
+      lang="en"
+      suppressHydrationWarning
+      className={`${inter.variable} ${sora.variable} ${jetbrainsMono.variable}`}
+    >
       <body className="antialiased font-sans">
         <script
           nonce={nonce}
-          // Browsers hide the nonce attribute after load, so the client sees an empty value.
           suppressHydrationWarning
           dangerouslySetInnerHTML={{
             __html: `
@@ -262,10 +255,8 @@ export default async function RootLayout({
             `,
           }}
         />
-        <Providers nonce={nonce}>
-          {children}
-        </Providers>
+        <Providers nonce={nonce}>{children}</Providers>
       </body>
     </html>
-  )
+  );
 }

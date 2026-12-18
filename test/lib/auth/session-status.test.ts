@@ -1,24 +1,39 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('@/lib/api/config', () => ({ apiConfig: { endpoints: { api: { v1: '/api/v1' } } } }));
+vi.mock('@/lib/api/config', () => ({
+  apiConfig: { endpoints: { api: { v1: '/api/v1' } } },
+}));
 vi.mock('@/lib/auth/session-source', () => ({ sessionSource: {} }));
 
 import { fetchSessionStatus } from '@/lib/auth/session-idle/browser';
 
 const answer = (status: number, body: unknown) =>
-  vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ status, ok: status < 400, json: async () => body }));
+  vi.stubGlobal(
+    'fetch',
+    vi.fn().mockResolvedValue({ status, ok: status < 400, json: async () => body }),
+  );
 
-afterEach(() => { vi.unstubAllGlobals(); });
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
 
 describe('fetchSessionStatus', () => {
   it('reports that the server does not end idle sessions (switched off), so no countdown is started', async () => {
-    answer(200, { data: { policy: { idleTimeoutMs: 1 }, enforced: false, deadline: null } });
-    await expect(fetchSessionStatus()).resolves.toMatchObject({ ok: true, enforced: false });
+    answer(200, {
+      data: { policy: { idleTimeoutMs: 1 }, enforced: false, deadline: null },
+    });
+    await expect(fetchSessionStatus()).resolves.toMatchObject({
+      ok: true,
+      enforced: false,
+    });
   });
 
   it('reports an enforced session', async () => {
     answer(200, { data: { policy: {}, enforced: true, deadline: 123 } });
-    await expect(fetchSessionStatus()).resolves.toMatchObject({ ok: true, enforced: true });
+    await expect(fetchSessionStatus()).resolves.toMatchObject({
+      ok: true,
+      enforced: true,
+    });
   });
 
   it('leaves enforcement unknown when the answer cannot be read, so the timeout runs as before', async () => {

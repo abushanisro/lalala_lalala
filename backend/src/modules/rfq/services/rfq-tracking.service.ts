@@ -1,9 +1,14 @@
-import { Injectable, Logger, NotFoundException, BadRequestException } from '@nestjs/common';
+import {
+  Injectable,
+  Logger,
+  NotFoundException,
+  BadRequestException,
+} from '@nestjs/common';
 import { DatabaseService } from '../../../common/database/database.service';
-import { 
-  RfqTrackingResponseDto, 
+import {
+  RfqTrackingResponseDto,
   RfqTrackingStatsDto,
-  RfqTrackingStatus 
+  RfqTrackingStatus,
 } from '../dto/rfq-tracking.dto';
 
 interface CreateRfqTrackingData {
@@ -27,24 +32,18 @@ interface CreateRfqTrackingData {
   }>;
 }
 
-
 @Injectable()
 export class RfqTrackingService {
   private readonly logger = new Logger(RfqTrackingService.name);
 
   constructor(private readonly databaseService: DatabaseService) {}
 
-  /**
-   * Create RFQ tracking record when RFQ is sent
-   * Industry Standard: Enforce project isolation
-   */
   async createTracking(
     userId: string,
     accessToken: string,
     organizationId: string | undefined,
-    data: CreateRfqTrackingData
+    data: CreateRfqTrackingData,
   ): Promise<RfqTrackingResponseDto> {
-    // Validate project_id is provided (security requirement)
     if (!data.projectId) {
       throw new BadRequestException('Project ID is required for RFQ tracking creation');
     }
@@ -52,7 +51,6 @@ export class RfqTrackingService {
     const client = this.databaseService.getClient(accessToken);
 
     try {
-      // Create main tracking record
       const { data: trackingRecord, error: trackingError } = await client
         .from('rfq_tracking')
         .insert({
@@ -64,23 +62,24 @@ export class RfqTrackingService {
           rfq_number: data.rfqNumber,
           vendor_count: data.vendors.length,
           part_count: data.parts.length,
-          status: 'sent'
+          status: 'sent',
         })
         .select()
         .single();
 
       if (trackingError) {
-        throw new BadRequestException(`Failed to create RFQ tracking: ${trackingError.message}`);
+        throw new BadRequestException(
+          `Failed to create RFQ tracking: ${trackingError.message}`,
+        );
       }
 
-      // Insert vendor records
       if (data.vendors.length > 0) {
-        const vendorRecords = data.vendors.map(vendor => ({
+        const vendorRecords = data.vendors.map((vendor) => ({
           rfq_tracking_id: trackingRecord.id,
           organization_id: organizationId ?? null,
           vendor_id: vendor.id,
           vendor_name: vendor.name,
-          vendor_email: vendor.email
+          vendor_email: vendor.email,
         }));
 
         const { error: vendorError } = await client
@@ -88,13 +87,14 @@ export class RfqTrackingService {
           .insert(vendorRecords);
 
         if (vendorError) {
-          throw new BadRequestException(`Failed to insert vendor tracking: ${vendorError.message}`);
+          throw new BadRequestException(
+            `Failed to insert vendor tracking: ${vendorError.message}`,
+          );
         }
       }
 
-      // Insert part records
       if (data.parts.length > 0) {
-        const partRecords = data.parts.map(part => ({
+        const partRecords = data.parts.map((part) => ({
           rfq_tracking_id: trackingRecord.id,
           organization_id: organizationId ?? null,
           bom_item_id: part.id,
@@ -103,7 +103,7 @@ export class RfqTrackingService {
           process: part.process,
           quantity: part.quantity || 1,
           file_2d_path: part.file2dPath,
-          file_3d_path: part.file3dPath
+          file_3d_path: part.file3dPath,
         }));
 
         const { error: partError } = await client
@@ -111,25 +111,22 @@ export class RfqTrackingService {
           .insert(partRecords);
 
         if (partError) {
-          throw new BadRequestException(`Failed to insert part tracking: ${partError.message}`);
+          throw new BadRequestException(
+            `Failed to insert part tracking: ${partError.message}`,
+          );
         }
       }
 
-      // Fetch complete tracking record with relationships
       return this.getTrackingById(trackingRecord.id, userId, accessToken);
-
     } catch (error) {
       throw new BadRequestException(`Failed to create RFQ tracking: ${error.message}`);
     }
   }
 
-  /**
-   * Get RFQ tracking by ID with full details
-   */
   async getTrackingById(
     trackingId: string,
     userId: string,
-    accessToken: string
+    accessToken: string,
   ): Promise<RfqTrackingResponseDto> {
     const client = this.databaseService.getClient(accessToken);
 
@@ -146,16 +143,11 @@ export class RfqTrackingService {
     return this.mapToTrackingResponseDto(data);
   }
 
-  /**
-   * Get all RFQ tracking records for a user
-   * Industry Standard: Always filter by project for data isolation
-   */
   async getTrackingByUser(
     userId: string,
     accessToken: string,
-    projectId: string  // Made mandatory for security
+    projectId: string,
   ): Promise<RfqTrackingResponseDto[]> {
-    // Validate inputs
     if (!projectId) {
       throw new BadRequestException('Project ID is required for data isolation');
     }
@@ -164,7 +156,6 @@ export class RfqTrackingService {
 
     const client = this.databaseService.getClient(accessToken);
 
-    // Filter by project_id — RLS already scopes visibility to the caller's org
     let query = client
       .from('rfq_tracking_summary')
       .select('*')
@@ -179,29 +170,25 @@ export class RfqTrackingService {
     }
 
     this.logger.log(`RFQ tracking query returned ${(data || []).length} records`);
-    
+
     if (data && data.length > 0) {
       this.logger.log(`First record: ${JSON.stringify(data[0])}`);
     }
 
-    return (data || []).map(record => this.mapToTrackingResponseDto(record));
+    return (data || []).map((record) => this.mapToTrackingResponseDto(record));
   }
 
-
-  /**
-   * Update RFQ tracking status
-   */
   async updateTrackingStatus(
     trackingId: string,
     userId: string,
     accessToken: string,
-    status: 'sent' | 'responded' | 'evaluated' | 'completed' | 'cancelled'
+    status: 'sent' | 'responded' | 'evaluated' | 'completed' | 'cancelled',
   ): Promise<void> {
     const client = this.databaseService.getClient(accessToken);
 
     const updateData: any = {
       status,
-      updated_at: new Date().toISOString()
+      updated_at: new Date().toISOString(),
     };
 
     if (status === 'completed') {
@@ -218,17 +205,13 @@ export class RfqTrackingService {
     }
   }
 
-  /**
-   * Delete RFQ tracking record (for cancel operation)
-   */
   async deleteTracking(
     trackingId: string,
     userId: string,
-    accessToken: string
+    accessToken: string,
   ): Promise<void> {
     const client = this.databaseService.getClient(accessToken);
 
-    // First verify this tracking record is accessible (RLS enforces org scope)
     const { data: tracking, error: findError } = await client
       .from('rfq_tracking')
       .select('id')
@@ -239,50 +222,50 @@ export class RfqTrackingService {
       throw new NotFoundException(`RFQ tracking record not found: ${trackingId}`);
     }
 
-    // Delete the tracking record (cascading will delete related vendor and part records)
     const { error: deleteError } = await client
       .from('rfq_tracking')
       .delete()
       .eq('id', trackingId);
 
     if (deleteError) {
-      throw new BadRequestException(`Failed to delete RFQ tracking: ${deleteError.message}`);
+      throw new BadRequestException(
+        `Failed to delete RFQ tracking: ${deleteError.message}`,
+      );
     }
 
-    // Verify the record was actually deleted
-    const { data: verificationResult, error: verifyError } = await client
-      .rpc('verify_rfq_tracking_deleted', { tracking_id: trackingId });
+    const { data: verificationResult, error: verifyError } = await client.rpc(
+      'verify_rfq_tracking_deleted',
+      { tracking_id: trackingId },
+    );
 
     if (verifyError) {
-      this.logger.error(`Failed to verify deletion of RFQ tracking ${trackingId}: ${verifyError.message}`);
+      this.logger.error(
+        `Failed to verify deletion of RFQ tracking ${trackingId}: ${verifyError.message}`,
+      );
       throw new BadRequestException(`Failed to verify deletion: ${verifyError.message}`);
     }
 
     if (!verificationResult) {
-      this.logger.error(`RFQ tracking record ${trackingId} still exists after delete operation`);
+      this.logger.error(
+        `RFQ tracking record ${trackingId} still exists after delete operation`,
+      );
       throw new BadRequestException(`Delete operation failed - record still exists`);
     }
 
     this.logger.log(`RFQ tracking record successfully deleted: ${trackingId}`);
   }
 
-  /**
-   * Get RFQ tracking statistics for dashboard
-   * Industry Standard: Always scoped to specific project
-   */
   async getTrackingStats(
     userId: string,
     accessToken: string,
-    projectId: string  // Made mandatory for security
+    projectId: string,
   ): Promise<RfqTrackingStatsDto> {
-    // Validate inputs
     if (!projectId) {
       throw new BadRequestException('Project ID is required for data isolation');
     }
 
     const client = this.databaseService.getClient(accessToken);
 
-    // Filter by project_id — RLS already scopes visibility to the caller's org
     let query = client
       .from('rfq_tracking')
       .select('status, sent_at, first_response_at')
@@ -295,37 +278,36 @@ export class RfqTrackingService {
     }
 
     const totalSent = (data || []).length;
-    const totalResponded = (data || []).filter(r => r.first_response_at).length;
-    const totalCompleted = (data || []).filter(r => r.status === 'completed').length;
+    const totalResponded = (data || []).filter((r) => r.first_response_at).length;
+    const totalCompleted = (data || []).filter((r) => r.status === 'completed').length;
 
-    // Calculate average response time
-    const respondedRecords = (data || []).filter(r => r.first_response_at);
-    const avgResponseTime = respondedRecords.length > 0
-      ? respondedRecords.reduce((acc, record) => {
-          const sentDate = new Date(record.sent_at);
-          const responseDate = new Date(record.first_response_at);
-          const diffDays = (responseDate.getTime() - sentDate.getTime()) / (1000 * 60 * 60 * 24);
-          return acc + diffDays;
-        }, 0) / respondedRecords.length
-      : 0;
+    const respondedRecords = (data || []).filter((r) => r.first_response_at);
+    const avgResponseTime =
+      respondedRecords.length > 0
+        ? respondedRecords.reduce((acc, record) => {
+            const sentDate = new Date(record.sent_at);
+            const responseDate = new Date(record.first_response_at);
+            const diffDays =
+              (responseDate.getTime() - sentDate.getTime()) / (1000 * 60 * 60 * 24);
+            return acc + diffDays;
+          }, 0) / respondedRecords.length
+        : 0;
 
-    // Count recent activity (last 7 days)
     const sevenDaysAgo = new Date();
     sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 7);
-    const recentActivity = (data || []).filter(r => new Date(r.sent_at) >= sevenDaysAgo).length;
+    const recentActivity = (data || []).filter(
+      (r) => new Date(r.sent_at) >= sevenDaysAgo,
+    ).length;
 
     return {
       totalSent,
       totalResponded,
       totalCompleted,
-      avgResponseTime: Math.round(avgResponseTime * 10) / 10, // Round to 1 decimal
-      recentActivity
+      avgResponseTime: Math.round(avgResponseTime * 10) / 10,
+      recentActivity,
     };
   }
 
-  /**
-   * Private helper to map database record to DTO
-   */
   private mapToTrackingResponseDto(data: any): RfqTrackingResponseDto {
     return {
       id: data.id,
@@ -339,29 +321,37 @@ export class RfqTrackingService {
       partCount: data.part_count,
       responseCount: data.response_count,
       sentAt: new Date(data.sent_at),
-      firstResponseAt: data.first_response_at ? new Date(data.first_response_at) : undefined,
+      firstResponseAt: data.first_response_at
+        ? new Date(data.first_response_at)
+        : undefined,
       lastResponseAt: data.last_response_at ? new Date(data.last_response_at) : undefined,
       completedAt: data.completed_at ? new Date(data.completed_at) : undefined,
-      vendors: Array.isArray(data.vendors) ? data.vendors.map((v: any) => ({
-        id: v.vendor_id,
-        name: v.vendor_name,
-        email: v.vendor_email,
-        responded: v.responded || false,
-        responseReceivedAt: v.response_received_at ? new Date(v.response_received_at) : undefined,
-        quoteAmount: v.quote_amount,
-        leadTimeDays: v.lead_time_days
-      })) : [],
-      parts: Array.isArray(data.parts) ? data.parts.map((p: any) => ({
-        id: p.bom_item_id,
-        partNumber: p.part_number,
-        description: p.description,
-        process: p.process,
-        quantity: p.quantity || 1,
-        file2dPath: p.file_2d_path,
-        file3dPath: p.file_3d_path,
-        has2dFile: !!p.file_2d_path,
-        has3dFile: !!p.file_3d_path
-      })) : []
+      vendors: Array.isArray(data.vendors)
+        ? data.vendors.map((v: any) => ({
+            id: v.vendor_id,
+            name: v.vendor_name,
+            email: v.vendor_email,
+            responded: v.responded || false,
+            responseReceivedAt: v.response_received_at
+              ? new Date(v.response_received_at)
+              : undefined,
+            quoteAmount: v.quote_amount,
+            leadTimeDays: v.lead_time_days,
+          }))
+        : [],
+      parts: Array.isArray(data.parts)
+        ? data.parts.map((p: any) => ({
+            id: p.bom_item_id,
+            partNumber: p.part_number,
+            description: p.description,
+            process: p.process,
+            quantity: p.quantity || 1,
+            file2dPath: p.file_2d_path,
+            file3dPath: p.file_3d_path,
+            has2dFile: !!p.file_2d_path,
+            has3dFile: !!p.file_3d_path,
+          }))
+        : [],
     };
   }
 }

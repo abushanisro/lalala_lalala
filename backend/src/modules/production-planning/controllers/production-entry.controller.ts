@@ -9,7 +9,10 @@ import {
   HttpStatus,
 } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth } from '@nestjs/swagger';
-import { createResponse, ApiResponse as StandardApiResponse } from '@/common/dto/api-response.dto';
+import {
+  createResponse,
+  ApiResponse as StandardApiResponse,
+} from '@/common/dto/api-response.dto';
 import { ProductionEntryService } from '../services/production-entry.service';
 import { WeeklySummaryDto } from '../dto/production-entry.dto';
 import { RequestAuthGuard } from '@/common/guards/request-auth.guard';
@@ -30,10 +33,10 @@ export class ProductionEntryController {
   @ApiResponse({
     status: 200,
     description: 'Weekly summary retrieved successfully',
-    type: [WeeklySummaryDto]
+    type: [WeeklySummaryDto],
   })
   async getWeeklySummary(
-    @Param('lotId') lotId: string
+    @Param('lotId') lotId: string,
   ): Promise<StandardApiResponse<WeeklySummaryDto[]>> {
     const result = await this.productionEntryService.getWeeklySummary(lotId);
     return createResponse(result);
@@ -44,13 +47,15 @@ export class ProductionEntryController {
   @ApiOperation({ summary: 'Delete a production entry' })
   @ApiResponse({
     status: 200,
-    description: 'Production entry deleted successfully'
+    description: 'Production entry deleted successfully',
   })
   @ApiResponse({
     status: 404,
-    description: 'Production entry not found'
+    description: 'Production entry not found',
   })
-  async remove(@Param('id') id: string): Promise<StandardApiResponse<{ message: string }>> {
+  async remove(
+    @Param('id') id: string,
+  ): Promise<StandardApiResponse<{ message: string }>> {
     await this.productionEntryService.deleteProductionEntry(id);
     return createResponse({ message: 'Production entry deleted successfully' });
   }

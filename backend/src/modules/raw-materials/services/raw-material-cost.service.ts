@@ -1,14 +1,9 @@
-/**
- * Raw Material Cost Service
- *
- * Business logic layer for raw material cost calculations
- * Integrates the calculation engine with database operations
- *
- * @author Manufacturing Cost Engineering Team
- * @version 2.0.0
- */
-
-import { Injectable, NotFoundException, InternalServerErrorException, BadRequestException } from '@nestjs/common';
+import {
+  Injectable,
+  NotFoundException,
+  InternalServerErrorException,
+  BadRequestException,
+} from '@nestjs/common';
 import { Logger } from '../../../common/logger/logger.service';
 import { DatabaseService } from '../../../common/database/database.service';
 import { ExchangeRateService } from '../../../common/exchange-rate/exchange-rate.service';
@@ -26,7 +21,11 @@ import {
   RawMaterialCostCalculationEngine,
   RawMaterialCostInput,
 } from '../engines/raw-material-cost-calculation.engine';
-import { escapeLikePattern, orIlikeContains, quoteFilterValue } from '../../../common/db/postgrest-filter';
+import {
+  escapeLikePattern,
+  orIlikeContains,
+  quoteFilterValue,
+} from '../../../common/db/postgrest-filter';
 
 @Injectable()
 export class RawMaterialCostService {
@@ -40,9 +39,6 @@ export class RawMaterialCostService {
     this.calculationEngine = new RawMaterialCostCalculationEngine();
   }
 
-  /**
-   * Get all raw material cost records with pagination and filtering
-   */
   async findAll(
     query: QueryRawMaterialCostsDto,
     userId?: string,
@@ -62,14 +58,13 @@ export class RawMaterialCostService {
       .order('created_at', { ascending: false })
       .range(from, to);
 
-    // Apply filters
     if (query.isActive !== undefined) {
       queryBuilder = queryBuilder.eq('is_active', query.isActive);
     }
 
     if (query.search) {
       queryBuilder = queryBuilder.or(
-        orIlikeContains(['material_name', 'cost_name'], query.search)
+        orIlikeContains(['material_name', 'cost_name'], query.search),
       );
     }
 
@@ -92,15 +87,23 @@ export class RawMaterialCostService {
     const { data, error, count } = await queryBuilder;
 
     if (error) {
-      this.logger.error(`Error fetching raw material costs: ${error.message}`, 'RawMaterialCostService');
-      throw new InternalServerErrorException(`Failed to fetch raw material costs: ${error.message}`);
+      this.logger.error(
+        `Error fetching raw material costs: ${error.message}`,
+        'RawMaterialCostService',
+      );
+      throw new InternalServerErrorException(
+        `Failed to fetch raw material costs: ${error.message}`,
+      );
     }
 
-    // Back-fill material_name for old AI-applied records that stored only material_id
     const rows = data || [];
-    const missingIds = [...new Set(
-      rows.filter(r => !r.material_name && r.material_id).map(r => String(r.material_id))
-    )];
+    const missingIds = [
+      ...new Set(
+        rows
+          .filter((r) => !r.material_name && r.material_id)
+          .map((r) => String(r.material_id)),
+      ),
+    ];
     const materialMap = new Map<string, string>();
     if (missingIds.length > 0) {
       const { data: mats } = await this.databaseService
@@ -108,12 +111,12 @@ export class RawMaterialCostService {
         .from('raw_materials')
         .select('id, grade')
         .in('id', missingIds);
-      (mats || []).forEach(m => materialMap.set(String(m.id), m.grade));
+      (mats || []).forEach((m) => materialMap.set(String(m.id), m.grade));
     }
-    const enriched = rows.map(r =>
+    const enriched = rows.map((r) =>
       !r.material_name && r.material_id && materialMap.has(String(r.material_id))
         ? { ...r, material_name: materialMap.get(String(r.material_id)) }
-        : r
+        : r,
     );
 
     const records = enriched.map((row) => RawMaterialCostResponseDto.fromDatabase(row));
@@ -129,11 +132,11 @@ export class RawMaterialCostService {
     };
   }
 
-  /**
-   * Get a single raw material cost record by ID
-   * Recalculates on fetch to ensure accuracy
-   */
-  async findOne(id: string, userId: string, accessToken: string): Promise<RawMaterialCostResponseDto> {
+  async findOne(
+    id: string,
+    userId: string,
+    accessToken: string,
+  ): Promise<RawMaterialCostResponseDto> {
     this.logger.log(`Fetching raw material cost: ${id}`, 'RawMaterialCostService');
 
     const { data, error } = await this.databaseService
@@ -148,7 +151,6 @@ export class RawMaterialCostService {
       throw new NotFoundException(`Raw material cost with ID ${id} not found`);
     }
 
-    // Back-fill material_name from master if missing
     let row = data;
     if (!row.material_name && row.material_id) {
       const { data: mat } = await this.databaseService
@@ -160,15 +162,11 @@ export class RawMaterialCostService {
       if (mat?.grade) row = { ...row, material_name: mat.grade };
     }
 
-    // Recalculate to ensure fresh values
     const recalculatedData = this.recalculateRecord(row);
 
     return RawMaterialCostResponseDto.fromDatabase(recalculatedData);
   }
 
-  /**
-   * Create a new raw material cost record with calculation
-   */
   async create(
     createDto: CreateRawMaterialCostDto,
     userId: string,
@@ -177,43 +175,28 @@ export class RawMaterialCostService {
   ): Promise<RawMaterialCostResponseDto> {
     this.logger.log('Creating raw material cost record', 'RawMaterialCostService');
 
-    // Auto-populate unit cost from raw_materials DB when the caller sends 0 and a material name.
-    // This happens when the material is applied from the BOM item grade without a manual price entry.
-    // Looks up the location-specific price column so India materials (cost_india) aren't silently zeroed.
     let resolvedUnitCost = createDto.unitCost ?? 0;
     let priceLookupFailed = false;
     let priceFallbackWarning: string | undefined;
-    // Migration 708 (P1b-i). Default: undeclared. A unitCost supplied by the
-    // caller is stored VERBATIM -- the conversion below sits behind the
-    // `resolvedUnitCost === 0` branch -- and the create DTO has no currency
-    // field, so for a hand-entered price there is genuinely nothing to declare.
-    // Marked unverified rather than assumed USD: this table is USD only on the
-    // auto-derive path, and the row does not otherwise record which path made
-    // it. Giving the caller a way to state a currency is a follow-up (it needs
-    // a DTO and form field), not something to fabricate here.
     let currencyProvenance = declareCostRecordCurrency({});
     if (resolvedUnitCost === 0 && createDto.materialName) {
       const lookup = await this.lookupMaterialPrice(
-        accessToken, createDto.materialName, createDto.country ?? '',
+        accessToken,
+        createDto.materialName,
+        createDto.country ?? '',
       );
-      // lookupMaterialPrice returns a regional column (cost_india, cost_china,
-      // ...) in lookup.currency: USD per kg for every column
-      // (material-location-price.ts), never the location's own currency.
-      // unit_cost/total_cost on this table are always USD everywhere else
-      // (RawMaterialsSection.tsx's own conversionRate prop: "multiply stored
-      // USD values by this to get factory currency"), so the conversion below
-      // is by the rate of lookup.currency, recorded as the provenance.
       if (lookup.found && lookup.price > 0) {
-        // The new record's organization's budget rates (global defaults when it has none).
-        const rates = await this.exchangeRateService.getSnapshot(accessToken, organizationId ?? null);
+        const rates = await this.exchangeRateService.getSnapshot(
+          accessToken,
+          organizationId ?? null,
+        );
         resolvedUnitCost = rates.toUsd(lookup.price, lookup.currency);
-        // Migration 708: record the conversion this path just performed, so the
-        // stored row can prove it is USD instead of relying on a convention.
-        // rates.toUsd(1, code) is the same factor applied to the price above --
-        // one unit of the source currency in USD.
         currencyProvenance = declareCostRecordCurrency({
           declaredCurrency: 'USD',
-          convertedFrom: { fromCurrency: lookup.currency, rateToStored: rates.toUsd(1, lookup.currency) },
+          convertedFrom: {
+            fromCurrency: lookup.currency,
+            rateToStored: rates.toUsd(1, lookup.currency),
+          },
         });
       } else {
         resolvedUnitCost = lookup.price;
@@ -222,7 +205,6 @@ export class RawMaterialCostService {
       priceFallbackWarning = lookup.warning;
     }
 
-    // Prepare input for calculation engine
     const calculationInput: RawMaterialCostInput = {
       materialId: createDto.materialId,
       materialName: createDto.materialName,
@@ -239,7 +221,6 @@ export class RawMaterialCostService {
       overhead: createDto.overhead,
     };
 
-    // Calculate costs
     let calculationResult: ReturnType<typeof this.calculationEngine.calculate>;
     try {
       calculationResult = this.calculationEngine.calculate(calculationInput);
@@ -247,9 +228,7 @@ export class RawMaterialCostService {
       throw new BadRequestException(err.message || 'Invalid raw material cost input');
     }
 
-    // Prepare database record
     const recordData = {
-      // Material Information
       material_category_id: createDto.materialCategoryId,
       material_type_id: createDto.materialTypeId,
       material_id: createDto.materialId,
@@ -262,22 +241,21 @@ export class RawMaterialCostService {
       country: createDto.country || '',
       quarter: createDto.quarter || 'q1',
 
-      // Cost Information
       material_cost_id: createDto.materialCostId,
       cost_name: createDto.costName || '',
       unit_cost: resolvedUnitCost,
       reclaim_rate: createDto.reclaimRate || 0,
       uom: createDto.uom || 'KG',
 
-      // Usage Parameters
       gross_usage: createDto.grossUsage,
       net_usage: createDto.netUsage,
       scrap: createDto.scrap,
       overhead: createDto.overhead,
       gross_usage_is_overridden: createDto.grossUsageIsOverridden ?? false,
-      gross_usage_override_reason: createDto.grossUsageIsOverridden ? (createDto.grossUsageOverrideReason ?? null) : null,
+      gross_usage_override_reason: createDto.grossUsageIsOverridden
+        ? (createDto.grossUsageOverrideReason ?? null)
+        : null,
 
-      // Calculated Results
       total_cost: calculationResult.totalCost,
       gross_material_cost: calculationResult.grossMaterialCost,
       reclaim_value: calculationResult.reclaimValue,
@@ -289,37 +267,28 @@ export class RawMaterialCostService {
       material_utilization_rate: calculationResult.materialUtilizationRate,
       scrap_rate: calculationResult.scrapRate,
 
-      // Calculation breakdown
       calculation_breakdown: calculationResult,
 
-      // Metadata
       is_active: createDto.isActive !== false,
-      // Disclosed, not silent: a genuinely-missing price (no raw_materials row
-      // matched) must not be indistinguishable from a real, user-entered $0 —
-      // confirmed live: unit_cost was silently persisted as 0 with no trace
-      // of why. Prepended so it survives even if the caller also sent notes.
       notes: priceLookupFailed
         ? `⚠ No price found in raw_materials for "${createDto.materialName}" at ${createDto.country || 'this location'} — unit cost defaulted to $0. Add pricing data or enter unit cost manually.${createDto.notes ? ` ${createDto.notes}` : ''}`
         : priceFallbackWarning
-          // Same disclosure for a price that IS found but is not this location's
-          // own (the India column substituted): usable, never presented as local.
           ? `⚠ ${priceFallbackWarning}${createDto.notes ? ` ${createDto.notes}` : ''}`
           : createDto.notes,
       user_id: userId,
       organization_id: organizationId ?? null,
 
-      // Links
       bom_item_id: createDto.bomItemId,
       process_route_id: createDto.processRouteId,
       project_id: createDto.projectId,
 
-      // Currency provenance (migration 708). Spread as the database names the
-      // columns so this payload cannot drift from the schema.
       ...currencyProvenance,
     };
 
-    // Debug log the data being inserted
-    this.logger.log(`Inserting data: ${JSON.stringify(recordData, null, 2)}`, 'RawMaterialCostService');
+    this.logger.log(
+      `Inserting data: ${JSON.stringify(recordData, null, 2)}`,
+      'RawMaterialCostService',
+    );
 
     const { data, error } = await this.databaseService
       .getClient(accessToken)
@@ -329,37 +298,28 @@ export class RawMaterialCostService {
       .single();
 
     if (error || !data) {
-      this.logger.error(`Error creating raw material cost: ${error?.message}`, 'RawMaterialCostService');
-      throw new InternalServerErrorException(`Failed to create raw material cost: ${error?.message}`);
+      this.logger.error(
+        `Error creating raw material cost: ${error?.message}`,
+        'RawMaterialCostService',
+      );
+      throw new InternalServerErrorException(
+        `Failed to create raw material cost: ${error?.message}`,
+      );
     }
 
     return RawMaterialCostResponseDto.fromDatabase(data);
   }
 
-  /**
-   * Update an existing raw material cost record
-   * Recalculates automatically when relevant fields change
-   */
   async update(
     id: string,
     updateDto: UpdateRawMaterialCostDto,
     userId: string,
     accessToken: string,
-    /**
-     * The currency the updated unit cost is in, when the caller knows it (the cost engine's price per kg, in USD): recorded as the row's
-     * currency provenance (migration 708), as create() records the conversion it makes. Not part of the request DTO.
-     */
     declaredCurrency?: string,
-    /**
-     * The cost engine's price per kg (USD), when the caller is the Apply that sets the unit cost to it (or found it already there): recorded
-     * as engine_unit_cost_usd (migration 1244), so a later Apply can tell the engine's own price from one a person set. Not part of the
-     * request DTO: a request can change the unit cost, never claim it is the engine's.
-     */
     engineUnitCostUsd?: number,
   ): Promise<RawMaterialCostResponseDto> {
     this.logger.log(`Updating raw material cost: ${id}`, 'RawMaterialCostService');
 
-    // Get existing record
     const { data: existing, error: fetchError } = await this.databaseService
       .getClient(accessToken)
       .from('raw_material_cost_records')
@@ -372,7 +332,6 @@ export class RawMaterialCostService {
       throw new NotFoundException(`Raw material cost with ID ${id} not found`);
     }
 
-    // Merge with update values
     const merged = {
       materialId: updateDto.materialId ?? existing.material_id,
       materialName: updateDto.materialName ?? existing.material_name,
@@ -389,28 +348,35 @@ export class RawMaterialCostService {
       overhead: updateDto.overhead ?? parseFloat(existing.overhead),
     };
 
-    // Recalculate
     const calculationResult = this.calculationEngine.calculate(merged);
 
-    // Prepare update data
     const updateData: any = {};
 
-    // Update input fields if provided
-    if (updateDto.materialCategoryId !== undefined) updateData.material_category_id = updateDto.materialCategoryId;
-    if (updateDto.materialTypeId !== undefined) updateData.material_type_id = updateDto.materialTypeId;
+    if (updateDto.materialCategoryId !== undefined)
+      updateData.material_category_id = updateDto.materialCategoryId;
+    if (updateDto.materialTypeId !== undefined)
+      updateData.material_type_id = updateDto.materialTypeId;
     if (updateDto.materialId !== undefined) updateData.material_id = updateDto.materialId;
-    if (updateDto.materialName !== undefined) updateData.material_name = updateDto.materialName;
-    if (updateDto.materialCategory !== undefined) updateData.material_category = updateDto.materialCategory;
-    if (updateDto.materialType !== undefined) updateData.material_type = updateDto.materialType;
-    if (updateDto.materialGroup !== undefined) updateData.material_group = updateDto.materialGroup;
-    if (updateDto.materialDescription !== undefined) updateData.material_description = updateDto.materialDescription;
-    if (updateDto.stockLabel !== undefined) updateData.stock_label = updateDto.stockLabel || null;
+    if (updateDto.materialName !== undefined)
+      updateData.material_name = updateDto.materialName;
+    if (updateDto.materialCategory !== undefined)
+      updateData.material_category = updateDto.materialCategory;
+    if (updateDto.materialType !== undefined)
+      updateData.material_type = updateDto.materialType;
+    if (updateDto.materialGroup !== undefined)
+      updateData.material_group = updateDto.materialGroup;
+    if (updateDto.materialDescription !== undefined)
+      updateData.material_description = updateDto.materialDescription;
+    if (updateDto.stockLabel !== undefined)
+      updateData.stock_label = updateDto.stockLabel || null;
     if (updateDto.country !== undefined) updateData.country = updateDto.country;
     if (updateDto.quarter !== undefined) updateData.quarter = updateDto.quarter;
-    if (updateDto.materialCostId !== undefined) updateData.material_cost_id = updateDto.materialCostId;
+    if (updateDto.materialCostId !== undefined)
+      updateData.material_cost_id = updateDto.materialCostId;
     if (updateDto.costName !== undefined) updateData.cost_name = updateDto.costName;
     if (updateDto.unitCost !== undefined) updateData.unit_cost = updateDto.unitCost;
-    if (updateDto.reclaimRate !== undefined) updateData.reclaim_rate = updateDto.reclaimRate;
+    if (updateDto.reclaimRate !== undefined)
+      updateData.reclaim_rate = updateDto.reclaimRate;
     if (updateDto.uom !== undefined) updateData.uom = updateDto.uom;
     if (updateDto.grossUsage !== undefined) updateData.gross_usage = updateDto.grossUsage;
     if (updateDto.netUsage !== undefined) updateData.net_usage = updateDto.netUsage;
@@ -418,17 +384,21 @@ export class RawMaterialCostService {
     if (updateDto.overhead !== undefined) updateData.overhead = updateDto.overhead;
     if (updateDto.isActive !== undefined) updateData.is_active = updateDto.isActive;
     if (updateDto.notes !== undefined) updateData.notes = updateDto.notes;
-    if (declaredCurrency) Object.assign(updateData, declareCostRecordCurrency({ declaredCurrency }));
-    if (engineUnitCostUsd !== undefined) updateData.engine_unit_cost_usd = engineUnitCostUsd;
+    if (declaredCurrency)
+      Object.assign(updateData, declareCostRecordCurrency({ declaredCurrency }));
+    if (engineUnitCostUsd !== undefined)
+      updateData.engine_unit_cost_usd = engineUnitCostUsd;
     if (updateDto.grossUsageIsOverridden !== undefined) {
       updateData.gross_usage_is_overridden = updateDto.grossUsageIsOverridden;
-      updateData.gross_usage_override_reason = updateDto.grossUsageIsOverridden ? (updateDto.grossUsageOverrideReason ?? null) : null;
+      updateData.gross_usage_override_reason = updateDto.grossUsageIsOverridden
+        ? (updateDto.grossUsageOverrideReason ?? null)
+        : null;
     }
     if (updateDto.bomItemId !== undefined) updateData.bom_item_id = updateDto.bomItemId;
-    if (updateDto.processRouteId !== undefined) updateData.process_route_id = updateDto.processRouteId;
+    if (updateDto.processRouteId !== undefined)
+      updateData.process_route_id = updateDto.processRouteId;
     if (updateDto.projectId !== undefined) updateData.project_id = updateDto.projectId;
 
-    // Always update calculated fields
     updateData.total_cost = calculationResult.totalCost;
     updateData.gross_material_cost = calculationResult.grossMaterialCost;
     updateData.reclaim_value = calculationResult.reclaimValue;
@@ -450,17 +420,21 @@ export class RawMaterialCostService {
       .single();
 
     if (error || !data) {
-      this.logger.error(`Error updating raw material cost: ${error?.message}`, 'RawMaterialCostService');
+      this.logger.error(
+        `Error updating raw material cost: ${error?.message}`,
+        'RawMaterialCostService',
+      );
       throw new NotFoundException(`Failed to update raw material cost with ID ${id}`);
     }
 
     return RawMaterialCostResponseDto.fromDatabase(data);
   }
 
-  /**
-   * Delete a raw material cost record
-   */
-  async remove(id: string, userId: string, accessToken: string): Promise<{ message: string }> {
+  async remove(
+    id: string,
+    userId: string,
+    accessToken: string,
+  ): Promise<{ message: string }> {
     this.logger.log(`Deleting raw material cost: ${id}`, 'RawMaterialCostService');
 
     const { error } = await this.databaseService
@@ -470,17 +444,18 @@ export class RawMaterialCostService {
       .eq('id', id);
 
     if (error) {
-      this.logger.error(`Error deleting raw material cost: ${error.message}`, 'RawMaterialCostService');
-      throw new InternalServerErrorException(`Failed to delete raw material cost: ${error.message}`);
+      this.logger.error(
+        `Error deleting raw material cost: ${error.message}`,
+        'RawMaterialCostService',
+      );
+      throw new InternalServerErrorException(
+        `Failed to delete raw material cost: ${error.message}`,
+      );
     }
 
     return { message: 'Raw material cost deleted successfully' };
   }
 
-  /**
-   * Calculate raw material cost without saving to database
-   * Useful for preview/what-if analysis
-   */
   async calculateOnly(input: RawMaterialCostInput): Promise<any> {
     this.logger.log('Calculating raw material cost (no save)', 'RawMaterialCostService');
 
@@ -493,10 +468,6 @@ export class RawMaterialCostService {
     }
   }
 
-  /**
-   * Recalculate an existing record
-   * Used when fetching records to ensure fresh calculations
-   */
   private recalculateRecord(record: any): any {
     const input: RawMaterialCostInput = {
       materialId: record.material_id,
@@ -532,13 +503,6 @@ export class RawMaterialCostService {
     };
   }
 
-  /**
-   * Look up the location-specific unit cost (USD/kg, as raw_materials holds every location's price) for a material grade string.
-   * Uses tokenized ILIKE search so compound grades like "IS2062 E250 CRCA" find
-   * "Mild Steel IS2062" and "CRCA Steel" even when no row stores the full compound string.
-   * A failed query throws: a database error is not the same thing as "no price on file".
-   * The returned `currency` is what `price` is denominated in, so callers convert with it, never with a guess derived from `country`.
-   */
   private async lookupMaterialPrice(
     accessToken: string,
     materialName: string,
@@ -546,68 +510,82 @@ export class RawMaterialCostService {
   ): Promise<MaterialPriceLookup> {
     const g = materialName.trim();
     const local = priceColumnOf(country);
-    const columns = local && local !== 'cost_india' ? `${local}, cost_india, density` : 'cost_india, density';
+    const columns =
+      local && local !== 'cost_india'
+        ? `${local}, cost_india, density`
+        : 'cost_india, density';
     const client = this.databaseService.getClient(accessToken);
     const fail = (message: string): never => {
-      this.logger.error(`Material price lookup failed for "${materialName}" (${country}): ${message}`, 'RawMaterialCostService');
-      throw new InternalServerErrorException(`Failed to look up a price for "${materialName}": ${message}`);
+      this.logger.error(
+        `Material price lookup failed for "${materialName}" (${country}): ${message}`,
+        'RawMaterialCostService',
+      );
+      throw new InternalServerErrorException(
+        `Failed to look up a price for "${materialName}": ${message}`,
+      );
     };
 
-    // 1. The grade by its own name: a row that IS the material. (The lookup used to match any row whose name contains ANY word of the grade, take five of them in no order, and
-    //    price the first: "Generic Nylon, Type 11 40% Glass" was priced as "Generic Aluminum, AA 3105", 5.864 USD/kg for 11.486.)
-    const exact = await client.from('raw_materials').select(`name, grade, ${columns}`)
-      .or(`name.ilike.${quoteFilterValue(escapeLikePattern(g))},grade.ilike.${quoteFilterValue(escapeLikePattern(g))}`)
+    const exact = await client
+      .from('raw_materials')
+      .select(`name, grade, ${columns}`)
+      .or(
+        `name.ilike.${quoteFilterValue(escapeLikePattern(g))},grade.ilike.${quoteFilterValue(escapeLikePattern(g))}`,
+      )
       .not('density', 'is', null)
       .limit(20);
     if (exact.error) fail(exact.error.message);
-    const exactRows = orderExactNameFirst((exact.data ?? []) as unknown as Array<Record<string, unknown>>, g);
+    const exactRows = orderExactNameFirst(
+      (exact.data ?? []) as unknown as Array<Record<string, unknown>>,
+      g,
+    );
     if (exactRows.length > 0) return pickRegionalMaterialPrice(exactRows, country);
 
-    // 2. No row is called that: a row that contains EVERY word of the grade (each word in the name or the grade), never one that contains any one of them.
     const tokens = g.split(/[\s\-\/]+/).filter((t) => t.length >= 3);
-    let query = client.from('raw_materials').select(`name, grade, ${columns}`).not('density', 'is', null);
-    for (const t of tokens.length > 1 ? tokens : [g]) query = query.or(orIlikeContains(['name', 'grade'], t));
+    let query = client
+      .from('raw_materials')
+      .select(`name, grade, ${columns}`)
+      .not('density', 'is', null);
+    for (const t of tokens.length > 1 ? tokens : [g])
+      query = query.or(orIlikeContains(['name', 'grade'], t));
     const { data, error } = await query.limit(5);
     if (error) fail(error.message);
-    return pickRegionalMaterialPrice(orderExactNameFirst((data ?? []) as unknown as Array<Record<string, unknown>>, g), country);
+    return pickRegionalMaterialPrice(
+      orderExactNameFirst((data ?? []) as unknown as Array<Record<string, unknown>>, g),
+      country,
+    );
   }
 }
 
-/** The raw_materials column of a country's price: the one the cost engine reads (LOCATION_INFO); none for a location the app does not know. */
 function priceColumnOf(country: string): string | undefined {
-  return Object.hasOwn(LOCATION_INFO, country) ? LOCATION_INFO[country].materialCol : undefined;
+  return Object.hasOwn(LOCATION_INFO, country)
+    ? LOCATION_INFO[country].materialCol
+    : undefined;
 }
 
-/**
- * Where an auto-looked-up material price came from. The country's column is the one the cost engine reads (LOCATION_INFO); every
- * column holds USD per kg.
- *  - 'local':          the requested country's own price column.
- *  - 'fallback_india': the India price, because the country has no price
- *                      column or its column is empty for this material. Usable,
- *                      but not this location's price, so it always carries a warning.
- *  - 'none':           no price on file (found:false, price 0).
- */
 export type MaterialPriceSource = 'local' | 'fallback_india' | 'none';
 
 export interface MaterialPriceLookup {
   price: number;
   found: boolean;
-  /** The currency `price` is denominated in: USD, as every raw_materials price is. */
   currency: string;
   priceSource: MaterialPriceSource;
-  /** Present when priceSource is 'fallback_india': what was used instead, for the record's notes. */
   warning?: string;
 }
 
-/** The candidate rows with the ones whose name IS the material first (case-insensitive), the rest in the order given: the first priced row is then the material itself. */
-export function orderExactNameFirst(rows: ReadonlyArray<Record<string, unknown>>, materialName: string): Array<Record<string, unknown>> {
+export function orderExactNameFirst(
+  rows: ReadonlyArray<Record<string, unknown>>,
+  materialName: string,
+): Array<Record<string, unknown>> {
   const want = materialName.trim().toLowerCase();
-  const isNamed = (r: Record<string, unknown>) => typeof r['name'] === 'string' && (r['name'] as string).trim().toLowerCase() === want;
+  const isNamed = (r: Record<string, unknown>) =>
+    typeof r['name'] === 'string' && (r['name'] as string).trim().toLowerCase() === want;
   return [...rows.filter(isNamed), ...rows.filter((r) => !isNamed(r))];
 }
 
-/** Picks the price for `country` from candidate raw_materials rows, flagging any India substitution. */
-export function pickRegionalMaterialPrice(rows: Record<string, unknown>[], country: string): MaterialPriceLookup {
+export function pickRegionalMaterialPrice(
+  rows: Record<string, unknown>[],
+  country: string,
+): MaterialPriceLookup {
   const local = priceColumnOf(country);
   const currency = RAW_MATERIAL_PRICE_CURRENCY;
   const positive = (v: unknown): number | null => {
@@ -625,7 +603,9 @@ export function pickRegionalMaterialPrice(rows: Record<string, unknown>[], count
       const p = positive(row.cost_india);
       if (p === null) continue;
       const where = country || '(no location given)';
-      const why = local ? `has no ${where} price for this material` : `has no price column for location "${where}"`;
+      const why = local
+        ? `has no ${where} price for this material`
+        : `has no price column for location "${where}"`;
       return {
         price: p,
         found: true,

@@ -1,4 +1,3 @@
-"""An upload's extension and size are checked before anything is written to disk (main.read_checked_upload)."""
 import io
 import tempfile
 
@@ -14,7 +13,7 @@ def test_the_extension_is_checked_before_the_content_is_read():
     stream = io.BytesIO(b"#!/bin/sh\n")
     with pytest.raises(InvalidFileTypeError):
         FileValidator(max_file_size_bytes=1024).read_upload(stream, "evil.sh")
-    assert stream.tell() == 0  # nothing read
+    assert stream.tell() == 0
 
 
 def test_an_oversized_upload_is_refused_after_reading_one_byte_past_the_limit():

@@ -7,10 +7,19 @@ describe('createSingleFlight (Apply re-entrancy guard)', () => {
     const run = createSingleFlight();
     let runs = 0;
     let release!: () => void;
-    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
 
-    const first = run(async () => { runs++; await gate; return 'done'; });
-    const second = run(() => { runs++; return Promise.resolve('second'); });
+    const first = run(async () => {
+      runs++;
+      await gate;
+      return 'done';
+    });
+    const second = run(() => {
+      runs++;
+      return Promise.resolve('second');
+    });
 
     expect(await second).toBeUndefined();
     release();
@@ -26,7 +35,9 @@ describe('createSingleFlight (Apply re-entrancy guard)', () => {
 
   it('releases after a failure, so a failed apply does not lock the button', async () => {
     const run = createSingleFlight();
-    await expect(run(() => Promise.reject(new Error('apply failed')))).rejects.toThrow('apply failed');
+    await expect(run(() => Promise.reject(new Error('apply failed')))).rejects.toThrow(
+      'apply failed',
+    );
     expect(await run(() => Promise.resolve('retried'))).toBe('retried');
   });
 
@@ -34,7 +45,9 @@ describe('createSingleFlight (Apply re-entrancy guard)', () => {
     const a = createSingleFlight();
     const b = createSingleFlight();
     let release!: () => void;
-    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
     const pending = a(() => gate);
     expect(await b(() => Promise.resolve('b ran'))).toBe('b ran');
     release();

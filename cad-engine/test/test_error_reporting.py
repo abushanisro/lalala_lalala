@@ -1,4 +1,3 @@
-"""report_failure: the caller gets what failed and an id; the traceback goes to the log under the same id; the exception text goes nowhere else."""
 import logging
 import re
 

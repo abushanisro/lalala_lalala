@@ -1,6 +1,3 @@
-// Org-scoped tenancy Phase 6 (the internal plan):
-// proves create() writes organization_id on all 3 inserted rows (the group
-// itself, plus its bom_items and processes rows).
 import { SupplierEvaluationGroupsService } from '../../../modules/supplier-evaluation-groups/supplier-evaluation-groups.service';
 import { type DatabaseService } from '../../../common/database/database.service';
 import { type Logger } from '../../../common/logger/logger.service';
@@ -21,7 +18,15 @@ describe('SupplierEvaluationGroupsService.create', () => {
     const bomItemsInsert = makeChain({ data: null, error: null });
     const processesInsert = makeChain({ data: null, error: null });
     const rpcChain = makeChain({
-      data: [{ id: 'group-1', project_id: 'project-1', name: 'Test', bom_items: [], processes: [] }],
+      data: [
+        {
+          id: 'group-1',
+          project_id: 'project-1',
+          name: 'Test',
+          bom_items: [],
+          processes: [],
+        },
+      ],
       error: null,
     });
 
@@ -33,21 +38,39 @@ describe('SupplierEvaluationGroupsService.create', () => {
     });
 
     const databaseService = {
-      getClient: jest.fn().mockReturnValue({ from: fromMock, rpc: jest.fn().mockReturnValue(rpcChain) }),
+      getClient: jest
+        .fn()
+        .mockReturnValue({ from: fromMock, rpc: jest.fn().mockReturnValue(rpcChain) }),
     } as unknown as DatabaseService;
 
-    const service = new SupplierEvaluationGroupsService(
-      databaseService,
-      { log: jest.fn(), error: jest.fn() } as unknown as Logger,
-    );
+    const service = new SupplierEvaluationGroupsService(databaseService, {
+      log: jest.fn(),
+      error: jest.fn(),
+    } as unknown as Logger);
 
     await service.create(
       'user-456',
       {
         projectId: 'project-1',
         name: 'Test',
-        bomItems: [{ id: 'item-1', name: 'Part A', partNumber: 'P-1', material: 'Steel', quantity: 1 }],
-        processes: [{ id: 'proc-1', name: 'Machining', processGroup: 'CNC', type: 'manufacturing', isPredefined: false }],
+        bomItems: [
+          {
+            id: 'item-1',
+            name: 'Part A',
+            partNumber: 'P-1',
+            material: 'Steel',
+            quantity: 1,
+          },
+        ],
+        processes: [
+          {
+            id: 'proc-1',
+            name: 'Machining',
+            processGroup: 'CNC',
+            type: 'manufacturing',
+            isPredefined: false,
+          },
+        ],
       } as any,
       'token-abc',
       'org-789',
@@ -66,8 +89,6 @@ describe('SupplierEvaluationGroupsService.create', () => {
 });
 
 describe('SupplierEvaluationGroupsService.findAll', () => {
-  // BUG-01 (QA 2026-12-03): findAll embedded projects!inner(name), but supplier_evaluation_groups.project_id has no foreign key to
-  // projects, so PostgREST failed every call and the portfolio page showed no programmes.
   function setup(groups: any[], projects: any[]) {
     const groupsSelect = jest.fn();
     const groupsChain: any = {
@@ -81,11 +102,13 @@ describe('SupplierEvaluationGroupsService.findAll', () => {
       if (table === 'projects') return projectsChain;
       throw new Error(`unexpected table: ${table}`);
     });
-    const databaseService = { getClient: jest.fn().mockReturnValue({ from: fromMock }) } as unknown as DatabaseService;
-    const service = new SupplierEvaluationGroupsService(
-      databaseService,
-      { log: jest.fn(), error: jest.fn() } as unknown as Logger,
-    );
+    const databaseService = {
+      getClient: jest.fn().mockReturnValue({ from: fromMock }),
+    } as unknown as DatabaseService;
+    const service = new SupplierEvaluationGroupsService(databaseService, {
+      log: jest.fn(),
+      error: jest.fn(),
+    } as unknown as Logger);
     return { service, groupsSelect, projectsIn };
   }
 
@@ -116,7 +139,9 @@ describe('SupplierEvaluationGroupsService.findAll', () => {
     );
     const result = await service.findAll('u1', 'token');
     expect(projectsIn).toHaveBeenCalledWith('id', ['p1', 'p2']);
-    expect(result.map((r) => [r.id, r.projectName, r.bomItemsCount, r.processesCount])).toEqual([
+    expect(
+      result.map((r) => [r.id, r.projectName, r.bomItemsCount, r.processesCount]),
+    ).toEqual([
       ['g1', 'Pump', 3, 2],
       ['g2', 'Valve', 0, 5],
       ['g3', 'Pump', 1, 0],
@@ -124,7 +149,10 @@ describe('SupplierEvaluationGroupsService.findAll', () => {
   });
 
   it('leaves out a group whose project cannot be read, as the inner join did', async () => {
-    const { service } = setup([group('g1', 'p1', 0, 0), group('g2', 'gone', 0, 0)], [{ id: 'p1', name: 'Pump' }]);
+    const { service } = setup(
+      [group('g1', 'p1', 0, 0), group('g2', 'gone', 0, 0)],
+      [{ id: 'p1', name: 'Pump' }],
+    );
     const result = await service.findAll('u1', 'token');
     expect(result.map((r) => r.id)).toEqual(['g1']);
   });

@@ -1,8 +1,16 @@
-import { IsUUID, IsString, IsInt, IsOptional, IsDateString, IsEnum, Min } from 'class-validator';
-import { 
-  SanitizedDate, 
+import {
+  IsUUID,
+  IsString,
+  IsInt,
+  IsOptional,
+  IsDateString,
+  IsEnum,
+  Min,
+} from 'class-validator';
+import {
+  SanitizedDate,
   SanitizedLotNumber,
-  SanitizedQuantity 
+  SanitizedQuantity,
 } from '@/common/decorators/validate-input.decorator';
 
 enum LotStatus {
@@ -11,21 +19,21 @@ enum LotStatus {
   IN_PRODUCTION = 'in_production',
   COMPLETED = 'completed',
   CANCELLED = 'cancelled',
-  ON_HOLD = 'on_hold'
+  ON_HOLD = 'on_hold',
 }
 
 enum LotPriority {
   LOW = 'low',
   MEDIUM = 'medium',
   HIGH = 'high',
-  URGENT = 'urgent'
+  URGENT = 'urgent',
 }
 
 enum LotType {
   STANDARD = 'standard',
   PROTOTYPE = 'prototype',
   REWORK = 'rework',
-  URGENT = 'urgent'
+  URGENT = 'urgent',
 }
 
 export class CreateProductionLotDto {
@@ -123,8 +131,7 @@ export class ProductionLotResponseDto {
   createdBy: string;
   createdAt: string;
   updatedAt: string;
-  
-  // Related data
+
   bom?: {
     id: string;
     name: string;
@@ -139,7 +146,7 @@ export class ProductionLotResponseDto {
       makeBuy?: string;
     }[];
   };
-  
+
   selectedBomItems?: {
     id: string;
     partNumber: string;
@@ -150,7 +157,7 @@ export class ProductionLotResponseDto {
     materialGrade?: string;
     makeBuy?: string;
   }[];
-  
+
   vendorAssignments?: LotVendorAssignmentResponseDto[];
   processes?: ProductionProcessResponseDto[];
 }
@@ -168,14 +175,13 @@ export class LotVendorAssignmentResponseDto {
   actualDeliveryDate?: string;
   qualityStatus: string;
   remarks?: string;
-  
-  // Related data
+
   bomItem?: {
     id: string;
     partNumber: string;
     description: string;
   };
-  
+
   vendor?: {
     id: string;
     name: string;
@@ -201,7 +207,7 @@ export class ProductionProcessResponseDto {
   qualityCheckRequired: boolean;
   qualityStatus: string;
   remarks?: string;
-  
+
   subtasks?: ProcessSubtaskResponseDto[];
 }
 

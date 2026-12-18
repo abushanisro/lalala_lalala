@@ -5,11 +5,18 @@ import { BOMItemType } from '@/lib/types/bom.types';
 
 describe('what can be added under a BOM item', () => {
   it('an assembly takes a sub-assembly, a child part or a specification', () => {
-    expect(addableUnder('assembly')).toEqual([BOMItemType.SUB_ASSEMBLY, BOMItemType.CHILD_PART, BOMItemType.SPECIFICATION]);
+    expect(addableUnder('assembly')).toEqual([
+      BOMItemType.SUB_ASSEMBLY,
+      BOMItemType.CHILD_PART,
+      BOMItemType.SPECIFICATION,
+    ]);
   });
 
   it('a sub-assembly takes a child part or a specification', () => {
-    expect(addableUnder('sub_assembly')).toEqual([BOMItemType.CHILD_PART, BOMItemType.SPECIFICATION]);
+    expect(addableUnder('sub_assembly')).toEqual([
+      BOMItemType.CHILD_PART,
+      BOMItemType.SPECIFICATION,
+    ]);
   });
 
   it('nothing goes under a child part, a specification or an unknown type', () => {

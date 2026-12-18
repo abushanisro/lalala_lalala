@@ -1,4 +1,14 @@
-import { BadRequestException, Body, Controller, Get, Param, Post, Put, Query, UseGuards } from '@nestjs/common';
+import {
+  BadRequestException,
+  Body,
+  Controller,
+  Get,
+  Param,
+  Post,
+  Put,
+  Query,
+  UseGuards,
+} from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { OrgRole, PlatformAdmin } from '../authz/authz-policy';
 import { AccessToken } from '../decorators/access-token.decorator';
@@ -18,17 +28,15 @@ export class FxController {
     private readonly exchangeRateService: ExchangeRateService,
   ) {}
 
-  /** The caller's organization's effective budget rates with their provenance — the Process page Exchange Rates panel. */
   @Get('exchange-rates')
   @UseGuards(OrganizationContextGuard)
-  listExchangeRates(@AccessToken() accessToken: string | null, @CurrentOrganization() organizationId: string) {
+  listExchangeRates(
+    @AccessToken() accessToken: string | null,
+    @CurrentOrganization() organizationId: string,
+  ) {
     return this.exchangeRateService.listRates(accessToken, organizationId);
   }
 
-  /**
-   * Sets the caller's organization's own budget rate for one currency; the replaced rate is kept as history. Other organizations
-   * and the global default are not affected. An organization-wide setting, so admins only (the database agrees, migration 944).
-   */
   @Put('exchange-rates/:currency')
   @OrgRole('admin')
   @UseGuards(OrganizationContextGuard)
@@ -38,7 +46,14 @@ export class FxController {
     @AccessToken() accessToken: string | null,
     @CurrentOrganization() organizationId: string,
   ) {
-    await this.exchangeRateService.setRate(accessToken, organizationId, currency, body.rate, body.reason.trim(), body.confirm === true);
+    await this.exchangeRateService.setRate(
+      accessToken,
+      organizationId,
+      currency,
+      body.rate,
+      body.reason.trim(),
+      body.confirm === true,
+    );
     return this.exchangeRateService.listRates(accessToken, organizationId);
   }
 
@@ -58,7 +73,6 @@ export class FxController {
     return this.fxService.listCurrencies(accessToken);
   }
 
-  /** A budget rate is the caller's organization's effective rate, so this route resolves the organization. */
   @Get('exchange-rates/effective')
   @UseGuards(OrganizationContextGuard)
   async getRate(
@@ -70,7 +84,8 @@ export class FxController {
     @AccessToken() accessToken: string | null,
     @CurrentOrganization() organizationId: string,
   ) {
-    if (!base || !quote) throw new BadRequestException('base and quote query parameters are required');
+    if (!base || !quote)
+      throw new BadRequestException('base and quote query parameters are required');
     return this.fxService.getRate({
       base,
       quote,
@@ -82,11 +97,11 @@ export class FxController {
     });
   }
 
-  /** Fetches from the reference provider and writes the shared snapshot every organization reads: a platform-wide action. */
   @Post('exchange-rates/refresh')
   @PlatformAdmin()
   async refresh(@Body() body: { base?: string; quote?: string }) {
-    if (!body?.base || !body?.quote) throw new BadRequestException('base and quote are required');
+    if (!body?.base || !body?.quote)
+      throw new BadRequestException('base and quote are required');
     return this.fxService.refresh(body.base, body.quote);
   }
 }

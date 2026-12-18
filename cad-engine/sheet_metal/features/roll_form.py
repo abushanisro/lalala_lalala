@@ -1,79 +1,3 @@
-"""
-What a roll-formed sheet-metal part's cost rests on, measured from the solid.
-
-Roll forming bends a coil strip through a line of roll stands into a long profile of constant cross-section (a C, U, Z or hat channel,
-an angle, a rail, or a closed tube welded along its seam), sometimes curved along its length, with holes, notches, lances and small forms
-punched in the flat strip before the mill, cut to length at the ends (memory/Sheet metal roll forming). So the part is measured as a
-section swept along a line or an arc:
-
-  axis, length_mm     the long axis: the direction every cross-section bend runs along (a straight profile), or for a curved one the
-                      direction of its chord (the tangent at mid-length); the length along it from end to end (for a curved profile the
-                      arc length at the section's centroid). axis_source: "bends" or "curve".
-  constant_section    whether the part is one section along its length: stock_fraction, the share of the surface on the swept
-                      section (bar_tube's measure), is at least bar_tube.feature_extractor.STOCK_FRACTION (0.8).
-  section             the cross-section cut across the axis clear of every feature (bar_tube.feature_extractor.cut_section's cut, its
-                      pieces merged; classified by bar_tube.section.classify_section): width along the web (see bends) and height across
-                      it, area, perimeter (outer and inner outlines), closed (the section has a hollow: a tube) and the
-                      stock form.
-  strip_width_mm      the strip the profile is rolled from: the section's mid-line length, section area / thickness (exact for a sheet of
-                      constant thickness). strip_width_neutral_mm is the same strip read off the flats and the bends at the neutral
-                      fibre (K = 0.33 below an inner radius of 2 t, else 0.41: the extractor's own flat-pattern rule; a sharp corner
-                      bends about its inner corner, K 0.33, less the t tan(angle/2) its two flats run on past that corner at the
-                      mid-surface), and strip_width_check sets the flats and the mid-line bend arcs beside it (they add up to
-                      strip_width_mm when the strip is read right).
-  thickness_mm        the sheet's thickness; for a sheet with no flat (a round tube), whose thickness the extractor cannot read between
-                      flats, the wall between its concentric skins.
-  bends               the cross-section bends (folds whose line runs along the length), in order across the strip from one edge to the
-                      other: angle, inner radius, sharp, direction, the flat just before the bend (0 when two bends meet), the bend's
-                      level and its faces. A profile modelled without bend radii has sharp corners, two flats meeting at an edge: a bend with inner
-                      radius 0, sharp true, its angle 180 deg less the angle between the flats, and no face of its own. Each flat is
-                      read at the sheet's mid-surface (the mean of its two skins, which differ at a sharp corner), so the flats and the
-                      bend arcs add up to the strip. A round tube is formed as two half turns meeting at the welded seam: two 180 deg
-                      bends of the tube's inner radius, level 1, with no flat between them.
-                      last_flange_mm is the flat after the last bend (0 for a closed section, whose strip closes on its first flat).
-                      Level is the bend's precedence in the mill, which forms from the middle of the section outward: 1 for the bends on
-                      the web, 2 for the bends one bend further out, and so on. The web of an open strip is its middle: the flat with the
-                      fewest bends between it and its farther edge (ties: the widest, then the one whose middle is nearer the middle of
-                      the strip's length), so a channel deeper than its web still has both bends at level 1. The web of a closed section
-                      is its widest flat, and levels are counted the shorter way round from it.
-                      Direction is +1 when the bend, walking the strip in the order listed, turns the same way as the first bend listed,
-                      -1 when it turns the other way: a C is [1, 1], a Z [1, -1], a rib pressed in a panel [1, -1, -1, 1] (two opposite
-                      bends close together whose far flat returns to the plane, as the backend groups them).
-                      An open strip is listed from the edge whose first flat is narrower (ties: the side with the lower face id); a
-                      closed one from its web, towards the neighbour with the lower face id.
-  tube                a closed section (a tube rolled from the strip and welded along its seam): its outer diameter (a round tube;
-                      null otherwise), outer width and height and wall; null for an open section.
-  curve               a curved profile's radius (the section centroid's distance from the axis it is curved about), its angle and that
-                      axis; null when the profile is straight.
-  features            what is punched or formed along the length (the faces off the swept section, joined where they touch, away from
-                      the ends): SimpleHole (round, size = its diameter), ComplexHole (any other opening closed within the sheet),
-                      Cutout (an opening reaching the strip's edge: a notch), Lance (cut and formed) and Form (formed, not cut), each
-                      with its size (diameter, else the longer side of the smallest rectangle round it), cut perimeter, opening area,
-                      depth (lances and forms: how far it stands off the sheet), station (its middle's distance along the axis from the
-                      start end) and faces.
-  ends                each end's cut: square, angled (cut_angle_deg from square), notched or slotted (bar_tube's end classifier), the
-                      length of the cut along the strip (cut_perimeter_mm: half the edges the end meets the sheet's skins along, the
-                      strip width for a square cut) and its faces.
-
-The part is a profile when its sheet (the faces with an offset twin one thickness away: drawn_shell.analyse_sheet_faces) is a section
-swept along one axis:
-  straight            its cross-section bends (cylinders folding the sheet, or sharp corners where two of its flats meet) all run one
-                      way (bends any other way carry at most OTHER_BEND_SHARE of their length) and PROFILE_SHARE of the sheet runs along
-                      it. A part found by sharp corners alone (which a machined or welded part has too) is a profile only when it is
-                      one section along its length and that section is a strip of the sheet (its flats add up to area / t).
-  curved              its cross-section bends are tori about one axis (or, with no bend radii, cylinders about it meeting flats across
-                      it), PROFILE_SHARE of the sheet is revolved about it, the part stays clear of that axis (no sheet across it, its
-                      nearest point OFF_AXIS_RATIO of its depth away: a drawn cup or a flange round a half disc reaches it) and does not
-                      close on itself (a ring is drawn or rolled round, not cut to length).
-  no flat             a round tube or a ring or trough of arcs: concentric cylinders along one axis, one wall apart, are PROFILE_SHARE of
-                      the surface and no sheet lies across the axis (a can's bottom).
-These are read from the face records the extractor already has, so an ordinary sheet part is turned away in a few milliseconds; null
-then.
-A curved profile is also a drawn shell to drawn_shell.py (its bends are twinned tori); this measurement does not read that verdict, so a
-curved profile is measured whatever it says, and drawn parts are not touched.
-
-These are measurements only. Stations, the mill, line speed, tooling and cost are decided in the backend from the staged reference.
-"""
 from __future__ import annotations
 
 import logging
@@ -87,41 +11,25 @@ from sheet_metal.features.hydroform import _across, _edge_face_map, _edge_points
 
 logger = logging.getLogger(__name__)
 
-# rf_v3 (2026-11-22): the web is the middle of the strip (was its widest flat; levels change), and each bend has its fold direction.
-# rf_v2 (2026-11-22): profiles modelled without bend radii (sharp corners, "sharp" on each bend) and tubes with no flat (a round tube:
-# two half turns at the seam, its wall read from its skins) are measured, and a closed section carries "tube". rf_v1: the first.
 VERSION = "rf_v3"
 
-# Two directions are parallel within this of |cos| = 1, perpendicular within this of cos = 0 (the drawn-shell module's angle tolerance).
 DIR_TOL = 1e-3
-# Bends along any other direction than the long axis may carry at most this share of the cross-section bends' area (the small bends of a
-# lance or an end tab); more and the part is folded two ways: a bracket or a box, not a profile.
 OTHER_BEND_SHARE = 0.10
-# At least this share of the sheet must be the swept section's surfaces (planes and cylinders along a straight axis; planes across, and
-# cylinders, cones and tori about, a curve's axis): a part with a large form or panel any other way is not a profile.
 PROFILE_SHARE = 0.8
-# A curved profile stays clear of its curve's axis: its nearest point is at least this many times its depth across the curve away (a cup or
-# a flange round a disc reaches the axis).
 OFF_AXIS_RATIO = 0.5
-# Chord deflection of the points an edge is read at (extents, stations) and of a cut's loop (its opening area).
 EDGE_DEFLECTION_MM = 0.05
 LOOP_DEFLECTION_MM = 0.01
-# The cross-section outline's chord error (bar_tube's own).
 SECTION_DEFLECTION_MM = 0.002
-# A bore whose faces about one axis sweep a full turn less this closes on itself: a round hole (hydroform's rule).
 FULL_TURN_TOL_RAD = 1e-3
-# A cut is kept when its area is at least this share of volume / length (else it went through a hole: cut elsewhere).
 CUT_AREA_SHARE = 0.98
-# The flats and mid-line bend arcs agree with section area / thickness within this share.
 STRIP_AGREE = 0.02
-# Where the section is cut when no gap between the features takes a whole cut (shares of the length: bar_tube's three).
 CUT_STATIONS = (0.5, 0.31, 0.69)
 
 Vec = Tuple[float, float, float]
 
 
 def _r(x: Optional[float], nd: int) -> Optional[float]:
-    return None if x is None else round(float(x), nd) + 0.0  # + 0.0: no "-0.0"
+    return None if x is None else round(float(x), nd) + 0.0
 
 
 def _parallel(a: Sequence[float], b: Sequence[float]) -> bool:
@@ -151,14 +59,10 @@ def _vertices(face: Any) -> List[Vec]:
 
 
 def _edge_cloud(face: Any) -> List[Vec]:
-    """Points along every edge of a face (its outline and openings)."""
     return [p for e in _edges(face) for p in _edge_points(e, EDGE_DEFLECTION_MM)]
 
 
 def _arcs_info(faces: Sequence[Any]) -> List[Dict[str, Any]]:
-    """bar_tube.feature_extractor.surface_info for faces whose angle ranges are joined (_arc_from_group), with each axis turned to the way
-    its angles run: a surface on a left-handed frame (an exporter's, or the inner skin of a swept sheet) measures them about the reverse
-    of its stored axis, and read as stored its arc lands on the other side of the axis."""
     from bar_tube.feature_extractor import surface_info
     from OCC.Core.BRepAdaptor import BRepAdaptor_Surface  # type: ignore
     from OCC.Core.GeomAbs import GeomAbs_Cylinder, GeomAbs_Torus  # type: ignore
@@ -173,16 +77,11 @@ def _arcs_info(faces: Sequence[Any]) -> List[Dict[str, Any]]:
     return info
 
 
-# ── the long axis ───────────────────────────────────────────────────────────
-
 def _axial_length(rec: Dict[str, Any]) -> float:
-    """A cylinder face's length along its axis."""
     return abs(rec["adaptor"].LastVParameter() - rec["adaptor"].FirstVParameter())
 
 
 def _sharp_corners(shape: Any, by_index: Dict[int, Dict[str, Any]], twinned: Set[int], adjacency: Dict[int, set]) -> List[Tuple[Vec, float]]:
-    """Where two skin planes of the sheet meet at an edge with no bend radius between them (a sharp corner): the corner line's direction and
-    length, on each skin."""
     pairs = [(i, j) for i in sorted(twinned) if by_index[i]["kind"] == "plane"
              for j in sorted(adjacency.get(i, ())) if j > i and j in twinned and by_index[j]["kind"] == "plane"
              and not _parallel(by_index[i]["dir"], by_index[j]["dir"])]
@@ -199,9 +98,7 @@ def _sharp_corners(shape: Any, by_index: Dict[int, Dict[str, Any]], twinned: Set
 
 def _straight_axis(shape: Any, by_index: Dict[int, Dict[str, Any]], twinned: Set[int], adjacency: Dict[int, set],
                    skin_area: float) -> Optional[Dict[str, Any]]:
-    """The common direction of the cross-section bends, when the part is folded one way only. A bend is a cylinder folding the sheet, or a
-    sharp corner where two of its flats meet with no radius (a profile modelled without bend radii); each counts by its length."""
-    lines: List[Tuple[Vec, float, bool]] = []  # direction, length, sharp
+    lines: List[Tuple[Vec, float, bool]] = []
     for i in twinned:
         r = by_index[i]
         if r["kind"] != "cylinder":
@@ -215,17 +112,17 @@ def _straight_axis(shape: Any, by_index: Dict[int, Dict[str, Any]], twinned: Set
             if q["kind"] == "plane":
                 c = abs(_dot(q["dir"], d))
                 if c > 0.5:
-                    across = True  # it borders a sheet it passes through: a hole's flange, not a fold
+                    across = True
                 elif c <= DIR_TOL:
                     along = True
             elif q["kind"] == "cylinder" and _parallel(q["dir"], d):
-                along = True  # bend meeting bend
+                along = True
         if along and not across:
             lines.append((_canonical(d), _axial_length(r), False))
     lines += [(d, length, True) for d, length in _sharp_corners(shape, by_index, twinned, adjacency)]
     if not lines:
         return None
-    clusters: List[List[Any]] = []  # [direction, length, length of the folds with a radius]
+    clusters: List[List[Any]] = []
     for d, length, sharp in lines:
         for c in clusters:
             if _parallel(c[0], d):
@@ -245,9 +142,6 @@ def _straight_axis(shape: Any, by_index: Dict[int, Dict[str, Any]], twinned: Set
 
 
 def _tube_axis(by_index: Dict[int, Dict[str, Any]]) -> Optional[Dict[str, Any]]:
-    """A sheet with no flat at all (a round tube, a ring or trough of arcs), whose thickness the extractor reads from flats and so cannot
-    have: concentric cylinders along one axis, one wall apart (the commonest radius difference), holding PROFILE_SHARE of the surface, and
-    no sheet across the axis (a can's bottom)."""
     cyls = [r for r in by_index.values() if r["kind"] == "cylinder"]
     if len(cyls) < 2:
         return None
@@ -288,7 +182,6 @@ def _tube_axis(by_index: Dict[int, Dict[str, Any]]) -> Optional[Dict[str, Any]]:
 
 
 def _prismatic(rec: Dict[str, Any], axis: Vec) -> bool:
-    """A surface swept straight along the axis: a plane containing it or a cylinder along it."""
     if rec["kind"] == "plane":
         return abs(_dot(rec["dir"], axis)) <= DIR_TOL
     if rec["kind"] == "cylinder":
@@ -297,7 +190,6 @@ def _prismatic(rec: Dict[str, Any], axis: Vec) -> bool:
 
 
 def _revolved(rec: Dict[str, Any], axis: Vec, point: Vec) -> bool:
-    """A surface swept round the axis: a plane across it, or a cylinder, cone or torus about it."""
     if rec["kind"] == "plane":
         return _parallel(rec["dir"], axis)
     if rec["kind"] in ("cylinder", "cone", "torus"):
@@ -306,7 +198,6 @@ def _revolved(rec: Dict[str, Any], axis: Vec, point: Vec) -> bool:
 
 
 def _crosses_axis(rec: Dict[str, Any], axis: Vec, point: Vec) -> bool:
-    """A plane across the axis that the axis passes through (inside the face or on its edge): a disc or a cup's bottom."""
     if rec["kind"] != "plane" or not _parallel(rec["dir"], axis):
         return False
     from OCC.Core.BRepClass import BRepClass_FaceClassifier  # type: ignore
@@ -320,8 +211,6 @@ def _crosses_axis(rec: Dict[str, Any], axis: Vec, point: Vec) -> bool:
 
 def _curved_axis(by_index: Dict[int, Dict[str, Any]], twinned: Set[int], adjacency: Dict[int, set],
                  skin_area: float) -> Optional[Dict[str, Any]]:
-    """The axis the cross-section bends are revolved about, when the sheet is a section swept round it. The bends are tori; in a profile
-    modelled without bend radii they are sharp corners, where a cylinder or cone about the axis meets a flat across it."""
     tori = [i for i in twinned if by_index[i]["kind"] == "torus" and by_index[i]["major"] > by_index[i]["minor"]]
     sharp_only = not tori
     if not tori:
@@ -357,7 +246,7 @@ def _curved_axis(by_index: Dict[int, Dict[str, Any]], twinned: Set[int], adjacen
             radial.append(math.sqrt(max(_dot(rel, rel) - z * z, 0.0)))
             axial.append(z)
     if not radial or any(_crosses_axis(by_index[i], axis, point) for i in twinned):
-        return None  # a sheet across the axis (a cup's bottom): drawn round the axis, not a profile swept along a curve
+        return None
     r_min, r_max = min(radial), max(radial)
     if r_min <= OFF_AXIS_RATIO * (r_max - r_min):
         return None
@@ -366,15 +255,13 @@ def _curved_axis(by_index: Dict[int, Dict[str, Any]], twinned: Set[int], adjacen
     info = _arcs_info([by_index[i]["face"] for i in main])
     arc = _arc_from_group(info, "torus", _POS_TOL)
     if arc is None or arc.sweep <= 0 or arc.closed():
-        return None  # a closed ring is drawn or rolled round, not cut to length from a profile
+        return None
     return {"kind": "curved", "axis": arc.axis, "point": point, "arc": arc, "r_min": r_min, "r_max": r_max,
             "z_min": min(axial), "z_max": max(axial), "sharp_only": sharp_only}
 
 
 def _arc_centreline(arc: Bend, point: Vec, radius: float, z: float) -> Centreline:
-    """One arc of the given radius about the curve's axis, at height z along it, over the bends' angle range."""
     axis = arc.axis
-    # The point on the axis at height z (heights measured along the axis from the origin).
     shift = z - _dot(point, axis)
     centre = (point[0] + axis[0] * shift, point[1] + axis[1] * shift, point[2] + axis[2] * shift)
     b = Bend(centre=centre, axis=axis, x=arc.x, radius=radius, t0=arc.t0, t1=arc.t1, face_ids=list(arc.face_ids), source="torus")
@@ -383,12 +270,7 @@ def _arc_centreline(arc: Bend, point: Vec, radius: float, z: float) -> Centrelin
     return Centreline([seg], closed=b.closed())
 
 
-# ── the section ─────────────────────────────────────────────────────────────
-
 def _cut_section(shape: Any, centre: Vec, u: Vec, v: Vec, t: Vec, reach: float) -> Optional[Dict[str, Any]]:
-    """The cross-section at `centre` normal to t as 2D outlines in the (u, v) frame: bar_tube.feature_extractor.cut_section, with the pieces
-    of the cut merged first. A profile built as a sweep (a pipe along a polyline with arcs) is cut into one piece per swept segment, and the
-    piece nearest the centreline alone is one flange, not the section."""
     from bar_tube.feature_extractor import _wire_points
     from OCC.Core.BRepAlgoAPI import BRepAlgoAPI_Common  # type: ignore
     from OCC.Core.BRepBuilderAPI import BRepBuilderAPI_MakeFace, BRepBuilderAPI_MakeVertex  # type: ignore
@@ -403,7 +285,6 @@ def _cut_section(shape: Any, centre: Vec, u: Vec, v: Vec, t: Vec, reach: float) 
 
     plane = gp_Pln(gp_Ax3(gp_Pnt(*centre), gp_Dir(*t), gp_Dir(*u)))
     cutter = BRepBuilderAPI_MakeFace(plane, -reach, reach, -reach, reach).Face()
-    # Non-destructive: the boolean must not touch the part's own edges and tolerances, which the rest of the extraction reads after it.
     args, tools = TopTools_ListOfShape(), TopTools_ListOfShape()
     args.Append(shape)
     tools.Append(cutter)
@@ -450,8 +331,6 @@ def _cut_section(shape: Any, centre: Vec, u: Vec, v: Vec, t: Vec, reach: float) 
 
 
 def _free_stations(cl: Centreline, spans: List[Tuple[float, float]]) -> List[float]:
-    """Stations to cut the section at, clear of every feature: the middles of the gaps between the features' spans along the length,
-    widest gap first, then bar_tube's three (mid-length first)."""
     length = cl.length
     merged: List[List[float]] = []
     for lo, hi in sorted((max(0.0, a), min(length, b)) for a, b in spans):
@@ -471,7 +350,6 @@ def _free_stations(cl: Centreline, spans: List[Tuple[float, float]]) -> List[flo
 
 
 def _cut(shape: Any, cl: Centreline, reach: float, expected_area: float, stations: Sequence[float]) -> Optional[Dict[str, Any]]:
-    """The section cut across the centreline at the first station it is whole at (as large as volume / length), else the largest cut."""
     seg = cl.segments[0]
     best = None
     for s in stations:
@@ -513,7 +391,6 @@ def _segments_2d(outlines: Sequence[Sequence[Tuple[float, float]]]):
 
 
 def _distances(points, seg_a, seg_b):
-    """Each 2D point's distance to the nearest outline segment (bar_tube.section.distance_to_outlines, vectorised)."""
     import numpy as np  # type: ignore
 
     p = np.asarray(points, dtype=float)
@@ -524,8 +401,6 @@ def _distances(points, seg_a, seg_b):
     proj = seg_a[None, :, :] + t[:, :, None] * ab[None, :, :]
     return np.sqrt(((p[:, None, :] - proj) ** 2).sum(axis=2)).min(axis=1)
 
-
-# ── the strip: flats and bends across it ────────────────────────────────────
 
 def _same_surface(a: Dict[str, Any], b: Dict[str, Any]) -> bool:
     if a["kind"] != b["kind"]:
@@ -541,7 +416,6 @@ def _same_surface(a: Dict[str, Any], b: Dict[str, Any]) -> bool:
 
 
 def _farthest(points: Sequence[Tuple[float, float]]) -> Tuple[float, Tuple[float, float]]:
-    """The largest distance between two of the points and the unit direction between them."""
     best, direction = 0.0, (1.0, 0.0)
     pts = list(points)
     for i in range(len(pts)):
@@ -555,8 +429,6 @@ def _farthest(points: Sequence[Tuple[float, float]]) -> Tuple[float, Tuple[float
 
 def _elements(skin: List[int], by_index: Dict[int, Dict[str, Any]], partners: Dict[int, List[int]], xy: Dict[int, Any],
               margin: float, bend_kind: str) -> List[Dict[str, Any]]:
-    """The strip's flats and bends: its skin faces joined with their offset twins and with the other faces of the same surface where their
-    traces on the section overlap (a face split along the length, or interrupted by a hole). Two coplanar flanges (a hat's feet) stay apart."""
     boxes = {i: (xy[i][:, 0].min() - margin, xy[i][:, 1].min() - margin, xy[i][:, 0].max() + margin, xy[i][:, 1].max() + margin)
              for i in skin}
     parent = {i: i for i in skin}
@@ -591,8 +463,6 @@ def _elements(skin: List[int], by_index: Dict[int, Dict[str, Any]], partners: Di
 
 
 def _flat_trace(el: Dict[str, Any], by_index: Dict[int, Dict[str, Any]], xy: Dict[int, Any]) -> Dict[str, Any]:
-    """A flat across the strip: its width at the sheet's mid-surface (the mean of its two skins' traces on the section, which differ at a
-    sharp corner, where the outer skin runs on past the inner one), its direction and its two mid-surface ends on the section."""
     skins: List[List[int]] = []
     for i in sorted(el["face_ids"], key=lambda i: -by_index[i]["area"]):
         for c in skins:
@@ -615,7 +485,6 @@ def _flat_trace(el: Dict[str, Any], by_index: Dict[int, Dict[str, Any]], xy: Dic
 
 
 def _corner_angle(a: Dict[str, Any], b: Dict[str, Any]) -> float:
-    """The angle the strip turns through (radians) at a sharp corner from flat a to flat b: 180 deg less the angle between them."""
     i, j = min(((i, j) for i in (0, 1) for j in (0, 1)), key=lambda ij: math.dist(a["ends"][ij[0]], b["ends"][ij[1]]))
     near_a, far_a = a["ends"][i], a["ends"][1 - i]
     near_b, far_b = b["ends"][j], b["ends"][1 - j]
@@ -628,8 +497,6 @@ def _corner_angle(a: Dict[str, Any], b: Dict[str, Any]) -> float:
 
 
 def _bend_measures(el: Dict[str, Any], by_index: Dict[int, Dict[str, Any]]) -> Tuple[float, float]:
-    """(inner radius, angle in radians) of a bend: its inner skin's radius, and the arc it turns through (a cylinder's angle about its
-    axis, joined over the faces of that skin; a torus's sweep about its own tube)."""
     from bar_tube.feature_extractor import _arc_from_group
 
     recs = [by_index[i] for i in el["face_ids"]]
@@ -645,8 +512,6 @@ def _bend_measures(el: Dict[str, Any], by_index: Dict[int, Dict[str, Any]]) -> T
 
 
 def _chain(elements: List[Dict[str, Any]], elem_of: Dict[int, int], adjacency: Dict[int, set]) -> Tuple[Optional[List[int]], bool]:
-    """The elements in order across the strip (the connected run holding the most area), and whether it closes on itself. None when the
-    strip branches (a part that is not one sheet)."""
     n = len(elements)
     nbrs: List[Set[int]] = [set() for _ in range(n)]
     for k, el in enumerate(elements):
@@ -698,15 +563,6 @@ def _chain(elements: List[Dict[str, Any]], elem_of: Dict[int, int], adjacency: D
 def _strip(elements: List[Dict[str, Any]], order: Optional[List[int]], closed: bool, traces: Dict[int, Dict[str, Any]],
            bend_data: Dict[int, Tuple[float, float]], bend_points: Dict[int, List[Tuple[float, float]]],
            thickness: float) -> Tuple[List[Dict[str, Any]], List[Tuple[bool, float, float]], Optional[float], Optional[int]]:
-    """The bends in strip order with the flat before each, their levels and fold directions; each as (sharp, inner radius, angle in
-    radians) for the strip width; the flat after the last bend; and the web element. Two flats that meet with no bend element between them
-    meet at a sharp corner, a bend of inner radius 0. A closed strip that is one full-turn bend (a round tube) is two half-turn bends meeting
-    at the seam.
-
-    The web is where the mill starts forming: the middle of the strip. On an open strip it is the flat with the fewest bends between it and
-    its farther edge (ties: the widest, then the one whose middle is nearer the middle of the strip's length); on a closed section, the
-    widest flat. A bend's level counts the bends from the web out to it (the shorter way round a closed section). A bend's direction is +1
-    when, walking the strip in the order listed, it turns the same way as the first bend listed, -1 when it turns the other way."""
     def flat_w(k: int) -> float:
         return traces[k]["width"] if k in traces else 0.0
 
@@ -719,7 +575,7 @@ def _strip(elements: List[Dict[str, Any]], order: Optional[List[int]], closed: b
         if kind == "bend":
             r, a = bend_data[ref]
             face_ids = elements[ref]["face_ids"]
-        else:  # a sharp corner has no face of its own
+        else:
             r, a = 0.0, _corner_angle(traces[ref[0]], traces[ref[1]])
             face_ids = []
         return ({"angle_deg": _r(math.degrees(a), 2), "inner_radius_mm": _r(r, 3), "sharp": kind == "sharp", "direction": None,
@@ -736,18 +592,15 @@ def _strip(elements: List[Dict[str, Any]], order: Optional[List[int]], closed: b
         if web is not None:
             i = order.index(web)
             order = order[i:] + order[:i]
-            # Round from the web towards the neighbour with the lower face id.
             if len(order) > 2 and elements[order[-1]]["face_ids"][0] < elements[order[1]]["face_ids"][0]:
                 order = [order[0]] + order[1:][::-1]
     else:
-        # From the edge whose first flat is narrower (ties: the lower face id).
         def head(seq: List[int]) -> Tuple[float, int]:
             first = seq[0]
             return (round(flat_w(first), 3) if elements[first]["kind"] == "flat" else 0.0, elements[first]["face_ids"][0])
         if head(order[::-1]) < head(order):
             order = order[::-1]
 
-    # The strip as items in order: flats, bends, and a sharp corner wherever two flats meet.
     items: List[Tuple[str, Any]] = []
     for p, k in enumerate(order):
         items.append((elements[k]["kind"], k))
@@ -757,8 +610,6 @@ def _strip(elements: List[Dict[str, Any]], order: Optional[List[int]], closed: b
     n = len(items)
 
     if not closed and flats:
-        # The middle of the strip: the flat with the fewest bends to its farther edge, then the widest, then the nearest the middle of the
-        # strip's length (each item's length along the mid-surface: a flat its width, a bend its arc).
         spans = [flat_w(ref) if kind == "flat" else (bend_data[ref][1] * (bend_data[ref][0] + thickness / 2.0) if kind == "bend" else 0.0)
                  for kind, ref in items]
         total = sum(spans)
@@ -787,7 +638,6 @@ def _strip(elements: List[Dict[str, Any]], order: Optional[List[int]], closed: b
         return between + 1
 
     def point(it: Tuple[str, Any]) -> Tuple[float, float]:
-        """Where an item lies on the section: a flat's middle, a sharp corner's point, a bend's points' mean (inside its arc's segment)."""
         kind, ref = it
         if kind == "flat":
             (x0, y0), (x1, y1) = traces[ref]["ends"]
@@ -798,14 +648,12 @@ def _strip(elements: List[Dict[str, Any]], order: Optional[List[int]], closed: b
         return (sum(q[0] for q in pts) / len(pts), sum(q[1] for q in pts) / len(pts))
 
     def turn(p: int) -> int:
-        """+1 turning left walking the strip in order, -1 right (the sign of the turn from the item before to the item after)."""
         here = point(items[p])
         before = items[p - 1] if p > 0 else (items[-1] if closed and n > 1 else None)
         after = items[p + 1] if p + 1 < n else (items[0] if closed and n > 1 else None)
         a = point(before) if before is not None else None
         b = point(after) if after is not None else None
         if items[p][0] == "bend" and (a is None or b is None):
-            # At a free end of the strip: the far end of the bend's own arc stands in for the missing neighbour.
             pts = bend_points[items[p][1]]
             if a is None and b is None:
                 return 1
@@ -830,7 +678,6 @@ def _strip(elements: List[Dict[str, Any]], order: Optional[List[int]], closed: b
     for (bend, _measure), sign in zip(made, turns):
         bend["direction"] = sign * turns[0]
     if closed and len(items) == 1 and items[0][0] == "bend" and bend_data[items[0][1]][1] >= 2.0 * math.pi - FULL_TURN_TOL_RAD:
-        # A round tube: formed from the strip as two half turns that meet at the welded seam.
         r = bend_data[items[0][1]][0]
         half = dict(made[0][0], angle_deg=180.0, direction=1)
         made = [(dict(half), (False, r, math.pi)), (dict(half), (False, r, math.pi))]
@@ -838,8 +685,6 @@ def _strip(elements: List[Dict[str, Any]], order: Optional[List[int]], closed: b
     last_flange = 0.0 if closed else (flat_w(last[1]) if last[0] == "flat" else 0.0)
     return [m[0] for m in made], [m[1] for m in made], last_flange, web
 
-
-# ── features and ends ───────────────────────────────────────────────────────
 
 def _components(ids: Sequence[int], adjacency: Dict[int, set]) -> List[List[int]]:
     left = set(ids)
@@ -859,13 +704,10 @@ def _components(ids: Sequence[int], adjacency: Dict[int, set]) -> List[List[int]
 
 
 def _shared_edges(face: Any, others: Set[int], emap: Any, fmap: Any) -> List[Any]:
-    """The edges of `face` (oriented as it runs them) it shares with any of `others`."""
     return [e for e in _edges(face) if _across(e, emap, fmap) & others]
 
 
 def _half_cut_length(group: Sequence[int], skins: Set[int], by_index: Dict[int, Dict[str, Any]], emap: Any, fmap: Any) -> float:
-    """Half the length of the edges the group meets the sheet's skins along: the cut along the strip's mid-surface (a through cut meets
-    both skins)."""
     total = 0.0
     for i in group:
         total += sum(_length(e) for e in _shared_edges(by_index[i]["face"], skins, emap, fmap))
@@ -873,8 +715,6 @@ def _half_cut_length(group: Sequence[int], skins: Set[int], by_index: Dict[int, 
 
 
 def _opening(group: Set[int], skin_face: int, by_index: Dict[int, Dict[str, Any]], emap: Any, fmap: Any) -> float:
-    """The area the group's outline encloses on one skin face (Newell's vector area of the face's edges along the group, oriented as the
-    face runs them; an outline open to the strip's edge is closed by the straight line across its ends)."""
     chains = [_edge_points(e, LOOP_DEFLECTION_MM) for e in _shared_edges(by_index[skin_face]["face"], group, emap, fmap)]
     chains = [c for c in chains if len(c) >= 2]
     if not chains:
@@ -902,7 +742,6 @@ def _opening(group: Set[int], skin_face: int, by_index: Dict[int, Dict[str, Any]
 
 
 def _round_hole(group: Sequence[int], by_index: Dict[int, Dict[str, Any]]) -> Optional[float]:
-    """The diameter when the group is one bore: cylinders of one radius on one axis line, a full turn between them."""
     recs = [by_index[i] for i in group]
     if not recs or any(r["kind"] != "cylinder" for r in recs):
         return None
@@ -918,7 +757,6 @@ def _round_hole(group: Sequence[int], by_index: Dict[int, Dict[str, Any]]) -> Op
 
 def _closed_in_sheet(group: Set[int], stock: Set[int], by_index: Dict[int, Dict[str, Any]], adjacency: Dict[int, set], emap: Any,
                      fmap: Any) -> bool:
-    """Whether the group meets a stock face along one of that face's inner outlines: an opening closed within the sheet."""
     from OCC.Core.BRepTools import breptools  # type: ignore
     from OCC.Core.TopAbs import TopAbs_WIRE  # type: ignore
     from OCC.Core.TopExp import TopExp_Explorer  # type: ignore
@@ -938,7 +776,6 @@ def _closed_in_sheet(group: Set[int], stock: Set[int], by_index: Dict[int, Dict[
 
 
 def _skin_normal(face_rec: Dict[str, Any], at: Vec) -> Optional[Vec]:
-    """The sheet's normal on a skin face near a point: a plane's normal, a cylinder's radial direction there."""
     if face_rec["kind"] == "plane":
         return _unit(tuple(face_rec["dir"]))  # type: ignore[arg-type]
     if face_rec["kind"] == "cylinder":
@@ -951,8 +788,6 @@ def _skin_normal(face_rec: Dict[str, Any], at: Vec) -> Optional[Vec]:
 
 
 def _end_kind(group: List[int], by_index: Dict[int, Dict[str, Any]], out: Vec, section: Dict[str, Any]) -> Tuple[str, Optional[float]]:
-    """(kind, cut angle) of the faces at one end: one plane (or coplanar planes) is a square or angled cut, anything else is read by
-    bar_tube's end classifier (notched, slotted)."""
     from bar_tube.feature_extractor import _end_kind as bar_end_kind, surface_info
 
     recs = [by_index[i] for i in group]
@@ -969,18 +804,13 @@ def _end_kind(group: List[int], by_index: Dict[int, Dict[str, Any]], out: Vec, s
     return {"notch": "notched", "slot": "slotted"}.get(variant, variant), angle
 
 
-# ── the measurement ─────────────────────────────────────────────────────────
-
 def _swept(frame: Dict[str, Any]):
-    """Whether a face record is one of the swept section's surfaces for this frame."""
     if frame["kind"] == "straight":
         return lambda rec: _prismatic(rec, frame["axis"])
     return lambda rec: _revolved(rec, frame["arc"].axis, frame["point"])
 
 
 def _centreline(frame: Dict[str, Any], points: Sequence[Vec], diagonal: float) -> Tuple[Centreline, float]:
-    """A first centreline (a straight line through the middle of the part's extent across the axis, or an arc about the curve's axis
-    through the middle of the sheet's extent) and how far the section cut must reach either side of it."""
     if frame["kind"] == "straight":
         d = frame["axis"]
         u0, v0 = _initial_frame(d)
@@ -998,8 +828,6 @@ def _centreline(frame: Dict[str, Any], points: Sequence[Vec], diagonal: float) -
 
 
 def _through_centroid(frame: Dict[str, Any], cl: Centreline, cut: Dict[str, Any]) -> Tuple[Centreline, Dict[str, Any]]:
-    """A curved profile's centreline through its section's centroid (the curve's radius is the centroid's), and the cut's outline carried
-    into that centreline's frame."""
     arc, point = frame["arc"], frame["point"]
     seg = cl.segments[0]
     u, v, _t = seg.frame(cut["station"])
@@ -1014,8 +842,6 @@ def _through_centroid(frame: Dict[str, Any], cl: Centreline, cut: Dict[str, Any]
 
 def _stock_faces(by_index: Dict[int, Dict[str, Any]], swept, cl: Centreline, outlines: Sequence[Sequence[Tuple[float, float]]],
                  on_tol: float) -> Dict[int, Any]:
-    """The stock surface (bar_tube's measure): each face swept along the centreline whose every point lies on the section outline at its
-    place along the centreline, with those points in the section's frame."""
     import numpy as np  # type: ignore
     from bar_tube.feature_extractor import surface_samples
 
@@ -1041,10 +867,8 @@ def _stock_faces(by_index: Dict[int, Dict[str, Any]], swept, cl: Centreline, out
 
 
 def _feature(group: List[int], gpts: List[Vec], station: float, ctx: Dict[str, Any]) -> Dict[str, Any]:
-    """One punched or formed feature: its type, size, cut perimeter, opening area, depth, station and faces."""
     by_index, twinned, skins, emap, fmap = ctx["by_index"], ctx["twinned"], ctx["skins"], ctx["emap"], ctx["fmap"]
     gset = set(group)
-    # The skin the feature is cut through: the one it shares the longest edge with.
     touching = {j for i in group for j in ctx["adjacency"].get(i, ()) if j in skins}
     skin_face = max(touching, key=lambda j: sum(_length(e) for e in _shared_edges(by_index[j]["face"], gset, emap, fmap)), default=None)
     centre: Vec = tuple(sum(p[k] for p in gpts) / len(gpts) for k in range(3))  # type: ignore[assignment]
@@ -1062,7 +886,6 @@ def _feature(group: List[int], gpts: List[Vec], station: float, ctx: Dict[str, A
         ftype = "Form"
     else:
         formed = [by_index[i] for i in group if i in twinned]
-        # A hole whose rim is drawn up (an extruded hole) is formed about one axis; a lance's tab is cut and bent.
         about_one_axis = all(r["kind"] in ("cylinder", "cone", "torus") and _same_axis(formed[0]["dir"], formed[0]["point"], r["dir"], r["point"])
                              for r in formed)
         ftype = "Form" if about_one_axis else "Lance"
@@ -1093,7 +916,6 @@ def _feature(group: List[int], gpts: List[Vec], station: float, ctx: Dict[str, A
 
 
 def _features_and_ends(ctx: Dict[str, Any], section: Dict[str, Any], on_tol: float) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
-    """The faces off the stock surface, joined where they touch: at an end, that end's cut; elsewhere, a feature along the length."""
     cl, by_index, cloud = ctx["cl"], ctx["by_index"], ctx["cloud"]
     length = cl.length
     end_zone = max(2.0 * on_tol, 0.5)
@@ -1121,7 +943,6 @@ def _features_and_ends(ctx: Dict[str, Any], section: Dict[str, Any], on_tol: flo
     features.sort(key=lambda f: (f["station_mm"], f["face_ids"][0]))
     for which in ("start", "end"):
         if not cl.closed and not any(e["end"] == which for e in ends):
-            # An end with no face of its own off the stock surface: a square cut.
             ends.append({"end": which, "kind": "square", "cut_angle_deg": 0.0, "cut_perimeter_mm": None, "face_ids": []})
     ends.sort(key=lambda e: 0 if e["end"] == "start" else 1)
     return features, ends
@@ -1134,15 +955,6 @@ def measure_roll_form(
     lances: Optional[Sequence[Dict[str, Any]]] = None,
     formed_features: Optional[Sequence[Dict[str, Any]]] = None,
 ) -> Optional[Dict[str, Any]]:
-    """
-    The roll-forming measurements of one sheet part (the module docstring), or None when the part is not a profile.
-
-    sheet_faces       drawn_shell.analyse_sheet_faces(shape, thickness)
-    lances, formed_features   the extractor's lance and formed-feature candidates: a feature group holding a recognised one's faces is a
-                      Lance or a Form
-    A sheet with no flat (a round tube) has no thickness the extractor can read (it reads it between flats); its wall is read from its
-    concentric cylinders here, and its faces analysed again at that thickness.
-    """
     if thickness <= 0 or not sheet_faces:
         return None
     by_index, partners, twinned, adjacency = (sheet_faces["by_index"], sheet_faces["partners"], sheet_faces["twinned"],
@@ -1184,13 +996,11 @@ def measure_roll_form(
     props = GProp_GProps()
     brepgprop.VolumeProperties(shape, props)
     volume = abs(props.Mass())
-    # A solid whose faces point inward (negative volume) is cut as the solid it bounds.
     cut_shape = shape.Reversed() if props.Mass() < 0 else shape
 
     cl, reach = _centreline(frame, points, diagonal)
     if cl.length <= 0:
         return None
-    # The section is cut clear of the features: the faces off the swept surfaces (holes, notches, forms, the ends) span stations.
     swept = _swept(frame)
     spans = []
     for i in faces_all:
@@ -1212,7 +1022,6 @@ def measure_roll_form(
     stock = set(xy)
     stock_fraction = sum(by_index[i]["area"] for i in stock) / (sum(by_index[i]["area"] for i in faces_all) or 1.0)
 
-    # The strip across the section: its flats and bends, in order.
     skin = sorted(stock & twinned)
     elements = _elements(skin, by_index, partners, xy, thickness + on_tol, "cylinder" if frame["kind"] == "straight" else "torus")
     elem_of = {f: k for k, el in enumerate(elements) for f in el["face_ids"]}
@@ -1227,7 +1036,7 @@ def measure_roll_form(
     if order is not None:
         bend_data = {k: b for k, b in bend_data.items() if k in set(order)}
         if len(order) == 1 and order[0] in bend_data and bend_data[order[0]][1] >= 2.0 * math.pi - FULL_TURN_TOL_RAD:
-            closed_strip = True  # one bend all the way round: a round tube
+            closed_strip = True
     bend_points = {k: [tuple(q) for i in elements[k]["face_ids"] for q in xy[i].tolist()] for k in bend_data}
     bends, turns, last_flange, web = _strip(elements, order, closed_strip, traces, bend_data, bend_points, thickness)
 
@@ -1235,8 +1044,6 @@ def measure_roll_form(
     strip_neutral = None
     strip_check = None
     if order is not None:
-        # The flats are read at the mid-surface: at a sharp corner each runs on to the corner of the mid-surface, t/2 tan(angle/2) past
-        # the inner corner, which the neutral fibre (bending about the inner corner, K 0.33) does not.
         flats_sum = sum(traces[k]["width"] for k in order if k in traces)
         arcs_mid = sum(a * (r + thickness / 2.0) for sharp, r, a in turns if not sharp)
         strip_neutral = flats_sum
@@ -1249,11 +1056,8 @@ def measure_roll_form(
                        "agrees": abs(flats_sum + arcs_mid - strip_width) <= STRIP_AGREE * strip_width}
 
     if frame.get("sharp_only") and not (stock_fraction >= STOCK_FRACTION and bends and strip_check and strip_check["agrees"]):
-        # Found by sharp corners alone (flats meeting with no bend radius), which a machined or welded part has too: it is a profile only
-        # when it is one section along its length and that section is a strip of the sheet bent at its corners.
         return None
 
-    # The section's width along the web and height across it.
     width, height = section["width_mm"], section["height_mm"]
     if web is not None:
         wx, wy = traces[web]["dir"]
@@ -1271,7 +1075,6 @@ def measure_roll_form(
 
     tube = None
     if section["hollows"] > 0:
-        # A closed section: a tube rolled from the strip and welded along its seam.
         tube = {"outer_diameter_mm": _r(section.get("od_mm"), 2) if section["stock_form"] == "ROUND_TUBE" else None,
                 "outer_width_mm": _r(width, 2), "outer_height_mm": _r(height, 2), "wall_mm": _r(section.get("wall_mm") or thickness, 3)}
     curve = None
@@ -1279,7 +1082,7 @@ def measure_roll_form(
     if frame["kind"] == "curved":
         arc = cl.segments[0].bend
         assert arc is not None
-        axis_out = cl.segments[0].tangent(length / 2.0)  # the chord's direction
+        axis_out = cl.segments[0].tangent(length / 2.0)
         curve = {"radius_mm": _r(arc.radius, 2), "angle_deg": _r(math.degrees(arc.sweep), 2), "axis": [_r(c, 4) for c in arc.axis]}
     return {
         "version": VERSION,

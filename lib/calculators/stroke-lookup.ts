@@ -1,35 +1,40 @@
-// Time Per Stroke as the press-brake calculator shows it: the value, the rows
-// of sm_lookup_manual_stroke to outline, and the "Why" text — from the
-// backend's manual_stroke lookup response (the same resolver the cost engine
-// uses).
 import { columnValue } from './lookup-row-match';
 
 export interface StrokeLookupResponse {
   value: number | null;
   row?: unknown;
-  resolution?: { policy?: string; nearestRows?: { columns: Record<string, string | number> }[] };
+  resolution?: {
+    policy?: string;
+    nearestRows?: { columns: Record<string, string | number> }[];
+  };
   fromMachineSpec?: boolean;
 }
 
 export interface StrokeLookupOutcome {
   value: number;
-  /** One table row, the two rows an interpolated value sits between, or null when no table row was used. */
   matchedRows: Record<string, unknown> | Record<string, unknown>[] | null;
   provenance: string;
 }
 
-// A table cell for a sentence: strings and numbers as-is, anything else as '?'.
-const cell = (v: unknown): string => (typeof v === 'string' || typeof v === 'number' ? String(v) : '?');
+const cell = (v: unknown): string =>
+  typeof v === 'string' || typeof v === 'number' ? String(v) : '?';
 
 function rowColumns(row: unknown): Record<string, unknown> | null {
   if (!row || typeof row !== 'object') return null;
   const cols = (row as { columns?: unknown }).columns;
-  return cols && typeof cols === 'object' ? (cols as Record<string, unknown>) : (row as Record<string, unknown>);
+  return cols && typeof cols === 'object'
+    ? (cols as Record<string, unknown>)
+    : (row as Record<string, unknown>);
 }
 
 export function describeStrokeLookup(
   lookup: StrokeLookupResponse | null | undefined,
-  ctx: { thicknessMm: number; tonnage: number; complexity: 'simple' | 'complex'; machineName?: string | null },
+  ctx: {
+    thicknessMm: number;
+    tonnage: number;
+    complexity: 'simple' | 'complex';
+    machineName?: string | null;
+  },
 ): StrokeLookupOutcome | null {
   if (!lookup || typeof lookup.value !== 'number') return null;
   if (lookup.fromMachineSpec) {
@@ -55,8 +60,13 @@ export function describeStrokeLookup(
   };
 }
 
-/** Press-brake stroke complexity: the calculator's own input, else the part's — 'complex' vs everything else, as the cost engine splits it. */
-export function strokeComplexity(calculatorComplexity: unknown, partComplexity: unknown): 'simple' | 'complex' {
+export function strokeComplexity(
+  calculatorComplexity: unknown,
+  partComplexity: unknown,
+): 'simple' | 'complex' {
   const pick = (v: unknown) => (typeof v === 'string' && v !== '' ? v : null);
-  return (pick(calculatorComplexity) ?? pick(partComplexity) ?? '').toLowerCase() === 'complex' ? 'complex' : 'simple';
+  return (pick(calculatorComplexity) ?? pick(partComplexity) ?? '').toLowerCase() ===
+    'complex'
+    ? 'complex'
+    : 'simple';
 }

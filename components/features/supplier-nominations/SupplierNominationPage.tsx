@@ -27,9 +27,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import {
-  getCapabilityScores,
-} from '@/lib/api/capability-scoring';
+import { getCapabilityScores } from '@/lib/api/capability-scoring';
 import {
   getCostAnalysis,
   transformCostAnalysisToComponentData,
@@ -61,18 +59,17 @@ import {
 import { toneClasses } from './tone';
 import { VendorSelectionModal } from './VendorSelectionModal';
 
-// ---------------------------------------------------------------------------
-// Score calculation helpers
-// ---------------------------------------------------------------------------
-
-const getCostScore = (
-  costData: any[],
-  vendorIndex: number
-): number => {
+const getCostScore = (costData: any[], vendorIndex: number): number => {
   if (costData.length > 0) {
-    const netPriceRow = costData.find((item: any) => item.costComponent === 'Net Price/unit');
-    const developmentCostRow = costData.find((item: any) => item.costComponent === 'Development cost');
-    const leadTimeRow = costData.find((item: any) => item.costComponent === 'Lead Time Days');
+    const netPriceRow = costData.find(
+      (item: any) => item.costComponent === 'Net Price/unit',
+    );
+    const developmentCostRow = costData.find(
+      (item: any) => item.costComponent === 'Development cost',
+    );
+    const leadTimeRow = costData.find(
+      (item: any) => item.costComponent === 'Lead Time Days',
+    );
 
     if (
       netPriceRow &&
@@ -82,7 +79,8 @@ const getCostScore = (
     ) {
       const vendorNetPrice = parseFloat(netPriceRow.supplierValues[vendorIndex]) || 0;
       const baseNetPrice = parseFloat(netPriceRow.baseValue) || 0;
-      const vendorDevCost = parseFloat(developmentCostRow.supplierValues[vendorIndex]) || 0;
+      const vendorDevCost =
+        parseFloat(developmentCostRow.supplierValues[vendorIndex]) || 0;
       const baseDevCost = parseFloat(developmentCostRow.baseValue) || 0;
       const vendorLeadTime = parseFloat(leadTimeRow.supplierValues[vendorIndex]) || 0;
       const baseLeadTime = parseFloat(leadTimeRow.baseValue) || 0;
@@ -103,21 +101,26 @@ const getCostScore = (
       if (netPriceScore > 0 || devCostScore > 0 || leadTimeScore > 0) {
         return Math.max(
           0,
-          Math.min(100, netPriceScore * 0.3333 + devCostScore * 0.3333 + leadTimeScore * 0.3334)
+          Math.min(
+            100,
+            netPriceScore * 0.3333 + devCostScore * 0.3333 + leadTimeScore * 0.3334,
+          ),
         );
       }
     }
   }
 
-  // Fallback: stored score or 0 — costPercentage does not exist on VendorEvaluation
   return 0;
 };
 
 const getVendorRatingScore = (
   evaluation: VendorEvaluation,
-  ratingScores: VendorRatingOverallScores | null
+  ratingScores: VendorRatingOverallScores | null,
 ): number => {
-  if (ratingScores && (ratingScores.sectionWiseCapability > 0 || ratingScores.riskMitigation > 0)) {
+  if (
+    ratingScores &&
+    (ratingScores.sectionWiseCapability > 0 || ratingScores.riskMitigation > 0)
+  ) {
     return ratingScores.sectionWiseCapability * 0.6 + ratingScores.riskMitigation * 0.4;
   }
 
@@ -130,13 +133,13 @@ const getVendorRatingScore = (
       s.criteriaId.toLowerCase().includes('rating') ||
       s.criteriaId.toLowerCase().includes('risk') ||
       s.criteriaId.toLowerCase().includes('vendor') ||
-      s.criteriaId.toLowerCase().includes('control')
+      s.criteriaId.toLowerCase().includes('control'),
   );
 
   if (ratingCriteria.length > 0) {
     const total = ratingCriteria.reduce(
       (sum, s) => sum + (s.score / s.maxPossibleScore) * 100,
-      0
+      0,
     );
     return total / ratingCriteria.length;
   }
@@ -146,7 +149,7 @@ const getVendorRatingScore = (
 
 const getCapabilityScore = (
   evaluation: VendorEvaluation,
-  capabilityData: any[]
+  capabilityData: any[],
 ): number => {
   if (capabilityData.length > 0) {
     const totalActual = capabilityData.reduce((sum, criteria) => {
@@ -167,7 +170,7 @@ const calculateOverallScore = (
   vendorIndex: number,
   costWeight = 70,
   vendorWeight = 20,
-  capabilityWeight = 10
+  capabilityWeight = 10,
 ): number => {
   const costScore = getCostScore(costData, vendorIndex);
   const vendorScore = getVendorRatingScore(evaluation, ratingScores);
@@ -178,10 +181,6 @@ const calculateOverallScore = (
     capScore * (capabilityWeight / 100)
   );
 };
-
-// ---------------------------------------------------------------------------
-// CircularProgress
-// ---------------------------------------------------------------------------
 
 interface CircularProgressProps {
   value: number;
@@ -236,7 +235,9 @@ function CircularProgress({
       <div className="absolute inset-0 flex flex-col items-center justify-center">
         {children ?? (
           <>
-            <span className="text-2xl font-bold text-foreground">{value.toFixed(1)}%</span>
+            <span className="text-2xl font-bold text-foreground">
+              {value.toFixed(1)}%
+            </span>
             <span className="text-xs text-muted-foreground">Score</span>
           </>
         )}
@@ -244,10 +245,6 @@ function CircularProgress({
     </div>
   );
 }
-
-// ---------------------------------------------------------------------------
-// SupplierCard
-// ---------------------------------------------------------------------------
 
 interface SupplierCardProps {
   evaluation: VendorEvaluation;
@@ -298,11 +295,16 @@ function SupplierCard({
 
   const isRateLimited = remainingCooldown > 0;
 
-  const handleQuickApproval = async (evaluationId: string, recommendation: Recommendation) => {
+  const handleQuickApproval = async (
+    evaluationId: string,
+    recommendation: Recommendation,
+  ) => {
     const timeSinceLastUpdate = Date.now() - lastUpdateTime;
     if (timeSinceLastUpdate < RATE_LIMIT_MS) {
       const waitTime = Math.ceil((RATE_LIMIT_MS - timeSinceLastUpdate) / 1000);
-      toast.error(`Please wait ${waitTime} second${waitTime > 1 ? 's' : ''} before making another request`);
+      toast.error(
+        `Please wait ${waitTime} second${waitTime > 1 ? 's' : ''} before making another request`,
+      );
       return;
     }
     if (isUpdating) {
@@ -324,7 +326,10 @@ function SupplierCard({
       toast.success(`Vendor ${recommendation} successfully`);
     } catch (err) {
       if (err instanceof Error) {
-        if (err.message.includes('rate limit') || err.message.includes('too many requests')) {
+        if (
+          err.message.includes('rate limit') ||
+          err.message.includes('too many requests')
+        ) {
           toast.error('Rate limit exceeded. Please wait before trying again.');
         } else if (err.message.includes('network') || err.message.includes('fetch')) {
           toast.error('Network error. Please check your connection and try again.');
@@ -367,7 +372,7 @@ function SupplierCard({
     vendorIndex,
     weights.costWeight,
     weights.vendorWeight,
-    weights.capabilityWeight
+    weights.capabilityWeight,
   );
   const costScore = getCostScore(costAnalysisData, vendorIndex);
   const vendorScore = getVendorRatingScore(evaluation, vendorRatingScores);
@@ -379,7 +384,7 @@ function SupplierCard({
     targetRecommendation: Recommendation,
     label: string,
     Icon: any,
-    colorClass: string
+    colorClass: string,
   ) => (
     <Button
       variant="outline"
@@ -425,11 +430,18 @@ function SupplierCard({
               <div className="flex items-center gap-2 mt-1">
                 <Badge
                   variant="outline"
-                  className={toneClasses(getRecommendationColor(evaluation.recommendation || Recommendation.PENDING))}
+                  className={toneClasses(
+                    getRecommendationColor(
+                      evaluation.recommendation || Recommendation.PENDING,
+                    ),
+                  )}
                 >
-                  {getRecommendationIcon(evaluation.recommendation || Recommendation.PENDING)}
+                  {getRecommendationIcon(
+                    evaluation.recommendation || Recommendation.PENDING,
+                  )}
                   <span className="ml-1">
-                    {evaluation.recommendation?.replace('_', ' ').toUpperCase() || 'PENDING'}
+                    {evaluation.recommendation?.replace('_', ' ').toUpperCase() ||
+                      'PENDING'}
                   </span>
                 </Badge>
               </div>
@@ -437,30 +449,36 @@ function SupplierCard({
           </div>
 
           <CircularProgress value={overallScore} size={80} strokeWidth={6}>
-            <span className="text-lg font-bold text-foreground">{overallScore.toFixed(0)}</span>
+            <span className="text-lg font-bold text-foreground">
+              {overallScore.toFixed(0)}
+            </span>
             <span className="text-xs text-muted-foreground">Score</span>
           </CircularProgress>
         </div>
       </CardHeader>
 
       <CardContent className="space-y-4">
-        {/* Quick Stats */}
         <div className="grid grid-cols-3 gap-4">
           <div className="text-center">
-            <div className="text-lg font-semibold text-foreground">{costScore.toFixed(0)}%</div>
+            <div className="text-lg font-semibold text-foreground">
+              {costScore.toFixed(0)}%
+            </div>
             <div className="text-xs text-muted-foreground">Cost Competency</div>
           </div>
           <div className="text-center">
-            <div className="text-lg font-semibold text-foreground">{vendorScore.toFixed(0)}%</div>
+            <div className="text-lg font-semibold text-foreground">
+              {vendorScore.toFixed(0)}%
+            </div>
             <div className="text-xs text-muted-foreground">Vendor Rating</div>
           </div>
           <div className="text-center">
-            <div className="text-lg font-semibold text-foreground">{capScore.toFixed(0)}%</div>
+            <div className="text-lg font-semibold text-foreground">
+              {capScore.toFixed(0)}%
+            </div>
             <div className="text-xs text-muted-foreground">Capability Score</div>
           </div>
         </div>
 
-        {/* Risk Assessment */}
         <div className="flex items-center justify-between p-3 bg-muted/50 rounded-lg">
           <div>
             <div className="text-sm font-medium text-foreground">Risk Level</div>
@@ -498,56 +516,56 @@ function SupplierCard({
           </div>
         </div>
 
-        {/* Quick Approval Actions */}
         <div className="flex items-center justify-between p-3 bg-muted/30 rounded-lg">
           <div className="text-sm font-medium text-foreground">Quick Actions:</div>
           <div className="flex gap-2">
-            {evaluation.recommendation === Recommendation.APPROVED
-              ? renderActionButton(
+            {evaluation.recommendation === Recommendation.APPROVED ? (
+              renderActionButton(
                 Recommendation.REJECTED,
                 'Undo Approval',
                 Undo2,
-                'border-warning/40 text-warning hover:bg-warning hover:text-white'
+                'border-warning/40 text-warning hover:bg-warning hover:text-white',
               )
-              : evaluation.recommendation === Recommendation.REJECTED
-                ? renderActionButton(
+            ) : evaluation.recommendation === Recommendation.REJECTED ? (
+              renderActionButton(
+                Recommendation.APPROVED,
+                'Approve',
+                CheckCircle,
+                'border-success/40 text-success hover:bg-success hover:text-success-foreground',
+              )
+            ) : (
+              <>
+                {renderActionButton(
                   Recommendation.APPROVED,
                   'Approve',
                   CheckCircle,
-                  'border-success/40 text-success hover:bg-success hover:text-success-foreground'
-                )
-                : (
-                  <>
-                    {renderActionButton(
-                      Recommendation.APPROVED,
-                      'Approve',
-                      CheckCircle,
-                      'border-success/40 text-success hover:bg-success hover:text-success-foreground'
-                    )}
-                    {renderActionButton(
-                      Recommendation.REJECTED,
-                      'Reject',
-                      XCircle,
-                      'border-destructive/40 text-destructive hover:bg-destructive hover:text-white'
-                    )}
-                  </>
+                  'border-success/40 text-success hover:bg-success hover:text-success-foreground',
                 )}
+                {renderActionButton(
+                  Recommendation.REJECTED,
+                  'Reject',
+                  XCircle,
+                  'border-destructive/40 text-destructive hover:bg-destructive hover:text-white',
+                )}
+              </>
+            )}
           </div>
         </div>
 
-        {/* Expanded Details */}
         {isExpanded && (
           <div className="space-y-4 border-t border-border pt-4">
-            <h4 className="text-sm font-medium text-foreground mb-3">Score Calculation Breakdown</h4>
+            <h4 className="text-sm font-medium text-foreground mb-3">
+              Score Calculation Breakdown
+            </h4>
 
-
-            {/* Vendor Rating */}
             <div className="p-4 bg-muted/30 rounded-lg">
               <div className="flex items-center justify-between mb-3">
                 <h5 className="text-sm font-medium text-foreground">
                   Vendor Rating Analysis (20% Weight)
                 </h5>
-                <span className="text-lg font-bold text-foreground">{vendorScore.toFixed(1)}%</span>
+                <span className="text-lg font-bold text-foreground">
+                  {vendorScore.toFixed(1)}%
+                </span>
               </div>
               <div className="space-y-2 text-xs">
                 <div className="flex justify-between items-center">
@@ -558,22 +576,27 @@ function SupplierCard({
                 </div>
                 <div className="flex justify-between items-center">
                   <span className="text-foreground/80">Risk Mitigation:</span>
-                  <span className="text-foreground">{vendorRatingScores?.riskMitigation ?? 0}</span>
+                  <span className="text-foreground">
+                    {vendorRatingScores?.riskMitigation ?? 0}
+                  </span>
                 </div>
                 <div className="flex justify-between items-center">
                   <span className="text-foreground/80">Total Records:</span>
-                  <span className="text-foreground">{vendorRatingScores?.totalRecords ?? 0}</span>
+                  <span className="text-foreground">
+                    {vendorRatingScores?.totalRecords ?? 0}
+                  </span>
                 </div>
               </div>
             </div>
 
-            {/* Capability Assessment */}
             <div className="p-4 bg-muted/30 rounded-lg">
               <div className="flex items-center justify-between mb-3">
                 <h5 className="text-sm font-medium text-foreground">
                   Capability Assessment (10% Weight)
                 </h5>
-                <span className="text-lg font-bold text-foreground">{capScore.toFixed(1)}%</span>
+                <span className="text-lg font-bold text-foreground">
+                  {capScore.toFixed(1)}%
+                </span>
               </div>
               <div className="space-y-2 text-xs">
                 {capabilityData.length > 0 ? (
@@ -594,14 +617,17 @@ function SupplierCard({
                     );
                   })
                 ) : (
-                  <p className="text-muted-foreground text-center py-2">No capability criteria available</p>
+                  <p className="text-muted-foreground text-center py-2">
+                    No capability criteria available
+                  </p>
                 )}
               </div>
             </div>
 
-            {/* Final Score Calculation */}
             <div className="p-4 bg-muted-foreground/50 rounded-lg border border-border">
-              <h5 className="text-sm font-medium text-foreground mb-3">Final Score Calculation</h5>
+              <h5 className="text-sm font-medium text-foreground mb-3">
+                Final Score Calculation
+              </h5>
               <div className="space-y-2 text-xs">
                 <div className="flex justify-between">
                   <span className="text-foreground/80">Cost Score × 70%:</span>
@@ -624,12 +650,13 @@ function SupplierCard({
                 <hr className="border-border" />
                 <div className="flex justify-between font-medium">
                   <span className="text-foreground">Total Score:</span>
-                  <span className="text-foreground text-lg">{overallScore.toFixed(1)}</span>
+                  <span className="text-foreground text-lg">
+                    {overallScore.toFixed(1)}
+                  </span>
                 </div>
               </div>
             </div>
 
-            {/* Configured Evaluation Criteria */}
             {criteria.length > 0 && (
               <div className="p-4 bg-muted/20 rounded-lg">
                 <h5 className="text-sm font-medium text-foreground mb-3">
@@ -638,7 +665,7 @@ function SupplierCard({
                 <div className="space-y-2">
                   {criteria.map((criterion) => {
                     const scoreEntry = evaluation.scores.find(
-                      (s) => s.criteriaId === criterion.id
+                      (s) => s.criteriaId === criterion.id,
                     );
                     const maxScore = scoreEntry?.maxPossibleScore ?? 100;
                     let actualScore = scoreEntry?.score ?? 0;
@@ -650,7 +677,8 @@ function SupplierCard({
                         name.includes('cost') ||
                         name.includes('financial')
                       ) {
-                        actualScore = costScore > 0 ? (costScore / 100) * maxScore : maxScore * 0.75;
+                        actualScore =
+                          costScore > 0 ? (costScore / 100) * maxScore : maxScore * 0.75;
                       } else if (
                         name.includes('process') ||
                         name.includes('feasibility') ||
@@ -659,12 +687,11 @@ function SupplierCard({
                       ) {
                         actualScore =
                           capScore > 0 ? (capScore / 100) * maxScore : maxScore * 0.8;
-                      } else if (
-                        name.includes('project') ||
-                        name.includes('control')
-                      ) {
+                      } else if (name.includes('project') || name.includes('control')) {
                         actualScore =
-                          vendorScore > 0 ? (vendorScore / 100) * maxScore : maxScore * 0.85;
+                          vendorScore > 0
+                            ? (vendorScore / 100) * maxScore
+                            : maxScore * 0.85;
                       } else {
                         const avg = costScore * 0.5 + capScore * 0.3 + vendorScore * 0.2;
                         actualScore = avg > 0 ? (avg / 100) * maxScore : maxScore * 0.7;
@@ -676,7 +703,9 @@ function SupplierCard({
                     return (
                       <div key={criterion.id} className="space-y-1">
                         <div className="flex justify-between text-sm">
-                          <span className="text-foreground/80">{criterion.criteriaName}</span>
+                          <span className="text-foreground/80">
+                            {criterion.criteriaName}
+                          </span>
                           <span className="text-foreground font-medium">
                             {actualScore.toFixed(0)} / {maxScore}
                           </span>
@@ -689,20 +718,22 @@ function SupplierCard({
               </div>
             )}
 
-            {/* Notes */}
             {evaluation.evaluationNotes && (
               <div>
-                <h4 className="text-sm font-medium text-foreground mb-2">Evaluation Notes</h4>
+                <h4 className="text-sm font-medium text-foreground mb-2">
+                  Evaluation Notes
+                </h4>
                 <p className="text-sm text-foreground/80 p-3 bg-muted/50 rounded">
                   {evaluation.evaluationNotes}
                 </p>
               </div>
             )}
 
-            {/* Technical Discussion */}
             {evaluation.technicalDiscussion && (
               <div>
-                <h4 className="text-sm font-medium text-foreground mb-2">Technical Discussion</h4>
+                <h4 className="text-sm font-medium text-foreground mb-2">
+                  Technical Discussion
+                </h4>
                 <p className="text-sm text-foreground/80 p-3 bg-muted/50 rounded">
                   {evaluation.technicalDiscussion}
                 </p>
@@ -714,10 +745,6 @@ function SupplierCard({
     </Card>
   );
 }
-
-// ---------------------------------------------------------------------------
-// SupplierNominationPage
-// ---------------------------------------------------------------------------
 
 interface SupplierNominationPageProps {
   nominationId: string;
@@ -739,7 +766,9 @@ export function SupplierNominationPage({
   >({});
   const [capabilityData, setCapabilityData] = useState<any[]>([]);
   const [isLoadingScores, setIsLoadingScores] = useState(false);
-  const [statusFilter, setStatusFilter] = useState<'all' | 'approved' | 'rejected'>('all');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'approved' | 'rejected'>(
+    'all',
+  );
   const [addVendorsOpen, setAddVendorsOpen] = useState(false);
 
   const vendorsQuery = useMemo(() => ({ status: 'active' as const, limit: 1000 }), []);
@@ -747,7 +776,6 @@ export function SupplierNominationPage({
 
   const [weights] = useState({ costWeight: 70, vendorWeight: 20, capabilityWeight: 10 });
 
-  // Fetch sibling nominations for group-level BOM — only when nomination is loaded
   useSupplierNominations(nomination?.projectId ?? '');
 
   const updateEvaluationMutation = useUpdateVendorEvaluation(nominationId);
@@ -757,7 +785,6 @@ export function SupplierNominationPage({
 
   const vendors = vendorsResponse?.vendors ?? [];
 
-  // Load real-time scores for all vendors in nomination
   useEffect(() => {
     const loadAllVendorScores = async () => {
       if (!nomination?.vendorEvaluations?.length) return;
@@ -767,7 +794,10 @@ export function SupplierNominationPage({
         if (costData.length > 0) {
           const transformed = transformCostAnalysisToComponentData(
             costData,
-            nomination.vendorEvaluations.map((v) => ({ id: v.vendorId, name: v.vendorName }))
+            nomination.vendorEvaluations.map((v) => ({
+              id: v.vendorId,
+              name: v.vendorName,
+            })),
           );
           setCostAnalysisData(transformed);
         }
@@ -780,7 +810,7 @@ export function SupplierNominationPage({
           try {
             ratingMap[ev.vendorId] = await getVendorRatingOverallScores(
               nominationId,
-              ev.vendorId
+              ev.vendorId,
             );
           } catch {
             ratingMap[ev.vendorId] = {
@@ -803,10 +833,7 @@ export function SupplierNominationPage({
     loadAllVendorScores();
   }, [nominationId, nomination?.vendorEvaluations]);
 
-  const vendorMap = useMemo(
-    () => new Map(vendors.map((v) => [v.id, v])),
-    [vendors]
-  );
+  const vendorMap = useMemo(() => new Map(vendors.map((v) => [v.id, v])), [vendors]);
 
   const groupBomParts = useMemo(() => {
     if (!nomination?.bomParts) return [];
@@ -817,7 +844,6 @@ export function SupplierNominationPage({
     }));
   }, [nomination]);
 
-  // Pre-compute scores to avoid re-running calculateOverallScore inside sort comparator
   const evaluationsWithScores = useMemo(() => {
     if (!nomination?.vendorEvaluations) return [];
     return nomination.vendorEvaluations.map((evaluation, index) => ({
@@ -830,11 +856,17 @@ export function SupplierNominationPage({
         index,
         weights.costWeight,
         weights.vendorWeight,
-        weights.capabilityWeight
+        weights.capabilityWeight,
       ),
       index,
     }));
-  }, [nomination?.vendorEvaluations, costAnalysisData, vendorRatingScores, capabilityData, weights]);
+  }, [
+    nomination?.vendorEvaluations,
+    costAnalysisData,
+    vendorRatingScores,
+    capabilityData,
+    weights,
+  ]);
 
   const sortedEvaluations = useMemo(() => {
     let filtered = evaluationsWithScores;
@@ -851,7 +883,7 @@ export function SupplierNominationPage({
     const total = evaluationsWithScores.length;
     const avgScore = evaluationsWithScores.reduce((s, e) => s + e.score, 0) / total;
     const approved = evaluationsWithScores.filter(
-      (e) => e.evaluation.recommendation === 'approved'
+      (e) => e.evaluation.recommendation === 'approved',
     ).length;
     return { totalVendors: total, avgScore, approved, rejected: total - approved };
   }, [evaluationsWithScores]);
@@ -875,7 +907,7 @@ export function SupplierNominationPage({
   const handleCompleteNomination = async () => {
     if (
       !window.confirm(
-        'Are you sure you want to complete this supplier nomination? This action cannot be undone.'
+        'Are you sure you want to complete this supplier nomination? This action cannot be undone.',
       )
     ) {
       return;
@@ -912,10 +944,13 @@ export function SupplierNominationPage({
         <div className="flex flex-col items-center justify-center h-64 space-y-4">
           <div className="flex items-center gap-3">
             <AlertTriangle className="h-8 w-8 text-destructive" />
-            <div className="text-xl font-semibold text-foreground">Nomination Not Found</div>
+            <div className="text-xl font-semibold text-foreground">
+              Nomination Not Found
+            </div>
           </div>
           <div className="text-muted-foreground text-center max-w-md">
-            The supplier nomination with ID &ldquo;{nominationId}&rdquo; could not be found.
+            The supplier nomination with ID &ldquo;{nominationId}&rdquo; could not be
+            found.
           </div>
           {onBack && (
             <Button
@@ -928,7 +963,8 @@ export function SupplierNominationPage({
             </Button>
           )}
           <div className="text-sm text-muted-foreground mt-2">
-            Tip: Create nominations through the project dashboard with proper vendor selection.
+            Tip: Create nominations through the project dashboard with proper vendor
+            selection.
           </div>
         </div>
       </div>
@@ -938,7 +974,6 @@ export function SupplierNominationPage({
   return (
     <div className="animate-fade-in">
       <div className="space-y-6">
-        {/* Header */}
         <div className="flex items-start gap-3">
           {onBack && (
             <Button
@@ -956,17 +991,32 @@ export function SupplierNominationPage({
               title={nomination.nominationName}
               description={`${nomination.vendorEvaluations.length} vendors under evaluation`}
             >
-              <Badge variant="outline" className={toneClasses(getStatusColor(nomination.status))}>
+              <Badge
+                variant="outline"
+                className={toneClasses(getStatusColor(nomination.status))}
+              >
                 {getStatusText(nomination.status)}
               </Badge>
               <Badge variant="secondary">
                 {getNominationTypeLabel(nomination.nominationType)}
               </Badge>
-              <Button variant="outline" size="sm" onClick={handleExportResults} className="gap-2">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={handleExportResults}
+                className="gap-2"
+              >
                 <Download className="h-4 w-4" />
                 Export
               </Button>
-              <Button variant="outline" size="sm" onClick={() => { setAddVendorsOpen(true); }} className="gap-2">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  setAddVendorsOpen(true);
+                }}
+                className="gap-2"
+              >
                 <Plus className="h-4 w-4" />
                 Add Vendors
               </Button>
@@ -982,7 +1032,6 @@ export function SupplierNominationPage({
           </div>
         </div>
 
-        {/* BOM Details */}
         {groupBomParts.length > 0 && (
           <Card className="bg-card border-border">
             <CardHeader>
@@ -1006,7 +1055,9 @@ export function SupplierNominationPage({
                   >
                     <div className="flex items-center justify-between mb-4">
                       <div>
-                        <h3 className="text-lg font-semibold text-foreground">{bomPart.bomItemName}</h3>
+                        <h3 className="text-lg font-semibold text-foreground">
+                          {bomPart.bomItemName}
+                        </h3>
                         <div className="text-sm text-muted-foreground mt-1">
                           From: {bomPart.nominationName}
                         </div>
@@ -1027,7 +1078,9 @@ export function SupplierNominationPage({
                         <label className="block text-sm font-medium text-foreground/80 mb-1">
                           BOM Item Name
                         </label>
-                        <div className="text-foreground font-medium">{bomPart.bomItemName}</div>
+                        <div className="text-foreground font-medium">
+                          {bomPart.bomItemName}
+                        </div>
                         <div className="text-xs text-muted-foreground mt-1">
                           ID: {bomPart.bomItemId.slice(-8)}
                         </div>
@@ -1084,19 +1137,22 @@ export function SupplierNominationPage({
                   <label className="block text-sm font-medium text-foreground/80 mb-2">
                     Nomination Description
                   </label>
-                  <div className="text-foreground/80 text-sm">{nomination.description}</div>
+                  <div className="text-foreground/80 text-sm">
+                    {nomination.description}
+                  </div>
                 </div>
               )}
             </CardContent>
           </Card>
         )}
 
-        {/* Summary Statistics */}
         {summaryStats && (
           <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
             <Card className="bg-card border-border">
               <CardContent className="p-4 text-center">
-                <div className="text-2xl font-bold text-foreground">{summaryStats.totalVendors}</div>
+                <div className="text-2xl font-bold text-foreground">
+                  {summaryStats.totalVendors}
+                </div>
                 <div className="text-sm text-muted-foreground">Total Vendors</div>
               </CardContent>
             </Card>
@@ -1109,32 +1165,43 @@ export function SupplierNominationPage({
               </CardContent>
             </Card>
             <Card
-              className={`bg-card border-border cursor-pointer transition-all hover:border-success/50 ${statusFilter === 'approved' ? 'border-success bg-success/10' : ''
-                }`}
-              onClick={() => setStatusFilter(statusFilter === 'approved' ? 'all' : 'approved')}
+              className={`bg-card border-border cursor-pointer transition-all hover:border-success/50 ${
+                statusFilter === 'approved' ? 'border-success bg-success/10' : ''
+              }`}
+              onClick={() =>
+                setStatusFilter(statusFilter === 'approved' ? 'all' : 'approved')
+              }
             >
               <CardContent className="p-4 text-center">
-                <div className="text-2xl font-bold text-success">{summaryStats.approved}</div>
+                <div className="text-2xl font-bold text-success">
+                  {summaryStats.approved}
+                </div>
                 <div className="text-sm text-muted-foreground">Approved</div>
               </CardContent>
             </Card>
             <Card
-              className={`bg-card border-border cursor-pointer transition-all hover:border-destructive/50 ${statusFilter === 'rejected' ? 'border-destructive bg-destructive/10' : ''
-                }`}
-              onClick={() => setStatusFilter(statusFilter === 'rejected' ? 'all' : 'rejected')}
+              className={`bg-card border-border cursor-pointer transition-all hover:border-destructive/50 ${
+                statusFilter === 'rejected' ? 'border-destructive bg-destructive/10' : ''
+              }`}
+              onClick={() =>
+                setStatusFilter(statusFilter === 'rejected' ? 'all' : 'rejected')
+              }
             >
               <CardContent className="p-4 text-center">
-                <div className="text-2xl font-bold text-destructive">{summaryStats.rejected}</div>
+                <div className="text-2xl font-bold text-destructive">
+                  {summaryStats.rejected}
+                </div>
                 <div className="text-sm text-muted-foreground">Not Approved</div>
               </CardContent>
             </Card>
           </div>
         )}
 
-        {/* Filter Bar */}
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-4">
-            <h2 className="text-xl font-semibold text-foreground">Supplier Evaluations</h2>
+            <h2 className="text-xl font-semibold text-foreground">
+              Supplier Evaluations
+            </h2>
             <div className="flex items-center gap-2">
               <span className="text-sm text-muted-foreground">Filter by status:</span>
               <Select
@@ -1153,13 +1220,19 @@ export function SupplierNominationPage({
                       All Vendors ({nomination.vendorEvaluations.length})
                     </div>
                   </SelectItem>
-                  <SelectItem value="approved" className="text-foreground hover:bg-accent">
+                  <SelectItem
+                    value="approved"
+                    className="text-foreground hover:bg-accent"
+                  >
                     <div className="flex items-center gap-2">
                       <div className="w-2 h-2 rounded-full bg-success" />
                       Approved ({summaryStats?.approved ?? 0})
                     </div>
                   </SelectItem>
-                  <SelectItem value="rejected" className="text-foreground hover:bg-accent">
+                  <SelectItem
+                    value="rejected"
+                    className="text-foreground hover:bg-accent"
+                  >
                     <div className="flex items-center gap-2">
                       <div className="w-2 h-2 rounded-full bg-destructive" />
                       Not Approved ({summaryStats?.rejected ?? 0})
@@ -1170,11 +1243,11 @@ export function SupplierNominationPage({
             </div>
           </div>
           <div className="text-sm text-muted-foreground">
-            Showing {sortedEvaluations.length} of {nomination.vendorEvaluations.length} vendors
+            Showing {sortedEvaluations.length} of {nomination.vendorEvaluations.length}{' '}
+            vendors
           </div>
         </div>
 
-        {/* Evaluation Cards */}
         <div>
           {sortedEvaluations.length === 0 ? (
             <Card className="bg-card border-border">
@@ -1230,7 +1303,6 @@ export function SupplierNominationPage({
           )}
         </div>
 
-        {/* Loading indicator for background score fetch */}
         {isLoadingScores && (
           <div className="fixed bottom-4 right-4 bg-card border border-border rounded-lg px-4 py-2 flex items-center gap-2 text-sm text-foreground/80">
             <div className="animate-spin rounded-full h-3 w-3 border-b-2 border-primary/40" />
@@ -1243,7 +1315,7 @@ export function SupplierNominationPage({
         isOpen={addVendorsOpen}
         onClose={() => setAddVendorsOpen(false)}
         onSelectVendors={handleAddVendors}
-        selectedVendorIds={nomination.vendorEvaluations.map(e => e.vendorId)}
+        selectedVendorIds={nomination.vendorEvaluations.map((e) => e.vendorId)}
       />
     </div>
   );

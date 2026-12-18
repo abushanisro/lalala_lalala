@@ -1,11 +1,8 @@
-/**
- * raw_materials holds every location's price in USD per kg (material-location-price.ts), and the one rule turns it into the quote's
- * currency at the request's rates. The numbers are the local database's: Aluminum AA 7003 at 5.726 USD/kg in the USA and 2.72 in India,
- * and the reference USD rates of 2026-11-16 (93.93 INR, 6.6665 CNY, 0.90794 EUR per USD).
- */
-import { RAW_MATERIAL_PRICE_CURRENCY, rawMaterialPricePerKg } from '../../../../../../modules/bom-items/costing/shared/core/material-location-price';
+import {
+  RAW_MATERIAL_PRICE_CURRENCY,
+  rawMaterialPricePerKg,
+} from '../../../../../../modules/bom-items/costing/shared/core/material-location-price';
 
-/** A snapshot as ExchangeRateService builds one: USD per unit of each currency, converted through it. */
 function rates(usdPer: Record<string, number>) {
   const per = new Map(Object.entries({ USD: 1, ...usdPer }));
   return {
@@ -13,14 +10,15 @@ function rates(usdPer: Record<string, number>) {
       if (from === to) return 1;
       const f = per.get(from);
       const t = per.get(to);
-      if (f == null || t == null) throw new Error(`No exchange rate on file for '${from}' → '${to}'`);
+      if (f == null || t == null)
+        throw new Error(`No exchange rate on file for '${from}' → '${to}'`);
       return f / t;
     },
   };
 }
 const FX = rates({ INR: 1 / 93.93, CNY: 1 / 6.6665, EUR: 1 / 0.90794 });
 
-describe('a raw_materials price is USD per kg, converted to the quote\'s currency', () => {
+describe("a raw_materials price is USD per kg, converted to the quote's currency", () => {
   it('the columns are USD', () => {
     expect(RAW_MATERIAL_PRICE_CURRENCY).toBe('USD');
   });
@@ -40,7 +38,8 @@ describe('a raw_materials price is USD per kg, converted to the quote\'s currenc
   });
 
   it('no price is null, never a zero dressed as a price', () => {
-    for (const v of [null, undefined, '', 0, '0', -1, 'n/a', Number.NaN]) expect(rawMaterialPricePerKg(v, 'INR', FX)).toBeNull();
+    for (const v of [null, undefined, '', 0, '0', -1, 'n/a', Number.NaN])
+      expect(rawMaterialPricePerKg(v, 'INR', FX)).toBeNull();
   });
 
   it('a currency with no rate on file is refused, never assumed (no fixed rupee rate)', () => {

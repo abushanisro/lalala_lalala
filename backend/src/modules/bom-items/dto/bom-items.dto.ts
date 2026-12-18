@@ -1,33 +1,43 @@
 import { ApiProperty, ApiPropertyOptional, PartialType } from '@nestjs/swagger';
-import { ArrayMaxSize, ArrayMinSize, ArrayUnique, IsArray, IsInt, IsString, IsOptional, IsUUID, IsNumber, IsEnum, IsPositive, Matches, MaxLength, Min, Max, IsIn, ValidateNested, registerDecorator, ValidationOptions, ValidationArguments } from 'class-validator';
+import {
+  ArrayMaxSize,
+  ArrayMinSize,
+  ArrayUnique,
+  IsArray,
+  IsInt,
+  IsString,
+  IsOptional,
+  IsUUID,
+  IsNumber,
+  IsEnum,
+  IsPositive,
+  Matches,
+  MaxLength,
+  Min,
+  Max,
+  IsIn,
+  ValidateNested,
+  registerDecorator,
+  ValidationOptions,
+  ValidationArguments,
+} from 'class-validator';
 import { PAGE_LIMIT_PICKER_MAX } from '../../../common/dto/page-query';
 import { Type } from 'class-transformer';
 import { MAX_PART_FEATURE_COUNT } from '../feature-graph-bounds';
 
-/** The longest search text a list of BOM items takes. */
 export const BOM_ITEM_SEARCH_MAX = 200;
-/** The last page a list of BOM items can be asked for. */
 export const BOM_ITEM_PAGE_MAX = 100_000;
-/** How many items one reorder may place (a page of the list at its largest), and the highest place. */
 export const BOM_ITEM_REORDER_MAX = PAGE_LIMIT_PICKER_MAX;
 export const BOM_ITEM_SORT_ORDER_MAX = 1_000_000;
-/** The longest thumbnail kept on an item, in characters of its data URL (about 190 KB of picture). */
 export const BOM_ITEM_THUMBNAIL_MAX = 256_000;
 
 export enum BOMItemType {
   ASSEMBLY = 'assembly',
   SUB_ASSEMBLY = 'sub_assembly',
   CHILD_PART = 'child_part',
-  /**
-   * A line listed in an assembly with no 3D body: a specification or requirement document (an anodizing spec, a coating requirement)
-   * that NX and other CAD systems place in the product tree as a name only. Not a part: nothing to model, analyse or cost.
-   */
   SPECIFICATION = 'specification',
 }
 
-/**
- * Custom validator to ensure unit_cost is only set when make_buy is 'buy'
- */
 function IsUnitCostValidForMakeBuy(validationOptions?: ValidationOptions) {
   return function (object: Object, propertyName: string) {
     registerDecorator({
@@ -38,7 +48,6 @@ function IsUnitCostValidForMakeBuy(validationOptions?: ValidationOptions) {
       validator: {
         validate(value: any, args: ValidationArguments) {
           const obj = args.object as any;
-          // If make_buy is 'make', unit_cost must be 0 or undefined
           if (obj.makeBuy === 'make' && value && value !== 0) {
             return false;
           }
@@ -82,18 +91,11 @@ export class CreateBOMItemDto {
   @IsUUID()
   parentItemId?: string;
 
-  /** How many go into the parent per assembly. Zero is no part at all, so the API refuses it as the item form does (QA OBS-2). */
   @ApiProperty({ example: 2, exclusiveMinimum: true, minimum: 0 })
   @IsNumber()
   @IsPositive({ message: 'Quantity must be greater than 0' })
   quantity: number;
 
-  /**
-   * Parts per year. Optional: a part can be created before anyone knows its
-   * volume, and the system must be able to say so rather than invent one.
-   * `@Min(1)` because zero parts a year is not a volume, it is an absence —
-   * and an absence is expressed by omitting the field, not by sending 0.
-   */
   @ApiProperty({ example: 10000, required: false })
   @IsOptional()
   @IsNumber()
@@ -118,12 +120,18 @@ export class CreateBOMItemDto {
   @MaxLength(100)
   materialGrade?: string;
 
-  @ApiPropertyOptional({ example: 'make', description: 'Make or buy decision: make (manufacturing) or buy (purchasing)' })
+  @ApiPropertyOptional({
+    example: 'make',
+    description: 'Make or buy decision: make (manufacturing) or buy (purchasing)',
+  })
   @IsOptional()
   @IsIn(['make', 'buy'])
   makeBuy?: string;
 
-  @ApiPropertyOptional({ example: 1250.50, description: 'Unit cost in INR for purchased parts (when makeBuy is buy)' })
+  @ApiPropertyOptional({
+    example: 1250.5,
+    description: 'Unit cost in INR for purchased parts (when makeBuy is buy)',
+  })
   @IsOptional()
   @IsNumber()
   @Min(0)
@@ -171,12 +179,21 @@ export class CreateBOMItemDto {
   @IsString()
   file3dPath?: string;
 
-  @ApiPropertyOptional({ example: 'file-path-original.stp', description: 'Original STEP/IGES path before STL conversion — used by reanalyze for full OCC topology' })
+  @ApiPropertyOptional({
+    example: 'file-path-original.stp',
+    description:
+      'Original STEP/IGES path before STL conversion — used by reanalyze for full OCC topology',
+  })
   @IsOptional()
   @IsString()
   fileStepPath?: string;
 
-  @ApiPropertyOptional({ description: 'Where each instance of this part sits in its parent: 12 numbers per instance (rotation row by row, then translation in mm)', type: 'array', items: { type: 'array', items: { type: 'number' } } })
+  @ApiPropertyOptional({
+    description:
+      'Where each instance of this part sits in its parent: 12 numbers per instance (rotation row by row, then translation in mm)',
+    type: 'array',
+    items: { type: 'array', items: { type: 'number' } },
+  })
   @IsOptional()
   @IsArray()
   instancePlacements?: number[][];
@@ -191,81 +208,130 @@ export class CreateBOMItemDto {
   @IsString()
   fileDxfPath?: string;
 
-  @ApiPropertyOptional({ example: 'file-path-board-set.zip', description: 'The board set (Gerber layers, drill file, Pick Place) kept as one zip' })
+  @ApiPropertyOptional({
+    example: 'file-path-board-set.zip',
+    description: 'The board set (Gerber layers, drill file, Pick Place) kept as one zip',
+  })
   @IsOptional()
   @IsString()
   fileBoardPath?: string;
 
-  @ApiPropertyOptional({ example: 'material-uuid', description: 'Link to material from materials database' })
+  @ApiPropertyOptional({
+    example: 'material-uuid',
+    description: 'Link to material from materials database',
+  })
   @IsOptional()
   @IsUUID()
   materialId?: string;
 
-  @ApiPropertyOptional({ example: 'sheet_metal', enum: ['sheet_metal', 'turned', 'milled'], description: 'Override the auto-detected manufacturing family. Null = auto-detect.' })
+  @ApiPropertyOptional({
+    example: 'sheet_metal',
+    enum: ['sheet_metal', 'turned', 'milled'],
+    description: 'Override the auto-detected manufacturing family. Null = auto-detect.',
+  })
   @IsOptional()
   @IsIn(['sheet_metal', 'turned', 'milled'])
   manufacturingFamilyOverride?: string | null;
 
-  @ApiPropertyOptional({ example: 'drawing', description: 'Provenance of the material identification: cad | drawing | manual | estimate' })
+  @ApiPropertyOptional({
+    example: 'drawing',
+    description:
+      'Provenance of the material identification: cad | drawing | manual | estimate',
+  })
   @IsOptional()
   @IsString()
   materialSource?: string;
 
-  @ApiPropertyOptional({ example: 0.75, description: 'Confidence score 0–1 for the material identification' })
+  @ApiPropertyOptional({
+    example: 0.75,
+    description: 'Confidence score 0–1 for the material identification',
+  })
   @IsOptional()
   @IsNumber()
   materialConfidence?: number;
 
-  @ApiPropertyOptional({ example: 2.0, description: 'Sheet metal material thickness in mm' })
+  @ApiPropertyOptional({
+    example: 2.0,
+    description: 'Sheet metal material thickness in mm',
+  })
   @IsOptional()
   @IsNumber()
   sheetThicknessMm?: number;
 
-  @ApiPropertyOptional({ example: 1250.0, description: 'Total laser/plasma cut perimeter in mm (sheet metal)' })
+  @ApiPropertyOptional({
+    example: 1250.0,
+    description: 'Total laser/plasma cut perimeter in mm (sheet metal)',
+  })
   @IsOptional()
   @IsNumber()
   cutLengthMm?: number;
 
-  @ApiPropertyOptional({ example: 8, description: 'Number of bends / form operations (sheet metal)' })
+  @ApiPropertyOptional({
+    example: 8,
+    description: 'Number of bends / form operations (sheet metal)',
+  })
   @IsOptional()
   @IsNumber()
   @Min(0)
   @Max(MAX_PART_FEATURE_COUNT)
   bendCount?: number;
 
-  @ApiPropertyOptional({ example: 6, description: 'Number of holes detected (sheet metal)' })
+  @ApiPropertyOptional({
+    example: 6,
+    description: 'Number of holes detected (sheet metal)',
+  })
   @IsOptional()
   @IsNumber()
   @Min(0)
   @Max(MAX_PART_FEATURE_COUNT)
   holeCount?: number;
 
-  @ApiPropertyOptional({ example: 9, description: 'Total laser pierce points (holes + slots + 1)' })
+  @ApiPropertyOptional({
+    example: 9,
+    description: 'Total laser pierce points (holes + slots + 1)',
+  })
   @IsOptional()
   @IsNumber()
   pierceCount?: number;
 
-  @ApiPropertyOptional({ example: 45320.0, description: 'Flat pattern area in mm² (dominant sheet face)' })
+  @ApiPropertyOptional({
+    example: 45320.0,
+    description: 'Flat pattern area in mm² (dominant sheet face)',
+  })
   @IsOptional()
   @IsNumber()
   flatPatternAreaMm2?: number;
 
-  @ApiPropertyOptional({ description: 'Manufacturing Feature Graph — family classification, individual feature instances, process recommendations' })
+  @ApiPropertyOptional({
+    description:
+      'Manufacturing Feature Graph — family classification, individual feature instances, process recommendations',
+  })
   @IsOptional()
   featureGraph?: object;
 
-  @ApiPropertyOptional({ example: 'sheet_metal', description: 'Denormalised family; auto-populated from featureGraph by service if omitted' })
+  @ApiPropertyOptional({
+    example: 'sheet_metal',
+    description:
+      'Denormalised family; auto-populated from featureGraph by service if omitted',
+  })
   @IsOptional()
   @IsString()
   @MaxLength(50)
   familyClassification?: string;
 
-  @ApiPropertyOptional({ example: 0.94, description: 'Denormalised confidence; auto-populated from featureGraph by service if omitted' })
+  @ApiPropertyOptional({
+    example: 0.94,
+    description:
+      'Denormalised confidence; auto-populated from featureGraph by service if omitted',
+  })
   @IsOptional()
   @IsNumber()
   familyConfidence?: number;
 
-  @ApiPropertyOptional({ example: 1.6, description: 'Surface finish Ra in µm — from drawing analysis' })
+  @ApiPropertyOptional({
+    example: 1.6,
+    description: 'Surface finish Ra in µm — from drawing analysis',
+  })
   @IsOptional()
   @IsNumber()
   surfaceFinishRa?: number;
@@ -275,12 +341,18 @@ export class CreateBOMItemDto {
   @IsNumber()
   surfaceFinishConfidence?: number;
 
-  @ApiPropertyOptional({ example: 'None', description: 'Heat treatment specification from drawing' })
+  @ApiPropertyOptional({
+    example: 'None',
+    description: 'Heat treatment specification from drawing',
+  })
   @IsOptional()
   @IsString()
   heatTreatment?: string;
 
-  @ApiPropertyOptional({ example: 'RAL9005 Powder Coat', description: 'Coating specification from drawing' })
+  @ApiPropertyOptional({
+    example: 'RAL9005 Powder Coat',
+    description: 'Coating specification from drawing',
+  })
   @IsOptional()
   @IsString()
   coating?: string;
@@ -295,7 +367,10 @@ export class CreateBOMItemDto {
   @IsIn(['simple', 'medium', 'complex'])
   complexity?: string;
 
-  @ApiPropertyOptional({ example: 0.05, description: 'Tightest tolerance in mm from drawing' })
+  @ApiPropertyOptional({
+    example: 0.05,
+    description: 'Tightest tolerance in mm from drawing',
+  })
   @IsOptional()
   @IsNumber()
   tightestToleranceMm?: number;
@@ -305,16 +380,21 @@ export class CreateBOMItemDto {
   @IsNumber()
   toleranceConfidence?: number;
 
-  @ApiPropertyOptional({ description: 'Full drawing intelligence JSON — threads, GD&T callouts, tolerances, revision, notes' })
+  @ApiPropertyOptional({
+    description:
+      'Full drawing intelligence JSON — threads, GD&T callouts, tolerances, revision, notes',
+  })
   @IsOptional()
   drawingIntelligence?: Record<string, any>;
 
-  @ApiPropertyOptional({ description: 'Blank development solver config (persisted from Validation tab)' })
+  @ApiPropertyOptional({
+    description: 'Blank development solver config (persisted from Validation tab)',
+  })
   @IsOptional()
   validationConfig?: Record<string, unknown> | null;
 }
 
-export class UpdateBOMItemDto extends PartialType(CreateBOMItemDto) { }
+export class UpdateBOMItemDto extends PartialType(CreateBOMItemDto) {}
 
 export class QueryBOMItemsDto {
   @ApiPropertyOptional()
@@ -327,7 +407,10 @@ export class QueryBOMItemsDto {
   @IsEnum(BOMItemType)
   itemType?: BOMItemType;
 
-  @ApiPropertyOptional({ description: 'Words in the item\'s name, part number or description', maxLength: BOM_ITEM_SEARCH_MAX })
+  @ApiPropertyOptional({
+    description: "Words in the item's name, part number or description",
+    maxLength: BOM_ITEM_SEARCH_MAX,
+  })
   @IsOptional()
   @IsString()
   @MaxLength(BOM_ITEM_SEARCH_MAX)
@@ -350,7 +433,6 @@ export class QueryBOMItemsDto {
   limit?: number;
 }
 
-/** One item's place in its BOM. */
 export class BOMItemSortOrderDto {
   @ApiProperty({ format: 'uuid' })
   @IsUUID()
@@ -363,9 +445,12 @@ export class BOMItemSortOrderDto {
   sortOrder!: number;
 }
 
-/** The new order of items of a BOM (drag and drop): every one is saved, or none is. */
 export class ReorderBOMItemsDto {
-  @ApiProperty({ type: [BOMItemSortOrderDto], minItems: 1, maxItems: BOM_ITEM_REORDER_MAX })
+  @ApiProperty({
+    type: [BOMItemSortOrderDto],
+    minItems: 1,
+    maxItems: BOM_ITEM_REORDER_MAX,
+  })
   @IsArray()
   @ArrayMinSize(1)
   @ArrayMaxSize(BOM_ITEM_REORDER_MAX)
@@ -375,21 +460,26 @@ export class ReorderBOMItemsDto {
   items!: BOMItemSortOrderDto[];
 }
 
-/** The picture of a part captured from its 3D model in the browser: a PNG, JPEG or WebP as a data URL, and nothing else. */
 export class UpdateBOMItemThumbnailDto {
-  @ApiProperty({ description: 'A data URL of a PNG, JPEG or WebP picture (base64)', maxLength: BOM_ITEM_THUMBNAIL_MAX })
+  @ApiProperty({
+    description: 'A data URL of a PNG, JPEG or WebP picture (base64)',
+    maxLength: BOM_ITEM_THUMBNAIL_MAX,
+  })
   @IsString()
   @MaxLength(BOM_ITEM_THUMBNAIL_MAX)
-  @Matches(/^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/, { message: 'thumbnailUrl must be a PNG, JPEG or WebP picture as a base64 data URL' })
+  @Matches(/^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/, {
+    message: 'thumbnailUrl must be a PNG, JPEG or WebP picture as a base64 data URL',
+  })
   thumbnailUrl!: string;
 }
 
-/**
- * Where a part's files sit in the store is decided by the server, by the upload handlers that write them. A client that could
- * name a path would get the server to sign or read any object of the store with its own credentials, in any tenant's folder.
- * So the HTTP layer drops these fields from what a client sends; the service still takes them from the server's own callers.
- */
-export const SERVER_ONLY_FILE_PATH_FIELDS = ['file3dPath', 'fileStepPath', 'file2dPath', 'fileDxfPath', 'fileBoardPath'] as const;
+export const SERVER_ONLY_FILE_PATH_FIELDS = [
+  'file3dPath',
+  'fileStepPath',
+  'file2dPath',
+  'fileDxfPath',
+  'fileBoardPath',
+] as const;
 
 export function withoutClientFilePaths<T extends object>(dto: T): T {
   const copy = { ...dto } as Record<string, unknown>;

@@ -23,7 +23,7 @@ import {
   FileText,
   Package,
   Search,
-  Users
+  Users,
 } from '@/components/ui/icons';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
@@ -35,7 +35,7 @@ import { useCreateSupplierNomination } from '@/lib/api/hooks/useSupplierNominati
 import { useVendors } from '@/lib/api/hooks/useVendors';
 import {
   NominationType,
-  type CreateSupplierNominationData
+  type CreateSupplierNominationData,
 } from '@/lib/api/supplier-nominations';
 
 interface CreateNominationDialogProps {
@@ -51,7 +51,7 @@ export function CreateNominationDialog({
   onOpenChange,
   projectId,
   evaluationGroupId,
-  onSuccess
+  onSuccess,
 }: CreateNominationDialogProps) {
   const [nominationName, setNominationName] = useState('');
   const [description, setDescription] = useState('');
@@ -60,85 +60,98 @@ export function CreateNominationDialog({
   const [showBomParts, setShowBomParts] = useState(false);
   const [selectedBomPartIds, setSelectedBomPartIds] = useState<string[]>([]);
   const [bomPartsSearchTerm, setBomPartsSearchTerm] = useState('');
-  // Which wizard page is showing (presentation only: every field still lives in the one form below).
   const [step, setStep] = useState<1 | 2 | 3>(1);
 
   const createNominationMutation = useCreateSupplierNomination();
 
-  // Static queries to prevent re-renders
   const { data: vendorsResponse } = useVendors({ status: 'active', limit: 1000 });
   const { data: rfqTrackingRecords = [] } = useRfqTrackingRecords(projectId);
   const { data: supplierEvaluations = [] } = useSupplierEvaluations({ projectId });
   const { data: bomsData } = useBOMs({ projectId });
   const { data: bomItemsData } = useBOMItems(selectedBomId);
-  
+
   const boms = bomsData?.boms || [];
   const bomItems = bomItemsData?.items || [];
 
-  // Filter BOM items based on search
   const filteredBomItems = useMemo(() => {
     if (!bomPartsSearchTerm) return bomItems;
-    
-    return bomItems.filter(item => 
-      item.name?.toLowerCase().includes(bomPartsSearchTerm.toLowerCase()) ||
-      item.partNumber?.toLowerCase().includes(bomPartsSearchTerm.toLowerCase()) ||
-      item.material?.toLowerCase().includes(bomPartsSearchTerm.toLowerCase())
+
+    return bomItems.filter(
+      (item) =>
+        item.name?.toLowerCase().includes(bomPartsSearchTerm.toLowerCase()) ||
+        item.partNumber?.toLowerCase().includes(bomPartsSearchTerm.toLowerCase()) ||
+        item.material?.toLowerCase().includes(bomPartsSearchTerm.toLowerCase()),
     );
   }, [bomItems, bomPartsSearchTerm]);
 
   const vendors = vendorsResponse?.vendors || [];
 
-  // Create a mapping of BOM part to vendors who received RFQs (similar to BomPartNominationDialog)
   const bomPartVendorMap = useMemo(() => {
-    const partVendorMap = new Map<string, Array<{
-      vendorId: string;
-      vendorName: string;
-      vendorEmail?: string;
-      responded: boolean;
-      quoteAmount?: number;
-      leadTimeDays?: number;
-      rfqCount: number;
-    }>>();
-    
-    // Only process if we have RFQ data and BOM items
-    if (!rfqTrackingRecords || rfqTrackingRecords.length === 0 || !bomItems || bomItems.length === 0) {
+    const partVendorMap = new Map<
+      string,
+      Array<{
+        vendorId: string;
+        vendorName: string;
+        vendorEmail?: string;
+        responded: boolean;
+        quoteAmount?: number;
+        leadTimeDays?: number;
+        rfqCount: number;
+      }>
+    >();
+
+    if (
+      !rfqTrackingRecords ||
+      rfqTrackingRecords.length === 0 ||
+      !bomItems ||
+      bomItems.length === 0
+    ) {
       return partVendorMap;
     }
-    
+
     rfqTrackingRecords.forEach((rfq) => {
-      if (!rfq.parts || !Array.isArray(rfq.parts) || !rfq.vendors || !Array.isArray(rfq.vendors)) {
+      if (
+        !rfq.parts ||
+        !Array.isArray(rfq.parts) ||
+        !rfq.vendors ||
+        !Array.isArray(rfq.vendors)
+      ) {
         return;
       }
-      
-      rfq.parts.forEach(part => {
+
+      rfq.parts.forEach((part) => {
         if (!part.partNumber && !part.description) {
           return;
         }
-        
-        // Try to match RFQ part with BOM item by part number or name
-        const matchingBomItems = bomItems.filter(bomItem => {
+
+        const matchingBomItems = bomItems.filter((bomItem) => {
           if (!bomItem.partNumber && !bomItem.name) {
             return false;
           }
-          
+
           return (
-            (bomItem.partNumber && part.partNumber && bomItem.partNumber === part.partNumber) ||
-            (bomItem.name && part.description && 
-             (bomItem.name.toLowerCase().includes(part.description.toLowerCase()) ||
-              part.description.toLowerCase().includes(bomItem.name.toLowerCase())))
+            (bomItem.partNumber &&
+              part.partNumber &&
+              bomItem.partNumber === part.partNumber) ||
+            (bomItem.name &&
+              part.description &&
+              (bomItem.name.toLowerCase().includes(part.description.toLowerCase()) ||
+                part.description.toLowerCase().includes(bomItem.name.toLowerCase())))
           );
         });
-        
-        matchingBomItems.forEach(matchingBomItem => {
+
+        matchingBomItems.forEach((matchingBomItem) => {
           const existingVendors = partVendorMap.get(matchingBomItem.id) || [];
-          
-          rfq.vendors.forEach(vendor => {
+
+          rfq.vendors.forEach((vendor) => {
             if (!vendor.id || !vendor.name) {
               return;
             }
-            
-            const existingVendorIndex = existingVendors.findIndex(v => v.vendorId === vendor.id);
-            
+
+            const existingVendorIndex = existingVendors.findIndex(
+              (v) => v.vendorId === vendor.id,
+            );
+
             if (existingVendorIndex >= 0) {
               const existing = existingVendors[existingVendorIndex];
               if (existing) {
@@ -158,63 +171,63 @@ export function CreateNominationDialog({
                 responded: vendor.responded,
                 rfqCount: 1,
                 ...(vendor.email !== undefined && { vendorEmail: vendor.email }),
-                ...(vendor.quoteAmount !== undefined && { quoteAmount: vendor.quoteAmount }),
-                ...(vendor.leadTimeDays !== undefined && { leadTimeDays: vendor.leadTimeDays }),
+                ...(vendor.quoteAmount !== undefined && {
+                  quoteAmount: vendor.quoteAmount,
+                }),
+                ...(vendor.leadTimeDays !== undefined && {
+                  leadTimeDays: vendor.leadTimeDays,
+                }),
               });
             }
           });
-          
+
           partVendorMap.set(matchingBomItem.id, existingVendors);
         });
       });
     });
-    
+
     return partVendorMap;
   }, [rfqTrackingRecords, bomItems]);
 
-  // Get approved vendors - either BOM part-specific vendors or general approved vendors
   const approvedVendors = useMemo(() => {
-    // If BOM parts are selected, get vendors who received RFQs for those specific parts
     if (selectedBomPartIds.length > 0) {
       const bomPartVendors = new Map<string, any>();
-      
-      selectedBomPartIds.forEach(partId => {
+
+      selectedBomPartIds.forEach((partId) => {
         const partVendors = bomPartVendorMap.get(partId) || [];
-        partVendors.forEach(vendor => {
+        partVendors.forEach((vendor) => {
           if (!bomPartVendors.has(vendor.vendorId)) {
-            // Find the full vendor object
-            const fullVendor = vendors.find(v => v.id === vendor.vendorId);
+            const fullVendor = vendors.find((v) => v.id === vendor.vendorId);
             if (fullVendor) {
               bomPartVendors.set(vendor.vendorId, {
                 ...fullVendor,
-                rfqData: vendor
+                rfqData: vendor,
               });
             }
           }
         });
       });
-      
+
       return Array.from(bomPartVendors.values());
     }
 
-    // Fallback to general approved vendors (existing logic)
     const approvedVendorIds = new Set<string>();
 
-    // Add vendors from supplier evaluations
-    supplierEvaluations.forEach(evaluation => {
-      if (evaluation?.status === 'completed' ||
-          evaluation?.status === 'approved' ||
-          evaluation?.recommendationStatus === 'recommended') {
+    supplierEvaluations.forEach((evaluation) => {
+      if (
+        evaluation?.status === 'completed' ||
+        evaluation?.status === 'approved' ||
+        evaluation?.recommendationStatus === 'recommended'
+      ) {
         if (evaluation.vendorId) {
           approvedVendorIds.add(evaluation.vendorId);
         }
       }
     });
 
-    // Add vendors from RFQ tracking
-    rfqTrackingRecords.forEach(record => {
+    rfqTrackingRecords.forEach((record) => {
       if (record?.vendors && Array.isArray(record.vendors)) {
-        record.vendors.forEach(vendor => {
+        record.vendors.forEach((vendor) => {
           if (vendor?.id) {
             approvedVendorIds.add(vendor.id);
           }
@@ -222,19 +235,27 @@ export function CreateNominationDialog({
       }
     });
 
-    return vendors.filter(vendor => vendor?.id && approvedVendorIds.has(vendor.id));
-  }, [vendors, supplierEvaluations, rfqTrackingRecords, selectedBomPartIds, bomPartVendorMap, bomItems]);
+    return vendors.filter((vendor) => vendor?.id && approvedVendorIds.has(vendor.id));
+  }, [
+    vendors,
+    supplierEvaluations,
+    rfqTrackingRecords,
+    selectedBomPartIds,
+    bomPartVendorMap,
+    bomItems,
+  ]);
 
-  // Stable vendor stats calculation
   const vendorStats = useMemo(() => {
     const stats = new Map();
-    
-    // If we have BOM parts selected, use the specific RFQ data for those parts
+
     if (selectedBomPartIds.length > 0) {
-      selectedBomPartIds.forEach(partId => {
+      selectedBomPartIds.forEach((partId) => {
         const partVendors = bomPartVendorMap.get(partId) || [];
-        partVendors.forEach(vendor => {
-          const existing = stats.get(vendor.vendorId) || { responseCount: 0, totalQuotes: 0 };
+        partVendors.forEach((vendor) => {
+          const existing = stats.get(vendor.vendorId) || {
+            responseCount: 0,
+            totalQuotes: 0,
+          };
           if (vendor.responded && vendor.quoteAmount) {
             existing.responseCount++;
             existing.totalQuotes += vendor.quoteAmount;
@@ -245,12 +266,14 @@ export function CreateNominationDialog({
         });
       });
     } else {
-      // Fallback to general RFQ stats
-      rfqTrackingRecords.forEach(record => {
+      rfqTrackingRecords.forEach((record) => {
         if (record?.vendors && Array.isArray(record.vendors)) {
-          record.vendors.forEach(vendor => {
+          record.vendors.forEach((vendor) => {
             if (vendor?.responded && vendor?.quoteAmount && vendor?.id) {
-              const existing = stats.get(vendor.id) || { responseCount: 0, totalQuotes: 0 };
+              const existing = stats.get(vendor.id) || {
+                responseCount: 0,
+                totalQuotes: 0,
+              };
               existing.responseCount++;
               existing.totalQuotes += vendor.quoteAmount;
               existing.avgQuote = existing.totalQuotes / existing.responseCount;
@@ -260,11 +283,10 @@ export function CreateNominationDialog({
         }
       });
     }
-    
+
     return stats;
   }, [rfqTrackingRecords, selectedBomPartIds, bomPartVendorMap]);
 
-  // Reset form when dialog closes
   React.useEffect(() => {
     if (!open) {
       setNominationName('');
@@ -278,22 +300,19 @@ export function CreateNominationDialog({
     }
   }, [open]);
 
-  // Reset selected parts when BOM changes and auto-show BOM parts
   React.useEffect(() => {
     setSelectedBomPartIds([]);
     setBomPartsSearchTerm('');
-    // Automatically show BOM parts when a BOM is selected
     if (selectedBomId) {
       setShowBomParts(true);
     }
   }, [selectedBomId]);
 
   const handleVendorToggle = useCallback((vendorId: string) => {
-    setSelectedVendorIds(prev => {
+    setSelectedVendorIds((prev) => {
       if (prev.includes(vendorId)) {
-        return prev.filter(id => id !== vendorId);
+        return prev.filter((id) => id !== vendorId);
       } else {
-        // Check if already at maximum limit of 4 vendors
         if (prev.length >= 4) {
           toast.error('Maximum 4 vendors allowed per nomination');
           return prev;
@@ -304,13 +323,11 @@ export function CreateNominationDialog({
   }, []);
 
   const handleSelectAll = useCallback(() => {
-    const allVendorIds = approvedVendors.map(v => v.id).filter(Boolean);
-    setSelectedVendorIds(prev => {
+    const allVendorIds = approvedVendors.map((v) => v.id).filter(Boolean);
+    setSelectedVendorIds((prev) => {
       if (prev.length === Math.min(allVendorIds.length, 4)) {
-        // Deselect all
         return [];
       } else {
-        // Select up to 4 vendors
         const limitedVendorIds = allVendorIds.slice(0, 4);
         if (allVendorIds.length > 4) {
           toast.info('Selected first 4 vendors (maximum limit)');
@@ -321,9 +338,9 @@ export function CreateNominationDialog({
   }, [approvedVendors]);
 
   const handleBomPartToggle = useCallback((bomPartId: string) => {
-    setSelectedBomPartIds(prev => {
+    setSelectedBomPartIds((prev) => {
       if (prev.includes(bomPartId)) {
-        return prev.filter(id => id !== bomPartId);
+        return prev.filter((id) => id !== bomPartId);
       } else {
         return [...prev, bomPartId];
       }
@@ -331,18 +348,15 @@ export function CreateNominationDialog({
   }, []);
 
   const handleSelectAllBomParts = useCallback(() => {
-    const allFilteredBomPartIds = filteredBomItems.map(item => item.id);
-    setSelectedBomPartIds(prev => {
-      // Check if all filtered items are selected
-      const allFilteredSelected = allFilteredBomPartIds.every(id => prev.includes(id));
-      
+    const allFilteredBomPartIds = filteredBomItems.map((item) => item.id);
+    setSelectedBomPartIds((prev) => {
+      const allFilteredSelected = allFilteredBomPartIds.every((id) => prev.includes(id));
+
       if (allFilteredSelected) {
-        // Remove all filtered items from selection
-        return prev.filter(id => !allFilteredBomPartIds.includes(id));
+        return prev.filter((id) => !allFilteredBomPartIds.includes(id));
       } else {
-        // Add all filtered items to selection
         const newSelection = [...prev];
-        allFilteredBomPartIds.forEach(id => {
+        allFilteredBomPartIds.forEach((id) => {
           if (!newSelection.includes(id)) {
             newSelection.push(id);
           }
@@ -365,10 +379,10 @@ export function CreateNominationDialog({
       return;
     }
 
-    // Only include selected BOM parts if any are selected
-    const selectedBomItems = selectedBomPartIds.length > 0 
-      ? bomItems.filter(item => selectedBomPartIds.includes(item.id))
-      : [];
+    const selectedBomItems =
+      selectedBomPartIds.length > 0
+        ? bomItems.filter((item) => selectedBomPartIds.includes(item.id))
+        : [];
 
     const formData: CreateSupplierNominationData = {
       nominationName: nominationName.trim(),
@@ -378,30 +392,35 @@ export function CreateNominationDialog({
       ...(evaluationGroupId !== undefined && { evaluationGroupId }),
       vendorIds: selectedVendorIds,
       ...(selectedBomItems.length > 0 && {
-        bomParts: selectedBomItems.map(item => ({
+        bomParts: selectedBomItems.map((item) => ({
           bomItemId: item.id,
           bomItemName: item.name,
           quantity: item.quantity,
           vendorIds: selectedVendorIds,
           ...(item.partNumber !== undefined && { partNumber: item.partNumber }),
           ...(item.material !== undefined && { material: item.material }),
-        }))
-      })
+        })),
+      }),
     };
 
     try {
       const result = await createNominationMutation.mutateAsync(formData);
-      
+
       if (result?.id) {
         onSuccess?.(result.id);
       }
       onOpenChange(false);
-      const successMessage = selectedBomItems.length > 0 
-        ? `Supplier nomination created with ${selectedBomItems.length} BOM parts and ${selectedVendorIds.length} vendors`
-        : 'Supplier nomination created successfully';
+      const successMessage =
+        selectedBomItems.length > 0
+          ? `Supplier nomination created with ${selectedBomItems.length} BOM parts and ${selectedVendorIds.length} vendors`
+          : 'Supplier nomination created successfully';
       toast.success(successMessage);
     } catch (error: any) {
-      const errorMessage = error?.message || error?.response?.data?.error?.message || error?.response?.data?.message || 'Failed to create nomination';
+      const errorMessage =
+        error?.message ||
+        error?.response?.data?.error?.message ||
+        error?.response?.data?.message ||
+        'Failed to create nomination';
       toast.error(errorMessage);
     }
   };
@@ -428,24 +447,28 @@ export function CreateNominationDialog({
       toast.error('Please enter a nomination name');
       return;
     }
-    setStep(prev => (prev < 3 ? ((prev + 1) as 1 | 2 | 3) : prev));
+    setStep((prev) => (prev < 3 ? ((prev + 1) as 1 | 2 | 3) : prev));
   };
-  const goBack = () => setStep(prev => (prev > 1 ? ((prev - 1) as 1 | 2 | 3) : prev));
-  const allFilteredPartsSelected = filteredBomItems.every(item => selectedBomPartIds.includes(item.id));
+  const goBack = () => setStep((prev) => (prev > 1 ? ((prev - 1) as 1 | 2 | 3) : prev));
+  const allFilteredPartsSelected = filteredBomItems.every((item) =>
+    selectedBomPartIds.includes(item.id),
+  );
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="flex max-h-[90vh] w-[calc(100vw-2rem)] max-w-3xl flex-col gap-0 overflow-hidden p-0">
-        {/* Header */}
         <DialogHeader className="space-y-1 border-b border-border px-6 pb-4 pt-6 text-left">
           <DialogTitle className="text-xl">Create Supplier Nomination</DialogTitle>
           <DialogDescription>
-            Create a new supplier nomination from approved RFQ vendors for evaluation and scoring.
+            Create a new supplier nomination from approved RFQ vendors for evaluation and
+            scoring.
           </DialogDescription>
         </DialogHeader>
 
-        {/* Stepper */}
-        <nav aria-label="Nomination steps" className="border-b border-border bg-muted/40 px-6 py-3">
+        <nav
+          aria-label="Nomination steps"
+          className="border-b border-border bg-muted/40 px-6 py-3"
+        >
           <ol className="flex items-center gap-2">
             {steps.map((s, i) => {
               const isActive = step === s.id;
@@ -459,7 +482,11 @@ export function CreateNominationDialog({
                     disabled={!reachable}
                     aria-current={isActive ? 'step' : undefined}
                     className={`flex items-center gap-2 rounded-md px-1.5 py-1 text-sm transition-colors disabled:cursor-not-allowed ${
-                      isActive ? 'font-semibold text-foreground' : isDone ? 'text-foreground' : 'text-muted-foreground'
+                      isActive
+                        ? 'font-semibold text-foreground'
+                        : isDone
+                          ? 'text-foreground'
+                          : 'text-muted-foreground'
                     } ${reachable ? 'hover:bg-accent' : ''}`}
                   >
                     <span
@@ -476,7 +503,10 @@ export function CreateNominationDialog({
                     <span className="hidden sm:inline">{s.label}</span>
                   </button>
                   {i < steps.length - 1 && (
-                    <span className={`h-px flex-1 ${isDone ? 'bg-primary' : 'bg-border'}`} aria-hidden="true" />
+                    <span
+                      className={`h-px flex-1 ${isDone ? 'bg-primary' : 'bg-border'}`}
+                      aria-hidden="true"
+                    />
                   )}
                 </li>
               );
@@ -495,13 +525,14 @@ export function CreateNominationDialog({
           }}
           className="flex min-h-0 flex-1 flex-col"
         >
-          {/* Content */}
           <div className="min-h-0 flex-1 overflow-y-auto px-6 py-6">
-            {/* STEP 1: Details */}
             {step === 1 && (
               <div className="space-y-5">
                 <div>
-                  <label htmlFor="nomination-name" className="mb-2 block text-sm font-medium text-foreground">
+                  <label
+                    htmlFor="nomination-name"
+                    className="mb-2 block text-sm font-medium text-foreground"
+                  >
                     Nomination Name <span className="text-destructive">*</span>
                   </label>
                   <Input
@@ -517,7 +548,10 @@ export function CreateNominationDialog({
                 </div>
 
                 <div>
-                  <label htmlFor="nomination-description" className="mb-2 block text-sm font-medium text-foreground">
+                  <label
+                    htmlFor="nomination-description"
+                    className="mb-2 block text-sm font-medium text-foreground"
+                  >
                     Description
                   </label>
                   <Textarea
@@ -532,15 +566,19 @@ export function CreateNominationDialog({
               </div>
             )}
 
-            {/* STEP 2: Parts */}
             {step === 2 && (
               <div className="space-y-4">
                 <div>
-                  <label htmlFor="nomination-bom" className="block text-sm font-medium text-foreground">
-                    Parts to Nominate <span className="font-normal text-muted-foreground">(optional)</span>
+                  <label
+                    htmlFor="nomination-bom"
+                    className="block text-sm font-medium text-foreground"
+                  >
+                    Parts to Nominate{' '}
+                    <span className="font-normal text-muted-foreground">(optional)</span>
                   </label>
                   <p className="mt-1 text-xs text-muted-foreground">
-                    Pick a BOM and the parts this nomination covers. Only vendors who were sent an RFQ for those parts are listed.
+                    Pick a BOM and the parts this nomination covers. Only vendors who were
+                    sent an RFQ for those parts are listed.
                   </p>
                 </div>
 
@@ -555,7 +593,9 @@ export function CreateNominationDialog({
                       <option value="">Select a BOM (optional)</option>
                       {boms.map((bom) => (
                         <option key={bom.id} value={bom.id}>
-                          {bom.description ? `${bom.name} - ${bom.description}` : bom.name}
+                          {bom.description
+                            ? `${bom.name} - ${bom.description}`
+                            : bom.name}
                         </option>
                       ))}
                     </select>
@@ -595,9 +635,13 @@ export function CreateNominationDialog({
                         )}
 
                         {bomItems.length === 0 ? (
-                          <p className="px-4 py-6 text-center text-sm text-muted-foreground">No parts found in this BOM</p>
+                          <p className="px-4 py-6 text-center text-sm text-muted-foreground">
+                            No parts found in this BOM
+                          </p>
                         ) : filteredBomItems.length === 0 ? (
-                          <p className="px-4 py-6 text-center text-sm text-muted-foreground">No parts match your search criteria</p>
+                          <p className="px-4 py-6 text-center text-sm text-muted-foreground">
+                            No parts match your search criteria
+                          </p>
                         ) : (
                           <ul className="max-h-72 divide-y divide-border overflow-y-auto">
                             {filteredBomItems.map((item) => {
@@ -614,15 +658,24 @@ export function CreateNominationDialog({
                                   >
                                     <span
                                       className={`mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded border ${
-                                        isSelected ? 'border-primary bg-primary text-primary-foreground' : 'border-input bg-background'
+                                        isSelected
+                                          ? 'border-primary bg-primary text-primary-foreground'
+                                          : 'border-input bg-background'
                                       }`}
                                     >
                                       {isSelected && <Check className="h-3 w-3" />}
                                     </span>
                                     <span className="min-w-0 flex-1">
-                                      <span className="block truncate text-sm font-medium text-foreground">{item.name}</span>
+                                      <span className="block truncate text-sm font-medium text-foreground">
+                                        {item.name}
+                                      </span>
                                       <span className="mt-0.5 block text-xs text-muted-foreground">
-                                        Part: <span className="font-mono">{item.partNumber || '—'}</span> | Qty: {item.quantity} {item.unit || ''} | Material: {item.material || '—'}
+                                        Part:{' '}
+                                        <span className="font-mono">
+                                          {item.partNumber || '—'}
+                                        </span>{' '}
+                                        | Qty: {item.quantity} {item.unit || ''} |
+                                        Material: {item.material || '—'}
                                       </span>
                                     </span>
                                   </button>
@@ -648,19 +701,24 @@ export function CreateNominationDialog({
               </div>
             )}
 
-            {/* STEP 3: Vendors */}
             {step === 3 && (
               <div className="space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <h3 className="text-base font-semibold text-foreground">
                     {selectedBomPartIds.length > 0
                       ? `Select Vendors for BOM Parts (${approvedVendors.length} available with RFQs)`
-                      : `Select Approved Vendors (${approvedVendors.length} available)`
-                    }
+                      : `Select Approved Vendors (${approvedVendors.length} available)`}
                   </h3>
                   {approvedVendors.length > 0 && (
-                    <Button type="button" variant="outline" size="sm" onClick={handleSelectAll}>
-                      {selectedVendorIds.length === approvedVendors.length ? 'Deselect All' : 'Select All'}
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={handleSelectAll}
+                    >
+                      {selectedVendorIds.length === approvedVendors.length
+                        ? 'Deselect All'
+                        : 'Select All'}
                     </Button>
                   )}
                 </div>
@@ -670,14 +728,12 @@ export function CreateNominationDialog({
                     <div className="mb-2 text-sm font-medium text-foreground">
                       {selectedBomPartIds.length > 0
                         ? `No vendors found with RFQs for ${selectedBomPartIds.length} selected BOM parts`
-                        : "No approved vendors found"
-                      }
+                        : 'No approved vendors found'}
                     </div>
                     <div className="text-sm text-muted-foreground">
                       {selectedBomPartIds.length > 0
                         ? `Check: 1) RFQs sent for selected parts, 2) Part numbers match in RFQ tracking, 3) Try different BOM parts`
-                        : "Complete RFQ evaluations first to nominate vendors"
-                      }
+                        : 'Complete RFQ evaluations first to nominate vendors'}
                     </div>
                   </div>
                 ) : (
@@ -707,7 +763,9 @@ export function CreateNominationDialog({
                           <div className="flex items-start gap-3">
                             <span
                               className={`mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded border ${
-                                isSelected ? 'border-primary bg-primary text-primary-foreground' : 'border-input bg-background'
+                                isSelected
+                                  ? 'border-primary bg-primary text-primary-foreground'
+                                  : 'border-input bg-background'
                               }`}
                             >
                               {isSelected && <Check className="h-3 w-3" />}
@@ -715,8 +773,12 @@ export function CreateNominationDialog({
                             <div className="min-w-0 flex-1 space-y-2">
                               <div className="flex items-center gap-2">
                                 {getVendorTypeIcon(vendor.vendorType)}
-                                <h4 className="truncate text-sm font-medium text-foreground">{vendor.name || 'Unknown Vendor'}</h4>
-                                {isSelected && <CheckCircle className="ml-auto h-4 w-4 shrink-0 text-primary" />}
+                                <h4 className="truncate text-sm font-medium text-foreground">
+                                  {vendor.name || 'Unknown Vendor'}
+                                </h4>
+                                {isSelected && (
+                                  <CheckCircle className="ml-auto h-4 w-4 shrink-0 text-primary" />
+                                )}
                               </div>
 
                               {(stats || vendor.rfqData) && (
@@ -728,27 +790,41 @@ export function CreateNominationDialog({
                                     </Badge>
                                   )}
                                   {vendor.rfqData && (
-                                    <Badge variant="outline" className="border-primary/40 text-xs text-primary">
+                                    <Badge
+                                      variant="outline"
+                                      className="border-primary/40 text-xs text-primary"
+                                    >
                                       BOM Part RFQ
                                     </Badge>
                                   )}
                                 </div>
                               )}
 
-                              {vendor.process && Array.isArray(vendor.process) && vendor.process.length > 0 && (
-                                <div className="flex flex-wrap gap-1">
-                                  {vendor.process.slice(0, 3).map((process: string, idx: number) => (
-                                    <Badge key={idx} variant="outline" className="border-border text-xs font-normal text-muted-foreground">
-                                      {process}
-                                    </Badge>
-                                  ))}
-                                  {vendor.process.length > 3 && (
-                                    <Badge variant="outline" className="border-border text-xs font-normal text-muted-foreground">
-                                      +{vendor.process.length - 3} more
-                                    </Badge>
-                                  )}
-                                </div>
-                              )}
+                              {vendor.process &&
+                                Array.isArray(vendor.process) &&
+                                vendor.process.length > 0 && (
+                                  <div className="flex flex-wrap gap-1">
+                                    {vendor.process
+                                      .slice(0, 3)
+                                      .map((process: string, idx: number) => (
+                                        <Badge
+                                          key={idx}
+                                          variant="outline"
+                                          className="border-border text-xs font-normal text-muted-foreground"
+                                        >
+                                          {process}
+                                        </Badge>
+                                      ))}
+                                    {vendor.process.length > 3 && (
+                                      <Badge
+                                        variant="outline"
+                                        className="border-border text-xs font-normal text-muted-foreground"
+                                      >
+                                        +{vendor.process.length - 3} more
+                                      </Badge>
+                                    )}
+                                  </div>
+                                )}
                             </div>
                           </div>
                         </button>
@@ -760,13 +836,13 @@ export function CreateNominationDialog({
             )}
           </div>
 
-          {/* Footer */}
           <div className="flex flex-col-reverse gap-3 border-t border-border bg-muted/40 px-6 py-4 sm:flex-row sm:items-center sm:justify-between">
             <div className="text-xs text-muted-foreground" aria-live="polite">
               {step === 3 ? (
                 selectedVendorIds.length > 0 ? (
                   <span className="text-primary">
-                    <strong>{selectedVendorIds.length} of 4</strong> vendor(s) selected for nomination
+                    <strong>{selectedVendorIds.length} of 4</strong> vendor(s) selected
+                    for nomination
                     {selectedVendorIds.length === 4 && (
                       <span className="ml-2 text-warning">(Maximum reached)</span>
                     )}
@@ -777,7 +853,8 @@ export function CreateNominationDialog({
               ) : (
                 <span>
                   Step {step} of 3
-                  {selectedBomPartIds.length > 0 && ` · ${selectedBomPartIds.length} part(s) selected for nomination`}
+                  {selectedBomPartIds.length > 0 &&
+                    ` · ${selectedBomPartIds.length} part(s) selected for nomination`}
                 </span>
               )}
             </div>
@@ -792,7 +869,12 @@ export function CreateNominationDialog({
                   Cancel
                 </Button>
               ) : (
-                <Button type="button" variant="outline" onClick={goBack} disabled={createNominationMutation.isPending}>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={goBack}
+                  disabled={createNominationMutation.isPending}
+                >
                   <ArrowLeft className="mr-1.5 h-4 w-4" />
                   Back
                 </Button>
@@ -817,7 +899,9 @@ export function CreateNominationDialog({
                   }
                   className="bg-foreground text-background hover:bg-foreground/90 disabled:opacity-50"
                 >
-                  {createNominationMutation.isPending ? 'Creating...' : 'Create Nomination'}
+                  {createNominationMutation.isPending
+                    ? 'Creating...'
+                    : 'Create Nomination'}
                 </Button>
               )}
             </div>

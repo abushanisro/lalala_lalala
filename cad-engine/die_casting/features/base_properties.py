@@ -1,29 +1,3 @@
-"""
-Die Casting Base Properties / Parting Line / Setup Axes.
-
-Not a per-occurrence feature in the feature_graph_v2 sense — a once-per-part
-computation every later detector (holes, voids/slides) consumes, the same
-role sheet_metal's dominant_normal/sheet_thickness play in
-SheetMetalFeatureExtractor.extract().
-
-Stage 1 (candidate, "ambiguous"): for each of the 3 canonical axes, run the
-shared draft-angle geometry (shared/draft_angle_geometry.analyze_draft_angles)
-FORCED to that axis. The candidate with the fewest undrafted+undercut wall
-faces is the best-guess pull axis — cheapest real signal, not yet proven.
-
-Stage 2 (real positive evidence, "recognized"): that candidate axis ALSO has
-zero true undercut faces (a real, already-measured geometric fact — a single
-pull vector with no face whose normal backs away from it by more than
-undercut_threshold_deg genuinely admits a clean 2-plate die opening; any
-real undercut means this axis needs a slide/core, which is exactly the
-"Slides" operation group the real catalog (memory/Die Casting/Processes/
-operations.csv) names as a SEPARATE path from "As Cast"/"No Coring"/
-"No Side Pull"). This is never a bare threshold alone — it is the same
-analyze_draft_angles evidence already computed, read for its own topological
-meaning (zero back-angle faces), not re-guessed.
-
-No memory/Die Casting/Lookup/*.csv threshold is needed here — pure topology.
-"""
 from __future__ import annotations
 
 import math
@@ -31,17 +5,6 @@ from typing import Any, Dict, List, Optional
 
 from shared.draft_angle_geometry import analyze_draft_angles
 
-# Draft/undercut thresholds for Phase 1's axis search are intentionally the
-# tightest real sourced values in memory/Die Casting/Lookup/tblDraftAngle.csv
-# (Zinc/HPDC = 0.50 deg undrafted ceiling is tighter than Aluminum's 0.25 deg
-# only in the other direction -- Aluminum/HPDC's own 0.25 deg is in fact the
-# tightest undrafted ceiling in the real table) -- using the tightest real
-# value here means a face this test calls "undrafted" would be flagged
-# undrafted under EVERY real material/process combination in the catalog, so
-# the axis search never under-counts a real problem face regardless of which
-# material gets chosen in a later phase. The undercut/draft-range ceiling
-# (5 deg) matches Injection Molding's own industry-standard value, since no
-# memory/Die Casting source gives a distinct generic back-angle ceiling.
 UNDRAFTED_THRESHOLD_DEG = 0.25
 UNDERCUT_THRESHOLD_DEG = 5.0
 
@@ -50,8 +13,6 @@ _AXIS_VECTORS = [(1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0)]
 
 
 def _face_centroids_along_axis(shape: Any, axis_idx: int) -> List[float]:
-    """Every face's own centroid, projected onto the candidate axis. Used to find
-    the real median parting-plane offset -- not a fabricated split point."""
     from OCC.Core.TopExp import TopExp_Explorer  # type: ignore
     from OCC.Core.TopAbs import TopAbs_FACE  # type: ignore
     from OCC.Core.BRepGProp import brepgprop  # type: ignore
@@ -73,8 +34,6 @@ def _face_centroids_along_axis(shape: Any, axis_idx: int) -> List[float]:
 
 
 def _face_ids_near_offset(shape: Any, axis_idx: int, offset: float, band: float) -> List[int]:
-    """Real faces whose centroid sits within `band` of the parting-plane offset —
-    the real candidates for the part's own parting-line boundary."""
     from OCC.Core.TopExp import TopExp_Explorer  # type: ignore
     from OCC.Core.TopAbs import TopAbs_FACE  # type: ignore
     from OCC.Core.BRepGProp import brepgprop  # type: ignore
@@ -99,11 +58,6 @@ def _face_ids_near_offset(shape: Any, axis_idx: int, offset: float, band: float)
 
 
 def analyze_base_properties(shape: Any, bbox_dims: List[float]) -> Dict[str, Any]:
-    """
-    Returns setup_axis_candidates (one per canonical axis), primary_setup_axis
-    (the recognized candidate's unit vector, or None when no axis is
-    recognized), parting_line_face_ids, and base_properties (volume/bbox).
-    """
     candidates: List[Dict[str, Any]] = []
     for axis_idx in range(3):
         draft = analyze_draft_angles(
@@ -127,9 +81,6 @@ def analyze_base_properties(shape: Any, bbox_dims: List[float]) -> Dict[str, Any
             )
             parting_plane_offset_mm = round(parting_plane_offset_mm, 3)
 
-        # Real topological fact, never a guess: zero genuine back-angle faces
-        # against this single pull vector means the part is cleanly openable
-        # along this one axis with no slide/core needed.
         recognized = total_wall > 0 and undercut == 0
         evidence = (
             f"{total_wall} wall face(s) measured against axis {_AXIS_NAMES[axis_idx]}: "
@@ -148,19 +99,12 @@ def analyze_base_properties(shape: Any, bbox_dims: List[float]) -> Dict[str, Any
             "parting_plane_offset_mm": parting_plane_offset_mm,
         })
 
-    # Stage 1 pick: fewest problem faces overall (informational even when no
-    # candidate is later recognized).
     ranked = sorted(candidates, key=lambda c: (c["undercut_face_count"], c["undrafted_face_count"]))
     best = ranked[0] if ranked else None
 
     recognized_candidates = [c for c in candidates if c["recognition_status"] == "recognized"]
     primary: Optional[Dict[str, Any]] = None
     if recognized_candidates:
-        # Among real candidates (all proven slide-free), prefer fewest undrafted
-        # faces, then the shortest real bbox dimension -- a die/mold conventionally
-        # opens along its shortest span to minimize draw length (the same real
-        # fallback convention Injection Molding's own pull-axis detection already
-        # uses when no single axis has dominant planar area).
         primary = sorted(
             recognized_candidates,
             key=lambda c: (c["undrafted_face_count"], bbox_dims[_AXIS_NAMES.index(c["axis_name"])]),

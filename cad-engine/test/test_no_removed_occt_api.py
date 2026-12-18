@@ -1,5 +1,3 @@
-"""OCCT 7.8 removed TopoDS_Shape.HashCode; hash(shape) is the supported key (equal for the same shape, whatever the Python wrapper object).
-A call to the removed method fails only when a part with faces is analysed, so this keeps it out of the source."""
 import pathlib
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]

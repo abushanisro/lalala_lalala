@@ -26,7 +26,6 @@ export interface QualityInspection {
   rejection_reason?: string;
   created_at: string;
   updated_at: string;
-  // as the backend returns them (QualityInspectionResponseDto is camelCase)
   bomId?: string;
   selectedItems?: string[];
 }
@@ -79,35 +78,36 @@ export interface DetailedInspectionReport {
     status: 'draft' | 'release' | 'rejected';
   };
   inspectionTable: {
-    samples: number; // 1-5
+    samples: number;
     measurements: Array<{
       id: string;
       slNo: number;
       specification: string;
-      // null: not entered (never stored as 0)
       nominal: number | null;
       plusTolerance: number | null;
       minusTolerance: number | null;
       method: string;
-      sampleValues: Array<number | null>; // Array of sample values (1-5)
+      sampleValues: Array<number | null>;
       remarks?: string;
     }>;
   };
 }
 
-
 const QUERY_KEYS = {
-  inspections: (projectId?: string, filters?: any) => ['quality-inspections', projectId, filters],
+  inspections: (projectId?: string, filters?: any) => [
+    'quality-inspections',
+    projectId,
+    filters,
+  ],
   inspection: (id: string) => ['quality-inspection', id],
   inspectionResults: (id: string) => ['quality-inspection-results', id],
   dashboard: (projectId: string) => ['quality-dashboard', projectId],
   metrics: (projectId: string) => ['quality-metrics', projectId],
 } as const;
 
-// Fetch all quality inspections
 export function useQualityInspections(
   projectId?: string,
-  filters?: { status?: string; type?: string; inspector?: string }
+  filters?: { status?: string; type?: string; inspector?: string },
 ) {
   return useQuery({
     queryKey: QUERY_KEYS.inspections(projectId, filters),
@@ -119,46 +119,47 @@ export function useQualityInspections(
       if (filters?.inspector) params.append('inspector', filters.inspector);
 
       const response = await apiClient.get<QualityInspection[]>(
-        `/quality-inspections?${params.toString()}`
+        `/quality-inspections?${params.toString()}`,
       );
       return response;
     },
     enabled: !!projectId,
-    staleTime: 1000 * 60 * 2, // 2 minutes
+    staleTime: 1000 * 60 * 2,
   });
 }
 
-// Fetch single quality inspection
 export function useQualityInspection(id: string) {
   return useQuery({
     queryKey: QUERY_KEYS.inspection(id),
     queryFn: async () => {
-      const response = await apiClient.get<QualityInspection>(`/quality-inspections/${id}`);
+      const response = await apiClient.get<QualityInspection>(
+        `/quality-inspections/${id}`,
+      );
       return response;
     },
     enabled: !!id,
-    staleTime: 1000 * 60 * 2, // 2 minutes
+    staleTime: 1000 * 60 * 2,
   });
 }
 
-// Create quality inspection
 export function useCreateQualityInspection() {
   const queryClient = useQueryClient();
 
   return useMutation({
     mutationFn: async (data: CreateQualityInspectionRequest) => {
-      const response = await apiClient.post<QualityInspection>('/quality-inspections', data);
+      const response = await apiClient.post<QualityInspection>(
+        '/quality-inspections',
+        data,
+      );
       return response;
     },
     onSuccess: (_newInspection, variables) => {
       toast.success('Quality inspection created successfully');
-      
-      // Invalidate and refetch inspections list
+
       queryClient.invalidateQueries({
         queryKey: QUERY_KEYS.inspections(variables.project_id),
       });
-      
-      // Invalidate dashboard metrics
+
       queryClient.invalidateQueries({
         queryKey: QUERY_KEYS.dashboard(variables.project_id),
       });
@@ -169,25 +170,31 @@ export function useCreateQualityInspection() {
   });
 }
 
-// Update quality inspection
 export function useUpdateQualityInspection() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: async ({ id, data }: { id: string; data: Partial<CreateQualityInspectionRequest> }) => {
-      const response = await apiClient.put<QualityInspection>(`/quality-inspections/${id}`, data);
+    mutationFn: async ({
+      id,
+      data,
+    }: {
+      id: string;
+      data: Partial<CreateQualityInspectionRequest>;
+    }) => {
+      const response = await apiClient.put<QualityInspection>(
+        `/quality-inspections/${id}`,
+        data,
+      );
       return response;
     },
     onSuccess: (updatedInspection) => {
       toast.success('Quality inspection updated successfully');
-      
-      // Update the specific inspection in cache
+
       queryClient.setQueryData(
         QUERY_KEYS.inspection(updatedInspection.id),
-        updatedInspection
+        updatedInspection,
       );
-      
-      // Invalidate inspections list
+
       queryClient.invalidateQueries({
         queryKey: QUERY_KEYS.inspections(updatedInspection.project_id),
       });
@@ -198,7 +205,6 @@ export function useUpdateQualityInspection() {
   });
 }
 
-// Save detailed inspection report (draft or final)
 export function useSaveDetailedInspectionReport() {
   const queryClient = useQueryClient();
 
@@ -206,19 +212,17 @@ export function useSaveDetailedInspectionReport() {
     mutationFn: async (report: DetailedInspectionReport) => {
       const response = await apiClient.post<DetailedInspectionReport>(
         `/quality-inspections/${report.inspectionId}/detailed-report`,
-        report
+        report,
       );
       return response;
     },
     onSuccess: (savedReport) => {
       toast.success('Inspection report saved successfully');
-      
-      // Update the inspection query cache
+
       queryClient.invalidateQueries({
         queryKey: QUERY_KEYS.inspection(savedReport.inspectionId),
       });
-      
-      // Invalidate inspections list
+
       queryClient.invalidateQueries({
         queryKey: ['quality-inspections'],
       });
@@ -229,34 +233,39 @@ export function useSaveDetailedInspectionReport() {
   });
 }
 
-// Helper: patch a single inspection in every cached list
-function patchInspectionInLists(queryClient: ReturnType<typeof useQueryClient>, updated: QualityInspection) {
+function patchInspectionInLists(
+  queryClient: ReturnType<typeof useQueryClient>,
+  updated: QualityInspection,
+) {
   queryClient.setQueriesData<any>(
     { queryKey: ['quality-inspections'], exact: false },
     (old: any) => {
       if (!old) return old;
-      const list: QualityInspection[] = Array.isArray(old) ? old : old?.data ?? [];
+      const list: QualityInspection[] = Array.isArray(old) ? old : (old?.data ?? []);
       const patched = list.map((item) => (item.id === updated.id ? updated : item));
       return Array.isArray(old) ? patched : { ...old, data: patched };
     },
   );
-  // Also update the single-inspection cache
   queryClient.setQueryData(QUERY_KEYS.inspection(updated.id), updated);
 }
 
-// Approve quality inspection
 export function useApproveQualityInspection() {
   const queryClient = useQueryClient();
 
   return useMutation({
     mutationFn: async (inspectionId: string) => {
-      const response = await apiClient.post<QualityInspection>(`/quality-inspections/${inspectionId}/approve`, {});
+      const response = await apiClient.post<QualityInspection>(
+        `/quality-inspections/${inspectionId}/approve`,
+        {},
+      );
       return response;
     },
     onSuccess: (updatedInspection) => {
       toast.success('Quality inspection approved successfully');
       patchInspectionInLists(queryClient, updatedInspection);
-      queryClient.invalidateQueries({ queryKey: QUERY_KEYS.dashboard(updatedInspection.project_id) });
+      queryClient.invalidateQueries({
+        queryKey: QUERY_KEYS.dashboard(updatedInspection.project_id),
+      });
     },
     onError: () => {
       toast.error('Failed to approve quality inspection');
@@ -264,22 +273,32 @@ export function useApproveQualityInspection() {
   });
 }
 
-// Reject quality inspection
 export function useRejectQualityInspection() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: async ({ inspectionId, reason }: { inspectionId: string; reason?: string }) => {
-      const response = await apiClient.post<QualityInspection>(`/quality-inspections/${inspectionId}/reject`, {
-        rejectionReason: reason,
-        correctiveAction: ''
-      });
+    mutationFn: async ({
+      inspectionId,
+      reason,
+    }: {
+      inspectionId: string;
+      reason?: string;
+    }) => {
+      const response = await apiClient.post<QualityInspection>(
+        `/quality-inspections/${inspectionId}/reject`,
+        {
+          rejectionReason: reason,
+          correctiveAction: '',
+        },
+      );
       return response;
     },
     onSuccess: (updatedInspection) => {
       toast.success('Quality inspection declined');
       patchInspectionInLists(queryClient, updatedInspection);
-      queryClient.invalidateQueries({ queryKey: QUERY_KEYS.dashboard(updatedInspection.project_id) });
+      queryClient.invalidateQueries({
+        queryKey: QUERY_KEYS.dashboard(updatedInspection.project_id),
+      });
     },
     onError: () => {
       toast.error('Failed to decline quality inspection');
@@ -287,19 +306,23 @@ export function useRejectQualityInspection() {
   });
 }
 
-// Reset inspection status (undo approve or reject)
 export function useResetInspectionStatus() {
   const queryClient = useQueryClient();
 
   return useMutation({
     mutationFn: async (inspectionId: string) => {
-      const response = await apiClient.post<QualityInspection>(`/quality-inspections/${inspectionId}/reset`, {});
+      const response = await apiClient.post<QualityInspection>(
+        `/quality-inspections/${inspectionId}/reset`,
+        {},
+      );
       return response;
     },
     onSuccess: (updatedInspection) => {
       toast.success('Inspection status reset to completed');
       patchInspectionInLists(queryClient, updatedInspection);
-      queryClient.invalidateQueries({ queryKey: QUERY_KEYS.dashboard(updatedInspection.project_id) });
+      queryClient.invalidateQueries({
+        queryKey: QUERY_KEYS.dashboard(updatedInspection.project_id),
+      });
     },
     onError: () => {
       toast.error('Failed to reset inspection status');
@@ -307,7 +330,6 @@ export function useResetInspectionStatus() {
   });
 }
 
-// Delete quality inspection
 export function useDeleteQualityInspection() {
   const queryClient = useQueryClient();
 
@@ -318,18 +340,15 @@ export function useDeleteQualityInspection() {
     },
     onSuccess: (_, inspectionId) => {
       toast.success('Quality inspection deleted successfully');
-      
-      // Invalidate all inspections queries to refresh the list
+
       queryClient.invalidateQueries({
         queryKey: ['quality-inspections'],
       });
-      
-      // Invalidate dashboard metrics
+
       queryClient.invalidateQueries({
         queryKey: ['quality-dashboard'],
       });
-      
-      // Remove the specific inspection from cache
+
       queryClient.removeQueries({
         queryKey: ['quality-inspection', inspectionId],
       });
@@ -340,7 +359,6 @@ export function useDeleteQualityInspection() {
   });
 }
 
-// Load detailed inspection report
 export function useDetailedInspectionReport(inspectionId: string) {
   return useQuery({
     queryKey: ['detailed-inspection-report', inspectionId],

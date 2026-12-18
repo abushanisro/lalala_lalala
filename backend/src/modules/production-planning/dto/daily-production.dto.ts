@@ -1,9 +1,18 @@
-import { IsUUID, IsOptional, IsDateString, IsEnum, IsInt, IsString, IsNumber, Min } from 'class-validator';
+import {
+  IsUUID,
+  IsOptional,
+  IsDateString,
+  IsEnum,
+  IsInt,
+  IsString,
+  IsNumber,
+  Min,
+} from 'class-validator';
 
 enum EntryType {
   DAILY = 'daily',
   WEEKLY = 'weekly',
-  SHIFT = 'shift'
+  SHIFT = 'shift',
 }
 
 export class CreateDailyProductionEntryDto {
@@ -152,7 +161,6 @@ export class DailyProductionEntryResponseDto {
   createdAt: string;
   updatedAt: string;
 
-  // Related data
   productionLot?: {
     id: string;
     lotNumber: string;

@@ -1,35 +1,34 @@
-/**
- * Writes migration 1183 (the cutting machines' time to replace a worn tool) from memory/:
- *   node scripts/generate-machining-worn-tool-change-migration.js
- *
- * A cutting tool wears out: the machine stops while it is replaced. The project owner's decision of 2026-12-02 costs tool wear by the
- * minutes a tool cuts (minutes in cut / tool life = tool lives used per part), and each life used also costs the machine the time to
- * replace the worn tool. That time is on the machine files (memory/machining/machine/*.csv: time.timeToReplaceDullToolSec and its
- * spelling) and the machining variable toolReplacementTimeSwitch turns it on, but it was never staged on mhr_records. Written by
- * machine class and name to every location's rows, as a specs key:
- *   time_to_replace_dull_tool_s   the time the machine stands while a worn tool is replaced (s)
- * A machine whose file gives none gets no key: the grinders, the gear machines and the broaches have no such column (a wheel is dressed,
- * tblGrinding dressing_time_s), and the bench, deburr and bevel gear rows of the main file leave it empty.
- */
 const { writeFileSync } = require('fs');
 const { join } = require('path');
 const { readCsv } = require('../migrations/scripts/lib/memory-machine-seed.js');
 
 const MEMORY = process.env.MACHINING_MEMORY ?? join(__dirname, '../../memory');
-const OUT = join(process.env.MACHINING_OUT ?? join(__dirname, '../migrations'), '1183_machining_worn_tool_change_time.sql');
+const OUT = join(
+  process.env.MACHINING_OUT ?? join(__dirname, '../migrations'),
+  '1183_machining_worn_tool_change_time.sql',
+);
 
-// Each source CSV and the machine class of its rows (the HR Rates machine_class the file's machines are staged under).
-const machining = (file, machineClass) => ({ file: `machining/machine/${file}`, classOf: () => machineClass });
+const machining = (file, machineClass) => ({
+  file: `machining/machine/${file}`,
+  classOf: () => machineClass,
+});
 const SOURCES = [
   {
     file: 'machining/machine/machiningusa.csv',
-    classOf: (r) => ({
-      '2 Axis Lathe': '2_axis_lathe', '3 Axis Lathe': '3_axis_lathe',
-      '2 Axis Bar Feed Lathe with Sub Spindle': '2_axis_bar_feed_lathe_with_sub_spindle',
-      '3 Axis Bar Feed Lathe with Sub Spindle': '3_axis_bar_feed_lathe_with_sub_spindle',
-      '3 Axis Mill': '3_axis_mill', '4 Axis Mill': '4_axis_mill', '5 Axis Mill': '5_axis_mill',
-      '3 Axis Router': '3_axis_router', '5 Axis Router': '5_axis_router',
-    })[String(r.primaryId).trim()] ?? null,
+    classOf: (r) =>
+      ({
+        '2 Axis Lathe': '2_axis_lathe',
+        '3 Axis Lathe': '3_axis_lathe',
+        '2 Axis Bar Feed Lathe with Sub Spindle':
+          '2_axis_bar_feed_lathe_with_sub_spindle',
+        '3 Axis Bar Feed Lathe with Sub Spindle':
+          '3_axis_bar_feed_lathe_with_sub_spindle',
+        '3 Axis Mill': '3_axis_mill',
+        '4 Axis Mill': '4_axis_mill',
+        '5 Axis Mill': '5_axis_mill',
+        '3 Axis Router': '3_axis_router',
+        '5 Axis Router': '5_axis_router',
+      })[String(r.primaryId).trim()] ?? null,
   },
   machining('millturn_usa.csv', 'machining_millturn'),
   machining('stock_prep_lathe_usa.csv', 'stock_prep_lathe'),
@@ -43,7 +42,6 @@ const SOURCES = [
 ];
 
 const NAME_COLUMNS = ['name', 'primary_id.name'];
-// The time to replace a worn ("dull") tool, in either of the files' spellings.
 const WORN_TOOL_CHANGE = /(^|\.)time_?to_?replace_?dull_?tool_?s(ec)?$/i;
 
 const q = (s) => `$str$${s}$str$`;
@@ -54,21 +52,29 @@ for (const src of SOURCES) {
   const columns = Object.keys(rows[0] ?? {});
   const nameColumn = NAME_COLUMNS.find((c) => columns.includes(c));
   const timeColumn = columns.find((c) => WORN_TOOL_CHANGE.test(c));
-  if (!nameColumn || !timeColumn) throw new Error(`${src.file}: no name or worn-tool change time column (${columns.slice(0, 8).join(', ')}, ...)`);
+  if (!nameColumn || !timeColumn)
+    throw new Error(
+      `${src.file}: no name or worn-tool change time column (${columns.slice(0, 8).join(', ')}, ...)`,
+    );
   for (const r of rows) {
     const machineClass = src.classOf(r);
-    if (!machineClass) continue; // bench cells, deburr cells and bevel gear cutters: no cutting tool a calculator times
+    if (!machineClass) continue;
     const name = String(r[nameColumn]).trim();
     const text = String(r[timeColumn] ?? '').trim();
-    if (text === '') continue; // the file gives no time for this machine: no key
+    if (text === '') continue;
     const seconds = Number(text);
-    if (!Number.isFinite(seconds) || seconds <= 0) throw new Error(`${src.file} ${name}: not a time to replace a worn tool "${r[timeColumn]}"`);
+    if (!Number.isFinite(seconds) || seconds <= 0)
+      throw new Error(
+        `${src.file} ${name}: not a time to replace a worn tool "${r[timeColumn]}"`,
+      );
     const key = `${machineClass}\u0000${name}`;
     if (machines.has(key)) throw new Error(`${machineClass} ${name} listed twice`);
     machines.set(key, { machineClass, name, seconds });
   }
 }
-const list = [...machines.values()].sort((a, b) => a.machineClass.localeCompare(b.machineClass) || a.name.localeCompare(b.name));
+const list = [...machines.values()].sort(
+  (a, b) => a.machineClass.localeCompare(b.machineClass) || a.name.localeCompare(b.name),
+);
 const classes = [...new Set(list.map((m) => m.machineClass))].sort();
 const row = (m) => `  (${[q(m.machineClass), q(m.name), m.seconds].join(', ')})`;
 

@@ -1,26 +1,3 @@
-"""
-An STL file as a STEP file the rest of the engine reads.
-
-An STL file is triangles only: no faces, no holes, no fillets, no units. Every later step of the engine (the part family, the
-features, the stock, the costs that follow from them) reads a solid with real faces. So the part's faces are found again from
-the triangles (mesh/regions.py: the plane, cylinder, cone, sphere or torus each group of triangles was cut from), the solid is
-built from them (mesh/solid_builder.py), and it is written as STEP. From there an STL part goes the way a STEP part goes.
-
-The conversion is accepted only when every check passes:
-
-- the file is an STL file whose triangles close: every edge shared by exactly two triangles (an open mesh has no volume);
-- it is a part a CAD system wrote, not a free-form skin: the faces found are no more than MAX_FACES, and no more than
-  MAX_PIECES_LEFT of its triangles are pieces of curved faces that could not be rebuilt;
-- the faces join into valid closed solids of the kernel, each face covering what its triangles cover;
-- the solid's volume is the mesh's own, within what the triangles' flatness accounts for;
-- the STEP written is read back by the kernel as the same solids.
-
-A file that fails a check is refused with the reason (MeshRefused): a wrong solid is worse than none, as a part is costed from
-what its model measures. The report says what was found and how exactly, for the part's record.
-
-What a mesh cannot give, and the report therefore states: its unit (the numbers are read as millimetres unless the caller names
-another), and the true shape of a free-form face (it stays the flat triangles it was written as, which is also all the file says).
-"""
 from __future__ import annotations
 
 import logging
@@ -38,29 +15,17 @@ from shared.error_reporting import report_failure
 
 logger = logging.getLogger(__name__)
 
-#: Extensions of a triangle mesh this reader takes.
 MESH_EXTENSIONS = {".stl"}
-#: Millimetres in one of each unit a mesh's numbers may be in. An STL file does not say which; millimetres is what CAD systems write by default.
 UNITS = {"mm": 1.0, "cm": 10.0, "m": 1000.0, "in": 25.4, "ft": 304.8}
-#: The most triangles read. A CAD system's export of a part holds a thousand to a hundred thousand; a file of the upload limit
-#: (50 MB) holds a million, which is a scan or a sculpture, and far more than is rebuilt in the time one conversion may take.
 MAX_TRIANGLES = 200_000
-#: How long finding the faces may take (seconds): well inside the time the engine gives any one request before it restarts.
 FACES_SECONDS = 480.0
-#: The most faces a rebuilt part may have. A machined, moulded or formed part has tens to a few thousand; a scanned or sculpted
-#: skin has as many faces as triangles, and nothing downstream (features, machines, cost) reads such a part meaningfully.
 MAX_FACES = 6000
-#: The most flat facets that may be left as pieces of curved faces that were not rebuilt (mesh/freeform.py `pieces_left`).
 MAX_PIECES_LEFT = 150
-#: How often the solid is built again with the faces that came out wrong made plainer. A face takes up to three steps (the curves
-#: found between corners, its circles, the face itself), and one face put right can show the next.
 REBUILDS = 8
-#: How far the STEP read back may differ in volume from the solid written (as a share).
 REREAD_VOLUME_SHARE = 2.0e-3
 
 
 class MeshRefused(Exception):
-    """The file is not converted. `code` is stable (for the caller's own wording), `message` says why in words."""
 
     def __init__(self, code: str, message: str) -> None:
         super().__init__(message)
@@ -70,7 +35,6 @@ class MeshRefused(Exception):
 
 @dataclass
 class Conversion:
-    """What a conversion made: the STEP file, and the report kept with the part."""
     step_path: str
     report: dict[str, Any] = field(default_factory=dict)
 
@@ -85,7 +49,6 @@ def _too_many_pieces(left_flat: int) -> str:
 
 
 def build_solid(data: bytes, unit: str = "mm") -> tuple[Any, dict[str, Any]]:
-    """The kernel solid of an STL file's bytes, and the report of how it was made. Raises MeshRefused with the reason."""
     if unit not in UNITS:
         raise MeshRefused("unknown_unit", f"The unit must be one of {', '.join(UNITS)}.")
     if not looks_like_stl(data):
@@ -114,26 +77,15 @@ def build_solid(data: bytes, unit: str = "mm") -> tuple[Any, dict[str, Any]]:
     except OutOfTime:
         raise MeshRefused("too_slow", f"The mesh's faces were not all found within {FACES_SECONDS / 60:.0f} minutes: it has more small curved pieces than are rebuilt. "
                                       "Export the part more coarsely, or export it as STEP.") from None
-    from mesh.freeform import free_faces, pieces_left         # the kernel is loaded only when there is something to build
+    from mesh.freeform import free_faces, pieces_left
     from mesh.solid_builder import SolidBuilder, Unbuildable
-    # Flat facets that bend gently into one another, on no face that was understood, are one free-form face each (a thread's
-    # flank, a styled skin) where a smooth surface passes through them: mesh/freeform.py.
     faces, free_form = free_faces(regions, faces)
-    # What no surface could be laid through stays flat triangles, each a face of its own. A few are harmless (the sliver where a
-    # blend runs out). Hundreds are a thread or a styled skin that was not understood, and every one of them would be counted
-    # afterwards as a flat face of the part and an edge to deburr: the part's features, and its cost, would be wrong.
     left_flat = pieces_left(regions, faces)
     if left_flat > MAX_PIECES_LEFT:
         raise MeshRefused("free_form", _too_many_pieces(left_flat))
     if len(faces) > MAX_FACES:
         raise MeshRefused("free_form", f"The mesh is a free-form shape: {len(faces):,} pieces of it lie on no face that could be found (up to {MAX_FACES:,} "
                                        "faces are rebuilt). A scanned or sculpted mesh has no faces to find features on; export the part from its CAD system as STEP.")
-    # A face can come out wrong where the faces round it were not all understood (a sliver of a blend read as a cone, an edge
-    # laid along a curve two surfaces share far from where their triangles meet), or where the kernel does not accept what is
-    # true (a countersink's round rim that just touches the straight edge of its plate). Such a face is put right by building
-    # it more plainly, and the solid is built again: first the curves found between corners as the triangles' own straight
-    # edges, then its circles too, then, if it is still wrong, the face itself as the flat facets it was written as. What
-    # cannot be put right is refused below.
     straight: set[tuple[int, int]] = set()
     plainer = 0
     try:
@@ -160,27 +112,21 @@ def build_solid(data: bytes, unit: str = "mm") -> tuple[Any, dict[str, Any]]:
     except Unbuildable as why:
         raise MeshRefused("not_a_solid", f"The faces found in the mesh do not make a solid: {why.args[0]}.") from None
     except Exception:  # noqa: BLE001 a kernel refusal is a finding, not a crash
-        # The kernel's own text can hold internals: it goes to the log under an id, and the caller gets the id.
         raise MeshRefused("not_a_solid", f"The faces found in the mesh could not be built into a solid. {report_failure('Building the solid from the mesh', logger)}") from None
     kinds: dict[str, int] = {}
     for face in faces:
         kinds[face.surface.kind] = kinds.get(face.surface.kind, 0) + 1
-    # Faces made plainer are flat triangles again: the same bound holds for what the solid is finally made of.
     left_flat = pieces_left(regions, faces)
     if left_flat > MAX_PIECES_LEFT:
         raise MeshRefused("free_form", _too_many_pieces(left_flat))
 
     measured = measure(built.shape)
     mesh_volume = float(sum(mesh.skin_volumes))
-    # Between a round face and the flat triangles it was cut into lies a sliver of volume: no more than each triangle's area
-    # times how deep its middle lies under the face. The solid may differ from the mesh by that, and by nothing else.
     slack = 0.0
     for face in faces:
         if face.surface.kind == "free":
             slack += face.slack
         elif face.surface.kind != "plane":
-            # no piece counts for more than a piece of this face can lie deep: a flat taken for part of a round face would
-            # otherwise allow for the very volume it adds
             deep = np.minimum(np.abs(face.surface.distance(regions.probe[face.facets])), 4.0 * regions.regular_depth(face.surface, face.facets))
             slack += float((regions.area[face.facets] * deep).sum())
     allowed = 1.5 * slack + 1.0e-6 * abs(mesh_volume)
@@ -243,7 +189,6 @@ def write_step(shape, step_path: str, name: str) -> None:
 
 
 def read_back(step_path: str) -> dict[str, Any]:
-    """The STEP as the kernel reads it back: what every later step of the engine will see."""
     from OCC.Core.BRepCheck import BRepCheck_Analyzer
     from OCC.Core.BRepGProp import brepgprop
     from OCC.Core.GProp import GProp_GProps
@@ -262,8 +207,6 @@ def read_back(step_path: str) -> dict[str, Any]:
 
 
 def convert_to_step(source_path: str, step_path: str, name: str = "", unit: str = "mm") -> Conversion:
-    """Converts an STL file to STEP. Returns the conversion with its report; raises MeshRefused (with the reason) where the file
-    is not one that can be converted truthfully."""
     started = time.time()
     with open(source_path, "rb") as source:
         data = source.read()

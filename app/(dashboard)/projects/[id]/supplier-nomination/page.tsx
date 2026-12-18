@@ -13,21 +13,28 @@ export default function SupplierNominationMainPage() {
   const router = useRouter();
   const projectId = params.id as string;
 
-  // Use URL as single source of truth - no local state
-  const currentView = (searchParams.get('view') || 'dashboard') as 'dashboard' | 'nomination' | 'evaluation';
+  const currentView = (searchParams.get('view') || 'dashboard') as
+    'dashboard' | 'nomination' | 'evaluation';
   const selectedNominationId = searchParams.get('nominationId');
   const selectedEvaluationId = searchParams.get('evaluationId');
 
-  // Fetch nomination data only when we're actually viewing nomination or evaluation
-  const shouldFetchNomination = (currentView === 'nomination' || currentView === 'evaluation') && selectedNominationId;
-  const { data: nomination } = useSupplierNomination(shouldFetchNomination ? selectedNominationId : '');
+  const shouldFetchNomination =
+    (currentView === 'nomination' || currentView === 'evaluation') &&
+    selectedNominationId;
+  const { data: nomination } = useSupplierNomination(
+    shouldFetchNomination ? selectedNominationId : '',
+  );
 
   const handleSelectNomination = (id: string) => {
-    router.push(`/projects/${projectId}/supplier-nomination?view=nomination&nominationId=${id}`);
+    router.push(
+      `/projects/${projectId}/supplier-nomination?view=nomination&nominationId=${id}`,
+    );
   };
 
   const handleSelectEvaluation = (evaluationId: string) => {
-    router.push(`/projects/${projectId}/supplier-nomination?view=evaluation&nominationId=${selectedNominationId}&evaluationId=${evaluationId}`);
+    router.push(
+      `/projects/${projectId}/supplier-nomination?view=evaluation&nominationId=${selectedNominationId}&evaluationId=${evaluationId}`,
+    );
   };
 
   const handleBackToDashboard = () => {
@@ -35,19 +42,21 @@ export default function SupplierNominationMainPage() {
   };
 
   const handleBackToNomination = () => {
-    router.push(`/projects/${projectId}/supplier-nomination?view=nomination&nominationId=${selectedNominationId}`);
+    router.push(
+      `/projects/${projectId}/supplier-nomination?view=nomination&nominationId=${selectedNominationId}`,
+    );
   };
 
-  // Render based on current view from URL
   if (currentView === 'evaluation' && selectedEvaluationId && nomination) {
-    const evaluation = nomination.vendorEvaluations.find(e => e.id === selectedEvaluationId);
+    const evaluation = nomination.vendorEvaluations.find(
+      (e) => e.id === selectedEvaluationId,
+    );
     if (evaluation) {
-      // Create vendor object from evaluation data
       const vendor = {
         id: evaluation.vendorId,
-        name: evaluation.vendorName
+        name: evaluation.vendorName,
       };
-      
+
       return (
         <DetailedEvaluationView
           evaluation={evaluation}
@@ -71,9 +80,8 @@ export default function SupplierNominationMainPage() {
     );
   }
 
-  // Default dashboard view
-  const selectedBomId = searchParams.get('bomId'); // Allow BOM ID to be passed via URL
-  
+  const selectedBomId = searchParams.get('bomId');
+
   return (
     <div className="space-y-6">
       <SupplierNominationsDashboard
@@ -82,11 +90,7 @@ export default function SupplierNominationMainPage() {
         onSelectNomination={handleSelectNomination}
       />
 
-      {/* Workflow Navigation */}
-      <WorkflowNavigation 
-        currentModuleId="supplier-nomination" 
-        projectId={projectId}
-      />
+      <WorkflowNavigation currentModuleId="supplier-nomination" projectId={projectId} />
     </div>
   );
 }

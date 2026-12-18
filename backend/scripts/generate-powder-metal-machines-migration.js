@@ -1,35 +1,43 @@
 #!/usr/bin/env node
-/**
- * Writes migration 1101 (the Powder Metal machines: the crews memory gives them, and the India twins) from memory/Powder metal/Machines and
- * memory/Countries data/India_XML_Data_.csv:
- *   node scripts/generate-powder-metal-machines-migration.js
- * Re-run and diff instead of editing the migration.
- */
 const { writeFileSync } = require('fs');
 const { join } = require('path');
-const { readCsv, sqlStr, sqlNum, twinMachinesSql } = require('../migrations/scripts/lib/memory-machine-seed.js');
+const {
+  readCsv,
+  sqlStr,
+  sqlNum,
+  twinMachinesSql,
+} = require('../migrations/scripts/lib/memory-machine-seed.js');
 
 const MEMORY = join(__dirname, '../../memory');
 const DIR = 'Powder metal';
 const EXPORT = 'Countries data/India_XML_Data_.csv';
 const OUT = join(__dirname, '../migrations/1101_powder_metal_machines.sql');
 const GROUP = 'Powder Metal';
-const CLASS = { 'Compaction Pressing': 'powder_metal_compaction_pressing', 'Furnace Sintering': 'powder_metal_furnace_sintering' };
-const FILE = { 'Compaction Pressing': 'machines_compaction_pressing.csv', 'Furnace Sintering': 'machines_furnace_sintering.csv' };
-// The India labour rate of each wage grade (USD/hr): the rate the India rows of that grade carry in HR Rates (222 rows of 4 - Metal at 2.30),
-// as migrations 1075 and 1098 took theirs.
-const INDIA_GRADE_RATE = { '4 - Metal': 2.30 };
+const CLASS = {
+  'Compaction Pressing': 'powder_metal_compaction_pressing',
+  'Furnace Sintering': 'powder_metal_furnace_sintering',
+};
+const FILE = {
+  'Compaction Pressing': 'machines_compaction_pressing.csv',
+  'Furnace Sintering': 'machines_furnace_sintering.csv',
+};
+const INDIA_GRADE_RATE = { '4 - Metal': 2.3 };
 
-const num = (v) => (v == null || v === '' || !Number.isFinite(Number(v)) ? null : Number(v));
+const num = (v) =>
+  v == null || v === '' || !Number.isFinite(Number(v)) ? null : Number(v);
 const cents = (v) => {
   const n = num(v);
   if (n == null) throw new Error(`not a rate: ${v}`);
   return Math.round(n * 100) / 100;
 };
 
-const grades = Object.fromEntries(readCsv(join(MEMORY, DIR, 'wage_grade_associations.csv')).rows.map((r) => [r['Process Name'], r['Wage Grade Name']]));
+const grades = Object.fromEntries(
+  readCsv(join(MEMORY, DIR, 'wage_grade_associations.csv')).rows.map((r) => [
+    r['Process Name'],
+    r['Wage Grade Name'],
+  ]),
+);
 
-// Each USA machine's crew, as memory gives it (half an operator on the smaller presses, one and a half on the 36" belt).
 const crews = [];
 for (const [process, file] of Object.entries(FILE)) {
   for (const r of readCsv(join(MEMORY, DIR, 'Machines', file)).rows) {
@@ -38,24 +46,40 @@ for (const [process, file] of Object.entries(FILE)) {
     crews.push({ cls: CLASS[process], name: r['Name'], operators });
   }
 }
-if (crews.length !== 16) throw new Error(`expected the 16 Powder Metal machines, found ${crews.length}`);
+if (crews.length !== 16)
+  throw new Error(`expected the 16 Powder Metal machines, found ${crews.length}`);
 
-// The India twins: each machine's overhead (USD/hr, to cents) from its row of the export, labour at the India rate of its process's grade.
 const byProcess = {};
-const twins = readCsv(join(MEMORY, EXPORT)).rows.filter((r) => r['Commodity'] === GROUP).map((r) => {
-  const process = r['Machine Type'];
-  const machineClass = CLASS[process];
-  if (!machineClass) throw new Error(`no machine class for ${process}`);
-  const labour = INDIA_GRADE_RATE[grades[process]];
-  if (labour == null) throw new Error(`no India rate for wage grade ${grades[process]} (${process})`);
-  if (!crews.some((c) => c.cls === machineClass && c.name === r['name'])) throw new Error(`${process} ${r['name']}: not a USA machine`);
-  byProcess[process] = (byProcess[process] ?? 0) + 1;
-  return {
-    location: 'India', countryCode: 'IN', machineClass, machineName: r['name'], labour,
-    direct: cents(r['customWorkCenterDirectOverheadRate']), indirect: cents(r['customWorkCenterIndirectOverheadRate']), sourceKey: `${process}:${r['name']}:India`,
-  };
-}).sort((a, b) => (a.machineClass + a.machineName).localeCompare(b.machineClass + b.machineName));
-if (twins.length !== 16) throw new Error(`expected the 16 Powder Metal machines in ${EXPORT}, found ${twins.length}`);
+const twins = readCsv(join(MEMORY, EXPORT))
+  .rows.filter((r) => r['Commodity'] === GROUP)
+  .map((r) => {
+    const process = r['Machine Type'];
+    const machineClass = CLASS[process];
+    if (!machineClass) throw new Error(`no machine class for ${process}`);
+    const labour = INDIA_GRADE_RATE[grades[process]];
+    if (labour == null)
+      throw new Error(`no India rate for wage grade ${grades[process]} (${process})`);
+    if (!crews.some((c) => c.cls === machineClass && c.name === r['name']))
+      throw new Error(`${process} ${r['name']}: not a USA machine`);
+    byProcess[process] = (byProcess[process] ?? 0) + 1;
+    return {
+      location: 'India',
+      countryCode: 'IN',
+      machineClass,
+      machineName: r['name'],
+      labour,
+      direct: cents(r['customWorkCenterDirectOverheadRate']),
+      indirect: cents(r['customWorkCenterIndirectOverheadRate']),
+      sourceKey: `${process}:${r['name']}:India`,
+    };
+  })
+  .sort((a, b) =>
+    (a.machineClass + a.machineName).localeCompare(b.machineClass + b.machineName),
+  );
+if (twins.length !== 16)
+  throw new Error(
+    `expected the 16 Powder Metal machines in ${EXPORT}, found ${twins.length}`,
+  );
 
 const sql = `-- ============================================================================
 -- Migration 1101: the Powder Metal machines -- the crews memory gives them, and India
@@ -71,7 +95,10 @@ const sql = `-- ================================================================
 -- India: memory/${EXPORT}, commodity "${GROUP}" (${twins.length} machines, the same as the USA files): each machine's direct and indirect
 -- overhead (USD/hr, to cents) on its USA twin (same class, exact name). Labour: the India rate of the processes' wage grade
 -- (memory/${DIR}/wage_grade_associations.csv: 4 - Metal), the rate the India rows of that grade carry in HR Rates, 2.30 USD/hr.
-${Object.entries(byProcess).sort().map(([p, k]) => `--   ${p.padEnd(24)}${k} machine(s)`).join('\n')}
+${Object.entries(byProcess)
+  .sort()
+  .map(([p, k]) => `--   ${p.padEnd(24)}${k} machine(s)`)
+  .join('\n')}
 --
 -- Idempotent. Verify:
 --   SELECT location, machine_class, count(*), sum(operators) FROM mhr_records WHERE process_group = '${GROUP}' GROUP BY 1, 2 ORDER BY 1, 2;

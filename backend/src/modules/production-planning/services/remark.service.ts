@@ -1,13 +1,19 @@
-import { Injectable, Logger, NotFoundException, BadRequestException, ConflictException } from '@nestjs/common';
+import {
+  Injectable,
+  Logger,
+  NotFoundException,
+  BadRequestException,
+  ConflictException,
+} from '@nestjs/common';
 import { DatabaseService } from '@/common/database/database.service';
-import { 
-  CreateRemarkDto, 
-  UpdateRemarkDto, 
-  RemarkFilterDto, 
-  CreateCommentDto, 
+import {
+  CreateRemarkDto,
+  UpdateRemarkDto,
+  RemarkFilterDto,
+  CreateCommentDto,
   RemarkResponseDto,
   CommentResponseDto,
-  RemarkScope
+  RemarkScope,
 } from '../dto/remark.dto';
 
 @Injectable()
@@ -16,11 +22,10 @@ export class RemarkService {
 
   constructor(private readonly databaseService: DatabaseService) {}
 
-  /**
-   * The caller must be able to see the lot through the user client, so the
-   * owner policy on production_lots decides. Foreign lots read as not found.
-   */
-  private async assertLotVisible(lotId: string, message = 'Production lot not found'): Promise<void> {
+  private async assertLotVisible(
+    lotId: string,
+    message = 'Production lot not found',
+  ): Promise<void> {
     const database = this.databaseService.getUserClient();
     const { data, error } = await database
       .from('production_lots')
@@ -32,11 +37,13 @@ export class RemarkService {
     }
   }
 
-  async createRemark(createDto: CreateRemarkDto, createdBy: string): Promise<RemarkResponseDto> {
+  async createRemark(
+    createDto: CreateRemarkDto,
+    createdBy: string,
+  ): Promise<RemarkResponseDto> {
     const database = this.databaseService.getUserClient();
 
     try {
-      // Validate scope-specific constraints
       await this.validateRemarkScope(createDto);
 
       const remarkData = {
@@ -59,7 +66,7 @@ export class RemarkService {
         estimated_delay_hours: createDto.estimatedDelayHours || 0,
         actual_delay_hours: 0,
         tags: createDto.tags || [],
-        attachments: []
+        attachments: [],
       };
 
       const { data, error } = await database
@@ -83,10 +90,13 @@ export class RemarkService {
     }
   }
 
-  async updateRemark(id: string, updateDto: UpdateRemarkDto, userId: string): Promise<RemarkResponseDto> {
+  async updateRemark(
+    id: string,
+    updateDto: UpdateRemarkDto,
+    userId: string,
+  ): Promise<RemarkResponseDto> {
     const database = this.databaseService.getUserClient();
 
-    // First, get the remark to check permissions
     const { data: remark, error: fetchError } = await database
       .from('remarks_and_issues')
       .select('*')
@@ -98,36 +108,45 @@ export class RemarkService {
     }
     await this.assertLotVisible(remark.lot_id, 'Remark not found');
 
-    // Business rule: Only creator or assignee can update
     if (remark.created_by !== userId && remark.assigned_to !== userId) {
-      throw new BadRequestException('You can only update remarks you created or are assigned to');
+      throw new BadRequestException(
+        'You can only update remarks you created or are assigned to',
+      );
     }
 
-    // Auto-set resolved date when status changes to RESOLVED
     const updateData = { ...updateDto };
     if (updateDto.status === 'RESOLVED' && remark.status !== 'RESOLVED') {
       updateData.resolvedDate = new Date().toISOString();
     }
 
-    // Clear resolved date when status changes from RESOLVED
-    if (updateDto.status && updateDto.status !== 'RESOLVED' && remark.status === 'RESOLVED') {
+    if (
+      updateDto.status &&
+      updateDto.status !== 'RESOLVED' &&
+      remark.status === 'RESOLVED'
+    ) {
       updateData.resolvedDate = undefined;
       updateData.resolutionNotes = undefined;
     }
 
-    // Convert camelCase to snake_case for database
     const dbUpdateData: any = {};
     if (updateData.title) dbUpdateData.title = updateData.title;
-    if (updateData.description !== undefined) dbUpdateData.description = updateData.description;
+    if (updateData.description !== undefined)
+      dbUpdateData.description = updateData.description;
     if (updateData.priority) dbUpdateData.priority = updateData.priority;
     if (updateData.status) dbUpdateData.status = updateData.status;
-    if (updateData.assignedTo !== undefined) dbUpdateData.assigned_to = updateData.assignedTo;
+    if (updateData.assignedTo !== undefined)
+      dbUpdateData.assigned_to = updateData.assignedTo;
     if (updateData.dueDate !== undefined) dbUpdateData.due_date = updateData.dueDate;
-    if (updateData.resolutionNotes !== undefined) dbUpdateData.resolution_notes = updateData.resolutionNotes;
-    if (updateData.resolvedDate !== undefined) dbUpdateData.resolved_date = updateData.resolvedDate;
-    if (updateData.impactLevel !== undefined) dbUpdateData.impact_level = updateData.impactLevel;
-    if (updateData.estimatedDelayHours !== undefined) dbUpdateData.estimated_delay_hours = updateData.estimatedDelayHours;
-    if (updateData.actualDelayHours !== undefined) dbUpdateData.actual_delay_hours = updateData.actualDelayHours;
+    if (updateData.resolutionNotes !== undefined)
+      dbUpdateData.resolution_notes = updateData.resolutionNotes;
+    if (updateData.resolvedDate !== undefined)
+      dbUpdateData.resolved_date = updateData.resolvedDate;
+    if (updateData.impactLevel !== undefined)
+      dbUpdateData.impact_level = updateData.impactLevel;
+    if (updateData.estimatedDelayHours !== undefined)
+      dbUpdateData.estimated_delay_hours = updateData.estimatedDelayHours;
+    if (updateData.actualDelayHours !== undefined)
+      dbUpdateData.actual_delay_hours = updateData.actualDelayHours;
     if (updateData.tags !== undefined) dbUpdateData.tags = updateData.tags;
 
     const { data, error } = await database
@@ -148,7 +167,6 @@ export class RemarkService {
   async deleteRemark(id: string, userId: string): Promise<void> {
     const database = this.databaseService.getUserClient();
 
-    // First, get the remark to check permissions
     const { data: remark, error: fetchError } = await database
       .from('remarks_and_issues')
       .select('id, created_by, lot_id')
@@ -160,15 +178,11 @@ export class RemarkService {
     }
     await this.assertLotVisible(remark.lot_id, 'Remark not found');
 
-    // Business rule: Only creator can delete
     if (remark.created_by !== userId) {
       throw new BadRequestException('You can only delete remarks you created');
     }
 
-    const { error } = await database
-      .from('remarks_and_issues')
-      .delete()
-      .eq('id', id);
+    const { error } = await database.from('remarks_and_issues').delete().eq('id', id);
 
     if (error) {
       this.logger.error('Database error deleting remark:', error);
@@ -176,14 +190,14 @@ export class RemarkService {
     }
   }
 
-  async getRemarksByLot(lotId: string, filterDto?: Partial<RemarkFilterDto>): Promise<RemarkResponseDto[]> {
+  async getRemarksByLot(
+    lotId: string,
+    filterDto?: Partial<RemarkFilterDto>,
+  ): Promise<RemarkResponseDto[]> {
     await this.assertLotVisible(lotId);
     const database = this.databaseService.getUserClient();
 
-    let query = database
-      .from('remarks_and_issues')
-      .select('*')
-      .eq('lot_id', lotId);
+    let query = database.from('remarks_and_issues').select('*').eq('lot_id', lotId);
 
     if (filterDto?.status) {
       query = query.eq('status', filterDto.status);
@@ -208,14 +222,16 @@ export class RemarkService {
       throw new BadRequestException('Failed to fetch remarks for lot');
     }
 
-    return (data || []).map(remark => this.mapToResponseDto(remark));
+    return (data || []).map((remark) => this.mapToResponseDto(remark));
   }
 
-  // Comment methods
-  async createComment(createDto: CreateCommentDto, authorId: string, authorName?: string): Promise<CommentResponseDto> {
+  async createComment(
+    createDto: CreateCommentDto,
+    authorId: string,
+    authorName?: string,
+  ): Promise<CommentResponseDto> {
     const database = this.databaseService.getUserClient();
 
-    // Verify remark exists
     const { data: remark, error: remarkError } = await database
       .from('remarks_and_issues')
       .select('id, lot_id')
@@ -227,7 +243,6 @@ export class RemarkService {
     }
     await this.assertLotVisible(remark.lot_id, 'Remark not found');
 
-    // Calculate thread level if it's a reply
     let threadLevel = 0;
     if (createDto.parentCommentId) {
       const { data: parentComment, error: parentError } = await database
@@ -235,11 +250,11 @@ export class RemarkService {
         .select('thread_level')
         .eq('id', createDto.parentCommentId)
         .single();
-      
+
       if (parentError || !parentComment) {
         throw new BadRequestException('Parent comment not found');
       }
-      
+
       threadLevel = parentComment.thread_level + 1;
     }
 
@@ -269,7 +284,6 @@ export class RemarkService {
   async deleteComment(id: string, userId: string): Promise<void> {
     const database = this.databaseService.getUserClient();
 
-    // Check permissions
     const { data: comment, error: fetchError } = await database
       .from('remarks_comments')
       .select('id, author_id')
@@ -284,10 +298,7 @@ export class RemarkService {
       throw new BadRequestException('You can only delete your own comments');
     }
 
-    const { error } = await database
-      .from('remarks_comments')
-      .delete()
-      .eq('id', id);
+    const { error } = await database.from('remarks_comments').delete().eq('id', id);
 
     if (error) {
       this.logger.error('Database error deleting comment:', error);
@@ -319,15 +330,12 @@ export class RemarkService {
       throw new BadRequestException('Failed to fetch comments');
     }
 
-    return (data || []).map(comment => this.mapCommentToResponseDto(comment));
+    return (data || []).map((comment) => this.mapCommentToResponseDto(comment));
   }
 
-
-  // Private helper methods
   private async validateRemarkScope(createDto: CreateRemarkDto): Promise<void> {
     const database = this.databaseService.getUserClient();
 
-    // Validate that lot exists
     const { data: lot, error: lotError } = await database
       .from('production_lots')
       .select('id')
@@ -338,24 +346,26 @@ export class RemarkService {
       throw new BadRequestException('Production lot not found');
     }
 
-    // Validate process/subtask references based on scope
     if (createDto.appliesTo === RemarkScope.PROCESS && !createDto.processId) {
       throw new BadRequestException('Process ID is required when scope is PROCESS');
     }
 
     if (createDto.appliesTo === RemarkScope.SUBTASK) {
       if (!createDto.processId || !createDto.subtaskId) {
-        throw new BadRequestException('Process ID and Subtask ID are required when scope is SUBTASK');
+        throw new BadRequestException(
+          'Process ID and Subtask ID are required when scope is SUBTASK',
+        );
       }
     }
 
     if (createDto.appliesTo === RemarkScope.BOM_PART) {
       if (!createDto.processId || !createDto.subtaskId || !createDto.bomPartId) {
-        throw new BadRequestException('Process ID, Subtask ID, and BOM Part ID are required when scope is BOM_PART');
+        throw new BadRequestException(
+          'Process ID, Subtask ID, and BOM Part ID are required when scope is BOM_PART',
+        );
       }
     }
 
-    // Clear irrelevant IDs based on scope
     if (createDto.appliesTo === RemarkScope.LOT) {
       createDto.processId = undefined;
       createDto.subtaskId = undefined;
@@ -395,7 +405,7 @@ export class RemarkService {
       attachments: remark.attachments || [],
       createdAt: remark.created_at,
       updatedAt: remark.updated_at,
-      commentsCount: 0, // We'd need a separate query to get this efficiently
+      commentsCount: 0,
     };
   }
 

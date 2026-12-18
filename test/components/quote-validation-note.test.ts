@@ -12,10 +12,13 @@ const validation: QuoteValidation = {
     { id: 'F-02', version: 1, name: 'Shot size in GPPS grams', state: 'VALIDATED' },
     { id: 'F-03', version: 1, name: 'Runner and sprue allowance', state: 'ASSUMED' },
   ],
-  assumptions: ['F-03: Cold runner 8 % and hot runner 1 % of part mass are engineering estimates, not reference data.'],
+  assumptions: [
+    'F-03: Cold runner 8 % and hot runner 1 % of part mass are engineering estimates, not reference data.',
+  ],
   unsupported: [{ id: 'G-03', name: 'Slides and lifters', stagedData: 'tblSlideSizes' }],
 };
-const html = (v: QuoteValidation | undefined) => renderToStaticMarkup(createElement(QuoteValidationNote, { validation: v }));
+const html = (v: QuoteValidation | undefined) =>
+  renderToStaticMarkup(createElement(QuoteValidationNote, { validation: v }));
 
 describe('quote validation note', () => {
   it('shows the weakest state and that the quote is partial, with how many items are not computed', () => {
@@ -32,7 +35,13 @@ describe('quote validation note', () => {
   });
 
   it('a complete, fully validated quote says so and lists nothing to doubt', () => {
-    const out = html({ state: 'VALIDATED', complete: true, formulas: validation.formulas.slice(0, 1), assumptions: [], unsupported: [] });
+    const out = html({
+      state: 'VALIDATED',
+      complete: true,
+      formulas: validation.formulas.slice(0, 1),
+      assumptions: [],
+      unsupported: [],
+    });
     expect(out).toContain('Validated');
     expect(out).toContain('complete');
     expect(out).not.toContain('Assumptions');
