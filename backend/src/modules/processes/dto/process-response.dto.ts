@@ -52,9 +52,15 @@ export class ProcessResponseDto {
       processName: data.process_name,
       processCategory: data.process_category,
       description: data.description,
-      standardTimeMinutes: data.standard_time_minutes ? parseFloat(data.standard_time_minutes) : undefined,
-      setupTimeMinutes: data.setup_time_minutes ? parseFloat(data.setup_time_minutes) : undefined,
-      cycleTimeMinutes: data.cycle_time_minutes ? parseFloat(data.cycle_time_minutes) : undefined,
+      standardTimeMinutes: data.standard_time_minutes
+        ? parseFloat(data.standard_time_minutes)
+        : undefined,
+      setupTimeMinutes: data.setup_time_minutes
+        ? parseFloat(data.setup_time_minutes)
+        : undefined,
+      cycleTimeMinutes: data.cycle_time_minutes
+        ? parseFloat(data.cycle_time_minutes)
+        : undefined,
       machineRequired: data.machine_required,
       machineType: data.machine_type,
       laborRequired: data.labor_required,

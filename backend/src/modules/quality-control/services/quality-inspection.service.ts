@@ -1,4 +1,11 @@
-import { Injectable, Logger, NotFoundException, BadRequestException, ConflictException, ForbiddenException } from '@nestjs/common';
+import {
+  Injectable,
+  Logger,
+  NotFoundException,
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+} from '@nestjs/common';
 import { DatabaseService } from '@/common/database/database.service';
 import type { DbClient } from '@/common/db/postgrest-client';
 import {
@@ -30,8 +37,13 @@ export class QualityInspectionService {
       .eq('id', inspectionId)
       .single();
     if (error) throw qualityDbError(error, 'read the inspection');
-    if (data.status === InspectionStatus.APPROVED || data.status === InspectionStatus.REJECTED) {
-      throw new ConflictException('The report of a decided inspection is not changed: reset the inspection first.');
+    if (
+      data.status === InspectionStatus.APPROVED ||
+      data.status === InspectionStatus.REJECTED
+    ) {
+      throw new ConflictException(
+        'The report of a decided inspection is not changed: reset the inspection first.',
+      );
     }
     return data.organization_id;
   }
@@ -41,7 +53,9 @@ export class QualityInspectionService {
     userId: string,
     organizationId: string,
   ): Promise<QualityInspectionResponseDto> {
-    this.logger.log(`Creating inspection for project ${createDto.projectId} (user ${userId}, organization ${organizationId})`);
+    this.logger.log(
+      `Creating inspection for project ${createDto.projectId} (user ${userId}, organization ${organizationId})`,
+    );
 
     const inspectionData = {
       name: createDto.name,
@@ -110,7 +124,9 @@ export class QualityInspectionService {
     const { data, error } = await query;
 
     if (error) {
-      this.logger.error(`Failed to get inspections for user ${userId}: ${error.code} ${error.message}`);
+      this.logger.error(
+        `Failed to get inspections for user ${userId}: ${error.code} ${error.message}`,
+      );
       throw qualityDbError(error, 'retrieve inspections');
     }
 
@@ -129,7 +145,9 @@ export class QualityInspectionService {
 
     if (error) {
       if (error.code !== 'PGRST116') {
-        this.logger.error(`Failed to get inspection ${id} for user ${userId}: ${error.code} ${error.message}`);
+        this.logger.error(
+          `Failed to get inspection ${id} for user ${userId}: ${error.code} ${error.message}`,
+        );
       }
       throw qualityDbError(error, 'read the inspection');
     }
@@ -142,21 +160,31 @@ export class QualityInspectionService {
     updateDto: UpdateQualityInspectionDto,
     userId: string,
   ): Promise<QualityInspectionResponseDto> {
-    if (updateDto.status === InspectionStatus.APPROVED || updateDto.status === InspectionStatus.REJECTED) {
-      throw new BadRequestException(`An inspection is ${updateDto.status} through its approve or reject action, not by editing its status.`);
+    if (
+      updateDto.status === InspectionStatus.APPROVED ||
+      updateDto.status === InspectionStatus.REJECTED
+    ) {
+      throw new BadRequestException(
+        `An inspection is ${updateDto.status} through its approve or reject action, not by editing its status.`,
+      );
     }
     const updateData: any = {
       updated_at: new Date().toISOString(),
     };
 
     if (updateDto.name !== undefined) updateData.name = updateDto.name;
-    if (updateDto.description !== undefined) updateData.description = updateDto.description;
+    if (updateDto.description !== undefined)
+      updateData.description = updateDto.description;
     if (updateDto.status !== undefined) updateData.status = updateDto.status;
     if (updateDto.inspector !== undefined) updateData.inspector = updateDto.inspector;
-    if (updateDto.plannedDate !== undefined) updateData.planned_date = updateDto.plannedDate;
-    if (updateDto.actualStartDate !== undefined) updateData.actual_start_date = updateDto.actualStartDate;
-    if (updateDto.actualEndDate !== undefined) updateData.actual_end_date = updateDto.actualEndDate;
-    if (updateDto.qualityStandards !== undefined) updateData.quality_standards = updateDto.qualityStandards;
+    if (updateDto.plannedDate !== undefined)
+      updateData.planned_date = updateDto.plannedDate;
+    if (updateDto.actualStartDate !== undefined)
+      updateData.actual_start_date = updateDto.actualStartDate;
+    if (updateDto.actualEndDate !== undefined)
+      updateData.actual_end_date = updateDto.actualEndDate;
+    if (updateDto.qualityStandards !== undefined)
+      updateData.quality_standards = updateDto.qualityStandards;
     if (updateDto.notes !== undefined) updateData.notes = updateDto.notes;
     if (updateDto.metadata !== undefined) updateData.metadata = updateDto.metadata;
 
@@ -166,11 +194,17 @@ export class QualityInspectionService {
       .from('quality_inspections')
       .update(updateData)
       .eq('id', id)
-      .in('status', [InspectionStatus.PLANNED, InspectionStatus.IN_PROGRESS, InspectionStatus.COMPLETED])
+      .in('status', [
+        InspectionStatus.PLANNED,
+        InspectionStatus.IN_PROGRESS,
+        InspectionStatus.COMPLETED,
+      ])
       .select('*');
 
     if (error) {
-      this.logger.error(`Failed to update inspection ${id}: ${error.code} ${error.message}`);
+      this.logger.error(
+        `Failed to update inspection ${id}: ${error.code} ${error.message}`,
+      );
       throw qualityDbError(error, 'update the inspection');
     }
     const data = rows?.[0];
@@ -190,7 +224,9 @@ export class QualityInspectionService {
       .select('id');
 
     if (error) {
-      this.logger.error(`Failed to delete inspection ${id} (user ${userId}): ${error.code} ${error.message}`);
+      this.logger.error(
+        `Failed to delete inspection ${id} (user ${userId}): ${error.code} ${error.message}`,
+      );
       throw qualityDbError(error, 'delete the inspection');
     }
     if (!data || data.length === 0) {
@@ -198,9 +234,10 @@ export class QualityInspectionService {
     }
   }
 
-
-
-  private async assertApproverIsNotCreator(inspection: { created_by?: string | null; organization_id?: string | null }, userId: string): Promise<void> {
+  private async assertApproverIsNotCreator(
+    inspection: { created_by?: string | null; organization_id?: string | null },
+    userId: string,
+  ): Promise<void> {
     if (!inspection.created_by || inspection.created_by !== userId) return;
     const { data, error } = await this.db()
       .from('organization_members')
@@ -211,7 +248,8 @@ export class QualityInspectionService {
     if ((data?.length ?? 0) <= 1) return;
     throw new ForbiddenException({
       code: 'APPROVER_IS_CREATOR',
-      message: 'An inspection cannot be approved or rejected by the person who created it. Ask another member of your organization.',
+      message:
+        'An inspection cannot be approved or rejected by the person who created it. Ask another member of your organization.',
     });
   }
 
@@ -257,20 +295,26 @@ export class QualityInspectionService {
       .select('*');
 
     if (updateError) {
-      this.logger.error(`Failed to approve inspection ${id}: ${updateError.code} ${updateError.message}`);
+      this.logger.error(
+        `Failed to approve inspection ${id}: ${updateError.code} ${updateError.message}`,
+      );
       throw qualityDbError(updateError, 'approve the inspection');
     }
     const updatedInspection = updatedRows?.[0];
     if (!updatedInspection) {
-      throw new ConflictException('This inspection was approved or changed by someone else meanwhile.');
+      throw new ConflictException(
+        'This inspection was approved or changed by someone else meanwhile.',
+      );
     }
 
     if (inspection.selected_items && Array.isArray(inspection.selected_items)) {
       const qualityApprovedItems = inspection.selected_items.map((item: any) => ({
-        bom_item_id: typeof item === 'string' ? item : (item.bomItemId || item.bom_item_id || item.id),
+        bom_item_id:
+          typeof item === 'string' ? item : item.bomItemId || item.bom_item_id || item.id,
         inspection_id: id,
         organization_id: inspection.organization_id,
-        approved_quantity: (typeof item === 'string' ? 1 : (item.quantity || item.approved_quantity || 1)),
+        approved_quantity:
+          typeof item === 'string' ? 1 : item.quantity || item.approved_quantity || 1,
         approval_status: 'approved',
         approval_notes: approvalData.approverNotes || 'Approved via quality inspection',
         delivery_ready: true,
@@ -292,9 +336,14 @@ export class QualityInspectionService {
         this.logger.error(
           `Inspection ${id} approved but its ${qualityApprovedItems.length} approved items could not be recorded: ${approvedItemsError.code} ${approvedItemsError.message}`,
         );
-        throw qualityDbError(approvedItemsError, 'record the approved items of the inspection');
+        throw qualityDbError(
+          approvedItemsError,
+          'record the approved items of the inspection',
+        );
       }
-      this.logger.log(`Recorded ${qualityApprovedItems.length} quality approved items for inspection ${id}`);
+      this.logger.log(
+        `Recorded ${qualityApprovedItems.length} quality approved items for inspection ${id}`,
+      );
     }
 
     return this.mapToResponseDto(updatedInspection);
@@ -351,7 +400,10 @@ export class QualityInspectionService {
       throw qualityDbError(fetchError, 'read the inspection');
     }
 
-    if (inspection.status !== InspectionStatus.APPROVED && inspection.status !== InspectionStatus.REJECTED) {
+    if (
+      inspection.status !== InspectionStatus.APPROVED &&
+      inspection.status !== InspectionStatus.REJECTED
+    ) {
       throw new BadRequestException('Only approved or rejected inspections can be reset');
     }
 
@@ -362,7 +414,9 @@ export class QualityInspectionService {
         .eq('inspection_id', id);
 
       if (deleteError) {
-        this.logger.error(`Could not delete quality_approved_items for inspection ${id}: ${deleteError.code} ${deleteError.message}`);
+        this.logger.error(
+          `Could not delete quality_approved_items for inspection ${id}: ${deleteError.code} ${deleteError.message}`,
+        );
         throw qualityDbError(deleteError, 'remove the approved items of the inspection');
       }
     }
@@ -391,10 +445,6 @@ export class QualityInspectionService {
 
     return this.mapToResponseDto(data);
   }
-
-
-
-
 
   private mapToResponseDto(data: any): QualityInspectionResponseDto {
     return {
@@ -464,9 +514,9 @@ export class QualityInspectionService {
 
       const { data, error } = await this.db()
         .from('detailed_inspection_reports')
-        .upsert(reportData, { 
+        .upsert(reportData, {
           onConflict: 'inspection_id',
-          ignoreDuplicates: false 
+          ignoreDuplicates: false,
         })
         .select()
         .single();
@@ -478,7 +528,10 @@ export class QualityInspectionService {
 
       return this.transformDetailedReportResponse(data);
     } catch (error) {
-      this.logger.error(`Error saving detailed inspection report: ${error.message}`, error.stack);
+      this.logger.error(
+        `Error saving detailed inspection report: ${error.message}`,
+        error.stack,
+      );
       throw error;
     }
   }
@@ -511,12 +564,17 @@ export class QualityInspectionService {
 
       return data ? this.transformDetailedReportResponse(data) : null;
     } catch (error) {
-      this.logger.error(`Error fetching detailed inspection report: ${error.message}`, error.stack);
+      this.logger.error(
+        `Error fetching detailed inspection report: ${error.message}`,
+        error.stack,
+      );
       throw error;
     }
   }
 
-  private transformDetailedReportResponse(data: any): DetailedInspectionReportResponseDto {
+  private transformDetailedReportResponse(
+    data: any,
+  ): DetailedInspectionReportResponseDto {
     return {
       inspectionId: data.inspection_id,
       balloonDrawing: {

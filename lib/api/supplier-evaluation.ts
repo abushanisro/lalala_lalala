@@ -1,8 +1,10 @@
 import { apiClient } from './client';
 
-export type EvaluationStatus = 'draft' | 'in_progress' | 'completed' | 'approved' | 'archived';
+export type EvaluationStatus =
+  'draft' | 'in_progress' | 'completed' | 'approved' | 'archived';
 
-export type RecommendationStatus = 'recommended' | 'conditional' | 'not_recommended' | 'pending';
+export type RecommendationStatus =
+  'recommended' | 'conditional' | 'not_recommended' | 'pending';
 
 export type SupplierEvaluation = {
   id: string;
@@ -44,7 +46,6 @@ export type SupplierEvaluation = {
   updatedAt: string;
 };
 
-
 export type SupplierEvaluationQuery = {
   vendorId?: string;
   projectId?: string;
@@ -57,12 +58,10 @@ export type SupplierEvaluationQuery = {
 };
 
 export async function getSupplierEvaluations(
-  query?: SupplierEvaluationQuery
+  query?: SupplierEvaluationQuery,
 ): Promise<SupplierEvaluation[]> {
-  const response = await apiClient.get<SupplierEvaluation[]>(
-    '/supplier-evaluations',
-    { ...(query !== undefined ? { params: query } : {}) }
-  );
+  const response = await apiClient.get<SupplierEvaluation[]>('/supplier-evaluations', {
+    ...(query !== undefined ? { params: query } : {}),
+  });
   return response || [];
 }
-

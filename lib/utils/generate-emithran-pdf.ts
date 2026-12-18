@@ -14,23 +14,23 @@ export interface PartInfo {
 }
 
 const C = {
-  dark:  [26,  26,  26]  as [number, number, number],
-  gray:  [245, 245, 245] as [number, number, number],
-  alt:   [250, 250, 250] as [number, number, number],
+  dark: [26, 26, 26] as [number, number, number],
+  gray: [245, 245, 245] as [number, number, number],
+  alt: [250, 250, 250] as [number, number, number],
   white: [255, 255, 255] as [number, number, number],
-  blue:  [37,  99,  235] as [number, number, number],
-  green: [22,  163, 74]  as [number, number, number],
-  text:  [40,  40,  40]  as [number, number, number],
+  blue: [37, 99, 235] as [number, number, number],
+  green: [22, 163, 74] as [number, number, number],
+  text: [40, 40, 40] as [number, number, number],
   muted: [110, 110, 110] as [number, number, number],
 };
 
 const TABLE_DEFAULTS = {
   showHead: 'everyPage' as const,
-  showFoot: 'lastPage'  as const,
-  styles:        { font: 'helvetica', textColor: C.text },
-  headStyles:    { fillColor: C.dark, textColor: C.white, fontStyle: 'bold' as const },
-  footStyles:    { fillColor: C.gray, textColor: C.dark,  fontStyle: 'bold' as const },
-  bodyStyles:    { fillColor: C.white },
+  showFoot: 'lastPage' as const,
+  styles: { font: 'helvetica', textColor: C.text },
+  headStyles: { fillColor: C.dark, textColor: C.white, fontStyle: 'bold' as const },
+  footStyles: { fillColor: C.gray, textColor: C.dark, fontStyle: 'bold' as const },
+  bodyStyles: { fillColor: C.white },
   alternateRowStyles: { fillColor: C.alt },
 };
 
@@ -38,16 +38,16 @@ export async function generateEMithranPdf(
   analysis: BomItemCostAnalysis,
   part: PartInfo,
 ): Promise<void> {
-  const { jsPDF }  = await import('jspdf');
-  const autoTable  = (await import('jspdf-autotable')).default;
+  const { jsPDF } = await import('jspdf');
+  const autoTable = (await import('jspdf-autotable')).default;
 
-  const doc    = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
-  const pageW  = 210;
-  const M      = 14;
-  const cW     = pageW - M * 2;
-  let   y      = M;
+  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+  const pageW = 210;
+  const M = 14;
+  const cW = pageW - M * 2;
+  let y = M;
 
-  const lastY  = () => ((doc as any).lastAutoTable?.finalY ?? y) as number;
+  const lastY = () => ((doc as any).lastAutoTable?.finalY ?? y) as number;
 
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(16);
@@ -58,7 +58,9 @@ export async function generateEMithranPdf(
   doc.setFontSize(8);
   doc.setTextColor(...C.muted);
   const today = new Date().toLocaleDateString('en-US', {
-    day: '2-digit', month: 'short', year: 'numeric',
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
   });
   doc.text(today, pageW - M, y, { align: 'right' });
   doc.text('Cost Estimate Report', pageW - M, y + 4, { align: 'right' });
@@ -77,7 +79,9 @@ export async function generateEMithranPdf(
       const fmt = part.thumbnailUrl.startsWith('data:image/jpeg') ? 'JPEG' : 'PNG';
       doc.addImage(part.thumbnailUrl, fmt, M, y, thumbW, thumbW);
       infoX = M + thumbW + 4;
-    } catch { /* skip on error */ }
+    } catch {
+      /* skip on error */
+    }
   }
 
   doc.setFont('helvetica', 'bold');
@@ -89,14 +93,19 @@ export async function generateEMithranPdf(
   doc.setFontSize(9);
   doc.setTextColor(...C.muted);
   let infoY = y + 11;
-  if (part.partNumber) { doc.text(`PN: ${part.partNumber}`, infoX, infoY); infoY += 5; }
-  if (part.material)   { doc.text(`Material: ${part.material}`, infoX, infoY); }
+  if (part.partNumber) {
+    doc.text(`PN: ${part.partNumber}`, infoX, infoY);
+    infoY += 5;
+  }
+  if (part.material) {
+    doc.text(`Material: ${part.material}`, infoX, infoY);
+  }
 
   const pillY = y + (part.thumbnailUrl ? thumbW - 4 : 18);
   doc.setFontSize(7);
   doc.setFont('helvetica', 'normal');
   doc.setTextColor(...C.muted);
-  doc.text('MFG COST',     infoX,      pillY);
+  doc.text('MFG COST', infoX, pillY);
   doc.text('SELLING PRICE', infoX + 52, pillY);
 
   doc.setFontSize(12);
@@ -128,25 +137,33 @@ export async function generateEMithranPdf(
     tableWidth: cW,
     head: [['Cost Element', 'Rs. / Part', '% Mfg Cost']],
     body: [
-      ['Raw Materials',         rs(analysis.rawMaterialCost),  pct(analysis.rawMaterialCost,  mfg)],
-      ['Process Costs',         rs(analysis.processCost),      pct(analysis.processCost,      mfg)],
-      ['Tooling & Fixtures',    rs(analysis.toolingCost),      pct(analysis.toolingCost,      mfg)],
-      ['Packaging & Logistics', rs(analysis.packagingCost),    pct(analysis.packagingCost,    mfg)],
-      ['Procured Parts',        rs(analysis.procuredPartCost), pct(analysis.procuredPartCost, mfg)],
+      ['Raw Materials', rs(analysis.rawMaterialCost), pct(analysis.rawMaterialCost, mfg)],
+      ['Process Costs', rs(analysis.processCost), pct(analysis.processCost, mfg)],
+      ['Tooling & Fixtures', rs(analysis.toolingCost), pct(analysis.toolingCost, mfg)],
+      [
+        'Packaging & Logistics',
+        rs(analysis.packagingCost),
+        pct(analysis.packagingCost, mfg),
+      ],
+      [
+        'Procured Parts',
+        rs(analysis.procuredPartCost),
+        pct(analysis.procuredPartCost, mfg),
+      ],
     ],
     foot: [
-      ['Total Mfg Cost',  rs(mfg),                   '100%'],
-      ['SGA (12.5%)',      rs(analysis.sgaCost),      ''],
-      ['Profit (8%)',      rs(analysis.profitCost),   ''],
-      ['Selling Price',   rs(analysis.sellingPrice), ''],
+      ['Total Mfg Cost', rs(mfg), '100%'],
+      ['SGA (12.5%)', rs(analysis.sgaCost), ''],
+      ['Profit (8%)', rs(analysis.profitCost), ''],
+      ['Selling Price', rs(analysis.sellingPrice), ''],
     ],
-    styles:     { ...TABLE_DEFAULTS.styles, fontSize: 9, cellPadding: 2.8 },
+    styles: { ...TABLE_DEFAULTS.styles, fontSize: 9, cellPadding: 2.8 },
     headStyles: { ...TABLE_DEFAULTS.headStyles, fontSize: 9 },
     footStyles: { ...TABLE_DEFAULTS.footStyles, fontSize: 9 },
     columnStyles: {
       0: { cellWidth: cW * 0.52 },
       1: { cellWidth: cW * 0.28, halign: 'right' },
-      2: { cellWidth: cW * 0.20, halign: 'right' },
+      2: { cellWidth: cW * 0.2, halign: 'right' },
     },
   });
   y = lastY() + 7;
@@ -166,14 +183,14 @@ export async function generateEMithranPdf(
         rs(d.costPerPart),
         `${d.pctOfMfgCost.toFixed(1)}%`,
       ]),
-      styles:     { ...TABLE_DEFAULTS.styles, fontSize: 9, cellPadding: 2.5 },
+      styles: { ...TABLE_DEFAULTS.styles, fontSize: 9, cellPadding: 2.5 },
       headStyles: { ...TABLE_DEFAULTS.headStyles, fontSize: 9 },
       columnStyles: {
         0: { cellWidth: 10, halign: 'center' },
         1: { cellWidth: cW * 0.36 },
         2: { cellWidth: cW * 0.22 },
         3: { cellWidth: cW * 0.22, halign: 'right' },
-        4: { cellWidth: cW * 0.20, halign: 'right' },
+        4: { cellWidth: cW * 0.2, halign: 'right' },
       },
     });
     y = lastY() + 7;
@@ -186,10 +203,22 @@ export async function generateEMithranPdf(
       startY: y,
       margin: { left: M, right: M },
       tableWidth: cW,
-      head: [['Op#', 'Operation', 'Group', 'Cycle (s)', 'MHR', 'LHR', 'Setup/part', 'Cycle/part', 'Total/part']],
-      body: analysis.processLines.map(l => [
+      head: [
+        [
+          'Op#',
+          'Operation',
+          'Group',
+          'Cycle (s)',
+          'MHR',
+          'LHR',
+          'Setup/part',
+          'Cycle/part',
+          'Total/part',
+        ],
+      ],
+      body: analysis.processLines.map((l) => [
         l.opNbr?.toString() ?? '',
-        l.operation   ?? '',
+        l.operation ?? '',
         l.processGroup ?? '',
         l.cycleTimeSec.toFixed(0),
         l.machineRate.toFixed(0),
@@ -198,14 +227,12 @@ export async function generateEMithranPdf(
         l.cycleCostPerPart.toFixed(4),
         l.totalCostPerPart.toFixed(4),
       ]),
-      foot: [
-        ['', '', '', '', '', '', '', 'Total', rs(analysis.processCost)],
-      ],
-      styles:     { ...TABLE_DEFAULTS.styles, fontSize: 7.5, cellPadding: 2 },
+      foot: [['', '', '', '', '', '', '', 'Total', rs(analysis.processCost)]],
+      styles: { ...TABLE_DEFAULTS.styles, fontSize: 7.5, cellPadding: 2 },
       headStyles: { ...TABLE_DEFAULTS.headStyles, fontSize: 7.5 },
       footStyles: { ...TABLE_DEFAULTS.footStyles, fontSize: 7.5 },
       columnStyles: {
-        0: { cellWidth: 11,  halign: 'center' },
+        0: { cellWidth: 11, halign: 'center' },
         1: { cellWidth: 37 },
         2: { cellWidth: 25 },
         3: { cellWidth: 17, halign: 'right' },
@@ -226,8 +253,18 @@ export async function generateEMithranPdf(
       startY: y,
       margin: { left: M, right: M },
       tableWidth: cW,
-      head: [['Material', 'Grade / Spec', 'Net (kg)', 'Gross (kg)', 'Scrap %', 'Rs./kg', 'Total/part']],
-      body: analysis.materialLines.map(m => [
+      head: [
+        [
+          'Material',
+          'Grade / Spec',
+          'Net (kg)',
+          'Gross (kg)',
+          'Scrap %',
+          'Rs./kg',
+          'Total/part',
+        ],
+      ],
+      body: analysis.materialLines.map((m) => [
         m.materialName,
         m.materialDescription ?? '—',
         m.netUsage.toFixed(4),
@@ -237,7 +274,7 @@ export async function generateEMithranPdf(
         rs(m.totalCost),
       ]),
       foot: [['', '', '', '', '', 'Total', rs(analysis.rawMaterialCost)]],
-      styles:     { ...TABLE_DEFAULTS.styles, fontSize: 8.5, cellPadding: 2.5 },
+      styles: { ...TABLE_DEFAULTS.styles, fontSize: 8.5, cellPadding: 2.5 },
       headStyles: { ...TABLE_DEFAULTS.headStyles, fontSize: 8.5 },
       footStyles: { ...TABLE_DEFAULTS.footStyles, fontSize: 8.5 },
       columnStyles: {

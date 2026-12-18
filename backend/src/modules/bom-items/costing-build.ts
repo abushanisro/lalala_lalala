@@ -2,7 +2,10 @@ import { createHash } from 'crypto';
 import * as fs from 'fs';
 import * as path from 'path';
 
-const isCode = (name: string): boolean => /\.(ts|js|json)$/.test(name) && !/\.(spec|test)\.(ts|js)$/.test(name) && !name.endsWith('.d.ts');
+const isCode = (name: string): boolean =>
+  /\.(ts|js|json)$/.test(name) &&
+  !/\.(spec|test)\.(ts|js)$/.test(name) &&
+  !name.endsWith('.d.ts');
 
 function codeFiles(dir: string): string[] {
   return fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {

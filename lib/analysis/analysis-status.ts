@@ -1,5 +1,7 @@
-export type AnalysisKindStatus = 'none' | 'running' | 'ready' | 'stale' | 'failed' | 'not_required';
-export type MissingAnalysis = 'cad_features' | 'casting_analysis' | 'cam_programs' | 'applied_cost';
+export type AnalysisKindStatus =
+  'none' | 'running' | 'ready' | 'stale' | 'failed' | 'not_required';
+export type MissingAnalysis =
+  'cad_features' | 'casting_analysis' | 'cam_programs' | 'applied_cost';
 
 export function blocksApply(missing: readonly MissingAnalysis[]): MissingAnalysis[] {
   return missing.filter((m) => m !== 'cam_programs' && m !== 'applied_cost');
@@ -27,11 +29,14 @@ export interface AnalysisStatus {
 }
 
 export interface AnalysisRunResult {
-  ran: ('cad_features' | 'drawing' | 'casting_analysis' | 'cam_programs' | 'applied_cost')[];
+  ran: (
+    'cad_features' | 'drawing' | 'casting_analysis' | 'cam_programs' | 'applied_cost'
+  )[];
   status: AnalysisStatus;
 }
 
-export type AnalysisPhase = 'loading' | 'none_needed' | 'ready' | 'needed' | 'running' | 'waiting' | 'failed';
+export type AnalysisPhase =
+  'loading' | 'none_needed' | 'ready' | 'needed' | 'running' | 'waiting' | 'failed';
 
 export const WAITING_FOR_ENGINE = 'Waiting for the CAD engine…';
 
@@ -40,7 +45,11 @@ export function analysisPhase(status: AnalysisStatus | undefined): AnalysisPhase
   if (status.running || status.casting === 'running') return 'running';
   if (status.ready) return status.cad === 'not_required' ? 'none_needed' : 'ready';
   if (status.failure && status.retryable) return 'waiting';
-  if (status.failure || (status.casting === 'failed' && !status.missing.includes('cad_features'))) return 'failed';
+  if (
+    status.failure ||
+    (status.casting === 'failed' && !status.missing.includes('cad_features'))
+  )
+    return 'failed';
   return 'needed';
 }
 
@@ -77,16 +86,26 @@ export function analysisProgressText(progress: AnalysisProgress): string {
     progress.percent === null ? null : `${progress.percent}%`,
     `${spokenDuration(progress.elapsedSeconds)} so far`,
     progress.remainingSeconds === null ? null : timeLeft(progress.remainingSeconds),
-  ].filter(Boolean).join(' · ');
+  ]
+    .filter(Boolean)
+    .join(' · ');
 }
 
-export type ApplyGate = { kind: 'ok' } | { kind: 'wait'; reason: string } | { kind: 'blocked'; reason: string };
+export type ApplyGate =
+  { kind: 'ok' } | { kind: 'wait'; reason: string } | { kind: 'blocked'; reason: string };
 
 export function applyGate(status: AnalysisStatus | undefined): ApplyGate {
   if (!status || status.ready) return { kind: 'ok' };
-  if (blocksApply(status.missing).length === 0 && analysisPhase(status) !== 'running') return { kind: 'ok' };
+  if (blocksApply(status.missing).length === 0 && analysisPhase(status) !== 'running')
+    return { kind: 'ok' };
   if (analysisPhase(status) === 'failed') {
-    return { kind: 'blocked', reason: `This part could not be analysed: ${analysisFailure(status) ?? 'the analysis did not finish'} Retry at the top of the page.` };
+    return {
+      kind: 'blocked',
+      reason: `This part could not be analysed: ${analysisFailure(status) ?? 'the analysis did not finish'} Retry at the top of the page.`,
+    };
   }
-  return { kind: 'wait', reason: 'The part is being analysed: Apply is available when it finishes.' };
+  return {
+    kind: 'wait',
+    reason: 'The part is being analysed: Apply is available when it finishes.',
+  };
 }

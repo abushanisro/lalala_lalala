@@ -1,8 +1,8 @@
-"use client"
+'use client';
 
-import * as React from "react"
+import * as React from 'react';
 
-import { Button } from "@/components/ui/button"
+import { Button } from '@/components/ui/button';
 import {
   Command,
   CommandEmpty,
@@ -10,49 +10,45 @@ import {
   CommandInput,
   CommandItem,
   CommandList,
-} from "@/components/ui/command"
-import { Check, ChevronsUpDown } from '@/components/ui/icons'
-import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from "@/components/ui/popover"
-import { cn } from "@/lib/utils"
+} from '@/components/ui/command';
+import { Check, ChevronsUpDown } from '@/components/ui/icons';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { cn } from '@/lib/utils';
 
 export interface ComboboxOption {
-  value: string
-  label: string
-  keywords?: string[]
+  value: string;
+  label: string;
+  keywords?: string[];
 }
 
 interface ComboboxProps {
-  options: ComboboxOption[]
-  value?: string
-  onValueChange?: (value: string) => void
-  placeholder?: string
-  searchPlaceholder?: string
-  emptyText?: string
-  disabled?: boolean
-  className?: string
-  modal?: boolean
-  id?: string
+  options: ComboboxOption[];
+  value?: string;
+  onValueChange?: (value: string) => void;
+  placeholder?: string;
+  searchPlaceholder?: string;
+  emptyText?: string;
+  disabled?: boolean;
+  className?: string;
+  modal?: boolean;
+  id?: string;
 }
 
 export function Combobox({
   options,
   value,
   onValueChange,
-  placeholder = "Select option...",
-  searchPlaceholder = "Search...",
-  emptyText = "No results found.",
+  placeholder = 'Select option...',
+  searchPlaceholder = 'Search...',
+  emptyText = 'No results found.',
   disabled = false,
   className,
   modal = false,
   id,
 }: ComboboxProps) {
-  const [open, setOpen] = React.useState(false)
+  const [open, setOpen] = React.useState(false);
 
-  const selectedOption = options.find((option) => option.value === value)
+  const selectedOption = options.find((option) => option.value === value);
 
   return (
     <Popover open={open} onOpenChange={setOpen} modal={modal}>
@@ -63,9 +59,9 @@ export function Combobox({
           role="combobox"
           aria-expanded={open}
           className={cn(
-            "w-full justify-between font-normal",
-            !selectedOption && "text-muted-foreground",
-            className
+            'w-full justify-between font-normal',
+            !selectedOption && 'text-muted-foreground',
+            className,
           )}
           disabled={disabled}
         >
@@ -86,27 +82,32 @@ export function Combobox({
             <CommandEmpty>{emptyText}</CommandEmpty>
             <CommandGroup>
               {options.map((option) => {
-                const isSelected = option.value === value
+                const isSelected = option.value === value;
                 return (
                   <CommandItem
                     key={option.value}
                     value={option.label}
                     keywords={[option.value, option.label, ...(option.keywords ?? [])]}
                     onSelect={() => {
-                      onValueChange?.(isSelected ? "" : option.value)
-                      setOpen(false)
+                      onValueChange?.(isSelected ? '' : option.value);
+                      setOpen(false);
                     }}
-                    className={cn("text-foreground font-normal", isSelected && "bg-accent/40")}
+                    className={cn(
+                      'text-foreground font-normal',
+                      isSelected && 'bg-accent/40',
+                    )}
                   >
                     {isSelected && <Check className="mr-2 h-4 w-4 shrink-0" />}
-                    <span className={cn("truncate", !isSelected && "pl-6")}>{option.label}</span>
+                    <span className={cn('truncate', !isSelected && 'pl-6')}>
+                      {option.label}
+                    </span>
                   </CommandItem>
-                )
+                );
               })}
             </CommandGroup>
           </CommandList>
         </Command>
       </PopoverContent>
     </Popover>
-  )
+  );
 }

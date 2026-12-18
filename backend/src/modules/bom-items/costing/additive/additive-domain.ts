@@ -1,7 +1,8 @@
 import type { SandMachine } from '../casting/sand/sand-machines';
 import type { SandReference } from '../casting/sand/sand-reference';
 
-export type AdditiveRouteKey = 'metal_sintering' | 'laser_sintering' | 'printing' | 'resin_curing';
+export type AdditiveRouteKey =
+  'metal_sintering' | 'laser_sintering' | 'printing' | 'resin_curing';
 
 export interface AdditiveRouteDef {
   key: AdditiveRouteKey;
@@ -46,24 +47,47 @@ export interface AdditiveDomain {
   materialGroup: string;
   calculatorsMigration: string;
   routes: readonly AdditiveRouteDef[];
-  classes: { partCuring: string; cleaning: string; sieving: string | null; powderLoading: string | null; baseRemoval: string | null; breakoff: string | null };
+  classes: {
+    partCuring: string;
+    cleaning: string;
+    sieving: string | null;
+    powderLoading: string | null;
+    baseRemoval: string | null;
+    breakoff: string | null;
+  };
   calc: AdditiveCalcNames;
-  machineBuilds(ref: SandReference, m: SandMachine, material: DomainMaterial, route: AdditiveRouteDef): string | null;
+  machineBuilds(
+    ref: SandReference,
+    m: SandMachine,
+    material: DomainMaterial,
+    route: AdditiveRouteDef,
+  ): string | null;
   buildCriterion: string;
   cured(route: AdditiveRouteDef, material: DomainMaterial): boolean;
   ovenCures(m: SandMachine, material: DomainMaterial): string | null;
   cleaning: 'surface' | 'features';
   slsBaseVariable: string | null;
   powderLookups: boolean;
-  defaultMaterial: { matches(material: DomainMaterial): boolean; variables: Readonly<Record<string, { cost: string; density: string }>> } | null;
+  defaultMaterial: {
+    matches(material: DomainMaterial): boolean;
+    variables: Readonly<Record<string, { cost: string; density: string }>>;
+  } | null;
 }
 
-const flag = (m: SandMachine, key: string) => m.specs[key] === true || String(m.specs[key]).toLowerCase() === 'true';
+const flag = (m: SandMachine, key: string) =>
+  m.specs[key] === true || String(m.specs[key]).toLowerCase() === 'true';
 
 export const ADDITIVE_CLASS = {
-  metalSintering: 'metal_sintering', laserSintering: 'laser_sintering', printing: 'printing', resinCuring: 'resin_curing',
-  partCuring: 'part_curing', breakoff: 'breakoff', powderLoading: 'powder_loading', baseRemoval: 'power_tool_base_removal',
-  sieving: 'sieving', cleaning: 'cleaning',
+  metalSintering: 'metal_sintering',
+  laserSintering: 'laser_sintering',
+  printing: 'printing',
+  resinCuring: 'resin_curing',
+  partCuring: 'part_curing',
+  breakoff: 'breakoff',
+  powderLoading: 'powder_loading',
+  baseRemoval: 'power_tool_base_removal',
+  sieving: 'sieving',
+  cleaning: 'cleaning',
 } as const;
 
 const ADDITIVE_CALC_NAME = (name: string) => `Additive - ${name}`;
@@ -72,30 +96,83 @@ export const ADDITIVE: AdditiveDomain = {
   key: 'additive',
   processGroup: 'Additive Manufacturing',
   name: 'Additive',
-  reference: { sourceVersion: '2026-Additive', label: 'Additive Manufacturing', stagedBy: 823 },
+  reference: {
+    sourceVersion: '2026-Additive',
+    label: 'Additive Manufacturing',
+    stagedBy: 823,
+  },
   materialGroup: 'Additive Manufacturing',
   calculatorsMigration: '1073',
   routes: [
-    { key: 'metal_sintering', label: 'Metal sintering (DMLS)', process: 'Metal Sintering', materialProcess: 'DMLS', machineClass: ADDITIVE_CLASS.metalSintering, breakoff: 'Direct Metal Laser Sintering' },
-    { key: 'laser_sintering', label: 'Laser sintering (SLS)', process: 'Laser Sintering', materialProcess: 'SLS', machineClass: ADDITIVE_CLASS.laserSintering, breakoff: null },
-    { key: 'printing', label: 'Material jetting', process: 'Printing', materialProcess: '3D Printing', machineClass: ADDITIVE_CLASS.printing, breakoff: 'Material Jetting' },
-    { key: 'resin_curing', label: 'Stereolithography (SLA)', process: 'Resin Curing', materialProcess: 'SLA', machineClass: ADDITIVE_CLASS.resinCuring, breakoff: 'Stereolithography' },
+    {
+      key: 'metal_sintering',
+      label: 'Metal sintering (DMLS)',
+      process: 'Metal Sintering',
+      materialProcess: 'DMLS',
+      machineClass: ADDITIVE_CLASS.metalSintering,
+      breakoff: 'Direct Metal Laser Sintering',
+    },
+    {
+      key: 'laser_sintering',
+      label: 'Laser sintering (SLS)',
+      process: 'Laser Sintering',
+      materialProcess: 'SLS',
+      machineClass: ADDITIVE_CLASS.laserSintering,
+      breakoff: null,
+    },
+    {
+      key: 'printing',
+      label: 'Material jetting',
+      process: 'Printing',
+      materialProcess: '3D Printing',
+      machineClass: ADDITIVE_CLASS.printing,
+      breakoff: 'Material Jetting',
+    },
+    {
+      key: 'resin_curing',
+      label: 'Stereolithography (SLA)',
+      process: 'Resin Curing',
+      materialProcess: 'SLA',
+      machineClass: ADDITIVE_CLASS.resinCuring,
+      breakoff: 'Stereolithography',
+    },
   ],
   classes: {
-    partCuring: ADDITIVE_CLASS.partCuring, cleaning: ADDITIVE_CLASS.cleaning, sieving: ADDITIVE_CLASS.sieving, powderLoading: ADDITIVE_CLASS.powderLoading,
-    baseRemoval: ADDITIVE_CLASS.baseRemoval, breakoff: ADDITIVE_CLASS.breakoff,
+    partCuring: ADDITIVE_CLASS.partCuring,
+    cleaning: ADDITIVE_CLASS.cleaning,
+    sieving: ADDITIVE_CLASS.sieving,
+    powderLoading: ADDITIVE_CLASS.powderLoading,
+    baseRemoval: ADDITIVE_CLASS.baseRemoval,
+    breakoff: ADDITIVE_CLASS.breakoff,
   },
   calc: {
-    nesting: ADDITIVE_CALC_NAME('Parts per build'), complexity: ADDITIVE_CALC_NAME('Melt complexity'), metalMaterial: ADDITIVE_CALC_NAME('Metal powder'),
-    polymerMaterial: ADDITIVE_CALC_NAME('Polymer powder'), resinMaterial: ADDITIVE_CALC_NAME('Resin and support material'), gas: ADDITIVE_CALC_NAME('Build gas'),
-    metalSintering: ADDITIVE_CALC_NAME('Metal sintering'), laserSintering: ADDITIVE_CALC_NAME('Laser sintering'), printing: ADDITIVE_CALC_NAME('Material jetting'),
-    resinCuring: ADDITIVE_CALC_NAME('Stereolithography'), partCuring: ADDITIVE_CALC_NAME('Part curing'), breakoff: ADDITIVE_CALC_NAME('Support breakoff'),
-    baseRemoval: ADDITIVE_CALC_NAME('Power tool base removal'), powderLoading: ADDITIVE_CALC_NAME('Powder loading'), sieving: ADDITIVE_CALC_NAME('Powder recovery'),
+    nesting: ADDITIVE_CALC_NAME('Parts per build'),
+    complexity: ADDITIVE_CALC_NAME('Melt complexity'),
+    metalMaterial: ADDITIVE_CALC_NAME('Metal powder'),
+    polymerMaterial: ADDITIVE_CALC_NAME('Polymer powder'),
+    resinMaterial: ADDITIVE_CALC_NAME('Resin and support material'),
+    gas: ADDITIVE_CALC_NAME('Build gas'),
+    metalSintering: ADDITIVE_CALC_NAME('Metal sintering'),
+    laserSintering: ADDITIVE_CALC_NAME('Laser sintering'),
+    printing: ADDITIVE_CALC_NAME('Material jetting'),
+    resinCuring: ADDITIVE_CALC_NAME('Stereolithography'),
+    partCuring: ADDITIVE_CALC_NAME('Part curing'),
+    breakoff: ADDITIVE_CALC_NAME('Support breakoff'),
+    baseRemoval: ADDITIVE_CALC_NAME('Power tool base removal'),
+    powderLoading: ADDITIVE_CALC_NAME('Powder loading'),
+    sieving: ADDITIVE_CALC_NAME('Powder recovery'),
     cleaning: ADDITIVE_CALC_NAME('Cleaning'),
   },
-  machineBuilds: (ref, m, material) => ref.table('tblMaterialCompatibility')
-    .some((r) => r['Machine Name'] === m.name && String(r['Material Name'] ?? '').toLowerCase() === material.name.toLowerCase())
-    ? null : `tblMaterialCompatibility does not list ${material.name} on it`,
+  machineBuilds: (ref, m, material) =>
+    ref
+      .table('tblMaterialCompatibility')
+      .some(
+        (r) =>
+          r['Machine Name'] === m.name &&
+          String(r['Material Name'] ?? '').toLowerCase() === material.name.toLowerCase(),
+      )
+      ? null
+      : `tblMaterialCompatibility does not list ${material.name} on it`,
   buildCriterion: 'tblMaterialCompatibility lists the material on it',
   cured: (route) => route.key === 'resin_curing',
   ovenCures: () => null,
@@ -106,52 +183,122 @@ export const ADDITIVE: AdditiveDomain = {
 };
 
 export const RAPID_PROTOTYPING_CLASS = {
-  laserSintering: 'rapid_prototyping_laser_sintering', printing: 'rapid_prototyping_printing', resinCuring: 'rapid_prototyping_resin_curing',
-  partCuring: 'rapid_prototyping_part_curing', cleaning: 'rapid_prototyping_cleaning',
+  laserSintering: 'rapid_prototyping_laser_sintering',
+  printing: 'rapid_prototyping_printing',
+  resinCuring: 'rapid_prototyping_resin_curing',
+  partCuring: 'rapid_prototyping_part_curing',
+  cleaning: 'rapid_prototyping_cleaning',
 } as const;
 
 const RP_CALC_NAME = (name: string) => `Rapid Prototyping - ${name}`;
 
-const isLaserForm = (material: DomainMaterial) => (material.materialType ?? '').toLowerCase() === 'laserform';
-const isVFlash = (material: DomainMaterial) => (material.materialType ?? '').toLowerCase() === 'v-flash';
+const isLaserForm = (material: DomainMaterial) =>
+  (material.materialType ?? '').toLowerCase() === 'laserform';
+const isVFlash = (material: DomainMaterial) =>
+  (material.materialType ?? '').toLowerCase() === 'v-flash';
 
 export const RAPID_PROTOTYPING: AdditiveDomain = {
   key: 'rapid_prototyping',
   processGroup: 'Rapid Prototyping',
   name: 'Rapid Prototyping',
-  reference: { sourceVersion: '2026-RapidProto', label: 'Rapid Prototyping', stagedBy: 863 },
+  reference: {
+    sourceVersion: '2026-RapidProto',
+    label: 'Rapid Prototyping',
+    stagedBy: 863,
+  },
   materialGroup: 'Rapid Prototyping',
   calculatorsMigration: '1105',
   routes: [
-    { key: 'laser_sintering', label: 'Laser sintering (SLS)', process: 'Laser Sintering', materialProcess: 'SLS', machineClass: RAPID_PROTOTYPING_CLASS.laserSintering, breakoff: null },
-    { key: 'printing', label: '3D printing', process: 'Printing', materialProcess: '3D Printing', machineClass: RAPID_PROTOTYPING_CLASS.printing, breakoff: null },
-    { key: 'resin_curing', label: 'Stereolithography (SLA)', process: 'Resin Curing', materialProcess: 'SLA', machineClass: RAPID_PROTOTYPING_CLASS.resinCuring, breakoff: null },
+    {
+      key: 'laser_sintering',
+      label: 'Laser sintering (SLS)',
+      process: 'Laser Sintering',
+      materialProcess: 'SLS',
+      machineClass: RAPID_PROTOTYPING_CLASS.laserSintering,
+      breakoff: null,
+    },
+    {
+      key: 'printing',
+      label: '3D printing',
+      process: 'Printing',
+      materialProcess: '3D Printing',
+      machineClass: RAPID_PROTOTYPING_CLASS.printing,
+      breakoff: null,
+    },
+    {
+      key: 'resin_curing',
+      label: 'Stereolithography (SLA)',
+      process: 'Resin Curing',
+      materialProcess: 'SLA',
+      machineClass: RAPID_PROTOTYPING_CLASS.resinCuring,
+      breakoff: null,
+    },
   ],
-  classes: { partCuring: RAPID_PROTOTYPING_CLASS.partCuring, cleaning: RAPID_PROTOTYPING_CLASS.cleaning, sieving: null, powderLoading: null, baseRemoval: null, breakoff: null },
+  classes: {
+    partCuring: RAPID_PROTOTYPING_CLASS.partCuring,
+    cleaning: RAPID_PROTOTYPING_CLASS.cleaning,
+    sieving: null,
+    powderLoading: null,
+    baseRemoval: null,
+    breakoff: null,
+  },
   calc: {
-    nesting: RP_CALC_NAME('Parts per build'), polymerMaterial: RP_CALC_NAME('SLS powder'), resinMaterial: RP_CALC_NAME('Resin and support material'),
-    gas: RP_CALC_NAME('Build gas'), laserSintering: RP_CALC_NAME('Laser sintering'), printing: RP_CALC_NAME('3D printing'), resinCuring: RP_CALC_NAME('Stereolithography'),
-    partCuring: RP_CALC_NAME('Part curing'), cleaning: RP_CALC_NAME('Cleaning'), featureCleaning: RP_CALC_NAME('Feature cleaning'), laserUse: RP_CALC_NAME('Laser use'),
+    nesting: RP_CALC_NAME('Parts per build'),
+    polymerMaterial: RP_CALC_NAME('SLS powder'),
+    resinMaterial: RP_CALC_NAME('Resin and support material'),
+    gas: RP_CALC_NAME('Build gas'),
+    laserSintering: RP_CALC_NAME('Laser sintering'),
+    printing: RP_CALC_NAME('3D printing'),
+    resinCuring: RP_CALC_NAME('Stereolithography'),
+    partCuring: RP_CALC_NAME('Part curing'),
+    cleaning: RP_CALC_NAME('Cleaning'),
+    featureCleaning: RP_CALC_NAME('Feature cleaning'),
+    laserUse: RP_CALC_NAME('Laser use'),
   },
   machineBuilds: (_ref, m, material, route) => {
-    if (route.key === 'laser_sintering' && isLaserForm(material) && !flag(m, 'can_use_laserform_materials')) return `it does not take LaserForm materials (${material.name})`;
-    if (route.key === 'printing' && isVFlash(material) !== flag(m, 'can_use_v_flash_material')) {
-      return isVFlash(material) ? `${material.name} prints only on a V-Flash printer` : 'a V-Flash printer prints only V-Flash material';
+    if (
+      route.key === 'laser_sintering' &&
+      isLaserForm(material) &&
+      !flag(m, 'can_use_laserform_materials')
+    )
+      return `it does not take LaserForm materials (${material.name})`;
+    if (
+      route.key === 'printing' &&
+      isVFlash(material) !== flag(m, 'can_use_v_flash_material')
+    ) {
+      return isVFlash(material)
+        ? `${material.name} prints only on a V-Flash printer`
+        : 'a V-Flash printer prints only V-Flash material';
     }
     return null;
   },
-  buildCriterion: 'It takes the material (LaserForm on a LaserForm sinterer, V-Flash on its own printer)',
-  cured: (route, material) => route.key === 'resin_curing' || (route.key === 'laser_sintering' && isLaserForm(material)),
-  ovenCures: (m, material) => (isLaserForm(material) && !flag(m, 'can_cure_laserform_materials') ? `it does not cure LaserForm materials (${material.name})` : null),
+  buildCriterion:
+    'It takes the material (LaserForm on a LaserForm sinterer, V-Flash on its own printer)',
+  cured: (route, material) =>
+    route.key === 'resin_curing' ||
+    (route.key === 'laser_sintering' && isLaserForm(material)),
+  ovenCures: (m, material) =>
+    isLaserForm(material) && !flag(m, 'can_cure_laserform_materials')
+      ? `it does not cure LaserForm materials (${material.name})`
+      : null,
   cleaning: 'features',
   slsBaseVariable: null,
   powderLookups: false,
   defaultMaterial: {
     matches: (material) => (material.materialType ?? '').toLowerCase() === 'default',
     variables: {
-      laser_sintering: { cost: 'slsDefaultMaterialCost', density: 'slsDefaultMaterialDensity' },
-      printing: { cost: 'printingDefaultMaterialCost', density: 'printingDefaultMaterialDensity' },
-      resin_curing: { cost: 'slaDefaultMaterialCost', density: 'slaDefaultMaterialDensity' },
+      laser_sintering: {
+        cost: 'slsDefaultMaterialCost',
+        density: 'slsDefaultMaterialDensity',
+      },
+      printing: {
+        cost: 'printingDefaultMaterialCost',
+        density: 'printingDefaultMaterialDensity',
+      },
+      resin_curing: {
+        cost: 'slaDefaultMaterialCost',
+        density: 'slaDefaultMaterialDensity',
+      },
     },
   },
 };
@@ -159,7 +306,12 @@ export const RAPID_PROTOTYPING: AdditiveDomain = {
 export const ADDITIVE_DOMAINS: readonly AdditiveDomain[] = [ADDITIVE, RAPID_PROTOTYPING];
 
 export function domainMachineClasses(d: AdditiveDomain): string[] {
-  return [...new Set([...d.routes.map((r) => r.machineClass), ...Object.values(d.classes).filter((c): c is string => c != null)])];
+  return [
+    ...new Set([
+      ...d.routes.map((r) => r.machineClass),
+      ...Object.values(d.classes).filter((c): c is string => c != null),
+    ]),
+  ];
 }
 
 export function additiveDomainOf(processGroup: unknown): AdditiveDomain {

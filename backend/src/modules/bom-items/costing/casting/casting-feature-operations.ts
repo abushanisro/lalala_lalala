@@ -1,7 +1,10 @@
 import type { FeatureInstance } from '../shared/tolerance/feature-tolerances';
 import type { MachiningNeedResult } from '../shared/tolerance/machining-need';
 
-export interface CatalogRow { operation: string; featureType: string }
+export interface CatalogRow {
+  operation: string;
+  featureType: string;
+}
 
 export function topLevelCatalogRows(rawCompoundStrings: readonly string[]): CatalogRow[] {
   const out = new Map<string, CatalogRow>();
@@ -10,7 +13,8 @@ export function topLevelCatalogRows(rawCompoundStrings: readonly string[]): Cata
     const first = segs.findIndex((s) => s.includes('//'));
     if (first < 0 || first !== segs.length - 1) continue;
     const [operation, featureType] = segs[first]!.split('//').map((x) => x.trim());
-    if (operation && featureType) out.set(`${operation}//${featureType}`, { operation, featureType });
+    if (operation && featureType)
+      out.set(`${operation}//${featureType}`, { operation, featureType });
   }
   return [...out.values()];
 }
@@ -37,13 +41,23 @@ export function selectCastingOperations(input: {
   pullAxis: readonly number[] | null;
   notFormedOperation: string;
 }): FeatureOperationGroup[] {
-  const opsFor = (t: string) => new Set(input.catalog.filter((r) => r.featureType === t).map((r) => r.operation));
+  const opsFor = (t: string) =>
+    new Set(input.catalog.filter((r) => r.featureType === t).map((r) => r.operation));
   const needByLabel = new Map((input.need?.features ?? []).map((f) => [f.label, f]));
   const groups = new Map<string, FeatureOperationGroup>();
   const add = (inst: FeatureInstance, operation: string | null, reason: string) => {
     const k = `${operation ?? ''}//${inst.featureType}//${reason}`;
-    const g = groups.get(k) ?? { operation, featureType: inst.featureType, instances: [], reason };
-    g.instances.push({ label: inst.label, featureId: inst.featureId, occurrenceIndex: inst.occurrenceIndex });
+    const g = groups.get(k) ?? {
+      operation,
+      featureType: inst.featureType,
+      instances: [],
+      reason,
+    };
+    g.instances.push({
+      label: inst.label,
+      featureId: inst.featureId,
+      occurrenceIndex: inst.occurrenceIndex,
+    });
     groups.set(k, g);
   };
   const pick = (inst: FeatureInstance, wanted: string, reason: string) => {
@@ -53,25 +67,57 @@ export function selectCastingOperations(input: {
 
   for (const inst of input.instances) {
     const ops = opsFor(inst.featureType);
-    if (ops.size === 0) { add(inst, null, `the catalog has no operation for ${inst.featureType}`); continue; }
+    if (ops.size === 0) {
+      add(inst, null, `the catalog has no operation for ${inst.featureType}`);
+      continue;
+    }
     const n = needByLabel.get(inst.label);
-    if (n?.forming) { pick(inst, input.notFormedOperation, `not cast: ${n.forming.operation} forms it after casting`); continue; }
-    if (inst.featureType === 'SlideBundle') { pick(inst, 'Slides', 'undercuts formed by die slides'); continue; }
-    if (inst.featureType === 'Void') { pick(inst, 'As Cast', 'the undercut is cast, formed by a slide'); continue; }
+    if (n?.forming) {
+      pick(
+        inst,
+        input.notFormedOperation,
+        `not cast: ${n.forming.operation} forms it after casting`,
+      );
+      continue;
+    }
+    if (inst.featureType === 'SlideBundle') {
+      pick(inst, 'Slides', 'undercuts formed by die slides');
+      continue;
+    }
+    if (inst.featureType === 'Void') {
+      pick(inst, 'As Cast', 'the undercut is cast, formed by a slide');
+      continue;
+    }
     if (HOLES.has(inst.featureType)) {
       const a = inst.axis;
       const p = input.pullAxis;
-      if (!a || !p || p.length !== 3) { add(inst, null, 'hole or pull axis not measured: coring direction unknown'); continue; }
+      if (!a || !p || p.length !== 3) {
+        add(inst, null, 'hole or pull axis not measured: coring direction unknown');
+        continue;
+      }
       const dot = Math.abs(a[0] * p[0]! + a[1] * p[1]! + a[2] * p[2]!);
-      if (dot >= PARALLEL_DOT) pick(inst, 'As Cast', 'cored by a die pin along the pull direction');
+      if (dot >= PARALLEL_DOT)
+        pick(inst, 'As Cast', 'cored by a die pin along the pull direction');
       else {
-        const sideCores = [...ops].filter((o) => o !== 'As Cast' && o !== input.notFormedOperation);
-        add(inst, null, `hole across the pull direction needs a side core${sideCores.length ? ` (${sideCores.join(' or ')})` : ''}, not decided from geometry`);
+        const sideCores = [...ops].filter(
+          (o) => o !== 'As Cast' && o !== input.notFormedOperation,
+        );
+        add(
+          inst,
+          null,
+          `hole across the pull direction needs a side core${sideCores.length ? ` (${sideCores.join(' or ')})` : ''}, not decided from geometry`,
+        );
       }
       continue;
     }
-    if (ops.size === 1) { add(inst, [...ops][0]!, 'the only catalog operation for this feature'); continue; }
-    if (ops.has('As Cast')) { add(inst, 'As Cast', 'formed in the die cavity'); continue; }
+    if (ops.size === 1) {
+      add(inst, [...ops][0]!, 'the only catalog operation for this feature');
+      continue;
+    }
+    if (ops.has('As Cast')) {
+      add(inst, 'As Cast', 'formed in the die cavity');
+      continue;
+    }
     add(inst, null, `catalog offers ${[...ops].join(' / ')}; not decided`);
   }
   return [...groups.values()];

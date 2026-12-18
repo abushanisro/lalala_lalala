@@ -20,7 +20,7 @@ function generateSecureHex(length: number): string {
   const bytes = new Uint8Array(length / 2);
   crypto.getRandomValues(bytes);
   return Array.from(bytes)
-    .map(b => b.toString(16).padStart(2, '0'))
+    .map((b) => b.toString(16).padStart(2, '0'))
     .join('');
 }
 
@@ -32,7 +32,7 @@ function generateUUID(): string {
   bytes[8] = ((bytes[8] ?? 0) & 0x3f) | 0x80;
 
   const hex = Array.from(bytes)
-    .map(b => b.toString(16).padStart(2, '0'))
+    .map((b) => b.toString(16).padStart(2, '0'))
     .join('');
 
   return [
@@ -40,7 +40,7 @@ function generateUUID(): string {
     hex.slice(8, 12),
     hex.slice(12, 16),
     hex.slice(16, 20),
-    hex.slice(20, 32)
+    hex.slice(20, 32),
   ].join('-');
 }
 
@@ -63,7 +63,7 @@ export function createTraceContext(parentSpanId?: string): TraceContext {
     spanId: generateSecureHex(16),
     ...(parentSpanId !== undefined ? { parentSpanId } : {}),
     flags: '01',
-    traceState: `mithran=${Date.now()}`
+    traceState: `mithran=${Date.now()}`,
   };
 }
 
@@ -87,7 +87,7 @@ export function parseTraceparent(traceparent: string): TraceContext | null {
     traceId,
     spanId,
     parentSpanId: spanId,
-    flags
+    flags,
   };
 }
 
@@ -124,7 +124,7 @@ class CorrelationManager {
       requestId: generateRequestId(),
       ...(sessionId !== undefined ? { sessionId } : {}),
       ...(resolvedUserId !== undefined ? { userId: resolvedUserId } : {}),
-      trace
+      trace,
     };
 
     this.context = ctx;
@@ -143,7 +143,7 @@ class CorrelationManager {
     return {
       ...this.context,
       requestId: generateRequestId(),
-      trace: createChildSpan(this.context.trace)
+      trace: createChildSpan(this.context.trace),
     };
   }
 
@@ -153,12 +153,12 @@ class CorrelationManager {
     }
 
     return {
-      'traceparent': formatTraceparent(this.context.trace),
+      traceparent: formatTraceparent(this.context.trace),
       'x-correlation-id': this.context.correlationId,
       'x-request-id': this.context.requestId,
       ...(this.context.sessionId && { 'x-session-id': this.context.sessionId }),
       ...(this.context.userId && { 'x-user-id': this.context.userId }),
-      ...(this.context.trace.traceState && { 'tracestate': this.context.trace.traceState })
+      ...(this.context.trace.traceState && { tracestate: this.context.trace.traceState }),
     };
   }
 
@@ -174,7 +174,7 @@ class CorrelationManager {
       spanId: this.context.trace.spanId,
       parentSpanId: this.context.trace.parentSpanId,
       sessionId: this.context.sessionId,
-      userId: this.context.userId
+      userId: this.context.userId,
     };
   }
 
@@ -182,7 +182,7 @@ class CorrelationManager {
     let hash = 0;
     for (let i = 0; i < userId.length; i++) {
       const char = userId.charCodeAt(i);
-      hash = ((hash << 5) - hash) + char;
+      hash = (hash << 5) - hash + char;
       hash = hash & hash;
     }
     return `user_${Math.abs(hash).toString(16)}`;
@@ -190,7 +190,6 @@ class CorrelationManager {
 }
 
 export const correlationManager = new CorrelationManager();
-
 
 export function generateCorrelationContext(options?: {
   sessionId?: string;

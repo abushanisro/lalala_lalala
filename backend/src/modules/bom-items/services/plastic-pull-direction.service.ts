@@ -2,7 +2,12 @@ import { Injectable, NotFoundException } from '@nestjs/common';
 import { AuditService } from '../../../common/audit/audit.service';
 import { DatabaseService } from '../../../common/database/database.service';
 import { isMissingTable } from '../../../common/db/missing-table';
-import { AUTOMATIC_PULL_DIRECTION, pullDirectionView, type PullAxis, type PullDirectionView } from '../costing/plastic-molding/override/pull-direction';
+import {
+  AUTOMATIC_PULL_DIRECTION,
+  pullDirectionView,
+  type PullAxis,
+  type PullDirectionView,
+} from '../costing/plastic-molding/override/pull-direction';
 
 export interface PullDirectionRequest {
   bomItemId: string;
@@ -23,7 +28,11 @@ export class PlasticPullDirectionService {
     return this.view(bomItemId, token, item.file_3d_path);
   }
 
-  async set(input: PullDirectionRequest, axis: PullAxis, reason: string): Promise<PullDirectionView> {
+  async set(
+    input: PullDirectionRequest,
+    axis: PullAxis,
+    reason: string,
+  ): Promise<PullDirectionView> {
     const item = await this.readItem(input.bomItemId, input.token);
     const previous = await this.view(input.bomItemId, input.token, item.file_3d_path);
     const { error } = await this.admin().from('plastic_pull_directions').upsert(
@@ -52,7 +61,10 @@ export class PlasticPullDirectionService {
   async clear(input: PullDirectionRequest): Promise<PullDirectionView> {
     const item = await this.readItem(input.bomItemId, input.token);
     const previous = await this.view(input.bomItemId, input.token, item.file_3d_path);
-    const { error } = await this.admin().from('plastic_pull_directions').delete().eq('bom_item_id', input.bomItemId);
+    const { error } = await this.admin()
+      .from('plastic_pull_directions')
+      .delete()
+      .eq('bom_item_id', input.bomItemId);
     if (error) throw new Error(`Could not remove the pull direction: ${error.message}`);
     if (previous.declaredAxis) {
       await this.audit.recordBestEffort({
@@ -66,25 +78,43 @@ export class PlasticPullDirectionService {
     return AUTOMATIC_PULL_DIRECTION;
   }
 
-  private async view(bomItemId: string, token: string, currentPath: string | null): Promise<PullDirectionView> {
-    const { data, error } = await this.database.getUserClient(token)
+  private async view(
+    bomItemId: string,
+    token: string,
+    currentPath: string | null,
+  ): Promise<PullDirectionView> {
+    const { data, error } = await this.database
+      .getUserClient(token)
       .from('plastic_pull_directions')
       .select('axis, reason, set_by, set_at, source_path')
       .eq('bom_item_id', bomItemId)
       .maybeSingle();
     if (error && isMissingTable(error)) return AUTOMATIC_PULL_DIRECTION;
     if (error) throw new Error(`Could not read the pull direction: ${error.message}`);
-    return pullDirectionView(data as Parameters<typeof pullDirectionView>[0], currentPath);
+    return pullDirectionView(
+      data as Parameters<typeof pullDirectionView>[0],
+      currentPath,
+    );
   }
 
-  private async readItem(bomItemId: string, token: string): Promise<{ id: string; file_3d_path: string | null }> {
-    const { data, error } = await this.database.getUserClient(token).from('bom_items').select('id, file_3d_path').eq('id', bomItemId).maybeSingle();
+  private async readItem(
+    bomItemId: string,
+    token: string,
+  ): Promise<{ id: string; file_3d_path: string | null }> {
+    const { data, error } = await this.database
+      .getUserClient(token)
+      .from('bom_items')
+      .select('id, file_3d_path')
+      .eq('id', bomItemId)
+      .maybeSingle();
     if (error) throw new Error(`Could not read the BOM item: ${error.message}`);
     if (!data) throw new NotFoundException(`BOM item ${bomItemId} not found`);
     return data as { id: string; file_3d_path: string | null };
   }
 
   private admin() {
-    return this.database.getPrivilegedClient('plastic pull direction: store the override after an RLS check of the BOM item');
+    return this.database.getPrivilegedClient(
+      'plastic pull direction: store the override after an RLS check of the BOM item',
+    );
   }
 }

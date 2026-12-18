@@ -10,18 +10,35 @@ import {
   SECONDARY_PROCESSES,
   SECONDARY_SOURCE_VERSION,
   applyMachineOverrides,
-  computeSecondaryProcesses, firstArticleInspection,
+  computeSecondaryProcesses,
+  firstArticleInspection,
   type SecondaryMachine,
   type SecondaryPartFacts,
   type SecondaryProcessResult,
   type SecondaryReference,
 } from '../costing/secondary/secondary-process-engine';
 import { surfaceCalloutOf } from '../costing/surface/surface-callout';
-import { SURFACE_PROCESSES, SURFACE_TREATMENT_SOURCE_VERSION, computeSurfaceTreatments, matchSurfaceTreatmentCallout } from '../costing/surface/surface-treatment-engine';
-import { HEAT_TREATMENT_PROCESSES, HEAT_TREATMENT_SOURCE_VERSION, computeHeatTreatments, caseDepthFromCallout, matchHeatTreatmentCallout } from '../costing/heat/heat-treatment-engine';
 import {
-  CHEMICAL_MILLING_PROCESSES, CHEMICAL_MILLING_SOURCE_VERSION, CHEMICAL_MILLING_TABLES, CHEMICAL_MILLING_VARIABLES,
-  chemicalMillingCallout, computeChemicalMilling, type ChemMillPocket,
+  SURFACE_PROCESSES,
+  SURFACE_TREATMENT_SOURCE_VERSION,
+  computeSurfaceTreatments,
+  matchSurfaceTreatmentCallout,
+} from '../costing/surface/surface-treatment-engine';
+import {
+  HEAT_TREATMENT_PROCESSES,
+  HEAT_TREATMENT_SOURCE_VERSION,
+  computeHeatTreatments,
+  caseDepthFromCallout,
+  matchHeatTreatmentCallout,
+} from '../costing/heat/heat-treatment-engine';
+import {
+  CHEMICAL_MILLING_PROCESSES,
+  CHEMICAL_MILLING_SOURCE_VERSION,
+  CHEMICAL_MILLING_TABLES,
+  CHEMICAL_MILLING_VARIABLES,
+  chemicalMillingCallout,
+  computeChemicalMilling,
+  type ChemMillPocket,
 } from '../costing/chemical-milling/chemical-milling-engine';
 import { detectMaterialClass } from '../costing/machining/process/cost-machining-engine';
 import { cachedRead } from '../costing/shared/core/request-cache';
@@ -51,20 +68,32 @@ export interface SecondaryProcessesResponse {
 }
 
 const num = (v: unknown): number | null => {
-  const n = typeof v === 'number' ? v : typeof v === 'string' && v.trim() !== '' ? Number(v) : NaN;
+  const n =
+    typeof v === 'number'
+      ? v
+      : typeof v === 'string' && v.trim() !== ''
+        ? Number(v)
+        : NaN;
   return Number.isFinite(n) ? n : null;
 };
 
-export function partFeatures(fg: any, family: string): Array<{ id: string; feature_type: string; occurrences: unknown[] }> {
-  const items: any[] = family === 'plastic_molded' && Array.isArray(fg?.summary?.plasticFeatureGraph?.items)
-    ? fg.summary.plasticFeatureGraph.items
-    : (fg?.feature_graph_v2?.features ?? []);
+export function partFeatures(
+  fg: any,
+  family: string,
+): Array<{ id: string; feature_type: string; occurrences: unknown[] }> {
+  const items: any[] =
+    family === 'plastic_molded' && Array.isArray(fg?.summary?.plasticFeatureGraph?.items)
+      ? fg.summary.plasticFeatureGraph.items
+      : (fg?.feature_graph_v2?.features ?? []);
   return items
     .filter((f: any) => f?.id && f?.feature_type && Array.isArray(f?.occurrences))
     .map((f: any) => {
-      const aggregate = family === 'plastic_molded' && typeof f.id === 'string' && f.id.endsWith('-all');
+      const aggregate =
+        family === 'plastic_molded' && typeof f.id === 'string' && f.id.endsWith('-all');
       if (!aggregate) return f;
-      const faces: unknown[] = f.occurrences.flatMap((o: any) => (Array.isArray(o?.face_ids) ? o.face_ids : []));
+      const faces: unknown[] = f.occurrences.flatMap((o: any) =>
+        Array.isArray(o?.face_ids) ? o.face_ids : [],
+      );
       return { ...f, occurrences: faces.map((face) => ({ face_ids: [face] })) };
     });
 }
@@ -94,9 +123,15 @@ export class SecondaryProcessService {
     const variables = new Map<string, string>();
     const lookups = new Map<string, Array<Record<string, unknown>>>();
     const defaultMachine = new Map<string, string>();
-    for (const r of data as Array<{ category: string; key: string; value: string | null; raw: any }>) {
+    for (const r of data as Array<{
+      category: string;
+      key: string;
+      value: string | null;
+      raw: any;
+    }>) {
       if (r.category === 'variable' && r.value != null) variables.set(r.key, r.value);
-      else if (r.category === 'lookup_table' && Array.isArray(r.raw?.rows)) lookups.set(r.key, r.raw.rows);
+      else if (r.category === 'lookup_table' && Array.isArray(r.raw?.rows))
+        lookups.set(r.key, r.raw.rows);
       else if (r.category === 'process' && r.value) defaultMachine.set(r.key, r.value);
     }
     const ref = { variables, lookups, defaultMachine };
@@ -108,7 +143,11 @@ export class SecondaryProcessService {
     const key = `chem:${CHEMICAL_MILLING_SOURCE_VERSION}`;
     const cached = this.references.get(key);
     if (cached) return cached;
-    const keys = [...CHEMICAL_MILLING_VARIABLES, ...CHEMICAL_MILLING_TABLES, ...CHEMICAL_MILLING_PROCESSES.map((p) => p.process)];
+    const keys = [
+      ...CHEMICAL_MILLING_VARIABLES,
+      ...CHEMICAL_MILLING_TABLES,
+      ...CHEMICAL_MILLING_PROCESSES.map((p) => p.process),
+    ];
     const { data, error } = await this.database
       .getPrivilegedClient('reference-data: machining_reference_data, public-read')
       .from('machining_reference_data')
@@ -120,10 +159,19 @@ export class SecondaryProcessService {
     const variables = new Map<string, string>();
     const lookups = new Map<string, Array<Record<string, unknown>>>();
     const defaultMachine = new Map<string, string>();
-    for (const r of data as Array<{ category: string; key: string; value: string | null; raw: any }>) {
+    for (const r of data as Array<{
+      category: string;
+      key: string;
+      value: string | null;
+      raw: any;
+    }>) {
       if (r.category === 'variable' && r.value != null) variables.set(r.key, r.value);
       else if (r.category === 'lookup_table') {
-        const rows = Array.isArray(r.raw) ? r.raw : Array.isArray(r.raw?.rows) ? r.raw.rows : null;
+        const rows = Array.isArray(r.raw)
+          ? r.raw
+          : Array.isArray(r.raw?.rows)
+            ? r.raw.rows
+            : null;
         if (rows) lookups.set(r.key, rows);
       } else if (r.category === 'process' && r.value) defaultMachine.set(r.key, r.value);
     }
@@ -133,30 +181,54 @@ export class SecondaryProcessService {
   }
 
   private chemicalMillingPockets(fg: any): ChemMillPocket[] {
-    const features = Array.isArray(fg?.machining_features?.features) ? fg.machining_features.features : [];
+    const features = Array.isArray(fg?.machining_features?.features)
+      ? fg.machining_features.features
+      : [];
     const groups = new Map<string, ChemMillPocket>();
     for (const f of features) {
       if (f?.type !== 'PocketV2') continue;
-      const l = num(f.params?.length_mm), w = num(f.params?.width_mm), d = num(f.params?.depth_mm);
+      const l = num(f.params?.length_mm),
+        w = num(f.params?.width_mm),
+        d = num(f.params?.depth_mm);
       if (!(l! > 0) || !(w! > 0) || !(d! > 0)) continue;
       const k = `${l}x${w}x${d}`;
-      const g = groups.get(k) ?? { id: String(f.id ?? k), lengthMm: l!, widthMm: w!, depthMm: d!, count: 0 };
+      const g = groups.get(k) ?? {
+        id: String(f.id ?? k),
+        lengthMm: l!,
+        widthMm: w!,
+        depthMm: d!,
+        count: 0,
+      };
       g.count += 1;
       groups.set(k, g);
     }
     return [...groups.values()];
   }
 
-  private async loadMachines(location: string, classes: string[], accessToken: string): Promise<SecondaryMachine[]> {
-    const { data, error } = await cachedRead(`mhr:secondary:${location}:${[...classes].sort().join(',')}`, async () =>
-      await this.database
-        .getClient(accessToken)
-        .from('mhr_records')
-        .select('id, machine_name, machine_class, mhr_usd_per_hour, usd_lhr_total, operators, labor_time_standard, setup_time_hr, good_part_yield, max_x_mm, max_y_mm, max_z_mm, max_length_mm, max_workpiece_weight_kg, specs')
-        .eq('location', location)
-        .in('machine_class', classes));
+  private async loadMachines(
+    location: string,
+    classes: string[],
+    accessToken: string,
+  ): Promise<SecondaryMachine[]> {
+    const { data, error } = await cachedRead(
+      `mhr:secondary:${location}:${[...classes].sort().join(',')}`,
+      async () =>
+        await this.database
+          .getClient(accessToken)
+          .from('mhr_records')
+          .select(
+            'id, machine_name, machine_class, mhr_usd_per_hour, usd_lhr_total, operators, labor_time_standard, setup_time_hr, good_part_yield, max_x_mm, max_y_mm, max_z_mm, max_length_mm, max_workpiece_weight_kg, specs',
+          )
+          .eq('location', location)
+          .in('machine_class', classes),
+    );
     if (error || !data) return [];
-    const engineRates = await this.engineRates((data as any[]).filter((r) => num(r.mhr_usd_per_hour) == null).map((r) => r.id as string), accessToken);
+    const engineRates = await this.engineRates(
+      (data as any[])
+        .filter((r) => num(r.mhr_usd_per_hour) == null)
+        .map((r) => r.id as string),
+      accessToken,
+    );
     return (data as any[])
       .map((r): SecondaryMachine | null => {
         const engine = engineRates.get(r.id);
@@ -165,25 +237,49 @@ export class SecondaryProcessService {
         const operators = num(r.operators);
         const laborTimeStandard = num(r.labor_time_standard);
         const setupHr = num(r.setup_time_hr);
-        if (mhr == null || lhr == null || operators == null || laborTimeStandard == null || setupHr == null) return null;
+        if (
+          mhr == null ||
+          lhr == null ||
+          operators == null ||
+          laborTimeStandard == null ||
+          setupHr == null
+        )
+          return null;
         return {
-          id: r.id, name: r.machine_name, machineClass: r.machine_class,
-          mhrUsd: mhr, lhrUsd: lhr, operators,
-          laborTimeStandard, setupHr,
+          id: r.id,
+          name: r.machine_name,
+          machineClass: r.machine_class,
+          mhrUsd: mhr,
+          lhrUsd: lhr,
+          operators,
+          laborTimeStandard,
+          setupHr,
           goodPartYield: num(r.good_part_yield) ?? 0,
-          maxXmm: num(r.max_x_mm), maxYmm: num(r.max_y_mm), maxZmm: num(r.max_z_mm),
-          maxLengthMm: num(r.max_length_mm), maxWorkpieceKg: num(r.max_workpiece_weight_kg),
+          maxXmm: num(r.max_x_mm),
+          maxYmm: num(r.max_y_mm),
+          maxZmm: num(r.max_z_mm),
+          maxLengthMm: num(r.max_length_mm),
+          maxWorkpieceKg: num(r.max_workpiece_weight_kg),
           specs: (r.specs ?? {}) as Record<string, unknown>,
-          ...(num(r.mhr_usd_per_hour) == null && engine ? { engineRateDefaults: engine.assumedDefaults } : {}),
+          ...(num(r.mhr_usd_per_hour) == null && engine
+            ? { engineRateDefaults: engine.assumedDefaults }
+            : {}),
         };
       })
       .filter((m): m is SecondaryMachine => m != null);
   }
 
-  private async engineRates(ids: string[], accessToken: string): Promise<Map<string, { ratePerHr: number; assumedDefaults: string[] }>> {
+  private async engineRates(
+    ids: string[],
+    accessToken: string,
+  ): Promise<Map<string, { ratePerHr: number; assumedDefaults: string[] }>> {
     const rates = new Map<string, { ratePerHr: number; assumedDefaults: string[] }>();
     if (ids.length === 0 || !this.mhr) return rates;
-    const { data } = await this.database.getClient(accessToken).from('mhr_records').select('*').in('id', ids);
+    const { data } = await this.database
+      .getClient(accessToken)
+      .from('mhr_records')
+      .select('*')
+      .in('id', ids);
     for (const row of (data ?? []) as Array<Record<string, any>>) {
       try {
         const rate = this.mhr.engineHourRate(row);
@@ -195,7 +291,9 @@ export class SecondaryProcessService {
     return rates;
   }
 
-  async surfaceTreatmentForCallout(input: Parameters<SecondaryProcessService['compute']>[0] & { callout: string }): Promise<{ process: string | null; line: SecondaryProcessLine | null }> {
+  async surfaceTreatmentForCallout(
+    input: Parameters<SecondaryProcessService['compute']>[0] & { callout: string },
+  ): Promise<{ process: string | null; line: SecondaryProcessLine | null }> {
     const process = matchSurfaceTreatmentCallout(input.callout);
     if (!process) return { process: null, line: null };
     const all = await this.compute(input);
@@ -206,8 +304,11 @@ export class SecondaryProcessService {
     item: {
       materialGrade?: string | null;
       material?: string | null;
-      maxLength?: number | null; maxWidth?: number | null; maxHeight?: number | null;
-      surfaceArea?: number | null; weight?: number | null;
+      maxLength?: number | null;
+      maxWidth?: number | null;
+      maxHeight?: number | null;
+      surfaceArea?: number | null;
+      weight?: number | null;
       sheetThicknessMm?: number | null;
       volume?: number | null;
       heatTreatment?: string | null;
@@ -225,17 +326,56 @@ export class SecondaryProcessService {
     const overrides = input.machineOverrides ?? new Map<string, string>();
     const dataWarnings: string[] = [];
     const ref = await this.loadReference(SECONDARY_SOURCE_VERSION);
-    if (!ref) dataWarnings.push('Secondary process reference data is not staged: run migration 817.');
+    if (!ref)
+      dataWarnings.push(
+        'Secondary process reference data is not staged: run migration 817.',
+      );
     const surfaceRef = await this.loadReference(SURFACE_TREATMENT_SOURCE_VERSION);
-    if (!surfaceRef) dataWarnings.push('Surface treatment reference data is not staged: run migration 819.');
-    const machines = applyMachineOverrides(await this.loadMachines(location, SECONDARY_PROCESSES.map((p) => p.machineClass), accessToken), overrides);
-    if (machines.length === 0) dataWarnings.push(`No secondary process machines on file for ${location} (migrations 806/818 seed USA only).`);
-    const surfaceMachines = applyMachineOverrides(await this.loadMachines(location, SURFACE_PROCESSES.map((p) => p.machineClass), accessToken), overrides);
-    if (surfaceMachines.length === 0) dataWarnings.push(`No surface treatment machines on file for ${location} (migration 820 seeds the USA, 1191 India).`);
+    if (!surfaceRef)
+      dataWarnings.push(
+        'Surface treatment reference data is not staged: run migration 819.',
+      );
+    const machines = applyMachineOverrides(
+      await this.loadMachines(
+        location,
+        SECONDARY_PROCESSES.map((p) => p.machineClass),
+        accessToken,
+      ),
+      overrides,
+    );
+    if (machines.length === 0)
+      dataWarnings.push(
+        `No secondary process machines on file for ${location} (migrations 806/818 seed USA only).`,
+      );
+    const surfaceMachines = applyMachineOverrides(
+      await this.loadMachines(
+        location,
+        SURFACE_PROCESSES.map((p) => p.machineClass),
+        accessToken,
+      ),
+      overrides,
+    );
+    if (surfaceMachines.length === 0)
+      dataWarnings.push(
+        `No surface treatment machines on file for ${location} (migration 820 seeds the USA, 1191 India).`,
+      );
     const heatRef = await this.loadReference(HEAT_TREATMENT_SOURCE_VERSION);
-    if (!heatRef) dataWarnings.push('Heat treatment reference data is not staged: run migration 823.');
-    const heatMachines = applyMachineOverrides(await this.loadMachines(location, HEAT_TREATMENT_PROCESSES.map((p) => p.machineClass), accessToken), overrides);
-    if (heatMachines.length === 0) dataWarnings.push(`No heat treatment machines on file for ${location} (migration 826 seeds the USA, 1191 India).`);
+    if (!heatRef)
+      dataWarnings.push(
+        'Heat treatment reference data is not staged: run migration 823.',
+      );
+    const heatMachines = applyMachineOverrides(
+      await this.loadMachines(
+        location,
+        HEAT_TREATMENT_PROCESSES.map((p) => p.machineClass),
+        accessToken,
+      ),
+      overrides,
+    );
+    if (heatMachines.length === 0)
+      dataWarnings.push(
+        `No heat treatment machines on file for ${location} (migration 826 seeds the USA, 1191 India).`,
+      );
 
     const fg = item.featureGraph ?? {};
     const family: string = fg?.classification?.family ?? 'unknown';
@@ -244,8 +384,12 @@ export class SecondaryProcessService {
       ? await this.materials.resolveCutCode(accessToken, grade, family)
       : { cutCode: null, materialType: null, materialClass: null };
     const dims = [item.maxLength, item.maxWidth, item.maxHeight].map((v) => num(v));
-    const wall = num(fg?.summary?.wallThicknessNominalMm) ?? num(fg?.summary?.castingWallNominalMm)
-      ?? (family === 'sheet_metal' ? num(item.sheetThicknessMm ?? fg?.summary?.sheetThicknessMm) : null);
+    const wall =
+      num(fg?.summary?.wallThicknessNominalMm) ??
+      num(fg?.summary?.castingWallNominalMm) ??
+      (family === 'sheet_metal'
+        ? num(item.sheetThicknessMm ?? fg?.summary?.sheetThicknessMm)
+        : null);
 
     const { currency } = getCurrencyForLocation(location);
     const fx = await this.exchangeRates.getSnapshot(accessToken, input.organizationId);
@@ -253,7 +397,9 @@ export class SecondaryProcessService {
 
     const part: SecondaryPartFacts = {
       localCurrency: { code: currency, perUsd: usdToLocal },
-      bboxMm: dims.every((d) => d != null && d > 0) ? { length: dims[0]!, width: dims[1]!, height: dims[2]! } : null,
+      bboxMm: dims.every((d) => d != null && d > 0)
+        ? { length: dims[0]!, width: dims[1]!, height: dims[2]! }
+        : null,
       surfaceAreaMm2: num(item.surfaceArea),
       weightKg: num(item.weight) && num(item.weight)! > 0 ? num(item.weight) : null,
       wallThicknessMm: wall,
@@ -264,36 +410,92 @@ export class SecondaryProcessService {
       surfaceCallout: surfaceCalloutOf(item),
       features: partFeatures(fg, family),
       holeCount: num(fg?.summary?.holeCount),
-      holeDiametersMm: Array.isArray(fg?.summary?.holeDiameters) ? (fg.summary.holeDiameters as unknown[]).map((d) => num(d)).filter((d): d is number => d != null && d > 0) : null,
+      holeDiametersMm: Array.isArray(fg?.summary?.holeDiameters)
+        ? (fg.summary.holeDiameters as unknown[])
+            .map((d) => num(d))
+            .filter((d): d is number => d != null && d > 0)
+        : null,
       batchSize,
     };
 
-    const unstaged = (list: ReadonlyArray<{ process: string; machineClass: string }>, migration: string): SecondaryProcessResult[] =>
+    const unstaged = (
+      list: ReadonlyArray<{ process: string; machineClass: string }>,
+      migration: string,
+    ): SecondaryProcessResult[] =>
       list.map((p) => ({
-        ...p, status: 'gap' as const, reason: `Reference data not staged (migration ${migration}).`, machine: null,
-        cycleTimeSec: null, setupMin: null, materialUsdPerPart: 0, costPerPartUsd: null,
-        highlight: 'none' as const, featureIds: [], trace: [], warnings: [],
+        ...p,
+        status: 'gap' as const,
+        reason: `Reference data not staged (migration ${migration}).`,
+        machine: null,
+        cycleTimeSec: null,
+        setupMin: null,
+        materialUsdPerPart: 0,
+        costPerPartUsd: null,
+        highlight: 'none' as const,
+        featureIds: [],
+        trace: [],
+        warnings: [],
       }));
-    const results = ref ? computeSecondaryProcesses(part, ref, machines) : unstaged(SECONDARY_PROCESSES, '817');
-    const surfaceResults = surfaceRef ? computeSurfaceTreatments(part, surfaceRef, surfaceMachines) : unstaged(SURFACE_PROCESSES, '819');
-    const heatFacts = { ...part, caseDepthMm: caseDepthFromCallout(item.heatTreatment), volumeMm3: num(item.volume) };
-    const heatResults = heatRef ? computeHeatTreatments(heatFacts, heatRef, heatMachines, await this.calculatorCatalog.loadHeatTreatmentCalculators(accessToken)) : unstaged(HEAT_TREATMENT_PROCESSES, '823');
+    const results = ref
+      ? computeSecondaryProcesses(part, ref, machines)
+      : unstaged(SECONDARY_PROCESSES, '817');
+    const surfaceResults = surfaceRef
+      ? computeSurfaceTreatments(part, surfaceRef, surfaceMachines)
+      : unstaged(SURFACE_PROCESSES, '819');
+    const heatFacts = {
+      ...part,
+      caseDepthMm: caseDepthFromCallout(item.heatTreatment),
+      volumeMm3: num(item.volume),
+    };
+    const heatResults = heatRef
+      ? computeHeatTreatments(
+          heatFacts,
+          heatRef,
+          heatMachines,
+          await this.calculatorCatalog.loadHeatTreatmentCalculators(accessToken),
+        )
+      : unstaged(HEAT_TREATMENT_PROCESSES, '823');
 
     const chemCallout = chemicalMillingCallout(item.drawingIntelligence);
     let chemResults: SecondaryProcessResult[];
     if (!chemCallout) {
-      chemResults = computeChemicalMilling({ ...part, materialClass: detectMaterialClass(grade), pockets: [] }, null, { variables: new Map(), lookups: new Map(), defaultMachine: new Map() }, []);
+      chemResults = computeChemicalMilling(
+        { ...part, materialClass: detectMaterialClass(grade), pockets: [] },
+        null,
+        { variables: new Map(), lookups: new Map(), defaultMachine: new Map() },
+        [],
+      );
     } else {
       const chemRef = await this.loadChemicalMillingReference();
-      if (!chemRef) dataWarnings.push('Chemical milling reference data is not staged (migrations 639 / 743 / 748).');
-      const chemMachines = await this.loadMachines(location, CHEMICAL_MILLING_PROCESSES.map((p) => p.machineClass), accessToken);
-      if (chemMachines.length === 0) dataWarnings.push(`No chemical milling machines on file for ${location} (migrations 738 / 838).`);
+      if (!chemRef)
+        dataWarnings.push(
+          'Chemical milling reference data is not staged (migrations 639 / 743 / 748).',
+        );
+      const chemMachines = await this.loadMachines(
+        location,
+        CHEMICAL_MILLING_PROCESSES.map((p) => p.machineClass),
+        accessToken,
+      );
+      if (chemMachines.length === 0)
+        dataWarnings.push(
+          `No chemical milling machines on file for ${location} (migrations 738 / 838).`,
+        );
       chemResults = chemRef
-        ? computeChemicalMilling({ ...part, materialClass: detectMaterialClass(grade), pockets: this.chemicalMillingPockets(fg) }, chemCallout, chemRef, chemMachines)
+        ? computeChemicalMilling(
+            {
+              ...part,
+              materialClass: detectMaterialClass(grade),
+              pockets: this.chemicalMillingPockets(fg),
+            },
+            chemCallout,
+            chemRef,
+            chemMachines,
+          )
         : unstaged(CHEMICAL_MILLING_PROCESSES, '639 / 743 / 748');
     }
 
-    const toLocal = (v: number | null | undefined) => (v == null ? null : Number((v * usdToLocal).toFixed(4)));
+    const toLocal = (v: number | null | undefined) =>
+      v == null ? null : Number((v * usdToLocal).toFixed(4));
 
     const withLocal = (r: SecondaryProcessResult): SecondaryProcessLine => ({
       ...r,

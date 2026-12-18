@@ -2,7 +2,10 @@ import { RequestMethod, type INestApplication, VersioningType } from '@nestjs/co
 
 export function configureApiPrefix(app: INestApplication): void {
   app.setGlobalPrefix('api', {
-    exclude: [{ path: '/', method: RequestMethod.GET }, { path: 'ping', method: RequestMethod.GET }],
+    exclude: [
+      { path: '/', method: RequestMethod.GET },
+      { path: 'ping', method: RequestMethod.GET },
+    ],
   });
   app.enableVersioning({ type: VersioningType.URI, defaultVersion: '1' });
 }

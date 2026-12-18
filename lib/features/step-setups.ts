@@ -5,7 +5,11 @@ interface LineLike {
   actsOnWholePart?: boolean;
 }
 
-interface MachineSetups { machineClass: string; label: string; setups: number }
+interface MachineSetups {
+  machineClass: string;
+  label: string;
+  setups: number;
+}
 
 export interface StepSetups {
   text: string;
@@ -14,7 +18,10 @@ export interface StepSetups {
 
 const count = (n: number): string => `${String(n)} setup${n === 1 ? '' : 's'}`;
 
-export function stepSetups(line: LineLike | null | undefined, machines: readonly MachineSetups[] | null | undefined): StepSetups | null {
+export function stepSetups(
+  line: LineLike | null | undefined,
+  machines: readonly MachineSetups[] | null | undefined,
+): StepSetups | null {
   if (!line) return null;
   if (line.setups && Number.isFinite(line.setups.count) && line.setups.count > 0) {
     return { text: count(line.setups.count), why: line.setups.basis };

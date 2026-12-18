@@ -77,17 +77,17 @@ export const REMARK_STATUS_COLORS: Record<RemarkStatus, string> = {
   [RemarkStatus.CLOSED]: 'bg-gray-100 text-gray-800 border-gray-200',
 };
 
-export const REMARK_TYPE_OPTIONS = Object.values(RemarkType).map(type => ({
+export const REMARK_TYPE_OPTIONS = Object.values(RemarkType).map((type) => ({
   value: type,
   label: REMARK_TYPE_LABELS[type],
 }));
 
-export const REMARK_PRIORITY_OPTIONS = Object.values(RemarkPriority).map(priority => ({
+export const REMARK_PRIORITY_OPTIONS = Object.values(RemarkPriority).map((priority) => ({
   value: priority,
   label: REMARK_PRIORITY_LABELS[priority],
 }));
 
-export const REMARK_SCOPE_OPTIONS = Object.values(RemarkScope).map(scope => ({
+export const REMARK_SCOPE_OPTIONS = Object.values(RemarkScope).map((scope) => ({
   value: scope,
   label: REMARK_SCOPE_LABELS[scope],
 }));

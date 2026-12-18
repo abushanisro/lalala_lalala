@@ -24,7 +24,11 @@ const FILE = path.resolve(__dirname, '../../openapi/openapi.json');
 function sorted(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(sorted);
   if (value && typeof value === 'object') {
-    return Object.fromEntries(Object.entries(value).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([k, v]) => [k, sorted(v)]));
+    return Object.fromEntries(
+      Object.entries(value)
+        .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+        .map(([k, v]) => [k, sorted(v)]),
+    );
   }
   return value;
 }
@@ -40,7 +44,9 @@ async function main(): Promise<void> {
   if (process.argv.includes('--check')) {
     const committed = fs.existsSync(FILE) ? fs.readFileSync(FILE, 'utf8') : '';
     if (committed !== generated) {
-      console.error('openapi/openapi.json is out of date with the code.\nRegenerate it and commit it with your change:\n  cd backend && npm run openapi');
+      console.error(
+        'openapi/openapi.json is out of date with the code.\nRegenerate it and commit it with your change:\n  cd backend && npm run openapi',
+      );
       process.exit(1);
     }
     console.log('openapi/openapi.json is up to date');
@@ -51,4 +57,10 @@ async function main(): Promise<void> {
   console.log(`wrote ${path.relative(process.cwd(), FILE)}`);
 }
 
-main().then(() => process.exit(0), (err) => { console.error(err); process.exit(1); });
+main().then(
+  () => process.exit(0),
+  (err) => {
+    console.error(err);
+    process.exit(1);
+  },
+);

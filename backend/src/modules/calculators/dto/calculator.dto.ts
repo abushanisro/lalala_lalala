@@ -142,7 +142,7 @@ export class CreateFieldDto {
   fieldGroup?: string;
 }
 
-export class UpdateFieldDto extends CreateFieldDto { }
+export class UpdateFieldDto extends CreateFieldDto {}
 
 export class CreateFormulaDto {
   @ApiProperty()
@@ -380,17 +380,26 @@ export class QueryCalculatorDto {
   @Type(() => Number)
   limit?: number;
 
-  @ApiPropertyOptional({ description: 'Calculators only, without their fields and formulas (a list to pick from, a fraction of the size)' })
+  @ApiPropertyOptional({
+    description:
+      'Calculators only, without their fields and formulas (a list to pick from, a fraction of the size)',
+  })
   @IsOptionalBoolean()
   summary?: boolean;
 }
 
 export class SheetMetalLookupDto {
-  @ApiProperty({ description: 'Table name: stroke_rate | handling_time | tool_setup | manual_stroke | laser_cut | waterjet_cut | sampling_plan' })
+  @ApiProperty({
+    description:
+      'Table name: stroke_rate | handling_time | tool_setup | manual_stroke | laser_cut | waterjet_cut | sampling_plan',
+  })
   @IsString()
   tableName: string;
 
-  @ApiProperty({ description: 'Key-value params used to match rows (e.g. { tonnage: 100, complexity: "simple" })' })
+  @ApiProperty({
+    description:
+      'Key-value params used to match rows (e.g. { tonnage: 100, complexity: "simple" })',
+  })
   @IsObject()
   params: Record<string, any>;
 }
@@ -410,4 +419,3 @@ export class ExecuteCalculatorDto {
   @IsOptional()
   itemId?: string;
 }
-

@@ -2,7 +2,10 @@ import * as dotenv from 'dotenv';
 import * as path from 'node:path';
 import { apiDocsEnabled, dotenvOverride } from './common/runtime-flags';
 
-dotenv.config({ path: path.resolve(__dirname, '..', '..', '.env'), override: dotenvOverride(process.env) });
+dotenv.config({
+  path: path.resolve(__dirname, '..', '..', '.env'),
+  override: dotenvOverride(process.env),
+});
 
 import { startTelemetry, flushOnTermination } from './telemetry/start';
 const telemetry = startTelemetry();
@@ -37,11 +40,16 @@ import { trustProxySetting } from './common/client-ip';
 
 async function bootstrap() {
   startErrorLogCleanup();
-  const logLevels: LogLevel[] = process.env.LOG_LEVEL === 'debug' ? ['log', 'warn', 'error', 'debug'] : ['log', 'warn', 'error'];
+  const logLevels: LogLevel[] =
+    process.env.LOG_LEVEL === 'debug'
+      ? ['log', 'warn', 'error', 'debug']
+      : ['log', 'warn', 'error'];
   const app = await NestFactory.create<NestExpressApplication>(AppModule, {
     bufferLogs: true,
     bodyParser: false,
-    logger: telemetry ? new CorrelatedConsoleLogger({ logLevels }) : new FileErrorConsoleLogger({ logLevels }),
+    logger: telemetry
+      ? new CorrelatedConsoleLogger({ logLevels })
+      : new FileErrorConsoleLogger({ logLevels }),
   });
 
   const configService = app.get(ConfigService);
@@ -57,7 +65,6 @@ async function bootstrap() {
 
   applyServerLimits(app.getHttpServer(), RESOURCE_LIMITS.http);
   app.set('trust proxy', trustProxySetting(process.env.TRUST_PROXY));
-
 
   app.use(
     helmet({
@@ -86,7 +93,10 @@ async function bootstrap() {
   );
 
   app.enableCors({
-    origin: (requestOrigin: string | undefined, callback: (err: Error | null, allow?: boolean) => void) => {
+    origin: (
+      requestOrigin: string | undefined,
+      callback: (err: Error | null, allow?: boolean) => void,
+    ) => {
       callback(
         null,
         isAllowedCorsOrigin(requestOrigin, {
@@ -114,7 +124,13 @@ async function bootstrap() {
       'Idempotency-Key',
       'idempotency-key',
       ...(app.get(DatabaseService).isDevAuthBypassEnabled()
-        ? ['x-auth-bypass', 'x-mock-user', 'x-dev-mode', 'x-mock-user-id', 'x-mock-user-email']
+        ? [
+            'x-auth-bypass',
+            'x-mock-user',
+            'x-dev-mode',
+            'x-mock-user-id',
+            'x-mock-user-email',
+          ]
         : []),
     ],
     exposedHeaders: ['X-Request-ID', 'X-Correlation-ID'],
@@ -147,12 +163,17 @@ async function bootstrap() {
   }
 
   const configuredPort = process.env.BACKEND_PORT ?? process.env.PORT;
-  const port = configuredPort ? parseInt(configuredPort, 10) : configService.get<number>('PORT', 4000);
+  const port = configuredPort
+    ? parseInt(configuredPort, 10)
+    : configService.get<number>('PORT', 4000);
   await app.listen(port, '0.0.0.0');
 
   const baseUrl = `http://0.0.0.0:${port}`;
 
-  logger.log(`Environment: ${configService.get<string>('APP_ENV', 'local')} | ${backends((name) => configService.get<string>(name))}`, 'Bootstrap');
+  logger.log(
+    `Environment: ${configService.get<string>('APP_ENV', 'local')} | ${backends((name) => configService.get<string>(name))}`,
+    'Bootstrap',
+  );
   logger.log(`API Gateway running on: ${baseUrl}`, 'Bootstrap');
   if (docs) logger.log(`API Documentation: ${baseUrl}/docs`, 'Bootstrap');
 }

@@ -30,14 +30,15 @@ interface ProductionAlert {
 
 @Injectable()
 export class ProductionMaterialTrackingService {
-  constructor(private readonly databaseService: DatabaseService) { }
+  constructor(private readonly databaseService: DatabaseService) {}
 
   async initializeProductionLotMaterials(lotId: string, userId: string): Promise<any[]> {
     const database = this.databaseService.getUserClient();
 
     const { data: lotData } = await database
       .from('production_lots')
-      .select(`
+      .select(
+        `
         id,
         production_quantity,
         bom_id,
@@ -46,7 +47,8 @@ export class ProductionMaterialTrackingService {
           bom_item_id,
           bom_item:bom_items(*)
         )
-      `)
+      `,
+      )
       .eq('id', lotId)
       .eq('boms.user_id', userId)
       .single();
@@ -56,7 +58,7 @@ export class ProductionMaterialTrackingService {
     }
 
     let bomItems = [];
-    
+
     if (lotData.selected_bom_items && lotData.selected_bom_items.length > 0) {
       bomItems = lotData.selected_bom_items.map((item: any) => item.bom_item);
     } else {
@@ -71,7 +73,7 @@ export class ProductionMaterialTrackingService {
       return [];
     }
 
-    const materialInserts = bomItems.map(item => ({
+    const materialInserts = bomItems.map((item) => ({
       production_lot_id: lotId,
       bom_item_id: item.id,
       required_quantity: item.quantity * lotData.production_quantity,
@@ -84,8 +86,7 @@ export class ProductionMaterialTrackingService {
 
     const { data: materials, error } = await database
       .from('production_lot_materials')
-      .upsert(materialInserts, { onConflict: 'production_lot_id,bom_item_id' })
-      .select(`
+      .upsert(materialInserts, { onConflict: 'production_lot_id,bom_item_id' }).select(`
         *,
         bom_items!inner(
           id,
@@ -115,7 +116,8 @@ export class ProductionMaterialTrackingService {
 
     let query = database
       .from('production_lot_materials')
-      .select(`
+      .select(
+        `
         *,
         bom_items!inner(
           id,
@@ -132,11 +134,12 @@ export class ProductionMaterialTrackingService {
           name,
           company_email
         )
-      `)
+      `,
+      )
       .eq('production_lot_id', lotId);
 
     if (selectedBomItems && selectedBomItems.length > 0) {
-      const selectedBomItemIds = selectedBomItems.map(item => item.bom_item_id);
+      const selectedBomItemIds = selectedBomItems.map((item) => item.bom_item_id);
       query = query.in('bom_item_id', selectedBomItemIds);
     }
 
@@ -161,7 +164,7 @@ export class ProductionMaterialTrackingService {
           processImpact: await this.getAffectedProcesses(lotId, material.bom_item_id),
           alerts: await this.getMaterialAlerts(material.id),
         };
-      })
+      }),
     );
 
     return materialsWithHistory;
@@ -176,12 +179,14 @@ export class ProductionMaterialTrackingService {
 
     const { data: material } = await database
       .from('production_lot_materials')
-      .select(`
+      .select(
+        `
         *,
         production_lots!inner(
           boms!inner(user_id)
         )
-      `)
+      `,
+      )
       .eq('id', materialId)
       .eq('production_lots.boms.user_id', userId)
       .single();
@@ -207,7 +212,6 @@ export class ProductionMaterialTrackingService {
     return updatedMaterial;
   }
 
-
   async getProductionMonitoringData(lotId: string, userId: string): Promise<any> {
     const database = this.databaseService.getUserClient();
 
@@ -215,7 +219,8 @@ export class ProductionMaterialTrackingService {
 
     const { data: processes } = await database
       .from('production_processes')
-      .select(`
+      .select(
+        `
         *,
         process_subtasks(
           id,
@@ -224,14 +229,21 @@ export class ProductionMaterialTrackingService {
           estimated_duration_hours,
           actual_duration_hours
         )
-      `)
+      `,
+      )
       .eq('production_lot_id', lotId)
       .order('process_sequence');
 
     const processesWithMaterialReadiness = await Promise.all(
       (processes || []).map(async (process) => {
-        const materialReadiness = await this.calculateProcessMaterialReadiness(lotId, process.id);
-        const requiredMaterials = await this.getProcessRequiredMaterials(lotId, process.id);
+        const materialReadiness = await this.calculateProcessMaterialReadiness(
+          lotId,
+          process.id,
+        );
+        const requiredMaterials = await this.getProcessRequiredMaterials(
+          lotId,
+          process.id,
+        );
 
         return {
           ...process,
@@ -239,7 +251,7 @@ export class ProductionMaterialTrackingService {
           requiredMaterials,
           bottlenecks: await this.getProcessBottlenecks(process.id),
         };
-      })
+      }),
     );
 
     const overallMetrics = await this.calculateOverallMetrics(lotId);
@@ -255,18 +267,12 @@ export class ProductionMaterialTrackingService {
   }
 
   async getIntegratedDashboardData(lotId: string, userId: string): Promise<any> {
-    const [
-      lotData,
-      materials,
-      processes,
-      alerts,
-      metrics
-    ] = await Promise.all([
+    const [lotData, materials, processes, alerts, metrics] = await Promise.all([
       this.getProductionLotDetails(lotId, userId),
       this.getProductionLotMaterials(lotId, userId),
       this.getProductionProcesses(lotId, userId),
       this.getProductionAlerts(lotId, userId),
-      this.getProductionMetrics(lotId, userId)
+      this.getProductionMetrics(lotId, userId),
     ]);
 
     let finalMaterials = materials;
@@ -280,8 +286,12 @@ export class ProductionMaterialTrackingService {
 
     const materialReadiness = this.calculateOverallMaterialReadiness(finalMaterials);
     const productionProgress = this.calculateProductionProgress(processes);
-    const criticalAlerts = alerts.filter(alert => alert.severity === 'critical');
-    const integratedAlerts = this.createIntegratedAlerts(finalMaterials, processes, alerts);
+    const criticalAlerts = alerts.filter((alert) => alert.severity === 'critical');
+    const integratedAlerts = this.createIntegratedAlerts(
+      finalMaterials,
+      processes,
+      alerts,
+    );
 
     return {
       success: true,
@@ -296,15 +306,16 @@ export class ProductionMaterialTrackingService {
           criticalAlerts: criticalAlerts.length,
           totalAlerts: alerts.length,
           totalMaterials: finalMaterials.length,
-          materialsApproved: finalMaterials.filter(m => m.material_status === 'approved').length,
-          blockedProcesses: processes.filter(p => p.status === 'blocked').length || 0,
+          materialsApproved: finalMaterials.filter(
+            (m) => m.material_status === 'approved',
+          ).length,
+          blockedProcesses: processes.filter((p) => p.status === 'blocked').length || 0,
           totalCost: finalMaterials.reduce((sum, m) => sum + (m.estimated_cost || 0), 0),
-          ...metrics
-        }
-      }
+          ...metrics,
+        },
+      },
     };
   }
-
 
   async getProductionAlerts(lotId: string, userId: string): Promise<ProductionAlert[]> {
     const database = this.databaseService.getUserClient();
@@ -326,7 +337,11 @@ export class ProductionMaterialTrackingService {
     return alerts || [];
   }
 
-  async resolveAlert(alertId: string, resolutionNotes: string, userId: string): Promise<any> {
+  async resolveAlert(
+    alertId: string,
+    resolutionNotes: string,
+    userId: string,
+  ): Promise<any> {
     const database = this.databaseService.getUserClient();
 
     const { data: alert, error } = await database
@@ -370,7 +385,10 @@ export class ProductionMaterialTrackingService {
     return 'low';
   }
 
-  private async calculateProcessMaterialReadiness(lotId: string, processId: string): Promise<number> {
+  private async calculateProcessMaterialReadiness(
+    lotId: string,
+    processId: string,
+  ): Promise<number> {
     const database = this.databaseService.getUserClient();
 
     const { data: materials } = await database
@@ -386,7 +404,10 @@ export class ProductionMaterialTrackingService {
     return totalRequired > 0 ? Math.round((totalApproved / totalRequired) * 100) : 100;
   }
 
-  private async getProcessRequiredMaterials(lotId: string, processId: string): Promise<string[]> {
+  private async getProcessRequiredMaterials(
+    lotId: string,
+    processId: string,
+  ): Promise<string[]> {
     const database = this.databaseService.getUserClient();
 
     const { data: materials } = await database
@@ -394,10 +415,14 @@ export class ProductionMaterialTrackingService {
       .select('bom_items!inner(part_number)')
       .eq('production_lot_id', lotId);
 
-    return materials?.map(m => {
-      const bomItem = Array.isArray(m.bom_items) ? m.bom_items[0] : m.bom_items;
-      return bomItem?.part_number;
-    }).filter(Boolean) || [];
+    return (
+      materials
+        ?.map((m) => {
+          const bomItem = Array.isArray(m.bom_items) ? m.bom_items[0] : m.bom_items;
+          return bomItem?.part_number;
+        })
+        .filter(Boolean) || []
+    );
   }
 
   private async getProcessBottlenecks(processId: string): Promise<string[]> {
@@ -446,24 +471,33 @@ export class ProductionMaterialTrackingService {
 
     const summary = {
       total: materials?.length || 0,
-      critical: materials?.filter(m => m.criticality === 'critical').length || 0,
-      approved: materials?.filter(m => m.material_status === 'approved').length || 0,
-      inUse: materials?.filter(m => m.material_status === 'in_use').length || 0,
-      totalCost: materials?.reduce((sum, m) => sum + (m.required_quantity * 10), 0) || 0,
+      critical: materials?.filter((m) => m.criticality === 'critical').length || 0,
+      approved: materials?.filter((m) => m.material_status === 'approved').length || 0,
+      inUse: materials?.filter((m) => m.material_status === 'in_use').length || 0,
+      totalCost: materials?.reduce((sum, m) => sum + m.required_quantity * 10, 0) || 0,
     };
 
     return summary;
   }
 
-  private async getAffectedProcesses(lotId: string, bomItemId: string): Promise<string[]> {
+  private async getAffectedProcesses(
+    lotId: string,
+    bomItemId: string,
+  ): Promise<string[]> {
     const database = this.databaseService.getUserClient();
-    
+
     const { data: processes } = await database
       .from('production_processes')
       .select('process_name')
       .eq('production_lot_id', lotId);
-    
-    return processes?.map(p => p.process_name) || ['Material Preparation', 'Assembly', 'Quality Control'];
+
+    return (
+      processes?.map((p) => p.process_name) || [
+        'Material Preparation',
+        'Assembly',
+        'Quality Control',
+      ]
+    );
   }
 
   private async getMaterialAlerts(materialId: string): Promise<any[]> {
@@ -483,7 +517,8 @@ export class ProductionMaterialTrackingService {
 
     const { data: lot } = await database
       .from('production_lots')
-      .select(`
+      .select(
+        `
         *,
         boms!inner(
           id,
@@ -491,7 +526,8 @@ export class ProductionMaterialTrackingService {
           version,
           user_id
         )
-      `)
+      `,
+      )
       .eq('id', lotId)
       .eq('boms.user_id', userId)
       .single();
@@ -531,8 +567,14 @@ export class ProductionMaterialTrackingService {
   private calculateOverallMaterialReadiness(materials: any[]): number {
     if (!materials || materials.length === 0) return 0;
 
-    const totalRequired = materials.reduce((sum, m) => sum + (m.required_quantity || 0), 0);
-    const totalApproved = materials.reduce((sum, m) => sum + (m.approved_quantity || 0), 0);
+    const totalRequired = materials.reduce(
+      (sum, m) => sum + (m.required_quantity || 0),
+      0,
+    );
+    const totalApproved = materials.reduce(
+      (sum, m) => sum + (m.approved_quantity || 0),
+      0,
+    );
 
     return totalRequired > 0 ? Math.round((totalApproved / totalRequired) * 100) : 0;
   }
@@ -540,19 +582,29 @@ export class ProductionMaterialTrackingService {
   private calculateProductionProgress(processes: any[]): number {
     if (!processes || processes.length === 0) return 0;
 
-    const totalProgress = processes.reduce((sum, p) => sum + (p.completion_percentage || 0), 0);
+    const totalProgress = processes.reduce(
+      (sum, p) => sum + (p.completion_percentage || 0),
+      0,
+    );
     return processes.length > 0 ? Math.round(totalProgress / processes.length) : 0;
   }
 
-  private createIntegratedAlerts(materials: any[], processes: any[], alerts: any[]): ProductionAlert[] {
+  private createIntegratedAlerts(
+    materials: any[],
+    processes: any[],
+    alerts: any[],
+  ): ProductionAlert[] {
     const integratedAlerts: ProductionAlert[] = [...alerts];
 
-    materials.forEach(material => {
+    materials.forEach((material) => {
       if (material.approved_quantity < material.required_quantity * 0.8) {
         integratedAlerts.push({
           id: `material-${material.id}`,
           type: 'MATERIAL',
-          severity: material.approved_quantity < material.required_quantity * 0.5 ? 'CRITICAL' : 'HIGH',
+          severity:
+            material.approved_quantity < material.required_quantity * 0.5
+              ? 'CRITICAL'
+              : 'HIGH',
           title: `Material Shortage: ${material.bom_items.name}`,
           message: `Only ${material.approved_quantity} of ${material.required_quantity} required units available`,
           impact: 'Production may be delayed if not addressed',
@@ -566,7 +618,12 @@ export class ProductionMaterialTrackingService {
     });
 
     return integratedAlerts.sort((a, b) => {
-      const severityOrder: Record<string, number> = { CRITICAL: 4, HIGH: 3, MEDIUM: 2, LOW: 1 };
+      const severityOrder: Record<string, number> = {
+        CRITICAL: 4,
+        HIGH: 3,
+        MEDIUM: 2,
+        LOW: 1,
+      };
       return (severityOrder[b.severity] || 0) - (severityOrder[a.severity] || 0);
     });
   }

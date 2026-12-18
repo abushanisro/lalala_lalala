@@ -27,7 +27,13 @@ export class SurfaceTreatmentEngine implements ManufacturingProcessEngine<
   readonly processFamily = 'surface_treatment';
 
   checkCapability(): CapabilityCheck {
-    return { capable: true, confidence: 'low', reasonCodes: [], reasons: [], estimatedTonnage: null };
+    return {
+      capable: true,
+      confidence: 'low',
+      reasonCodes: [],
+      reasons: [],
+      estimatedTonnage: null,
+    };
   }
 
   computeCost(context: SurfaceTreatmentContext): SurfaceTreatmentResult {

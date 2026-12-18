@@ -1,7 +1,9 @@
 import type { MaterialClass } from '../process/cost-machining-engine';
 
 export interface MachiningMaterial {
-  hb: number; cutCodeFamilies: readonly number[]; tensileMpa?: number;
+  hb: number;
+  cutCodeFamilies: readonly number[];
+  tensileMpa?: number;
   hardnessFromFamilyRows?: boolean;
 }
 
@@ -27,23 +29,39 @@ type MaterialTarget = MachiningMaterial | number;
 const targetHb = (t: MaterialTarget): number => (typeof t === 'number' ? t : t.hb);
 
 function targetFor(rows: unknown[], t: MaterialTarget): number {
-  if (typeof t !== 'number' && t.hardnessFromFamilyRows && !Number.isFinite(t.hb) && rows.some((r) => rowCutCode(r) != null)) {
+  if (
+    typeof t !== 'number' &&
+    t.hardnessFromFamilyRows &&
+    !Number.isFinite(t.hb) &&
+    rows.some((r) => rowCutCode(r) != null)
+  ) {
     const own = tableHardnesses(rows).sort((a, b) => a - b);
     return own.length > 0 ? own[Math.floor(own.length / 2)]! : Number.NaN;
   }
   if (typeof t === 'number' || t.tensileMpa == null) return targetHb(t);
-  const stated = rows.map((r) => (r as { hardness_system?: unknown }).hardness_system).filter((v) => v != null);
-  return stated.length > 0 && stated.every((v) => v === 'Tensile Strength') ? t.tensileMpa : targetHb(t);
+  const stated = rows
+    .map((r) => (r as { hardness_system?: unknown }).hardness_system)
+    .filter((v) => v != null);
+  return stated.length > 0 && stated.every((v) => v === 'Tensile Strength')
+    ? t.tensileMpa
+    : targetHb(t);
 }
 
 function rowCutCode(row: any): number | null {
-  const c = Number(row.MaterialCutCodeName ?? row.material_cut_code ?? row['Material Cut Code Name'] ?? row.material_cut_code_name);
+  const c = Number(
+    row.MaterialCutCodeName ??
+      row.material_cut_code ??
+      row['Material Cut Code Name'] ??
+      row.material_cut_code_name,
+  );
   return Number.isFinite(c) ? c : null;
 }
 
 function familyRows<T>(rows: T[], t: MaterialTarget): T[] {
   if (typeof t === 'number' || !rows.some((r) => rowCutCode(r) != null)) return rows;
-  return rows.filter((r) => t.cutCodeFamilies.includes(Math.trunc(rowCutCode(r) ?? Number.NaN)));
+  return rows.filter((r) =>
+    t.cutCodeFamilies.includes(Math.trunc(rowCutCode(r) ?? Number.NaN)),
+  );
 }
 
 function rowHardness(row: any): number | null {
@@ -87,14 +105,23 @@ function rowDiameter(row: any): number | null {
   return typeof d === 'number' && Number.isFinite(d) ? d : null;
 }
 
-export function nearestByDiameterThenHardness<T>(rows: T[], diameterMm: number, target: MaterialTarget): T | null {
+export function nearestByDiameterThenHardness<T>(
+  rows: T[],
+  diameterMm: number,
+  target: MaterialTarget,
+): T | null {
   const withDiam = familyRows(rows, target).filter((r) => rowDiameter(r) != null);
   if (withDiam.length === 0) return null;
-  const diameters = [...new Set(withDiam.map((r) => rowDiameter(r)!))].sort((a, b) => a - b);
+  const diameters = [...new Set(withDiam.map((r) => rowDiameter(r)!))].sort(
+    (a, b) => a - b,
+  );
   if (!withinRange(diameters, diameterMm)) return null;
   const hb = targetFor(withDiam, target);
   if (!withinRange(tableHardnesses(withDiam), hb)) return null;
-  const nearestDiam = diameters.reduce((best, d) => (Math.abs(d - diameterMm) < Math.abs(best - diameterMm) ? d : best), diameters[0]);
+  const nearestDiam = diameters.reduce(
+    (best, d) => (Math.abs(d - diameterMm) < Math.abs(best - diameterMm) ? d : best),
+    diameters[0],
+  );
   const atDiam = withDiam.filter((r) => rowDiameter(r) === nearestDiam);
   return nearestHardnessRow(atDiam, hb);
 }
@@ -115,11 +142,20 @@ export function nearestDiameterEntry(
     .map((key) => ({ key, num: Number(key) }))
     .filter((e) => Number.isFinite(e.num));
   if (entries.length === 0) return null;
-  if (!withinRange(entries.map((e) => e.num), diameterMm)) return null;
+  if (
+    !withinRange(
+      entries.map((e) => e.num),
+      diameterMm,
+    )
+  )
+    return null;
   const nearest = entries.reduce(
-    (best, e) => (Math.abs(e.num - diameterMm) < Math.abs(best.num - diameterMm) ? e : best),
+    (best, e) =>
+      Math.abs(e.num - diameterMm) < Math.abs(best.num - diameterMm) ? e : best,
     entries[0]!,
   );
   const v = byDiameter[nearest.key];
-  return typeof v === 'number' && Number.isFinite(v) ? { diameterMm: nearest.num, value: v } : null;
+  return typeof v === 'number' && Number.isFinite(v)
+    ? { diameterMm: nearest.num, value: v }
+    : null;
 }

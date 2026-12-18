@@ -6,8 +6,17 @@ const USER = '11111111-1111-1111-1111-111111111111';
 describe('DbTokenMinter', () => {
   it('signs a user token PostgREST can verify: sub is the user uuid, role is authenticated', () => {
     const minter = new DbTokenMinter(SECRET);
-    const claims = verifyDbToken(minter.forUser(USER, { email: 'a@example.com', sessionId: 's1' }), SECRET);
-    expect(claims).toMatchObject({ sub: USER, role: 'authenticated', email: 'a@example.com', session_id: 's1', iss: 'emithran-backend' });
+    const claims = verifyDbToken(
+      minter.forUser(USER, { email: 'a@example.com', sessionId: 's1' }),
+      SECRET,
+    );
+    expect(claims).toMatchObject({
+      sub: USER,
+      role: 'authenticated',
+      email: 'a@example.com',
+      session_id: 's1',
+      iss: 'emithran-backend',
+    });
   });
 
   it('signs a service token with no user: role service_role only', () => {
@@ -20,7 +29,9 @@ describe('DbTokenMinter', () => {
     const token = new DbTokenMinter(SECRET).forUser(USER);
     expect(() => verifyDbToken(token, 'y'.repeat(40))).toThrow('bad signature');
     const [h, , s] = token.split('.');
-    const forged = Buffer.from(JSON.stringify({ sub: USER, role: 'service_role', exp: 9_999_999_999 })).toString('base64url');
+    const forged = Buffer.from(
+      JSON.stringify({ sub: USER, role: 'service_role', exp: 9_999_999_999 }),
+    ).toString('base64url');
     expect(() => verifyDbToken(`${h}.${forged}.${s}`, SECRET)).toThrow('bad signature');
     expect(() => verifyDbToken('abc.def', SECRET)).toThrow('not a JWT');
   });
@@ -62,7 +73,10 @@ describe('DbTokenMinter', () => {
     ['a short secret', () => new DbTokenMinter('short')],
     ['a lifetime under a minute', () => new DbTokenMinter(SECRET, 10)],
     ['a lifetime over an hour', () => new DbTokenMinter(SECRET, 7200)],
-    ['a user id that is not a uuid', () => new DbTokenMinter(SECRET).forUser('auth0|abc')],
+    [
+      'a user id that is not a uuid',
+      () => new DbTokenMinter(SECRET).forUser('auth0|abc'),
+    ],
   ])('refuses %s', (_label, make) => {
     expect(make).toThrow();
   });
@@ -77,7 +91,12 @@ describe('DbTokenMinter', () => {
       now += 280_000;
       const fresh = current();
       expect(fresh).not.toBe(token);
-      expect(verifyDbToken(fresh, SECRET, now)).toMatchObject({ sub: USER, role: 'authenticated', email: 'a@example.com', session_id: 's1' });
+      expect(verifyDbToken(fresh, SECRET, now)).toMatchObject({
+        sub: USER,
+        role: 'authenticated',
+        email: 'a@example.com',
+        session_id: 's1',
+      });
       now += 10 * 60_000;
       expect(() => verifyDbToken(current(), SECRET, now)).not.toThrow();
     });

@@ -24,7 +24,8 @@ export const supplierNominationKeys = {
   list: (projectId?: string) => [...supplierNominationKeys.lists(), projectId] as const,
   details: () => [...supplierNominationKeys.all, 'detail'] as const,
   detail: (id: string) => [...supplierNominationKeys.details(), id] as const,
-  evaluationData: (evaluationId: string, section: string = '') => ['evaluation-data', evaluationId, section] as const,
+  evaluationData: (evaluationId: string, section: string = '') =>
+    ['evaluation-data', evaluationId, section] as const,
 };
 
 export function useSupplierNominations(projectId: string) {
@@ -48,7 +49,6 @@ export function useSupplierNomination(nominationId: string) {
   });
 }
 
-
 export function useCreateSupplierNomination() {
   const queryClient = useQueryClient();
 
@@ -56,9 +56,9 @@ export function useCreateSupplierNomination() {
     mutationFn: (data: CreateSupplierNominationData) => createSupplierNomination(data),
     onSuccess: (_newNomination, variables) => {
       const projectId = variables.projectId;
-      
-      queryClient.invalidateQueries({ 
-        queryKey: supplierNominationKeys.list(projectId) 
+
+      queryClient.invalidateQueries({
+        queryKey: supplierNominationKeys.list(projectId),
       });
 
       toast.success('Supplier nomination created successfully');
@@ -73,26 +73,29 @@ export function useUpdateVendorEvaluation(nominationId: string) {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: ({ evaluationId, data }: { 
-      evaluationId: string; 
-      data: UpdateVendorEvaluationData 
+    mutationFn: ({
+      evaluationId,
+      data,
+    }: {
+      evaluationId: string;
+      data: UpdateVendorEvaluationData;
     }) => updateVendorEvaluation(evaluationId, data),
     onSuccess: (updatedEvaluation, variables) => {
       queryClient.setQueryData(
         supplierNominationKeys.detail(nominationId),
         (old: SupplierNomination | undefined) => {
           if (!old) return old;
-          
-          const updatedEvaluations = old.vendorEvaluations.map(evaluation =>
-            evaluation.id === variables.evaluationId ? updatedEvaluation : evaluation
+
+          const updatedEvaluations = old.vendorEvaluations.map((evaluation) =>
+            evaluation.id === variables.evaluationId ? updatedEvaluation : evaluation,
           );
 
           return {
             ...old,
             vendorEvaluations: updatedEvaluations,
-            updatedAt: new Date()
+            updatedAt: new Date(),
           };
-        }
+        },
       );
 
       queryClient.invalidateQueries({
@@ -119,22 +122,25 @@ export function useUpdateEvaluationScores(nominationId: string) {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: ({ evaluationId, scores }: { 
-      evaluationId: string; 
-      scores: CreateEvaluationScoreData[] 
+    mutationFn: ({
+      evaluationId,
+      scores,
+    }: {
+      evaluationId: string;
+      scores: CreateEvaluationScoreData[];
     }) => updateEvaluationScores(evaluationId, scores),
     onSuccess: (updatedScores, variables) => {
       queryClient.setQueryData(
         supplierNominationKeys.detail(nominationId),
         (old: SupplierNomination | undefined) => {
           if (!old) return old;
-          
-          const updatedEvaluations = old.vendorEvaluations.map(evaluation => {
+
+          const updatedEvaluations = old.vendorEvaluations.map((evaluation) => {
             if (evaluation.id === variables.evaluationId) {
               return {
                 ...evaluation,
                 scores: updatedScores,
-                updatedAt: new Date()
+                updatedAt: new Date(),
               };
             }
             return evaluation;
@@ -143,9 +149,9 @@ export function useUpdateEvaluationScores(nominationId: string) {
           return {
             ...old,
             vendorEvaluations: updatedEvaluations,
-            updatedAt: new Date()
+            updatedAt: new Date(),
           };
-        }
+        },
       );
 
       toast.success('Evaluation scores updated successfully');
@@ -163,7 +169,7 @@ export function useAddVendorsToNomination(nominationId: string) {
     mutationFn: (vendorIds: string[]) => addVendorsToNomination(nominationId, vendorIds),
     onSuccess: (newEvaluations) => {
       const existingNomination = queryClient.getQueryData<SupplierNomination>(
-        supplierNominationKeys.detail(nominationId)
+        supplierNominationKeys.detail(nominationId),
       );
       const projectId = existingNomination?.projectId || '';
 
@@ -175,9 +181,9 @@ export function useAddVendorsToNomination(nominationId: string) {
           return {
             ...old,
             vendorEvaluations: [...old.vendorEvaluations, ...newEvaluations],
-            updatedAt: new Date()
+            updatedAt: new Date(),
           };
-        }
+        },
       );
 
       queryClient.setQueryData(
@@ -185,12 +191,12 @@ export function useAddVendorsToNomination(nominationId: string) {
         (oldList: SupplierNominationSummary[] | undefined) => {
           if (!oldList || !projectId) return oldList;
 
-          return oldList.map(summary =>
+          return oldList.map((summary) =>
             summary.id === nominationId
               ? { ...summary, vendorCount: summary.vendorCount + newEvaluations.length }
-              : summary
+              : summary,
           );
-        }
+        },
       );
 
       toast.success(`${newEvaluations.length} vendor(s) added to nomination`);
@@ -209,24 +215,24 @@ export function useCompleteSupplierNomination() {
     onSuccess: (completedNomination) => {
       queryClient.setQueryData(
         supplierNominationKeys.detail(completedNomination.id),
-        completedNomination
+        completedNomination,
       );
 
       queryClient.setQueryData(
         supplierNominationKeys.list(completedNomination.projectId),
         (old: SupplierNominationSummary[] | undefined) => {
           if (!old) return old;
-          
-          return old.map(summary => 
+
+          return old.map((summary) =>
             summary.id === completedNomination.id
-              ? { 
-                  ...summary, 
+              ? {
+                  ...summary,
                   status: completedNomination.status,
-                  completionPercentage: 100
+                  completionPercentage: 100,
                 }
-              : summary
+              : summary,
           );
-        }
+        },
       );
 
       toast.success('Supplier nomination completed successfully');
@@ -243,7 +249,9 @@ export function useDeleteSupplierNomination() {
   return useMutation({
     mutationFn: (nominationId: string) => deleteSupplierNomination(nominationId),
     onSuccess: (_, nominationId) => {
-      queryClient.removeQueries({ queryKey: supplierNominationKeys.detail(nominationId) });
+      queryClient.removeQueries({
+        queryKey: supplierNominationKeys.detail(nominationId),
+      });
       queryClient.invalidateQueries({ queryKey: supplierNominationKeys.lists() });
 
       toast.success('Supplier nomination deleted successfully');
@@ -258,31 +266,39 @@ export function useUpdateSupplierNomination() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: ({ nominationId, data }: { 
-      nominationId: string; 
-      data: Partial<Pick<CreateSupplierNominationData, 'nominationName' | 'description' | 'nominationType'>>
+    mutationFn: ({
+      nominationId,
+      data,
+    }: {
+      nominationId: string;
+      data: Partial<
+        Pick<
+          CreateSupplierNominationData,
+          'nominationName' | 'description' | 'nominationType'
+        >
+      >;
     }) => updateSupplierNomination(nominationId, data),
     onSuccess: (updatedNomination) => {
       queryClient.setQueryData(
         supplierNominationKeys.detail(updatedNomination.id),
-        updatedNomination
+        updatedNomination,
       );
 
       queryClient.setQueryData(
         supplierNominationKeys.list(updatedNomination.projectId),
         (old: SupplierNominationSummary[] | undefined) => {
           if (!old) return old;
-          
-          return old.map(summary => 
+
+          return old.map((summary) =>
             summary.id === updatedNomination.id
-              ? { 
-                  ...summary, 
+              ? {
+                  ...summary,
                   nominationName: updatedNomination.nominationName,
-                  nominationType: updatedNomination.nominationType
+                  nominationType: updatedNomination.nominationType,
                 }
-              : summary
+              : summary,
           );
-        }
+        },
       );
 
       toast.success('Supplier nomination updated successfully');

@@ -19,8 +19,13 @@ export interface RankedVendor {
   country: string;
   overallScore: number;
   scoreBreakdown: {
-    capability: number; quality: number; delivery: number;
-    cost: number; certifications: number; proximity: number; bonusPoints: number;
+    capability: number;
+    quality: number;
+    delivery: number;
+    cost: number;
+    certifications: number;
+    proximity: number;
+    bonusPoints: number;
   };
   confidenceScore: number;
   whyBest: string[];
@@ -41,7 +46,6 @@ export interface RankedProcessGroup {
   vendors: RankedVendor[];
   totalFound: number;
 }
-
 
 const vendorKeys = {
   all: ['vendors'] as const,
@@ -86,7 +90,9 @@ export function useCreateVendor() {
     },
     onError: (error: ApiError) => {
       if (error.statusCode === 400) {
-        toast.error('Please check all required vendor information is filled out correctly.');
+        toast.error(
+          'Please check all required vendor information is filled out correctly.',
+        );
       } else if (error.statusCode === 409) {
         toast.error('A vendor with this name or ID already exists.');
       } else if (error.statusCode === 403) {
@@ -143,7 +149,9 @@ export function useDeleteAllVendors() {
       if (error.statusCode === 403) {
         toast.error('You do not have permission to delete all vendors.');
       } else if (error.statusCode === 409) {
-        toast.error('Cannot delete vendors because some are being used in active projects.');
+        toast.error(
+          'Cannot delete vendors because some are being used in active projects.',
+        );
       } else if (error.statusCode === 429) {
         toast.error('Too many deletion requests. Please wait a moment and try again.');
       } else {
@@ -176,10 +184,9 @@ export function useUploadVendorsCsv() {
       const summary = parts.join(', ');
 
       if (data.failed > 0) {
-        toast.error(
-          `Upload completed: ${summary}. Check console for error details.`,
-          { duration: 10000 }
-        );
+        toast.error(`Upload completed: ${summary}. Check console for error details.`, {
+          duration: 10000,
+        });
       } else if (data.created > 0 || data.updated > 0) {
         toast.success(`Successfully imported vendors: ${summary}`);
       } else {
@@ -188,11 +195,15 @@ export function useUploadVendorsCsv() {
     },
     onError: (error: ApiError) => {
       if (error.statusCode === 400) {
-        toast.error('Invalid file format. Please check the column headers match the expected layout.');
+        toast.error(
+          'Invalid file format. Please check the column headers match the expected layout.',
+        );
       } else if (error.statusCode === 413) {
         toast.error('The file is too large. Please split it into smaller files.');
       } else if (error.statusCode === 422) {
-        toast.error('Some vendor data in the file is invalid. Please check the format and try again.');
+        toast.error(
+          'Some vendor data in the file is invalid. Please check the format and try again.',
+        );
       } else if (error.statusCode === 429) {
         toast.error('Too many upload requests. Please wait a moment and try again.');
       } else {
@@ -253,7 +264,9 @@ export function useUpdateVendorEquipment() {
       } else if (error.statusCode === 404) {
         toast.error('This equipment no longer exists. It may have been deleted.');
       } else if (error.statusCode === 409) {
-        toast.error('Another user is editing this equipment. Please refresh and try again.');
+        toast.error(
+          'Another user is editing this equipment. Please refresh and try again.',
+        );
       } else if (error.statusCode === 403) {
         toast.error('You do not have permission to edit this equipment.');
       } else {
@@ -278,7 +291,9 @@ export function useDeleteVendorEquipment() {
       if (error.statusCode === 404) {
         toast.error('This equipment has already been deleted.');
       } else if (error.statusCode === 409) {
-        toast.error('Cannot delete equipment because it is being used in active processes.');
+        toast.error(
+          'Cannot delete equipment because it is being used in active processes.',
+        );
       } else if (error.statusCode === 403) {
         toast.error('You do not have permission to delete this equipment.');
       } else {
@@ -298,15 +313,16 @@ export function useVendorContacts(vendorId: string | undefined) {
 }
 
 const vendorMatchKeys = {
-  match: (processes: string[], material?: string) => ['vendor-match', processes, material] as const,
+  match: (processes: string[], material?: string) =>
+    ['vendor-match', processes, material] as const,
 };
 
 export function useVendorMatch(processes: string[], material?: string) {
   return useQuery<RankedProcessGroup[]>({
     queryKey: vendorMatchKeys.match(processes, material),
-    queryFn: () => apiClient.post<RankedProcessGroup[]>('/vendors/matches', { processes, material }),
+    queryFn: () =>
+      apiClient.post<RankedProcessGroup[]>('/vendors/matches', { processes, material }),
     enabled: processes.length > 0,
     staleTime: 5 * 60 * 1000,
   });
 }
-

@@ -3,7 +3,9 @@ import type { PartGeometryForCapability } from '../../../../../../modules/bom-it
 import { EMPTY_CAPABILITY } from '../../../../../../modules/bom-items/costing/shared/capability/machine-selection/seed-registry';
 import type { MachineCapability } from '../../../../../../modules/bom-items/costing/shared/capability/machine-selection/seed-registry';
 
-function geometry(overrides: Partial<PartGeometryForCapability> = {}): PartGeometryForCapability {
+function geometry(
+  overrides: Partial<PartGeometryForCapability> = {},
+): PartGeometryForCapability {
   return {
     sheetThicknessMm: 3,
     flatPatternLengthMm: 500,
@@ -40,7 +42,11 @@ describe('checkMachineCapability — turret punch tonnage', () => {
   });
 
   it('still enforces the flat turret thickness limit independently of tonnage', () => {
-    const g = geometry({ sheetThicknessMm: 8, punchCutLengthMm: 50, materialShearStrengthMpa: 300 });
+    const g = geometry({
+      sheetThicknessMm: 8,
+      punchCutLengthMm: 50,
+      materialShearStrengthMpa: 300,
+    });
     const result = checkMachineCapability('turret_punch', 'SM-PUNCH-CNC', g);
     expect(result.capable).toBe(false);
     expect(result.reasonCodes).toContain('CLASS_THICKNESS_LIMIT');
@@ -48,9 +54,13 @@ describe('checkMachineCapability — turret punch tonnage', () => {
 });
 
 describe('checkMachineCapability — CNC turning (real per-machine chuck swing / bar length)', () => {
-  function cncGeometry(overrides: Partial<PartGeometryForCapability> = {}): PartGeometryForCapability {
+  function cncGeometry(
+    overrides: Partial<PartGeometryForCapability> = {},
+  ): PartGeometryForCapability {
     return {
-      sheetThicknessMm: 0, flatPatternLengthMm: null, flatPatternWidthMm: null,
+      sheetThicknessMm: 0,
+      flatPatternLengthMm: null,
+      flatPatternWidthMm: null,
       ...overrides,
     };
   }
@@ -79,8 +89,19 @@ describe('checkMachineCapability — CNC turning (real per-machine chuck swing /
   });
 
   it('never applies the turning diameter/length check to a milling class', () => {
-    const cap = capability({ maxDiameterMm: 100, maxLengthMm: 400, maxXMm: 2000, maxYMm: 2000, maxZMm: 2000 });
-    const g = cncGeometry({ partDiameterMm: 200, partLengthMm: 500, partWidthMm: 200, partHeightMm: 200 });
+    const cap = capability({
+      maxDiameterMm: 100,
+      maxLengthMm: 400,
+      maxXMm: 2000,
+      maxYMm: 2000,
+      maxZMm: 2000,
+    });
+    const g = cncGeometry({
+      partDiameterMm: 200,
+      partLengthMm: 500,
+      partWidthMm: 200,
+      partHeightMm: 200,
+    });
     const result = checkMachineCapability('3_axis_mill', null, g, cap, 'imported');
     expect(result.capable).toBe(true);
   });
@@ -94,9 +115,13 @@ describe('checkMachineCapability — CNC turning (real per-machine chuck swing /
 });
 
 describe('checkMachineCapability — CNC milling (real per-machine table travel, incl. Z-axis)', () => {
-  function cncGeometry(overrides: Partial<PartGeometryForCapability> = {}): PartGeometryForCapability {
+  function cncGeometry(
+    overrides: Partial<PartGeometryForCapability> = {},
+  ): PartGeometryForCapability {
     return {
-      sheetThicknessMm: 0, flatPatternLengthMm: null, flatPatternWidthMm: null,
+      sheetThicknessMm: 0,
+      flatPatternLengthMm: null,
+      flatPatternWidthMm: null,
       ...overrides,
     };
   }
@@ -142,22 +167,40 @@ describe('checkMachineCapability — CNC milling (real per-machine table travel,
 });
 
 describe('checkMachineCapability — press brake recommended force', () => {
-  const g = () => geometry({ sheetThicknessMm: 2, bendLengthMm: 1000, materialUtsMpa: 410 });
+  const g = () =>
+    geometry({ sheetThicknessMm: 2, bendLengthMm: 1000, materialUtsMpa: 410 });
 
   it('reports the recommended force (theoretical x 1.25) as the estimated tonnage', () => {
-    const result = checkMachineCapability('press_brake', null, g(), capability({ maxTonnage: 100 }));
+    const result = checkMachineCapability(
+      'press_brake',
+      null,
+      g(),
+      capability({ maxTonnage: 100 }),
+    );
     expect(result.estimatedTonnage).toBeCloseTo(17.38, 2);
   });
 
   it('passes a machine rated exactly at the recommended force (no extra 15% on top)', () => {
-    const result = checkMachineCapability('press_brake', null, g(), capability({ maxTonnage: 17.38 }));
+    const result = checkMachineCapability(
+      'press_brake',
+      null,
+      g(),
+      capability({ maxTonnage: 17.38 }),
+    );
     expect(result.reasonCodes).not.toContain('TONNAGE_EXCEEDED');
   });
 
   it('fails a machine rated just below the recommended force, naming it', () => {
-    const result = checkMachineCapability('press_brake', null, g(), capability({ maxTonnage: 17.3 }));
+    const result = checkMachineCapability(
+      'press_brake',
+      null,
+      g(),
+      capability({ maxTonnage: 17.3 }),
+    );
     expect(result.reasonCodes).toContain('TONNAGE_EXCEEDED');
-    expect(result.reasons.some((r) => r.includes('Recommended bend force 17.38t'))).toBe(true);
+    expect(result.reasons.some((r) => r.includes('Recommended bend force 17.38t'))).toBe(
+      true,
+    );
   });
 });
 
@@ -173,13 +216,20 @@ describe('checkMachineCapability — press brake tonnage (no regression)', () =>
 describe('checkMachineCapability — real per-machine capability (P0.1)', () => {
   it('rejects a job the real machine cannot bend, even with no commodity code — the confirmed live defect', () => {
     const g = geometry({
-      sheetThicknessMm: 10, bendLengthMm: 3000, materialUtsMpa: 410,
-      flatPatternLengthMm: 3000, flatPatternWidthMm: 1500,
+      sheetThicknessMm: 10,
+      bendLengthMm: 3000,
+      materialUtsMpa: 410,
+      flatPatternLengthMm: 3000,
+      flatPatternWidthMm: 1500,
     });
     const oldResult = checkMachineCapability('press_brake', null, g);
     expect(oldResult.capable).toBe(true);
 
-    const realCap = capability({ maxTonnage: 200, maxLengthMm: 4000, maxThicknessMm: 20 });
+    const realCap = capability({
+      maxTonnage: 200,
+      maxLengthMm: 4000,
+      maxThicknessMm: 20,
+    });
     const newResult = checkMachineCapability('press_brake', null, g, realCap);
     expect(newResult.capable).toBe(false);
     expect(newResult.reasonCodes).toContain('TONNAGE_EXCEEDED');
@@ -187,7 +237,11 @@ describe('checkMachineCapability — real per-machine capability (P0.1)', () => 
   });
 
   it('judges a real machine whose commodity code is not in the static registry on its own real numbers, not a default-capable guess', () => {
-    const g = geometry({ sheetThicknessMm: 12, flatPatternLengthMm: 2000, flatPatternWidthMm: 1000 });
+    const g = geometry({
+      sheetThicknessMm: 12,
+      flatPatternLengthMm: 2000,
+      flatPatternWidthMm: 1000,
+    });
     const oldResult = checkMachineCapability('press_brake', 'BEND-BRAKE-01', g);
     expect(oldResult.capable).toBe(true);
 
@@ -199,10 +253,17 @@ describe('checkMachineCapability — real per-machine capability (P0.1)', () => 
 
   it('honors material-family-specific laser thickness limits instead of the flat generic limit', () => {
     const g = geometry({
-      sheetThicknessMm: 10, materialGrade: 'SS304',
-      flatPatternLengthMm: 1000, flatPatternWidthMm: 500,
+      sheetThicknessMm: 10,
+      materialGrade: 'SS304',
+      flatPatternLengthMm: 1000,
+      flatPatternWidthMm: 500,
     });
-    const realCap = capability({ maxThicknessMm: 20, maxThicknessSsMm: 6, maxXMm: 4000, maxYMm: 2000 });
+    const realCap = capability({
+      maxThicknessMm: 20,
+      maxThicknessSsMm: 6,
+      maxXMm: 4000,
+      maxYMm: 2000,
+    });
     const result = checkMachineCapability('fiber_laser', 'SM-LASER-4K', g, realCap);
     expect(result.capable).toBe(false);
     expect(result.reasonCodes).toContain('THICKNESS_EXCEEDED');
@@ -210,17 +271,28 @@ describe('checkMachineCapability — real per-machine capability (P0.1)', () => 
 
   it('fits a laser job within the real material-specific thickness limit and real bed', () => {
     const g = geometry({
-      sheetThicknessMm: 4, materialGrade: 'SS304',
-      flatPatternLengthMm: 1000, flatPatternWidthMm: 500,
+      sheetThicknessMm: 4,
+      materialGrade: 'SS304',
+      flatPatternLengthMm: 1000,
+      flatPatternWidthMm: 500,
     });
-    const realCap = capability({ maxThicknessMm: 20, maxThicknessSsMm: 6, maxXMm: 4000, maxYMm: 2000 });
+    const realCap = capability({
+      maxThicknessMm: 20,
+      maxThicknessSsMm: 6,
+      maxXMm: 4000,
+      maxYMm: 2000,
+    });
     const result = checkMachineCapability('fiber_laser', 'SM-LASER-4K', g, realCap);
     expect(result.capable).toBe(true);
     expect(result.confidence).toBe('high');
   });
 
   it('checks the real bed footprint rotation-aware, like machine-selection/selector.ts does', () => {
-    const g = geometry({ sheetThicknessMm: 2, flatPatternLengthMm: 1900, flatPatternWidthMm: 900 });
+    const g = geometry({
+      sheetThicknessMm: 2,
+      flatPatternLengthMm: 1900,
+      flatPatternWidthMm: 900,
+    });
     const realCap = capability({ maxThicknessMm: 10, maxXMm: 1000, maxYMm: 2200 });
     const result = checkMachineCapability('fiber_laser', 'SM-LASER-2K', g, realCap);
     expect(result.capable).toBe(true);
@@ -236,25 +308,47 @@ describe('checkMachineCapability — real per-machine capability (P0.1)', () => 
   it('reports medium confidence (with a verify-against-plate caveat) when capability came from a name-matched seed guess, not real DB data', () => {
     const g = geometry({ sheetThicknessMm: 4 });
     const realCap = capability({ maxThicknessMm: 8, maxXMm: 3000, maxYMm: 1500 });
-    const result = checkMachineCapability('fiber_laser', 'SM-LASER-2K', g, realCap, 'seed');
+    const result = checkMachineCapability(
+      'fiber_laser',
+      'SM-LASER-2K',
+      g,
+      realCap,
+      'seed',
+    );
     expect(result.capable).toBe(true);
     expect(result.confidence).toBe('medium');
-    expect(result.reasons.some((r) => r.includes('verify against machine plate'))).toBe(true);
+    expect(result.reasons.some((r) => r.includes('verify against machine plate'))).toBe(
+      true,
+    );
   });
 
   it('reports low confidence (with a no-data caveat) when capability is only a conservative class-wide default', () => {
     const g = geometry({ sheetThicknessMm: 4 });
     const realCap = capability({ maxThicknessMm: 8, maxXMm: 3000, maxYMm: 1500 });
-    const result = checkMachineCapability('fiber_laser', 'SM-LASER-2K', g, realCap, 'default_class');
+    const result = checkMachineCapability(
+      'fiber_laser',
+      'SM-LASER-2K',
+      g,
+      realCap,
+      'default_class',
+    );
     expect(result.capable).toBe(true);
     expect(result.confidence).toBe('low');
-    expect(result.reasons.some((r) => r.includes('conservative class defaults'))).toBe(true);
+    expect(result.reasons.some((r) => r.includes('conservative class defaults'))).toBe(
+      true,
+    );
   });
 
   it('reports high confidence for real imported DB data, distinct from a guess even when both pass the same geometry', () => {
     const g = geometry({ sheetThicknessMm: 4 });
     const realCap = capability({ maxThicknessMm: 8, maxXMm: 3000, maxYMm: 1500 });
-    const result = checkMachineCapability('fiber_laser', 'SM-LASER-2K', g, realCap, 'imported');
+    const result = checkMachineCapability(
+      'fiber_laser',
+      'SM-LASER-2K',
+      g,
+      realCap,
+      'imported',
+    );
     expect(result.capable).toBe(true);
     expect(result.confidence).toBe('high');
   });

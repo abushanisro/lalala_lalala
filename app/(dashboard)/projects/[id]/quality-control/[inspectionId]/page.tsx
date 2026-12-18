@@ -7,8 +7,6 @@ declare global {
   }
 }
 
-
-
 import { useQuery } from '@tanstack/react-query';
 import { useParams, useRouter } from 'next/navigation';
 import { useState, useEffect, useMemo, useRef } from 'react';
@@ -31,7 +29,7 @@ import {
   X,
   CheckCircle,
   Clock,
-  XCircle
+  XCircle,
 } from '@/components/ui/icons';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -43,7 +41,7 @@ import {
   useSaveDetailedInspectionReport,
   useDetailedInspectionReport,
   useUpdateQualityInspection,
-  useQualityInspection
+  useQualityInspection,
 } from '@/lib/api/hooks/useQualityControl';
 import { useAuth } from '@/lib/providers/auth';
 
@@ -57,7 +55,11 @@ function enteredNumber(value: unknown): number | null {
   return Number.isFinite(n) ? n : null;
 }
 
-function toleranceLimits(row: { nominal?: unknown; plusTol?: unknown; minusTol?: unknown }): { lower: number; upper: number } | null {
+function toleranceLimits(row: {
+  nominal?: unknown;
+  plusTol?: unknown;
+  minusTol?: unknown;
+}): { lower: number; upper: number } | null {
   const nominal = enteredNumber(row.nominal);
   const plusTol = enteredNumber(row.plusTol);
   const minusTol = enteredNumber(row.minusTol);
@@ -84,7 +86,7 @@ function DisplayField({
   isEditing,
   onChange,
   type = 'text',
-  className = ''
+  className = '',
 }: DisplayFieldProps) {
   return (
     <div className={`space-y-2 ${className}`}>
@@ -102,7 +104,11 @@ function DisplayField({
         />
       ) : (
         <div className="text-sm py-1">
-          {value || <span className="text-muted-foreground italic">{placeholder || 'Not set'}</span>}
+          {value || (
+            <span className="text-muted-foreground italic">
+              {placeholder || 'Not set'}
+            </span>
+          )}
         </div>
       )}
     </div>
@@ -128,7 +134,7 @@ function DisplayTextarea({
   isEditing,
   onChange,
   rows = 3,
-  className = ''
+  className = '',
 }: DisplayTextareaProps) {
   return (
     <div className={`space-y-2 ${className}`}>
@@ -149,7 +155,9 @@ function DisplayTextarea({
           {value ? (
             <pre className="whitespace-pre-wrap font-sans">{value}</pre>
           ) : (
-            <span className="text-muted-foreground italic">{placeholder || 'Not set'}</span>
+            <span className="text-muted-foreground italic">
+              {placeholder || 'Not set'}
+            </span>
           )}
         </div>
       )}
@@ -172,7 +180,7 @@ function TableDisplayField({
   placeholder,
   type = 'text',
   isEditing,
-  className = ''
+  className = '',
 }: TableDisplayFieldProps) {
   return (
     <>
@@ -186,14 +194,30 @@ function TableDisplayField({
         />
       ) : (
         <div className={`text-xs py-1 ${className}`}>
-          {value || <span className="text-muted-foreground italic">{placeholder || 'Not set'}</span>}
+          {value || (
+            <span className="text-muted-foreground italic">
+              {placeholder || 'Not set'}
+            </span>
+          )}
         </div>
       )}
     </>
   );
 }
 
-function InlinePDFViewer({ bomItem, onBalloonsChanged, inspectionId, onSaveToDatabaseSilently, onTableDataExtracted }: { bomItem: any; onBalloonsChanged?: (balloons: any[]) => void; inspectionId: string; onSaveToDatabaseSilently?: () => void; onTableDataExtracted?: (tableData: any) => void }) {
+function InlinePDFViewer({
+  bomItem,
+  onBalloonsChanged,
+  inspectionId,
+  onSaveToDatabaseSilently,
+  onTableDataExtracted,
+}: {
+  bomItem: any;
+  onBalloonsChanged?: (balloons: any[]) => void;
+  inspectionId: string;
+  onSaveToDatabaseSilently?: () => void;
+  onTableDataExtracted?: (tableData: any) => void;
+}) {
   const [pdfUrl, setPdfUrl] = useState<string | null>(null);
   const [currentPage, setCurrentPage] = useState<number>(1);
   const [totalPages, setTotalPages] = useState<number>(1);
@@ -201,15 +225,19 @@ function InlinePDFViewer({ bomItem, onBalloonsChanged, inspectionId, onSaveToDat
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [isAnnotationMode, setIsAnnotationMode] = useState(false);
-  const [activeShape, setActiveShape] = useState<'circle' | 'square' | 'diamond'>('circle');
-  const [balloons, setBalloons] = useState<Array<{
-    id: string,
-    number: number,
-    x: number,
-    y: number,
-    shape?: 'circle' | 'square' | 'diamond',
-    page?: number
-  }>>([]);
+  const [activeShape, setActiveShape] = useState<'circle' | 'square' | 'diamond'>(
+    'circle',
+  );
+  const [balloons, setBalloons] = useState<
+    Array<{
+      id: string;
+      number: number;
+      x: number;
+      y: number;
+      shape?: 'circle' | 'square' | 'diamond';
+      page?: number;
+    }>
+  >([]);
   const [selectedBalloon, setSelectedBalloon] = useState<string | null>(null);
   const [isDragging, setIsDragging] = useState(false);
   const [dragOffset, setDragOffset] = useState({ x: 0, y: 0 });
@@ -231,16 +259,29 @@ function InlinePDFViewer({ bomItem, onBalloonsChanged, inspectionId, onSaveToDat
       const savedBalloons = localStorage.getItem(balloonStorageKey);
       const balloonCoordinates = savedBalloons ? JSON.parse(savedBalloons) : [];
 
-
       const form = new FormData();
-      form.append('pdf', new Blob([arrayBuffer], { type: 'application/pdf' }), 'drawing.pdf');
+      form.append(
+        'pdf',
+        new Blob([arrayBuffer], { type: 'application/pdf' }),
+        'drawing.pdf',
+      );
       form.append('fileName', bomItem.partNumber || bomItem.name || 'drawing');
       if (balloonCoordinates.length > 0) {
-        form.append('balloonCoordinates', JSON.stringify(
-          balloonCoordinates.map((b: { number: number; x: number; y: number }) => ({ number: b.number, x: b.x, y: b.y })),
-        ));
+        form.append(
+          'balloonCoordinates',
+          JSON.stringify(
+            balloonCoordinates.map((b: { number: number; x: number; y: number }) => ({
+              number: b.number,
+              x: b.x,
+              y: b.y,
+            })),
+          ),
+        );
       }
-      const extractResponse = await fetch('/api/extract-inspection-table', { method: 'POST', body: form });
+      const extractResponse = await fetch('/api/extract-inspection-table', {
+        method: 'POST',
+        body: form,
+      });
 
       if (!extractResponse.ok) {
         throw new Error('Failed to extract table data from PDF');
@@ -252,19 +293,30 @@ function InlinePDFViewer({ bomItem, onBalloonsChanged, inspectionId, onSaveToDat
         onTableDataExtracted(tableData);
 
         if (balloonCoordinates.length > 0) {
-          const successfulExtractions = tableData.successfulExtractions || tableData.inspectionRows.filter((row: any) => row.nominal && row.nominal !== '').length;
-          toast.success(`Extracted ${successfulExtractions}/${balloonCoordinates.length} dimensions from balloon locations.`);
+          const successfulExtractions =
+            tableData.successfulExtractions ||
+            tableData.inspectionRows.filter(
+              (row: any) => row.nominal && row.nominal !== '',
+            ).length;
+          toast.success(
+            `Extracted ${successfulExtractions}/${balloonCoordinates.length} dimensions from balloon locations.`,
+          );
         } else {
-          toast.success(`Extracted ${tableData.inspectionRows.length} inspection items from PDF.`);
+          toast.success(
+            `Extracted ${tableData.inspectionRows.length} inspection items from PDF.`,
+          );
         }
       } else {
         if (balloonCoordinates.length > 0) {
-          toast.warning(`No dimensions found at ${balloonCoordinates.length} balloon locations. Try clicking directly on dimension text.`);
+          toast.warning(
+            `No dimensions found at ${balloonCoordinates.length} balloon locations. Try clicking directly on dimension text.`,
+          );
         } else {
-          toast.warning('No inspection table data found. Please add balloons to dimension callouts first.');
+          toast.warning(
+            'No inspection table data found. Please add balloons to dimension callouts first.',
+          );
         }
       }
-
     } catch (error) {
       toast.error('Failed to extract inspection table from PDF');
     } finally {
@@ -272,7 +324,14 @@ function InlinePDFViewer({ bomItem, onBalloonsChanged, inspectionId, onSaveToDat
     }
   };
 
-  const drawingFile = bomItem.file2dPath || bomItem.file_2d_path || bomItem.drawingFile || bomItem.cadFile2D || bomItem.drawing2DFile || bomItem.drawing_2d || bomItem.drawing_file;
+  const drawingFile =
+    bomItem.file2dPath ||
+    bomItem.file_2d_path ||
+    bomItem.drawingFile ||
+    bomItem.cadFile2D ||
+    bomItem.drawing2DFile ||
+    bomItem.drawing_2d ||
+    bomItem.drawing_file;
 
   const handleOverlayClick = (event: React.MouseEvent<HTMLDivElement>) => {
     if (!isAnnotationMode) return;
@@ -289,7 +348,7 @@ function InlinePDFViewer({ bomItem, onBalloonsChanged, inspectionId, onSaveToDat
       x,
       y,
       shape: activeShape,
-      page: currentPage
+      page: currentPage,
     };
 
     const updatedBalloons = [...balloons, newBalloon];
@@ -298,10 +357,10 @@ function InlinePDFViewer({ bomItem, onBalloonsChanged, inspectionId, onSaveToDat
   };
 
   const deleteBalloon = (balloonId: string) => {
-    const filtered = balloons.filter(b => b.id !== balloonId);
+    const filtered = balloons.filter((b) => b.id !== balloonId);
     const updatedBalloons = filtered.map((balloon, index) => ({
       ...balloon,
-      number: index + 1
+      number: index + 1,
     }));
     setBalloons(updatedBalloons);
     if (onBalloonsChanged) onBalloonsChanged(updatedBalloons);
@@ -309,30 +368,35 @@ function InlinePDFViewer({ bomItem, onBalloonsChanged, inspectionId, onSaveToDat
   };
 
   const updateBalloonPosition = (balloonId: string, x: number, y: number) => {
-    const updatedBalloons = balloons.map(balloon =>
-      balloon.id === balloonId ? { ...balloon, x, y } : balloon
+    const updatedBalloons = balloons.map((balloon) =>
+      balloon.id === balloonId ? { ...balloon, x, y } : balloon,
     );
     setBalloons(updatedBalloons);
     if (onBalloonsChanged) onBalloonsChanged(updatedBalloons);
   };
 
-  const updateBalloonShape = (balloonId: string, shape: 'circle' | 'square' | 'diamond') => {
-    const updatedBalloons = balloons.map(balloon =>
-      balloon.id === balloonId ? { ...balloon, shape } : balloon
+  const updateBalloonShape = (
+    balloonId: string,
+    shape: 'circle' | 'square' | 'diamond',
+  ) => {
+    const updatedBalloons = balloons.map((balloon) =>
+      balloon.id === balloonId ? { ...balloon, shape } : balloon,
     );
     setBalloons(updatedBalloons);
     if (onBalloonsChanged) onBalloonsChanged(updatedBalloons);
   };
 
   const updateBalloonNumber = (balloonId: string, newNumber: number) => {
-    const existingBalloon = balloons.find(b => b.number === newNumber && b.id !== balloonId);
+    const existingBalloon = balloons.find(
+      (b) => b.number === newNumber && b.id !== balloonId,
+    );
     if (existingBalloon) {
       toast.error(`Number ${newNumber} already exists`);
       return false;
     }
 
-    const updatedBalloons = balloons.map(balloon =>
-      balloon.id === balloonId ? { ...balloon, number: newNumber } : balloon
+    const updatedBalloons = balloons.map((balloon) =>
+      balloon.id === balloonId ? { ...balloon, number: newNumber } : balloon,
     );
     setBalloons(updatedBalloons);
     if (onBalloonsChanged) onBalloonsChanged(updatedBalloons);
@@ -346,10 +410,12 @@ function InlinePDFViewer({ bomItem, onBalloonsChanged, inspectionId, onSaveToDat
     setSelectedBalloon(balloonId);
     setIsDragging(true);
 
-    const balloon = balloons.find(b => b.id === balloonId);
+    const balloon = balloons.find((b) => b.id === balloonId);
     if (!balloon) return;
 
-    const containerRect = (e.currentTarget.closest('[data-pdf-container]') as HTMLElement)?.getBoundingClientRect();
+    const containerRect = (
+      e.currentTarget.closest('[data-pdf-container]') as HTMLElement
+    )?.getBoundingClientRect();
     if (!containerRect) return;
 
     const balloonX = (balloon.x / 100) * containerRect.width;
@@ -357,7 +423,7 @@ function InlinePDFViewer({ bomItem, onBalloonsChanged, inspectionId, onSaveToDat
 
     setDragOffset({
       x: e.clientX - (containerRect.left + balloonX),
-      y: e.clientY - (containerRect.top + balloonY)
+      y: e.clientY - (containerRect.top + balloonY),
     });
   };
 
@@ -365,8 +431,10 @@ function InlinePDFViewer({ bomItem, onBalloonsChanged, inspectionId, onSaveToDat
     if (!isDragging || !selectedBalloon || !isAnnotationMode) return;
 
     const containerRect = (e.currentTarget as HTMLElement).getBoundingClientRect();
-    const x = ((e.clientX - dragOffset.x - containerRect.left) / containerRect.width) * 100;
-    const y = ((e.clientY - dragOffset.y - containerRect.top) / containerRect.height) * 100;
+    const x =
+      ((e.clientX - dragOffset.x - containerRect.left) / containerRect.width) * 100;
+    const y =
+      ((e.clientY - dragOffset.y - containerRect.top) / containerRect.height) * 100;
 
     const constrainedX = Math.max(2, Math.min(98, x));
     const constrainedY = Math.max(2, Math.min(98, y));
@@ -383,7 +451,7 @@ function InlinePDFViewer({ bomItem, onBalloonsChanged, inspectionId, onSaveToDat
     if (!isAnnotationMode) return;
 
     e.stopPropagation();
-    const balloon = balloons.find(b => b.id === balloonId);
+    const balloon = balloons.find((b) => b.id === balloonId);
     if (balloon) {
       setEditingNumber(balloonId);
       setTempNumber(balloon.number);
@@ -449,7 +517,7 @@ function InlinePDFViewer({ bomItem, onBalloonsChanged, inspectionId, onSaveToDat
       }
       const containerRect = pdfContainer.getBoundingClientRect();
 
-      balloons.forEach(balloon => {
+      balloons.forEach((balloon) => {
         const pageNumber = balloon.page || 1;
         const pageIndex = Math.min(pages.length - 1, Math.max(0, pageNumber - 1));
         const targetPage = pages[pageIndex];
@@ -477,7 +545,7 @@ function InlinePDFViewer({ bomItem, onBalloonsChanged, inspectionId, onSaveToDat
         const relativeY = (balloon.y / 100) * containerRect.height - offsetY;
 
         const pdfX = (relativeX / displayedPDFWidth) * width;
-        const pdfY = height - ((relativeY / displayedPDFHeight) * height);
+        const pdfY = height - (relativeY / displayedPDFHeight) * height;
 
         const shape = (balloon as any).shape || 'circle';
         const redColor = rgb(0.85, 0.15, 0.15);
@@ -523,7 +591,9 @@ function InlinePDFViewer({ bomItem, onBalloonsChanged, inspectionId, onSaveToDat
         });
       });
 
-      pdfDoc.setTitle(`${bomItem.partNumber || bomItem.name || 'Drawing'} - Balloon Annotated`);
+      pdfDoc.setTitle(
+        `${bomItem.partNumber || bomItem.name || 'Drawing'} - Balloon Annotated`,
+      );
       pdfDoc.setSubject('Technical Drawing with Balloon Annotations');
       pdfDoc.setCreator('EMITHRAN Quality Control System');
       pdfDoc.setProducer('PDF-lib');
@@ -532,7 +602,9 @@ function InlinePDFViewer({ bomItem, onBalloonsChanged, inspectionId, onSaveToDat
 
       const pdfBytes = await pdfDoc.save();
 
-      const blob = new Blob([pdfBytes.buffer as ArrayBuffer], { type: 'application/pdf' });
+      const blob = new Blob([pdfBytes.buffer as ArrayBuffer], {
+        type: 'application/pdf',
+      });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
@@ -541,9 +613,10 @@ function InlinePDFViewer({ bomItem, onBalloonsChanged, inspectionId, onSaveToDat
       URL.revokeObjectURL(url);
 
       toast.success(`Downloaded PDF with ${balloons.length} balloon annotations`);
-
     } catch (error) {
-      toast.error('Failed to generate PDF with balloons. Downloading original PDF instead.');
+      toast.error(
+        'Failed to generate PDF with balloons. Downloading original PDF instead.',
+      );
       window.open(pdfUrl, '_blank');
     } finally {
       setIsGeneratingPDF(false);
@@ -580,7 +653,6 @@ function InlinePDFViewer({ bomItem, onBalloonsChanged, inspectionId, onSaveToDat
 
       if (!window.balloonDataForSave) window.balloonDataForSave = {};
       window.balloonDataForSave[bomItem.id] = balloons;
-
     }
 
     if (balloons.length > 0 && onSaveToDatabaseSilently) {
@@ -602,14 +674,22 @@ function InlinePDFViewer({ bomItem, onBalloonsChanged, inspectionId, onSaveToDat
 
     try {
       const headers = JSON_HEADERS;
-      const response = await fetch(`${apiConfig.endpoints.api.v1}/bom-items/${bomItem.id}/file-url/2d`, {
-        headers,
-      });
+      const response = await fetch(
+        `${apiConfig.endpoints.api.v1}/bom-items/${bomItem.id}/file-url/2d`,
+        {
+          headers,
+        },
+      );
 
       if (response.ok) {
         const data = await response.json();
 
-        const signedUrl = data.url || data.signedUrl || data.downloadUrl || data.fileUrl || data.data?.url;
+        const signedUrl =
+          data.url ||
+          data.signedUrl ||
+          data.downloadUrl ||
+          data.fileUrl ||
+          data.data?.url;
 
         if (signedUrl) {
           const proxyUrl = `/api/file-proxy?url=${encodeURIComponent(signedUrl)}`;
@@ -629,7 +709,9 @@ function InlinePDFViewer({ bomItem, onBalloonsChanged, inspectionId, onSaveToDat
             console.error('Failed to detect PDF page count:', e);
           }
         } else {
-          throw new Error(`No URL returned from server. Response: ${JSON.stringify(data)}`);
+          throw new Error(
+            `No URL returned from server. Response: ${JSON.stringify(data)}`,
+          );
         }
       } else {
         const errorText = await response.text();
@@ -647,7 +729,9 @@ function InlinePDFViewer({ bomItem, onBalloonsChanged, inspectionId, onSaveToDat
       <div className="space-y-2">
         <div className="flex flex-col items-center justify-center p-8 border-2 border-dashed border-border rounded-lg">
           <FileText className="h-12 w-12 mb-3 text-muted-foreground" />
-          <p className="text-sm text-muted-foreground">No 2D drawing file found for this item</p>
+          <p className="text-sm text-muted-foreground">
+            No 2D drawing file found for this item
+          </p>
           <p className="text-xs text-muted-foreground mt-1">
             Looked for: file2dPath, file_2d_path, drawingFile, cadFile2D, drawing2DFile
           </p>
@@ -668,7 +752,9 @@ function InlinePDFViewer({ bomItem, onBalloonsChanged, inspectionId, onSaveToDat
             <FileText className="h-12 w-12 mb-3 text-muted-foreground" />
             <p className="text-sm text-destructive mb-2">Failed to load PDF</p>
             <p className="text-xs text-muted-foreground mb-3">{error}</p>
-            <Button onClick={loadPDF} variant="outline" size="sm">Try Again</Button>
+            <Button onClick={loadPDF} variant="outline" size="sm">
+              Try Again
+            </Button>
           </div>
         ) : pdfUrl ? (
           <div>
@@ -684,7 +770,11 @@ function InlinePDFViewer({ bomItem, onBalloonsChanged, inspectionId, onSaveToDat
                   onClick={toggleAnnotationMode}
                   variant={isAnnotationMode ? 'destructive' : 'default'}
                   size="sm"
-                  className={isAnnotationMode ? 'bg-destructive hover:bg-destructive/90 text-white' : 'bg-primary hover:bg-primary/90 text-primary-foreground'}
+                  className={
+                    isAnnotationMode
+                      ? 'bg-destructive hover:bg-destructive/90 text-white'
+                      : 'bg-primary hover:bg-primary/90 text-primary-foreground'
+                  }
                 >
                   <Edit3 className="h-4 w-4 lg:mr-1" />
                   <span className="hidden lg:inline">
@@ -693,7 +783,10 @@ function InlinePDFViewer({ bomItem, onBalloonsChanged, inspectionId, onSaveToDat
                 </Button>
                 {isAnnotationMode && balloons.length > 0 && (
                   <Button
-                    onClick={() => { setBalloons([]); setSelectedBalloon(null); }}
+                    onClick={() => {
+                      setBalloons([]);
+                      setSelectedBalloon(null);
+                    }}
                     variant="outline"
                     size="sm"
                   >
@@ -702,12 +795,15 @@ function InlinePDFViewer({ bomItem, onBalloonsChanged, inspectionId, onSaveToDat
                 )}
                 {isAnnotationMode && (
                   <div className="flex items-center gap-1 bg-muted/50 border rounded-md p-1">
-                    <span className="text-[11px] font-semibold text-muted-foreground px-1 hidden sm:inline">Shape:</span>
+                    <span className="text-[11px] font-semibold text-muted-foreground px-1 hidden sm:inline">
+                      Shape:
+                    </span>
                     <button
                       type="button"
                       onClick={() => {
                         setActiveShape('circle');
-                        if (selectedBalloon) updateBalloonShape(selectedBalloon, 'circle');
+                        if (selectedBalloon)
+                          updateBalloonShape(selectedBalloon, 'circle');
                       }}
                       className={`px-2 py-0.5 rounded text-xs flex items-center gap-1 font-medium transition-all ${
                         activeShape === 'circle'
@@ -723,7 +819,8 @@ function InlinePDFViewer({ bomItem, onBalloonsChanged, inspectionId, onSaveToDat
                       type="button"
                       onClick={() => {
                         setActiveShape('square');
-                        if (selectedBalloon) updateBalloonShape(selectedBalloon, 'square');
+                        if (selectedBalloon)
+                          updateBalloonShape(selectedBalloon, 'square');
                       }}
                       className={`px-2 py-0.5 rounded text-xs flex items-center gap-1 font-medium transition-all ${
                         activeShape === 'square'
@@ -739,7 +836,8 @@ function InlinePDFViewer({ bomItem, onBalloonsChanged, inspectionId, onSaveToDat
                       type="button"
                       onClick={() => {
                         setActiveShape('diamond');
-                        if (selectedBalloon) updateBalloonShape(selectedBalloon, 'diamond');
+                        if (selectedBalloon)
+                          updateBalloonShape(selectedBalloon, 'diamond');
                       }}
                       className={`px-2 py-0.5 rounded text-xs flex items-center gap-1 font-medium transition-all ${
                         activeShape === 'diamond'
@@ -755,7 +853,9 @@ function InlinePDFViewer({ bomItem, onBalloonsChanged, inspectionId, onSaveToDat
                 )}
                 {pdfUrl && (
                   <div className="flex items-center gap-1 bg-primary/80 border border-primary/40 rounded-md px-2 py-0.5 shadow-xs">
-                    <span className="text-[11px] font-bold text-primary hidden sm:inline">Sheet:</span>
+                    <span className="text-[11px] font-bold text-primary hidden sm:inline">
+                      Sheet:
+                    </span>
                     <Button
                       type="button"
                       variant="ghost"
@@ -763,7 +863,7 @@ function InlinePDFViewer({ bomItem, onBalloonsChanged, inspectionId, onSaveToDat
                       className="h-6 w-6 p-0 font-bold hover:bg-primary/10 text-primary"
                       disabled={currentPage <= 1}
                       onClick={() => {
-                        setCurrentPage(prev => Math.max(1, prev - 1));
+                        setCurrentPage((prev) => Math.max(1, prev - 1));
                         setSelectedBalloon(null);
                       }}
                       title="Previous Sheet"
@@ -779,7 +879,7 @@ function InlinePDFViewer({ bomItem, onBalloonsChanged, inspectionId, onSaveToDat
                       size="sm"
                       className="h-6 w-6 p-0 font-bold hover:bg-primary/10 text-primary"
                       onClick={() => {
-                        setCurrentPage(prev => {
+                        setCurrentPage((prev) => {
                           const next = prev + 1;
                           if (next > totalPages) setTotalPages(next);
                           return next;
@@ -840,7 +940,6 @@ function InlinePDFViewer({ bomItem, onBalloonsChanged, inspectionId, onSaveToDat
               </div>
             </div>
 
-
             <div
               className={`w-full relative ${isAnnotationMode ? 'cursor-crosshair' : ''} h-[50vh] lg:h-[85vh]`}
               onClick={isAnnotationMode ? handleOverlayClick : undefined}
@@ -853,14 +952,14 @@ function InlinePDFViewer({ bomItem, onBalloonsChanged, inspectionId, onSaveToDat
                 if (Math.abs(e.deltaY) < 40) return;
                 lastScrollTimeRef.current = now;
                 if (e.deltaY > 0) {
-                  setCurrentPage(prev => {
+                  setCurrentPage((prev) => {
                     const next = prev + 1;
                     if (next > totalPages) setTotalPages(next);
                     return next;
                   });
                   setSelectedBalloon(null);
                 } else if (e.deltaY < 0 && currentPage > 1) {
-                  setCurrentPage(prev => Math.max(1, prev - 1));
+                  setCurrentPage((prev) => Math.max(1, prev - 1));
                   setSelectedBalloon(null);
                 }
               }}
@@ -872,12 +971,15 @@ function InlinePDFViewer({ bomItem, onBalloonsChanged, inspectionId, onSaveToDat
                 title="2D Technical Drawing"
                 className="absolute inset-0 w-full h-full border-0"
                 style={{
-                  pointerEvents: isAnnotationMode ? 'none' :
-                    balloons.length > 0 && !isAnnotationMode ? 'none' : 'auto',
+                  pointerEvents: isAnnotationMode
+                    ? 'none'
+                    : balloons.length > 0 && !isAnnotationMode
+                      ? 'none'
+                      : 'auto',
                   overflow: 'hidden',
                   border: 'none',
                   margin: '0',
-                  padding: '0'
+                  padding: '0',
                 }}
                 scrolling="no"
                 frameBorder="0"
@@ -887,68 +989,55 @@ function InlinePDFViewer({ bomItem, onBalloonsChanged, inspectionId, onSaveToDat
 
               {(isAnnotationMode || balloons.length > 0) && (
                 <>
-                  {balloons.filter(balloon => (balloon.page || 1) === currentPage).map((balloon) => (
-                    <div
-                      key={balloon.id}
-                      className={`absolute transform -translate-x-1/2 -translate-y-1/2 transition-all select-none ${isAnnotationMode
-                        ? (isDragging && selectedBalloon === balloon.id ? 'cursor-grabbing' : 'cursor-grab')
-                        : 'cursor-default'
-                        } ${selectedBalloon === balloon.id && isAnnotationMode ? 'ring-4 ring-primary/40 ring-opacity-50' : ''
-                        } ${isDragging && selectedBalloon === balloon.id ? 'z-50 scale-110' : ''
+                  {balloons
+                    .filter((balloon) => (balloon.page || 1) === currentPage)
+                    .map((balloon) => (
+                      <div
+                        key={balloon.id}
+                        className={`absolute transform -translate-x-1/2 -translate-y-1/2 transition-all select-none ${
+                          isAnnotationMode
+                            ? isDragging && selectedBalloon === balloon.id
+                              ? 'cursor-grabbing'
+                              : 'cursor-grab'
+                            : 'cursor-default'
+                        } ${
+                          selectedBalloon === balloon.id && isAnnotationMode
+                            ? 'ring-4 ring-primary/40 ring-opacity-50'
+                            : ''
+                        } ${
+                          isDragging && selectedBalloon === balloon.id
+                            ? 'z-50 scale-110'
+                            : ''
                         }`}
-                      style={{ left: `${balloon.x}%`, top: `${balloon.y}%`, zIndex: 10 }}
-                      onMouseDown={(e) => handleMouseDown(e, balloon.id)}
-                      onDoubleClick={(e) => handleDoubleClick(e, balloon.id)}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        if (isAnnotationMode && !isDragging) setSelectedBalloon(balloon.id);
-                      }}
-                    >
-                      <div className="relative">
-                        {((balloon as any).shape || 'circle') === 'square' ? (
-                          <div
-                            className={`w-6 h-6 rounded-[2px] border-2 flex items-center justify-center text-[11px] font-bold shadow-md transition-all ${
-                              selectedBalloon === balloon.id && isAnnotationMode
-                                ? 'border-destructive/40 bg-destructive/10 text-destructive scale-110 ring-2 ring-red-500/30'
-                                : `border-destructive/40 bg-card/95 text-destructive ${isAnnotationMode ? 'hover:bg-destructive/10' : ''}`
-                            } ${isDragging && selectedBalloon === balloon.id ? 'shadow-2xl scale-110' : ''}`}
-                          >
-                            {editingNumber === balloon.id ? (
-                              <input
-                                type="number"
-                                value={tempNumber}
-                                onChange={(e) => setTempNumber(parseInt(e.target.value) || 0)}
-                                onBlur={saveEditedNumber}
-                                onKeyDown={(e) => {
-                                  if (e.key === 'Enter') saveEditedNumber();
-                                  if (e.key === 'Escape') cancelEditNumber();
-                                }}
-                                onClick={(e) => e.stopPropagation()}
-                                autoFocus
-                                className="w-6 h-6 text-xs text-center bg-transparent text-destructive border-0 outline-0 appearance-none font-bold"
-                                min="1" max="99"
-                              />
-                            ) : balloon.number}
-                          </div>
-                        ) : ((balloon as any).shape || 'circle') === 'diamond' ? (
-                          <div
-                            className={`w-8 h-8 flex items-center justify-center relative transition-all ${
-                              selectedBalloon === balloon.id && isAnnotationMode ? 'scale-110' : ''
-                            } ${isDragging && selectedBalloon === balloon.id ? 'shadow-2xl scale-110' : ''}`}
-                          >
+                        style={{
+                          left: `${balloon.x}%`,
+                          top: `${balloon.y}%`,
+                          zIndex: 10,
+                        }}
+                        onMouseDown={(e) => handleMouseDown(e, balloon.id)}
+                        onDoubleClick={(e) => handleDoubleClick(e, balloon.id)}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          if (isAnnotationMode && !isDragging)
+                            setSelectedBalloon(balloon.id);
+                        }}
+                      >
+                        <div className="relative">
+                          {((balloon as any).shape || 'circle') === 'square' ? (
                             <div
-                              className={`absolute inset-0 w-7 h-7 m-auto rotate-45 rounded-[2px] border-2 shadow-md transition-all ${
+                              className={`w-6 h-6 rounded-[2px] border-2 flex items-center justify-center text-[11px] font-bold shadow-md transition-all ${
                                 selectedBalloon === balloon.id && isAnnotationMode
-                                  ? 'border-destructive/40 bg-destructive/10 ring-2 ring-red-500/30'
-                                  : `border-destructive/40 bg-card/95 ${isAnnotationMode ? 'hover:bg-destructive/10' : ''}`
-                              }`}
-                            />
-                            <div className="relative z-10 flex items-center justify-center">
+                                  ? 'border-destructive/40 bg-destructive/10 text-destructive scale-110 ring-2 ring-red-500/30'
+                                  : `border-destructive/40 bg-card/95 text-destructive ${isAnnotationMode ? 'hover:bg-destructive/10' : ''}`
+                              } ${isDragging && selectedBalloon === balloon.id ? 'shadow-2xl scale-110' : ''}`}
+                            >
                               {editingNumber === balloon.id ? (
                                 <input
                                   type="number"
                                   value={tempNumber}
-                                  onChange={(e) => setTempNumber(parseInt(e.target.value) || 0)}
+                                  onChange={(e) =>
+                                    setTempNumber(parseInt(e.target.value) || 0)
+                                  }
                                   onBlur={saveEditedNumber}
                                   onKeyDown={(e) => {
                                     if (e.key === 'Enter') saveEditedNumber();
@@ -957,62 +1046,122 @@ function InlinePDFViewer({ bomItem, onBalloonsChanged, inspectionId, onSaveToDat
                                   onClick={(e) => e.stopPropagation()}
                                   autoFocus
                                   className="w-6 h-6 text-xs text-center bg-transparent text-destructive border-0 outline-0 appearance-none font-bold"
-                                  min="1" max="99"
+                                  min="1"
+                                  max="99"
                                 />
                               ) : (
-                                <span className="text-xs font-bold text-destructive">{balloon.number}</span>
+                                balloon.number
                               )}
                             </div>
-                          </div>
-                        ) : (
-                          <div
-                            className={`w-8 h-8 rounded-full border-2 flex items-center justify-center text-xs font-bold shadow-md transition-all ${
-                              selectedBalloon === balloon.id && isAnnotationMode
-                                ? 'border-destructive/40 bg-destructive/10 text-destructive scale-110 ring-2 ring-red-500/30'
-                                : `border-destructive/40 bg-card/95 text-destructive ${isAnnotationMode ? 'hover:bg-destructive/10' : ''}`
-                            } ${isDragging && selectedBalloon === balloon.id ? 'shadow-2xl scale-110' : ''}`}
-                          >
-                            {editingNumber === balloon.id ? (
-                              <input
-                                type="number"
-                                value={tempNumber}
-                                onChange={(e) => setTempNumber(parseInt(e.target.value) || 0)}
-                                onBlur={saveEditedNumber}
-                                onKeyDown={(e) => {
-                                  if (e.key === 'Enter') saveEditedNumber();
-                                  if (e.key === 'Escape') cancelEditNumber();
-                                }}
-                                onClick={(e) => e.stopPropagation()}
-                                autoFocus
-                                className="w-6 h-6 text-xs text-center bg-transparent text-destructive border-0 outline-0 appearance-none font-bold"
-                                min="1" max="99"
+                          ) : ((balloon as any).shape || 'circle') === 'diamond' ? (
+                            <div
+                              className={`w-8 h-8 flex items-center justify-center relative transition-all ${
+                                selectedBalloon === balloon.id && isAnnotationMode
+                                  ? 'scale-110'
+                                  : ''
+                              } ${isDragging && selectedBalloon === balloon.id ? 'shadow-2xl scale-110' : ''}`}
+                            >
+                              <div
+                                className={`absolute inset-0 w-7 h-7 m-auto rotate-45 rounded-[2px] border-2 shadow-md transition-all ${
+                                  selectedBalloon === balloon.id && isAnnotationMode
+                                    ? 'border-destructive/40 bg-destructive/10 ring-2 ring-red-500/30'
+                                    : `border-destructive/40 bg-card/95 ${isAnnotationMode ? 'hover:bg-destructive/10' : ''}`
+                                }`}
                               />
-                            ) : balloon.number}
-                          </div>
-                        )}
-                        {selectedBalloon === balloon.id && isAnnotationMode && (
-                          <button
-                            onClick={(e) => { e.stopPropagation(); deleteBalloon(balloon.id); }}
-                            className="absolute -top-1 -right-1 w-4 h-4 bg-card text-foreground rounded-full flex items-center justify-center text-xs hover:bg-accent z-20"
-                          >
-                            ×
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  ))}
-
-                  {balloons.filter(b => (b.page || 1) === currentPage).length === 0 && isAnnotationMode && (
-                    <div className="absolute inset-0 flex items-center justify-center pointer-events-none bg-black/10" style={{ zIndex: 5 }}>
-                      <div className="bg-card/95 rounded-lg p-4 text-center border border-destructive/40 shadow-lg">
-                        <div className="w-8 h-8 bg-card rounded-full border-2 border-destructive/40 flex items-center justify-center mx-auto mb-2 shadow-xs">
-                          <span className="text-destructive font-bold text-sm">{balloons.length + 1}</span>
+                              <div className="relative z-10 flex items-center justify-center">
+                                {editingNumber === balloon.id ? (
+                                  <input
+                                    type="number"
+                                    value={tempNumber}
+                                    onChange={(e) =>
+                                      setTempNumber(parseInt(e.target.value) || 0)
+                                    }
+                                    onBlur={saveEditedNumber}
+                                    onKeyDown={(e) => {
+                                      if (e.key === 'Enter') saveEditedNumber();
+                                      if (e.key === 'Escape') cancelEditNumber();
+                                    }}
+                                    onClick={(e) => e.stopPropagation()}
+                                    autoFocus
+                                    className="w-6 h-6 text-xs text-center bg-transparent text-destructive border-0 outline-0 appearance-none font-bold"
+                                    min="1"
+                                    max="99"
+                                  />
+                                ) : (
+                                  <span className="text-xs font-bold text-destructive">
+                                    {balloon.number}
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                          ) : (
+                            <div
+                              className={`w-8 h-8 rounded-full border-2 flex items-center justify-center text-xs font-bold shadow-md transition-all ${
+                                selectedBalloon === balloon.id && isAnnotationMode
+                                  ? 'border-destructive/40 bg-destructive/10 text-destructive scale-110 ring-2 ring-red-500/30'
+                                  : `border-destructive/40 bg-card/95 text-destructive ${isAnnotationMode ? 'hover:bg-destructive/10' : ''}`
+                              } ${isDragging && selectedBalloon === balloon.id ? 'shadow-2xl scale-110' : ''}`}
+                            >
+                              {editingNumber === balloon.id ? (
+                                <input
+                                  type="number"
+                                  value={tempNumber}
+                                  onChange={(e) =>
+                                    setTempNumber(parseInt(e.target.value) || 0)
+                                  }
+                                  onBlur={saveEditedNumber}
+                                  onKeyDown={(e) => {
+                                    if (e.key === 'Enter') saveEditedNumber();
+                                    if (e.key === 'Escape') cancelEditNumber();
+                                  }}
+                                  onClick={(e) => e.stopPropagation()}
+                                  autoFocus
+                                  className="w-6 h-6 text-xs text-center bg-transparent text-destructive border-0 outline-0 appearance-none font-bold"
+                                  min="1"
+                                  max="99"
+                                />
+                              ) : (
+                                balloon.number
+                              )}
+                            </div>
+                          )}
+                          {selectedBalloon === balloon.id && isAnnotationMode && (
+                            <button
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                deleteBalloon(balloon.id);
+                              }}
+                              className="absolute -top-1 -right-1 w-4 h-4 bg-card text-foreground rounded-full flex items-center justify-center text-xs hover:bg-accent z-20"
+                            >
+                              ×
+                            </button>
+                          )}
                         </div>
-                        <p className="text-sm font-semibold text-foreground">Click anywhere on Sheet {currentPage} to place balloon #{balloons.length + 1}</p>
-                        <p className="text-xs text-muted-foreground mt-1">Choose shape (Circle, Square, Diamond) or Sheet above</p>
                       </div>
-                    </div>
-                  )}
+                    ))}
+
+                  {balloons.filter((b) => (b.page || 1) === currentPage).length === 0 &&
+                    isAnnotationMode && (
+                      <div
+                        className="absolute inset-0 flex items-center justify-center pointer-events-none bg-black/10"
+                        style={{ zIndex: 5 }}
+                      >
+                        <div className="bg-card/95 rounded-lg p-4 text-center border border-destructive/40 shadow-lg">
+                          <div className="w-8 h-8 bg-card rounded-full border-2 border-destructive/40 flex items-center justify-center mx-auto mb-2 shadow-xs">
+                            <span className="text-destructive font-bold text-sm">
+                              {balloons.length + 1}
+                            </span>
+                          </div>
+                          <p className="text-sm font-semibold text-foreground">
+                            Click anywhere on Sheet {currentPage} to place balloon #
+                            {balloons.length + 1}
+                          </p>
+                          <p className="text-xs text-muted-foreground mt-1">
+                            Choose shape (Circle, Square, Diamond) or Sheet above
+                          </p>
+                        </div>
+                      </div>
+                    )}
                 </>
               )}
 
@@ -1023,7 +1172,7 @@ function InlinePDFViewer({ bomItem, onBalloonsChanged, inspectionId, onSaveToDat
                       type="button"
                       onClick={(e) => {
                         e.stopPropagation();
-                        setCurrentPage(prev => Math.max(1, prev - 1));
+                        setCurrentPage((prev) => Math.max(1, prev - 1));
                         setSelectedBalloon(null);
                       }}
                       className="absolute left-3 top-1/2 -translate-y-1/2 z-40 bg-card/95 hover:bg-primary/10 border border-primary/40 text-primary rounded-full w-10 h-10 flex items-center justify-center shadow-lg transition-all text-lg font-extrabold hover:scale-105 select-none"
@@ -1036,7 +1185,7 @@ function InlinePDFViewer({ bomItem, onBalloonsChanged, inspectionId, onSaveToDat
                     type="button"
                     onClick={(e) => {
                       e.stopPropagation();
-                      setCurrentPage(prev => {
+                      setCurrentPage((prev) => {
                         const next = prev + 1;
                         if (next > totalPages) setTotalPages(next);
                         return next;
@@ -1050,7 +1199,9 @@ function InlinePDFViewer({ bomItem, onBalloonsChanged, inspectionId, onSaveToDat
                   </button>
 
                   <div className="absolute bottom-4 right-4 z-40 bg-card/95 backdrop-blur-sm border border-primary/40 rounded-lg shadow-lg px-3 py-1.5 flex items-center gap-2 select-none">
-                    <span className="text-xs font-bold text-foreground">Sheet {currentPage} of {totalPages}</span>
+                    <span className="text-xs font-bold text-foreground">
+                      Sheet {currentPage} of {totalPages}
+                    </span>
                     <div className="flex items-center gap-1">
                       <Button
                         type="button"
@@ -1060,10 +1211,12 @@ function InlinePDFViewer({ bomItem, onBalloonsChanged, inspectionId, onSaveToDat
                         disabled={currentPage <= 1}
                         onClick={(e) => {
                           e.stopPropagation();
-                          setCurrentPage(prev => Math.max(1, prev - 1));
+                          setCurrentPage((prev) => Math.max(1, prev - 1));
                           setSelectedBalloon(null);
                         }}
-                      >‹</Button>
+                      >
+                        ‹
+                      </Button>
                       <Button
                         type="button"
                         variant="outline"
@@ -1071,17 +1224,20 @@ function InlinePDFViewer({ bomItem, onBalloonsChanged, inspectionId, onSaveToDat
                         className="h-6 w-6 p-0 text-xs font-bold"
                         onClick={(e) => {
                           e.stopPropagation();
-                          setCurrentPage(prev => {
+                          setCurrentPage((prev) => {
                             const next = prev + 1;
                             if (next > totalPages) setTotalPages(next);
                             return next;
                           });
                           setSelectedBalloon(null);
                         }}
-                      >›</Button>
+                      >
+                        ›
+                      </Button>
                     </div>
                     <span className="text-[11px] text-muted-foreground ml-1 font-medium">
-                      ({balloons.filter(b => (b.page || 1) === currentPage).length} on this sheet)
+                      ({balloons.filter((b) => (b.page || 1) === currentPage).length} on
+                      this sheet)
                     </span>
                   </div>
                 </>
@@ -1094,7 +1250,6 @@ function InlinePDFViewer({ bomItem, onBalloonsChanged, inspectionId, onSaveToDat
   );
 }
 
-
 export default function QualityInspectionPage() {
   const params = useParams();
   const router = useRouter();
@@ -1104,14 +1259,21 @@ export default function QualityInspectionPage() {
   const { user } = useAuth();
 
   const inspectionQuery = useQualityInspection(inspectionId);
-  const { data: inspection, isLoading: inspectionLoading, error: inspectionError } = inspectionQuery;
+  const {
+    data: inspection,
+    isLoading: inspectionLoading,
+    error: inspectionError,
+  } = inspectionQuery;
 
   const bomItemsQuery = useQuery({
     queryKey: ['bom-items', 'list', inspection?.bomId],
     queryFn: async () => {
-      const response = await fetch(`${apiConfig.endpoints.api.v1}/bom-items?bomId=${inspection?.bomId}`, {
-        headers: JSON_HEADERS,
-      });
+      const response = await fetch(
+        `${apiConfig.endpoints.api.v1}/bom-items?bomId=${inspection?.bomId}`,
+        {
+          headers: JSON_HEADERS,
+        },
+      );
 
       if (!response.ok) throw new Error(`Failed to fetch BOM items: ${response.status}`);
       return await response.json();
@@ -1122,7 +1284,11 @@ export default function QualityInspectionPage() {
     refetchOnMount: false,
   });
 
-  const { data: bomItemsData, isLoading: bomItemsLoading, error: bomItemsError } = bomItemsQuery;
+  const {
+    data: bomItemsData,
+    isLoading: bomItemsLoading,
+    error: bomItemsError,
+  } = bomItemsQuery;
 
   const bomItems = useMemo(() => {
     const items: any[] = bomItemsData?.data?.items || bomItemsData?.items || [];
@@ -1130,10 +1296,10 @@ export default function QualityInspectionPage() {
     return items.filter((item: any) => selected.has(item.id));
   }, [bomItemsData, inspection?.selectedItems]);
 
-
   const saveInspectionReport = useSaveDetailedInspectionReport();
   const updateInspection = useUpdateQualityInspection();
-  const { data: existingReport, isLoading: reportLoading } = useDetailedInspectionReport(inspectionId);
+  const { data: existingReport, isLoading: reportLoading } =
+    useDetailedInspectionReport(inspectionId);
 
   const [balloonDrawingEditMode, setBalloonDrawingEditMode] = useState(false);
   const [finalInspectionEditMode, setFinalInspectionEditMode] = useState(false);
@@ -1144,14 +1310,20 @@ export default function QualityInspectionPage() {
 
   const activeBomItem = useMemo(() => {
     if (!bomItems || bomItems.length === 0) return null;
-    return bomItems.find((item: any, idx: number) => (item.id || item.partNumber || `item-${idx}`) === selectedPartId) || bomItems[0];
+    return (
+      bomItems.find(
+        (item: any, idx: number) =>
+          (item.id || item.partNumber || `item-${idx}`) === selectedPartId,
+      ) || bomItems[0]
+    );
   }, [bomItems, selectedPartId]);
 
   const handlePartSwitch = (targetId: string) => {
     if (selectedPartId === targetId) return;
-    const currentId = selectedPartId || bomItems[0]?.id || bomItems[0]?.partNumber || 'item-0';
+    const currentId =
+      selectedPartId || bomItems[0]?.id || bomItems[0]?.partNumber || 'item-0';
 
-    setPartReports(prev => ({
+    setPartReports((prev) => ({
       ...prev,
       [currentId]: {
         partName,
@@ -1161,23 +1333,33 @@ export default function QualityInspectionPage() {
         drawingSize,
         rawMaterial,
         inspectionRows,
-        generalRemarks
-      }
+        generalRemarks,
+      },
     }));
 
     setSelectedPartId(targetId);
 
-    const targetItem = bomItems.find((i: any, idx: number) => (i.id || i.partNumber || `item-${idx}`) === targetId) || bomItems[0];
+    const targetItem =
+      bomItems.find(
+        (i: any, idx: number) => (i.id || i.partNumber || `item-${idx}`) === targetId,
+      ) || bomItems[0];
     if (targetItem) {
-      setPartReports(prev => {
+      setPartReports((prev) => {
         const cached = prev[targetId];
         if (cached) {
           setPartName(cached.partName || targetItem.partNumber || targetItem.name || '');
-          setMaterial(cached.material || targetItem.materialGrade || targetItem.material || '');
+          setMaterial(
+            cached.material || targetItem.materialGrade || targetItem.material || '',
+          );
           setSurfaceTreatment(cached.surfaceTreatment || '');
-          setDrawingTitle(cached.drawingTitle || (targetItem.partNumber || targetItem.name || '').toUpperCase());
+          setDrawingTitle(
+            cached.drawingTitle ||
+              (targetItem.partNumber || targetItem.name || '').toUpperCase(),
+          );
           setDrawingSize(cached.drawingSize || 'A4');
-          setRawMaterial(cached.rawMaterial || targetItem.materialGrade || targetItem.material || '');
+          setRawMaterial(
+            cached.rawMaterial || targetItem.materialGrade || targetItem.material || '',
+          );
           setInspectionRows(cached.inspectionRows || []);
           setGeneralRemarks(cached.generalRemarks || '');
         } else {
@@ -1201,16 +1383,20 @@ export default function QualityInspectionPage() {
   const [drawingTitle, setDrawingTitle] = useState('');
   const [drawingSize, setDrawingSize] = useState('A4');
 
-  const [balloons, setBalloons] = useState<Array<{
-    id: string,
-    number: number,
-    x: number,
-    y: number
-  }>>([]);
+  const [balloons, setBalloons] = useState<
+    Array<{
+      id: string;
+      number: number;
+      x: number;
+      y: number;
+    }>
+  >([]);
 
   const [companyName, setCompanyName] = useState('');
   const [revisionNumber, setRevisionNumber] = useState('');
-  const [inspectionDate, setInspectionDate] = useState<string>(new Date().toISOString().split('T')[0] ?? '');
+  const [inspectionDate, setInspectionDate] = useState<string>(
+    new Date().toISOString().split('T')[0] ?? '',
+  );
   const [rawMaterial, setRawMaterial] = useState('');
   const [inspectionBy, setInspectionBy] = useState('');
   const [approvedBy, setApprovedBy] = useState('');
@@ -1222,7 +1408,6 @@ export default function QualityInspectionPage() {
   const [generalRemarks, setGeneralRemarks] = useState('');
   const [status, setStatus] = useState('release');
   const [lastSavedTime, setLastSavedTime] = useState<string>('');
-
 
   const persistenceKey = `qc-inspection-${inspectionId}`;
 
@@ -1257,7 +1442,6 @@ export default function QualityInspectionPage() {
         if (parsed.balloonData) {
           window.savedBalloonData = parsed.balloonData;
         }
-
       }
     } catch (error) {
       // Error loading persisted inspection data
@@ -1281,7 +1465,7 @@ export default function QualityInspectionPage() {
       inspectionBy,
       approvedBy,
       balloonData: window.balloonDataForSave || {},
-      lastUpdated: new Date().toISOString()
+      lastUpdated: new Date().toISOString(),
     };
 
     try {
@@ -1290,10 +1474,21 @@ export default function QualityInspectionPage() {
       // Error saving inspection data to localStorage
     }
   }, [
-    inspectionRows, generalRemarks, sampleCount,
-    partName, material, surfaceTreatment, drawingTitle, drawingSize,
-    companyName, revisionNumber, inspectionDate, rawMaterial, inspectionBy, approvedBy,
-    persistenceKey
+    inspectionRows,
+    generalRemarks,
+    sampleCount,
+    partName,
+    material,
+    surfaceTreatment,
+    drawingTitle,
+    drawingSize,
+    companyName,
+    revisionNumber,
+    inspectionDate,
+    rawMaterial,
+    inspectionBy,
+    approvedBy,
+    persistenceKey,
   ]);
 
   useEffect(() => {
@@ -1306,15 +1501,21 @@ export default function QualityInspectionPage() {
         setPartName(activeBomItem.partNumber || activeBomItem.name || '');
         setMaterial(activeBomItem.materialGrade || activeBomItem.material || '');
         setRawMaterial(activeBomItem.materialGrade || activeBomItem.material || '');
-        setDrawingTitle((activeBomItem.partNumber || activeBomItem.name || '').toUpperCase());
+        setDrawingTitle(
+          (activeBomItem.partNumber || activeBomItem.name || '').toUpperCase(),
+        );
       }
     }
   }, [bomItems, activeBomItem, selectedPartId, partName]);
 
   useEffect(() => {
-
-    if (existingReport && !reportLoading && existingReport !== null && typeof existingReport === 'object' && existingReport.inspectionId) {
-
+    if (
+      existingReport &&
+      !reportLoading &&
+      existingReport !== null &&
+      typeof existingReport === 'object' &&
+      existingReport.inspectionId
+    ) {
       try {
         const { balloonDrawing } = existingReport;
         if (balloonDrawing) {
@@ -1324,7 +1525,10 @@ export default function QualityInspectionPage() {
           setDrawingTitle(balloonDrawing.drawingTitle || '');
           setDrawingSize(balloonDrawing.drawingSize || 'A4');
 
-          if (balloonDrawing.balloonAnnotations && balloonDrawing.balloonAnnotations.length > 0) {
+          if (
+            balloonDrawing.balloonAnnotations &&
+            balloonDrawing.balloonAnnotations.length > 0
+          ) {
             setBalloons(balloonDrawing.balloonAnnotations);
           }
         }
@@ -1346,16 +1550,20 @@ export default function QualityInspectionPage() {
         const { inspectionTable } = existingReport;
         if (inspectionTable && inspectionTable.measurements) {
           setSampleCount(inspectionTable.samples || 5);
-          setInspectionRows(inspectionTable.measurements.map(m => ({
-            id: m.id,
-            specification: m.specification || '',
-            nominal: m.nominal?.toString() || '',
-            plusTol: m.plusTolerance?.toString() || '',
-            minusTol: m.minusTolerance?.toString() || '',
-            method: m.method || '',
-            samples: Array.isArray(m.sampleValues) ? m.sampleValues.map(v => v?.toString() || '') : Array(5).fill(''),
-            remarks: m.remarks || ''
-          })));
+          setInspectionRows(
+            inspectionTable.measurements.map((m) => ({
+              id: m.id,
+              specification: m.specification || '',
+              nominal: m.nominal?.toString() || '',
+              plusTol: m.plusTolerance?.toString() || '',
+              minusTol: m.minusTolerance?.toString() || '',
+              method: m.method || '',
+              samples: Array.isArray(m.sampleValues)
+                ? m.sampleValues.map((v) => v?.toString() || '')
+                : Array(5).fill(''),
+              remarks: m.remarks || '',
+            })),
+          );
         }
       } catch (error) {
         toast.error('Failed to load existing report data');
@@ -1371,8 +1579,8 @@ export default function QualityInspectionPage() {
             minusTol: '',
             method: '',
             samples: Array(5).fill(''),
-            remarks: ''
-          }
+            remarks: '',
+          },
         ]);
       }
     }
@@ -1381,23 +1589,30 @@ export default function QualityInspectionPage() {
   const updateSampleCount = (newCount: number) => {
     const limitedCount = Math.min(Math.max(newCount, 1), 5);
     setSampleCount(limitedCount);
-    setInspectionRows(inspectionRows.map(row => ({
-      ...row,
-      samples: Array(limitedCount).fill('').map((_, i) => row.samples[i] || '')
-    })));
+    setInspectionRows(
+      inspectionRows.map((row) => ({
+        ...row,
+        samples: Array(limitedCount)
+          .fill('')
+          .map((_, i) => row.samples[i] || ''),
+      })),
+    );
   };
 
   const addInspectionRow = () => {
-    const maxNumericId = inspectionRows.length > 0
-      ? Math.max(...inspectionRows.map(row => {
-        if (typeof row.id === 'string' && row.id.includes('row-')) {
-          return parseInt(row.id.replace('row-', ''), 10) || 0;
-        } else if (typeof row.id === 'number') {
-          return row.id;
-        }
-        return 0;
-      }))
-      : 0;
+    const maxNumericId =
+      inspectionRows.length > 0
+        ? Math.max(
+            ...inspectionRows.map((row) => {
+              if (typeof row.id === 'string' && row.id.includes('row-')) {
+                return parseInt(row.id.replace('row-', ''), 10) || 0;
+              } else if (typeof row.id === 'number') {
+                return row.id;
+              }
+              return 0;
+            }),
+          )
+        : 0;
 
     const newRow = {
       id: `row-${maxNumericId + 1}`,
@@ -1407,27 +1622,34 @@ export default function QualityInspectionPage() {
       minusTol: '',
       method: '',
       samples: Array(sampleCount).fill(''),
-      remarks: ''
+      remarks: '',
     };
     setInspectionRows([...inspectionRows, newRow]);
   };
 
-  const updateInspectionRow = (id: string | number, field: string, value: string, sampleIndex?: number) => {
-    setInspectionRows(inspectionRows.map(row => {
-      if (row.id === id) {
-        if (field === 'sample' && sampleIndex !== undefined) {
-          const newSamples = [...row.samples];
-          newSamples[sampleIndex] = value;
-          return { ...row, samples: newSamples };
+  const updateInspectionRow = (
+    id: string | number,
+    field: string,
+    value: string,
+    sampleIndex?: number,
+  ) => {
+    setInspectionRows(
+      inspectionRows.map((row) => {
+        if (row.id === id) {
+          if (field === 'sample' && sampleIndex !== undefined) {
+            const newSamples = [...row.samples];
+            newSamples[sampleIndex] = value;
+            return { ...row, samples: newSamples };
+          }
+          return { ...row, [field]: value };
         }
-        return { ...row, [field]: value };
-      }
-      return row;
-    }));
+        return row;
+      }),
+    );
   };
 
   const removeInspectionRow = (id: string | number) => {
-    setInspectionRows(inspectionRows.filter(row => row.id !== id));
+    setInspectionRows(inspectionRows.filter((row) => row.id !== id));
   };
 
   const validateRequiredFields = () => {
@@ -1459,7 +1681,7 @@ export default function QualityInspectionPage() {
         ...(surfaceTreatment ? { surfaceTreatment } : {}),
         drawingTitle,
         drawingSize,
-        balloonAnnotations: balloons
+        balloonAnnotations: balloons,
       },
       finalInspectionReport: {
         companyName,
@@ -1469,24 +1691,29 @@ export default function QualityInspectionPage() {
         inspectionBy,
         ...(approvedBy ? { approvedBy } : {}),
         ...(generalRemarks ? { generalRemarks } : {}),
-        status: 'draft'
+        status: 'draft',
       },
       inspectionTable: {
         samples: sampleCount,
         measurements: inspectionRows.map((row, index) => ({
           id: row.id?.toString() || `row-${index + 1}`,
-          slNo: typeof row.id === 'string' && row.id.includes('row-')
-            ? parseInt(row.id.replace('row-', ''), 10) || (index + 1)
-            : typeof row.id === 'number' ? row.id : (index + 1),
+          slNo:
+            typeof row.id === 'string' && row.id.includes('row-')
+              ? parseInt(row.id.replace('row-', ''), 10) || index + 1
+              : typeof row.id === 'number'
+                ? row.id
+                : index + 1,
           specification: row.specification || '',
           nominal: enteredNumber(row.nominal),
           plusTolerance: enteredNumber(row.plusTol),
           minusTolerance: enteredNumber(row.minusTol),
           method: row.method || '',
-          sampleValues: row.samples ? row.samples.map(enteredNumber) : Array(sampleCount).fill(null),
-          remarks: row.remarks || ''
-        }))
-      }
+          sampleValues: row.samples
+            ? row.samples.map(enteredNumber)
+            : Array(sampleCount).fill(null),
+          remarks: row.remarks || '',
+        })),
+      },
     };
 
     try {
@@ -1502,11 +1729,13 @@ export default function QualityInspectionPage() {
         id: inspectionId,
         data: {
           checklist: [{ key: 'status', value: 'completed' }] as any[],
-          quality_standards: { status: 'completed', notes: generalRemarks } as any
-        }
+          quality_standards: { status: 'completed', notes: generalRemarks } as any,
+        },
       };
       await updateInspection.mutateAsync(updateData);
-      toast.success('Inspection report submitted and completed successfully! You can now approve or reject it.');
+      toast.success(
+        'Inspection report submitted and completed successfully! You can now approve or reject it.',
+      );
       router.push(`/projects/${projectId}/quality-control`);
     } catch (error) {
       toast.error('Failed to complete inspection');
@@ -1521,7 +1750,6 @@ export default function QualityInspectionPage() {
     const validStatuses = ['draft', 'release', 'rejected'];
     let finalStatus = isDraft ? 'draft' : status.toLowerCase();
 
-
     if (!validStatuses.includes(finalStatus)) {
       finalStatus = 'draft';
     }
@@ -1534,7 +1762,7 @@ export default function QualityInspectionPage() {
         ...(surfaceTreatment ? { surfaceTreatment } : {}),
         drawingTitle,
         drawingSize,
-        balloonAnnotations: balloons
+        balloonAnnotations: balloons,
       },
       finalInspectionReport: {
         companyName,
@@ -1544,24 +1772,29 @@ export default function QualityInspectionPage() {
         inspectionBy: inspectionBy || '',
         ...(approvedBy ? { approvedBy } : {}),
         ...(generalRemarks ? { generalRemarks } : {}),
-        status: finalStatus as 'draft' | 'release' | 'rejected'
+        status: finalStatus as 'draft' | 'release' | 'rejected',
       },
       inspectionTable: {
         samples: sampleCount,
         measurements: inspectionRows.map((row, index) => ({
           id: row.id?.toString() || `row-${index + 1}`,
-          slNo: typeof row.id === 'string' && row.id.includes('row-')
-            ? parseInt(row.id.replace('row-', ''), 10) || (index + 1)
-            : typeof row.id === 'number' ? row.id : (index + 1),
+          slNo:
+            typeof row.id === 'string' && row.id.includes('row-')
+              ? parseInt(row.id.replace('row-', ''), 10) || index + 1
+              : typeof row.id === 'number'
+                ? row.id
+                : index + 1,
           specification: row.specification || '',
           nominal: enteredNumber(row.nominal),
           plusTolerance: enteredNumber(row.plusTol),
           minusTolerance: enteredNumber(row.minusTol),
           method: row.method || '',
-          sampleValues: row.samples ? row.samples.map(enteredNumber) : Array(sampleCount).fill(null),
-          remarks: row.remarks || undefined
-        }))
-      }
+          sampleValues: row.samples
+            ? row.samples.map(enteredNumber)
+            : Array(sampleCount).fill(null),
+          remarks: row.remarks || undefined,
+        })),
+      },
     };
 
     try {
@@ -1574,13 +1807,16 @@ export default function QualityInspectionPage() {
         const now = new Date().toLocaleString();
         setLastSavedTime(now);
 
-
         if (!silent) {
-          toast.success(`Inspection report ${isDraft ? 'saved as draft' : 'submitted'} successfully! Status: ${newStatus.toUpperCase()}`);
+          toast.success(
+            `Inspection report ${isDraft ? 'saved as draft' : 'submitted'} successfully! Status: ${newStatus.toUpperCase()}`,
+          );
         }
       } else {
         if (!silent) {
-          toast.success(`Inspection report ${isDraft ? 'saved as draft' : 'submitted'} successfully.`);
+          toast.success(
+            `Inspection report ${isDraft ? 'saved as draft' : 'submitted'} successfully.`,
+          );
         }
       }
     } catch (error) {
@@ -1589,32 +1825,39 @@ export default function QualityInspectionPage() {
   };
 
   const generateFormattedOutput = () => {
-    let output = "Inspection Table (Summary)\n\n";
+    let output = 'Inspection Table (Summary)\n\n';
 
-    const headers = ["Sl. No", "Specification", "Nominal (mm)", "+ Tol", "- Tol", "Method"];
+    const headers = [
+      'Sl. No',
+      'Specification',
+      'Nominal (mm)',
+      '+ Tol',
+      '- Tol',
+      'Method',
+    ];
     for (let i = 1; i <= sampleCount; i++) {
       headers.push(`Sample ${i}`);
     }
-    headers.push("Remarks");
+    headers.push('Remarks');
 
-    output += headers.join("\t") + "\n";
+    output += headers.join('\t') + '\n';
 
-    inspectionRows.forEach(row => {
+    inspectionRows.forEach((row) => {
       const rowData = [
         row.id.toString(),
-        row.specification || "",
-        row.nominal || "",
-        row.plusTol || "",
-        row.minusTol || "",
-        row.method || ""
+        row.specification || '',
+        row.nominal || '',
+        row.plusTol || '',
+        row.minusTol || '',
+        row.method || '',
       ];
 
       row.samples.forEach((sample: string) => {
-        rowData.push(sample || "");
+        rowData.push(sample || '');
       });
 
-      rowData.push(row.remarks || "");
-      output += rowData.join("\t") + "\n";
+      rowData.push(row.remarks || '');
+      output += rowData.join('\t') + '\n';
     });
 
     output += `\nGeneral Remarks\n${generalRemarks}\n\nStatus\n${status}`;
@@ -1624,11 +1867,14 @@ export default function QualityInspectionPage() {
 
   const copyFormattedOutput = () => {
     const output = generateFormattedOutput();
-    navigator.clipboard.writeText(output).then(() => {
-      toast.success("Formatted output copied to clipboard.");
-    }).catch(() => {
-      toast.error("Failed to copy to clipboard");
-    });
+    navigator.clipboard
+      .writeText(output)
+      .then(() => {
+        toast.success('Formatted output copied to clipboard.');
+      })
+      .catch(() => {
+        toast.error('Failed to copy to clipboard');
+      });
   };
 
   const generateComprehensivePDF = async () => {
@@ -1640,11 +1886,24 @@ export default function QualityInspectionPage() {
       const pageHeight = doc.internal.pageSize.getHeight();
 
       doc.setFontSize(18);
-      doc.text(`QC INSPECTION REPORT — PART: ${activeBomItem?.partNumber || activeBomItem?.name || partName || MISSING}`, pageWidth / 2, 20, { align: 'center' });
+      doc.text(
+        `QC INSPECTION REPORT — PART: ${activeBomItem?.partNumber || activeBomItem?.name || partName || MISSING}`,
+        pageWidth / 2,
+        20,
+        { align: 'center' },
+      );
 
       doc.setFontSize(11);
-      doc.text(`Part Name: ${partName || activeBomItem?.name || MISSING} | Inspection ID: ${inspectionId}`, 20, 32);
-      doc.text(`Generated: ${new Date().toLocaleString()} | Single-Part Report Mode`, 20, 40);
+      doc.text(
+        `Part Name: ${partName || activeBomItem?.name || MISSING} | Inspection ID: ${inspectionId}`,
+        20,
+        32,
+      );
+      doc.text(
+        `Generated: ${new Date().toLocaleString()} | Single-Part Report Mode`,
+        20,
+        40,
+      );
 
       let yPos = 60;
 
@@ -1655,11 +1914,17 @@ export default function QualityInspectionPage() {
       doc.setFontSize(10);
       const balloonData: [string, string][] = [
         [`Part Name: ${partName || MISSING}`, `Material: ${material || MISSING}`],
-        [`Surface Treatment: ${surfaceTreatment || MISSING}`, `Drawing Title: ${drawingTitle || MISSING}`],
-        [`Drawing Size: ${drawingSize || 'A4'}`, `Balloons: ${balloons.length} annotations`]
+        [
+          `Surface Treatment: ${surfaceTreatment || MISSING}`,
+          `Drawing Title: ${drawingTitle || MISSING}`,
+        ],
+        [
+          `Drawing Size: ${drawingSize || 'A4'}`,
+          `Balloons: ${balloons.length} annotations`,
+        ],
       ];
 
-      balloonData.forEach(row => {
+      balloonData.forEach((row) => {
         doc.text(row[0], 20, yPos);
         doc.text(row[1], 120, yPos);
         yPos += 10;
@@ -1673,12 +1938,21 @@ export default function QualityInspectionPage() {
 
       doc.setFontSize(10);
       const inspectionData: [string, string][] = [
-        [`Company Name: ${companyName || MISSING}`, `Revision Number: ${revisionNumber || MISSING}`],
-        [`Inspection Date: ${inspectionDate || MISSING}`, `Raw Material: ${rawMaterial || MISSING}`],
-        [`Inspection By: ${inspectionBy || MISSING}`, `Approved By: ${approvedBy || MISSING}`]
+        [
+          `Company Name: ${companyName || MISSING}`,
+          `Revision Number: ${revisionNumber || MISSING}`,
+        ],
+        [
+          `Inspection Date: ${inspectionDate || MISSING}`,
+          `Raw Material: ${rawMaterial || MISSING}`,
+        ],
+        [
+          `Inspection By: ${inspectionBy || MISSING}`,
+          `Approved By: ${approvedBy || MISSING}`,
+        ],
       ];
 
-      inspectionData.forEach(row => {
+      inspectionData.forEach((row) => {
         doc.text(row[0], 20, yPos);
         doc.text(row[1], 120, yPos);
         yPos += 10;
@@ -1746,7 +2020,7 @@ export default function QualityInspectionPage() {
           row.nominal || '',
           row.plusTol || '',
           row.minusTol || '',
-          row.method || ''
+          row.method || '',
         ];
 
         doc.setTextColor(0, 0, 0);
@@ -1760,7 +2034,8 @@ export default function QualityInspectionPage() {
           if (sample && sample.trim() !== '' && limits) {
             const sampleValue = parseFloat(sample);
             if (!isNaN(sampleValue)) {
-              const isInTolerance = sampleValue >= limits.lower && sampleValue <= limits.upper;
+              const isInTolerance =
+                sampleValue >= limits.lower && sampleValue <= limits.upper;
 
               if (isInTolerance) {
                 doc.setTextColor(34, 139, 34);
@@ -1779,10 +2054,12 @@ export default function QualityInspectionPage() {
           xPos += colWidths[6 + sampleIndex];
         });
 
-        const allSamplesValid = limits !== null && row.samples.every((sample: string) => {
-          const value = parseFloat(sample);
-          return !isNaN(value) && value >= limits.lower && value <= limits.upper;
-        });
+        const allSamplesValid =
+          limits !== null &&
+          row.samples.every((sample: string) => {
+            const value = parseFloat(sample);
+            return !isNaN(value) && value >= limits.lower && value <= limits.upper;
+          });
 
         const hasValues = row.samples.some((sample: string) => sample.trim() !== '');
         let resultText = '';
@@ -1831,9 +2108,15 @@ export default function QualityInspectionPage() {
       const statusValue = status || 'release';
       const statusX = doc.getTextWidth('STATUS: ') + 20;
 
-      if (statusValue.toLowerCase().includes('release') || statusValue.toLowerCase().includes('pass')) {
+      if (
+        statusValue.toLowerCase().includes('release') ||
+        statusValue.toLowerCase().includes('pass')
+      ) {
         doc.setTextColor(34, 139, 34);
-      } else if (statusValue.toLowerCase().includes('reject') || statusValue.toLowerCase().includes('fail')) {
+      } else if (
+        statusValue.toLowerCase().includes('reject') ||
+        statusValue.toLowerCase().includes('fail')
+      ) {
         doc.setTextColor(220, 20, 60);
       } else {
         doc.setTextColor(255, 165, 0);
@@ -1850,17 +2133,22 @@ export default function QualityInspectionPage() {
         doc.text('Generated by EMITHRAN QC System', 20, pageHeight - 10);
       }
 
-      const safePartName = (activeBomItem?.partNumber || activeBomItem?.name || partName || inspectionId).replace(/[^a-zA-Z0-9-_]/g, '_');
+      const safePartName = (
+        activeBomItem?.partNumber ||
+        activeBomItem?.name ||
+        partName ||
+        inspectionId
+      ).replace(/[^a-zA-Z0-9-_]/g, '_');
       const filename = `QC-Part-Report-${safePartName}-${new Date().toISOString().split('T')[0]}.pdf`;
       doc.save(filename);
 
-      toast.success(`QC Report exported for ${activeBomItem?.partNumber || activeBomItem?.name || 'this part'}.`);
-
+      toast.success(
+        `QC Report exported for ${activeBomItem?.partNumber || activeBomItem?.name || 'this part'}.`,
+      );
     } catch (error) {
       toast.error('Failed to generate PDF report');
     }
   };
-
 
   const clearInspectionData = () => {
     try {
@@ -1887,7 +2175,7 @@ export default function QualityInspectionPage() {
         minusTol: row.minusTol || '-0.1',
         method: row.method || 'Caliper',
         samples: row.samples || Array(sampleCount).fill(''),
-        remarks: row.remarks || ''
+        remarks: row.remarks || '',
       }));
 
       setInspectionRows(extractedRows);
@@ -1896,7 +2184,9 @@ export default function QualityInspectionPage() {
         setSampleCount(tableData.sampleCount);
       }
 
-      toast.success(`Successfully extracted ${extractedRows.length} inspection items from PDF.`);
+      toast.success(
+        `Successfully extracted ${extractedRows.length} inspection items from PDF.`,
+      );
     }
   };
 
@@ -1905,12 +2195,20 @@ export default function QualityInspectionPage() {
       <div className="flex flex-col items-center justify-center gap-3 p-8 border-2 border-dashed border-border rounded-lg">
         <FileText className="h-12 w-12 text-destructive" />
         <p className="text-sm text-destructive">Failed to load the inspection</p>
-        <p className="text-xs text-muted-foreground">{inspectionError instanceof Error ? inspectionError.message : String(inspectionError)}</p>
+        <p className="text-xs text-muted-foreground">
+          {inspectionError instanceof Error
+            ? inspectionError.message
+            : String(inspectionError)}
+        </p>
         <div className="flex gap-2">
           <Button variant="outline" size="sm" onClick={() => inspectionQuery.refetch()}>
             Try Again
           </Button>
-          <Button variant="ghost" size="sm" onClick={() => router.push(`/projects/${projectId}/quality-control`)}>
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => router.push(`/projects/${projectId}/quality-control`)}
+          >
             Back to inspections
           </Button>
         </div>
@@ -1938,13 +2236,13 @@ export default function QualityInspectionPage() {
             />
           </div>
         </div>
-
         <ProjectNav projectId={projectId} className="mb-3 sm:mb-4" />
-
         <div className="w-full min-w-0">
           <Card>
             <CardHeader className="pb-2 sm:pb-3">
-              <CardTitle className="text-base sm:text-lg">2D Technical Drawings</CardTitle>
+              <CardTitle className="text-base sm:text-lg">
+                2D Technical Drawings
+              </CardTitle>
             </CardHeader>
             <CardContent className="p-0 overflow-hidden">
               {inspectionLoading || bomItemsLoading ? (
@@ -1955,7 +2253,11 @@ export default function QualityInspectionPage() {
                 <div className="flex flex-col items-center justify-center p-8 border-2 border-dashed border-border rounded-lg">
                   <FileText className="h-12 w-12 mb-3 text-destructive" />
                   <p className="text-sm text-destructive mb-2">Failed to load BOM data</p>
-                  <Button variant="outline" size="sm" onClick={() => bomItemsQuery.refetch()}>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => bomItemsQuery.refetch()}
+                  >
                     Try Again
                   </Button>
                 </div>
@@ -1970,18 +2272,29 @@ export default function QualityInspectionPage() {
                             Select Part to Inspect & Report (Single-Part Mode)
                           </h4>
                           <p className="text-xs text-muted-foreground">
-                            Each part has its own separate 2D drawing, balloon table, and inspection report ({bomItems.length} parts available).
+                            Each part has its own separate 2D drawing, balloon table, and
+                            inspection report ({bomItems.length} parts available).
                           </p>
                         </div>
-                        <Badge variant="outline" className="w-fit font-mono text-xs bg-primary/10 text-primary border-primary/30">
-                          Active: {activeBomItem?.partNumber || activeBomItem?.name || 'Selected Part'}
+                        <Badge
+                          variant="outline"
+                          className="w-fit font-mono text-xs bg-primary/10 text-primary border-primary/30"
+                        >
+                          Active:{' '}
+                          {activeBomItem?.partNumber ||
+                            activeBomItem?.name ||
+                            'Selected Part'}
                         </Badge>
                       </div>
 
                       <div className="flex items-center gap-2 overflow-x-auto pb-1.5 pt-0.5 scrollbar-thin min-w-0">
                         {bomItems.map((item: any, idx: number) => {
                           const itemId = item.id || item.partNumber || `item-${idx}`;
-                          const isSelected = (selectedPartId || (bomItems[0]?.id || bomItems[0]?.partNumber || 'item-0')) === itemId;
+                          const isSelected =
+                            (selectedPartId ||
+                              bomItems[0]?.id ||
+                              bomItems[0]?.partNumber ||
+                              'item-0') === itemId;
                           return (
                             <button
                               key={itemId}
@@ -1993,18 +2306,26 @@ export default function QualityInspectionPage() {
                                   : 'bg-background hover:bg-muted/70 text-foreground border-border'
                               }`}
                             >
-                              <span className={`w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-bold ${
-                                isSelected ? 'bg-primary-foreground/20 text-primary-foreground' : 'bg-muted text-muted-foreground'
-                              }`}>
+                              <span
+                                className={`w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-bold ${
+                                  isSelected
+                                    ? 'bg-primary-foreground/20 text-primary-foreground'
+                                    : 'bg-muted text-muted-foreground'
+                                }`}
+                              >
                                 {idx + 1}
                               </span>
                               <span className="truncate max-w-[160px]">
                                 {item.partNumber || item.name || `Part ${idx + 1}`}
                               </span>
                               {item.quantity && (
-                                <span className={`px-1.5 py-0.5 rounded text-[10px] font-mono ${
-                                  isSelected ? 'bg-primary-foreground/15 text-primary-foreground' : 'bg-muted text-muted-foreground'
-                                }`}>
+                                <span
+                                  className={`px-1.5 py-0.5 rounded text-[10px] font-mono ${
+                                    isSelected
+                                      ? 'bg-primary-foreground/15 text-primary-foreground'
+                                      : 'bg-muted text-muted-foreground'
+                                  }`}
+                                >
                                   {item.quantity} {item.unitOfMeasure || item.unit || ''}
                                 </span>
                               )}
@@ -2020,7 +2341,9 @@ export default function QualityInspectionPage() {
                       <div className="flex items-center justify-between px-3.5 py-2.5 bg-muted/50 border-b">
                         <div className="flex items-center gap-2">
                           <h4 className="font-semibold text-sm text-foreground">
-                            {activeBomItem.partNumber || activeBomItem.name || 'Selected Part'}
+                            {activeBomItem.partNumber ||
+                              activeBomItem.name ||
+                              'Selected Part'}
                           </h4>
                           <Badge variant="secondary" className="text-xs font-mono">
                             {activeBomItem.itemType || 'Component'}
@@ -2028,13 +2351,18 @@ export default function QualityInspectionPage() {
                         </div>
                         {bomItems.length > 1 && (
                           <span className="text-xs text-muted-foreground font-mono bg-background px-2 py-0.5 rounded border">
-                            Part {bomItems.indexOf(activeBomItem) + 1} of {bomItems.length}
+                            Part {bomItems.indexOf(activeBomItem) + 1} of{' '}
+                            {bomItems.length}
                           </span>
                         )}
                       </div>
 
                       <InlinePDFViewer
-                        key={activeBomItem.id || activeBomItem.partNumber || `viewer-${bomItems.indexOf(activeBomItem)}`}
+                        key={
+                          activeBomItem.id ||
+                          activeBomItem.partNumber ||
+                          `viewer-${bomItems.indexOf(activeBomItem)}`
+                        }
                         bomItem={activeBomItem}
                         onBalloonsChanged={setBalloons}
                         inspectionId={inspectionId}
@@ -2044,20 +2372,37 @@ export default function QualityInspectionPage() {
 
                       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 p-3 bg-muted/30 border-t">
                         <div>
-                          <p className="text-xs font-medium text-muted-foreground">Material</p>
-                          <p className="text-sm font-mono">{activeBomItem.materialGrade || activeBomItem.material || 'Not specified'}</p>
+                          <p className="text-xs font-medium text-muted-foreground">
+                            Material
+                          </p>
+                          <p className="text-sm font-mono">
+                            {activeBomItem.materialGrade ||
+                              activeBomItem.material ||
+                              'Not specified'}
+                          </p>
                         </div>
                         <div>
-                          <p className="text-xs font-medium text-muted-foreground">Quantity</p>
-                          <p className="text-sm font-mono">{activeBomItem.quantity ?? MISSING} {activeBomItem.unitOfMeasure || activeBomItem.unit || ''}</p>
+                          <p className="text-xs font-medium text-muted-foreground">
+                            Quantity
+                          </p>
+                          <p className="text-sm font-mono">
+                            {activeBomItem.quantity ?? MISSING}{' '}
+                            {activeBomItem.unitOfMeasure || activeBomItem.unit || ''}
+                          </p>
                         </div>
                         <div>
-                          <p className="text-xs font-medium text-muted-foreground">Drawing Type</p>
+                          <p className="text-xs font-medium text-muted-foreground">
+                            Drawing Type
+                          </p>
                           <p className="text-sm font-mono">2D Technical</p>
                         </div>
                         <div>
-                          <p className="text-xs font-medium text-muted-foreground">Description</p>
-                          <p className="text-sm font-mono truncate">{activeBomItem.description || MISSING}</p>
+                          <p className="text-xs font-medium text-muted-foreground">
+                            Description
+                          </p>
+                          <p className="text-sm font-mono truncate">
+                            {activeBomItem.description || MISSING}
+                          </p>
                         </div>
                       </div>
                     </div>
@@ -2066,18 +2411,23 @@ export default function QualityInspectionPage() {
               ) : !inspection?.bomId ? (
                 <div className="flex flex-col items-center justify-center p-8 border-2 border-dashed border-border rounded-lg">
                   <FileText className="h-12 w-12 mb-3 text-muted-foreground" />
-                  <p className="text-sm text-muted-foreground">This inspection has no BOM</p>
+                  <p className="text-sm text-muted-foreground">
+                    This inspection has no BOM
+                  </p>
                 </div>
               ) : (
                 <div className="flex flex-col items-center justify-center p-8 border-2 border-dashed border-border rounded-lg">
                   <FileText className="h-12 w-12 mb-3 text-muted-foreground" />
-                  <p className="text-sm text-muted-foreground">None of the BOM items selected for this inspection were found in its BOM</p>
+                  <p className="text-sm text-muted-foreground">
+                    None of the BOM items selected for this inspection were found in its
+                    BOM
+                  </p>
                 </div>
               )}
             </CardContent>
           </Card>
-        </div> {/* end 2D Drawing container */}
-
+        </div>{' '}
+        {/* end 2D Drawing container */}
         <div className="space-y-4 sm:space-y-6 w-full min-w-0 mb-8">
           <Card className="min-w-0">
             <CardHeader className="pb-3">
@@ -2255,10 +2605,14 @@ export default function QualityInspectionPage() {
           <Card className="min-w-0">
             <CardHeader className="pb-2 sm:pb-3 p-3 sm:p-6">
               <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 sm:gap-3">
-                <CardTitle className="text-base sm:text-lg w-full truncate">Inspection Table (Summary)</CardTitle>
+                <CardTitle className="text-base sm:text-lg w-full truncate">
+                  Inspection Table (Summary)
+                </CardTitle>
                 <div className="flex flex-wrap items-center gap-2 sm:gap-3 w-full sm:w-auto">
                   <div className="flex items-center gap-2">
-                    <Label className="text-xs sm:text-sm whitespace-nowrap">Samples:</Label>
+                    <Label className="text-xs sm:text-sm whitespace-nowrap">
+                      Samples:
+                    </Label>
                     <TableDisplayField
                       value={sampleCount.toString()}
                       onChange={(value) => updateSampleCount(parseInt(value) || 1)}
@@ -2273,11 +2627,7 @@ export default function QualityInspectionPage() {
                       <Button onClick={addInspectionRow} size="sm">
                         Add Row
                       </Button>
-                      <Button
-                        onClick={clearInspectionData}
-                        size="sm"
-                        variant="outline"
-                      >
+                      <Button onClick={clearInspectionData} size="sm" variant="outline">
                         Clear All
                       </Button>
                       <Button
@@ -2316,7 +2666,12 @@ export default function QualityInspectionPage() {
             <CardContent className="p-3 sm:p-6 pt-0">
               <div className="overflow-x-auto w-full pb-2">
                 <div className="space-y-3 min-w-max">
-                  <div className={`grid gap-2 text-xs font-medium bg-muted p-2 rounded`} style={{ gridTemplateColumns: `50px 120px 90px 70px 70px 80px repeat(${sampleCount}, 80px) 120px` }}>
+                  <div
+                    className={`grid gap-2 text-xs font-medium bg-muted p-2 rounded`}
+                    style={{
+                      gridTemplateColumns: `50px 120px 90px 70px 70px 80px repeat(${sampleCount}, 80px) 120px`,
+                    }}
+                  >
                     <div>Sl. No</div>
                     <div>Specification</div>
                     <div>Nominal (mm)</div>
@@ -2330,31 +2685,45 @@ export default function QualityInspectionPage() {
                   </div>
 
                   {inspectionRows.map((row, index) => (
-                    <div key={row.id} className="grid gap-2 items-center" style={{ gridTemplateColumns: `50px 120px 90px 70px 70px 80px repeat(${sampleCount}, 80px) 120px` }}>
+                    <div
+                      key={row.id}
+                      className="grid gap-2 items-center"
+                      style={{
+                        gridTemplateColumns: `50px 120px 90px 70px 70px 80px repeat(${sampleCount}, 80px) 120px`,
+                      }}
+                    >
                       <div className="text-sm text-center">{index + 1}</div>
                       <TableDisplayField
                         value={row.specification}
-                        onChange={(value) => updateInspectionRow(row.id, 'specification', value)}
+                        onChange={(value) =>
+                          updateInspectionRow(row.id, 'specification', value)
+                        }
                         placeholder="Length"
                         isEditing={inspectionTableEditMode}
                       />
                       <TableDisplayField
                         value={row.nominal}
-                        onChange={(value) => updateInspectionRow(row.id, 'nominal', value)}
+                        onChange={(value) =>
+                          updateInspectionRow(row.id, 'nominal', value)
+                        }
                         placeholder="40"
                         type="number"
                         isEditing={inspectionTableEditMode}
                       />
                       <TableDisplayField
                         value={row.plusTol}
-                        onChange={(value) => updateInspectionRow(row.id, 'plusTol', value)}
+                        onChange={(value) =>
+                          updateInspectionRow(row.id, 'plusTol', value)
+                        }
                         placeholder="0.1"
                         type="number"
                         isEditing={inspectionTableEditMode}
                       />
                       <TableDisplayField
                         value={row.minusTol}
-                        onChange={(value) => updateInspectionRow(row.id, 'minusTol', value)}
+                        onChange={(value) =>
+                          updateInspectionRow(row.id, 'minusTol', value)
+                        }
                         placeholder="-0.1"
                         type="number"
                         isEditing={inspectionTableEditMode}
@@ -2371,28 +2740,41 @@ export default function QualityInspectionPage() {
                             <Input
                               type="number"
                               value={sample}
-                              onChange={(e) => updateInspectionRow(row.id, 'sample', e.target.value, index)}
+                              onChange={(e) =>
+                                updateInspectionRow(
+                                  row.id,
+                                  'sample',
+                                  e.target.value,
+                                  index,
+                                )
+                              }
                               placeholder="40.00"
                               className="text-xs"
                             />
                           ) : (
                             <div className="text-xs py-1">
-                              {sample ? (() => {
-                                const limits = toleranceLimits(row);
-                                const sampleValue = parseFloat(sample);
+                              {sample ? (
+                                (() => {
+                                  const limits = toleranceLimits(row);
+                                  const sampleValue = parseFloat(sample);
 
-                                if (isNaN(sampleValue) || !limits) {
-                                  return <span>{sample}</span>;
-                                }
+                                  if (isNaN(sampleValue) || !limits) {
+                                    return <span>{sample}</span>;
+                                  }
 
-                                const isInTolerance = sampleValue >= limits.lower && sampleValue <= limits.upper;
-                                const colorClass = isInTolerance
-                                  ? 'text-success font-semibold'
-                                  : 'text-destructive font-semibold';
+                                  const isInTolerance =
+                                    sampleValue >= limits.lower &&
+                                    sampleValue <= limits.upper;
+                                  const colorClass = isInTolerance
+                                    ? 'text-success font-semibold'
+                                    : 'text-destructive font-semibold';
 
-                                return <span className={colorClass}>{sample}</span>;
-                              })() : (
-                                <span className="text-muted-foreground italic">Not set</span>
+                                  return <span className={colorClass}>{sample}</span>;
+                                })()
+                              ) : (
+                                <span className="text-muted-foreground italic">
+                                  Not set
+                                </span>
                               )}
                             </div>
                           )}
@@ -2402,18 +2784,30 @@ export default function QualityInspectionPage() {
                         <div className="text-xs py-1 flex items-center flex-1">
                           {(() => {
                             const limits = toleranceLimits(row);
-                            const hasValues = row.samples.some((sample: string) => sample.trim() !== '');
+                            const hasValues = row.samples.some(
+                              (sample: string) => sample.trim() !== '',
+                            );
 
                             if (!hasValues || !limits) return '';
 
-                            const allSamplesValid = row.samples.every((sample: string) => {
-                              const value = parseFloat(sample);
-                              return !isNaN(value) && value >= limits.lower && value <= limits.upper;
-                            });
+                            const allSamplesValid = row.samples.every(
+                              (sample: string) => {
+                                const value = parseFloat(sample);
+                                return (
+                                  !isNaN(value) &&
+                                  value >= limits.lower &&
+                                  value <= limits.upper
+                                );
+                              },
+                            );
 
                             const result = allSamplesValid ? 'OK' : 'NG';
-                            const colorClass = result === 'OK' ? 'text-success font-semibold' :
-                              result === 'NG' ? 'text-destructive font-semibold' : '';
+                            const colorClass =
+                              result === 'OK'
+                                ? 'text-success font-semibold'
+                                : result === 'NG'
+                                  ? 'text-destructive font-semibold'
+                                  : '';
 
                             return <span className={colorClass}>{result}</span>;
                           })()}
@@ -2439,7 +2833,9 @@ export default function QualityInspectionPage() {
                   <div></div>
                   <div className="flex gap-2">
                     {inspectionTableEditMode ? (
-                      <span className="text-xs text-muted-foreground">Edit mode active above</span>
+                      <span className="text-xs text-muted-foreground">
+                        Edit mode active above
+                      </span>
                     ) : null}
                   </div>
                 </div>
@@ -2458,9 +2854,11 @@ export default function QualityInspectionPage() {
                       <Badge
                         key={`status-badge-${status}`}
                         variant={
-                          status === 'draft' ? 'secondary' :
-                            status === 'release' ? 'default' :
-                              'destructive'
+                          status === 'draft'
+                            ? 'secondary'
+                            : status === 'release'
+                              ? 'default'
+                              : 'destructive'
                         }
                         className={`text-xs ${status === 'release' ? 'bg-primary text-primary-foreground hover:bg-primary/80' : ''}`}
                       >
@@ -2475,7 +2873,10 @@ export default function QualityInspectionPage() {
                         placeholder="release"
                       />
                     ) : (
-                      <div key={`status-display-${status}`} className="p-2 border rounded bg-primary/10 border-primary/20 text-primary font-medium">
+                      <div
+                        key={`status-display-${status}`}
+                        className="p-2 border rounded bg-primary/10 border-primary/20 text-primary font-medium"
+                      >
                         {status?.toUpperCase() || 'Not Set'}
                       </div>
                     )}
@@ -2494,7 +2895,10 @@ export default function QualityInspectionPage() {
                 className="flex items-center gap-2 text-xs sm:text-sm bg-primary/5 border-primary/20 hover:bg-primary/10 text-primary font-medium"
               >
                 <Download className="h-3 w-3 sm:h-4 sm:w-4" />
-                <span className="hidden sm:inline">Export Part PDF ({activeBomItem?.partNumber || activeBomItem?.name || '1 Part'})</span>
+                <span className="hidden sm:inline">
+                  Export Part PDF (
+                  {activeBomItem?.partNumber || activeBomItem?.name || '1 Part'})
+                </span>
                 <span className="sm:hidden">Export Part PDF</span>
               </Button>
               <Button
@@ -2509,27 +2913,47 @@ export default function QualityInspectionPage() {
               </Button>
             </div>
             <div className="flex flex-wrap gap-2 justify-center sm:justify-end">
-              <div className={`flex items-center gap-2 sm:gap-3 px-2 sm:px-3 py-2 rounded-md border text-xs sm:text-sm ${status === 'draft' ? 'bg-warning/10 border-warning/40 text-warning' :
-                status === 'release' ? 'bg-primary/10 border-primary/20 text-primary' :
-                  status === 'rejected' ? 'bg-destructive/10 border-destructive/40 text-destructive' :
-                    'bg-muted border-border text-muted-foreground'
-                }`}>
-                <div className={`${status === 'draft' ? 'text-warning' :
-                  status === 'release' ? 'text-primary' :
-                    status === 'rejected' ? 'text-destructive' :
-                      'text-muted-foreground'
-                  }`}>
-                  {status === 'draft' ? <Clock className="h-3 w-3 sm:h-4 sm:w-4" /> :
-                    status === 'release' ? <CheckCircle className="h-3 w-3 sm:h-4 sm:w-4" /> :
-                      status === 'rejected' ? <XCircle className="h-3 w-3 sm:h-4 sm:w-4" /> :
-                        <Clock className="h-3 w-3 sm:h-4 sm:w-4" />}
+              <div
+                className={`flex items-center gap-2 sm:gap-3 px-2 sm:px-3 py-2 rounded-md border text-xs sm:text-sm ${
+                  status === 'draft'
+                    ? 'bg-warning/10 border-warning/40 text-warning'
+                    : status === 'release'
+                      ? 'bg-primary/10 border-primary/20 text-primary'
+                      : status === 'rejected'
+                        ? 'bg-destructive/10 border-destructive/40 text-destructive'
+                        : 'bg-muted border-border text-muted-foreground'
+                }`}
+              >
+                <div
+                  className={`${
+                    status === 'draft'
+                      ? 'text-warning'
+                      : status === 'release'
+                        ? 'text-primary'
+                        : status === 'rejected'
+                          ? 'text-destructive'
+                          : 'text-muted-foreground'
+                  }`}
+                >
+                  {status === 'draft' ? (
+                    <Clock className="h-3 w-3 sm:h-4 sm:w-4" />
+                  ) : status === 'release' ? (
+                    <CheckCircle className="h-3 w-3 sm:h-4 sm:w-4" />
+                  ) : status === 'rejected' ? (
+                    <XCircle className="h-3 w-3 sm:h-4 sm:w-4" />
+                  ) : (
+                    <Clock className="h-3 w-3 sm:h-4 sm:w-4" />
+                  )}
                 </div>
                 <div className="flex flex-col">
                   <span className="font-medium">
-                    {status === 'draft' ? 'Draft Saved' :
-                      status === 'release' ? 'Report Submitted' :
-                        status === 'rejected' ? 'Report Rejected' :
-                          'Not Saved'}
+                    {status === 'draft'
+                      ? 'Draft Saved'
+                      : status === 'release'
+                        ? 'Report Submitted'
+                        : status === 'rejected'
+                          ? 'Report Rejected'
+                          : 'Not Saved'}
                   </span>
                   {lastSavedTime && (
                     <span className="text-xs opacity-70 hidden sm:block">
@@ -2554,25 +2978,32 @@ export default function QualityInspectionPage() {
                 <span className="hidden sm:inline">Save Draft</span>
                 <span className="sm:hidden">Draft</span>
               </Button>
-              {!inspectionLoading && inspection?.status !== 'completed' && inspection?.status !== 'approved' && inspection?.status !== 'rejected' && (
-                <Button
-                  size="sm"
-                  className="flex items-center gap-2 text-xs sm:text-sm"
-                  onClick={async () => {
-                    await handleSaveReport(false, true);
-                    await handleCompleteInspection();
-                  }}
-                  disabled={saveInspectionReport.isPending || updateInspection.isPending || !inspectionBy}
-                >
-                  {(saveInspectionReport.isPending || updateInspection.isPending) ? (
-                    <div className="animate-spin h-3 w-3 sm:h-4 sm:w-4">⟳</div>
-                  ) : (
-                    <Send className="h-3 w-3 sm:h-4 sm:w-4" />
-                  )}
-                  <span className="hidden sm:inline">Submit &amp; Complete</span>
-                  <span className="sm:hidden">Submit</span>
-                </Button>
-              )}
+              {!inspectionLoading &&
+                inspection?.status !== 'completed' &&
+                inspection?.status !== 'approved' &&
+                inspection?.status !== 'rejected' && (
+                  <Button
+                    size="sm"
+                    className="flex items-center gap-2 text-xs sm:text-sm"
+                    onClick={async () => {
+                      await handleSaveReport(false, true);
+                      await handleCompleteInspection();
+                    }}
+                    disabled={
+                      saveInspectionReport.isPending ||
+                      updateInspection.isPending ||
+                      !inspectionBy
+                    }
+                  >
+                    {saveInspectionReport.isPending || updateInspection.isPending ? (
+                      <div className="animate-spin h-3 w-3 sm:h-4 sm:w-4">⟳</div>
+                    ) : (
+                      <Send className="h-3 w-3 sm:h-4 sm:w-4" />
+                    )}
+                    <span className="hidden sm:inline">Submit &amp; Complete</span>
+                    <span className="sm:hidden">Submit</span>
+                  </Button>
+                )}
             </div>
           </div>
         </div>

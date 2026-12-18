@@ -1,8 +1,17 @@
 import { describe, expect, it } from 'vitest';
 
-import { calculatorProcessGroups, OTHER_GROUP, processGroupTabs } from '@/lib/calculators/process-group-tabs';
+import {
+  calculatorProcessGroups,
+  OTHER_GROUP,
+  processGroupTabs,
+} from '@/lib/calculators/process-group-tabs';
 
-const calc = (id: string, name: string, processGroups: string[] = [], calcCategory = 'process') => ({ id, name, processGroups, calcCategory });
+const calc = (
+  id: string,
+  name: string,
+  processGroups: string[] = [],
+  calcCategory = 'process',
+) => ({ id, name, processGroups, calcCategory });
 
 describe('the Calculators page tabs, one per process group', () => {
   const calculators = [
@@ -26,7 +35,7 @@ describe('the Calculators page tabs, one per process group', () => {
     expect(groups.get('e')).toEqual(['Rapid Prototyping']);
   });
 
-  it('one with neither is under its category\'s group, else Other', () => {
+  it("one with neither is under its category's group, else Other", () => {
     expect(groups.get('f')).toEqual(['Sheet Metal']);
     expect(groups.get('g')).toEqual([OTHER_GROUP]);
   });

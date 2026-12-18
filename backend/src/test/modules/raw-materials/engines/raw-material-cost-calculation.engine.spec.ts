@@ -6,10 +6,18 @@ describe('RawMaterialCostCalculationEngine', () => {
   describe('scrap adjustment (no double-counting)', () => {
     it('always returns scrapAdjustment = 0, independent of the scrap % input', () => {
       const lowScrap = engine.calculate({
-        unitCost: 1.2, grossUsage: 2.066, netUsage: 1.234, scrap: 5, overhead: 5,
+        unitCost: 1.2,
+        grossUsage: 2.066,
+        netUsage: 1.234,
+        scrap: 5,
+        overhead: 5,
       });
       const highScrap = engine.calculate({
-        unitCost: 1.2, grossUsage: 2.066, netUsage: 1.234, scrap: 40.27, overhead: 5,
+        unitCost: 1.2,
+        grossUsage: 2.066,
+        netUsage: 1.234,
+        scrap: 40.27,
+        overhead: 5,
       });
 
       expect(lowScrap.scrapAdjustment).toBe(0);
@@ -19,7 +27,11 @@ describe('RawMaterialCostCalculationEngine', () => {
 
     it('subtotal before overhead equals net material cost (scrap step is a no-op)', () => {
       const result = engine.calculate({
-        unitCost: 1.2, grossUsage: 2.066, netUsage: 1.234, scrap: 40.27, overhead: 5,
+        unitCost: 1.2,
+        grossUsage: 2.066,
+        netUsage: 1.234,
+        scrap: 40.27,
+        overhead: 5,
       });
       expect(result.subtotalBeforeOverhead).toBe(result.netMaterialCost);
     });
@@ -34,7 +46,11 @@ describe('RawMaterialCostCalculationEngine', () => {
 
     it('computes utilization and scrap% from mass, matching the nesting result', () => {
       const result = engine.calculate({
-        unitCost: UNIT_COST, grossUsage: GROSS_KG, netUsage: NET_KG, scrap: SCRAP_PCT, overhead: OVERHEAD_PCT,
+        unitCost: UNIT_COST,
+        grossUsage: GROSS_KG,
+        netUsage: NET_KG,
+        scrap: SCRAP_PCT,
+        overhead: OVERHEAD_PCT,
       });
       expect(result.materialUtilizationRate).toBeCloseTo(59.73, 1);
       expect(result.scrapRate).toBeCloseTo(40.27, 1);
@@ -42,7 +58,11 @@ describe('RawMaterialCostCalculationEngine', () => {
 
     it('preserves the 5% overhead and never applies a second, independent cost formula', () => {
       const result = engine.calculate({
-        unitCost: UNIT_COST, grossUsage: GROSS_KG, netUsage: NET_KG, scrap: SCRAP_PCT, overhead: OVERHEAD_PCT,
+        unitCost: UNIT_COST,
+        grossUsage: GROSS_KG,
+        netUsage: NET_KG,
+        scrap: SCRAP_PCT,
+        overhead: OVERHEAD_PCT,
       });
       expect(result.overheadPercentage).toBe(5);
       expect(result.overheadCost).toBeCloseTo(result.netMaterialCost * 0.05, 3);
@@ -51,9 +71,17 @@ describe('RawMaterialCostCalculationEngine', () => {
 
     it('the displayed step breakdown reconciles exactly to the displayed total (no phantom terms)', () => {
       const result = engine.calculate({
-        unitCost: UNIT_COST, grossUsage: GROSS_KG, netUsage: NET_KG, scrap: SCRAP_PCT, overhead: OVERHEAD_PCT,
+        unitCost: UNIT_COST,
+        grossUsage: GROSS_KG,
+        netUsage: NET_KG,
+        scrap: SCRAP_PCT,
+        overhead: OVERHEAD_PCT,
       });
-      const reconciledTotal = result.grossMaterialCost - result.reclaimValue + result.scrapAdjustment + result.overheadCost;
+      const reconciledTotal =
+        result.grossMaterialCost -
+        result.reclaimValue +
+        result.scrapAdjustment +
+        result.overheadCost;
       expect(reconciledTotal).toBeCloseTo(result.totalCost, 3);
     });
   });

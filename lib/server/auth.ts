@@ -9,7 +9,10 @@ export type AuthResult =
   | { ok: true; userId: string; accessToken: string }
   | { ok: false; response: NextResponse };
 
-const refuse = (error: string, status: number, code?: string): AuthResult => ({ ok: false, response: NextResponse.json({ error, ...(code && { code }) }, { status }) });
+const refuse = (error: string, status: number, code?: string): AuthResult => ({
+  ok: false,
+  response: NextResponse.json({ error, ...(code && { code }) }, { status }),
+});
 
 export async function requireUser(): Promise<AuthResult> {
   let accessToken: string;
@@ -20,11 +23,16 @@ export async function requireUser(): Promise<AuthResult> {
   }
   const caller = await resolveAuth0Caller(accessToken);
   switch (caller.status) {
-    case 'ok': return { ok: true, userId: caller.userId, accessToken };
-    case 'idle': return refuse('Authentication required', 401, SESSION_IDLE_TIMEOUT_CODE);
-    case 'forbidden': return refuse('Access denied', 403);
-    case 'unavailable': return refuse('Session check unavailable', 503);
-    default: return refuse('Authentication required', 401);
+    case 'ok':
+      return { ok: true, userId: caller.userId, accessToken };
+    case 'idle':
+      return refuse('Authentication required', 401, SESSION_IDLE_TIMEOUT_CODE);
+    case 'forbidden':
+      return refuse('Access denied', 403);
+    case 'unavailable':
+      return refuse('Session check unavailable', 503);
+    default:
+      return refuse('Authentication required', 401);
   }
 }
 
@@ -44,7 +52,10 @@ function perMinute(setting: string | undefined, fallback: number): number {
 const ROUTE_LIMIT_PER_MINUTE = perMinute(process.env.OWN_ROUTE_LIMIT_PER_MINUTE, 100);
 const AI_LIMIT_PER_MINUTE = perMinute(process.env.AI_ROUTE_LIMIT_PER_MINUTE, 20);
 
-export async function requireUserWithinLimit(route: string, limitPerMinute: number = ROUTE_LIMIT_PER_MINUTE): Promise<AuthResult> {
+export async function requireUserWithinLimit(
+  route: string,
+  limitPerMinute: number = ROUTE_LIMIT_PER_MINUTE,
+): Promise<AuthResult> {
   const auth = await requireUser();
   if (!auth.ok) return auth;
   const limit = checkRateLimit(`${route}:${auth.userId}`, limitPerMinute, 60_000);

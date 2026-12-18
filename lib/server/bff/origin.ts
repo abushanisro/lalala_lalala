@@ -8,6 +8,9 @@ export function isAllowedOrigin(req: Request, appOrigin: string): boolean {
 
 export function refuseCrossOrigin(req: Request): Response | null {
   const appUrl = process.env.APP_BASE_URL;
-  if (!appUrl) return Response.json({ error: 'APP_BASE_URL must be set' }, { status: 500 });
-  return isAllowedOrigin(req, appUrl) ? null : Response.json({ error: 'Request origin not allowed' }, { status: 403 });
+  if (!appUrl)
+    return Response.json({ error: 'APP_BASE_URL must be set' }, { status: 500 });
+  return isAllowedOrigin(req, appUrl)
+    ? null
+    : Response.json({ error: 'Request origin not allowed' }, { status: 403 });
 }

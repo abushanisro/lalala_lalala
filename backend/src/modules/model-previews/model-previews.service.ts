@@ -1,11 +1,20 @@
 import { Injectable } from '@nestjs/common';
 
-import { fileNameOf, needsRequest, previewStateOf, type PreviewStatus } from './model-preview';
+import {
+  fileNameOf,
+  needsRequest,
+  previewStateOf,
+  type PreviewStatus,
+} from './model-preview';
 import { ModelPreviewRunner } from './model-preview.runner';
 import { ModelPreviewStore } from './model-preview.store';
 import { BOMItemsService } from '../bom-items/bom-items.service';
 import { FileStorageService } from '../bom-items/services/file-storage.service';
-import { SIGNED_URL_TTL_SEC, getReusableSignedUrl, rememberSignedUrl } from '../bom-items/services/signed-url-cache';
+import {
+  SIGNED_URL_TTL_SEC,
+  getReusableSignedUrl,
+  rememberSignedUrl,
+} from '../bom-items/services/signed-url-cache';
 
 export interface ModelPreview {
   status: PreviewStatus;
@@ -37,12 +46,24 @@ export class ModelPreviewsService {
     private readonly runner: ModelPreviewRunner,
   ) {}
 
-  async of(bomItemId: string, caller: PreviewCaller, retry = false): Promise<ModelPreview> {
-    const { file3dPath, organizationId } = await this.bomItems.findShownModel(bomItemId, caller.token);
+  async of(
+    bomItemId: string,
+    caller: PreviewCaller,
+    retry = false,
+  ): Promise<ModelPreview> {
+    const { file3dPath, organizationId } = await this.bomItems.findShownModel(
+      bomItemId,
+      caller.token,
+    );
     return this.ofFile(file3dPath, organizationId, caller.userId, retry);
   }
 
-  async ofFile(file3dPath: string | null | undefined, organizationId: string | null, userId: string, retry = false): Promise<ModelPreview> {
+  async ofFile(
+    file3dPath: string | null | undefined,
+    organizationId: string | null,
+    userId: string,
+    retry = false,
+  ): Promise<ModelPreview> {
     if (!file3dPath) return { status: 'none' };
 
     let row = await this.store.find(file3dPath);
@@ -54,13 +75,24 @@ export class ModelPreviewsService {
 
     const state = previewStateOf(file3dPath, row);
     if (state.status !== 'ready' || !state.meshPath) {
-      return { status: state.status, ...(state.message ? { message: state.message } : {}), ...(state.noShape ? { noShape: true } : {}) };
+      return {
+        status: state.status,
+        ...(state.message ? { message: state.message } : {}),
+        ...(state.noShape ? { noShape: true } : {}),
+      };
     }
     const [modelUrl, posterUrl] = await Promise.all([
       this.link(userId, state.meshPath),
-      state.posterPath ? this.link(userId, state.posterPath).catch(() => undefined) : undefined,
+      state.posterPath
+        ? this.link(userId, state.posterPath).catch(() => undefined)
+        : undefined,
     ]);
-    return { status: 'ready', modelUrl, fileName: fileNameOf(state.meshPath), ...(posterUrl ? { posterUrl } : {}) };
+    return {
+      status: 'ready',
+      modelUrl,
+      fileName: fileNameOf(state.meshPath),
+      ...(posterUrl ? { posterUrl } : {}),
+    };
   }
 
   views(bomItemIds: string[], caller: PreviewCaller): Promise<ModelView[]> {

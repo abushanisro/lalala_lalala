@@ -1,4 +1,14 @@
-import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Put, UseGuards } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  HttpCode,
+  Param,
+  ParseUUIDPipe,
+  Put,
+  UseGuards,
+} from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiProperty, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { Transform } from 'class-transformer';
@@ -14,12 +24,23 @@ import { BomItemReanalysisService } from './services/bom-item-reanalysis.service
 import { PlasticPullDirectionService } from './services/plastic-pull-direction.service';
 
 export class SetPullDirectionDto {
-  @ApiProperty({ enum: ['x', 'y', 'z'], description: 'The axis along which the mold opens. To return to the automatic choice, remove the pull direction.' })
+  @ApiProperty({
+    enum: ['x', 'y', 'z'],
+    description:
+      'The axis along which the mold opens. To return to the automatic choice, remove the pull direction.',
+  })
   @IsIn(['x', 'y', 'z'])
   axis!: PullAxis;
 
-  @ApiProperty({ minLength: 3, maxLength: 500, description: 'Why the engineer overrides the automatic choice. Required, and kept in the audit trail.' })
-  @Transform(({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value))
+  @ApiProperty({
+    minLength: 3,
+    maxLength: 500,
+    description:
+      'Why the engineer overrides the automatic choice. Required, and kept in the audit trail.',
+  })
+  @Transform(({ value }: { value: unknown }) =>
+    typeof value === 'string' ? value.trim() : value,
+  )
   @IsString()
   @MinLength(3)
   @MaxLength(500)
@@ -39,14 +60,20 @@ export class BomItemPullDirectionController {
 
   @OrgRole('viewer')
   @Get()
-  @ApiOperation({ summary: "The part's pull direction: the engineer's axis with the reason, who and when, or none (the engine chooses)." })
+  @ApiOperation({
+    summary:
+      "The part's pull direction: the engineer's axis with the reason, who and when, or none (the engine chooses).",
+  })
   async get(@Param('id', ParseUUIDPipe) id: string, @AccessToken() token: string) {
     return this.pullDirections.get(id, token);
   }
 
   @Throttle({ default: { limit: 10, ttl: 60_000 } })
   @Put()
-  @ApiOperation({ summary: 'Fix the pull axis of the part (with the reason) and analyse it again along it. Audited.' })
+  @ApiOperation({
+    summary:
+      'Fix the pull axis of the part (with the reason) and analyse it again along it. Audited.',
+  })
   async set(
     @Param('id', ParseUUIDPipe) id: string,
     @Body() body: SetPullDirectionDto,
@@ -54,7 +81,11 @@ export class BomItemPullDirectionController {
     @AccessToken() token: string,
     @CurrentOrganization() organizationId: string,
   ) {
-    const pullDirection = await this.pullDirections.set({ bomItemId: id, userId: user.id, organizationId, token }, body.axis, body.reason);
+    const pullDirection = await this.pullDirections.set(
+      { bomItemId: id, userId: user.id, organizationId, token },
+      body.axis,
+      body.reason,
+    );
     await this.reanalysis.reanalyze(id, user.id, token);
     return { pullDirection };
   }
@@ -62,14 +93,22 @@ export class BomItemPullDirectionController {
   @Throttle({ default: { limit: 10, ttl: 60_000 } })
   @Delete()
   @HttpCode(200)
-  @ApiOperation({ summary: 'Return the part to the automatic pull direction and analyse it again. Audited.' })
+  @ApiOperation({
+    summary:
+      'Return the part to the automatic pull direction and analyse it again. Audited.',
+  })
   async clear(
     @Param('id', ParseUUIDPipe) id: string,
     @CurrentUser() user: { id: string },
     @AccessToken() token: string,
     @CurrentOrganization() organizationId: string,
   ) {
-    const pullDirection = await this.pullDirections.clear({ bomItemId: id, userId: user.id, organizationId, token });
+    const pullDirection = await this.pullDirections.clear({
+      bomItemId: id,
+      userId: user.id,
+      organizationId,
+      token,
+    });
     await this.reanalysis.reanalyze(id, user.id, token);
     return { pullDirection };
   }

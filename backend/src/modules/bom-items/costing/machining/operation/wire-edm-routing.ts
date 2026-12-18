@@ -1,8 +1,16 @@
 const NO_HEAT_TREAT_CALLOUT_VALUES = new Set([
-  'none', 'n/a', 'na', 'as required', 'not required', 'no', 'n/r',
+  'none',
+  'n/a',
+  'na',
+  'as required',
+  'not required',
+  'no',
+  'n/r',
 ]);
 
-export function isRealHeatTreatmentCallout(heatTreatment: string | null | undefined): boolean {
+export function isRealHeatTreatmentCallout(
+  heatTreatment: string | null | undefined,
+): boolean {
   if (!heatTreatment) return false;
   const normalized = heatTreatment.trim().toLowerCase();
   return normalized.length > 0 && !NO_HEAT_TREAT_CALLOUT_VALUES.has(normalized);
@@ -17,9 +25,15 @@ interface WireEdmOccurrenceLike {
   [key: string]: unknown;
 }
 
-export interface MillingReach { easyL2DRatio: number; toolHolderClearanceMm: number }
+export interface MillingReach {
+  easyL2DRatio: number;
+  toolHolderClearanceMm: number;
+}
 
-export function tooDeepToMill(occ: WireEdmOccurrenceLike, reach: MillingReach | null | undefined): boolean {
+export function tooDeepToMill(
+  occ: WireEdmOccurrenceLike,
+  reach: MillingReach | null | undefined,
+): boolean {
   if (!reach || occ.through_wall !== true || occ.open_to_bore === true) return false;
   const width = typeof occ.width_mm === 'number' ? occ.width_mm : null;
   const depth = typeof occ.depth_mm === 'number' ? occ.depth_mm : null;
@@ -69,7 +83,8 @@ export function splitWireEdmOccurrences(
 
   for (const raw of fgv2Features) {
     const f = raw as WireEdmFeatureLike;
-    const isElongatedSlot = f.feature_type === 'Slot' && (f.variant === 'straight' || f.variant === 'radial');
+    const isElongatedSlot =
+      f.feature_type === 'Slot' && (f.variant === 'straight' || f.variant === 'radial');
     if (!isElongatedSlot) {
       filteredFeatures.push(raw);
       continue;
@@ -89,20 +104,27 @@ export function splitWireEdmOccurrences(
         continue;
       }
       if (deep) tooDeep += 1;
-      const widthMm = typeof occ.width_mm === 'number' && occ.width_mm > 0 ? occ.width_mm : null;
-      const thicknessMm = typeof occ.depth_mm === 'number' && occ.depth_mm > 0 ? occ.depth_mm : null;
+      const widthMm =
+        typeof occ.width_mm === 'number' && occ.width_mm > 0 ? occ.width_mm : null;
+      const thicknessMm =
+        typeof occ.depth_mm === 'number' && occ.depth_mm > 0 ? occ.depth_mm : null;
       const opening = typeof occ.opening === 'string' ? occ.opening : null;
       const key = `${lengthMm}|${widthMm ?? ''}|${thicknessMm ?? ''}|${opening ?? ''}`;
       const ref = typeof f.id === 'string' ? [{ featureId: f.id, occurrenceIndex }] : [];
       const existing = groups.get(key);
       if (existing) {
         existing.count += 1;
-        if (ref.length > 0) existing.occurrences = [...(existing.occurrences ?? []), ...ref];
-      } else groups.set(key, {
-        lengthMm,
-        ...(widthMm != null ? { widthMm } : {}), ...(thicknessMm != null ? { thicknessMm } : {}), ...(opening != null ? { opening } : {}),
-        count: 1, ...(ref.length > 0 ? { occurrences: ref } : {}),
-      });
+        if (ref.length > 0)
+          existing.occurrences = [...(existing.occurrences ?? []), ...ref];
+      } else
+        groups.set(key, {
+          lengthMm,
+          ...(widthMm != null ? { widthMm } : {}),
+          ...(thicknessMm != null ? { thicknessMm } : {}),
+          ...(opening != null ? { opening } : {}),
+          count: 1,
+          ...(ref.length > 0 ? { occurrences: ref } : {}),
+        });
     }
 
     if (unresolved.length > 0) {

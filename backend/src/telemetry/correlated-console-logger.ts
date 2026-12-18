@@ -13,7 +13,14 @@ export class CorrelatedConsoleLogger extends FileErrorConsoleLogger {
     contextMessage: string,
     timestampDiff: string,
   ): string {
-    const line = super.formatMessage(logLevel, message, pidMessage, formattedLogLevel, contextMessage, timestampDiff);
+    const line = super.formatMessage(
+      logLevel,
+      message,
+      pidMessage,
+      formattedLogLevel,
+      contextMessage,
+      timestampDiff,
+    );
     const fields = currentTraceFields();
     if (!fields) return line;
     return `${line.slice(0, -1)} trace_id=${fields.trace_id} span_id=${fields.span_id}\n`;

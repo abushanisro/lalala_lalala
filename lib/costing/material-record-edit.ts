@@ -9,8 +9,14 @@ export interface SavedMaterialRecord {
 }
 
 export function fieldsOfRecord(record: SavedMaterialRecord): {
-  scrap: number; overhead: number; unitCostUsd: number; reclaimRateUsd: number; quarter: string; priceIsTheRecords: boolean;
-  grossIsTyped: boolean; grossTypedReason: string;
+  scrap: number;
+  overhead: number;
+  unitCostUsd: number;
+  reclaimRateUsd: number;
+  quarter: string;
+  priceIsTheRecords: boolean;
+  grossIsTyped: boolean;
+  grossTypedReason: string;
 } {
   const unitCostUsd = Number(record.unitCost) || 0;
   const quarter = record.quarter ?? '';
@@ -22,11 +28,18 @@ export function fieldsOfRecord(record: SavedMaterialRecord): {
     quarter: quarter.length > 0 ? quarter : 'q1',
     priceIsTheRecords: unitCostUsd > 0,
     grossIsTyped: record.grossUsageIsOverridden === true,
-    grossTypedReason: record.grossUsageIsOverridden === true ? record.grossUsageOverrideReason ?? '' : '',
+    grossTypedReason:
+      record.grossUsageIsOverridden === true
+        ? (record.grossUsageOverrideReason ?? '')
+        : '',
   };
 }
 
-export function unitCostInUseUsd(prices: { recordUsd: number; databaseUsd: number; typedUsd: number }): number {
+export function unitCostInUseUsd(prices: {
+  recordUsd: number;
+  databaseUsd: number;
+  typedUsd: number;
+}): number {
   return prices.recordUsd || prices.databaseUsd || prices.typedUsd || 0;
 }
 

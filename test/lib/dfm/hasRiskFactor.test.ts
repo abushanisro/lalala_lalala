@@ -26,8 +26,12 @@ function scoresWith(featureType: string, code: string | null): DFMScoresResponse
 
 describe('hasDfmRiskFactor — single DFM authority, presentation-only lookup (P0.3)', () => {
   it('holeRisk case: true only when the backend actually flagged UNDERSIZED_HOLE on a hole occurrence', () => {
-    expect(hasDfmRiskFactor(scoresWith('hole', 'UNDERSIZED_HOLE'), 'hole', 'UNDERSIZED_HOLE')).toBe(true);
-    expect(hasDfmRiskFactor(scoresWith('hole', null), 'hole', 'UNDERSIZED_HOLE')).toBe(false);
+    expect(
+      hasDfmRiskFactor(scoresWith('hole', 'UNDERSIZED_HOLE'), 'hole', 'UNDERSIZED_HOLE'),
+    ).toBe(true);
+    expect(hasDfmRiskFactor(scoresWith('hole', null), 'hole', 'UNDERSIZED_HOLE')).toBe(
+      false,
+    );
   });
 
   it('holeRisk case: a real hole below the old flat 1.5x-thickness heuristic but NOT flagged by the material/UTS-bracketed backend check reports false, not true', () => {
@@ -36,7 +40,9 @@ describe('hasDfmRiskFactor — single DFM authority, presentation-only lookup (P
   });
 
   it('springbackRisk case: true only when the backend flagged CRACK_RISK on a bend occurrence', () => {
-    expect(hasDfmRiskFactor(scoresWith('bend', 'CRACK_RISK'), 'bend', 'CRACK_RISK')).toBe(true);
+    expect(hasDfmRiskFactor(scoresWith('bend', 'CRACK_RISK'), 'bend', 'CRACK_RISK')).toBe(
+      true,
+    );
     expect(hasDfmRiskFactor(scoresWith('bend', null), 'bend', 'CRACK_RISK')).toBe(false);
   });
 
@@ -65,7 +71,12 @@ describe('hasDfmRiskFactor — single DFM authority, presentation-only lookup (P
           occurrences: [
             { occurrenceIndex: 0, riskScore: 0, riskLevel: 'low', riskFactors: [] },
             { occurrenceIndex: 1, riskScore: 0, riskLevel: 'low', riskFactors: [] },
-            { occurrenceIndex: 2, riskScore: 25, riskLevel: 'medium', riskFactors: [{ code: 'UNDERSIZED_HOLE', label: 'test' }] },
+            {
+              occurrenceIndex: 2,
+              riskScore: 25,
+              riskLevel: 'medium',
+              riskFactors: [{ code: 'UNDERSIZED_HOLE', label: 'test' }],
+            },
           ],
         },
       ],

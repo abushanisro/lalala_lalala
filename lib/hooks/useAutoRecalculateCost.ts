@@ -28,9 +28,14 @@ export function useAutoRecalculateCost(options: UseAutoRecalculateCostOptions) {
     queryClient.invalidateQueries({ queryKey: ['bom-cost-report'] });
     queryClient.invalidateQueries({ queryKey: ['bom-cost-summary'] });
     queryClient.invalidateQueries({ queryKey: ['bom-item-cost-hierarchy'] });
-    if (bomItemId) queryClient.invalidateQueries({ queryKey: ['bom-item-cost', bomItemId] });
+    if (bomItemId)
+      queryClient.invalidateQueries({ queryKey: ['bom-item-cost', bomItemId] });
 
-    if (recalculated) toast.success('Costs updated', { duration: 2000, description: 'BOM costs have been recalculated' });
+    if (recalculated)
+      toast.success('Costs updated', {
+        duration: 2000,
+        description: 'BOM costs have been recalculated',
+      });
   }, [bomId, bomItemId, enabled, queryClient]);
 
   return { triggerRecalculation };

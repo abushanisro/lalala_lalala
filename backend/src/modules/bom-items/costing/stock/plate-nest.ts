@@ -5,8 +5,14 @@ export interface PlateNest {
   rotated: boolean;
 }
 
-export function gridNest(plate: { lengthMm: number; widthMm: number }, cell: { lengthMm: number; widthMm: number }, gapMm: number, edgeMm: number): PlateNest {
-  const fit = (sideMm: number, partMm: number) => Math.max(0, Math.floor((sideMm - 2 * edgeMm + gapMm + 1e-9) / (partMm + gapMm)));
+export function gridNest(
+  plate: { lengthMm: number; widthMm: number },
+  cell: { lengthMm: number; widthMm: number },
+  gapMm: number,
+  edgeMm: number,
+): PlateNest {
+  const fit = (sideMm: number, partMm: number) =>
+    Math.max(0, Math.floor((sideMm - 2 * edgeMm + gapMm + 1e-9) / (partMm + gapMm)));
   const lay = (alongMm: number, acrossMm: number, rotated: boolean): PlateNest => {
     const along = fit(plate.lengthMm, alongMm);
     const across = fit(plate.widthMm, acrossMm);

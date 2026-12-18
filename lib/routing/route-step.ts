@@ -29,7 +29,8 @@ export function computeChainTotals(
   let unpricedStepCount = 0;
 
   for (const step of steps) {
-    if (step.totalCost === null || !Number.isFinite(step.totalCost)) unpricedStepCount += 1;
+    if (step.totalCost === null || !Number.isFinite(step.totalCost))
+      unpricedStepCount += 1;
     else processCost += step.totalCost;
     if (Number.isFinite(step.cycleTimeMin)) cycleTimeMin += step.cycleTimeMin;
   }
@@ -45,8 +46,12 @@ export function computeChainTotals(
   };
 }
 
-export function chainCostDelta(totals: RouteChainTotals, baselineTotal: number | null): number | null {
-  if (totals.total === null || baselineTotal === null || !Number.isFinite(baselineTotal)) return null;
+export function chainCostDelta(
+  totals: RouteChainTotals,
+  baselineTotal: number | null,
+): number | null {
+  if (totals.total === null || baselineTotal === null || !Number.isFinite(baselineTotal))
+    return null;
   if (totals.isPartial) return null;
   const delta = totals.total - baselineTotal;
   return Math.abs(delta) < 0.005 ? 0 : delta;

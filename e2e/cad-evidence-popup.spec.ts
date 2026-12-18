@@ -2,15 +2,22 @@ import { test, expect } from '@playwright/test';
 
 import { referencePartUrl } from './reference-parts';
 
-test('a CAD-measured input opens the lean CAD viewer; layers close only via their own X', async ({ page }) => {
+test('a CAD-measured input opens the lean CAD viewer; layers close only via their own X', async ({
+  page,
+}) => {
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
-  await page.goto(await referencePartUrl(page, '830-001720-00', '1b3e72f5-67d7-4776-a07d-a82c562a0484'));
+  await page.goto(
+    await referencePartUrl(page, '830-001720-00', '1b3e72f5-67d7-4776-a07d-a82c562a0484'),
+  );
   await page.getByRole('button', { name: 'Cost', exact: true }).first().click();
   await expect(page.getByText('Direct Process Costs').first()).toBeVisible();
   await page.waitForTimeout(8000);
 
-  await page.getByRole('button', { name: /Bend Brake.*·/ }).first().click();
+  await page
+    .getByRole('button', { name: /Bend Brake.*·/ })
+    .first()
+    .click();
   await page.getByTitle('Open in process calculator').first().click();
   await expect(page.getByText('Calculator - cycleTime')).toBeVisible();
 
@@ -22,7 +29,9 @@ test('a CAD-measured input opens the lean CAD viewer; layers close only via thei
   await expect(popup).toBeVisible();
   await expect(page.getByLabel('Zoom to the highlighted feature')).toBeVisible();
   const popupWindow = page.locator('div.fixed', { hasText: /^CAD evidence:/ });
-  await expect(popupWindow.getByTitle('Measure tool — click two points on the model')).toHaveCount(0);
+  await expect(
+    popupWindow.getByTitle('Measure tool — click two points on the model'),
+  ).toHaveCount(0);
   await expect(popupWindow.locator('canvas')).toHaveCount(1);
   await page.waitForTimeout(4000);
   await page.screenshot({ path: test.info().outputPath('popup.png') });
@@ -43,8 +52,12 @@ test('a CAD-measured input opens the lean CAD viewer; layers close only via thei
   expect(errors).toEqual([]);
 });
 
-test('the eye is also offered when the dialog is opened from a card\'s edit pencil', async ({ page }) => {
-  await page.goto(await referencePartUrl(page, '830-001720-00', '1b3e72f5-67d7-4776-a07d-a82c562a0484'));
+test("the eye is also offered when the dialog is opened from a card's edit pencil", async ({
+  page,
+}) => {
+  await page.goto(
+    await referencePartUrl(page, '830-001720-00', '1b3e72f5-67d7-4776-a07d-a82c562a0484'),
+  );
   await page.getByRole('button', { name: 'Cost', exact: true }).first().click();
   await expect(page.getByText('Direct Process Costs').first()).toBeVisible();
   await page.waitForTimeout(8000);
@@ -64,18 +77,30 @@ test('the eye is also offered when the dialog is opened from a card\'s edit penc
   await expect(page.getByText(/^CAD evidence:/).first()).toBeVisible();
 });
 
-test('Bending Line Length: the input is the longest real bend and agrees with the highlighted bend', async ({ page }) => {
-  await page.goto(await referencePartUrl(page, '830-001720-00', '1b3e72f5-67d7-4776-a07d-a82c562a0484'));
+test('Bending Line Length: the input is the longest real bend and agrees with the highlighted bend', async ({
+  page,
+}) => {
+  await page.goto(
+    await referencePartUrl(page, '830-001720-00', '1b3e72f5-67d7-4776-a07d-a82c562a0484'),
+  );
   await page.getByRole('button', { name: 'Cost', exact: true }).first().click();
   await expect(page.getByText('Direct Process Costs').first()).toBeVisible();
   await page.waitForTimeout(8000);
 
-  await page.getByRole('button', { name: /Bend Brake.*·/ }).first().click();
+  await page
+    .getByRole('button', { name: /Bend Brake.*·/ })
+    .first()
+    .click();
   await page.getByTitle('Open in process calculator').first().click();
   await expect(page.getByText('Calculator - cycleTime')).toBeVisible();
 
-  const field = page.getByText('Bending Line Length (mm)').first().locator('xpath=ancestor::div[contains(@class,"space-y-2")][1]');
-  await expect(field.getByText(/longest bend line|longest of \d+ bend lines/)).toBeVisible();
+  const field = page
+    .getByText('Bending Line Length (mm)')
+    .first()
+    .locator('xpath=ancestor::div[contains(@class,"space-y-2")][1]');
+  await expect(
+    field.getByText(/longest bend line|longest of \d+ bend lines/),
+  ).toBeVisible();
   await field.getByTitle(/CAD faces/).click();
   const popup = page.locator('div.fixed', { hasText: /^CAD evidence:/ });
   await expect(popup).toContainText(/longest of \d+ bends = [\d.]+ mm/);

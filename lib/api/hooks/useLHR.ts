@@ -2,8 +2,8 @@ import { useQuery } from '@tanstack/react-query';
 
 import { lhrApi } from '../lhr';
 
-
-export const useLHRCount = () => useQuery({
+export const useLHRCount = () =>
+  useQuery({
     queryKey: ['lhr', 'count'],
     queryFn: () => lhrApi.getCount(),
     retry: false,

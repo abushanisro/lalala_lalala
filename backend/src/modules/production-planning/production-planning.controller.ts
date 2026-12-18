@@ -1,4 +1,8 @@
-interface User { id: string; email: string; [key: string]: any; }
+interface User {
+  id: string;
+  email: string;
+  [key: string]: any;
+}
 import { BelongsToModule } from '../../common/modules/optional-module';
 import {
   Controller,
@@ -30,7 +34,6 @@ import {
   UpdateProductionLotDto,
   ProductionLotResponseDto,
 } from './dto/production-lot.dto';
-
 
 import {
   CreateProductionProcessDto,
@@ -69,8 +72,13 @@ export class ProductionPlanningController {
     @CurrentUser() user: User,
   ): Promise<ApiResponse<ProductionLotResponseDto>> {
     try {
-      this.logger.log(`Creating production lot '${createDto.lotNumber}' for user ${this.getUserId(user)}`);
-      const result = await this.productionPlanningService.createProductionLot(createDto, this.getUserId(user));
+      this.logger.log(
+        `Creating production lot '${createDto.lotNumber}' for user ${this.getUserId(user)}`,
+      );
+      const result = await this.productionPlanningService.createProductionLot(
+        createDto,
+        this.getUserId(user),
+      );
       return createResponse(result);
     } catch (error) {
       this.logger.error(`Failed to create production lot: ${error.message}`, error.stack);
@@ -89,12 +97,15 @@ export class ProductionPlanningController {
   ): Promise<ApiResponse<ProductionLotResponseDto[]>> {
     try {
       this.logger.log(`Fetching production lots for user ${this.getUserId(user)}`);
-      const result = await this.productionPlanningService.getProductionLots(this.getUserId(user), {
-        status,
-        bomId,
-        priority,
-        projectId,
-      });
+      const result = await this.productionPlanningService.getProductionLots(
+        this.getUserId(user),
+        {
+          status,
+          bomId,
+          priority,
+          projectId,
+        },
+      );
       return createResponse(result);
     } catch (error) {
       this.logger.error(`Failed to fetch production lots: ${error.message}`, error.stack);
@@ -109,7 +120,10 @@ export class ProductionPlanningController {
     @Query('startDate') startDate?: string,
     @Query('endDate') endDate?: string,
   ): Promise<ApiResponse<any>> {
-    const result = await this.productionPlanningService.getDashboardData(this.getUserId(user), { startDate, endDate });
+    const result = await this.productionPlanningService.getDashboardData(
+      this.getUserId(user),
+      { startDate, endDate },
+    );
     return createResponse(result);
   }
 
@@ -121,10 +135,16 @@ export class ProductionPlanningController {
   ): Promise<ApiResponse<ProductionLotResponseDto>> {
     try {
       this.logger.log(`Fetching production lot ${id} for user ${this.getUserId(user)}`);
-      const result = await this.productionPlanningService.getProductionLotById(id, this.getUserId(user));
+      const result = await this.productionPlanningService.getProductionLotById(
+        id,
+        this.getUserId(user),
+      );
       return createResponse(result);
     } catch (error) {
-      this.logger.error(`Failed to fetch production lot ${id}: ${error.message}`, error.stack);
+      this.logger.error(
+        `Failed to fetch production lot ${id}: ${error.message}`,
+        error.stack,
+      );
       throw error;
     }
   }
@@ -135,7 +155,10 @@ export class ProductionPlanningController {
     @Param('id', ParseUUIDPipe) id: string,
     @CurrentUser() user: User,
   ): Promise<ApiResponse<any[]>> {
-    const result = await this.productionPlanningService.getProductionLotBomItems(id, this.getUserId(user));
+    const result = await this.productionPlanningService.getProductionLotBomItems(
+      id,
+      this.getUserId(user),
+    );
     return createResponse(result);
   }
 
@@ -145,7 +168,10 @@ export class ProductionPlanningController {
     @Param('id', ParseUUIDPipe) id: string,
     @CurrentUser() user: User,
   ): Promise<ApiResponse<any[]>> {
-    const result = await this.productionPlanningService.getProductionLotVendorAssignments(id, this.getUserId(user));
+    const result = await this.productionPlanningService.getProductionLotVendorAssignments(
+      id,
+      this.getUserId(user),
+    );
     return createResponse(result);
   }
 
@@ -155,7 +181,10 @@ export class ProductionPlanningController {
     @Body() assignmentData: any,
     @CurrentUser() user: User,
   ): Promise<ApiResponse<any>> {
-    const result = await this.productionPlanningService.createVendorAssignment(assignmentData, this.getUserId(user));
+    const result = await this.productionPlanningService.createVendorAssignment(
+      assignmentData,
+      this.getUserId(user),
+    );
     return createResponse(result);
   }
 
@@ -166,7 +195,11 @@ export class ProductionPlanningController {
     @Body() updateData: any,
     @CurrentUser() user: User,
   ): Promise<ApiResponse<any>> {
-    const result = await this.productionPlanningService.updateVendorAssignment(assignmentId, updateData, this.getUserId(user));
+    const result = await this.productionPlanningService.updateVendorAssignment(
+      assignmentId,
+      updateData,
+      this.getUserId(user),
+    );
     return createResponse(result);
   }
 
@@ -177,7 +210,10 @@ export class ProductionPlanningController {
     @Param('assignmentId', ParseUUIDPipe) assignmentId: string,
     @CurrentUser() user: User,
   ): Promise<ApiResponse<void>> {
-    await this.productionPlanningService.deleteVendorAssignment(assignmentId, this.getUserId(user));
+    await this.productionPlanningService.deleteVendorAssignment(
+      assignmentId,
+      this.getUserId(user),
+    );
     return createResponse(undefined);
   }
 
@@ -190,32 +226,36 @@ export class ProductionPlanningController {
   ): Promise<ApiResponse<ProductionLotResponseDto>> {
     try {
       this.logger.log(`Updating production lot ${id} for user ${this.getUserId(user)}`);
-      
+
       if (updateDto.plannedStartDate && updateDto.plannedEndDate) {
         const startDate = new Date(updateDto.plannedStartDate);
         const endDate = new Date(updateDto.plannedEndDate);
-        
+
         if (startDate >= endDate) {
           throw new HttpException(
             'Start date must be before end date',
-            HttpStatus.BAD_REQUEST
+            HttpStatus.BAD_REQUEST,
           );
         }
-        
+
         const maxFutureDate = new Date();
         maxFutureDate.setFullYear(maxFutureDate.getFullYear() + 2);
-        
+
         if (startDate > maxFutureDate || endDate > maxFutureDate) {
           throw new HttpException(
             'Dates cannot be more than 2 years in the future',
-            HttpStatus.BAD_REQUEST
+            HttpStatus.BAD_REQUEST,
           );
         }
       }
-      
-      const result = await this.productionPlanningService.updateProductionLot(id, updateDto, this.getUserId(user));
+
+      const result = await this.productionPlanningService.updateProductionLot(
+        id,
+        updateDto,
+        this.getUserId(user),
+      );
       this.logger.log(`Successfully updated production lot ${id}`);
-      
+
       return createResponse(result);
     } catch (error) {
       this.logger.error(`Failed to update production lot ${id}:`, error);
@@ -233,14 +273,16 @@ export class ProductionPlanningController {
     return createResponse(undefined);
   }
 
-
   @Post('production-lots/:lotId/processes')
   async createProductionProcess(
     @Param('lotId', ParseUUIDPipe) lotId: string,
     @Body() createDto: CreateProductionProcessDto,
     @CurrentUser() user: User,
   ): Promise<ApiResponse<any>> {
-    const result = await this.productionPlanningService.createProductionProcess(createDto, this.getUserId(user));
+    const result = await this.productionPlanningService.createProductionProcess(
+      createDto,
+      this.getUserId(user),
+    );
     return createResponse(result);
   }
 
@@ -251,7 +293,11 @@ export class ProductionPlanningController {
     @CurrentUser() user: User,
     @Query('status') status?: string,
   ): Promise<ApiResponse<any[]>> {
-    const result = await this.productionPlanningService.getProductionProcesses(lotId, this.getUserId(user), { status });
+    const result = await this.productionPlanningService.getProductionProcesses(
+      lotId,
+      this.getUserId(user),
+      { status },
+    );
     return createResponse(result);
   }
 
@@ -262,12 +308,17 @@ export class ProductionPlanningController {
     @CurrentUser() user: User,
   ): Promise<ApiResponse<any>> {
     const userId = this.getUserId(user);
-    
+
     if (processId !== createDto.productionProcessId) {
-      throw new BadRequestException('Process ID in URL must match productionProcessId in request body');
+      throw new BadRequestException(
+        'Process ID in URL must match productionProcessId in request body',
+      );
     }
-    
-    const result = await this.productionPlanningService.createProcessSubtask(createDto, userId);
+
+    const result = await this.productionPlanningService.createProcessSubtask(
+      createDto,
+      userId,
+    );
     return createResponse(result);
   }
 
@@ -277,7 +328,11 @@ export class ProductionPlanningController {
     @Body() updateDto: UpdateProcessSubtaskDto,
     @CurrentUser() user: User,
   ): Promise<ApiResponse<any>> {
-    const result = await this.productionPlanningService.updateProcessSubtask(id, updateDto, this.getUserId(user));
+    const result = await this.productionPlanningService.updateProcessSubtask(
+      id,
+      updateDto,
+      this.getUserId(user),
+    );
     return createResponse(result);
   }
 
@@ -297,7 +352,10 @@ export class ProductionPlanningController {
     @Body() createDto: CreateDailyProductionEntryDto,
     @CurrentUser() user: User,
   ): Promise<ApiResponse<DailyProductionEntryResponseDto>> {
-    const result = await this.productionPlanningService.createDailyProductionEntry(createDto, this.getUserId(user));
+    const result = await this.productionPlanningService.createDailyProductionEntry(
+      createDto,
+      this.getUserId(user),
+    );
     return createResponse(result);
   }
 
@@ -310,11 +368,15 @@ export class ProductionPlanningController {
     @Query('endDate') endDate?: string,
     @Query('entryType') entryType?: string,
   ): Promise<ApiResponse<DailyProductionEntryResponseDto[]>> {
-    const result = await this.productionPlanningService.getDailyProductionEntries(lotId, this.getUserId(user), {
-      startDate,
-      endDate,
-      entryType,
-    });
+    const result = await this.productionPlanningService.getDailyProductionEntries(
+      lotId,
+      this.getUserId(user),
+      {
+        startDate,
+        endDate,
+        entryType,
+      },
+    );
     return createResponse(result);
   }
 
@@ -324,7 +386,11 @@ export class ProductionPlanningController {
     @Body() updateDto: UpdateDailyProductionEntryDto,
     @CurrentUser() user: User,
   ): Promise<ApiResponse<DailyProductionEntryResponseDto>> {
-    const result = await this.productionPlanningService.updateDailyProductionEntry(id, updateDto, this.getUserId(user));
+    const result = await this.productionPlanningService.updateDailyProductionEntry(
+      id,
+      updateDto,
+      this.getUserId(user),
+    );
     return createResponse(result);
   }
 
@@ -333,7 +399,10 @@ export class ProductionPlanningController {
     @Param('lotId', ParseUUIDPipe) lotId: string,
     @CurrentUser() user: User,
   ): Promise<ApiResponse<any[]>> {
-    const result = await this.materialTrackingService.initializeProductionLotMaterials(lotId, this.getUserId(user));
+    const result = await this.materialTrackingService.initializeProductionLotMaterials(
+      lotId,
+      this.getUserId(user),
+    );
     return createResponse(result);
   }
 
@@ -343,7 +412,10 @@ export class ProductionPlanningController {
     @Param('lotId', ParseUUIDPipe) lotId: string,
     @CurrentUser() user: User,
   ): Promise<ApiResponse<any[]>> {
-    const result = await this.materialTrackingService.getProductionLotMaterials(lotId, this.getUserId(user));
+    const result = await this.materialTrackingService.getProductionLotMaterials(
+      lotId,
+      this.getUserId(user),
+    );
     return createResponse(result);
   }
 
@@ -353,10 +425,13 @@ export class ProductionPlanningController {
     @Body() updateData: any,
     @CurrentUser() user: User,
   ): Promise<ApiResponse<any>> {
-    const result = await this.materialTrackingService.updateMaterialStatus(materialId, updateData, this.getUserId(user));
+    const result = await this.materialTrackingService.updateMaterialStatus(
+      materialId,
+      updateData,
+      this.getUserId(user),
+    );
     return createResponse(result);
   }
-
 
   @OrgRole('viewer')
   @Get('production-lots/:lotId/monitoring')
@@ -364,7 +439,10 @@ export class ProductionPlanningController {
     @Param('lotId', ParseUUIDPipe) lotId: string,
     @CurrentUser() user: User,
   ): Promise<ApiResponse<any>> {
-    const result = await this.materialTrackingService.getProductionMonitoringData(lotId, this.getUserId(user));
+    const result = await this.materialTrackingService.getProductionMonitoringData(
+      lotId,
+      this.getUserId(user),
+    );
     return createResponse(result);
   }
 
@@ -374,10 +452,12 @@ export class ProductionPlanningController {
     @Param('lotId', ParseUUIDPipe) lotId: string,
     @CurrentUser() user: User,
   ): Promise<ApiResponse<any>> {
-    const result = await this.materialTrackingService.getIntegratedDashboardData(lotId, this.getUserId(user));
+    const result = await this.materialTrackingService.getIntegratedDashboardData(
+      lotId,
+      this.getUserId(user),
+    );
     return createResponse(result);
   }
-
 
   @OrgRole('viewer')
   @Get('production-lots/:lotId/alerts')
@@ -385,7 +465,10 @@ export class ProductionPlanningController {
     @Param('lotId', ParseUUIDPipe) lotId: string,
     @CurrentUser() user: User,
   ): Promise<ApiResponse<any[]>> {
-    const result = await this.materialTrackingService.getProductionAlerts(lotId, this.getUserId(user));
+    const result = await this.materialTrackingService.getProductionAlerts(
+      lotId,
+      this.getUserId(user),
+    );
     return createResponse(result);
   }
 
@@ -395,7 +478,11 @@ export class ProductionPlanningController {
     @Body() resolutionData: { notes: string },
     @CurrentUser() user: User,
   ): Promise<ApiResponse<any>> {
-    const result = await this.materialTrackingService.resolveAlert(alertId, resolutionData.notes, this.getUserId(user));
+    const result = await this.materialTrackingService.resolveAlert(
+      alertId,
+      resolutionData.notes,
+      this.getUserId(user),
+    );
     return createResponse(result);
   }
 }

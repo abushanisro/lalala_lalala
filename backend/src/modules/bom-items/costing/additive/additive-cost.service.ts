@@ -1,7 +1,10 @@
 import { Injectable } from '@nestjs/common';
 import { DatabaseService } from '../../../../common/database/database.service';
 import type { DbClient } from '../../../../common/db/postgrest-client';
-import { escapeLikePattern, quoteFilterValue } from '../../../../common/db/postgrest-filter';
+import {
+  escapeLikePattern,
+  quoteFilterValue,
+} from '../../../../common/db/postgrest-filter';
 import { CalculatorCatalogService } from '../../services/calculator-catalog.service';
 import type { CostContext } from '../casting/casting-finishing';
 import { lineToLocal } from '../casting/sand/sand-cost';
@@ -14,15 +17,24 @@ import { loadAdditiveCalculatorSpec } from './calculators/additive-calculator-sp
 import { loadRapidPrototypingCalculatorSpec } from './calculators/rapid-prototyping-calculator-spec';
 import { ADDITIVE, domainMachineClasses, type AdditiveDomain } from './additive-domain';
 import {
-  BUILD_AXES, buildAdditiveRoutes, chooseAdditiveRoute,
-  type AdditiveMaterial, type AdditivePart, type AdditiveRoute, type AdditiveRouteGap, type AdditiveRouteKey, type BuildAxis, type BuildCandidate,
+  BUILD_AXES,
+  buildAdditiveRoutes,
+  chooseAdditiveRoute,
+  type AdditiveMaterial,
+  type AdditivePart,
+  type AdditiveRoute,
+  type AdditiveRouteGap,
+  type AdditiveRouteKey,
+  type BuildAxis,
+  type BuildCandidate,
 } from './additive-route';
 import { cleaningFeatures } from './feature-cleaning';
 
 export const ADDITIVE_ROUTE_KEY = 'additiveRoute';
 export const ADDITIVE_BUILD_DIRECTION_KEY = 'additiveBuildDirection';
 
-const num = (v: unknown): number | null => (v == null || v === '' || !Number.isFinite(Number(v)) ? null : Number(v));
+const num = (v: unknown): number | null =>
+  v == null || v === '' || !Number.isFinite(Number(v)) ? null : Number(v);
 const positive = (v: unknown): number | null => {
   const n = num(v);
   return n != null && n > 0 ? n : null;
@@ -35,14 +47,31 @@ export interface AdditiveBuildSummary {
   axis?: string | null;
   partVolumeMm3?: number | null;
   surfaceAreaMm2?: number | null;
-  candidates?: Record<string, {
-    buildHeightMm?: number; footprintMm?: number[];
-    byAngle?: Record<string, { overhangAreaMm2?: number; overhangProjectedAreaMm2?: number; supportVolumeMm3?: number; plateContactAreaMm2?: number; overhangRegions?: number }>;
-  }> | null;
+  candidates?: Record<
+    string,
+    {
+      buildHeightMm?: number;
+      footprintMm?: number[];
+      byAngle?: Record<
+        string,
+        {
+          overhangAreaMm2?: number;
+          overhangProjectedAreaMm2?: number;
+          supportVolumeMm3?: number;
+          plateContactAreaMm2?: number;
+          overhangRegions?: number;
+        }
+      >;
+    }
+  > | null;
 }
 
-export function additivePart(m: AdditiveBuildSummary | null | undefined): { part: AdditivePart | null; missing: string[] } {
-  const again = 'the build measurements: the part is measured for its build by its analysis, which starts by itself';
+export function additivePart(m: AdditiveBuildSummary | null | undefined): {
+  part: AdditivePart | null;
+  missing: string[];
+} {
+  const again =
+    'the build measurements: the part is measured for its build by its analysis, which starts by itself';
   if (!m) return { part: null, missing: [again] };
   const volume = positive(m.partVolumeMm3);
   const area = positive(m.surfaceAreaMm2);
@@ -51,18 +80,36 @@ export function additivePart(m: AdditiveBuildSummary | null | undefined): { part
   for (const a of BUILD_AXES) {
     const c = m.candidates?.[a];
     const fp = c?.footprintMm;
-    if (!c || !(Number(c.buildHeightMm) > 0) || !Array.isArray(fp) || fp.length !== 2) continue;
+    if (!c || !(Number(c.buildHeightMm) > 0) || !Array.isArray(fp) || fp.length !== 2)
+      continue;
     const byAngle: Record<string, BuildCandidate['byAngle'][string]> = {};
     for (const [k, v] of Object.entries(c.byAngle ?? {})) {
       byAngle[k] = {
-        overhangAreaMm2: Number(v.overhangAreaMm2 ?? 0), overhangProjectedAreaMm2: Number(v.overhangProjectedAreaMm2 ?? 0),
-        supportVolumeMm3: Number(v.supportVolumeMm3 ?? 0), plateContactAreaMm2: Number(v.plateContactAreaMm2 ?? 0), overhangRegions: Number(v.overhangRegions ?? 0),
+        overhangAreaMm2: Number(v.overhangAreaMm2 ?? 0),
+        overhangProjectedAreaMm2: Number(v.overhangProjectedAreaMm2 ?? 0),
+        supportVolumeMm3: Number(v.supportVolumeMm3 ?? 0),
+        plateContactAreaMm2: Number(v.plateContactAreaMm2 ?? 0),
+        overhangRegions: Number(v.overhangRegions ?? 0),
       };
     }
-    candidates[a] = { buildHeightMm: Number(c.buildHeightMm), footprintMm: [Number(fp[0]), Number(fp[1])], byAngle };
+    candidates[a] = {
+      buildHeightMm: Number(c.buildHeightMm),
+      footprintMm: [Number(fp[0]), Number(fp[1])],
+      byAngle,
+    };
   }
-  if (volume == null || area == null || !axis || Object.keys(candidates).length === 0) return { part: null, missing: [again] };
-  return { part: { partVolumeMm3: volume, surfaceAreaMm2: area, measuredAxis: axis, candidates, cleaningFeatures: cleaningFeatures(m) }, missing: [] };
+  if (volume == null || area == null || !axis || Object.keys(candidates).length === 0)
+    return { part: null, missing: [again] };
+  return {
+    part: {
+      partVolumeMm3: volume,
+      surfaceAreaMm2: area,
+      measuredAxis: axis,
+      candidates,
+      cleaningFeatures: cleaningFeatures(m),
+    },
+    missing: [],
+  };
 }
 
 export interface AdditiveCostRequest {
@@ -95,7 +142,8 @@ function routeToLocal(route: AdditiveRoute, usdToLocal: number): AdditiveRoute {
     ...route,
     lines: route.lines.map((l) => lineToLocal(l, usdToLocal)),
     material: { ...route.material, costUsd: route.material.costUsd * usdToLocal },
-    totalUsd: route.totalUsd != null ? Math.round(route.totalUsd * usdToLocal * 100) / 100 : null,
+    totalUsd:
+      route.totalUsd != null ? Math.round(route.totalUsd * usdToLocal * 100) / 100 : null,
   };
 }
 
@@ -114,80 +162,164 @@ export class AdditiveCostService {
 
   private readonly cached = new Map<string, SandReference>();
 
-  async reference(domain: AdditiveDomain = ADDITIVE): Promise<{ reference: SandReference | null; missing: string[] }> {
+  async reference(
+    domain: AdditiveDomain = ADDITIVE,
+  ): Promise<{ reference: SandReference | null; missing: string[] }> {
     const hit = this.cached.get(domain.key);
     if (hit) return { reference: hit, missing: [] };
-    const read = await readStagedReference(this.database, domain.reference.sourceVersion, domain.reference.label, domain.reference.stagedBy);
+    const read = await readStagedReference(
+      this.database,
+      domain.reference.sourceVersion,
+      domain.reference.label,
+      domain.reference.stagedBy,
+    );
     if (read.reference) this.cached.set(domain.key, read.reference);
     return read;
   }
 
-  private calculators(domain: AdditiveDomain, accessToken: string): Promise<ReferenceCalculators> {
-    return domain.key === 'rapid_prototyping' ? this.catalog.loadRapidPrototypingCalculators(accessToken) : this.catalog.loadAdditiveCalculators(accessToken);
+  private calculators(
+    domain: AdditiveDomain,
+    accessToken: string,
+  ): Promise<ReferenceCalculators> {
+    return domain.key === 'rapid_prototyping'
+      ? this.catalog.loadRapidPrototypingCalculators(accessToken)
+      : this.catalog.loadAdditiveCalculators(accessToken);
   }
 
-  async getMaterial(client: DbClient, ref: SandReference, name: string | null, domain: AdditiveDomain = ADDITIVE): Promise<AdditiveMaterial | null> {
+  async getMaterial(
+    client: DbClient,
+    ref: SandReference,
+    name: string | null,
+    domain: AdditiveDomain = ADDITIVE,
+  ): Promise<AdditiveMaterial | null> {
     const g = (name ?? '').trim();
     if (!g) return null;
-    const { data, error } = await client.from('raw_materials')
+    const { data, error } = await client
+      .from('raw_materials')
       .select('id, name, grade, material_type, density_kg_m3, cost_usa')
       .eq('material_group', domain.materialGroup)
-      .or(`name.ilike.${quoteFilterValue(escapeLikePattern(g))},grade.ilike.${quoteFilterValue(escapeLikePattern(g))}`)
+      .or(
+        `name.ilike.${quoteFilterValue(escapeLikePattern(g))},grade.ilike.${quoteFilterValue(escapeLikePattern(g))}`,
+      )
       .limit(2);
     if (error || !data || data.length !== 1) return null;
     const row = data[0] as Record<string, unknown>;
     const grade = String(row.grade ?? row.name ?? '');
     const base = {
-      id: String(row.id), name: String(row.name ?? grade), grade, materialType: row.material_type ? String(row.material_type) : null,
-      densityKgM3: positive(row.density_kg_m3), costPerKgUsd: positive(row.cost_usa),
+      id: String(row.id),
+      name: String(row.name ?? grade),
+      grade,
+      materialType: row.material_type ? String(row.material_type) : null,
+      densityKgM3: positive(row.density_kg_m3),
+      costPerKgUsd: positive(row.cost_usa),
     };
     if (!domain.powderLookups) {
-      const { data: props } = await client.from('raw_material_properties').select('value_text').eq('raw_material_id', base.id).eq('property_key', 'process').limit(1);
+      const { data: props } = await client
+        .from('raw_material_properties')
+        .select('value_text')
+        .eq('raw_material_id', base.id)
+        .eq('property_key', 'process')
+        .limit(1);
       const process = (props?.[0] as { value_text?: unknown } | undefined)?.value_text;
-      return { ...base, process: process ? String(process) : null, tappedDensityKgM3: null, maxPowderCycles: null, recycleFraction: null };
+      return {
+        ...base,
+        process: process ? String(process) : null,
+        tappedDensityKgM3: null,
+        maxPowderCycles: null,
+        recycleFraction: null,
+      };
     }
-    const build = ref.table('additive_tblMaterialBuild').find((r) => r['Grade'] === grade);
+    const build = ref
+      .table('additive_tblMaterialBuild')
+      .find((r) => r['Grade'] === grade);
     return {
-      ...base, process: build?.['Process'] ? String(build['Process']) : null,
-      tappedDensityKgM3: positive(build?.['Tapped Density (kg / m^3)']), maxPowderCycles: num(build?.['Max Powder Cycles']), recycleFraction: num(build?.['Recycle Percentage']),
+      ...base,
+      process: build?.['Process'] ? String(build['Process']) : null,
+      tappedDensityKgM3: positive(build?.['Tapped Density (kg / m^3)']),
+      maxPowderCycles: num(build?.['Max Powder Cycles']),
+      recycleFraction: num(build?.['Recycle Percentage']),
     };
   }
 
   async price(req: AdditiveCostRequest): Promise<AdditiveCostResult> {
     const domain = req.domain ?? ADDITIVE;
     const warnings: string[] = [];
-    const none = (...missing: string[]): AdditiveCostResult => ({ domain, route: null, routes: [], gaps: [], note: null, missing, warnings });
+    const none = (...missing: string[]): AdditiveCostResult => ({
+      domain,
+      route: null,
+      routes: [],
+      gaps: [],
+      note: null,
+      missing,
+      warnings,
+    });
     const { part, missing: partMissing } = additivePart(req.build);
     if (!part) return none(...partMissing);
     const o = req.overrides ?? {};
-    const [{ reference, missing: refMissing }, calculators, machines] = await Promise.all([
-      this.reference(domain),
-      this.calculators(domain, req.accessToken),
-      this.machines.getMachinesByClass(req.client, domainMachineClasses(domain), req.location),
-    ]);
+    const [{ reference, missing: refMissing }, calculators, machines] = await Promise.all(
+      [
+        this.reference(domain),
+        this.calculators(domain, req.accessToken),
+        this.machines.getMachinesByClass(
+          req.client,
+          domainMachineClasses(domain),
+          req.location,
+        ),
+      ],
+    );
     if (!reference) return none(...refMissing);
     const material = await this.getMaterial(req.client, reference, req.grade, domain);
-    if (!material) return none(`"${req.grade ?? '(no material)'}" is not a ${domain.processGroup} material in Raw Materials (material group ${domain.materialGroup}): choose a powder, resin or jetting material in Material Grade`);
+    if (!material)
+      return none(
+        `"${req.grade ?? '(no material)'}" is not a ${domain.processGroup} material in Raw Materials (material group ${domain.materialGroup}): choose a powder, resin or jetting material in Material Grade`,
+      );
     if (!material.process && !domain.defaultMaterial?.matches(material)) {
-      return none(`${material.name}: its build process is not recorded (${domain.powderLookups ? 'additive_tblMaterialBuild, migration 1072' : 'its process property, migration 855'})`);
+      return none(
+        `${material.name}: its build process is not recorded (${domain.powderLookups ? 'additive_tblMaterialBuild, migration 1072' : 'its process property, migration 855'})`,
+      );
     }
     const spec = SPEC[domain.key]();
-    const absent = spec.calculators.filter((c) => !calculators[c.name]).map((c) => c.name);
-    if (absent.length) return none(`the ${domain.processGroup} calculators are not in the database (run migration ${domain.calculatorsMigration}): ${absent.slice(0, 3).join(', ')}${absent.length > 3 ? ', ...' : ''}`);
-    if (!Object.values(machines).some((m) => m.length > 0)) return none(`HR Rates has no ${domain.processGroup} machines for ${req.location}`);
-    if (req.location !== 'USA') warnings.push(`The material price is the reference's USA price (cost_usa): it holds none for ${req.location}.`);
+    const absent = spec.calculators
+      .filter((c) => !calculators[c.name])
+      .map((c) => c.name);
+    if (absent.length)
+      return none(
+        `the ${domain.processGroup} calculators are not in the database (run migration ${domain.calculatorsMigration}): ${absent.slice(0, 3).join(', ')}${absent.length > 3 ? ', ...' : ''}`,
+      );
+    if (!Object.values(machines).some((m) => m.length > 0))
+      return none(`HR Rates has no ${domain.processGroup} machines for ${req.location}`);
+    if (req.location !== 'USA')
+      warnings.push(
+        `The material price is the reference's USA price (cost_usa): it holds none for ${req.location}.`,
+      );
 
-    const keyOf = (v: unknown): AdditiveRouteKey | null => domain.routes.find((r) => r.key === v)?.key ?? null;
+    const keyOf = (v: unknown): AdditiveRouteKey | null =>
+      domain.routes.find((r) => r.key === v)?.key ?? null;
     const chosen = keyOf(req.forceRoute) ?? keyOf(o[ADDITIVE_ROUTE_KEY]);
     const axis = BUILD_AXES.find((a) => a === o[ADDITIVE_BUILD_DIRECTION_KEY]) ?? null;
     const { routes, gaps, missing } = buildAdditiveRoutes({
-      domain, ref: reference, spec, calculators, material, part, machinesByClass: machines, costContext: req.costContext,
+      domain,
+      ref: reference,
+      spec,
+      calculators,
+      material,
+      part,
+      machinesByClass: machines,
+      costContext: req.costContext,
       scenario: { batchSize: req.batchSize, route: chosen, buildAxis: axis },
     });
     if (missing.length) return none(...missing);
     const { route, note } = chooseAdditiveRoute(domain, routes, gaps, chosen);
     if (!route) return { ...none(...gaps.map((g) => `${g.label}: ${g.reason}`)), gaps };
     const local = routes.map((r) => routeToLocal(r, req.usdToLocal));
-    return { domain, route: local[routes.indexOf(route)]!, routes: local, gaps, note, missing: [], warnings: [...warnings, ...route.warnings] };
+    return {
+      domain,
+      route: local[routes.indexOf(route)]!,
+      routes: local,
+      gaps,
+      note,
+      missing: [],
+      warnings: [...warnings, ...route.warnings],
+    };
   }
 }

@@ -18,8 +18,15 @@ export class PartDfmReportsController {
   constructor(private readonly dfm: DfmService) {}
 
   @Get(':id/dfm-reports')
-  @ApiOperation({ summary: "The part's DFM report from everything it has: the 2D path on its drawing's reading and the 3D path on its CAD analysis, each finding labelled with its path, evidence and confidence; checks a missing input cannot answer are \"unavailable\" or \"not evaluated\", never passed." })
-  async partReport(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: { id: string }, @AccessToken() token: string): Promise<DfmReport> {
+  @ApiOperation({
+    summary:
+      'The part\'s DFM report from everything it has: the 2D path on its drawing\'s reading and the 3D path on its CAD analysis, each finding labelled with its path, evidence and confidence; checks a missing input cannot answer are "unavailable" or "not evaluated", never passed.',
+  })
+  async partReport(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() user: { id: string },
+    @AccessToken() token: string,
+  ): Promise<DfmReport> {
     return (await this.dfm.partReport(id, { userId: user.id, token })).report;
   }
 }

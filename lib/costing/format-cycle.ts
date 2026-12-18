@@ -28,7 +28,8 @@ export function formatStoredCycleSec(sec: number): string {
 
 export function formatDuration(seconds: number | null | undefined): string {
   if (seconds == null || !Number.isFinite(seconds) || seconds < 0) return '—';
-  const shown = (value: number, digits: number) => value.toLocaleString('en-US', { maximumFractionDigits: digits });
+  const shown = (value: number, digits: number) =>
+    value.toLocaleString('en-US', { maximumFractionDigits: digits });
   if (Math.round(seconds * 10) / 10 < 60) return `${shown(seconds, 1)} s`;
   const min = seconds / 60;
   if (Math.round(min * 10) / 10 < 60) return `${shown(min, 1)} min`;
@@ -36,9 +37,14 @@ export function formatDuration(seconds: number | null | undefined): string {
 }
 
 export type CycleUnit = 's' | 'min' | 'h';
-export const CYCLE_UNIT_SECONDS: Readonly<Record<CycleUnit, number>> = { s: 1, min: 60, h: 3600 };
+export const CYCLE_UNIT_SECONDS: Readonly<Record<CycleUnit, number>> = {
+  s: 1,
+  min: 60,
+  h: 3600,
+};
 export function cycleUnitFor(seconds: number): CycleUnit {
-  if (!Number.isFinite(seconds) || seconds <= 0 || Math.round(seconds * 10) / 10 < 60) return 's';
+  if (!Number.isFinite(seconds) || seconds <= 0 || Math.round(seconds * 10) / 10 < 60)
+    return 's';
   return Math.round((seconds / 60) * 10) / 10 < 60 ? 'min' : 'h';
 }
 

@@ -1,5 +1,14 @@
 const PLACEHOLDER_VALUES = new Set([
-  'not specified', 'not available', 'n/a', 'na', 'none', 'nil', 'tbd', '-', '--', 'unknown',
+  'not specified',
+  'not available',
+  'n/a',
+  'na',
+  'none',
+  'nil',
+  'tbd',
+  '-',
+  '--',
+  'unknown',
 ]);
 
 export function normalizeWebsiteUrl(raw: string | null | undefined): string | null {

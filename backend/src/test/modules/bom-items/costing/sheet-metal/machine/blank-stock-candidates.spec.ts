@@ -1,5 +1,8 @@
 import { billetFallback } from '../../../../../../modules/bom-items/costing/sheet-metal/machine/blank-stock-candidates';
-import { resolveStockAllowanceRule, stockAllowancePerSideMm } from '../../../../../../modules/bom-items/costing/machining/stock-allowance';
+import {
+  resolveStockAllowanceRule,
+  stockAllowancePerSideMm,
+} from '../../../../../../modules/bom-items/costing/machining/stock-allowance';
 
 const STOCK_RULE = resolveStockAllowanceRule([
   { key: 'percentStockAllowance', value: '5' },
@@ -21,7 +24,7 @@ describe('billetFallback', () => {
     expect(result.stockAllowancePerSideMm).toBeNull();
   });
 
-  it('is the part\'s box with the allowance on each side, and states how much of it ends in the part', () => {
+  it("is the part's box with the allowance on each side, and states how much of it ends in the part", () => {
     const result = billetFallback({ length: 100, width: 50, height: 20 }, 50_000, 2.5);
     expect(result).toMatchObject({ form: 'billet', billetVolMm3: 105 * 55 * 25 });
     expect(result.utilizationPct).toBeCloseTo((50_000 / (105 * 55 * 25)) * 100, 9);

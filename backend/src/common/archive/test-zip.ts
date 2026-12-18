@@ -15,15 +15,21 @@ export interface TestEntry {
 export function zip(entries: TestEntry[]): Buffer {
   const locals: Buffer[] = [];
   const centrals: Buffer[] = [];
-  const written: { offset: number; method: number; compressed: number; size: number }[] = [];
+  const written: { offset: number; method: number; compressed: number; size: number }[] =
+    [];
   let offset = 0;
   for (const e of entries) {
-    const raw = typeof e.data === 'string' || e.data === undefined ? Buffer.from(e.data ?? '', 'utf8') : e.data;
+    const raw =
+      typeof e.data === 'string' || e.data === undefined
+        ? Buffer.from(e.data ?? '', 'utf8')
+        : e.data;
     const body = e.deflated ? e.deflated.stream : e.deflate ? deflateRawSync(raw) : raw;
     const name = Buffer.from(e.name, 'utf8');
     const flags = 0x800 | (e.encrypted ? 0x1 : 0);
     const shared = e.sharesWith === undefined ? undefined : written[e.sharesWith];
-    const method = shared ? shared.method : e.method ?? (e.deflate || e.deflated ? 8 : 0);
+    const method = shared
+      ? shared.method
+      : (e.method ?? (e.deflate || e.deflated ? 8 : 0));
     const compressed = shared ? shared.compressed : body.length;
     const size = shared ? shared.size : e.deflated ? e.deflated.inflatedSize : raw.length;
     const localOffset = shared ? shared.offset : offset;

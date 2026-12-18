@@ -1,5 +1,9 @@
 import spec from './powder-metal-calculators.json';
-import { domainCalculatorsByName, validateDomainCalculatorSpec, type DomainCalculatorSpec } from '../../shared/calculators/domain-calculator-spec';
+import {
+  domainCalculatorsByName,
+  validateDomainCalculatorSpec,
+  type DomainCalculatorSpec,
+} from '../../shared/calculators/domain-calculator-spec';
 import type { ReferenceCalculatorDef } from '../../shared/calculators/reference-calculator';
 
 export function loadPowderMetalCalculatorSpec(): DomainCalculatorSpec {

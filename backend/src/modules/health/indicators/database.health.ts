@@ -20,13 +20,22 @@ export class DatabaseHealthIndicator extends HealthIndicator {
     let reason = await this.probeOnce();
     if (reason === 'timeout' || reason === 'unreachable') reason = await this.probeOnce();
     if (reason === null) return this.getStatus(key, true);
-    throw new HealthCheckError('Database is not ready', this.getStatus(key, false, { reason }));
+    throw new HealthCheckError(
+      'Database is not ready',
+      this.getStatus(key, false, { reason }),
+    );
   }
 
   private async probeOnce(): Promise<string | null> {
     try {
-      const client = this.databaseService.getPrivilegedClient('health-check: readiness probe, no user context');
-      const { error } = await client.from('projects').select('id').limit(1).abortSignal(AbortSignal.timeout(2_000));
+      const client = this.databaseService.getPrivilegedClient(
+        'health-check: readiness probe, no user context',
+      );
+      const { error } = await client
+        .from('projects')
+        .select('id')
+        .limit(1)
+        .abortSignal(AbortSignal.timeout(2_000));
       if (!error) return null;
       return /abort|timeout/i.test(error.message) ? 'timeout' : 'query_failed';
     } catch {
@@ -36,7 +45,9 @@ export class DatabaseHealthIndicator extends HealthIndicator {
 
   async checkDatabase(key: string): Promise<HealthIndicatorResult> {
     try {
-      const client = this.databaseService.getPrivilegedClient('health-check: connectivity probe, no user context');
+      const client = this.databaseService.getPrivilegedClient(
+        'health-check: connectivity probe, no user context',
+      );
 
       const tables = ['projects', 'boms', 'bom_items', 'vendors'];
       const results: Record<string, boolean> = {};
@@ -53,9 +64,7 @@ export class DatabaseHealthIndicator extends HealthIndicator {
           .filter(([_, exists]) => !exists)
           .map(([table]) => table);
 
-        throw new Error(
-          `Missing or inaccessible tables: ${missingTables.join(', ')}`,
-        );
+        throw new Error(`Missing or inaccessible tables: ${missingTables.join(', ')}`);
       }
 
       return this.getStatus(key, true, {

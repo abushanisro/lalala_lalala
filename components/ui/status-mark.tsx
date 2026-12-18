@@ -21,7 +21,11 @@ export function Mark({ kind, inherit = false, className }: MarkProps) {
   return (
     <Icon
       aria-hidden="true"
-      className={cn('inline-block h-[1.15em] w-[1.15em] shrink-0 align-[-0.2em]', !inherit && tone, className)}
+      className={cn(
+        'inline-block h-[1.15em] w-[1.15em] shrink-0 align-[-0.2em]',
+        !inherit && tone,
+        className,
+      )}
     />
   );
 }

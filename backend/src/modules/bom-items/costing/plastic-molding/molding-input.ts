@@ -5,8 +5,16 @@ import { ribSignals } from './process/rib-inserts';
 import { resolveMoldingSecondaryChecks } from '../shared/physics/scenario-overrides';
 import type { PlasticFeatureGraph } from './operation/plastic-catalog-operations.service';
 
-export function partBboxLongestFirst(item: { maxLength?: number | null; maxWidth?: number | null; maxHeight?: number | null }): [number, number, number] {
-  const [a = 0, b = 0, c = 0] = [item.maxLength ?? 0, item.maxWidth ?? 0, item.maxHeight ?? 0].sort((x, y) => y - x);
+export function partBboxLongestFirst(item: {
+  maxLength?: number | null;
+  maxWidth?: number | null;
+  maxHeight?: number | null;
+}): [number, number, number] {
+  const [a = 0, b = 0, c = 0] = [
+    item.maxLength ?? 0,
+    item.maxWidth ?? 0,
+    item.maxHeight ?? 0,
+  ].sort((x, y) => y - x);
   return [a, b, c];
 }
 
@@ -22,19 +30,32 @@ export type MoldingSummary = DraftSummary & {
   plasticFeatureGraph?: PlasticFeatureGraph | null;
 };
 
-const positive = (n: number | null | undefined): number | null => (n != null && n > 0 ? n : null);
+const positive = (n: number | null | undefined): number | null =>
+  n != null && n > 0 ? n : null;
 
-function partingLineLengthMm(graph: MoldingSummary['plasticFeatureGraph']): number | null {
+function partingLineLengthMm(
+  graph: MoldingSummary['plasticFeatureGraph'],
+): number | null {
   const line = graph?.items.find((f) => f.feature_type === 'PartingLine');
   return positive(Number(line?.attributes?.length_mm));
 }
 
-function partingLineFeatureId(graph: MoldingSummary['plasticFeatureGraph']): string | null {
+function partingLineFeatureId(
+  graph: MoldingSummary['plasticFeatureGraph'],
+): string | null {
   const line = graph?.items.find((f) => f.feature_type === 'PartingLine');
-  return line && typeof line.id === 'string' && line.id && positive(Number(line.attributes?.length_mm)) != null ? line.id : null;
+  return line &&
+    typeof line.id === 'string' &&
+    line.id &&
+    positive(Number(line.attributes?.length_mm)) != null
+    ? line.id
+    : null;
 }
 
-export function moldingSignals(summary: MoldingSummary, bbox: readonly [number, number, number]): NonNullable<InjectionMoldingCostInput['signals']> {
+export function moldingSignals(
+  summary: MoldingSummary,
+  bbox: readonly [number, number, number],
+): NonNullable<InjectionMoldingCostInput['signals']> {
   const sideActions = sideActionSignals(summary.plasticFeatureGraph);
   return {
     projectedAreaMm2: bbox[0] * bbox[1] > 0 ? bbox[0] * bbox[1] : null,
@@ -42,7 +63,8 @@ export function moldingSignals(summary: MoldingSummary, bbox: readonly [number, 
     wallThicknessMaxMm: positive(summary.wallThicknessMaxMm),
     ribCount: positive(summary.ribCount) ?? positive(summary.ribCountProxy),
     bossCount: positive(summary.blindFeatureCount),
-    undercutCount: sideActions?.undercutFeatures ?? undercutCountFromDraftSummary(summary),
+    undercutCount:
+      sideActions?.undercutFeatures ?? undercutCountFromDraftSummary(summary),
     slideBundleCount: sideActions?.slideBundles ?? null,
     slideOrLifterBundleCount: sideActions?.slideOrLifterBundles ?? null,
     sideActionBlocks: sideActions?.blocks ?? null,
@@ -57,15 +79,43 @@ export function moldingSignals(summary: MoldingSummary, bbox: readonly [number, 
   };
 }
 
-export type MoldingCommonInput = Omit<InjectionMoldingCostInput, 'mhrRate' | 'machineClampTonnes' | 'machineShotCapacityG' | 'pressTiming' | 'goodPartYield'>;
+export type MoldingCommonInput = Omit<
+  InjectionMoldingCostInput,
+  | 'mhrRate'
+  | 'machineClampTonnes'
+  | 'machineShotCapacityG'
+  | 'pressTiming'
+  | 'goodPartYield'
+>;
 
 export interface MoldingCommonFacts {
-  item: { volume?: number | null; surfaceArea?: number | null; maxLength?: number | null; maxWidth?: number | null; maxHeight?: number | null; scenarioOverrides?: Record<string, unknown> | null };
+  item: {
+    volume?: number | null;
+    surfaceArea?: number | null;
+    maxLength?: number | null;
+    maxWidth?: number | null;
+    maxHeight?: number | null;
+    scenarioOverrides?: Record<string, unknown> | null;
+  };
   summary: MoldingSummary;
   grade: string | null;
   family: string;
-  material: Pick<InjectionMoldingCostInput, 'materialCostPerKg' | 'materialDensityKgM3' | 'materialSource' | 'materialType' | 'materialStockForm' | 'materialMatlState' | 'materialClamp' | 'realResinInputs' | 'materialRecord'>;
-  plasticReference: Pick<InjectionMoldingCostInput, 'plasticReference' | 'plasticReferenceMissing'>;
+  material: Pick<
+    InjectionMoldingCostInput,
+    | 'materialCostPerKg'
+    | 'materialDensityKgM3'
+    | 'materialSource'
+    | 'materialType'
+    | 'materialStockForm'
+    | 'materialMatlState'
+    | 'materialClamp'
+    | 'realResinInputs'
+    | 'materialRecord'
+  >;
+  plasticReference: Pick<
+    InjectionMoldingCostInput,
+    'plasticReference' | 'plasticReferenceMissing'
+  >;
   location: string;
   currencySymbol: string;
   usdToLocal: number;
@@ -82,7 +132,9 @@ export interface MoldingCommonFacts {
 }
 
 export function cadFaceCount(featureGraph: unknown): number | null {
-  const faces = (featureGraph as { face_graph?: { face_attributes?: unknown } } | null | undefined)?.face_graph?.face_attributes;
+  const faces = (
+    featureGraph as { face_graph?: { face_attributes?: unknown } } | null | undefined
+  )?.face_graph?.face_attributes;
   return Array.isArray(faces) && faces.length > 0 ? faces.length : null;
 }
 

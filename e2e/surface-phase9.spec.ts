@@ -5,13 +5,23 @@ import { referencePartUrl } from './reference-parts';
 test('Phase 9: Wet Coat Line is costed, Anodize says what it needs', async ({ page }) => {
   const writes: string[] = [];
   page.on('request', (req) => {
-    if (req.url().includes(':4000') && ['PUT', 'POST', 'PATCH', 'DELETE'].includes(req.method())
-      && !/\/calculators\/[^/]+\/execute|\/calculators\/sheet-metal\/lookup|\/process-costs\/calculate$/.test(req.url())) {
+    if (
+      req.url().includes(':4000') &&
+      ['PUT', 'POST', 'PATCH', 'DELETE'].includes(req.method()) &&
+      !/\/calculators\/[^/]+\/execute|\/calculators\/sheet-metal\/lookup|\/process-costs\/calculate$/.test(
+        req.url(),
+      )
+    ) {
       writes.push(`${req.method()} ${req.url()}`);
     }
   });
-  await page.goto(await referencePartUrl(page, '830-001720-00', '1b3e72f5-67d7-4776-a07d-a82c562a0484'));
-  await page.getByTitle(/View workflow|Open workflow builder/).first().click();
+  await page.goto(
+    await referencePartUrl(page, '830-001720-00', '1b3e72f5-67d7-4776-a07d-a82c562a0484'),
+  );
+  await page
+    .getByTitle(/View workflow|Open workflow builder/)
+    .first()
+    .click();
 
   const dialog = page.getByRole('dialog');
   await dialog.getByRole('button', { name: /^Surface Treatment/ }).click();

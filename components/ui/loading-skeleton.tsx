@@ -26,7 +26,12 @@ interface TableSkeletonProps {
   className?: string;
 }
 
-export function TableSkeleton({ rows = 5, columns = 4, label = 'Loading…', className }: TableSkeletonProps) {
+export function TableSkeleton({
+  rows = 5,
+  columns = 4,
+  label = 'Loading…',
+  className,
+}: TableSkeletonProps) {
   return (
     <LoadingRegion label={label} className={cn('w-full space-y-3 p-4', className)}>
       <div className="flex gap-4">
@@ -53,7 +58,11 @@ interface ListSkeletonProps {
   className?: string;
 }
 
-export function ListSkeleton({ rows = 3, label = 'Loading…', className }: ListSkeletonProps) {
+export function ListSkeleton({
+  rows = 3,
+  label = 'Loading…',
+  className,
+}: ListSkeletonProps) {
   return (
     <LoadingRegion label={label} className={cn('w-full space-y-3 py-2', className)}>
       {Array.from({ length: rows }, (_, r) => (

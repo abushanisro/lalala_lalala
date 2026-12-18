@@ -23,7 +23,11 @@ describe('calculatorsApi.getAll', () => {
     expect(all.calculators).toHaveLength(258);
     expect(all.calculators.at(-1)).toEqual({ id: 'p3-57' });
     expect(all.total).toBe(258);
-    expect(get.mock.calls.every(([url]) => url.includes('limit=100') && url.includes('summary=true'))).toBe(true);
+    expect(
+      get.mock.calls.every(
+        ([url]) => url.includes('limit=100') && url.includes('summary=true'),
+      ),
+    ).toBe(true);
   });
 
   it('reads past a short page, which is short for retired rows and not the last one', async () => {
@@ -35,7 +39,13 @@ describe('calculatorsApi.getAll', () => {
     get.mockImplementation((url: string) => {
       const page = Number(new URL(url, 'http://x').searchParams.get('page') ?? 1);
       const size = [100, 100, 99][page - 1] ?? 0;
-      return Promise.resolve({ calculators: Array.from({ length: size }, (_, i) => ({ id: `p${page}-${i}` })), total: 299, page, limit: 100, hasMore: page < 3 });
+      return Promise.resolve({
+        calculators: Array.from({ length: size }, (_, i) => ({ id: `p${page}-${i}` })),
+        total: 299,
+        page,
+        limit: 100,
+        hasMore: page < 3,
+      });
     });
     expect((await calculatorsApi.getAll()).calculators).toHaveLength(299);
     expect(get).toHaveBeenCalledTimes(3);

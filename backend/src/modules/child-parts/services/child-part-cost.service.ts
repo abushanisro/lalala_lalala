@@ -1,4 +1,8 @@
-import { Injectable, NotFoundException, InternalServerErrorException } from '@nestjs/common';
+import {
+  Injectable,
+  NotFoundException,
+  InternalServerErrorException,
+} from '@nestjs/common';
 import { Logger } from '../../../common/logger/logger.service';
 import { DatabaseService } from '../../../common/database/database.service';
 import {
@@ -59,18 +63,25 @@ export class ChildPartCostService {
 
     if (query.search) {
       queryBuilder = queryBuilder.or(
-        orIlikeContains(['part_number', 'part_name'], query.search)
+        orIlikeContains(['part_number', 'part_name'], query.search),
       );
     }
 
     const { data, error, count } = await queryBuilder;
 
     if (error) {
-      this.logger.error(`Error fetching child part costs: ${error.message}`, 'ChildPartCostService');
-      throw new InternalServerErrorException(`Failed to fetch child part costs: ${error.message}`);
+      this.logger.error(
+        `Error fetching child part costs: ${error.message}`,
+        'ChildPartCostService',
+      );
+      throw new InternalServerErrorException(
+        `Failed to fetch child part costs: ${error.message}`,
+      );
     }
 
-    const childPartCosts = (data || []).map((row) => ChildPartCostResponseDto.fromDatabase(row));
+    const childPartCosts = (data || []).map((row) =>
+      ChildPartCostResponseDto.fromDatabase(row),
+    );
 
     return {
       childPartCosts,
@@ -80,7 +91,11 @@ export class ChildPartCostService {
     };
   }
 
-  async findOne(id: string, userId: string, accessToken: string): Promise<ChildPartCostResponseDto> {
+  async findOne(
+    id: string,
+    userId: string,
+    accessToken: string,
+  ): Promise<ChildPartCostResponseDto> {
     this.logger.log(`Fetching child part cost: ${id}`, 'ChildPartCostService');
 
     const { data, error } = await this.databaseService
@@ -100,7 +115,6 @@ export class ChildPartCostService {
     return ChildPartCostResponseDto.fromDatabase(recalculatedData);
   }
 
-
   async create(
     createDto: CreateChildPartCostDto,
     userId: string,
@@ -109,7 +123,12 @@ export class ChildPartCostService {
   ): Promise<ChildPartCostResponseDto> {
     this.logger.log('Creating child part cost record', 'ChildPartCostService');
 
-    const visible = await this.databaseService.getClient(accessToken).from('bom_items').select('id').eq('id', createDto.bomItemId).maybeSingle();
+    const visible = await this.databaseService
+      .getClient(accessToken)
+      .from('bom_items')
+      .select('id')
+      .eq('id', createDto.bomItemId)
+      .maybeSingle();
     if (visible.error || !visible.data) throw new NotFoundException('BOM item not found');
 
     const calculationInput: ChildPartCostInput = {
@@ -194,11 +213,20 @@ export class ChildPartCostService {
       .single();
 
     if (error || !data) {
-      this.logger.error(`Error creating child part cost: ${error?.message}`, 'ChildPartCostService');
+      this.logger.error(
+        `Error creating child part cost: ${error?.message}`,
+        'ChildPartCostService',
+      );
       throw new InternalServerErrorException('Failed to create child part cost');
     }
 
-    await this.updateBomItemCostFromChildPart(createDto.bomItemId, calculationResult.totalCostPerPart, userId, accessToken, organizationId);
+    await this.updateBomItemCostFromChildPart(
+      createDto.bomItemId,
+      calculationResult.totalCostPerPart,
+      userId,
+      accessToken,
+      organizationId,
+    );
 
     return ChildPartCostResponseDto.fromDatabase(data);
   }
@@ -233,7 +261,8 @@ export class ChildPartCostService {
       freight: updateDto.freight ?? parseFloat(existing.freight_percentage),
       duty: updateDto.duty ?? parseFloat(existing.duty_percentage),
       overhead: updateDto.overhead ?? parseFloat(existing.overhead_percentage),
-      rawMaterialCost: updateDto.rawMaterialCost ?? parseFloat(existing.raw_material_cost_input),
+      rawMaterialCost:
+        updateDto.rawMaterialCost ?? parseFloat(existing.raw_material_cost_input),
       processCost: updateDto.processCost ?? parseFloat(existing.process_cost_input),
       scrap: updateDto.scrap ?? parseFloat(existing.scrap_percentage),
       defectRate: updateDto.defectRate ?? parseFloat(existing.defect_rate_percentage),
@@ -253,23 +282,32 @@ export class ChildPartCostService {
 
     if (updateDto.partNumber !== undefined) updateData.part_number = updateDto.partNumber;
     if (updateDto.partName !== undefined) updateData.part_name = updateDto.partName;
-    if (updateDto.description !== undefined) updateData.description = updateDto.description;
+    if (updateDto.description !== undefined)
+      updateData.description = updateDto.description;
     if (updateDto.makeBuy !== undefined) updateData.make_buy = updateDto.makeBuy;
     if (updateDto.unitCost !== undefined) updateData.unit_cost = updateDto.unitCost;
-    if (updateDto.freight !== undefined) updateData.freight_percentage = updateDto.freight;
+    if (updateDto.freight !== undefined)
+      updateData.freight_percentage = updateDto.freight;
     if (updateDto.duty !== undefined) updateData.duty_percentage = updateDto.duty;
-    if (updateDto.overhead !== undefined) updateData.overhead_percentage = updateDto.overhead;
-    if (updateDto.rawMaterialCost !== undefined) updateData.raw_material_cost_input = updateDto.rawMaterialCost;
-    if (updateDto.processCost !== undefined) updateData.process_cost_input = updateDto.processCost;
+    if (updateDto.overhead !== undefined)
+      updateData.overhead_percentage = updateDto.overhead;
+    if (updateDto.rawMaterialCost !== undefined)
+      updateData.raw_material_cost_input = updateDto.rawMaterialCost;
+    if (updateDto.processCost !== undefined)
+      updateData.process_cost_input = updateDto.processCost;
     if (updateDto.scrap !== undefined) updateData.scrap_percentage = updateDto.scrap;
-    if (updateDto.defectRate !== undefined) updateData.defect_rate_percentage = updateDto.defectRate;
+    if (updateDto.defectRate !== undefined)
+      updateData.defect_rate_percentage = updateDto.defectRate;
     if (updateDto.quantity !== undefined) updateData.quantity = updateDto.quantity;
     if (updateDto.moq !== undefined) updateData.moq = updateDto.moq;
-    if (updateDto.leadTimeDays !== undefined) updateData.lead_time_days = updateDto.leadTimeDays;
+    if (updateDto.leadTimeDays !== undefined)
+      updateData.lead_time_days = updateDto.leadTimeDays;
     if (updateDto.currency !== undefined) updateData.currency = updateDto.currency;
     if (updateDto.supplierId !== undefined) updateData.supplier_id = updateDto.supplierId;
-    if (updateDto.supplierName !== undefined) updateData.supplier_name = updateDto.supplierName;
-    if (updateDto.supplierLocation !== undefined) updateData.supplier_location = updateDto.supplierLocation;
+    if (updateDto.supplierName !== undefined)
+      updateData.supplier_name = updateDto.supplierName;
+    if (updateDto.supplierLocation !== undefined)
+      updateData.supplier_location = updateDto.supplierLocation;
     if (updateDto.isActive !== undefined) updateData.is_active = updateDto.isActive;
     if (updateDto.notes !== undefined) updateData.notes = updateDto.notes;
 
@@ -295,16 +333,30 @@ export class ChildPartCostService {
       .single();
 
     if (error || !data) {
-      this.logger.error(`Error updating child part cost: ${error?.message}`, 'ChildPartCostService');
+      this.logger.error(
+        `Error updating child part cost: ${error?.message}`,
+        'ChildPartCostService',
+      );
       throw new NotFoundException(`Failed to update child part cost with ID ${id}`);
     }
 
-    await this.updateBomItemCostFromChildPart(existing.bom_item_id, calculationResult.totalCostPerPart, userId, accessToken, organizationId);
+    await this.updateBomItemCostFromChildPart(
+      existing.bom_item_id,
+      calculationResult.totalCostPerPart,
+      userId,
+      accessToken,
+      organizationId,
+    );
 
     return ChildPartCostResponseDto.fromDatabase(data);
   }
 
-  async remove(id: string, userId: string, accessToken: string, organizationId?: string): Promise<{ message: string }> {
+  async remove(
+    id: string,
+    userId: string,
+    accessToken: string,
+    organizationId?: string,
+  ): Promise<{ message: string }> {
     this.logger.log(`Deleting child part cost: ${id}`, 'ChildPartCostService');
 
     const { data: existing } = await this.databaseService
@@ -321,12 +373,23 @@ export class ChildPartCostService {
       .eq('id', id);
 
     if (error) {
-      this.logger.error(`Error deleting child part cost: ${error.message}`, 'ChildPartCostService');
-      throw new InternalServerErrorException(`Failed to delete child part cost: ${error.message}`);
+      this.logger.error(
+        `Error deleting child part cost: ${error.message}`,
+        'ChildPartCostService',
+      );
+      throw new InternalServerErrorException(
+        `Failed to delete child part cost: ${error.message}`,
+      );
     }
 
     if (existing?.bom_item_id) {
-      await this.updateBomItemCostFromChildPart(existing.bom_item_id, 0, userId, accessToken, organizationId);
+      await this.updateBomItemCostFromChildPart(
+        existing.bom_item_id,
+        0,
+        userId,
+        accessToken,
+        organizationId,
+      );
     }
 
     return { message: 'Child part cost deleted successfully' };
@@ -430,24 +493,24 @@ export class ChildPartCostService {
           },
           {
             onConflict: 'bom_item_id,user_id',
-          }
+          },
         );
 
       if (error) {
         this.logger.error(
           `Error updating BOM item cost: ${error.message}`,
-          'ChildPartCostService'
+          'ChildPartCostService',
         );
       } else {
         this.logger.log(
           `Updated BOM item ${bomItemId} with child part cost: ${childPartCost}`,
-          'ChildPartCostService'
+          'ChildPartCostService',
         );
       }
     } catch (error) {
       this.logger.error(
         `Exception updating BOM item cost: ${error.message}`,
-        'ChildPartCostService'
+        'ChildPartCostService',
       );
     }
   }

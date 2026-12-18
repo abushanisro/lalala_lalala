@@ -26,4 +26,5 @@ export const INVESTMENT_CLASS = {
   beltSand: machineClass('belt_sand'),
 } as const;
 
-export const INVESTMENT_ROUTE_CLASSES: readonly string[] = Object.values(INVESTMENT_CLASS);
+export const INVESTMENT_ROUTE_CLASSES: readonly string[] =
+  Object.values(INVESTMENT_CLASS);

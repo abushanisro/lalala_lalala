@@ -2,7 +2,6 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiClient } from '../client';
 import { toast } from 'sonner';
 
-
 export enum LogisticsType {
   PACKAGING = 'packaging',
   INBOUND = 'inbound',
@@ -89,7 +88,7 @@ export function usePackagingLogisticsCosts(params?: {
     queryFn: async () => {
       const response = await apiClient.get<PackagingLogisticsCostListResponse>(
         '/packaging-logistics-costs',
-        { ...(params !== undefined ? { params } : {}), silent: true }
+        { ...(params !== undefined ? { params } : {}), silent: true },
       );
 
       if (!response) {
@@ -121,7 +120,7 @@ export function useFreightRateBenchmarks() {
     queryFn: async () => {
       const response = await apiClient.get<FreightRateBenchmark[]>(
         '/packaging-logistics-costs/freight-rate-benchmarks',
-        { silent: true }
+        { silent: true },
       );
       return response ?? [];
     },
@@ -134,9 +133,16 @@ export function useFreightRateBenchmarks() {
 export function useCreatePackagingLogisticsCost() {
   const queryClient = useQueryClient();
 
-  return useMutation<PackagingLogisticsCostRecord, Error, CreatePackagingLogisticsCostDto>({
+  return useMutation<
+    PackagingLogisticsCostRecord,
+    Error,
+    CreatePackagingLogisticsCostDto
+  >({
     mutationFn: async (data: CreatePackagingLogisticsCostDto) => {
-      const response = await apiClient.post<PackagingLogisticsCostRecord>('/packaging-logistics-costs', data);
+      const response = await apiClient.post<PackagingLogisticsCostRecord>(
+        '/packaging-logistics-costs',
+        data,
+      );
 
       if (!response) {
         throw new Error('Failed to create packaging/logistics cost');
@@ -150,7 +156,9 @@ export function useCreatePackagingLogisticsCost() {
       toast.success('Packaging/logistics cost created successfully');
     },
     onError: (error: any) => {
-      toast.error(error.response?.data?.message || 'Failed to create packaging/logistics cost');
+      toast.error(
+        error.response?.data?.message || 'Failed to create packaging/logistics cost',
+      );
     },
   });
 }
@@ -158,9 +166,16 @@ export function useCreatePackagingLogisticsCost() {
 export function useUpdatePackagingLogisticsCost() {
   const queryClient = useQueryClient();
 
-  return useMutation<PackagingLogisticsCostRecord, Error, { id: string; data: UpdatePackagingLogisticsCostDto }>({
+  return useMutation<
+    PackagingLogisticsCostRecord,
+    Error,
+    { id: string; data: UpdatePackagingLogisticsCostDto }
+  >({
     mutationFn: async ({ id, data }) => {
-      const response = await apiClient.put<PackagingLogisticsCostRecord>(`/packaging-logistics-costs/${id}`, data);
+      const response = await apiClient.put<PackagingLogisticsCostRecord>(
+        `/packaging-logistics-costs/${id}`,
+        data,
+      );
 
       if (!response) {
         throw new Error('Failed to update packaging/logistics cost');
@@ -174,7 +189,9 @@ export function useUpdatePackagingLogisticsCost() {
       toast.success('Packaging/logistics cost updated successfully');
     },
     onError: (error: any) => {
-      toast.error(error.response?.data?.message || 'Failed to update packaging/logistics cost');
+      toast.error(
+        error.response?.data?.message || 'Failed to update packaging/logistics cost',
+      );
     },
   });
 }
@@ -184,7 +201,9 @@ export function useDeletePackagingLogisticsCost() {
 
   return useMutation<{ message: string }, Error, string>({
     mutationFn: async (id: string) => {
-      const response = await apiClient.delete<{ message: string }>(`/packaging-logistics-costs/${id}`);
+      const response = await apiClient.delete<{ message: string }>(
+        `/packaging-logistics-costs/${id}`,
+      );
 
       if (!response) {
         throw new Error('Failed to delete packaging/logistics cost');
@@ -198,7 +217,9 @@ export function useDeletePackagingLogisticsCost() {
       toast.success('Packaging/logistics cost deleted successfully');
     },
     onError: (error: any) => {
-      toast.error(error.response?.data?.message || 'Failed to delete packaging/logistics cost');
+      toast.error(
+        error.response?.data?.message || 'Failed to delete packaging/logistics cost',
+      );
     },
   });
 }

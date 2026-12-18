@@ -21,23 +21,67 @@ export class PartDfmService {
     private readonly database: DatabaseService,
   ) {}
 
-  async forPart(bomItemId: string, caller: { userId: string; accessToken: string }): Promise<PartDfm> {
-    const item = await this.bomItems.findOne(bomItemId, caller.userId, caller.accessToken) as unknown as Item;
-    const graph = item.featureGraph as { classification?: { family?: unknown } } | null | undefined;
-    const engine = dfmEngineOf(item['familyClassification'] ?? graph?.classification?.family);
-    const grade = typeof item['materialGrade'] === 'string' && item['materialGrade'] !== '' ? item['materialGrade'] : null;
+  async forPart(
+    bomItemId: string,
+    caller: { userId: string; accessToken: string },
+  ): Promise<PartDfm> {
+    const item = (await this.bomItems.findOne(
+      bomItemId,
+      caller.userId,
+      caller.accessToken,
+    )) as unknown as Item;
+    const graph = item.featureGraph as
+      { classification?: { family?: unknown } } | null | undefined;
+    const engine = dfmEngineOf(
+      item['familyClassification'] ?? graph?.classification?.family,
+    );
+    const grade =
+      typeof item['materialGrade'] === 'string' && item['materialGrade'] !== ''
+        ? item['materialGrade']
+        : null;
     if (engine === 'forging') {
-      const threads = ((item['drawingIntelligence'] as { threads?: { count?: unknown }[] } | null | undefined)?.threads ?? []).reduce((n, thread) => n + (Number(thread.count) || 1), 0);
-      const view = await this.forging.evaluate({ id: bomItemId, accessToken: caller.accessToken, client: this.database.getClient(caller.accessToken), featureGraph: item.featureGraph, grade, threads });
+      const threads = (
+        (
+          item['drawingIntelligence'] as
+            { threads?: { count?: unknown }[] } | null | undefined
+        )?.threads ?? []
+      ).reduce((n, thread) => n + (Number(thread.count) || 1), 0);
+      const view = await this.forging.evaluate({
+        id: bomItemId,
+        accessToken: caller.accessToken,
+        client: this.database.getClient(caller.accessToken),
+        featureGraph: item.featureGraph,
+        grade,
+        threads,
+      });
       return dfmOfChecks(engine, view, item.featureGraph);
     }
     if (engine === 'plastic molding') {
-      const view = await this.plastic.evaluate({ featureGraph: item.featureGraph, grade, process: 'Injection Molding', client: this.database.getClient(caller.accessToken) });
+      const view = await this.plastic.evaluate({
+        featureGraph: item.featureGraph,
+        grade,
+        process: 'Injection Molding',
+        client: this.database.getClient(caller.accessToken),
+      });
       return dfmOfRules(engine, view, item.featureGraph, true);
     }
-    if (engine === 'sand casting') return dfmOfRules(engine, await this.costing.getSandDfm(bomItemId, caller.userId, caller.accessToken), item.featureGraph, false);
-    const stored = (key: string): number | null | undefined => item[key] as number | null | undefined;
-    const view = await this.machining.evaluate({ featureGraph: item.featureGraph, grade, part: { dimensionsMm: [stored('maxLength'), stored('maxWidth'), stored('maxHeight')], weightKg: stored('weight') } });
+    if (engine === 'sand casting')
+      return dfmOfRules(
+        engine,
+        await this.costing.getSandDfm(bomItemId, caller.userId, caller.accessToken),
+        item.featureGraph,
+        false,
+      );
+    const stored = (key: string): number | null | undefined =>
+      item[key] as number | null | undefined;
+    const view = await this.machining.evaluate({
+      featureGraph: item.featureGraph,
+      grade,
+      part: {
+        dimensionsMm: [stored('maxLength'), stored('maxWidth'), stored('maxHeight')],
+        weightKg: stored('weight'),
+      },
+    });
     return dfmOfChecks(engine, view, item.featureGraph);
   }
 }

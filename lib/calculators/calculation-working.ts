@@ -31,22 +31,31 @@ export function workingNumber(v: number): string {
     : v.toLocaleString('en-US', { maximumSignificantDigits: 5, useGrouping: false });
 }
 
-const readable = (expression: string) => expression
-  .replace(/^\s*=\s*/, '')
-  .replace(/\s*\*\s*/g, ' × ')
-  .replace(/ - /g, ' − ')
-  .replace(/\bpi\b/gi, 'π');
+const readable = (expression: string) =>
+  expression
+    .replace(/^\s*=\s*/, '')
+    .replace(/\s*\*\s*/g, ' × ')
+    .replace(/ - /g, ' − ')
+    .replace(/\bpi\b/gi, 'π');
 
-export function workingOf(trace: readonly CalculationTraceStep[] | null | undefined, result?: string): WorkingStep[] {
+export function workingOf(
+  trace: readonly CalculationTraceStep[] | null | undefined,
+  result?: string,
+): WorkingStep[] {
   if (!trace?.length) return [];
   const byName = new Map<string, CalculationTraceStep>();
   for (const s of trace) byName.set(s.fieldName, s);
-  for (const s of trace) if (!byName.has(baseName(s.fieldName))) byName.set(baseName(s.fieldName), s);
+  for (const s of trace)
+    if (!byName.has(baseName(s.fieldName))) byName.set(baseName(s.fieldName), s);
   const find = (name: string) => byName.get(name) ?? byName.get(baseName(name));
 
   const target = result
     ? find(result)
-    : [...trace].reverse().find((s) => s.kind === 'calculated' && RESULT_FIELDS.includes(baseName(s.fieldName)));
+    : [...trace]
+        .reverse()
+        .find(
+          (s) => s.kind === 'calculated' && RESULT_FIELDS.includes(baseName(s.fieldName)),
+        );
   if (target?.kind !== 'calculated') return [];
 
   const valueText = (name: string): string | null => {
@@ -68,9 +77,13 @@ export function workingOf(trace: readonly CalculationTraceStep[] | null | undefi
     steps.push({
       fieldName: step.fieldName,
       unit: step.unit ?? null,
-      formula: formula ? readable(formula.replace(FIELD_REF, (_, name: string) => name)) : null,
+      formula: formula
+        ? readable(formula.replace(FIELD_REF, (_, name: string) => name))
+        : null,
       withValues: names.some((name) => valueText(name) !== null)
-        ? readable(formula.replace(FIELD_REF, (_, name: string) => valueText(name) ?? name))
+        ? readable(
+            formula.replace(FIELD_REF, (_, name: string) => valueText(name) ?? name),
+          )
         : null,
       value: step.value,
     });
@@ -79,24 +92,40 @@ export function workingOf(trace: readonly CalculationTraceStep[] | null | undefi
   return steps;
 }
 
-export function lineWorkingOf(trace: readonly CalculationTraceStep[] | null | undefined): LineWorking | null {
+export function lineWorkingOf(
+  trace: readonly CalculationTraceStep[] | null | undefined,
+): LineWorking | null {
   const labels = [...new Set((trace ?? []).flatMap((s) => (s.group ? [s.group] : [])))];
   if (!trace || labels.length < 2) return null;
   const groups = labels.map((label): GroupWorking => {
-    const steps = workingOf(trace.filter((s) => s.group === label).map((s) => ({ ...s, fieldName: s.groupField ?? s.fieldName })));
+    const steps = workingOf(
+      trace
+        .filter((s) => s.group === label)
+        .map((s) => ({ ...s, fieldName: s.groupField ?? s.fieldName })),
+    );
     return { label, steps, result: steps.at(-1) ?? null };
   });
   const lastGrouped = trace.reduce((last, s, i) => (s.group ? i : last), -1);
   const total = trace.slice(lastGrouped + 1).find((s) => s.kind === 'calculated');
   const results = groups.map((g) => g.result?.value);
-  const sum = results.every((v): v is number => typeof v === 'number') ? results.reduce((a, b) => a + b, 0) : null;
-  const isSum = sum !== null && typeof total?.value === 'number' && Math.abs(sum - total.value) <= Math.max(Math.abs(total.value) * 0.005, 1e-4);
+  const sum = results.every((v): v is number => typeof v === 'number')
+    ? results.reduce((a, b) => a + b, 0)
+    : null;
+  const isSum =
+    sum !== null &&
+    typeof total?.value === 'number' &&
+    Math.abs(sum - total.value) <= Math.max(Math.abs(total.value) * 0.005, 1e-4);
   return {
     groups,
-    total: total ? {
-      fieldName: total.fieldName, unit: total.unit ?? null, formula: total.formula ?? null,
-      withValues: isSum ? (results as number[]).map(workingNumber).join(' + ') : null, value: total.value,
-    } : null,
+    total: total
+      ? {
+          fieldName: total.fieldName,
+          unit: total.unit ?? null,
+          formula: total.formula ?? null,
+          withValues: isSum ? (results as number[]).map(workingNumber).join(' + ') : null,
+          value: total.value,
+        }
+      : null,
   };
 }
 
@@ -120,17 +149,41 @@ export function traceOfCalculator(
   results: Readonly<Record<string, unknown>> | null | undefined,
 ): CalculationTraceStep[] {
   return fields.map((f): CalculationTraceStep => {
-    const base = { fieldName: f.fieldName, displayLabel: f.displayLabel ?? f.fieldName, unit: f.unit ?? null };
-    if (f.fieldType !== 'calculated') return { ...base, kind: 'input', value: numberOr(inputs[f.fieldName]) ?? numberOr(f.defaultValue) };
+    const base = {
+      fieldName: f.fieldName,
+      displayLabel: f.displayLabel ?? f.fieldName,
+      unit: f.unit ?? null,
+    };
+    if (f.fieldType !== 'calculated')
+      return {
+        ...base,
+        kind: 'input',
+        value: numberOr(inputs[f.fieldName]) ?? numberOr(f.defaultValue),
+      };
     const raw = results?.[f.fieldName];
-    const result = raw && typeof raw === 'object' ? ('error' in raw ? null : (raw as { value?: unknown }).value) : raw;
-    return { ...base, kind: 'calculated', value: numberOr(result), ...(f.defaultValue ? { formula: f.defaultValue } : {}) };
+    const result =
+      raw && typeof raw === 'object'
+        ? 'error' in raw
+          ? null
+          : (raw as { value?: unknown }).value
+        : raw;
+    return {
+      ...base,
+      kind: 'calculated',
+      value: numberOr(result),
+      ...(f.defaultValue ? { formula: f.defaultValue } : {}),
+    };
   });
 }
 
-export function formulaNumbers(trace: readonly CalculationTraceStep[]): Record<string, string> {
-  return Object.fromEntries(trace.flatMap((s) => {
-    const numbers = s.kind === 'calculated' ? workingOf(trace, s.fieldName).at(-1)?.withValues : null;
-    return numbers ? [[s.fieldName, numbers]] : [];
-  }));
+export function formulaNumbers(
+  trace: readonly CalculationTraceStep[],
+): Record<string, string> {
+  return Object.fromEntries(
+    trace.flatMap((s) => {
+      const numbers =
+        s.kind === 'calculated' ? workingOf(trace, s.fieldName).at(-1)?.withValues : null;
+      return numbers ? [[s.fieldName, numbers]] : [];
+    }),
+  );
 }

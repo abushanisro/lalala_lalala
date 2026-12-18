@@ -1,11 +1,38 @@
-import type { CalculationTraceStep, CalculatorRunDto, FeatureOp, MachineChoiceDto, ProcessLineCost, SourceRef } from '../../dto/cost-breakdown.dto';
-import { calculationRef, inputStep, partLengthSeed, resultStep, wallSeed } from './casting-source-refs';
+import type {
+  CalculationTraceStep,
+  CalculatorRunDto,
+  FeatureOp,
+  MachineChoiceDto,
+  ProcessLineCost,
+  SourceRef,
+} from '../../dto/cost-breakdown.dto';
+import {
+  calculationRef,
+  inputStep,
+  partLengthSeed,
+  resultStep,
+  wallSeed,
+} from './casting-source-refs';
 import { eMithranTerms, type EMithranTermsArgs } from '../shared/core/engine-kernel';
-import { runReferenceCalculator, type ReferenceCalculators, runOnLine } from '../shared/calculators/reference-calculator';
+import {
+  runReferenceCalculator,
+  type ReferenceCalculators,
+  runOnLine,
+} from '../shared/calculators/reference-calculator';
 import type { CastingMaterial, CastingReference } from './casting-reference';
-import { castingSeed, DIE_CASTING_DOMAIN, runView, SeedSet } from './casting-calculator-seeds';
+import {
+  castingSeed,
+  DIE_CASTING_DOMAIN,
+  runView,
+  SeedSet,
+} from './casting-calculator-seeds';
 import { machineChoice, type ChoiceEval } from './machine-choice';
-import { preferredFirst, selectHpdcMachines, type HpdcMachine, type MachineCheck } from './hpdc-machine';
+import {
+  preferredFirst,
+  selectHpdcMachines,
+  type HpdcMachine,
+  type MachineCheck,
+} from './hpdc-machine';
 
 export const HPDC_PROCESS = 'High Pressure Die Casting';
 export const HPDC_MACHINE_CLASS_ID = 'die_casting_high_pressure_die_casting';
@@ -19,7 +46,10 @@ export interface CastingGeometry {
   partLengthMm?: number | null;
 }
 
-export interface TraceStep { label: string; value: string }
+export interface TraceStep {
+  label: string;
+  value: string;
+}
 
 export interface HpdcCavities {
   count: number;
@@ -32,7 +62,13 @@ export interface HpdcCavities {
 }
 
 type CavityResult =
-  | { ok: true; cavities: HpdcCavities; trace: string; note: string | null; ref: SourceRef }
+  | {
+      ok: true;
+      cavities: HpdcCavities;
+      trace: string;
+      note: string | null;
+      ref: SourceRef;
+    }
   | { ok: false; cavities: HpdcCavities; reason: string };
 
 export function resolveHpdcCavities(input: {
@@ -48,48 +84,129 @@ export function resolveHpdcCavities(input: {
   const defaultName = input.defaultName ?? 'defaultNumCavities';
   const threshold = ref.variables.largePartThreshold;
   const want = input.requested ?? defaultCount;
-  const constrainedBy = input.requested != null ? 'user' as const : 'default' as const;
+  const constrainedBy =
+    input.requested != null ? ('user' as const) : ('default' as const);
   const fail = (reason: string): CavityResult => ({
-    ok: false, reason,
-    cavities: { count: want, lengthWise: NaN, widthWise: NaN, constrainedBy: 'unverified', layouts, defaultCount },
+    ok: false,
+    reason,
+    cavities: {
+      count: want,
+      lengthWise: NaN,
+      widthWise: NaN,
+      constrainedBy: 'unverified',
+      layouts,
+      defaultCount,
+    },
   });
   const layoutOf = (n: number) => ref.cavityLayouts.find((l) => l.count === n);
   const layout = layoutOf(want);
-  if (!layout) return fail(`${want} cavities has no die layout in layoutNumCav (${layouts.join(', ')}).`);
-  const asked = input.requested != null
-    ? inputStep('Cavities set in the Cost Guide', null, want, "The part's Cost Guide (cavityCount)")
-    : inputStep(defaultName, null, defaultCount, `Die casting variable ${defaultName}`, { kind: 'variable', domain: DIE_CASTING_DOMAIN, name: defaultName });
+  if (!layout)
+    return fail(
+      `${want} cavities has no die layout in layoutNumCav (${layouts.join(', ')}).`,
+    );
+  const asked =
+    input.requested != null
+      ? inputStep(
+          'Cavities set in the Cost Guide',
+          null,
+          want,
+          "The part's Cost Guide (cavityCount)",
+        )
+      : inputStep(
+          defaultName,
+          null,
+          defaultCount,
+          `Die casting variable ${defaultName}`,
+          { kind: 'variable', domain: DIE_CASTING_DOMAIN, name: defaultName },
+        );
   const layoutStep = (l: { lengthWise: number; widthWise: number; count: number }) =>
-    inputStep('Die layout', null, `${l.lengthWise} × ${l.widthWise}`, `layoutNumCav: ${l.count} cavit${l.count === 1 ? 'y' : 'ies'}`,
-      { kind: 'lookup', domain: DIE_CASTING_DOMAIN, table: 'layoutNumCav', column: 'Number of Cavities', row: { 'Number of Cavities': l.count } });
-  const massSteps = input.partMassKg != null && want > 1
-    ? [
-      inputStep('Part mass', 'kg', input.partMassKg, 'Net Material Usage: part volume x alloy density'),
-      inputStep('largePartThreshold', 'kg', threshold, 'Die casting variable largePartThreshold', { kind: 'variable', domain: DIE_CASTING_DOMAIN, name: 'largePartThreshold' }),
-    ]
-    : [];
+    inputStep(
+      'Die layout',
+      null,
+      `${l.lengthWise} × ${l.widthWise}`,
+      `layoutNumCav: ${l.count} cavit${l.count === 1 ? 'y' : 'ies'}`,
+      {
+        kind: 'lookup',
+        domain: DIE_CASTING_DOMAIN,
+        table: 'layoutNumCav',
+        column: 'Number of Cavities',
+        row: { 'Number of Cavities': l.count },
+      },
+    );
+  const massSteps =
+    input.partMassKg != null && want > 1
+      ? [
+          inputStep(
+            'Part mass',
+            'kg',
+            input.partMassKg,
+            'Net Material Usage: part volume x alloy density',
+          ),
+          inputStep(
+            'largePartThreshold',
+            'kg',
+            threshold,
+            'Die casting variable largePartThreshold',
+            { kind: 'variable', domain: DIE_CASTING_DOMAIN, name: 'largePartThreshold' },
+          ),
+        ]
+      : [];
   if (want > 1) {
-    if (input.partMassKg == null) return fail(`${want} cavities: part mass not known, so largePartThreshold (${threshold} kg) cannot be checked.`);
+    if (input.partMassKg == null)
+      return fail(
+        `${want} cavities: part mass not known, so largePartThreshold (${threshold} kg) cannot be checked.`,
+      );
     if (input.partMassKg > threshold) {
       const one = layoutOf(1);
       if (!one) return fail('layoutNumCav has no one-cavity layout.');
       return {
         ok: true,
-        cavities: { count: 1, lengthWise: one.lengthWise, widthWise: one.widthWise, constrainedBy: 'large_part', layouts, defaultCount },
+        cavities: {
+          count: 1,
+          lengthWise: one.lengthWise,
+          widthWise: one.widthWise,
+          constrainedBy: 'large_part',
+          layouts,
+          defaultCount,
+        },
         trace: `1 (part ${r2(input.partMassKg)} kg > largePartThreshold ${threshold} kg)`,
         note: `${want} cavities asked, but the part (${r2(input.partMassKg)} kg) is above largePartThreshold (${threshold} kg): costed with one cavity.`,
-        ref: calculationRef('Cavities per die', [asked, ...massSteps, layoutStep(one), resultStep('Cavities', null, 1, 'One cavity: the part is heavier than largePartThreshold')]),
+        ref: calculationRef('Cavities per die', [
+          asked,
+          ...massSteps,
+          layoutStep(one),
+          resultStep(
+            'Cavities',
+            null,
+            1,
+            'One cavity: the part is heavier than largePartThreshold',
+          ),
+        ]),
       };
     }
   }
   return {
     ok: true,
-    cavities: { count: want, lengthWise: layout.lengthWise, widthWise: layout.widthWise, constrainedBy, layouts, defaultCount },
+    cavities: {
+      count: want,
+      lengthWise: layout.lengthWise,
+      widthWise: layout.widthWise,
+      constrainedBy,
+      layouts,
+      defaultCount,
+    },
     trace: `${want} (${layout.lengthWise} × ${layout.widthWise} layout, ${constrainedBy === 'user' ? 'Cost Guide' : defaultName})`,
     note: null,
     ref: calculationRef('Cavities per die', [
-      asked, ...massSteps, layoutStep(layout),
-      resultStep('Cavities', null, want, `The count ${constrainedBy === 'user' ? 'set in the Cost Guide' : `of ${defaultName}`}, which has a die layout${want > 1 ? ' and a part no heavier than largePartThreshold' : ''}`),
+      asked,
+      ...massSteps,
+      layoutStep(layout),
+      resultStep(
+        'Cavities',
+        null,
+        want,
+        `The count ${constrainedBy === 'user' ? 'set in the Cost Guide' : `of ${defaultName}`}, which has a die layout${want > 1 ? ' and a part no heavier than largePartThreshold' : ''}`,
+      ),
     ]),
   };
 }
@@ -118,41 +235,151 @@ export function hpdcCycleSeeds(input: {
   const n = input.cavities ?? 1;
   const s = new SeedSet();
   const pos = (x: number | null | undefined) => (x != null && x > 0 ? x : null);
-  const cavitiesRef = input.cavitiesRef ?? calculationRef('Cavities per die', [resultStep('Cavities', null, n, 'One cavity: no die layout was decided for this seeding')]);
-  s.put('Cavities', n, (x) => castingSeed.engine(x, `${x} cavit${x === 1 ? 'y' : 'ies'} per shot (die layout)`, cavitiesRef), 'cavities');
-  s.put('Projected Area', pos(g.projectedAreaMm2), (x) => castingSeed.cad(x, 'projected area on the parting plane (mm²)', 'projected_area'), 'measured projected area (re-run analysis as a casting process)');
-  s.put('Wall Nominal', pos(g.wallNominalMm), (x) => wallSeed(x, 'nominal', 'CAD: nominal wall thickness (mm)'), 'measured nominal wall thickness');
-  s.put('Wall Max', pos(g.wallMaxMm), (x) => wallSeed(x, 'thickest', 'CAD: thickest wall (mm)'), 'measured maximum wall thickness');
-  s.put('Injection Temp', m.injectionTempC, (x) => castingSeed.alloy(m, 'injection_temp', 'Injection Temp (C)', x), `${m.name}: Injection Temp`);
-  s.put('Liquidus Temp', m.liquidusTempC, (x) => castingSeed.alloy(m, 'liquidus_temp', 'Liquidus Temp (C)', x), `${m.name}: Liquidus Temp`);
-  s.put('Mold Temp', m.moldTempC, (x) => castingSeed.alloy(m, 'mold_temp', 'Mold Temp (C)', x), `${m.name}: Mold Temp`);
-  s.put('Cooling Factor', m.coolingFactorSPerMm, (x) => castingSeed.alloy(m, 'cooling_factor', 'Cooling Factor (s/mm)', x), `${m.name}: Cooling Factor`);
+  const cavitiesRef =
+    input.cavitiesRef ??
+    calculationRef('Cavities per die', [
+      resultStep(
+        'Cavities',
+        null,
+        n,
+        'One cavity: no die layout was decided for this seeding',
+      ),
+    ]);
+  s.put(
+    'Cavities',
+    n,
+    (x) =>
+      castingSeed.engine(
+        x,
+        `${x} cavit${x === 1 ? 'y' : 'ies'} per shot (die layout)`,
+        cavitiesRef,
+      ),
+    'cavities',
+  );
+  s.put(
+    'Projected Area',
+    pos(g.projectedAreaMm2),
+    (x) =>
+      castingSeed.cad(x, 'projected area on the parting plane (mm²)', 'projected_area'),
+    'measured projected area (re-run analysis as a casting process)',
+  );
+  s.put(
+    'Wall Nominal',
+    pos(g.wallNominalMm),
+    (x) => wallSeed(x, 'nominal', 'CAD: nominal wall thickness (mm)'),
+    'measured nominal wall thickness',
+  );
+  s.put(
+    'Wall Max',
+    pos(g.wallMaxMm),
+    (x) => wallSeed(x, 'thickest', 'CAD: thickest wall (mm)'),
+    'measured maximum wall thickness',
+  );
+  s.put(
+    'Injection Temp',
+    m.injectionTempC,
+    (x) => castingSeed.alloy(m, 'injection_temp', 'Injection Temp (C)', x),
+    `${m.name}: Injection Temp`,
+  );
+  s.put(
+    'Liquidus Temp',
+    m.liquidusTempC,
+    (x) => castingSeed.alloy(m, 'liquidus_temp', 'Liquidus Temp (C)', x),
+    `${m.name}: Liquidus Temp`,
+  );
+  s.put(
+    'Mold Temp',
+    m.moldTempC,
+    (x) => castingSeed.alloy(m, 'mold_temp', 'Mold Temp (C)', x),
+    `${m.name}: Mold Temp`,
+  );
+  s.put(
+    'Cooling Factor',
+    m.coolingFactorSPerMm,
+    (x) => castingSeed.alloy(m, 'cooling_factor', 'Cooling Factor (s/mm)', x),
+    `${m.name}: Cooling Factor`,
+  );
   const z = m.materialType ? ref.latentHeatConstantByType.get(m.materialType) : null;
-  s.put('Latent Heat Constant', z, (x) => castingSeed.lookup('tblLatentHeatConstant', 'Latent Heat Constant (°C)', x, { 'Material Name': m.materialType! }),
-    m.materialType ? `tblLatentHeatConstant row for material type ${m.materialType}` : `${m.name}: Material Type (needed for its tblLatentHeatConstant row)`);
+  s.put(
+    'Latent Heat Constant',
+    z,
+    (x) =>
+      castingSeed.lookup('tblLatentHeatConstant', 'Latent Heat Constant (°C)', x, {
+        'Material Name': m.materialType!,
+      }),
+    m.materialType
+      ? `tblLatentHeatConstant row for material type ${m.materialType}`
+      : `${m.name}: Material Type (needed for its tblLatentHeatConstant row)`,
+  );
   const qIndex = input.surfaceQualityIndex ?? ref.defaultSurfaceQuality?.index ?? null;
   const solids = ref.percentSolids.find((p) => p.index === qIndex) ?? null;
-  s.put('Percent Solids', solids?.percentSolids, (x) => castingSeed.lookup('tblPercentSolids', 'Percent Solids', x, { Index: solids!.index }),
-    `tblPercentSolids row for surface quality ${qIndex ?? '(none)'}`);
-  s.put('Ladle Fill Time', v.ladleFillTime, (x) => castingSeed.variable('ladleFillTime', x), 'variables ladleFillTime');
-  s.put('Lube Time Constant', v.lubeTimeConstant, (x) => castingSeed.variable('lubeTimeConstant', x), 'variables lubeTimeConstant');
-  s.put('Lube Time Coefficient', v.lubeTimeCoefficient, (x) => castingSeed.variable('lubeTimeCoefficient', x), 'variables lubeTimeCoefficient');
-  s.put('Eject Time Factor', v.ejectTimeHPDC, (x) => castingSeed.variable('ejectTimeHPDC', x), 'variables ejectTimeHPDC');
-  s.put('Solidification Constant', v.solidificationConstantHPDC, (x) => castingSeed.variable('solidificationConstantHPDC', x), 'variables solidificationConstantHPDC');
-  s.put('Cycle Time Adjustment Factor', v.cycleTimeAdjustmentFactor, (x) => castingSeed.variable('cycleTimeAdjustmentFactor', x), 'variables cycleTimeAdjustmentFactor');
+  s.put(
+    'Percent Solids',
+    solids?.percentSolids,
+    (x) =>
+      castingSeed.lookup('tblPercentSolids', 'Percent Solids', x, {
+        Index: solids!.index,
+      }),
+    `tblPercentSolids row for surface quality ${qIndex ?? '(none)'}`,
+  );
+  s.put(
+    'Ladle Fill Time',
+    v.ladleFillTime,
+    (x) => castingSeed.variable('ladleFillTime', x),
+    'variables ladleFillTime',
+  );
+  s.put(
+    'Lube Time Constant',
+    v.lubeTimeConstant,
+    (x) => castingSeed.variable('lubeTimeConstant', x),
+    'variables lubeTimeConstant',
+  );
+  s.put(
+    'Lube Time Coefficient',
+    v.lubeTimeCoefficient,
+    (x) => castingSeed.variable('lubeTimeCoefficient', x),
+    'variables lubeTimeCoefficient',
+  );
+  s.put(
+    'Eject Time Factor',
+    v.ejectTimeHPDC,
+    (x) => castingSeed.variable('ejectTimeHPDC', x),
+    'variables ejectTimeHPDC',
+  );
+  s.put(
+    'Solidification Constant',
+    v.solidificationConstantHPDC,
+    (x) => castingSeed.variable('solidificationConstantHPDC', x),
+    'variables solidificationConstantHPDC',
+  );
+  s.put(
+    'Cycle Time Adjustment Factor',
+    v.cycleTimeAdjustmentFactor,
+    (x) => castingSeed.variable('cycleTimeAdjustmentFactor', x),
+    'variables cycleTimeAdjustmentFactor',
+  );
   if (m.liquidusTempC != null && m.moldTempC != null && m.liquidusTempC <= m.moldTempC) {
-    s.missing.push(`${m.name}: liquidus (${m.liquidusTempC} C) is not above mold temperature (${m.moldTempC} C)`);
+    s.missing.push(
+      `${m.name}: liquidus (${m.liquidusTempC} C) is not above mold temperature (${m.moldTempC} C)`,
+    );
   }
   if (s.missing.length) return { ok: false, missing: s.missing };
   return { ok: true, seeds: s, surfaceQualityIndex: solids!.index };
 }
 
-export function overflowRow(ref: CastingReference, wallMm: number, surfaceQualityIndex: number):
-  { wallMm: number; column: string; ratio: number } | null {
+export function overflowRow(
+  ref: CastingReference,
+  wallMm: number,
+  surfaceQualityIndex: number,
+): { wallMm: number; column: string; ratio: number } | null {
   const row = [...ref.overflow].reverse().find((r) => r.wallMm <= wallMm);
   if (!row) return null;
   const high = surfaceQualityIndex <= 2;
-  return { wallMm: row.wallMm, column: high ? 'Overflow Volume Ratio High' : 'Overflow Volume Ratio Low', ratio: high ? row.high : row.low };
+  return {
+    wallMm: row.wallMm,
+    column: high ? 'Overflow Volume Ratio High' : 'Overflow Volume Ratio Low',
+    ratio: high ? row.high : row.low,
+  };
 }
 
 export interface HpdcResult {
@@ -181,24 +408,48 @@ export function computeHpdc(input: {
   batchSize: number;
   surfaceQualityIndex?: number;
   cavityCountOverride?: number | null;
-  costContext: Omit<EMithranTermsArgs, 'mhrPerHr' | 'dlrPerHr' | 'setupNDL' | 'cycleNDL' | 'cycleTimeMin' | 'setupTimeMin'>;
+  costContext: Omit<
+    EMithranTermsArgs,
+    'mhrPerHr' | 'dlrPerHr' | 'setupNDL' | 'cycleNDL' | 'cycleTimeMin' | 'setupTimeMin'
+  >;
 }): HpdcResult {
   const trace: TraceStep[] = [];
   const warnings: string[] = [];
   const calculatorRuns: Record<string, CalculatorRunDto> = {};
   const gapLine = (reason: string, machine?: HpdcMachine | null): HpdcResult => ({
     processName: HPDC_PROCESS,
-    processLines: [{
-      process: HPDC_PROCESS,
-      setupCost: 0, runCost: 0, totalCost: 0, cycleTimeMin: 0,
-      hourlyRate: 0, rateSource: 'no_db_rate',
-      machineClass: HPDC_MACHINE_CLASS_ID,
-      machineName: machine?.name ?? null, commodityCode: null, labourRate: null,
-      physicsGap: { gapType: 'unsupported_operation', process: HPDC_PROCESS, machineClass: HPDC_MACHINE_CLASS_ID, reason },
-      ...(choice ? { machineChoice: choice } : {}),
-    }],
-    requiredClampKn, machineChecks, shotVolumeMm3: null, shotVolumeRun: null, cavities, yieldLossFactor: input.material?.yieldLossFactor ?? null, machine: null,
-    calculatorRuns, trace, warnings: [...warnings, reason],
+    processLines: [
+      {
+        process: HPDC_PROCESS,
+        setupCost: 0,
+        runCost: 0,
+        totalCost: 0,
+        cycleTimeMin: 0,
+        hourlyRate: 0,
+        rateSource: 'no_db_rate',
+        machineClass: HPDC_MACHINE_CLASS_ID,
+        machineName: machine?.name ?? null,
+        commodityCode: null,
+        labourRate: null,
+        physicsGap: {
+          gapType: 'unsupported_operation',
+          process: HPDC_PROCESS,
+          machineClass: HPDC_MACHINE_CLASS_ID,
+          reason,
+        },
+        ...(choice ? { machineChoice: choice } : {}),
+      },
+    ],
+    requiredClampKn,
+    machineChecks,
+    shotVolumeMm3: null,
+    shotVolumeRun: null,
+    cavities,
+    yieldLossFactor: input.material?.yieldLossFactor ?? null,
+    machine: null,
+    calculatorRuns,
+    trace,
+    warnings: [...warnings, reason],
   });
   let requiredClampKn: number | null = null;
   let machineChecks: MachineCheck[] = [];
@@ -206,19 +457,33 @@ export function computeHpdc(input: {
   let choice: MachineChoiceDto | null = null;
 
   if (!input.reference) {
-    return gapLine(`Die casting reference data not staged: ${input.referenceMissing.join(', ')} (migration 846).`);
+    return gapLine(
+      `Die casting reference data not staged: ${input.referenceMissing.join(', ')} (migration 846).`,
+    );
   }
   if (!input.material) {
-    return gapLine(`Material "${input.materialGrade ?? '(none)'}" is not a die-casting alloy in Raw Materials (material group Die Casting): HPDC needs its clamping pressure, temperatures and cooling factor.`);
+    return gapLine(
+      `Material "${input.materialGrade ?? '(none)'}" is not a die-casting alloy in Raw Materials (material group Die Casting): HPDC needs its clamping pressure, temperatures and cooling factor.`,
+    );
   }
   const ref = input.reference;
   const mat = input.material;
   const calcs = input.calculators;
-  trace.push({ label: 'Alloy', value: `${mat.name} (${mat.materialType ?? 'type not on file'}, ${mat.chamber ?? 'chamber not on file'} chamber)` });
+  trace.push({
+    label: 'Alloy',
+    value: `${mat.name} (${mat.materialType ?? 'type not on file'}, ${mat.chamber ?? 'chamber not on file'} chamber)`,
+  });
 
   const vol = input.geometry.partVolumeMm3;
-  const partMassKg = vol && vol > 0 && mat.densityKgM3 && mat.densityKgM3 > 0 ? (vol / 1e9) * mat.densityKgM3 : null;
-  const cav = resolveHpdcCavities({ reference: ref, requested: input.cavityCountOverride ?? null, partMassKg });
+  const partMassKg =
+    vol && vol > 0 && mat.densityKgM3 && mat.densityKgM3 > 0
+      ? (vol / 1e9) * mat.densityKgM3
+      : null;
+  const cav = resolveHpdcCavities({
+    reference: ref,
+    requested: input.cavityCountOverride ?? null,
+    partMassKg,
+  });
   cavities = cav.ok ? { ...cav.cavities, ref: cav.ref } : cav.cavities;
   if (!cav.ok) return gapLine(cav.reason);
   if (cav.note) warnings.push(cav.note);
@@ -228,20 +493,56 @@ export function computeHpdc(input: {
   const area = input.geometry.projectedAreaMm2;
   const clampSeeds = new SeedSet()
     .put('Cavities', n, (x) => castingSeed.engine(x, cav.trace, cav.ref), 'cavities')
-    .put('Projected Area', area != null && area > 0 ? area : null, (x) => castingSeed.cad(x, 'projected area on the parting plane (mm²)', 'projected_area'), 'no measured projected area (re-run analysis as a casting process)')
-    .put('Clamping Pressure', mat.clampingPressureMpa != null && mat.clampingPressureMpa > 0 ? mat.clampingPressureMpa : null,
-      (x) => castingSeed.alloy(mat, 'clamping_pressure', 'Clamping Pressure (MPa)', x), `${mat.name} has no Clamping Pressure in materials_master`)
-    .put('Clamp Force Safety Factor', ref.clampForceSafetyFactor, (x) => castingSeed.variable('clampForceSafetyFactor', x), 'variables clampForceSafetyFactor');
-  if (clampSeeds.missing.length) return gapLine(`Clamp force not derivable: ${clampSeeds.missing.join('; ')}.`);
-  const clampRun = runReferenceCalculator(calcs, CLAMP_CALCULATOR, clampSeeds.seeds, 'Required Clamp Force');
-  calculatorRuns[CLAMP_CALCULATOR] = runView('Die Casting - Clamp Force', 'Required Clamp Force', clampRun);
-  if (clampRun.value == null) return gapLine(`Clamp force not derivable: ${clampRun.missing.join('; ')}.`);
+    .put(
+      'Projected Area',
+      area != null && area > 0 ? area : null,
+      (x) =>
+        castingSeed.cad(x, 'projected area on the parting plane (mm²)', 'projected_area'),
+      'no measured projected area (re-run analysis as a casting process)',
+    )
+    .put(
+      'Clamping Pressure',
+      mat.clampingPressureMpa != null && mat.clampingPressureMpa > 0
+        ? mat.clampingPressureMpa
+        : null,
+      (x) => castingSeed.alloy(mat, 'clamping_pressure', 'Clamping Pressure (MPa)', x),
+      `${mat.name} has no Clamping Pressure in materials_master`,
+    )
+    .put(
+      'Clamp Force Safety Factor',
+      ref.clampForceSafetyFactor,
+      (x) => castingSeed.variable('clampForceSafetyFactor', x),
+      'variables clampForceSafetyFactor',
+    );
+  if (clampSeeds.missing.length)
+    return gapLine(`Clamp force not derivable: ${clampSeeds.missing.join('; ')}.`);
+  const clampRun = runReferenceCalculator(
+    calcs,
+    CLAMP_CALCULATOR,
+    clampSeeds.seeds,
+    'Required Clamp Force',
+  );
+  calculatorRuns[CLAMP_CALCULATOR] = runView(
+    'Die Casting - Clamp Force',
+    'Required Clamp Force',
+    clampRun,
+  );
+  if (clampRun.value == null)
+    return gapLine(`Clamp force not derivable: ${clampRun.missing.join('; ')}.`);
   requiredClampKn = clampRun.value;
-  trace.push({ label: 'Required clamp force', value: `${r2(clampRun.value)} kN (Clamp Force calculator)` });
+  trace.push({
+    label: 'Required clamp force',
+    value: `${r2(clampRun.value)} kN (Clamp Force calculator)`,
+  });
 
-  if (!input.geometry.footprintMm) return gapLine('Part footprint on the parting plane not measured (re-run analysis as a casting process): tie-bar fit cannot be checked.');
+  if (!input.geometry.footprintMm)
+    return gapLine(
+      'Part footprint on the parting plane not measured (re-run analysis as a casting process): tie-bar fit cannot be checked.',
+    );
   const selection = selectHpdcMachines({
-    machines: input.machines, requiredKn: requiredClampKn, footprintMm: input.geometry.footprintMm,
+    machines: input.machines,
+    requiredKn: requiredClampKn,
+    footprintMm: input.geometry.footprintMm,
     layout: { lengthWise: cav.cavities.lengthWise, widthWise: cav.cavities.widthWise },
   });
   machineChecks = selection.checks;
@@ -251,21 +552,59 @@ export function computeHpdc(input: {
     `Tie bars clear the ${cav.cavities.lengthWise} × ${cav.cavities.widthWise} cavity layout of ${fpText} mm parts (either way round)`,
     'Machine hour rate, labour rate, crew and Dry Cycle Time on file',
   ];
-  choice = castingChoice({ criteria, checks: selection.checks, priced: null, chosen: null });
+  choice = castingChoice({
+    criteria,
+    checks: selection.checks,
+    priced: null,
+    chosen: null,
+  });
   if (selection.capable.length === 0) {
-    const clear = n === 1 ? `${fpText} mm` : `${cav.cavities.lengthWise} × ${cav.cavities.widthWise} parts of ${fpText} mm`;
-    return gapLine(`No HPDC machine in HR Rates (${input.machines.length} checked) has ${r2(requiredClampKn)} kN clamp with tie bars clearing ${clear} and a rate on file.`);
+    const clear =
+      n === 1
+        ? `${fpText} mm`
+        : `${cav.cavities.lengthWise} × ${cav.cavities.widthWise} parts of ${fpText} mm`;
+    return gapLine(
+      `No HPDC machine in HR Rates (${input.machines.length} checked) has ${r2(requiredClampKn)} kN clamp with tie bars clearing ${clear} and a rate on file.`,
+    );
   }
 
-  const cyc = hpdcCycleSeeds({ reference: ref, material: mat, geometry: input.geometry, surfaceQualityIndex: input.surfaceQualityIndex, cavities: n, cavitiesRef: cav.ref });
-  if (!cyc.ok) return gapLine(`HPDC cycle time not derivable: missing ${cyc.missing.join('; ')}.`, selection.capable[0]);
+  const cyc = hpdcCycleSeeds({
+    reference: ref,
+    material: mat,
+    geometry: input.geometry,
+    surfaceQualityIndex: input.surfaceQualityIndex,
+    cavities: n,
+    cavitiesRef: cav.ref,
+  });
+  if (!cyc.ok)
+    return gapLine(
+      `HPDC cycle time not derivable: missing ${cyc.missing.join('; ')}.`,
+      selection.capable[0],
+    );
 
   const runs = selection.capable
     .filter((m) => m.dryCycleTimeS != null)
-    .map((m) => ({ m, run: runReferenceCalculator(calcs, HPDC_CALCULATOR, cyc.seeds.with({ 'Dry Cycle Time': castingSeed.machine(m, 'dry_cycle_time_s', 'Dry Cycle Time (s)', m.dryCycleTimeS!) })) }));
+    .map((m) => ({
+      m,
+      run: runReferenceCalculator(
+        calcs,
+        HPDC_CALCULATOR,
+        cyc.seeds.with({
+          'Dry Cycle Time': castingSeed.machine(
+            m,
+            'dry_cycle_time_s',
+            'Dry Cycle Time (s)',
+            m.dryCycleTimeS!,
+          ),
+        }),
+      ),
+    }));
   const unpriced = runs.find((r) => r.run.value == null);
   if (unpriced && runs.every((r) => r.run.value == null)) {
-    return gapLine(`HPDC cycle time not derivable: ${unpriced.run.missing.join('; ')}.`, selection.capable[0]);
+    return gapLine(
+      `HPDC cycle time not derivable: ${unpriced.run.missing.join('; ')}.`,
+      selection.capable[0],
+    );
   }
   const priced = runs
     .filter((r) => r.run.value != null)
@@ -284,89 +623,205 @@ export function computeHpdc(input: {
       return { m, run, shotS, terms };
     })
     .sort((a, b) => a.terms.total - b.terms.total);
-  if (priced.length === 0) return gapLine('No capable HPDC machine has a Dry Cycle Time on file.', selection.capable[0]);
+  if (priced.length === 0)
+    return gapLine(
+      'No capable HPDC machine has a Dry Cycle Time on file.',
+      selection.capable[0],
+    );
   const { pool, narrowed } = preferredFirst(priced, input.reference.usePreferredMachines);
   const best = pool[0]!;
-  choice = castingChoice({ criteria, checks: selection.checks, priced, chosen: best.m.name, chosenFrom: narrowed ? pool.map((p) => p.m) : null });
-  if (best.m.setupTimeHr == null) warnings.push(`${best.m.name} has no setup time on file: setup not costed.`);
+  choice = castingChoice({
+    criteria,
+    checks: selection.checks,
+    priced,
+    chosen: best.m.name,
+    chosenFrom: narrowed ? pool.map((p) => p.m) : null,
+  });
+  if (best.m.setupTimeHr == null)
+    warnings.push(`${best.m.name} has no setup time on file: setup not costed.`);
   trace.push({
     label: 'Machine',
     value: `${best.m.name}: dry cycle ${best.m.dryCycleTimeS} s, cheapest per part of ${narrowed ? `the ${pool.length} preferred machines among ${priced.length} capable (usePreferredMachines)` : `${priced.length} capable`}`,
   });
-  trace.push({ label: 'Shot', value: `${r2(best.shotS)} s; per part ${r2(best.run.value!)} s (High Pressure Die Casting calculator)` });
+  trace.push({
+    label: 'Shot',
+    value: `${r2(best.shotS)} s; per part ${r2(best.run.value!)} s (High Pressure Die Casting calculator)`,
+  });
 
   const o = best.run.outputs;
   const suffix = n === 1 ? '' : ` (shot ÷ ${n} cavities)`;
   const per = (sec: number) => sec / n;
   const ops: FeatureOp[] = [
-    { name: `Dry cycle${suffix}`, featureType: 'Component', timeSec: r2(per(best.m.dryCycleTimeS!)), count: 1 },
-    { name: `Ladle${suffix}`, featureType: 'Component', timeSec: r2(per(ref.variables.ladleFillTime)), count: 1 },
-    { name: `Lube${suffix}`, featureType: 'Component', timeSec: r2(per(o['Lube Time']!)), count: 1 },
-    { name: `Fill${suffix}`, featureType: 'Component', timeSec: r3(per(o['Fill Time']!)), count: 1 },
-    { name: `Solidification${suffix}`, featureType: 'Component', timeSec: r2(per(o['Solidification Time']!)), count: 1 },
-    { name: `Eject${suffix}`, featureType: 'Component', timeSec: r2(per(o['Eject Time']!)), count: 1 },
+    {
+      name: `Dry cycle${suffix}`,
+      featureType: 'Component',
+      timeSec: r2(per(best.m.dryCycleTimeS!)),
+      count: 1,
+    },
+    {
+      name: `Ladle${suffix}`,
+      featureType: 'Component',
+      timeSec: r2(per(ref.variables.ladleFillTime)),
+      count: 1,
+    },
+    {
+      name: `Lube${suffix}`,
+      featureType: 'Component',
+      timeSec: r2(per(o['Lube Time']!)),
+      count: 1,
+    },
+    {
+      name: `Fill${suffix}`,
+      featureType: 'Component',
+      timeSec: r3(per(o['Fill Time']!)),
+      count: 1,
+    },
+    {
+      name: `Solidification${suffix}`,
+      featureType: 'Component',
+      timeSec: r2(per(o['Solidification Time']!)),
+      count: 1,
+    },
+    {
+      name: `Eject${suffix}`,
+      featureType: 'Component',
+      timeSec: r2(per(o['Eject Time']!)),
+      count: 1,
+    },
   ];
 
   let shotVolumeMm3: number | null = null;
   let shotVolumeRun: HpdcResult['shotVolumeRun'] = null;
   const g = input.geometry;
-  const ov = g.wallNominalMm != null ? overflowRow(ref, g.wallNominalMm, cyc.surfaceQualityIndex) : null;
+  const ov =
+    g.wallNominalMm != null
+      ? overflowRow(ref, g.wallNominalMm, cyc.surfaceQualityIndex)
+      : null;
   const shotSeeds = new SeedSet()
-    .put('Part Volume', vol != null && vol > 0 ? vol : null, (x) => castingSeed.cad(x, 'part volume (mm³)', 'part_volume'), 'part volume')
+    .put(
+      'Part Volume',
+      vol != null && vol > 0 ? vol : null,
+      (x) => castingSeed.cad(x, 'part volume (mm³)', 'part_volume'),
+      'part volume',
+    )
     .put('Cavities', n, (x) => castingSeed.engine(x, cav.trace, cav.ref), 'cavities')
-    .put('Overflow Ratio', ov?.ratio, (x) => castingSeed.lookup('tblOverflowDim', ov!.column, x, { 'Wall Thickness (mm)': ov!.wallMm }),
-      'a tblOverflowDim row (nominal wall below the first row, or not measured)')
-    .put('Wall Max', g.wallMaxMm != null && g.wallMaxMm > 0 ? g.wallMaxMm : null, (x) => wallSeed(x, 'thickest', 'CAD: thickest wall (mm)'), 'thickest wall')
-    .put('Part Length', g.partLengthMm != null && g.partLengthMm > 0 ? g.partLengthMm : null, (x) => partLengthSeed(x, 'CAD: longest part dimension (mm)'), 'part length')
-    .put('Additional Runner Thickness', ref.variables.additionalRunnerThickness, (x) => castingSeed.variable('additionalRunnerThickness', x), 'variables additionalRunnerThickness')
-    .put('Runner Aspect Ratio', ref.variables.runnerAspectRatio, (x) => castingSeed.variable('runnerAspectRatio', x), 'variables runnerAspectRatio')
-    .put('Ingate Gap', ref.variables.ingateGap, (x) => castingSeed.variable('ingateGap', x), 'variables ingateGap');
-  if (shotSeeds.missing.length) warnings.push(`Shot volume not derived: missing ${shotSeeds.missing.join('; ')}.`);
+    .put(
+      'Overflow Ratio',
+      ov?.ratio,
+      (x) =>
+        castingSeed.lookup('tblOverflowDim', ov!.column, x, {
+          'Wall Thickness (mm)': ov!.wallMm,
+        }),
+      'a tblOverflowDim row (nominal wall below the first row, or not measured)',
+    )
+    .put(
+      'Wall Max',
+      g.wallMaxMm != null && g.wallMaxMm > 0 ? g.wallMaxMm : null,
+      (x) => wallSeed(x, 'thickest', 'CAD: thickest wall (mm)'),
+      'thickest wall',
+    )
+    .put(
+      'Part Length',
+      g.partLengthMm != null && g.partLengthMm > 0 ? g.partLengthMm : null,
+      (x) => partLengthSeed(x, 'CAD: longest part dimension (mm)'),
+      'part length',
+    )
+    .put(
+      'Additional Runner Thickness',
+      ref.variables.additionalRunnerThickness,
+      (x) => castingSeed.variable('additionalRunnerThickness', x),
+      'variables additionalRunnerThickness',
+    )
+    .put(
+      'Runner Aspect Ratio',
+      ref.variables.runnerAspectRatio,
+      (x) => castingSeed.variable('runnerAspectRatio', x),
+      'variables runnerAspectRatio',
+    )
+    .put(
+      'Ingate Gap',
+      ref.variables.ingateGap,
+      (x) => castingSeed.variable('ingateGap', x),
+      'variables ingateGap',
+    );
+  if (shotSeeds.missing.length)
+    warnings.push(`Shot volume not derived: missing ${shotSeeds.missing.join('; ')}.`);
   else {
-    const shotRun = runReferenceCalculator(calcs, SHOT_CALCULATOR, shotSeeds.seeds, 'Shot Volume');
-    calculatorRuns[SHOT_CALCULATOR] = runView('Die Casting - Shot Volume', 'Shot Volume', shotRun);
-    if (shotRun.value == null) warnings.push(`Shot volume not derived: ${shotRun.missing.join('; ')}.`);
+    const shotRun = runReferenceCalculator(
+      calcs,
+      SHOT_CALCULATOR,
+      shotSeeds.seeds,
+      'Shot Volume',
+    );
+    calculatorRuns[SHOT_CALCULATOR] = runView(
+      'Die Casting - Shot Volume',
+      'Shot Volume',
+      shotRun,
+    );
+    if (shotRun.value == null)
+      warnings.push(`Shot volume not derived: ${shotRun.missing.join('; ')}.`);
     else {
       shotVolumeMm3 = shotRun.value;
       shotVolumeRun = { name: 'Shot Volume', trace: shotRun.trace };
-      trace.push({ label: 'Shot volume', value: `${r2(shotVolumeMm3)} mm³ (parts + overflow + runner, Shot Volume calculator)` });
+      trace.push({
+        label: 'Shot volume',
+        value: `${r2(shotVolumeMm3)} mm³ (parts + overflow + runner, Shot Volume calculator)`,
+      });
     }
   }
 
   return {
     processName: HPDC_PROCESS,
-    processLines: [{
-      process: HPDC_PROCESS,
-      setupCost: r2(best.terms.setupCost),
-      runCost: r2(best.terms.total - best.terms.setupCost),
-      totalCost: r2(best.terms.total),
-      cycleTimeMin: r3(best.run.value! / 60),
-      ...(best.m.setupTimeHr != null ? { setupTimeMin: r3(best.m.setupTimeHr * 60) } : {}),
-      setupTimeSource: best.m.setupTimeHr != null ? 'machine' : 'none',
-      operators: best.m.operators,
-      hourlyRate: best.m.machineRatePerHr!,
-      rateSource: 'mhr_database',
-      machineClass: HPDC_MACHINE_CLASS_ID,
-      machineName: best.m.name,
-      commodityCode: null,
-      labourRate: best.m.labourRatePerHr,
-      mhrId: best.m.id,
-      featureBreakdown: ops,
-      machineChoice: choice,
-      ...runOnLine(best.run),
-    }],
-    requiredClampKn, machineChecks, shotVolumeMm3, shotVolumeRun, cavities, yieldLossFactor: mat.yieldLossFactor, machine: best.m, calculatorRuns, trace, warnings,
+    processLines: [
+      {
+        process: HPDC_PROCESS,
+        setupCost: r2(best.terms.setupCost),
+        runCost: r2(best.terms.total - best.terms.setupCost),
+        totalCost: r2(best.terms.total),
+        cycleTimeMin: r3(best.run.value! / 60),
+        ...(best.m.setupTimeHr != null
+          ? { setupTimeMin: r3(best.m.setupTimeHr * 60) }
+          : {}),
+        setupTimeSource: best.m.setupTimeHr != null ? 'machine' : 'none',
+        operators: best.m.operators,
+        hourlyRate: best.m.machineRatePerHr!,
+        rateSource: 'mhr_database',
+        machineClass: HPDC_MACHINE_CLASS_ID,
+        machineName: best.m.name,
+        commodityCode: null,
+        labourRate: best.m.labourRatePerHr,
+        mhrId: best.m.id,
+        featureBreakdown: ops,
+        machineChoice: choice,
+        ...runOnLine(best.run),
+      },
+    ],
+    requiredClampKn,
+    machineChecks,
+    shotVolumeMm3,
+    shotVolumeRun,
+    cavities,
+    yieldLossFactor: mat.yieldLossFactor,
+    machine: best.m,
+    calculatorRuns,
+    trace,
+    warnings,
   };
 }
 
 function castingChoice(input: {
   criteria: string[];
   checks: readonly MachineCheck[];
-  priced: ReadonlyArray<{ m: HpdcMachine; shotS: number; terms: { total: number } }> | null;
+  priced: ReadonlyArray<{
+    m: HpdcMachine;
+    shotS: number;
+    terms: { total: number };
+  }> | null;
   chosen: string | null;
   chosenFrom?: readonly HpdcMachine[] | null;
 }): MachineChoiceDto {
-  const outside = (m: HpdcMachine) => input.chosenFrom != null && !input.chosenFrom.includes(m);
+  const outside = (m: HpdcMachine) =>
+    input.chosenFrom != null && !input.chosenFrom.includes(m);
   return machineChoice({
     rule: `Technical first, then cost: only the machines that meet every criterion below${input.chosenFrom ? ", of them the plant's preferred machines (usePreferredMachines)," : ','} then the cheapest cost per part (each with its own dry cycle, machine + crew rate and setup over the batch)`,
     criteria: input.criteria,
@@ -376,8 +831,19 @@ function castingChoice(input: {
       const p = input.priced.find((x) => x.m === c.machine);
       if (!p) return { name: c.machine.name, reasons: ['no Dry Cycle Time on file'] };
       return outside(c.machine)
-        ? { name: c.machine.name, reasons: [], cost: p.terms.total, note: 'capable, not a preferred machine (usePreferredMachines)', rank: 1e12 + p.terms.total }
-        : { name: c.machine.name, reasons: [], cost: p.terms.total, note: `dry cycle ${c.machine.dryCycleTimeS} s, shot ${Math.round(p.shotS * 100) / 100} s` };
+        ? {
+            name: c.machine.name,
+            reasons: [],
+            cost: p.terms.total,
+            note: 'capable, not a preferred machine (usePreferredMachines)',
+            rank: 1e12 + p.terms.total,
+          }
+        : {
+            name: c.machine.name,
+            reasons: [],
+            cost: p.terms.total,
+            note: `dry cycle ${c.machine.dryCycleTimeS} s, shot ${Math.round(p.shotS * 100) / 100} s`,
+          };
     }),
     chosen: input.chosen,
   });

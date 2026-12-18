@@ -26,7 +26,9 @@ export class OrganizationContextGuard implements CanActivate {
     }
 
     const { data, error } = await this.databaseService
-      .getPrivilegedClient('auth: resolve organization membership before an org context exists')
+      .getPrivilegedClient(
+        'auth: resolve organization membership before an org context exists',
+      )
       .from('organization_members')
       .select('organization_id')
       .eq('user_id', userId)
@@ -36,7 +38,9 @@ export class OrganizationContextGuard implements CanActivate {
       throw new ForbiddenException('Unable to resolve organization membership.');
     }
 
-    const orgIds = [...new Set((data ?? []).map((row: any) => row.organization_id as string))];
+    const orgIds = [
+      ...new Set((data ?? []).map((row: any) => row.organization_id as string)),
+    ];
 
     if (orgIds.length === 0) {
       await this.denied('no_membership', userId);
@@ -49,8 +53,14 @@ export class OrganizationContextGuard implements CanActivate {
         throw new BadRequestException('X-Organization-Id must be a non-empty string.');
       }
       if (!orgIds.includes(requestedOrgId)) {
-        await this.denied('not_a_member', userId, UUID.test(requestedOrgId) ? requestedOrgId.toLowerCase() : undefined);
-        throw new ForbiddenException('You are not a member of the requested organization.');
+        await this.denied(
+          'not_a_member',
+          userId,
+          UUID.test(requestedOrgId) ? requestedOrgId.toLowerCase() : undefined,
+        );
+        throw new ForbiddenException(
+          'You are not a member of the requested organization.',
+        );
       }
       request.organizationId = requestedOrgId;
       return true;
@@ -67,6 +77,9 @@ export class OrganizationContextGuard implements CanActivate {
   }
 
   private denied(reason: string, userId: string, organizationId?: string): Promise<void> {
-    return this.audit.recordDenied(reason, userId, { organizationId, actor: { kind: 'user', userId } });
+    return this.audit.recordDenied(reason, userId, {
+      organizationId,
+      actor: { kind: 'user', userId },
+    });
   }
 }

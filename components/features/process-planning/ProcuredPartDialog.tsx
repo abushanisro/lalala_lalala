@@ -55,7 +55,8 @@ export function ProcuredPartDialog({
   useEffect(() => {
     const baseCost = unitCost * noOff;
     const scrapPercent = typeof scrapPercentage === 'number' ? scrapPercentage : 0;
-    const overheadPercent = typeof overheadPercentage === 'number' ? overheadPercentage : 0;
+    const overheadPercent =
+      typeof overheadPercentage === 'number' ? overheadPercentage : 0;
     const scrapCost = (baseCost * scrapPercent) / 100;
     const overheadCost = (baseCost * overheadPercent) / 100;
     const total = baseCost + scrapCost + overheadCost;
@@ -181,7 +182,9 @@ export function ProcuredPartDialog({
                 <Label className="block mb-2">Total Cost</Label>
                 <div className="flex items-center gap-2">
                   <span className="text-sm font-medium">USD</span>
-                  <span className="text-2xl font-bold text-primary">${totalCost.toFixed(2)}</span>
+                  <span className="text-2xl font-bold text-primary">
+                    ${totalCost.toFixed(2)}
+                  </span>
                 </div>
               </CardContent>
             </Card>
@@ -191,10 +194,7 @@ export function ProcuredPartDialog({
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
               Cancel
             </Button>
-            <Button
-              type="submit"
-              disabled={!part.trim() || unitCost <= 0 || noOff <= 0}
-            >
+            <Button type="submit" disabled={!part.trim() || unitCost <= 0 || noOff <= 0}>
               {editData ? 'Update Procured Part' : 'Add Procured Part'}
             </Button>
           </DialogFooter>

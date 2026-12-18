@@ -41,11 +41,19 @@ function envWhole(name: string, fallback: number): number {
 }
 
 function concurrencyLimit(): number {
-  return envWhole('NESTER_CONCURRENCY', Math.max(1, Math.floor(availableParallelism() / 2)));
+  return envWhole(
+    'NESTER_CONCURRENCY',
+    Math.max(1, Math.floor(availableParallelism() / 2)),
+  );
 }
 
 const RETRY_AFTER_SECONDS = 5;
-const busy = (why: string) => new TryAgainLaterException(HttpStatus.SERVICE_UNAVAILABLE, `The server is busy nesting other parts (${why}). Try again shortly.`, RETRY_AFTER_SECONDS);
+const busy = (why: string) =>
+  new TryAgainLaterException(
+    HttpStatus.SERVICE_UNAVAILABLE,
+    `The server is busy nesting other parts (${why}). Try again shortly.`,
+    RETRY_AFTER_SECONDS,
+  );
 
 async function acquire(): Promise<void> {
   if (active < concurrencyLimit()) {
@@ -59,11 +67,14 @@ async function acquire(): Promise<void> {
       active += 1;
       resolve();
     };
-    const timer = setTimeout(() => {
-      const at = waiting.indexOf(turn);
-      if (at >= 0) waiting.splice(at, 1);
-      reject(busy('waited too long'));
-    }, envWhole('NESTER_QUEUE_WAIT_MS', 120_000));
+    const timer = setTimeout(
+      () => {
+        const at = waiting.indexOf(turn);
+        if (at >= 0) waiting.splice(at, 1);
+        reject(busy('waited too long'));
+      },
+      envWhole('NESTER_QUEUE_WAIT_MS', 120_000),
+    );
     waiting.push(turn);
   });
 }
@@ -83,24 +94,48 @@ export function nesterEnabled(): boolean {
 }
 
 function isAnswer(value: unknown): value is NestAnswer {
-  const v = value as Partial<{ ok: unknown; reason: unknown; result: Partial<NestResult> }> | null;
+  const v = value as Partial<{
+    ok: unknown;
+    reason: unknown;
+    result: Partial<NestResult>;
+  }> | null;
   if (!v || typeof v !== 'object') return false;
   if (v.ok === false) return typeof v.reason === 'string';
   const r = v.result;
-  return v.ok === true && !!r && typeof r.parts_per_sheet === 'number' && Array.isArray(r.placements) && typeof r.utilization_pct === 'number' && typeof r.capped === 'boolean';
+  return (
+    v.ok === true &&
+    !!r &&
+    typeof r.parts_per_sheet === 'number' &&
+    Array.isArray(r.placements) &&
+    typeof r.utilization_pct === 'number' &&
+    typeof r.capped === 'boolean'
+  );
 }
 
-export function runNester(body: NestBody, timeoutMs = Number(process.env.NESTER_TIMEOUT_MS) || 60_000): Promise<NestAnswer> {
+export function runNester(
+  body: NestBody,
+  timeoutMs = Number(process.env.NESTER_TIMEOUT_MS) || 60_000,
+): Promise<NestAnswer> {
   const bin = process.env.NESTER_BIN || '/usr/local/bin/nester';
   return slot(
     () =>
       new Promise<NestAnswer>((resolve, reject) => {
         const isWin = process.platform === 'win32';
-        const child = spawn(bin, ['--deadline-ms', String(Math.max(1000, timeoutMs - 2000))], {
-          env: isWin ? { SystemRoot: process.env.SystemRoot, COMSPEC: process.env.COMSPEC, PATH: process.env.PATH } : {},
-          shell: isWin,
-          stdio: ['pipe', 'pipe', 'pipe'],
-        });
+        const child = spawn(
+          bin,
+          ['--deadline-ms', String(Math.max(1000, timeoutMs - 2000))],
+          {
+            env: isWin
+              ? {
+                  SystemRoot: process.env.SystemRoot,
+                  COMSPEC: process.env.COMSPEC,
+                  PATH: process.env.PATH,
+                }
+              : {},
+            shell: isWin,
+            stdio: ['pipe', 'pipe', 'pipe'],
+          },
+        );
         let out = '';
         let err = '';
         let settled = false;
@@ -112,32 +147,59 @@ export function runNester(body: NestBody, timeoutMs = Number(process.env.NESTER_
         };
         const timer = setTimeout(() => {
           child.kill('SIGKILL');
-          finish(() => reject(new NesterUnavailable(`the nester did not answer within ${timeoutMs} ms and was killed`)));
+          finish(() =>
+            reject(
+              new NesterUnavailable(
+                `the nester did not answer within ${timeoutMs} ms and was killed`,
+              ),
+            ),
+          );
         }, timeoutMs);
 
         child.stdout.on('data', (chunk: Buffer) => {
           out += chunk.toString('utf8');
           if (out.length > MAX_OUTPUT_BYTES) {
             child.kill('SIGKILL');
-            finish(() => reject(new NesterUnavailable('the nester answered with more data than allowed')));
+            finish(() =>
+              reject(
+                new NesterUnavailable('the nester answered with more data than allowed'),
+              ),
+            );
           }
         });
         child.stderr.on('data', (chunk: Buffer) => {
           if (err.length < 2000) err += chunk.toString('utf8');
         });
-        child.on('error', (error) => finish(() => reject(new NesterUnavailable(`cannot run the nester (${bin}): ${error.message}`))));
+        child.on('error', (error) =>
+          finish(() =>
+            reject(
+              new NesterUnavailable(`cannot run the nester (${bin}): ${error.message}`),
+            ),
+          ),
+        );
         child.on('close', (code, signal) =>
           finish(() => {
             if (code !== 0) {
-              return reject(new NesterUnavailable(`the nester ${signal ? `was stopped by ${signal}` : `exited with code ${code}`}: ${err.trim().slice(0, 300)}`));
+              return reject(
+                new NesterUnavailable(
+                  `the nester ${signal ? `was stopped by ${signal}` : `exited with code ${code}`}: ${err.trim().slice(0, 300)}`,
+                ),
+              );
             }
             let answer: unknown;
             try {
               answer = JSON.parse(out);
             } catch {
-              return reject(new NesterUnavailable('the nester answered with something that is not JSON'));
+              return reject(
+                new NesterUnavailable(
+                  'the nester answered with something that is not JSON',
+                ),
+              );
             }
-            if (!isAnswer(answer)) return reject(new NesterUnavailable('the nester answered outside its contract'));
+            if (!isAnswer(answer))
+              return reject(
+                new NesterUnavailable('the nester answered outside its contract'),
+              );
             resolve(answer);
           }),
         );

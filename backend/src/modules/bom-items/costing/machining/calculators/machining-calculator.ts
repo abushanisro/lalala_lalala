@@ -36,6 +36,11 @@ export function runPlanned(
   plan: PlannedRun,
   machine: Record<string, CalcSeed> = {},
 ): ReferenceCalcRun {
-  const run = runReferenceCalculator(plan.calculators ?? calculators, plan.operation, { ...plan.seeds, ...machine });
-  return run.missing.length > 0 && plan.lookupMissing?.length ? { ...run, missing: [...plan.lookupMissing, ...run.missing] } : run;
+  const run = runReferenceCalculator(plan.calculators ?? calculators, plan.operation, {
+    ...plan.seeds,
+    ...machine,
+  });
+  return run.missing.length > 0 && plan.lookupMissing?.length
+    ? { ...run, missing: [...plan.lookupMissing, ...run.missing] }
+    : run;
 }

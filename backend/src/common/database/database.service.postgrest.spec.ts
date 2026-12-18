@@ -5,15 +5,26 @@ import { DatabaseService } from './database.service';
 
 const SECRET = 's'.repeat(40);
 
-const service = (values: Record<string, string>) => new DatabaseService(new ConfigService(values));
+const service = (values: Record<string, string>) =>
+  new DatabaseService(new ConfigService(values));
 const postgrest = { POSTGREST_URL: 'http://rest.internal:3000/', DB_JWT_SECRET: SECRET };
 
 function captureRequests() {
   const calls: Array<{ url: string; authorization: string | null; method: string }> = [];
-  jest.spyOn(globalThis, 'fetch').mockImplementation((async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+  jest.spyOn(globalThis, 'fetch').mockImplementation((async (
+    input: Parameters<typeof fetch>[0],
+    init?: RequestInit,
+  ) => {
     const headers = new Headers(init?.headers);
-    calls.push({ url: String(input), authorization: headers.get('authorization'), method: init?.method ?? 'GET' });
-    return new Response('[{"id":1}]', { status: 200, headers: { 'content-type': 'application/json' } });
+    calls.push({
+      url: String(input),
+      authorization: headers.get('authorization'),
+      method: init?.method ?? 'GET',
+    });
+    return new Response('[{"id":1}]', {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    });
   }) as typeof fetch);
   return calls;
 }
@@ -23,7 +34,10 @@ afterEach(() => jest.restoreAllMocks());
 describe('DatabaseService (PostgREST on plain Postgres)', () => {
   it('sends a privileged query to the PostgREST root (no /rest/v1) with a service_role token this backend signed', async () => {
     const calls = captureRequests();
-    await service(postgrest).getPrivilegedClient('test: reference read').from('materials').select('id');
+    await service(postgrest)
+      .getPrivilegedClient('test: reference read')
+      .from('materials')
+      .select('id');
     expect(calls).toHaveLength(1);
     expect(calls[0]!.url).toBe('http://rest.internal:3000/materials?select=id');
     const claims = verifyDbToken(calls[0]!.authorization!.replace('Bearer ', ''), SECRET);
@@ -49,10 +63,14 @@ describe('DatabaseService (PostgREST on plain Postgres)', () => {
 
   it('refuses to start without the PostgREST address or the signing secret', () => {
     expect(() => service({ DB_JWT_SECRET: SECRET })).toThrow(/POSTGREST_URL/);
-    expect(() => service({ POSTGREST_URL: 'http://rest.internal:3000/' })).toThrow(/DB_JWT_SECRET/);
+    expect(() => service({ POSTGREST_URL: 'http://rest.internal:3000/' })).toThrow(
+      /DB_JWT_SECRET/,
+    );
   });
 
   it('refuses a weak signing secret at construction', () => {
-    expect(() => service({ ...postgrest, DB_JWT_SECRET: 'short' })).toThrow('at least 32 characters');
+    expect(() => service({ ...postgrest, DB_JWT_SECRET: 'short' })).toThrow(
+      'at least 32 characters',
+    );
   });
 });

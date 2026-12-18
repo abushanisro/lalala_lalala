@@ -1,4 +1,11 @@
-export const TO_COME = { colour: '#e2e8f0', opacity: 0.85, edgeColour: '#0f172a', edgeOpacity: 0.75, edgePx: 1, px: 1.5 } as const;
+export const TO_COME = {
+  colour: '#e2e8f0',
+  opacity: 0.85,
+  edgeColour: '#0f172a',
+  edgeOpacity: 0.75,
+  edgePx: 1,
+  px: 1.5,
+} as const;
 
 export const SELECTION_OPACITY_UNDER_PATH = 0.5;
 
@@ -12,7 +19,8 @@ const rgbOf = (hex: string): Rgb => {
 };
 
 export const over = (top: string | Rgb, opacity: number, under: string | Rgb): Rgb => {
-  const a = typeof top === 'string' ? rgbOf(top) : top, b = typeof under === 'string' ? rgbOf(under) : under;
+  const a = typeof top === 'string' ? rgbOf(top) : top,
+    b = typeof under === 'string' ? rgbOf(under) : under;
   return [0, 1, 2].map((i) => (a[i] ?? 0) * opacity + (b[i] ?? 0) * (1 - opacity)) as Rgb;
 };
 
@@ -25,11 +33,15 @@ export function luminance(colour: string | Rgb): number {
 }
 
 export function contrast(a: string | Rgb, b: string | Rgb): number {
-  const la = luminance(a), lb = luminance(b);
+  const la = luminance(a),
+    lb = luminance(b);
   return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
 }
 
-export function pathStandsOut(style: { colour: string; opacity: number; edgeColour: string; edgeOpacity: number }, under: string | Rgb): number {
+export function pathStandsOut(
+  style: { colour: string; opacity: number; edgeColour: string; edgeOpacity: number },
+  under: string | Rgb,
+): number {
   const edge = over(style.edgeColour, style.edgeOpacity, under);
   const core = over(style.colour, style.opacity, edge);
   return Math.max(contrast(core, edge), contrast(edge, under));

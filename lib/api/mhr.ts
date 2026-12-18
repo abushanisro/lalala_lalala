@@ -260,7 +260,10 @@ export type MHRBenchmarkEntry = {
 
 export const mhrApi = {
   getPickerRows: async (location?: string): Promise<MHRPickerRow[]> =>
-    apiClient.get<MHRPickerRow[]>('/machine-rates/picker', { retry: false, ...(location ? { params: { location } } : {}) }),
+    apiClient.get<MHRPickerRow[]>('/machine-rates/picker', {
+      retry: false,
+      ...(location ? { params: { location } } : {}),
+    }),
 
   getAll: async (query?: MHRQuery): Promise<MHRListResponse | null> => {
     const params = new URLSearchParams();
@@ -284,47 +287,88 @@ export const mhrApi = {
   },
 
   getCategories: async (processGroup?: string): Promise<string[]> => {
-    return (await apiClient.get<string[]>('/machine-rates/categories', {
-      silent: true, retry: false,
-      ...(processGroup ? { params: { processGroup } } : {}),
-    })) ?? [];
+    return (
+      (await apiClient.get<string[]>('/machine-rates/categories', {
+        silent: true,
+        retry: false,
+        ...(processGroup ? { params: { processGroup } } : {}),
+      })) ?? []
+    );
   },
 
-  getCategoriesWithClass: async (processGroup?: string): Promise<Array<{ category: string; machineClass: string | null }>> => {
-    return (await apiClient.get<Array<{ category: string; machineClass: string | null }>>('/machine-rates/categories-with-class', {
-      silent: true, retry: false,
-      ...(processGroup ? { params: { processGroup } } : {}),
-    })) ?? [];
+  getCategoriesWithClass: async (
+    processGroup?: string,
+  ): Promise<Array<{ category: string; machineClass: string | null }>> => {
+    return (
+      (await apiClient.get<Array<{ category: string; machineClass: string | null }>>(
+        '/machine-rates/categories-with-class',
+        {
+          silent: true,
+          retry: false,
+          ...(processGroup ? { params: { processGroup } } : {}),
+        },
+      )) ?? []
+    );
   },
 
   getProcessGroups: async (): Promise<string[]> => {
-    return (await apiClient.get<string[]>('/machine-rates/process-groups', { silent: true, retry: false })) ?? [];
+    return (
+      (await apiClient.get<string[]>('/machine-rates/process-groups', {
+        silent: true,
+        retry: false,
+      })) ?? []
+    );
   },
 
   getLocations: async (): Promise<string[]> => {
-    return (await apiClient.get<string[]>('/machine-rates/locations', { silent: true, retry: false })) ?? [];
+    return (
+      (await apiClient.get<string[]>('/machine-rates/locations', {
+        silent: true,
+        retry: false,
+      })) ?? []
+    );
   },
 
   getRegions: async (location: string): Promise<CostRegion[]> => {
-    const regions: CostRegion[] | null = await apiClient.get<CostRegion[]>(`/machine-rates/regions?location=${encodeURIComponent(location)}`, { silent: true, retry: false });
+    const regions: CostRegion[] | null = await apiClient.get<CostRegion[]>(
+      `/machine-rates/regions?location=${encodeURIComponent(location)}`,
+      { silent: true, retry: false },
+    );
     return regions ?? [];
   },
 
   getRateBasis: (id: string, region?: string | null): Promise<MachineRateBasis> =>
-    apiClient.get<MachineRateBasis>(`/machine-rates/${id}/rate-basis${region ? `?region=${encodeURIComponent(region)}` : ''}`),
+    apiClient.get<MachineRateBasis>(
+      `/machine-rates/${id}/rate-basis${region ? `?region=${encodeURIComponent(region)}` : ''}`,
+    ),
 
-  getRegionRates: async (location: string, region: string): Promise<MachineRegionRate[]> => {
+  getRegionRates: async (
+    location: string,
+    region: string,
+  ): Promise<MachineRegionRate[]> => {
     const rates: MachineRegionRate[] | null = await apiClient.get<MachineRegionRate[]>(
-      `/machine-rates/region-rates?location=${encodeURIComponent(location)}&region=${encodeURIComponent(region)}`, { silent: true, retry: false });
+      `/machine-rates/region-rates?location=${encodeURIComponent(location)}&region=${encodeURIComponent(region)}`,
+      { silent: true, retry: false },
+    );
     return rates ?? [];
   },
 
   getManufacturerCountries: async (): Promise<string[]> => {
-    return (await apiClient.get<string[]>('/machine-rates/manufacturer-countries', { silent: true, retry: false })) ?? [];
+    return (
+      (await apiClient.get<string[]>('/machine-rates/manufacturer-countries', {
+        silent: true,
+        retry: false,
+      })) ?? []
+    );
   },
 
   getWageGrades: async (): Promise<string[]> => {
-    return (await apiClient.get<string[]>('/machine-rates/wage-grades', { silent: true, retry: false })) ?? [];
+    return (
+      (await apiClient.get<string[]>('/machine-rates/wage-grades', {
+        silent: true,
+        retry: false,
+      })) ?? []
+    );
   },
 
   getById: async (id: string): Promise<MHRRecord> => {
@@ -332,7 +376,12 @@ export const mhrApi = {
   },
 
   getReferenceDetail: async (id: string): Promise<MHRReferenceDetail> => {
-    return (await apiClient.get<MHRReferenceDetail>(`/machine-rates/${id}/reference-detail`, { silent: true, retry: false })) ?? { found: false, sourceKey: null, raw: null };
+    return (
+      (await apiClient.get<MHRReferenceDetail>(`/machine-rates/${id}/reference-detail`, {
+        silent: true,
+        retry: false,
+      })) ?? { found: false, sourceKey: null, raw: null }
+    );
   },
 
   create: async (data: CreateMHRData): Promise<MHRRecord> => {
@@ -348,24 +397,42 @@ export const mhrApi = {
   },
 
   deleteAll: async (): Promise<{ deleted: number }> => {
-    return apiClient.delete<{ deleted: number }>('/machine-rates?confirm=delete-all') ?? { deleted: 0 };
+    return (
+      apiClient.delete<{ deleted: number }>('/machine-rates?confirm=delete-all') ?? {
+        deleted: 0,
+      }
+    );
   },
 
-  getBenchmarkRates: async (location?: string, processGroup?: string, machineClass?: string): Promise<MHRBenchmarkEntry[]> => {
+  getBenchmarkRates: async (
+    location?: string,
+    processGroup?: string,
+    machineClass?: string,
+  ): Promise<MHRBenchmarkEntry[]> => {
     const params = new URLSearchParams();
     if (location) params.append('location', location);
     if (machineClass) params.append('machineClass', machineClass);
     else if (processGroup) params.append('processGroup', processGroup);
     const qs = params.toString();
-    return (await apiClient.get<MHRBenchmarkEntry[]>(`/machine-rates/benchmark${qs ? `?${qs}` : ''}`, { silent: true, retry: false })) ?? [];
+    return (
+      (await apiClient.get<MHRBenchmarkEntry[]>(
+        `/machine-rates/benchmark${qs ? `?${qs}` : ''}`,
+        { silent: true, retry: false },
+      )) ?? []
+    );
   },
 
-  importFromExcel: async (file: File): Promise<{ imported: number; skipped: number; errors: string[] }> => {
+  importFromExcel: async (
+    file: File,
+  ): Promise<{ imported: number; skipped: number; errors: string[] }> => {
     const formData = new FormData();
     formData.append('file', file);
-    return (await apiClient.uploadFiles<{ imported: number; skipped: number; errors: string[] }>(
-      '/machine-rates/imports',
-      formData,
-    )) ?? { imported: 0, skipped: 0, errors: [] };
+    return (
+      (await apiClient.uploadFiles<{
+        imported: number;
+        skipped: number;
+        errors: string[];
+      }>('/machine-rates/imports', formData)) ?? { imported: 0, skipped: 0, errors: [] }
+    );
   },
 };

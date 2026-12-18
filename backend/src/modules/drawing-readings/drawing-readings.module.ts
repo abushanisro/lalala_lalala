@@ -1,7 +1,12 @@
 import { Module } from '@nestjs/common';
 
 import {
-  DrawingReadingsController, IntakeAnswersController, IntakeBriefsController, IntakePicksController, IntakePlansController, IntakeProcessOptionsController,
+  DrawingReadingsController,
+  IntakeAnswersController,
+  IntakeBriefsController,
+  IntakePicksController,
+  IntakePlansController,
+  IntakeProcessOptionsController,
   IntakeTitlesController,
 } from './drawing-readings.controller';
 import { PartDrawingReadService } from './part-drawing-read.service';
@@ -23,9 +28,36 @@ import { RawMaterialsModule } from '../raw-materials/raw-materials.module';
 import { VendorsModule } from '../vendors/vendors.module';
 
 @Module({
-  imports: [DatabaseModule, RawMaterialsModule, MHRModule, VendorsModule, ProcessesModule, CalculatorsModule, BOMsModule, BOMItemsModule, DfmModule],
-  controllers: [DrawingReadingsController, IntakeAnswersController, IntakeBriefsController, IntakePicksController, IntakePlansController, IntakeProcessOptionsController, IntakeTitlesController],
-  providers: [DrawingReadingsService, PartDrawingReadService, IntakeAnswersService, IntakeBriefsService, IntakePicksService, IntakePlansService, IntakeProcessOptionsService, IntakeTitlesService],
+  imports: [
+    DatabaseModule,
+    RawMaterialsModule,
+    MHRModule,
+    VendorsModule,
+    ProcessesModule,
+    CalculatorsModule,
+    BOMsModule,
+    BOMItemsModule,
+    DfmModule,
+  ],
+  controllers: [
+    DrawingReadingsController,
+    IntakeAnswersController,
+    IntakeBriefsController,
+    IntakePicksController,
+    IntakePlansController,
+    IntakeProcessOptionsController,
+    IntakeTitlesController,
+  ],
+  providers: [
+    DrawingReadingsService,
+    PartDrawingReadService,
+    IntakeAnswersService,
+    IntakeBriefsService,
+    IntakePicksService,
+    IntakePlansService,
+    IntakeProcessOptionsService,
+    IntakeTitlesService,
+  ],
   exports: [DrawingReadingsService],
 })
 export class DrawingReadingsModule {}

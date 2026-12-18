@@ -1,7 +1,6 @@
-import type { NextConfig } from 'next'
+import type { NextConfig } from 'next';
 
-import { PROXY_CLIENT_MAX_BODY_BYTES } from './lib/server/body-limits'
-
+import { PROXY_CLIENT_MAX_BODY_BYTES } from './lib/server/body-limits';
 
 const nextConfig: NextConfig = {
   reactStrictMode: true,
@@ -41,19 +40,14 @@ const nextConfig: NextConfig = {
       '@tanstack/react-query',
       'framer-motion',
       'recharts',
-      'date-fns'
-    ]
+      'date-fns',
+    ],
   },
 
   webpack: (config) => {
     config.watchOptions = {
       ...config.watchOptions,
-      ignored: [
-        '**/node_modules/**',
-        '**/backend/**',
-        '**/.next/**',
-        '**/.git/**',
-      ],
+      ignored: ['**/node_modules/**', '**/backend/**', '**/.next/**', '**/.git/**'],
     };
 
     return config;
@@ -62,7 +56,6 @@ const nextConfig: NextConfig = {
   compress: true,
 
   poweredByHeader: false,
+};
 
-}
-
-export default nextConfig
+export default nextConfig;

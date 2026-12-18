@@ -4,10 +4,18 @@ import type { PartSpacingRow } from '../../../../../modules/bom-items/costing/sh
 
 export function realPartSpacingTable(): PartSpacingRow[] {
   const text = readFileSync(
-    join(__dirname, '../../../../../../../memory/sheetmetal/lookuptable/digital_factory_lookup_tables__tblPartSpacing.csv'), 'utf-8',
+    join(
+      __dirname,
+      '../../../../../../../memory/sheetmetal/lookuptable/digital_factory_lookup_tables__tblPartSpacing.csv',
+    ),
+    'utf-8',
   );
-  return text.split(/\r?\n/).slice(1).filter(Boolean).map((l) => {
-    const [process, t, sp] = l.split(',');
-    return { process: process!, thicknessMm: Number(t), spacingMm: Number(sp) };
-  });
+  return text
+    .split(/\r?\n/)
+    .slice(1)
+    .filter(Boolean)
+    .map((l) => {
+      const [process, t, sp] = l.split(',');
+      return { process: process!, thicknessMm: Number(t), spacingMm: Number(sp) };
+    });
 }

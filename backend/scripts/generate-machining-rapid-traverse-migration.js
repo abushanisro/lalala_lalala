@@ -7,28 +7,73 @@ const OUT = join(__dirname, '../migrations/1141_machining_rapid_traverse_rates.s
 
 const SOURCES = [
   {
-    file: 'machining/machine/machiningusa.csv', name: 'name', rapid: 'rates.rapidTraverseRateMmPerMin',
-    classOf: (r) => ({
-      '2 Axis Lathe': '2_axis_lathe', '3 Axis Lathe': '3_axis_lathe',
-      '2 Axis Bar Feed Lathe with Sub Spindle': '2_axis_bar_feed_lathe_with_sub_spindle',
-      '3 Axis Bar Feed Lathe with Sub Spindle': '3_axis_bar_feed_lathe_with_sub_spindle',
-      '3 Axis Mill': '3_axis_mill', '4 Axis Mill': '4_axis_mill', '5 Axis Mill': '5_axis_mill',
-      '3 Axis Router': '3_axis_router', '5 Axis Router': '5_axis_router',
-    })[String(r.primaryId).trim()] ?? null,
+    file: 'machining/machine/machiningusa.csv',
+    name: 'name',
+    rapid: 'rates.rapidTraverseRateMmPerMin',
+    classOf: (r) =>
+      ({
+        '2 Axis Lathe': '2_axis_lathe',
+        '3 Axis Lathe': '3_axis_lathe',
+        '2 Axis Bar Feed Lathe with Sub Spindle':
+          '2_axis_bar_feed_lathe_with_sub_spindle',
+        '3 Axis Bar Feed Lathe with Sub Spindle':
+          '3_axis_bar_feed_lathe_with_sub_spindle',
+        '3 Axis Mill': '3_axis_mill',
+        '4 Axis Mill': '4_axis_mill',
+        '5 Axis Mill': '5_axis_mill',
+        '3 Axis Router': '3_axis_router',
+        '5 Axis Router': '5_axis_router',
+      })[String(r.primaryId).trim()] ?? null,
   },
-  { file: 'machining/machine/millturn_usa.csv', name: 'name', rapid: 'rates.rapid_traverse_rate_mm_per_min', classOf: () => 'machining_millturn' },
-  { file: 'machining/machine/stock_prep_lathe_usa.csv', name: 'name', rapid: 'rates.rapid_traverse_rate_mm_per_min', classOf: () => 'stock_prep_lathe' },
-  { file: 'machining/machine/stock_prep_mill_work_center_data.csv', name: 'primary_id.name', rapid: 'rates.rapid_traverse_rate_mm_min', classOf: () => 'stock_prep_mill' },
-  { file: 'machining/machine/drill_press_usa.csv', name: 'name', rapid: 'rates.rapid_traverse_rate_mm_per_min', classOf: () => 'drill_press' },
-  { file: 'machining/machine/jig_bore_usa.csv', name: 'name', rapid: 'rates.rapid_traverse_rate_mm_per_min', classOf: () => 'jig_bore' },
-  { file: 'machining/machine/deep_bore_machine_usa.csv', name: 'name', rapid: 'rates.rapid_traverse_rate_mm_per_min', classOf: () => 'deep_bore_machine' },
-  { file: 'machining/machine/gun_drill_usa.csv', name: 'name', rapid: 'rates.rapid_traverse_rate_mm_per_min', classOf: () => 'gun_drill' },
+  {
+    file: 'machining/machine/millturn_usa.csv',
+    name: 'name',
+    rapid: 'rates.rapid_traverse_rate_mm_per_min',
+    classOf: () => 'machining_millturn',
+  },
+  {
+    file: 'machining/machine/stock_prep_lathe_usa.csv',
+    name: 'name',
+    rapid: 'rates.rapid_traverse_rate_mm_per_min',
+    classOf: () => 'stock_prep_lathe',
+  },
+  {
+    file: 'machining/machine/stock_prep_mill_work_center_data.csv',
+    name: 'primary_id.name',
+    rapid: 'rates.rapid_traverse_rate_mm_min',
+    classOf: () => 'stock_prep_mill',
+  },
+  {
+    file: 'machining/machine/drill_press_usa.csv',
+    name: 'name',
+    rapid: 'rates.rapid_traverse_rate_mm_per_min',
+    classOf: () => 'drill_press',
+  },
+  {
+    file: 'machining/machine/jig_bore_usa.csv',
+    name: 'name',
+    rapid: 'rates.rapid_traverse_rate_mm_per_min',
+    classOf: () => 'jig_bore',
+  },
+  {
+    file: 'machining/machine/deep_bore_machine_usa.csv',
+    name: 'name',
+    rapid: 'rates.rapid_traverse_rate_mm_per_min',
+    classOf: () => 'deep_bore_machine',
+  },
+  {
+    file: 'machining/machine/gun_drill_usa.csv',
+    name: 'name',
+    rapid: 'rates.rapid_traverse_rate_mm_per_min',
+    classOf: () => 'gun_drill',
+  },
 ];
 
 const q = (s) => `$str$${s}$str$`;
 const rate = (v, what) => {
   const n = Number(String(v ?? '').trim());
-  if (!Number.isFinite(n) || n <= 0) throw new Error(`${what}: not a rapid traverse rate "${v}"`);
+  if (!Number.isFinite(n) || n <= 0)
+    throw new Error(`${what}: not a rapid traverse rate "${v}"`);
   return n;
 };
 
@@ -40,10 +85,16 @@ for (const src of SOURCES) {
     const name = String(r[src.name]).trim();
     const key = `${machineClass}\u0000${name}`;
     if (machines.has(key)) throw new Error(`${machineClass} ${name} listed twice`);
-    machines.set(key, { machineClass, name, rapidMmPerMin: rate(r[src.rapid], `${src.file} ${name}`) });
+    machines.set(key, {
+      machineClass,
+      name,
+      rapidMmPerMin: rate(r[src.rapid], `${src.file} ${name}`),
+    });
   }
 }
-const rows = [...machines.values()].sort((a, b) => a.machineClass.localeCompare(b.machineClass) || a.name.localeCompare(b.name));
+const rows = [...machines.values()].sort(
+  (a, b) => a.machineClass.localeCompare(b.machineClass) || a.name.localeCompare(b.name),
+);
 const classes = [...new Set(rows.map((m) => m.machineClass))].sort();
 const classList = classes.map((c) => `'${c}'`).join(', ');
 

@@ -19,7 +19,9 @@ export function handlingBands(ref: SandReference): HandlingBand[] {
       const seconds = num(r['Handling Time (s)']);
       const maxKg = num(r['Max Weight (kg)']);
       const operators = num(r['Num Operators']);
-      return seconds != null && maxKg != null && operators != null ? [{ equipment: String(r['equipment']), seconds, maxKg, operators }] : [];
+      return seconds != null && maxKg != null && operators != null
+        ? [{ equipment: String(r['equipment']), seconds, maxKg, operators }]
+        : [];
     })
     .sort((a, b) => a.maxKg - b.maxKg);
 }

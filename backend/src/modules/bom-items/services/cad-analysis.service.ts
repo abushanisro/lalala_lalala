@@ -35,14 +35,13 @@ export class CADAnalysisService {
   private readonly cadEngineUrl: string;
   private readonly cadEngineApiKey: string;
 
-  constructor(
-    private readonly databaseService: DatabaseService,
-  ) {
+  constructor(private readonly databaseService: DatabaseService) {
     this.cadEngineUrl = process.env.CAD_ENGINE_URL || DEFAULT_CAD_ENGINE_URL;
     this.cadEngineApiKey = process.env.CAD_ENGINE_API_KEY || '';
-    this.logger.log(`CAD Analysis Service initialized with engine URL: ${this.cadEngineUrl}`);
+    this.logger.log(
+      `CAD Analysis Service initialized with engine URL: ${this.cadEngineUrl}`,
+    );
   }
-
 
   async getBOMItemAnalysis(bomItemId: string, accessToken: string): Promise<any> {
     try {
@@ -55,17 +54,19 @@ export class CADAnalysisService {
         .maybeSingle();
 
       if (error) {
-        throw new InternalServerErrorException(`Failed to get BOM item analysis: ${error.message}`);
+        throw new InternalServerErrorException(
+          `Failed to get BOM item analysis: ${error.message}`,
+        );
       }
 
       return data;
-
     } catch (error) {
       this.logger.error(`Failed to get BOM item analysis: ${error.message}`, error.stack);
-      throw new InternalServerErrorException(`Failed to get BOM item analysis: ${error.message}`);
+      throw new InternalServerErrorException(
+        `Failed to get BOM item analysis: ${error.message}`,
+      );
     }
   }
-
 
   prewarmCache(buffer: Buffer, originalFilename: string): void {
     const FormData = require('form-data');
@@ -87,43 +88,51 @@ export class CADAnalysisService {
         timeout: 600_000,
         maxContentLength: 150 * 1024 * 1024,
       })
-      .then(() => this.logger.log(`[prewarm] geometry cache warmed for ${originalFilename}`))
-      .catch((e: Error) => this.logger.warn(`[prewarm] background analysis failed for ${originalFilename}: ${e.message}`));
+      .then(() =>
+        this.logger.log(`[prewarm] geometry cache warmed for ${originalFilename}`),
+      )
+      .catch((e: Error) =>
+        this.logger.warn(
+          `[prewarm] background analysis failed for ${originalFilename}: ${e.message}`,
+        ),
+      );
   }
 
-
-  
   private sanitizeNumericData(data: any): any {
     if (data === null || data === undefined) {
       return data;
     }
-    
+
     if (typeof data === 'number') {
       if (!Number.isFinite(data)) {
         this.logger.warn(`Invalid numeric value detected: ${data}, setting to 0`);
         return 0;
       }
-      
+
       const MAX_SAFE_VALUE = 999999;
       const MIN_SAFE_VALUE = -999999;
-      
+
       if (data > MAX_SAFE_VALUE) {
-        this.logger.warn(`Extremely large numeric value detected: ${data}, capping at ${MAX_SAFE_VALUE}`);
+        this.logger.warn(
+          `Extremely large numeric value detected: ${data}, capping at ${MAX_SAFE_VALUE}`,
+        );
         return MAX_SAFE_VALUE;
       }
-      
+
       if (data < MIN_SAFE_VALUE) {
-        this.logger.warn(`Extremely large negative value detected: ${data}, capping at ${MIN_SAFE_VALUE}`);
+        this.logger.warn(
+          `Extremely large negative value detected: ${data}, capping at ${MIN_SAFE_VALUE}`,
+        );
         return MIN_SAFE_VALUE;
       }
-      
+
       return data;
     }
-    
+
     if (Array.isArray(data)) {
-      return data.map(item => this.sanitizeNumericData(item));
+      return data.map((item) => this.sanitizeNumericData(item));
     }
-    
+
     if (typeof data === 'object') {
       const sanitized: any = {};
       for (const key in data) {
@@ -133,14 +142,20 @@ export class CADAnalysisService {
       }
       return sanitized;
     }
-    
+
     return data;
   }
 
-  async computeTrueNest(request: TrueNestRequest): Promise<{ result: TrueNestCadEngineResult | null; reason: string }> {
+  async computeTrueNest(
+    request: TrueNestRequest,
+  ): Promise<{ result: TrueNestCadEngineResult | null; reason: string }> {
     const body: NestBody = {
       outline_points_mm: request.outlinePointsMm,
-      holes_mm: request.holesMm.map((h) => ({ cx_mm: h.cxMm, cy_mm: h.cyMm, diameter_mm: h.diameterMm })),
+      holes_mm: request.holesMm.map((h) => ({
+        cx_mm: h.cxMm,
+        cy_mm: h.cyMm,
+        diameter_mm: h.diameterMm,
+      })),
       sheet_width_mm: request.sheetWidthMm,
       sheet_length_mm: request.sheetLengthMm,
       quantity: request.quantity,
@@ -152,26 +167,29 @@ export class CADAnalysisService {
       try {
         const answer = await runNester(body);
         if (answer.ok) return { result: toTrueNestResult(answer.result), reason: '' };
-        this.logger.warn(`True-nest could not be computed (rust nester): ${answer.reason}`);
-        return { result: null, reason: `Could not compute a true nest: ${answer.reason}` };
+        this.logger.warn(
+          `True-nest could not be computed (rust nester): ${answer.reason}`,
+        );
+        return {
+          result: null,
+          reason: `Could not compute a true nest: ${answer.reason}`,
+        };
       } catch (error) {
         if (error instanceof TryAgainLaterException) throw error;
-        this.logger.warn(`Rust nester unavailable (${error instanceof Error ? error.message : String(error)}); using the Python engine`);
+        this.logger.warn(
+          `Rust nester unavailable (${error instanceof Error ? error.message : String(error)}); using the Python engine`,
+        );
       }
     }
 
     try {
-      const response = await cadEngineHttp.post(
-        `${this.cadEngineUrl}/nest`,
-        body,
-        {
-          timeout: 90000,
-          headers: {
-            'Content-Type': 'application/json',
-            ...(this.cadEngineApiKey && { 'X-API-Key': this.cadEngineApiKey }),
-          },
+      const response = await cadEngineHttp.post(`${this.cadEngineUrl}/nest`, body, {
+        timeout: 90000,
+        headers: {
+          'Content-Type': 'application/json',
+          ...(this.cadEngineApiKey && { 'X-API-Key': this.cadEngineApiKey }),
         },
-      );
+      });
       return { result: toTrueNestResult(response.data), reason: '' };
     } catch (error: any) {
       if (error?.response?.status === 422) {
@@ -191,7 +209,11 @@ function toTrueNestResult(data: any): TrueNestCadEngineResult {
     sheetWidthMm: data.sheet_width_mm,
     sheetLengthMm: data.sheet_length_mm,
     partsPerSheet: data.parts_per_sheet,
-    placements: (data.placements || []).map((p: any) => ({ xMm: p.x_mm, yMm: p.y_mm, rotationDeg: p.rotation_deg })),
+    placements: (data.placements || []).map((p: any) => ({
+      xMm: p.x_mm,
+      yMm: p.y_mm,
+      rotationDeg: p.rotation_deg,
+    })),
     utilizationPct: data.utilization_pct,
     sheetsRequired: data.sheets_required ?? null,
     capped: !!data.capped,

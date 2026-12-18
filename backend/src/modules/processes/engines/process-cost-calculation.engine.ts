@@ -85,10 +85,13 @@ export class ProcessCostCalculationEngine {
     const timeCalcs = this.calculateTimeValues(
       normalized.setupTime,
       normalized.cycleTime,
-      normalized.partsPerCycle
+      normalized.partsPerCycle,
     );
 
-    const { setupCosts, cycleCosts, totalCosts } = this.calculateCosts(normalized, timeCalcs);
+    const { setupCosts, cycleCosts, totalCosts } = this.calculateCosts(
+      normalized,
+      timeCalcs,
+    );
 
     const metrics = this.calculateEfficiencyMetrics(
       setupCosts,
@@ -97,7 +100,7 @@ export class ProcessCostCalculationEngine {
       normalized.directRate,
       normalized.indirectRate,
       normalized.fringeRate,
-      normalized.machineRate
+      normalized.machineRate,
     );
 
     return this.buildResult(
@@ -106,45 +109,77 @@ export class ProcessCostCalculationEngine {
       setupCosts,
       cycleCosts,
       totalCosts,
-      metrics
+      metrics,
     );
   }
 
   private validateInput(input: ProcessCostInput): void {
     const validation = PROCESS_COST_CONSTANTS.VALIDATION;
 
-    if (input.directRate < validation.RATES.MIN || input.directRate > validation.RATES.MAX) {
-      throw new Error(`Direct Rate must be between ${validation.RATES.MIN} and ${validation.RATES.MAX}`);
+    if (
+      input.directRate < validation.RATES.MIN ||
+      input.directRate > validation.RATES.MAX
+    ) {
+      throw new Error(
+        `Direct Rate must be between ${validation.RATES.MIN} and ${validation.RATES.MAX}`,
+      );
     }
 
-    if (input.setupManning < validation.MANNING.MIN || input.setupManning > validation.MANNING.MAX) {
-      throw new Error(`Setup Manning must be between ${validation.MANNING.MIN} and ${validation.MANNING.MAX}`);
+    if (
+      input.setupManning < validation.MANNING.MIN ||
+      input.setupManning > validation.MANNING.MAX
+    ) {
+      throw new Error(
+        `Setup Manning must be between ${validation.MANNING.MIN} and ${validation.MANNING.MAX}`,
+      );
     }
 
-    if (input.setupTime < validation.SETUP_TIME.MIN || input.setupTime > validation.SETUP_TIME.MAX) {
-      throw new Error(`Setup Time must be between ${validation.SETUP_TIME.MIN} and ${validation.SETUP_TIME.MAX} minutes`);
+    if (
+      input.setupTime < validation.SETUP_TIME.MIN ||
+      input.setupTime > validation.SETUP_TIME.MAX
+    ) {
+      throw new Error(
+        `Setup Time must be between ${validation.SETUP_TIME.MIN} and ${validation.SETUP_TIME.MAX} minutes`,
+      );
     }
 
-    if (input.batchSize < validation.BATCH_SIZE.MIN || input.batchSize > validation.BATCH_SIZE.MAX) {
-      throw new Error(`Batch Size must be between ${validation.BATCH_SIZE.MIN} and ${validation.BATCH_SIZE.MAX}`);
+    if (
+      input.batchSize < validation.BATCH_SIZE.MIN ||
+      input.batchSize > validation.BATCH_SIZE.MAX
+    ) {
+      throw new Error(
+        `Batch Size must be between ${validation.BATCH_SIZE.MIN} and ${validation.BATCH_SIZE.MAX}`,
+      );
     }
 
     if (input.heads < validation.HEADS.MIN || input.heads > validation.HEADS.MAX) {
-      throw new Error(`Heads must be between ${validation.HEADS.MIN} and ${validation.HEADS.MAX}`);
+      throw new Error(
+        `Heads must be between ${validation.HEADS.MIN} and ${validation.HEADS.MAX}`,
+      );
     }
 
-    if (input.cycleTime <= validation.CYCLE_TIME.EXCLUSIVE_MIN || input.cycleTime > validation.CYCLE_TIME.MAX) {
+    if (
+      input.cycleTime <= validation.CYCLE_TIME.EXCLUSIVE_MIN ||
+      input.cycleTime > validation.CYCLE_TIME.MAX
+    ) {
       throw new Error(
         `Cycle Time must be greater than ${validation.CYCLE_TIME.EXCLUSIVE_MIN} and at most ${validation.CYCLE_TIME.MAX} seconds (received ${input.cycleTime})`,
       );
     }
 
-    if (input.partsPerCycle < validation.PARTS_PER_CYCLE.MIN || input.partsPerCycle > validation.PARTS_PER_CYCLE.MAX) {
-      throw new Error(`Parts Per Cycle must be between ${validation.PARTS_PER_CYCLE.MIN} and ${validation.PARTS_PER_CYCLE.MAX}`);
+    if (
+      input.partsPerCycle < validation.PARTS_PER_CYCLE.MIN ||
+      input.partsPerCycle > validation.PARTS_PER_CYCLE.MAX
+    ) {
+      throw new Error(
+        `Parts Per Cycle must be between ${validation.PARTS_PER_CYCLE.MIN} and ${validation.PARTS_PER_CYCLE.MAX}`,
+      );
     }
 
     if (input.scrap < validation.SCRAP.MIN || input.scrap > validation.SCRAP.MAX) {
-      throw new Error(`Scrap % must be between ${validation.SCRAP.MIN} and ${validation.SCRAP.MAX}`);
+      throw new Error(
+        `Scrap % must be between ${validation.SCRAP.MIN} and ${validation.SCRAP.MAX}`,
+      );
     }
   }
 
@@ -170,11 +205,12 @@ export class ProcessCostCalculationEngine {
   private calculateTimeValues(
     setupTimeMinutes: number,
     cycleTimeSeconds: number,
-    partsPerCycle: number
+    partsPerCycle: number,
   ) {
     const setupTimeHours = setupTimeMinutes / this.time.MINUTES_PER_HOUR;
 
-    const cycleTimePerPartHours = (cycleTimeSeconds / this.time.SECONDS_PER_HOUR) / partsPerCycle;
+    const cycleTimePerPartHours =
+      cycleTimeSeconds / this.time.SECONDS_PER_HOUR / partsPerCycle;
     const cycleTimePerPartSeconds = cycleTimeSeconds / partsPerCycle;
 
     return {
@@ -215,7 +251,10 @@ export class ProcessCostCalculationEngine {
     const dlrMin = LHR / 60;
 
     const setupCosts = {
-      setupLaborCost: this.round(dlrMin * normalized.setupManning * setupTimeMinPerPart, this.precision.COST),
+      setupLaborCost: this.round(
+        dlrMin * normalized.setupManning * setupTimeMinPerPart,
+        this.precision.COST,
+      ),
       setupOverheadCost: 0,
       setupMachineCost: this.round(mhrMin * setupTimeMinPerPart, this.precision.COST),
       totalSetupCost: this.round(terms.setupCost, this.precision.COST),
@@ -223,20 +262,38 @@ export class ProcessCostCalculationEngine {
     };
 
     const cycleCosts = {
-      cycleLaborCostPerPart: this.round(dlrMin * normalized.heads * cycleTimeMinPerPart, this.precision.COST),
+      cycleLaborCostPerPart: this.round(
+        dlrMin * normalized.heads * cycleTimeMinPerPart,
+        this.precision.COST,
+      ),
       cycleOverheadCostPerPart: 0,
-      cycleMachineCostPerPart: this.round(mhrMin * cycleTimeMinPerPart, this.precision.COST),
-      totalCycleCostPerPart: this.round(terms.machineCost + terms.laborCost, this.precision.COST),
+      cycleMachineCostPerPart: this.round(
+        mhrMin * cycleTimeMinPerPart,
+        this.precision.COST,
+      ),
+      totalCycleCostPerPart: this.round(
+        terms.machineCost + terms.laborCost,
+        this.precision.COST,
+      ),
     };
 
     const totalCostPerPart = this.round(terms.total, this.precision.COST);
     const scrapAdjustment = this.round(terms.yieldCost, this.precision.COST);
     const totalCosts = {
-      totalCostBeforeScrap: this.round(terms.total - terms.yieldCost, this.precision.COST),
-      scrapFactor: this.round(normalized.scrap > 0 ? 1 / (1 - normalized.scrap / 100) : 1, this.precision.PERCENTAGE),
+      totalCostBeforeScrap: this.round(
+        terms.total - terms.yieldCost,
+        this.precision.COST,
+      ),
+      scrapFactor: this.round(
+        normalized.scrap > 0 ? 1 / (1 - normalized.scrap / 100) : 1,
+        this.precision.PERCENTAGE,
+      ),
       scrapAdjustment,
       totalCostPerPart,
-      totalBatchCost: this.round(totalCostPerPart * normalized.batchSize, this.precision.COST),
+      totalBatchCost: this.round(
+        totalCostPerPart * normalized.batchSize,
+        this.precision.COST,
+      ),
     };
 
     return { setupCosts, cycleCosts, totalCosts };
@@ -249,7 +306,7 @@ export class ProcessCostCalculationEngine {
     directRate: number,
     indirectRate: number,
     fringeRate: number,
-    machineRate: number
+    machineRate: number,
   ) {
     const total = totalCosts.totalCostPerPart;
 
@@ -288,9 +345,10 @@ export class ProcessCostCalculationEngine {
     setupCosts: ReturnType<typeof this.calculateCosts>['setupCosts'],
     cycleCosts: ReturnType<typeof this.calculateCosts>['cycleCosts'],
     totalCosts: ReturnType<typeof this.calculateCosts>['totalCosts'],
-    metrics: ReturnType<typeof this.calculateEfficiencyMetrics>
+    metrics: ReturnType<typeof this.calculateEfficiencyMetrics>,
   ): ProcessCostResult {
-    const totalLaborRate = normalized.directRate + normalized.indirectRate + normalized.fringeRate;
+    const totalLaborRate =
+      normalized.directRate + normalized.indirectRate + normalized.fringeRate;
 
     return {
       operationNumber: normalized.opNbr,

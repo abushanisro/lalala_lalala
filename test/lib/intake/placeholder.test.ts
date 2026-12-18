@@ -1,15 +1,27 @@
 import { describe, expect, it } from 'vitest';
 
-import { FIRST_HELD_TICK, placeholderAt, PROMPT_EXAMPLES, PROMPT_LEAD, STILL_PLACEHOLDER, TYPING } from '@/lib/intake/placeholder';
+import {
+  FIRST_HELD_TICK,
+  placeholderAt,
+  PROMPT_EXAMPLES,
+  PROMPT_LEAD,
+  STILL_PLACEHOLDER,
+  TYPING,
+} from '@/lib/intake/placeholder';
 
 const LEAD = 'For example: ';
 const at = (tick: number) => placeholderAt(tick, ['abcd', 'xy'], LEAD);
 const FIRST = 4 + TYPING.hold + 2 + TYPING.gap;
 const SECOND = 2 + TYPING.hold + 1 + TYPING.gap;
 
-describe('the prompt\'s typed placeholder', () => {
+describe("the prompt's typed placeholder", () => {
   it('types an example a letter a tick, with the caret', () => {
-    expect([0, 1, 2, 3].map(at)).toEqual(['For example: a_', 'For example: ab_', 'For example: abc_', 'For example: abcd_']);
+    expect([0, 1, 2, 3].map(at)).toEqual([
+      'For example: a_',
+      'For example: ab_',
+      'For example: abc_',
+      'For example: abcd_',
+    ]);
   });
 
   it('holds the whole example, without the caret, long enough to read', () => {

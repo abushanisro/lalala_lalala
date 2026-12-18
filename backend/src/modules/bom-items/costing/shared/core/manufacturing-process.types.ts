@@ -1,6 +1,13 @@
 import type { MHRRateInput } from './cost-engine';
-import type { ProcessLineCost, PhysicsGap, ConfidenceLevel } from '../../../dto/cost-breakdown.dto';
-import type { CapabilityCheck, PartGeometryForCapability } from '../capability/machine-capability';
+import type {
+  ProcessLineCost,
+  PhysicsGap,
+  ConfidenceLevel,
+} from '../../../dto/cost-breakdown.dto';
+import type {
+  CapabilityCheck,
+  PartGeometryForCapability,
+} from '../capability/machine-capability';
 import type { MachineCapability } from '../capability/machine-selection/seed-registry';
 import type { MachineClass } from './default-rates.constants';
 
@@ -17,7 +24,10 @@ export interface TurretPunchMachineParams {
   punchRateCyclesPerMin: number;
   strokeRateFactor: number | null;
   machineTonnageT: number | null;
-  strokeRateFactorRow: { tonnageT: number; column: 'simple' | 'intermediate' | 'complex' } | null;
+  strokeRateFactorRow: {
+    tonnageT: number;
+    column: 'simple' | 'intermediate' | 'complex';
+  } | null;
 }
 
 export interface LaserPunchParams {
@@ -111,7 +121,7 @@ export interface ManufacturingProcessEngine<
     geometry: TGeometry,
     commodityCode: string | null,
     realCapability?: MachineCapability | null,
-    capabilitySource?: "imported" | "seed" | "default_class",
+    capabilitySource?: 'imported' | 'seed' | 'default_class',
   ): TCapabilityResult;
   computeCost(context: TContext): TResult;
 }

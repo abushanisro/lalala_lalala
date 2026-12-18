@@ -33,8 +33,8 @@ function ModelScene({
       bbox.getSize(s3);
 
       if (camera instanceof THREE.OrthographicCamera) {
-        const zoomX = s3.x > 0 ? (size.width  * 0.80) / s3.x : Infinity;
-        const zoomY = s3.y > 0 ? (size.height * 0.80) / s3.y : Infinity;
+        const zoomX = s3.x > 0 ? (size.width * 0.8) / s3.x : Infinity;
+        const zoomY = s3.y > 0 ? (size.height * 0.8) / s3.y : Infinity;
         camera.zoom = Math.min(zoomX, zoomY);
         camera.updateProjectionMatrix();
       }
@@ -57,8 +57,10 @@ function ModelScene({
         [bbox.max.x, bbox.max.y, bbox.max.z],
       ].map(([x, y, z]) => new THREE.Vector3(x, y, z));
 
-      let minX = Infinity, maxX = -Infinity;
-      let minY = Infinity, maxY = -Infinity;
+      let minX = Infinity,
+        maxX = -Infinity;
+      let minY = Infinity,
+        maxY = -Infinity;
 
       for (const c of corners) {
         const world = c.clone().applyMatrix4(meshRef.current.matrixWorld);
@@ -120,31 +122,72 @@ function DimOverlay({
     <svg
       width={svgW}
       height={svgH}
-      style={{ position: 'absolute', top: 0, left: 0, pointerEvents: 'none', overflow: 'visible' }}
+      style={{
+        position: 'absolute',
+        top: 0,
+        left: 0,
+        pointerEvents: 'none',
+        overflow: 'visible',
+      }}
     >
       <defs>
-        <marker id="pdv-e" markerWidth="6" markerHeight="5" refX="5" refY="2.5" orient="auto">
+        <marker
+          id="pdv-e"
+          markerWidth="6"
+          markerHeight="5"
+          refX="5"
+          refY="2.5"
+          orient="auto"
+        >
           <polygon points="0,0 6,2.5 0,5" fill="#6b7280" />
         </marker>
-        <marker id="pdv-s" markerWidth="6" markerHeight="5" refX="1" refY="2.5" orient="auto-start-reverse">
+        <marker
+          id="pdv-s"
+          markerWidth="6"
+          markerHeight="5"
+          refX="1"
+          refY="2.5"
+          orient="auto-start-reverse"
+        >
           <polygon points="0,0 6,2.5 0,5" fill="#6b7280" />
         </marker>
       </defs>
 
-      <line x1={bbox.minX} y1={bbox.maxY + extGap} x2={bbox.minX} y2={arrowY + 5} stroke="#374151" strokeWidth="0.6" />
-      <line x1={bbox.maxX} y1={bbox.maxY + extGap} x2={bbox.maxX} y2={arrowY + 5} stroke="#374151" strokeWidth="0.6" />
+      <line
+        x1={bbox.minX}
+        y1={bbox.maxY + extGap}
+        x2={bbox.minX}
+        y2={arrowY + 5}
+        stroke="#374151"
+        strokeWidth="0.6"
+      />
+      <line
+        x1={bbox.maxX}
+        y1={bbox.maxY + extGap}
+        x2={bbox.maxX}
+        y2={arrowY + 5}
+        stroke="#374151"
+        strokeWidth="0.6"
+      />
 
       {L > 0 && (
         <>
           <line
-            x1={bbox.minX} y1={arrowY}
-            x2={bbox.maxX} y2={arrowY}
-            stroke="#6b7280" strokeWidth="0.9"
-            markerStart="url(#pdv-s)" markerEnd="url(#pdv-e)"
+            x1={bbox.minX}
+            y1={arrowY}
+            x2={bbox.maxX}
+            y2={arrowY}
+            stroke="#6b7280"
+            strokeWidth="0.9"
+            markerStart="url(#pdv-s)"
+            markerEnd="url(#pdv-e)"
           />
           <text
-            x={(bbox.minX + bbox.maxX) / 2} y={arrowY + 13}
-            textAnchor="middle" fontSize="9.5" fill="#e5e7eb"
+            x={(bbox.minX + bbox.maxX) / 2}
+            y={arrowY + 13}
+            textAnchor="middle"
+            fontSize="9.5"
+            fill="#e5e7eb"
             fontFamily="ui-monospace, monospace"
           >
             {L.toFixed(2)} mm
@@ -152,21 +195,42 @@ function DimOverlay({
         </>
       )}
 
-      <line x1={bbox.maxX + extGap} y1={bbox.minY} x2={arrowX + 5} y2={bbox.minY} stroke="#374151" strokeWidth="0.6" />
-      <line x1={bbox.maxX + extGap} y1={bbox.maxY} x2={arrowX + 5} y2={bbox.maxY} stroke="#374151" strokeWidth="0.6" />
+      <line
+        x1={bbox.maxX + extGap}
+        y1={bbox.minY}
+        x2={arrowX + 5}
+        y2={bbox.minY}
+        stroke="#374151"
+        strokeWidth="0.6"
+      />
+      <line
+        x1={bbox.maxX + extGap}
+        y1={bbox.maxY}
+        x2={arrowX + 5}
+        y2={bbox.maxY}
+        stroke="#374151"
+        strokeWidth="0.6"
+      />
 
       {W > 0 && (
         <>
           <line
-            x1={arrowX} y1={bbox.minY}
-            x2={arrowX} y2={bbox.maxY}
-            stroke="#6b7280" strokeWidth="0.9"
-            markerStart="url(#pdv-s)" markerEnd="url(#pdv-e)"
+            x1={arrowX}
+            y1={bbox.minY}
+            x2={arrowX}
+            y2={bbox.maxY}
+            stroke="#6b7280"
+            strokeWidth="0.9"
+            markerStart="url(#pdv-s)"
+            markerEnd="url(#pdv-e)"
           />
           <text
-            x={arrowX + 7} y={(bbox.minY + bbox.maxY) / 2}
-            textAnchor="start" dominantBaseline="middle"
-            fontSize="9.5" fill="#e5e7eb"
+            x={arrowX + 7}
+            y={(bbox.minY + bbox.maxY) / 2}
+            textAnchor="start"
+            dominantBaseline="middle"
+            fontSize="9.5"
+            fill="#e5e7eb"
             fontFamily="ui-monospace, monospace"
           >
             {W.toFixed(2)} mm
@@ -176,8 +240,11 @@ function DimOverlay({
 
       {D > 0 && (
         <text
-          x={bbox.maxX} y={bbox.minY - 5}
-          textAnchor="end" fontSize="8" fill="#6b7280"
+          x={bbox.maxX}
+          y={bbox.minY - 5}
+          textAnchor="end"
+          fontSize="8"
+          fill="#6b7280"
           fontFamily="ui-monospace, monospace"
         >
           D: {D.toFixed(2)} mm
@@ -201,8 +268,13 @@ const DEFAULT_W = 210;
 const DEFAULT_H = 158;
 
 export function PartDimensionViewer({
-  fileUrl, maxLength, maxWidth, maxHeight,
-  canvasWidth = DEFAULT_W, canvasHeight = DEFAULT_H, onLoadError,
+  fileUrl,
+  maxLength,
+  maxWidth,
+  maxHeight,
+  canvasWidth = DEFAULT_W,
+  canvasHeight = DEFAULT_H,
+  onLoadError,
 }: PartDimensionViewerProps) {
   const refreshes = useRef(0);
   const [geometry, setGeometry] = useState<THREE.BufferGeometry | null>(null);
@@ -215,7 +287,8 @@ export function PartDimensionViewer({
     setLoadError(false);
 
     const loader = new STLLoader();
-    loader.loadAsync(fileUrl)
+    loader
+      .loadAsync(fileUrl)
       .then((geo) => {
         geo.computeBoundingBox();
         const center = new THREE.Vector3();
@@ -237,10 +310,15 @@ export function PartDimensionViewer({
       })
       .catch(() => {
         setLoadError(true);
-        if (onLoadError && refreshes.current < 1) { refreshes.current += 1; onLoadError(); }
+        if (onLoadError && refreshes.current < 1) {
+          refreshes.current += 1;
+          onLoadError();
+        }
       });
 
-    return () => { /* STLLoader has no abort; stale responses ignored via state check */ };
+    return () => {
+      /* STLLoader has no abort; stale responses ignored via state check */
+    };
   }, [fileUrl]);
 
   const handleBBox = useCallback((b: ScreenBBox) => setScreenBBox(b), []);
@@ -288,7 +366,7 @@ export function PartDimensionViewer({
           canvasW={canvasWidth}
           canvasH={canvasHeight}
           {...(maxLength != null ? { maxLength } : {})}
-          {...(maxWidth  != null ? { maxWidth  } : {})}
+          {...(maxWidth != null ? { maxWidth } : {})}
           {...(maxHeight != null ? { maxHeight } : {})}
         />
       )}

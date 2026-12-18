@@ -1,35 +1,62 @@
 import { computePressStrokeCost } from '../../../modules/bom-items/costing/sheet-metal/process/press-stroke-engine';
 import { SheetMetalLookupService } from '../../../modules/bom-items/costing/sheet-metal/lookup/sheet-metal-lookup.service';
 
-const rate = (over: Record<string, unknown> = {}) => ({
-  rate: 52.8, source: 'mhr_database' as const, machineClass: 'standard_press',
-  machineName: 'Standard Press - 3,000kN Press Force', commodityCode: null,
-  labourRate: 36.3, operators: 1, setupTimeHr: 0.5, ...over,
-}) as never;
+const rate = (over: Record<string, unknown> = {}) =>
+  ({
+    rate: 52.8,
+    source: 'mhr_database' as const,
+    machineClass: 'standard_press',
+    machineName: 'Standard Press - 3,000kN Press Force',
+    commodityCode: null,
+    labourRate: 36.3,
+    operators: 1,
+    setupTimeHr: 0.5,
+    ...over,
+  }) as never;
 
-const input = (over: Record<string, unknown> = {}) => ({
-  batchSize: 125000, partWeightKg: 0.024, pressRate: rate(),
-  pressCycleTimeS: 1.8, dlrPerHr: 36.3, qairPerHr: 47, ...over,
-}) as never;
+const input = (over: Record<string, unknown> = {}) =>
+  ({
+    batchSize: 125000,
+    partWeightKg: 0.024,
+    pressRate: rate(),
+    pressCycleTimeS: 1.8,
+    dlrPerHr: 36.3,
+    qairPerHr: 47,
+    ...over,
+  }) as never;
 
 describe('a press line uses the machine setup time on file', () => {
   it('takes the real 0.5 hr setup_time_hr, not zero', () => {
-    const r = computePressStrokeCost('Std Press', 'standard_press', input()) as never as
-      { processLines: Array<{ setupTimeMin?: number; setupCost: number }> };
+    const r = computePressStrokeCost('Std Press', 'standard_press', input()) as never as {
+      processLines: Array<{ setupTimeMin?: number; setupCost: number }>;
+    };
     expect(r.processLines[0]!.setupTimeMin).toBe(30);
     expect(r.processLines[0]!.setupCost).toBeGreaterThan(0);
   });
 
   it('ignores a zero from a missing operation-lookup row', () => {
-    const r = computePressStrokeCost('Std Press', 'standard_press', input({ setupMin: 0 })) as never as
-      { processLines: Array<{ setupTimeMin?: number }> };
+    const r = computePressStrokeCost(
+      'Std Press',
+      'standard_press',
+      input({ setupMin: 0 }),
+    ) as never as { processLines: Array<{ setupTimeMin?: number }> };
     expect(r.processLines[0]!.setupTimeMin).toBe(30);
     expect(r.processLines[0]!.setupTimeMin).not.toBe(0);
   });
 
   it('does not cost setup, and says so, when the machine has none and no lookup row exists', () => {
-    const r = computePressStrokeCost('Std Press', 'standard_press', input({ pressRate: rate({ setupTimeHr: null }) })) as never as
-      { processLines: Array<{ setupTimeMin?: number; setupTimeSource?: string; setupCost: number }>; warnings: string[] };
+    const r = computePressStrokeCost(
+      'Std Press',
+      'standard_press',
+      input({ pressRate: rate({ setupTimeHr: null }) }),
+    ) as never as {
+      processLines: Array<{
+        setupTimeMin?: number;
+        setupTimeSource?: string;
+        setupCost: number;
+      }>;
+      warnings: string[];
+    };
     expect(r.processLines[0]!.setupTimeMin).toBe(0);
     expect(r.processLines[0]!.setupTimeSource).toBe('none');
     expect(r.processLines[0]!.setupCost).toBe(0);
@@ -38,8 +65,13 @@ describe('a press line uses the machine setup time on file', () => {
 
   it('does not cost shearing setup either — no class constant stands in for missing data', () => {
     const r = computePressStrokeCost(
-      'Shearing', 'shear', input({ pressRate: rate({ setupTimeHr: null, machineClass: 'shear' }) })) as never as
-      { processLines: Array<{ setupTimeMin?: number; setupTimeSource?: string }>; warnings: string[] };
+      'Shearing',
+      'shear',
+      input({ pressRate: rate({ setupTimeHr: null, machineClass: 'shear' }) }),
+    ) as never as {
+      processLines: Array<{ setupTimeMin?: number; setupTimeSource?: string }>;
+      warnings: string[];
+    };
     expect(r.processLines[0]!.setupTimeMin).toBe(0);
     expect(r.processLines[0]!.setupTimeSource).toBe('none');
     expect(r.warnings.some((w) => w.includes('setup not costed'))).toBe(true);
@@ -47,21 +79,32 @@ describe('a press line uses the machine setup time on file', () => {
 
   it('uses a real operation-lookup row when the machine has none', () => {
     const r = computePressStrokeCost(
-      'Std Press', 'standard_press', input({ pressRate: rate({ setupTimeHr: null }), setupMin: 12 })) as never as
-      { processLines: Array<{ setupTimeMin?: number }> };
+      'Std Press',
+      'standard_press',
+      input({ pressRate: rate({ setupTimeHr: null }), setupMin: 12 }),
+    ) as never as { processLines: Array<{ setupTimeMin?: number }> };
     expect(r.processLines[0]!.setupTimeMin).toBe(12);
   });
 });
 
 describe('a missing operation-setup row is null, never zero minutes', () => {
   const svc = new SheetMetalLookupService({} as never);
-  const resolved = { minutes: new Map([['fiber_laser', 15]]), dataFound: new Set(['fiber_laser']) };
+  const resolved = {
+    minutes: new Map([['fiber_laser', 15]]),
+    dataFound: new Set(['fiber_laser']),
+  };
 
   it('reports a miss as null', () => {
-    expect(svc.resolveOpSetupMin(resolved, 'standard_press')).toEqual({ minutes: null, dataFound: false });
+    expect(svc.resolveOpSetupMin(resolved, 'standard_press')).toEqual({
+      minutes: null,
+      dataFound: false,
+    });
   });
 
   it('still returns a real hit', () => {
-    expect(svc.resolveOpSetupMin(resolved, 'fiber_laser')).toEqual({ minutes: 15, dataFound: true });
+    expect(svc.resolveOpSetupMin(resolved, 'fiber_laser')).toEqual({
+      minutes: 15,
+      dataFound: true,
+    });
   });
 });

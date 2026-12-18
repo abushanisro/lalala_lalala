@@ -1,4 +1,12 @@
-import { BadRequestException, Injectable, InternalServerErrorException, Logger, NotFoundException, ServiceUnavailableException, UnprocessableEntityException } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  InternalServerErrorException,
+  Logger,
+  NotFoundException,
+  ServiceUnavailableException,
+  UnprocessableEntityException,
+} from '@nestjs/common';
 
 import { DatabaseService } from '../../../common/database/database.service';
 import { DEFAULT_CAD_ENGINE_URL } from '../../../common/engine-urls';
@@ -40,29 +48,58 @@ export interface BlankModelView {
   fileName: string | null;
   comparedAt: string | null;
   comparison: BlankComparison | null;
-  faces: { asSupplied: number; allowance: number; cutFromSolid: number; notRead: number } | null;
+  faces: {
+    asSupplied: number;
+    allowance: number;
+    cutFromSolid: number;
+    notRead: number;
+  } | null;
 }
 
-const setting = (value: string | undefined, fallback: string): string => (value === undefined || value === '' ? fallback : value);
+const setting = (value: string | undefined, fallback: string): string =>
+  value === undefined || value === '' ? fallback : value;
 
-export function trustedComparison(comparison: BlankComparison | null): BlankComparison | null {
+export function trustedComparison(
+  comparison: BlankComparison | null,
+): BlankComparison | null {
   if (!comparison || !comparison.aligned) return comparison;
   const read = (v: unknown) => typeof v === 'number' && Number.isFinite(v) && v > 0;
-  if (read(comparison.source_volume_mm3) && read(comparison.target_volume_mm3)) return comparison;
-  return { ...comparison, aligned: false, misalignment: "The volume of the blank or of the part could not be read: each must be one closed solid." };
+  if (read(comparison.source_volume_mm3) && read(comparison.target_volume_mm3))
+    return comparison;
+  return {
+    ...comparison,
+    aligned: false,
+    misalignment:
+      'The volume of the blank or of the part could not be read: each must be one closed solid.',
+  };
 }
 
-const NONE: BlankModelView = { fileName: null, comparedAt: null, comparison: null, faces: null };
+const NONE: BlankModelView = {
+  fileName: null,
+  comparedAt: null,
+  comparison: null,
+  faces: null,
+};
 
-function view(row: { blank_model_name: string | null; blank_compared_at: string | null; blank_comparison: BlankComparison | null }): BlankModelView {
+function view(row: {
+  blank_model_name: string | null;
+  blank_compared_at: string | null;
+  blank_comparison: BlankComparison | null;
+}): BlankModelView {
   const comparison = trustedComparison(row.blank_comparison);
-  const count = (state: BlankFace['state']) => comparison?.faces?.filter((f) => f.state === state).length ?? 0;
+  const count = (state: BlankFace['state']) =>
+    comparison?.faces?.filter((f) => f.state === state).length ?? 0;
   return {
     fileName: row.blank_model_name,
     comparedAt: row.blank_compared_at,
     comparison,
     faces: comparison?.faces
-      ? { asSupplied: count('as_supplied'), allowance: count('allowance'), cutFromSolid: count('cut_from_solid'), notRead: count('not_read') }
+      ? {
+          asSupplied: count('as_supplied'),
+          allowance: count('allowance'),
+          cutFromSolid: count('cut_from_solid'),
+          notRead: count('not_read'),
+        }
       : null,
   };
 }
@@ -70,7 +107,10 @@ function view(row: { blank_model_name: string | null; blank_compared_at: string 
 @Injectable()
 export class BlankModelService {
   private readonly logger = new Logger(BlankModelService.name);
-  private readonly cadEngineUrl = setting(process.env.CAD_ENGINE_URL, DEFAULT_CAD_ENGINE_URL);
+  private readonly cadEngineUrl = setting(
+    process.env.CAD_ENGINE_URL,
+    DEFAULT_CAD_ENGINE_URL,
+  );
   private readonly cadEngineApiKey = setting(process.env.CAD_ENGINE_API_KEY, '');
 
   constructor(
@@ -85,25 +125,59 @@ export class BlankModelService {
     return row.blank_model_path ? view(row) : NONE;
   }
 
-  async attach(id: string, file: Express.Multer.File, userId: string, token: string): Promise<BlankModelView> {
+  async attach(
+    id: string,
+    file: Express.Multer.File,
+    userId: string,
+    token: string,
+  ): Promise<BlankModelView> {
     const item = await this.bomItems.findOne(id, userId, token);
     const partPath = item.fileStepPath;
-    if (!partPath) throw new BadRequestException("This part has no STEP model of its own yet. Upload the finished part's STEP file first: the blank is compared with it.");
+    if (!partPath)
+      throw new BadRequestException(
+        "This part has no STEP model of its own yet. Upload the finished part's STEP file first: the blank is compared with it.",
+      );
 
     const part = await this.download(partPath, "this part's 3D model");
-    const comparison = await this.compare(part, partPath.split('/').pop() ?? 'part.step', file.buffer, file.originalname);
+    const comparison = await this.compare(
+      part,
+      partPath.split('/').pop() ?? 'part.step',
+      file.buffer,
+      file.originalname,
+    );
 
     const projectId = await this.bomItems.getProjectIdForBOM(item.bomId, token);
     const previous = (await this.read(id, token)).blank_model_path;
     const stored = await this.files.uploadFile(
-      { fieldname: file.fieldname, originalname: file.originalname, encoding: '', mimetype: file.mimetype, size: file.size, buffer: file.buffer },
-      'blank', userId, projectId, id,
+      {
+        fieldname: file.fieldname,
+        originalname: file.originalname,
+        encoding: '',
+        mimetype: file.mimetype,
+        size: file.size,
+        buffer: file.buffer,
+      },
+      'blank',
+      userId,
+      projectId,
+      id,
     );
-    const row = { blank_model_path: stored.storagePath, blank_model_name: file.originalname, blank_comparison: comparison, blank_compared_at: new Date().toISOString() };
-    const { error } = await this.database.getUserClient(token).from('bom_items').update(row).eq('id', id);
+    const row = {
+      blank_model_path: stored.storagePath,
+      blank_model_name: file.originalname,
+      blank_comparison: comparison,
+      blank_compared_at: new Date().toISOString(),
+    };
+    const { error } = await this.database
+      .getUserClient(token)
+      .from('bom_items')
+      .update(row)
+      .eq('id', id);
     if (error) {
       await this.files.deleteFile(stored.storagePath).catch(() => undefined);
-      throw new InternalServerErrorException(`The blank model could not be kept with the part: ${error.message}`);
+      throw new InternalServerErrorException(
+        `The blank model could not be kept with the part: ${error.message}`,
+      );
     }
     if (previous && previous !== stored.storagePath) await this.discard(previous);
     return view(row);
@@ -112,16 +186,42 @@ export class BlankModelService {
   async remove(id: string, userId: string, token: string): Promise<void> {
     await this.bomItems.findOne(id, userId, token);
     const previous = (await this.read(id, token)).blank_model_path;
-    const { error } = await this.database.getUserClient(token).from('bom_items')
-      .update({ blank_model_path: null, blank_model_name: null, blank_comparison: null, blank_compared_at: null }).eq('id', id);
-    if (error) throw new InternalServerErrorException(`The blank model could not be removed from the part: ${error.message}`);
+    const { error } = await this.database
+      .getUserClient(token)
+      .from('bom_items')
+      .update({
+        blank_model_path: null,
+        blank_model_name: null,
+        blank_comparison: null,
+        blank_compared_at: null,
+      })
+      .eq('id', id);
+    if (error)
+      throw new InternalServerErrorException(
+        `The blank model could not be removed from the part: ${error.message}`,
+      );
     if (previous) await this.discard(previous);
   }
 
-  private async read(id: string, token: string): Promise<{ blank_model_path: string | null; blank_model_name: string | null; blank_comparison: BlankComparison | null; blank_compared_at: string | null }> {
-    const { data, error } = await this.database.getUserClient(token).from('bom_items')
-      .select('blank_model_path, blank_model_name, blank_comparison, blank_compared_at').eq('id', id).maybeSingle();
-    if (error) throw new InternalServerErrorException(`The part's blank could not be read: ${error.message}`);
+  private async read(
+    id: string,
+    token: string,
+  ): Promise<{
+    blank_model_path: string | null;
+    blank_model_name: string | null;
+    blank_comparison: BlankComparison | null;
+    blank_compared_at: string | null;
+  }> {
+    const { data, error } = await this.database
+      .getUserClient(token)
+      .from('bom_items')
+      .select('blank_model_path, blank_model_name, blank_comparison, blank_compared_at')
+      .eq('id', id)
+      .maybeSingle();
+    if (error)
+      throw new InternalServerErrorException(
+        `The part's blank could not be read: ${error.message}`,
+      );
     if (!data) throw new NotFoundException('BOM item not found');
     return data;
   }
@@ -131,41 +231,83 @@ export class BlankModelService {
     try {
       bytes = await this.files.download(path);
     } catch (err: unknown) {
-      this.logger.error(`could not read ${path} from storage: ${err instanceof Error ? err.message : String(err)}`);
-      throw new ServiceUnavailableException(`The file storage could not be reached to read ${what}. Try again in a moment.`);
+      this.logger.error(
+        `could not read ${path} from storage: ${err instanceof Error ? err.message : String(err)}`,
+      );
+      throw new ServiceUnavailableException(
+        `The file storage could not be reached to read ${what}. Try again in a moment.`,
+      );
     }
-    if (bytes === null) throw new NotFoundException(`${what.charAt(0).toUpperCase()}${what.slice(1)} is not in file storage. Upload the file again on the part.`);
+    if (bytes === null)
+      throw new NotFoundException(
+        `${what.charAt(0).toUpperCase()}${what.slice(1)} is not in file storage. Upload the file again on the part.`,
+      );
     return bytes;
   }
 
   private async discard(path: string): Promise<void> {
     await this.files.deleteFile(path).catch((err: unknown) => {
-      this.logger.warn(`a replaced blank model was not removed from storage (${path}): ${err instanceof Error ? err.message : String(err)}`);
+      this.logger.warn(
+        `a replaced blank model was not removed from storage (${path}): ${err instanceof Error ? err.message : String(err)}`,
+      );
     });
   }
 
-  private async compare(part: Buffer, partName: string, blank: Buffer, blankName: string): Promise<BlankComparison> {
+  private async compare(
+    part: Buffer,
+    partName: string,
+    blank: Buffer,
+    blankName: string,
+  ): Promise<BlankComparison> {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const FormData = require('form-data') as new () => { append(name: string, value: unknown, options?: unknown): void; getHeaders(): Record<string, string> };
+    const FormData = require('form-data') as new () => {
+      append(name: string, value: unknown, options?: unknown): void;
+      getHeaders(): Record<string, string>;
+    };
     const form = new FormData();
-    form.append('target', part, { filename: partName, contentType: 'application/octet-stream' });
-    form.append('source', blank, { filename: blankName, contentType: 'application/octet-stream' });
+    form.append('target', part, {
+      filename: partName,
+      contentType: 'application/octet-stream',
+    });
+    form.append('source', blank, {
+      filename: blankName,
+      contentType: 'application/octet-stream',
+    });
     try {
-      const response = await cadEngineHttp.post<BlankComparison>(`${this.cadEngineUrl}/analyze/near-net`, form, {
-        headers: { ...form.getHeaders(), ...(this.cadEngineApiKey && { 'X-API-Key': this.cadEngineApiKey }) },
-        timeout: ENGINE_TIMEOUT_MS,
-        maxContentLength: 150 * 1024 * 1024,
-      });
+      const response = await cadEngineHttp.post<BlankComparison>(
+        `${this.cadEngineUrl}/analyze/near-net`,
+        form,
+        {
+          headers: {
+            ...form.getHeaders(),
+            ...(this.cadEngineApiKey && { 'X-API-Key': this.cadEngineApiKey }),
+          },
+          timeout: ENGINE_TIMEOUT_MS,
+          maxContentLength: 150 * 1024 * 1024,
+        },
+      );
       return trustedComparison(response.data) as BlankComparison;
     } catch (e: unknown) {
-      const failure = e as { response?: { status?: number; data?: { detail?: unknown } }; message?: string };
+      const failure = e as {
+        response?: { status?: number; data?: { detail?: unknown } };
+        message?: string;
+      };
       const status = failure.response?.status;
-      const detail = typeof failure.response?.data?.detail === 'string' ? failure.response.data.detail : (failure.message ?? 'no answer');
+      const detail =
+        typeof failure.response?.data?.detail === 'string'
+          ? failure.response.data.detail
+          : (failure.message ?? 'no answer');
       if (!status || status === 429 || status >= 500) {
         this.logger.warn(`blank comparison not run: ${detail}`);
-        throw new ServiceUnavailableException(status === 429 ? detail : `The CAD engine did not answer, so the blank was not compared with the part (${detail}).`);
+        throw new ServiceUnavailableException(
+          status === 429
+            ? detail
+            : `The CAD engine did not answer, so the blank was not compared with the part (${detail}).`,
+        );
       }
-      throw new UnprocessableEntityException(`The blank could not be compared with the part: ${detail}`);
+      throw new UnprocessableEntityException(
+        `The blank could not be compared with the part: ${detail}`,
+      );
     }
   }
 }

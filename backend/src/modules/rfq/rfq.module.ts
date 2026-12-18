@@ -14,4 +14,4 @@ import { DatabaseModule } from '../../common/database/database.module';
   providers: [RfqService, RfqEmailService, RfqTrackingService],
   exports: [RfqService],
 })
-export class RfqModule { }
+export class RfqModule {}

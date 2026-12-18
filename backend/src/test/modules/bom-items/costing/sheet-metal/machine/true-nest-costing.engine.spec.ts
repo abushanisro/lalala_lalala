@@ -2,7 +2,9 @@ import { selectBestTrueNestCandidate } from '../../../../../../modules/bom-items
 
 import type { TrueNestCostingSelection } from '../../../../../../modules/bom-items/costing/sheet-metal/machine/true-nest-costing.engine';
 
-function expectSelection(result: TrueNestCostingSelection | null): TrueNestCostingSelection {
+function expectSelection(
+  result: TrueNestCostingSelection | null,
+): TrueNestCostingSelection {
   if (!result) throw new Error('expected a non-null selection');
   return result;
 }
@@ -12,8 +14,18 @@ describe('selectBestTrueNestCandidate — true-shape sheet selection (no rectang
 
   it('selects the smaller sheet when it has a lower gross weight/part, even with fewer raw placements', () => {
     const candidates = [
-      { sheetWidthMm: 1500, sheetLengthMm: 3000, partsPerSheet: 60, sheetWeightKg: 56.52 },
-      { sheetWidthMm: 2500, sheetLengthMm: 5000, partsPerSheet: 100, sheetWeightKg: 157.0 },
+      {
+        sheetWidthMm: 1500,
+        sheetLengthMm: 3000,
+        partsPerSheet: 60,
+        sheetWeightKg: 56.52,
+      },
+      {
+        sheetWidthMm: 2500,
+        sheetLengthMm: 5000,
+        partsPerSheet: 100,
+        sheetWeightKg: 157.0,
+      },
     ];
     const result = expectSelection(selectBestTrueNestCandidate(candidates, netWeightKg));
     expect(result.sheetWidthMm).toBe(1500);
@@ -23,8 +35,18 @@ describe('selectBestTrueNestCandidate — true-shape sheet selection (no rectang
 
   it('selects the larger sheet when IT has the lower gross weight/part (not always the smaller one)', () => {
     const candidates = [
-      { sheetWidthMm: 1500, sheetLengthMm: 3000, partsPerSheet: 24, sheetWeightKg: 56.52 },
-      { sheetWidthMm: 2500, sheetLengthMm: 5000, partsPerSheet: 77, sheetWeightKg: 157.0 },
+      {
+        sheetWidthMm: 1500,
+        sheetLengthMm: 3000,
+        partsPerSheet: 24,
+        sheetWeightKg: 56.52,
+      },
+      {
+        sheetWidthMm: 2500,
+        sheetLengthMm: 5000,
+        partsPerSheet: 77,
+        sheetWeightKg: 157.0,
+      },
     ];
     const result = expectSelection(selectBestTrueNestCandidate(candidates, netWeightKg));
     expect(result.sheetWidthMm).toBe(2500);
@@ -32,7 +54,14 @@ describe('selectBestTrueNestCandidate — true-shape sheet selection (no rectang
   });
 
   it('recomputes utilization from real mass, never trusts a passed-in area-based percentage', () => {
-    const candidates = [{ sheetWidthMm: 2500, sheetLengthMm: 5000, partsPerSheet: 70, sheetWeightKg: 157.0 }];
+    const candidates = [
+      {
+        sheetWidthMm: 2500,
+        sheetLengthMm: 5000,
+        partsPerSheet: 70,
+        sheetWeightKg: 157.0,
+      },
+    ];
     const result = expectSelection(selectBestTrueNestCandidate(candidates, 1.234));
     expect(result.utilisationPct).toBeCloseTo(55.0, 1);
   });
@@ -40,7 +69,12 @@ describe('selectBestTrueNestCandidate — true-shape sheet selection (no rectang
   it('skips candidates with zero/invalid partsPerSheet (part did not fit that sheet) rather than throwing', () => {
     const candidates = [
       { sheetWidthMm: 1000, sheetLengthMm: 2000, partsPerSheet: 0, sheetWeightKg: 25.12 },
-      { sheetWidthMm: 2500, sheetLengthMm: 5000, partsPerSheet: 77, sheetWeightKg: 157.0 },
+      {
+        sheetWidthMm: 2500,
+        sheetLengthMm: 5000,
+        partsPerSheet: 77,
+        sheetWeightKg: 157.0,
+      },
     ];
     const result = expectSelection(selectBestTrueNestCandidate(candidates, netWeightKg));
     expect(result.sheetWidthMm).toBe(2500);

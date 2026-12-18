@@ -1,5 +1,17 @@
 import { ApiProperty, ApiPropertyOptional, PartialType } from '@nestjs/swagger';
-import { IsString, IsOptional, IsEmail, IsEnum, IsArray, IsNumber, IsBoolean, IsUUID, IsUrl, MaxLength, ValidateIf } from 'class-validator';
+import {
+  IsString,
+  IsOptional,
+  IsEmail,
+  IsEnum,
+  IsArray,
+  IsNumber,
+  IsBoolean,
+  IsUUID,
+  IsUrl,
+  MaxLength,
+  ValidateIf,
+} from 'class-validator';
 import { Type, Transform } from 'class-transformer';
 
 const DOCUMENT_URL_OPTIONS = { protocols: ['http', 'https'], require_protocol: true };

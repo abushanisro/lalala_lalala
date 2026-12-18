@@ -5,10 +5,16 @@ import type { SelectedFeatureCard as Card } from '@/lib/features/selected-featur
 const CARD_PMI_LINES = 5;
 
 function fmtTime(sec: number): string {
-  return sec < 60 ? `${Math.round(sec)} s` : `${(sec / 60).toLocaleString('en-US', { maximumFractionDigits: 1 })} min`;
+  return sec < 60
+    ? `${Math.round(sec)} s`
+    : `${(sec / 60).toLocaleString('en-US', { maximumFractionDigits: 1 })} min`;
 }
 
-export function SelectedFeatureCard({ card, currencySymbol, action }: {
+export function SelectedFeatureCard({
+  card,
+  currencySymbol,
+  action,
+}: {
   card: Card;
   currencySymbol: string;
   action?: { label: string; title: string; onClick: () => void };
@@ -21,10 +27,13 @@ export function SelectedFeatureCard({ card, currencySymbol, action }: {
       <div className="px-2.5 pb-1.5 pt-2">
         <div className="flex items-center gap-2">
           <span className="truncate text-[12px] font-semibold">{card.title}</span>
-          {card.variant && <span className="shrink-0 text-[11px] text-white/60">· {card.variant}</span>}
+          {card.variant && (
+            <span className="shrink-0 text-[11px] text-white/60">· {card.variant}</span>
+          )}
         </div>
         <div className="mt-0.5 text-[11px] text-white/60">
-          {card.subtitle ?? `${card.count} ${card.count === 1 ? 'instance' : 'instances'} · ${card.faceCount} ${card.faceCount === 1 ? 'face' : 'faces'}`}
+          {card.subtitle ??
+            `${card.count} ${card.count === 1 ? 'instance' : 'instances'} · ${card.faceCount} ${card.faceCount === 1 ? 'face' : 'faces'}`}
         </div>
         {action && (
           <button
@@ -32,8 +41,13 @@ export function SelectedFeatureCard({ card, currencySymbol, action }: {
             data-testid="selected-feature-select-all"
             title={action.title}
             className="mt-1 rounded border border-white/25 px-1.5 py-0.5 text-[11px] font-medium text-white/90 hover:bg-white/15"
-            onPointerDown={(e) => { e.stopPropagation(); }}
-            onClick={(e) => { e.stopPropagation(); action.onClick(); }}
+            onPointerDown={(e) => {
+              e.stopPropagation();
+            }}
+            onClick={(e) => {
+              e.stopPropagation();
+              action.onClick();
+            }}
           >
             {action.label}
           </button>
@@ -45,7 +59,9 @@ export function SelectedFeatureCard({ card, currencySymbol, action }: {
           {card.facts.map((f) => (
             <div key={f.label} className="contents">
               <dt className="text-white/55">{f.label}</dt>
-              <dd className="text-right font-medium tabular-nums [overflow-wrap:anywhere]">{f.value}</dd>
+              <dd className="text-right font-medium tabular-nums [overflow-wrap:anywhere]">
+                {f.value}
+              </dd>
             </div>
           ))}
         </dl>
@@ -56,35 +72,58 @@ export function SelectedFeatureCard({ card, currencySymbol, action }: {
           {card.operations.length > 0 && (
             <div className="contents">
               <dt className="text-white/55">Operation</dt>
-              <dd className="truncate text-right font-medium">{card.operations.join(', ')}</dd>
+              <dd className="truncate text-right font-medium">
+                {card.operations.join(', ')}
+              </dd>
             </div>
           )}
           {card.cost && (
             <div className="contents">
               <dt className="text-white/55">Cutting</dt>
               <dd className="text-right font-medium tabular-nums">
-                {currencySymbol}{card.cost.cost.toFixed(2)} · {fmtTime(card.cost.timeSec)}
-                {card.cost.allInstances > card.count && <span className="font-normal text-white/55"> (all {card.cost.allInstances})</span>}
+                {currencySymbol}
+                {card.cost.cost.toFixed(2)} · {fmtTime(card.cost.timeSec)}
+                {card.cost.allInstances > card.count && (
+                  <span className="font-normal text-white/55">
+                    {' '}
+                    (all {card.cost.allInstances})
+                  </span>
+                )}
               </dd>
             </div>
           )}
         </dl>
       )}
 
-      {card.note && <div className="border-t border-white/10 px-2.5 py-1.5 text-[11px] leading-snug text-amber-200/90">{card.note}</div>}
+      {card.note && (
+        <div className="border-t border-white/10 px-2.5 py-1.5 text-[11px] leading-snug text-amber-200/90">
+          {card.note}
+        </div>
+      )}
 
       {card.pmi && card.pmi.lines.length > 0 && (
-        <div data-testid="selected-feature-pmi" className="border-t border-white/10 px-2.5 py-1.5 text-[11px]">
-          <div className="mb-0.5 text-[10px] uppercase tracking-wider text-white/45">PMI on these faces ({String(card.pmi.lines.length)})</div>
+        <div
+          data-testid="selected-feature-pmi"
+          className="border-t border-white/10 px-2.5 py-1.5 text-[11px]"
+        >
+          <div className="mb-0.5 text-[10px] uppercase tracking-wider text-white/45">
+            PMI on these faces ({String(card.pmi.lines.length)})
+          </div>
           <ul className="flex flex-col gap-0.5">
             {card.pmi.lines.slice(0, CARD_PMI_LINES).map((l) => (
               <li key={l.id} className="flex items-baseline justify-between gap-2">
                 <span className="font-medium [overflow-wrap:anywhere]">{l.text}</span>
-                <span className={`shrink-0 text-[10px] ${l.needsReview ? 'text-amber-200/90' : 'text-white/55'}`}>{l.state}</span>
+                <span
+                  className={`shrink-0 text-[10px] ${l.needsReview ? 'text-amber-200/90' : 'text-white/55'}`}
+                >
+                  {l.state}
+                </span>
               </li>
             ))}
             {card.pmi.lines.length > CARD_PMI_LINES && (
-              <li className="text-white/55">+{card.pmi.lines.length - CARD_PMI_LINES} more in the Selected tab</li>
+              <li className="text-white/55">
+                +{card.pmi.lines.length - CARD_PMI_LINES} more in the Selected tab
+              </li>
             )}
           </ul>
         </div>

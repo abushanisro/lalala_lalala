@@ -1,7 +1,12 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 
-import { escapeLikePattern, ilikeContains, orIlikeContains, quoteFilterValue } from './postgrest-filter';
+import {
+  escapeLikePattern,
+  ilikeContains,
+  orIlikeContains,
+  quoteFilterValue,
+} from './postgrest-filter';
 import { buildMaterialSearchOrClause } from '../../modules/raw-materials/raw-materials.service';
 
 function unquote(quoted: string): string {
@@ -28,7 +33,9 @@ describe('quoteFilterValue', () => {
 
 describe('ilikeContains / orIlikeContains', () => {
   it('keeps an injected filter inside the one quoted value', () => {
-    expect(orIlikeContains(['name', 'grade'], ',id.not.is.null')).toBe('name.ilike."%,id.not.is.null%",grade.ilike."%,id.not.is.null%"');
+    expect(orIlikeContains(['name', 'grade'], ',id.not.is.null')).toBe(
+      'name.ilike."%,id.not.is.null%",grade.ilike."%,id.not.is.null%"',
+    );
   });
 
   it('escapes LIKE wildcards in the text, keeps its own', () => {
@@ -90,13 +97,23 @@ function unquotedOrInterpolations(src: string): string[] {
 
 describe('every .or() filter quotes what it interpolates', () => {
   it('catches a raw interpolation (the scan works)', () => {
-    expect(unquotedOrInterpolations('q.or(`name.ilike.%${query.search}%,d.ilike.%${query.search}%`)')).toEqual(['query.search', 'query.search']);
-    expect(unquotedOrInterpolations('q.or(`a.eq.${quoteFilterValue(x)}`).or(orIlikeContains([\'a\'], y))')).toEqual([]);
+    expect(
+      unquotedOrInterpolations(
+        'q.or(`name.ilike.%${query.search}%,d.ilike.%${query.search}%`)',
+      ),
+    ).toEqual(['query.search', 'query.search']);
+    expect(
+      unquotedOrInterpolations(
+        "q.or(`a.eq.${quoteFilterValue(x)}`).or(orIlikeContains(['a'], y))",
+      ),
+    ).toEqual([]);
   });
 
   it('finds none in backend/src', () => {
     const offenders = sourceFiles(SRC).flatMap((file) =>
-      unquotedOrInterpolations(readFileSync(file, 'utf8')).map((expr) => `${relative(SRC, file)}: \${${expr}}`),
+      unquotedOrInterpolations(readFileSync(file, 'utf8')).map(
+        (expr) => `${relative(SRC, file)}: \${${expr}}`,
+      ),
     );
     expect(offenders).toEqual([]);
   });

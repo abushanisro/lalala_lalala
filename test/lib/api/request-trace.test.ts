@@ -55,13 +55,16 @@ describe('TraceManager span retention', () => {
     const manager = new TraceManager();
     const span = manager.startSpan('GET /x', {}, 'a'.repeat(32));
     expect(span.traceId).toBe('a'.repeat(32));
-    expect(manager.startSpan('GET /y').traceId).toBe(manager.getCurrentContext()?.traceId);
+    expect(manager.startSpan('GET /y').traceId).toBe(
+      manager.getCurrentContext()?.traceId,
+    );
   });
 
   it('keeps at most MAX_RETAINED_SPANS spans, dropping the oldest, so a long-lived tab does not grow without bound', () => {
     const manager = new TraceManager();
     const first = manager.startSpan('first');
-    for (let i = 0; i < MAX_RETAINED_SPANS + 50; i += 1) manager.startSpan(`request ${i}`);
+    for (let i = 0; i < MAX_RETAINED_SPANS + 50; i += 1)
+      manager.startSpan(`request ${i}`);
     expect(manager.getSpans()).toHaveLength(MAX_RETAINED_SPANS);
     expect(manager.getSpans().some((s) => s.spanId === first.spanId)).toBe(false);
     expect(manager.getSpans().at(-1)?.name).toBe(`request ${MAX_RETAINED_SPANS + 49}`);
@@ -69,11 +72,21 @@ describe('TraceManager span retention', () => {
 });
 
 describe('correlationIdInterceptor no longer overrides the request trace', () => {
-  const config = (headers: Record<string, string>): RequestConfig => ({ url: 'http://x/y', method: 'GET', headers, endpoint: '/y' });
+  const config = (headers: Record<string, string>): RequestConfig => ({
+    url: 'http://x/y',
+    method: 'GET',
+    headers,
+    endpoint: '/y',
+  });
 
   it('leaves traceparent and x-request-id as the request set them', () => {
     correlationManager.initialize({ sessionId: 'session-1' });
-    const out = correlationIdInterceptor(config({ traceparent: `00-${'b'.repeat(32)}-${SPAN_ID}-00`, 'x-request-id': 'req-1' }));
+    const out = correlationIdInterceptor(
+      config({
+        traceparent: `00-${'b'.repeat(32)}-${SPAN_ID}-00`,
+        'x-request-id': 'req-1',
+      }),
+    );
     expect(out.headers.traceparent).toBe(`00-${'b'.repeat(32)}-${SPAN_ID}-00`);
     expect(out.headers['x-request-id']).toBe('req-1');
   });

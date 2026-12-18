@@ -1,9 +1,14 @@
-import { computeCutToLengthCost, CutToLengthEngine, type CutToLengthInput } from '../../../../../../modules/bom-items/costing/sheet-metal/process/cut-to-length-engine';
+import {
+  computeCutToLengthCost,
+  CutToLengthEngine,
+  type CutToLengthInput,
+} from '../../../../../../modules/bom-items/costing/sheet-metal/process/cut-to-length-engine';
 import type { MHRRateInput } from '../../../../../../modules/bom-items/costing/shared/core/cost-engine';
 
 function baseInput(overrides: Partial<CutToLengthInput> = {}): CutToLengthInput {
   return {
-    batchSize: 10, yieldPct: 0.98,
+    batchSize: 10,
+    yieldPct: 0.98,
     netWeightKg: 5,
     ...overrides,
   };
@@ -49,25 +54,40 @@ describe('computeCutToLengthCost — real per-machine linear formula', () => {
   });
 
   it('stays honestly $0/0-min (no guess) when no capable machine was selected at all', () => {
-    const result = computeCutToLengthCost(baseInput({ ctlRate: undefined, netWeightKg: 5 }));
+    const result = computeCutToLengthCost(
+      baseInput({ ctlRate: undefined, netWeightKg: 5 }),
+    );
     expect(result.cuttingMin).toBe(0);
-    expect(result.warnings.some((w) => w.includes('no capable machine on file'))).toBe(true);
+    expect(result.warnings.some((w) => w.includes('no capable machine on file'))).toBe(
+      true,
+    );
   });
 
   it('stays honestly $0/0-min (no guess) when no real part weight was resolved', () => {
     const result = computeCutToLengthCost(baseInput({ ctlRate, netWeightKg: 0 }));
     expect(result.cuttingMin).toBe(0);
-    expect(result.warnings.some((w) => w.includes('no real part weight resolved'))).toBe(true);
+    expect(result.warnings.some((w) => w.includes('no real part weight resolved'))).toBe(
+      true,
+    );
   });
 
   it('stays honestly $0/0-min (no guess) when the selected machine has no real cut-to-length formula on file', () => {
     const rateNoFormula: MHRRateInput = {
-      rate: 45, source: 'mhr_database', machineClass: 'cut_to_length',
-      machineName: 'Some Other CTL', commodityCode: null,
+      rate: 45,
+      source: 'mhr_database',
+      machineClass: 'cut_to_length',
+      machineName: 'Some Other CTL',
+      commodityCode: null,
     };
-    const result = computeCutToLengthCost(baseInput({ ctlRate: rateNoFormula, netWeightKg: 5 }));
+    const result = computeCutToLengthCost(
+      baseInput({ ctlRate: rateNoFormula, netWeightKg: 5 }),
+    );
     expect(result.cuttingMin).toBe(0);
-    expect(result.warnings.some((w) => w.includes('no real cut-to-length cycle formula on file'))).toBe(true);
+    expect(
+      result.warnings.some((w) =>
+        w.includes('no real cut-to-length cycle formula on file'),
+      ),
+    ).toBe(true);
   });
 });
 
@@ -80,9 +100,14 @@ describe('computeCutToLengthCost — real per-machine setup time', () => {
 
   it('does not cost setup, and says so, when no real setup time resolved', () => {
     const rateNoSetup: MHRRateInput = {
-      rate: 45, source: 'mhr_database', machineClass: 'cut_to_length',
-      machineName: 'Some Other CTL', commodityCode: null,
-      cutToLengthCycleConstS: -3.69, cutToLengthCycleMassCoeffSPerKg: 0.98, cutToLengthCutSpeedS: 25,
+      rate: 45,
+      source: 'mhr_database',
+      machineClass: 'cut_to_length',
+      machineName: 'Some Other CTL',
+      commodityCode: null,
+      cutToLengthCycleConstS: -3.69,
+      cutToLengthCycleMassCoeffSPerKg: 0.98,
+      cutToLengthCutSpeedS: 25,
     };
     const result = computeCutToLengthCost(baseInput({ ctlRate: rateNoSetup }));
     expect(result.processLines[0]!.setupTimeMin).toBe(0);

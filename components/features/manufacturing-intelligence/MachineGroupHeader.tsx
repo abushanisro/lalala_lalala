@@ -2,7 +2,17 @@
 
 import { Fragment, type ReactNode } from 'react';
 
-export function MachineGroupHeader({ label, machineName, operations, time, setups, cost, share, open, onToggle }: {
+export function MachineGroupHeader({
+  label,
+  machineName,
+  operations,
+  time,
+  setups,
+  cost,
+  share,
+  open,
+  onToggle,
+}: {
   label?: ReactNode;
   machineName?: string;
   operations: number;
@@ -16,7 +26,12 @@ export function MachineGroupHeader({ label, machineName, operations, time, setup
   const named = label !== undefined;
   const marker = <span aria-hidden>{open ? '▾' : '▸'}</span>;
   const facts: { key: string; text: string }[] = [
-    { key: 'operations', text: named ? `${operations.toString()} operations` : `All ${operations.toString()} operations` },
+    {
+      key: 'operations',
+      text: named
+        ? `${operations.toString()} operations`
+        : `All ${operations.toString()} operations`,
+    },
     ...(time ? [{ key: 'time', text: time }] : []),
     ...(setups ? [{ key: 'setups', text: setups }] : []),
   ];
@@ -33,12 +48,19 @@ export function MachineGroupHeader({ label, machineName, operations, time, setup
   );
   const sum = (
     <span className="shrink-0 pr-2 text-right">
-      <span className={`tabular-nums text-foreground ${named ? 'text-sm font-medium' : 'text-xs font-medium'}`}>{cost}</span>
+      <span
+        className={`tabular-nums text-foreground ${named ? 'text-sm font-medium' : 'text-xs font-medium'}`}
+      >
+        {cost}
+      </span>
       <span className="ml-2 text-xs tabular-nums text-muted-foreground">{share}%</span>
     </span>
   );
   return (
-    <div className="flex items-stretch border-b border-border/20 bg-muted/30" data-testid={named ? 'machine-group' : 'machine-group-together'}>
+    <div
+      className="flex items-stretch border-b border-border/20 bg-muted/30"
+      data-testid={named ? 'machine-group' : 'machine-group-together'}
+    >
       <button
         type="button"
         aria-expanded={open}
@@ -48,16 +70,26 @@ export function MachineGroupHeader({ label, machineName, operations, time, setup
         {named ? (
           <>
             <span className="flex items-baseline justify-between">
-              <span className="min-w-0 flex-1 pl-[26px] pr-2 text-sm font-medium text-foreground">{marker} {label}</span>
+              <span className="min-w-0 flex-1 pl-[26px] pr-2 text-sm font-medium text-foreground">
+                {marker} {label}
+              </span>
               {sum}
             </span>
             {machineName && (
-              <span className="mt-0.5 block break-words pl-[26px] pr-2 text-xs text-muted-foreground" data-testid="machine-group-name">{machineName}</span>
+              <span
+                className="mt-0.5 block break-words pl-[26px] pr-2 text-xs text-muted-foreground"
+                data-testid="machine-group-name"
+              >
+                {machineName}
+              </span>
             )}
             {said}
           </>
         ) : (
-          <>{said}{sum}</>
+          <>
+            {said}
+            {sum}
+          </>
         )}
       </button>
       <div aria-hidden className="w-[54px] shrink-0" />

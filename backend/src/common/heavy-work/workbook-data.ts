@@ -17,7 +17,12 @@ export function workbookToData(workbook: ExcelJS.Workbook): SheetData[] {
     const rows: RowData[] = [];
     for (let number = 1; number <= sheet.rowCount; number++) {
       const row = sheet.findRow(number);
-      if (row) rows.push({ number, cellCount: row.cellCount, values: row.values as ExcelJS.CellValue[] });
+      if (row)
+        rows.push({
+          number,
+          cellCount: row.cellCount,
+          values: row.values as ExcelJS.CellValue[],
+        });
     }
     return { name: sheet.name, state: sheet.state, rows };
   });

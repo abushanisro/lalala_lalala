@@ -1,11 +1,20 @@
 import { config as appConfig } from '../config';
 import { apiConfig } from './config';
 import { fromProblemDetails, isProblemContentType } from './problem-details';
-import { SESSION_IDLE_TIMEOUT_CODE, SESSION_IDLE_TIMEOUT_EVENT, isSessionIdleBody } from '../auth/session-idle/policy';
+import {
+  SESSION_IDLE_TIMEOUT_CODE,
+  SESSION_IDLE_TIMEOUT_EVENT,
+  isSessionIdleBody,
+} from '../auth/session-idle/policy';
 
 import { CircuitBreaker, CircuitBreakerError } from './circuit-breaker';
 import { requestMetrics } from './request-metrics';
-import { traceManager, createRequestTrace, requestTraceHeaders, generateSpanId } from './distributed-tracing';
+import {
+  traceManager,
+  createRequestTrace,
+  requestTraceHeaders,
+  generateSpanId,
+} from './distributed-tracing';
 import type { Span } from './distributed-tracing';
 import { idempotencyManager, createIdempotencyMiddleware } from './idempotency';
 import type { IdempotencyOptions } from './idempotency';
@@ -48,7 +57,9 @@ export type ApiResponse<T> = {
   };
 };
 
-export type RequestInterceptor = (config: RequestConfig) => RequestConfig | Promise<RequestConfig>;
+export type RequestInterceptor = (
+  config: RequestConfig,
+) => RequestConfig | Promise<RequestConfig>;
 export type ResponseInterceptor = (response: any) => any | Promise<any>;
 
 export type RequestConfig = {
@@ -100,18 +111,24 @@ class ApiClient {
     }
 
     traceManager.addSpanListener((span) => {
-      logger.debug(span.name, {
-        duration: `${span.duration}ms`,
-        traceId: span.traceId,
-        spanId: span.spanId,
-        status: span.status,
-      }, 'Trace');
+      logger.debug(
+        span.name,
+        {
+          duration: `${span.duration}ms`,
+          traceId: span.traceId,
+          spanId: span.spanId,
+          status: span.status,
+        },
+        'Trace',
+      );
     });
   }
 
   private async initializeHealthCheck(): Promise<void> {
     try {
-      const result = await healthCheckManager.performHealthCheck(apiConfig.endpoints.gateway);
+      const result = await healthCheckManager.performHealthCheck(
+        apiConfig.endpoints.gateway,
+      );
       envValidator.setApiReachable(result.status !== ServiceStatus.UNHEALTHY);
     } catch (error) {
       envValidator.setApiReachable(false);
@@ -166,7 +183,10 @@ class ApiClient {
       return endpointTimeout;
     }
 
-    if (appConfig.api.adaptiveTimeouts.enabled && appConfig.api.adaptiveTimeouts.useHistoricalData) {
+    if (
+      appConfig.api.adaptiveTimeouts.enabled &&
+      appConfig.api.adaptiveTimeouts.useHistoricalData
+    ) {
       const recommendedTimeout = requestMetrics.getRecommendedTimeout(
         endpoint,
         method,
@@ -217,7 +237,10 @@ class ApiClient {
     return false;
   }
 
-  private getBackoffDelay(attemptNumber: number, priority: RequestOptions['priority'] = 'normal'): number {
+  private getBackoffDelay(
+    attemptNumber: number,
+    priority: RequestOptions['priority'] = 'normal',
+  ): number {
     let baseDelay = appConfig.api.retryDelay;
 
     if (priority === 'high') {
@@ -233,20 +256,26 @@ class ApiClient {
     return Math.min(delay, appConfig.api.maxRetryDelay);
   }
 
-  private getEnhancedErrorMessage(errorCode: string | null, originalMessage: string): string {
+  private getEnhancedErrorMessage(
+    errorCode: string | null,
+    originalMessage: string,
+  ): string {
     const errorMap: Record<string, string> = {
-      'NETWORK_ERROR': 'Network connection failed. Please check your internet connection and try again.',
-      'BACKEND_UNREACHABLE': 'Service temporarily unavailable. Please try again in a moment.',
-      'CIRCUIT_BREAKER_OPEN': 'Service experiencing high load. Please wait a moment before trying again.',
-      'AUTH_FAILED': 'Authentication failed. Please sign in again.',
-      'AUTH_INITIALIZING': 'Authentication in progress. Please wait a moment.',
-      'TIMEOUT_ERROR': 'Request timed out. The operation is taking longer than expected.',
-      'RATE_LIMITED': 'Too many requests. Please wait before trying again.',
-      'FORBIDDEN': 'Access denied. You do not have permission to perform this action.',
-      'NOT_FOUND': 'Requested resource not found.',
-      'VALIDATION_ERROR': 'Invalid request data. Please check your input.',
-      'SERVER_ERROR': 'Internal server error. Please try again later.',
-      'SERVICE_UNAVAILABLE': 'Service temporarily unavailable. Please try again later.'
+      NETWORK_ERROR:
+        'Network connection failed. Please check your internet connection and try again.',
+      BACKEND_UNREACHABLE:
+        'Service temporarily unavailable. Please try again in a moment.',
+      CIRCUIT_BREAKER_OPEN:
+        'Service experiencing high load. Please wait a moment before trying again.',
+      AUTH_FAILED: 'Authentication failed. Please sign in again.',
+      AUTH_INITIALIZING: 'Authentication in progress. Please wait a moment.',
+      TIMEOUT_ERROR: 'Request timed out. The operation is taking longer than expected.',
+      RATE_LIMITED: 'Too many requests. Please wait before trying again.',
+      FORBIDDEN: 'Access denied. You do not have permission to perform this action.',
+      NOT_FOUND: 'Requested resource not found.',
+      VALIDATION_ERROR: 'Invalid request data. Please check your input.',
+      SERVER_ERROR: 'Internal server error. Please try again later.',
+      SERVICE_UNAVAILABLE: 'Service temporarily unavailable. Please try again later.',
     };
 
     return errorMap[errorCode || ''] || originalMessage || 'An unexpected error occurred';
@@ -278,7 +307,6 @@ class ApiClient {
   ): Promise<T | null> {
     return this.executeRequest(endpoint, options);
   }
-
 
   private async executeRequest<T>(
     endpoint: string,
@@ -317,8 +345,16 @@ class ApiClient {
 
     let idempotencyHeaders: Record<string, string> = {};
     if (idempotencyManager.shouldUseIdempotency(method, idempotency)) {
-      const { headers: idemHeaders, shouldProceed, cachedResponse } =
-        await this.idempotencyMiddleware.beforeRequest(endpoint, method, body, idempotency);
+      const {
+        headers: idemHeaders,
+        shouldProceed,
+        cachedResponse,
+      } = await this.idempotencyMiddleware.beforeRequest(
+        endpoint,
+        method,
+        body,
+        idempotency,
+      );
 
       idempotencyHeaders = idemHeaders;
 
@@ -360,12 +396,16 @@ class ApiClient {
 
       let traceSpan: Span | null = null;
       if (tracing) {
-        traceSpan = traceManager.startSpan(`${method} ${endpoint}`, {
-          'http.method': method,
-          'http.url': url,
-          'http.target': endpoint,
-          'http.retry_count': attemptNumber - 1,
-        }, requestTrace.traceId);
+        traceSpan = traceManager.startSpan(
+          `${method} ${endpoint}`,
+          {
+            'http.method': method,
+            'http.url': url,
+            'http.target': endpoint,
+            'http.retry_count': attemptNumber - 1,
+          },
+          requestTrace.traceId,
+        );
       }
 
       if (body && !headers['Content-Type']) {
@@ -373,7 +413,10 @@ class ApiClient {
       }
 
       if (tracing) {
-        Object.assign(headers, requestTraceHeaders(requestTrace, traceSpan?.spanId ?? generateSpanId()));
+        Object.assign(
+          headers,
+          requestTraceHeaders(requestTrace, traceSpan?.spanId ?? generateSpanId()),
+        );
       }
 
       Object.assign(headers, idempotencyHeaders);
@@ -385,7 +428,7 @@ class ApiClient {
 
       const abortController = new AbortController();
       const timeoutId = setTimeout(() => {
-        abortController.abort(new Error(`Request timeout after ${timeout}ms`))
+        abortController.abort(new Error(`Request timeout after ${timeout}ms`));
       }, timeout);
 
       if (customSignal) {
@@ -403,7 +446,6 @@ class ApiClient {
         requestInit.body = JSON.stringify(requestConfig.body);
       }
 
-
       try {
         const startTime = Date.now();
 
@@ -418,7 +460,6 @@ class ApiClient {
         const responseTime = Date.now() - startTime;
         clearTimeout(timeoutId);
 
-
         let data: ApiResponse<T>;
         const contentType = response.headers.get('content-type');
 
@@ -426,11 +467,16 @@ class ApiClient {
         try {
           responseText = await response.text();
         } catch (textError) {
-          throw new Error(`Failed to read response: ${textError instanceof Error ? textError.message : 'Unknown error'}`);
+          throw new Error(
+            `Failed to read response: ${textError instanceof Error ? textError.message : 'Unknown error'}`,
+          );
         }
-        
+
         try {
-          if (response.status === 201 && (!responseText || responseText.trim().length === 0)) {
+          if (
+            response.status === 201 &&
+            (!responseText || responseText.trim().length === 0)
+          ) {
             data = {
               success: true,
               data: { message: 'Operation completed successfully' } as any,
@@ -438,7 +484,11 @@ class ApiClient {
             };
           } else if (isProblemContentType(contentType) && responseText.trim()) {
             data = fromProblemDetails(JSON.parse(responseText));
-          } else if (contentType && contentType.includes('application/json') && responseText.trim()) {
+          } else if (
+            contentType &&
+            contentType.includes('application/json') &&
+            responseText.trim()
+          ) {
             data = JSON.parse(responseText);
           } else if (responseText.trim()) {
             data = {
@@ -449,7 +499,9 @@ class ApiClient {
           } else {
             data = {
               success: response.ok,
-              data: response.ok ? { message: 'Operation completed successfully' } : null as any,
+              data: response.ok
+                ? { message: 'Operation completed successfully' }
+                : (null as any),
               metadata: { timestamp: new Date().toISOString() },
             };
           }
@@ -463,8 +515,8 @@ class ApiClient {
                 contentType,
                 status: response.status,
                 statusText: response.statusText,
-                responsePreview: responseText.substring(0, 200)
-              }
+                responsePreview: responseText.substring(0, 200),
+              },
             },
             metadata: { timestamp: new Date().toISOString() },
           };
@@ -478,7 +530,8 @@ class ApiClient {
         if (!response.ok) {
           if (response.status === 401 && isSessionIdleBody(data)) {
             tracker.recordError(401, SESSION_IDLE_TIMEOUT_CODE);
-            if (typeof window !== 'undefined') window.dispatchEvent(new Event(SESSION_IDLE_TIMEOUT_EVENT));
+            if (typeof window !== 'undefined')
+              window.dispatchEvent(new Event(SESSION_IDLE_TIMEOUT_EVENT));
             if (silent) return null;
             throw new ApiError(
               'Your session ended after 30 minutes of inactivity. Please sign in again.',
@@ -496,11 +549,10 @@ class ApiClient {
               'Authentication required. Please log in.',
               401,
               'UNAUTHORIZED',
-              { needsAuth: true }
+              { needsAuth: true },
             );
           }
           tracker.recordError(response.status, data.error?.code || 'HTTP_ERROR');
-
 
           if (silent) {
             return null;
@@ -561,7 +613,10 @@ class ApiClient {
 
         tracker.recordSuccess(response.status);
 
-        if (!appReadiness.isReady() && appReadiness.getState() === AppReadinessState.AUTH_INITIALIZING) {
+        if (
+          !appReadiness.isReady() &&
+          appReadiness.getState() === AppReadinessState.AUTH_INITIALIZING
+        ) {
           appReadiness.setAuthValidated();
         }
 
@@ -580,12 +635,16 @@ class ApiClient {
           );
         }
 
-        logger.debug(`${method} ${endpoint}`, {
-          status: response.status,
-          responseTime: `${responseTime}ms`,
-          attempt: attemptNumber,
-          timeout: `${timeout}ms`,
-        }, 'API');
+        logger.debug(
+          `${method} ${endpoint}`,
+          {
+            status: response.status,
+            responseTime: `${responseTime}ms`,
+            attempt: attemptNumber,
+            timeout: `${timeout}ms`,
+          },
+          'API',
+        );
 
         return responseData.data as T;
       } catch (error) {
@@ -617,14 +676,18 @@ class ApiClient {
 
           if (this.shouldRetry(error, attemptNumber, retry, priority)) {
             const backoffMs = this.getBackoffDelay(attemptNumber, priority);
-            logger.warn('Request timeout, retrying', {
-              method,
-              endpoint,
-              backoffMs,
-              attempt: attemptNumber,
-              maxAttempts: appConfig.api.retryAttempts,
-              timeout: `${timeout}ms`,
-            }, 'API');
+            logger.warn(
+              'Request timeout, retrying',
+              {
+                method,
+                endpoint,
+                backoffMs,
+                attempt: attemptNumber,
+                maxAttempts: appConfig.api.retryAttempts,
+                timeout: `${timeout}ms`,
+              },
+              'API',
+            );
             tracker.incrementRetry();
             await this.sleep(backoffMs);
             return executeRequest(attemptNumber + 1);
@@ -658,17 +721,29 @@ class ApiClient {
               'error.message': String(error.message || 'Unknown error'),
               'http.status_code': error.statusCode,
             });
-            traceManager.endSpan(traceSpan.spanId, 'error', String(error.message || 'Unknown error'));
+            traceManager.endSpan(
+              traceSpan.spanId,
+              'error',
+              String(error.message || 'Unknown error'),
+            );
           }
 
           if (error.statusCode === 429 && rateLimitAware) {
-            const backoffMs = this.rateLimitMiddleware.handle429(endpoint, new Headers(), attemptNumber);
+            const backoffMs = this.rateLimitMiddleware.handle429(
+              endpoint,
+              new Headers(),
+              attemptNumber,
+            );
             if (this.shouldRetry(error, attemptNumber, retry, priority)) {
-              logger.warn('Rate limited, retrying', {
-                endpoint,
-                backoffMs,
-                attempt: attemptNumber,
-              }, 'API');
+              logger.warn(
+                'Rate limited, retrying',
+                {
+                  endpoint,
+                  backoffMs,
+                  attempt: attemptNumber,
+                },
+                'API',
+              );
               tracker.incrementRetry();
               await this.sleep(backoffMs);
               return executeRequest(attemptNumber + 1);
@@ -677,12 +752,16 @@ class ApiClient {
 
           if (this.shouldRetry(error, attemptNumber, retry, priority)) {
             const backoffMs = this.getBackoffDelay(attemptNumber, priority);
-            logger.warn('Request failed, retrying', {
-              statusCode: error.statusCode,
-              backoffMs,
-              attempt: attemptNumber,
-              maxAttempts: appConfig.api.retryAttempts,
-            }, 'API');
+            logger.warn(
+              'Request failed, retrying',
+              {
+                statusCode: error.statusCode,
+                backoffMs,
+                attempt: attemptNumber,
+                maxAttempts: appConfig.api.retryAttempts,
+              },
+              'API',
+            );
             tracker.incrementRetry();
             await this.sleep(backoffMs);
             return executeRequest(attemptNumber + 1);
@@ -701,16 +780,18 @@ class ApiClient {
           if (String(error.message || '').includes('Failed to fetch')) {
             const readinessState = appReadiness.getState();
             const isLocalhost = url.includes('localhost') || url.includes('127.0.0.1');
-            const authConfirmed = readinessState === 'AUTH_READY'
-              || readinessState === 'BACKEND_READY'
-              || readinessState === 'READY';
+            const authConfirmed =
+              readinessState === 'AUTH_READY' ||
+              readinessState === 'BACKEND_READY' ||
+              readinessState === 'READY';
 
             if (readinessState === 'BOOTING' || readinessState === 'AUTH_INITIALIZING') {
               errorCode = 'AUTH_INITIALIZING';
               errorMessage = 'Request made during auth initialization. Please wait...';
             } else if (authConfirmed && isLocalhost) {
               errorCode = 'BACKEND_UNREACHABLE';
-              errorMessage = 'Connection failed - check if backend server is running and accessible.';
+              errorMessage =
+                'Connection failed - check if backend server is running and accessible.';
             } else if (authConfirmed) {
               errorCode = 'NETWORK_ERROR';
               errorMessage = `Network error - please check your connection to ${url}`;
@@ -718,7 +799,10 @@ class ApiClient {
               errorCode = 'AUTH_EXPIRED';
               errorMessage = 'Session expired. Please sign in again.';
             }
-          } else if (String(error.message || '').includes('aborted') || String(error.message || '').includes('cancelled')) {
+          } else if (
+            String(error.message || '').includes('aborted') ||
+            String(error.message || '').includes('cancelled')
+          ) {
             errorCode = 'REQUEST_ABORTED_OR_BLOCKED';
             errorMessage = 'Request was aborted or blocked';
           } else if (String(error.message || '').includes('timeout')) {
@@ -739,23 +823,38 @@ class ApiClient {
             traceManager.endSpan(traceSpan.spanId, 'error', errorMessage);
           }
 
-          if ((errorCode === 'NETWORK_ERROR' || errorCode === 'AUTH_INITIALIZING' || errorCode === 'BACKEND_UNREACHABLE')
-            && this.shouldRetry(error, attemptNumber, retry, priority)) {
+          if (
+            (errorCode === 'NETWORK_ERROR' ||
+              errorCode === 'AUTH_INITIALIZING' ||
+              errorCode === 'BACKEND_UNREACHABLE') &&
+            this.shouldRetry(error, attemptNumber, retry, priority)
+          ) {
             const backoffMs = this.getBackoffDelay(attemptNumber, priority);
-            logger.warn('Network error, retrying', {
-              backoffMs,
-              attempt: attemptNumber,
-              maxAttempts: appConfig.api.retryAttempts,
-            }, 'API');
+            logger.warn(
+              'Network error, retrying',
+              {
+                backoffMs,
+                attempt: attemptNumber,
+                maxAttempts: appConfig.api.retryAttempts,
+              },
+              'API',
+            );
             tracker.incrementRetry();
             await this.sleep(backoffMs);
             return executeRequest(attemptNumber + 1);
           }
 
           if (silent) return null;
-          
-          const enhancedErrorMessage = this.getEnhancedErrorMessage(errorCode, errorMessage);
-          throw new ApiError(enhancedErrorMessage, 0, String(errorCode || 'UNKNOWN_ERROR'));
+
+          const enhancedErrorMessage = this.getEnhancedErrorMessage(
+            errorCode,
+            errorMessage,
+          );
+          throw new ApiError(
+            enhancedErrorMessage,
+            0,
+            String(errorCode || 'UNKNOWN_ERROR'),
+          );
         }
 
         if (silent) {
@@ -780,7 +879,8 @@ class ApiClient {
       }
     };
 
-    const shouldBypassCircuitBreaker = bypassCircuitBreaker ||
+    const shouldBypassCircuitBreaker =
+      bypassCircuitBreaker ||
       !appConfig.api.circuitBreaker.enabled ||
       this.shouldBypassForAuth(endpoint);
 
@@ -791,7 +891,7 @@ class ApiClient {
     if (method === 'GET') {
       const cacheKey = this.getCacheKey(endpoint, options);
       this.pendingRequests.set(cacheKey, requestPromise);
-      
+
       const safetyTtlMs = this.getTimeout(endpoint, method, options.timeout) + 5000;
       const safetyTtlTimer = setTimeout(() => {
         this.pendingRequests.delete(cacheKey);
@@ -807,7 +907,9 @@ class ApiClient {
 
     if (method !== 'GET') {
       requestPromise
-        .finally(() => { this.pendingRequests.clear(); })
+        .finally(() => {
+          this.pendingRequests.clear();
+        })
         .catch(() => {});
     }
 
@@ -833,62 +935,145 @@ class ApiClient {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   get<T = any>(endpoint: string): Promise<T>;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  get<T = any>(endpoint: string, options: Omit<RequestOptions, 'method' | 'body'> & { silent: true }): Promise<T | null>;
+  get<T = any>(
+    endpoint: string,
+    options: Omit<RequestOptions, 'method' | 'body'> & { silent: true },
+  ): Promise<T | null>;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  get<T = any>(endpoint: string, options?: Omit<RequestOptions, 'method' | 'body'> & { silent?: false }): Promise<T>;
+  get<T = any>(
+    endpoint: string,
+    options?: Omit<RequestOptions, 'method' | 'body'> & { silent?: false },
+  ): Promise<T>;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  get<T = any>(endpoint: string, options?: Omit<RequestOptions, 'method' | 'body'>): Promise<T> {
+  get<T = any>(
+    endpoint: string,
+    options?: Omit<RequestOptions, 'method' | 'body'>,
+  ): Promise<T> {
     return this.request<T>(endpoint, { ...(options || {}), method: 'GET' }) as Promise<T>;
   }
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   post<T = any>(endpoint: string, body?: any): Promise<T>;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  post<T = any>(endpoint: string, body: any, options: Omit<RequestOptions, 'method'> & { silent: true }): Promise<T | null>;
+  post<T = any>(
+    endpoint: string,
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    body: any,
+    options: Omit<RequestOptions, 'method'> & { silent: true },
+  ): Promise<T | null>;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  post<T = any>(endpoint: string, body?: any, options?: Omit<RequestOptions, 'method'> & { silent?: false }): Promise<T>;
+  post<T = any>(
+    endpoint: string,
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    body?: any,
+    options?: Omit<RequestOptions, 'method'> & { silent?: false },
+  ): Promise<T>;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  post<T = any>(endpoint: string, body?: any, options?: Omit<RequestOptions, 'method'>): Promise<T> {
-    return this.request<T>(endpoint, { ...(options || {}), method: 'POST', body }) as Promise<T>;
+  post<T = any>(
+    endpoint: string,
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    body?: any,
+    options?: Omit<RequestOptions, 'method'>,
+  ): Promise<T> {
+    return this.request<T>(endpoint, {
+      ...(options || {}),
+      method: 'POST',
+      body,
+    }) as Promise<T>;
   }
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   put<T = any>(endpoint: string, body?: any): Promise<T>;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  put<T = any>(endpoint: string, body: any, options: Omit<RequestOptions, 'method'> & { silent: true }): Promise<T | null>;
+  put<T = any>(
+    endpoint: string,
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    body: any,
+    options: Omit<RequestOptions, 'method'> & { silent: true },
+  ): Promise<T | null>;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  put<T = any>(endpoint: string, body?: any, options?: Omit<RequestOptions, 'method'> & { silent?: false }): Promise<T>;
+  put<T = any>(
+    endpoint: string,
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    body?: any,
+    options?: Omit<RequestOptions, 'method'> & { silent?: false },
+  ): Promise<T>;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  put<T = any>(endpoint: string, body?: any, options?: Omit<RequestOptions, 'method'>): Promise<T> {
-    return this.request<T>(endpoint, { ...(options || {}), method: 'PUT', body }) as Promise<T>;
+  put<T = any>(
+    endpoint: string,
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    body?: any,
+    options?: Omit<RequestOptions, 'method'>,
+  ): Promise<T> {
+    return this.request<T>(endpoint, {
+      ...(options || {}),
+      method: 'PUT',
+      body,
+    }) as Promise<T>;
   }
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   patch<T = any>(endpoint: string, body?: any): Promise<T>;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  patch<T = any>(endpoint: string, body: any, options: Omit<RequestOptions, 'method'> & { silent: true }): Promise<T | null>;
+  patch<T = any>(
+    endpoint: string,
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    body: any,
+    options: Omit<RequestOptions, 'method'> & { silent: true },
+  ): Promise<T | null>;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  patch<T = any>(endpoint: string, body?: any, options?: Omit<RequestOptions, 'method'> & { silent?: false }): Promise<T>;
+  patch<T = any>(
+    endpoint: string,
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    body?: any,
+    options?: Omit<RequestOptions, 'method'> & { silent?: false },
+  ): Promise<T>;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  patch<T = any>(endpoint: string, body?: any, options?: Omit<RequestOptions, 'method'>): Promise<T> {
-    return this.request<T>(endpoint, { ...(options || {}), method: 'PATCH', body }) as Promise<T>;
+  patch<T = any>(
+    endpoint: string,
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    body?: any,
+    options?: Omit<RequestOptions, 'method'>,
+  ): Promise<T> {
+    return this.request<T>(endpoint, {
+      ...(options || {}),
+      method: 'PATCH',
+      body,
+    }) as Promise<T>;
   }
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   delete<T = any>(endpoint: string): Promise<T>;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  delete<T = any>(endpoint: string, options: Omit<RequestOptions, 'method' | 'body'> & { silent: true }): Promise<T | null>;
+  delete<T = any>(
+    endpoint: string,
+    options: Omit<RequestOptions, 'method' | 'body'> & { silent: true },
+  ): Promise<T | null>;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  delete<T = any>(endpoint: string, options?: Omit<RequestOptions, 'method' | 'body'> & { silent?: false }): Promise<T>;
+  delete<T = any>(
+    endpoint: string,
+    options?: Omit<RequestOptions, 'method' | 'body'> & { silent?: false },
+  ): Promise<T>;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  delete<T = any>(endpoint: string, options?: Omit<RequestOptions, 'method' | 'body'>): Promise<T> {
-    return this.request<T>(endpoint, { ...(options || {}), method: 'DELETE' }) as Promise<T>;
+  delete<T = any>(
+    endpoint: string,
+    options?: Omit<RequestOptions, 'method' | 'body'>,
+  ): Promise<T> {
+    return this.request<T>(endpoint, {
+      ...(options || {}),
+      method: 'DELETE',
+    }) as Promise<T>;
   }
 
   uploadFiles<T>(
     endpoint: string,
     formData: FormData,
-    options: { timeout?: number; signal?: AbortSignal; priority?: RequestOptions['priority']; headers?: Record<string, string> } = {},
+    options: {
+      timeout?: number;
+      signal?: AbortSignal;
+      priority?: RequestOptions['priority'];
+      headers?: Record<string, string>;
+    } = {},
   ): Promise<T> {
     return this.sendFiles<T>('POST', endpoint, formData, options);
   }
@@ -896,7 +1081,12 @@ class ApiClient {
   putFiles<T>(
     endpoint: string,
     formData: FormData,
-    options: { timeout?: number; signal?: AbortSignal; priority?: RequestOptions['priority']; headers?: Record<string, string> } = {},
+    options: {
+      timeout?: number;
+      signal?: AbortSignal;
+      priority?: RequestOptions['priority'];
+      headers?: Record<string, string>;
+    } = {},
   ): Promise<T> {
     return this.sendFiles<T>('PUT', endpoint, formData, options);
   }
@@ -905,7 +1095,12 @@ class ApiClient {
     method: 'POST' | 'PUT',
     endpoint: string,
     formData: FormData,
-    options: { timeout?: number; signal?: AbortSignal; priority?: RequestOptions['priority']; headers?: Record<string, string> } = {},
+    options: {
+      timeout?: number;
+      signal?: AbortSignal;
+      priority?: RequestOptions['priority'];
+      headers?: Record<string, string>;
+    } = {},
   ): Promise<T> {
     const { timeout: customTimeout, signal: customSignal, priority = 'normal' } = options;
     const timeout = this.getTimeout(endpoint, method, customTimeout);
@@ -917,7 +1112,7 @@ class ApiClient {
 
     const abortController = new AbortController();
     const timeoutId = setTimeout(() => {
-      abortController.abort(new Error(`Upload timeout after ${timeout}ms`))
+      abortController.abort(new Error(`Upload timeout after ${timeout}ms`));
     }, timeout);
 
     if (customSignal) {
@@ -935,11 +1130,15 @@ class ApiClient {
 
         clearTimeout(timeoutId);
 
-        logger.debug(`${method} ${endpoint} (FormData)`, {
-          status: response.status,
-          attempt: attemptNumber,
-          timeout: `${timeout}ms`,
-        }, 'API');
+        logger.debug(
+          `${method} ${endpoint} (FormData)`,
+          {
+            status: response.status,
+            attempt: attemptNumber,
+            timeout: `${timeout}ms`,
+          },
+          'API',
+        );
 
         let data: any;
 
@@ -949,7 +1148,12 @@ class ApiClient {
         } catch (e) {
           data = { message: responseText };
         }
-        if (!response.ok && isProblemContentType(response.headers.get('content-type')) && data && typeof data === 'object') {
+        if (
+          !response.ok &&
+          isProblemContentType(response.headers.get('content-type')) &&
+          data &&
+          typeof data === 'object'
+        ) {
           data = fromProblemDetails(data);
         }
 
@@ -983,10 +1187,14 @@ class ApiClient {
 
           if (this.shouldRetry(error, attemptNumber, true, priority)) {
             const backoffMs = this.getBackoffDelay(attemptNumber, priority);
-            logger.warn('Upload timeout, retrying', {
-              backoffMs,
-              attempt: attemptNumber,
-            }, 'API');
+            logger.warn(
+              'Upload timeout, retrying',
+              {
+                backoffMs,
+                attempt: attemptNumber,
+              },
+              'API',
+            );
             tracker.incrementRetry();
             await this.sleep(backoffMs);
             return executeUpload(attemptNumber + 1);
@@ -1003,11 +1211,15 @@ class ApiClient {
         if (error instanceof ApiError) {
           if (this.shouldRetry(error, attemptNumber, true, priority)) {
             const backoffMs = this.getBackoffDelay(attemptNumber, priority);
-            logger.warn('Upload failed, retrying', {
-              backoffMs,
-              attempt: attemptNumber,
-              statusCode: error.statusCode,
-            }, 'API');
+            logger.warn(
+              'Upload failed, retrying',
+              {
+                backoffMs,
+                attempt: attemptNumber,
+                statusCode: error.statusCode,
+              },
+              'API',
+            );
             tracker.incrementRetry();
             await this.sleep(backoffMs);
             return executeUpload(attemptNumber + 1);
@@ -1019,10 +1231,16 @@ class ApiClient {
           let errorCode: string;
           let errorMessage: string;
 
-          if (String(error.message || '').includes('Failed to fetch') || String(error.message || '').includes('fetch')) {
+          if (
+            String(error.message || '').includes('Failed to fetch') ||
+            String(error.message || '').includes('fetch')
+          ) {
             errorCode = 'NETWORK_ERROR';
             errorMessage = 'Network error during upload - please check your connection';
-          } else if (String(error.message || '').includes('aborted') || String(error.message || '').includes('cancelled')) {
+          } else if (
+            String(error.message || '').includes('aborted') ||
+            String(error.message || '').includes('cancelled')
+          ) {
             errorCode = 'REQUEST_ABORTED_OR_BLOCKED';
             errorMessage = 'Upload was aborted or blocked';
           } else if (String(error.message || '').includes('timeout')) {
@@ -1038,9 +1256,14 @@ class ApiClient {
         }
 
         tracker.recordError(500, 'UNEXPECTED_ERROR');
-        throw new ApiError('An unexpected error occurred during upload', 500, 'UNEXPECTED_ERROR', {
-          originalError: error instanceof Error ? error.message : String(error),
-        });
+        throw new ApiError(
+          'An unexpected error occurred during upload',
+          500,
+          'UNEXPECTED_ERROR',
+          {
+            originalError: error instanceof Error ? error.message : String(error),
+          },
+        );
       }
     };
 
@@ -1052,7 +1275,9 @@ export class ApiError extends Error {
   public readonly timestamp: string;
   public readonly isRetryable: boolean;
 
-  get status(): number { return this.statusCode; }
+  get status(): number {
+    return this.statusCode;
+  }
 
   constructor(
     message: string,
@@ -1074,7 +1299,6 @@ export class ApiError extends Error {
     if (Error.captureStackTrace) {
       Error.captureStackTrace(this, ApiError);
     }
-
   }
 
   isUnauthorized() {
@@ -1192,7 +1416,7 @@ export function createAbortSignal(timeoutMs?: number): {
 
   if (timeoutMs) {
     timeoutId = setTimeout(() => {
-      controller.abort(new Error(`Operation timeout after ${timeoutMs}ms`))
+      controller.abort(new Error(`Operation timeout after ${timeoutMs}ms`));
     }, timeoutMs);
   }
 
@@ -1205,10 +1429,19 @@ export function createAbortSignal(timeoutMs?: number): {
   };
 }
 
-
 export { requestMetrics } from './request-metrics';
-export { CircuitBreaker, CircuitBreakerError, CircuitBreakerState } from './circuit-breaker';
-export { traceManager, generateTraceId, generateRequestId, getTraceHeaders, traced } from './distributed-tracing';
+export {
+  CircuitBreaker,
+  CircuitBreakerError,
+  CircuitBreakerState,
+} from './circuit-breaker';
+export {
+  traceManager,
+  generateTraceId,
+  generateRequestId,
+  getTraceHeaders,
+  traced,
+} from './distributed-tracing';
 export { idempotencyManager, IdempotencyBestPractices } from './idempotency';
 export { rateLimitManager } from './rate-limit';
 export { healthCheckManager, ServiceStatus } from './health-check';

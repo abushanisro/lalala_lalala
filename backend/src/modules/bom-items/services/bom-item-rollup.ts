@@ -39,16 +39,20 @@ interface RollupResult {
   trusted: boolean;
   integrity: RollupIntegrity;
   reportingCurrency: string;
-  totals: null | (Record<RollupInputKind, number> & {
-    own_cost: number;
-    total_cost: number;
-    unit_cost: number;
-  });
+  totals:
+    | null
+    | (Record<RollupInputKind, number> & {
+        own_cost: number;
+        total_cost: number;
+        unit_cost: number;
+      });
   provenance: RollupProvenance;
 }
 
-const isIsoCode = (v: unknown): v is string => typeof v === 'string' && /^[A-Z]{3}$/.test(v);
-const isTrustedBasis = (b: RollupSourceBasis | null): boolean => b === 'local' || b === 'converted';
+const isIsoCode = (v: unknown): v is string =>
+  typeof v === 'string' && /^[A-Z]{3}$/.test(v);
+const isTrustedBasis = (b: RollupSourceBasis | null): boolean =>
+  b === 'local' || b === 'converted';
 
 const contributes = (amount: number): boolean => Number.isFinite(amount) && amount !== 0;
 
@@ -72,8 +76,12 @@ export function computeCurrencyAwareRollup(input: {
   const untrusted = new Set<RollupInputKind>();
   const declared = new Set<string>();
   const sums: Record<RollupInputKind, number> = {
-    raw_material: 0, packaging_logistics: 0, procured_parts: 0,
-    process: 0, tooling: 0, direct_children: 0,
+    raw_material: 0,
+    packaging_logistics: 0,
+    procured_parts: 0,
+    process: 0,
+    tooling: 0,
+    direct_children: 0,
   };
 
   for (const a of amounts) {
@@ -82,8 +90,12 @@ export function computeCurrencyAwareRollup(input: {
 
     if (!contributes(a.amount)) {
       provInputs.push({
-        kind: a.kind, ref, currency: a.currency, basis: a.basis,
-        amountSource: Number.isFinite(a.amount) ? a.amount : 0, amountReporting: 0,
+        kind: a.kind,
+        ref,
+        currency: a.currency,
+        basis: a.basis,
+        amountSource: Number.isFinite(a.amount) ? a.amount : 0,
+        amountReporting: 0,
       });
       continue;
     }
@@ -91,8 +103,12 @@ export function computeCurrencyAwareRollup(input: {
     if (!isTrustedBasis(a.basis)) {
       untrusted.add(a.kind);
       provInputs.push({
-        kind: a.kind, ref, currency: a.currency, basis: a.basis,
-        amountSource: a.amount, amountReporting: null,
+        kind: a.kind,
+        ref,
+        currency: a.currency,
+        basis: a.basis,
+        amountSource: a.amount,
+        amountReporting: null,
         reason: `basis ${a.basis ?? 'null'} cannot take part in a trusted total`,
       });
       continue;
@@ -101,8 +117,12 @@ export function computeCurrencyAwareRollup(input: {
     if (!isIsoCode(a.currency)) {
       untrusted.add(a.kind);
       provInputs.push({
-        kind: a.kind, ref, currency: a.currency, basis: a.basis,
-        amountSource: a.amount, amountReporting: null,
+        kind: a.kind,
+        ref,
+        currency: a.currency,
+        basis: a.basis,
+        amountSource: a.amount,
+        amountReporting: null,
         reason: 'no declared currency',
       });
       continue;
@@ -121,8 +141,12 @@ export function computeCurrencyAwareRollup(input: {
     if (rate == null || !Number.isFinite(rate) || rate <= 0) {
       untrusted.add(a.kind);
       provInputs.push({
-        kind: a.kind, ref, currency: a.currency, basis: a.basis,
-        amountSource: a.amount, amountReporting: null,
+        kind: a.kind,
+        ref,
+        currency: a.currency,
+        basis: a.basis,
+        amountSource: a.amount,
+        amountReporting: null,
         reason: `no ${a.currency} to ${reportingCurrency} rate in the resolved FX snapshot`,
       });
       continue;
@@ -131,8 +155,12 @@ export function computeCurrencyAwareRollup(input: {
     const converted = a.amount * rate;
     sums[a.kind] += converted;
     provInputs.push({
-      kind: a.kind, ref, currency: a.currency, basis: a.basis,
-      amountSource: a.amount, amountReporting: converted,
+      kind: a.kind,
+      ref,
+      currency: a.currency,
+      basis: a.basis,
+      amountSource: a.amount,
+      amountReporting: converted,
     });
   }
 
@@ -156,7 +184,11 @@ export function computeCurrencyAwareRollup(input: {
   }
 
   const own =
-    sums.raw_material + sums.packaging_logistics + sums.procured_parts + sums.process + sums.tooling;
+    sums.raw_material +
+    sums.packaging_logistics +
+    sums.procured_parts +
+    sums.process +
+    sums.tooling;
   const total = own + sums.direct_children;
 
   return {

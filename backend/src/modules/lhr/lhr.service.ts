@@ -1,5 +1,11 @@
 import { readAllRows } from '../../common/database/read-all-rows';
-import { Injectable, NotFoundException, InternalServerErrorException, BadRequestException, ConflictException } from '@nestjs/common';
+import {
+  Injectable,
+  NotFoundException,
+  InternalServerErrorException,
+  BadRequestException,
+  ConflictException,
+} from '@nestjs/common';
 import { Logger } from '../../common/logger/logger.service';
 import { DatabaseService } from '../../common/database/database.service';
 import { CreateLHRDto, UpdateLHRDto } from './lhr.dto';
@@ -7,7 +13,11 @@ import { validate as isValidUUID } from 'uuid';
 import * as ExcelJS from 'exceljs';
 import { readWorkbook } from '../../common/heavy-work/heavy-work';
 import { getCurrencyForLocation } from '../mhr/constants/mhr-calculation.constants';
-import { ExchangeRateService, organizationIdOf, RateSnapshot } from '../../common/exchange-rate/exchange-rate.service';
+import {
+  ExchangeRateService,
+  organizationIdOf,
+  RateSnapshot,
+} from '../../common/exchange-rate/exchange-rate.service';
 import { orIlikeContains } from '../../common/db/postgrest-filter';
 
 @Injectable()
@@ -16,9 +26,13 @@ export class LHRService {
     private readonly databaseService: DatabaseService,
     private readonly logger: Logger,
     private readonly exchangeRateService: ExchangeRateService,
-  ) { }
+  ) {}
 
-  private computeLhrCurrencyFields(lhr: number, location: string | undefined | null, rates: RateSnapshot): {
+  private computeLhrCurrencyFields(
+    lhr: number,
+    location: string | undefined | null,
+    rates: RateSnapshot,
+  ): {
     currency: string;
     currencySymbol: string;
     lhrUsdEffective: number;
@@ -42,11 +56,17 @@ export class LHRService {
       .single();
 
     if (existing) {
-      throw new ConflictException(`Labour code ${CreateLHRDto.labourCode} already exists`);
+      throw new ConflictException(
+        `Labour code ${CreateLHRDto.labourCode} already exists`,
+      );
     }
 
     const rates = await this.exchangeRateService.getSnapshot(accessToken, null);
-    const lhrCurrency = this.computeLhrCurrencyFields(CreateLHRDto.lhr, CreateLHRDto.location, rates);
+    const lhrCurrency = this.computeLhrCurrencyFields(
+      CreateLHRDto.lhr,
+      CreateLHRDto.location,
+      rates,
+    );
 
     const { data, error } = await this.databaseService
       .getClient(accessToken)
@@ -78,8 +98,8 @@ export class LHRService {
         usd_lhr_base: CreateLHRDto.usdLhrBase || null,
         usd_lhr_burden: CreateLHRDto.usdLhrBurden || null,
         usd_lhr_total: CreateLHRDto.usdLhrTotal || null,
-        currency:          lhrCurrency.currency,
-        currency_symbol:   lhrCurrency.currencySymbol,
+        currency: lhrCurrency.currency,
+        currency_symbol: lhrCurrency.currencySymbol,
         lhr_usd_effective: lhrCurrency.lhrUsdEffective,
       })
       .select()
@@ -87,7 +107,9 @@ export class LHRService {
 
     if (error) {
       this.logger.error(`Error creating LHR record: ${error.message}`, 'LHRService');
-      throw new InternalServerErrorException(`Failed to create LHR record: ${error.message}`);
+      throw new InternalServerErrorException(
+        `Failed to create LHR record: ${error.message}`,
+      );
     }
 
     return this.mapDatabaseToResponse(data);
@@ -97,7 +119,11 @@ export class LHRService {
     location: string,
     processGroup: string,
     accessToken: string,
-  ): Promise<{ rateUsdPerHr: number | null; source: 'shop_average' | 'benchmark' | 'none'; sampleSize: number }> {
+  ): Promise<{
+    rateUsdPerHr: number | null;
+    source: 'shop_average' | 'benchmark' | 'none';
+    sampleSize: number;
+  }> {
     const { data: shopRows } = await this.databaseService
       .getClient(accessToken)
       .from('lhr_records')
@@ -106,12 +132,16 @@ export class LHRService {
       .eq('process_group', processGroup);
 
     const shopRates = (shopRows ?? [])
-      .map(row => Number(row.lhr_usd_effective) || Number(row.lhr) || 0)
-      .filter(rate => rate > 0);
+      .map((row) => Number(row.lhr_usd_effective) || Number(row.lhr) || 0)
+      .filter((rate) => rate > 0);
 
     if (shopRates.length > 0) {
       const average = shopRates.reduce((sum, rate) => sum + rate, 0) / shopRates.length;
-      return { rateUsdPerHr: average, source: 'shop_average', sampleSize: shopRates.length };
+      return {
+        rateUsdPerHr: average,
+        source: 'shop_average',
+        sampleSize: shopRates.length,
+      };
     }
 
     const { data: benchmarkRows } = await this.databaseService
@@ -122,7 +152,9 @@ export class LHRService {
       .eq('process_group', processGroup)
       .limit(1);
 
-    const benchmarkRate = benchmarkRows?.[0]?.lhr_usd_effective ? Number(benchmarkRows[0].lhr_usd_effective) : null;
+    const benchmarkRate = benchmarkRows?.[0]?.lhr_usd_effective
+      ? Number(benchmarkRows[0].lhr_usd_effective)
+      : null;
     if (benchmarkRate && benchmarkRate > 0) {
       return { rateUsdPerHr: benchmarkRate, source: 'benchmark', sampleSize: 0 };
     }
@@ -134,7 +166,9 @@ export class LHRService {
     let query = this.databaseService
       .getPrivilegedClient('reference-data: lhr_benchmark_rates, global shared')
       .from('lhr_benchmark_rates')
-      .select('id, labour_code, labour_type, description, location, process_group, lhr, currency, lhr_usd_effective')
+      .select(
+        'id, labour_code, labour_type, description, location, process_group, lhr, currency, lhr_usd_effective',
+      )
       .order('location', { ascending: true })
       .order('process_group', { ascending: true });
 
@@ -145,15 +179,21 @@ export class LHRService {
     const { data, error } = await query;
 
     if (error) {
-      this.logger.error(`Error fetching benchmark LHR rates: ${error.message}`, 'LHRService');
-      throw new InternalServerErrorException(`Failed to fetch benchmark LHR rates: ${error.message}`);
+      this.logger.error(
+        `Error fetching benchmark LHR rates: ${error.message}`,
+        'LHRService',
+      );
+      throw new InternalServerErrorException(
+        `Failed to fetch benchmark LHR rates: ${error.message}`,
+      );
     }
 
-    return (data ?? []).map(row => ({
+    return (data ?? []).map((row) => ({
       id: `bm-lhr-${row.id}`,
       labourCode: row.labour_code,
       labourType: row.labour_type,
-      description: row.description ?? `Benchmark LHR for ${row.location} — ${row.process_group}`,
+      description:
+        row.description ?? `Benchmark LHR for ${row.location} — ${row.process_group}`,
       lhr: parseFloat(row.lhr_usd_effective) || 0,
       location: row.location,
       processGroup: row.process_group,
@@ -189,10 +229,12 @@ export class LHRService {
 
     if (error) {
       this.logger.error(`Error fetching LHR records: ${error.message}`, 'LHRService');
-      throw new InternalServerErrorException(`Failed to fetch LHR records: ${error.message}`);
+      throw new InternalServerErrorException(
+        `Failed to fetch LHR records: ${error.message}`,
+      );
     }
 
-    const records = (data || []).map(row => this.mapDatabaseToResponse(row));
+    const records = (data || []).map((row) => this.mapDatabaseToResponse(row));
     return { records, total: count ?? records.length };
   }
 
@@ -230,7 +272,12 @@ export class LHRService {
     return this.mapDatabaseToResponse(data);
   }
 
-  async update(id: string, UpdateLHRDto: UpdateLHRDto, userId: string, accessToken: string) {
+  async update(
+    id: string,
+    UpdateLHRDto: UpdateLHRDto,
+    userId: string,
+    accessToken: string,
+  ) {
     this.logger.log(`Updating LHR record: ${id}`, 'LHRService');
 
     if (!this.isValidUUID(id)) {
@@ -249,43 +296,75 @@ export class LHRService {
         .single();
 
       if (existing) {
-        throw new ConflictException(`Labour code ${UpdateLHRDto.labourCode} already exists`);
+        throw new ConflictException(
+          `Labour code ${UpdateLHRDto.labourCode} already exists`,
+        );
       }
     }
 
     const updateData: any = {};
-    if (UpdateLHRDto.labourCode !== undefined) updateData.labour_code = UpdateLHRDto.labourCode;
-    if (UpdateLHRDto.labourType !== undefined) updateData.labour_type = UpdateLHRDto.labourType;
-    if (UpdateLHRDto.description !== undefined) updateData.description = UpdateLHRDto.description;
-    if (UpdateLHRDto.minimumWagePerDay !== undefined) updateData.minimum_wage_per_day = UpdateLHRDto.minimumWagePerDay;
-    if (UpdateLHRDto.minimumWagePerMonth !== undefined) updateData.minimum_wage_per_month = UpdateLHRDto.minimumWagePerMonth;
-    if (UpdateLHRDto.dearnessAllowance !== undefined) updateData.dearness_allowance = UpdateLHRDto.dearnessAllowance;
-    if (UpdateLHRDto.perksPercentage !== undefined) updateData.perks_percentage = UpdateLHRDto.perksPercentage;
+    if (UpdateLHRDto.labourCode !== undefined)
+      updateData.labour_code = UpdateLHRDto.labourCode;
+    if (UpdateLHRDto.labourType !== undefined)
+      updateData.labour_type = UpdateLHRDto.labourType;
+    if (UpdateLHRDto.description !== undefined)
+      updateData.description = UpdateLHRDto.description;
+    if (UpdateLHRDto.minimumWagePerDay !== undefined)
+      updateData.minimum_wage_per_day = UpdateLHRDto.minimumWagePerDay;
+    if (UpdateLHRDto.minimumWagePerMonth !== undefined)
+      updateData.minimum_wage_per_month = UpdateLHRDto.minimumWagePerMonth;
+    if (UpdateLHRDto.dearnessAllowance !== undefined)
+      updateData.dearness_allowance = UpdateLHRDto.dearnessAllowance;
+    if (UpdateLHRDto.perksPercentage !== undefined)
+      updateData.perks_percentage = UpdateLHRDto.perksPercentage;
     if (UpdateLHRDto.lhr !== undefined) updateData.lhr = UpdateLHRDto.lhr;
-    if (UpdateLHRDto.reference !== undefined) updateData.reference = UpdateLHRDto.reference;
+    if (UpdateLHRDto.reference !== undefined)
+      updateData.reference = UpdateLHRDto.reference;
     if (UpdateLHRDto.location !== undefined) updateData.location = UpdateLHRDto.location;
-    if (UpdateLHRDto.processGroup !== undefined) updateData.process_group = UpdateLHRDto.processGroup;
-    if (UpdateLHRDto.machineName !== undefined) updateData.machine_name = UpdateLHRDto.machineName;
-    if (UpdateLHRDto.machineDescription !== undefined) updateData.machine_description = UpdateLHRDto.machineDescription;
-    if (UpdateLHRDto.manufacturer !== undefined) updateData.manufacturer = UpdateLHRDto.manufacturer;
-    if (UpdateLHRDto.manufacturerCountry !== undefined) updateData.manufacturer_country = UpdateLHRDto.manufacturerCountry;
-    if (UpdateLHRDto.wageGrade !== undefined) updateData.wage_grade = UpdateLHRDto.wageGrade;
-    if (UpdateLHRDto.operators !== undefined) updateData.operators = UpdateLHRDto.operators;
-    if (UpdateLHRDto.shiftsPerDay !== undefined) updateData.shifts_per_day = UpdateLHRDto.shiftsPerDay;
-    if (UpdateLHRDto.hoursPerShift !== undefined) updateData.hours_per_shift = UpdateLHRDto.hoursPerShift;
-    if (UpdateLHRDto.workingDaysPerYear !== undefined) updateData.working_days_per_year = UpdateLHRDto.workingDaysPerYear;
-    if (UpdateLHRDto.totalHrsPerYear !== undefined) updateData.total_hrs_per_year = UpdateLHRDto.totalHrsPerYear;
-    if (UpdateLHRDto.usdLaborRatePerHr !== undefined) updateData.usd_labor_rate_per_hr = UpdateLHRDto.usdLaborRatePerHr;
-    if (UpdateLHRDto.usdLhrBase !== undefined) updateData.usd_lhr_base = UpdateLHRDto.usdLhrBase;
-    if (UpdateLHRDto.usdLhrBurden !== undefined) updateData.usd_lhr_burden = UpdateLHRDto.usdLhrBurden;
-    if (UpdateLHRDto.usdLhrTotal !== undefined) updateData.usd_lhr_total = UpdateLHRDto.usdLhrTotal;
+    if (UpdateLHRDto.processGroup !== undefined)
+      updateData.process_group = UpdateLHRDto.processGroup;
+    if (UpdateLHRDto.machineName !== undefined)
+      updateData.machine_name = UpdateLHRDto.machineName;
+    if (UpdateLHRDto.machineDescription !== undefined)
+      updateData.machine_description = UpdateLHRDto.machineDescription;
+    if (UpdateLHRDto.manufacturer !== undefined)
+      updateData.manufacturer = UpdateLHRDto.manufacturer;
+    if (UpdateLHRDto.manufacturerCountry !== undefined)
+      updateData.manufacturer_country = UpdateLHRDto.manufacturerCountry;
+    if (UpdateLHRDto.wageGrade !== undefined)
+      updateData.wage_grade = UpdateLHRDto.wageGrade;
+    if (UpdateLHRDto.operators !== undefined)
+      updateData.operators = UpdateLHRDto.operators;
+    if (UpdateLHRDto.shiftsPerDay !== undefined)
+      updateData.shifts_per_day = UpdateLHRDto.shiftsPerDay;
+    if (UpdateLHRDto.hoursPerShift !== undefined)
+      updateData.hours_per_shift = UpdateLHRDto.hoursPerShift;
+    if (UpdateLHRDto.workingDaysPerYear !== undefined)
+      updateData.working_days_per_year = UpdateLHRDto.workingDaysPerYear;
+    if (UpdateLHRDto.totalHrsPerYear !== undefined)
+      updateData.total_hrs_per_year = UpdateLHRDto.totalHrsPerYear;
+    if (UpdateLHRDto.usdLaborRatePerHr !== undefined)
+      updateData.usd_labor_rate_per_hr = UpdateLHRDto.usdLaborRatePerHr;
+    if (UpdateLHRDto.usdLhrBase !== undefined)
+      updateData.usd_lhr_base = UpdateLHRDto.usdLhrBase;
+    if (UpdateLHRDto.usdLhrBurden !== undefined)
+      updateData.usd_lhr_burden = UpdateLHRDto.usdLhrBurden;
+    if (UpdateLHRDto.usdLhrTotal !== undefined)
+      updateData.usd_lhr_total = UpdateLHRDto.usdLhrTotal;
 
-    const effectiveLhr      = UpdateLHRDto.lhr      ?? existingRecord.lhr;
-    const effectiveLocation = UpdateLHRDto.location  ?? existingRecord.location;
-    const rates = await this.exchangeRateService.getSnapshot(accessToken, organizationIdOf(existingRecord));
-    const lhrCurrency = this.computeLhrCurrencyFields(effectiveLhr, effectiveLocation, rates);
-    updateData.currency          = lhrCurrency.currency;
-    updateData.currency_symbol   = lhrCurrency.currencySymbol;
+    const effectiveLhr = UpdateLHRDto.lhr ?? existingRecord.lhr;
+    const effectiveLocation = UpdateLHRDto.location ?? existingRecord.location;
+    const rates = await this.exchangeRateService.getSnapshot(
+      accessToken,
+      organizationIdOf(existingRecord),
+    );
+    const lhrCurrency = this.computeLhrCurrencyFields(
+      effectiveLhr,
+      effectiveLocation,
+      rates,
+    );
+    updateData.currency = lhrCurrency.currency;
+    updateData.currency_symbol = lhrCurrency.currencySymbol;
     updateData.lhr_usd_effective = lhrCurrency.lhrUsdEffective;
 
     const { data, error } = await this.databaseService
@@ -298,7 +377,9 @@ export class LHRService {
 
     if (error) {
       this.logger.error(`Error updating LHR record: ${error.message}`, 'LHRService');
-      throw new InternalServerErrorException(`Failed to update LHR record: ${error.message}`);
+      throw new InternalServerErrorException(
+        `Failed to update LHR record: ${error.message}`,
+      );
     }
 
     return this.mapDatabaseToResponse(data);
@@ -321,7 +402,9 @@ export class LHRService {
 
     if (error) {
       this.logger.error(`Error deleting LHR record: ${error.message}`, 'LHRService');
-      throw new InternalServerErrorException(`Failed to delete LHR record: ${error.message}`);
+      throw new InternalServerErrorException(
+        `Failed to delete LHR record: ${error.message}`,
+      );
     }
 
     return { message: 'LHR record deleted successfully' };
@@ -331,7 +414,9 @@ export class LHRService {
     this.logger.log(`Deleting all LHR records for user ${userId}`, 'LHRService');
 
     const { data, error } = await this.databaseService
-      .getPrivilegedClient('lhr bulk delete scoped by user_id: OPEN lhr_records has no RLS policies in repo migrations, verify then move to getUserClient')
+      .getPrivilegedClient(
+        'lhr bulk delete scoped by user_id: OPEN lhr_records has no RLS policies in repo migrations, verify then move to getUserClient',
+      )
       .from('lhr_records')
       .delete()
       .eq('user_id', userId)
@@ -349,7 +434,7 @@ export class LHRService {
     this.logger.log(`Bulk creating ${data.length} LHR records`, 'LHRService');
 
     const rates = await this.exchangeRateService.getSnapshot(accessToken, null);
-    const records = data.map(dto => {
+    const records = data.map((dto) => {
       const lhrCurrency = this.computeLhrCurrencyFields(dto.lhr, dto.location, rates);
       return {
         user_id: userId,
@@ -378,8 +463,8 @@ export class LHRService {
         usd_lhr_base: dto.usdLhrBase || null,
         usd_lhr_burden: dto.usdLhrBurden || null,
         usd_lhr_total: dto.usdLhrTotal || null,
-        currency:          lhrCurrency.currency,
-        currency_symbol:   lhrCurrency.currencySymbol,
+        currency: lhrCurrency.currency,
+        currency_symbol: lhrCurrency.currencySymbol,
         lhr_usd_effective: lhrCurrency.lhrUsdEffective,
       };
     });
@@ -391,11 +476,16 @@ export class LHRService {
       .select();
 
     if (error) {
-      this.logger.error(`Error bulk creating LHR records: ${error.message}`, 'LHRService');
-      throw new InternalServerErrorException(`Failed to bulk create LHR records: ${error.message}`);
+      this.logger.error(
+        `Error bulk creating LHR records: ${error.message}`,
+        'LHRService',
+      );
+      throw new InternalServerErrorException(
+        `Failed to bulk create LHR records: ${error.message}`,
+      );
     }
 
-    return (inserted || []).map(row => this.mapDatabaseToResponse(row));
+    return (inserted || []).map((row) => this.mapDatabaseToResponse(row));
   }
 
   async importFromExcel(
@@ -416,17 +506,52 @@ export class LHRService {
 
     const WORKING_HOURS_PER_YEAR = 2248;
     const calcLHR = (monthWage: number, da: number, perks: number) =>
-      parseFloat(((monthWage + da) * (1 + perks / 100) * 12 / WORKING_HOURS_PER_YEAR).toFixed(2));
+      parseFloat(
+        (((monthWage + da) * (1 + perks / 100) * 12) / WORKING_HOURS_PER_YEAR).toFixed(2),
+      );
 
-    const FALLBACK_GRADE_DEFAULTS: Record<string, { type: string; wagePerDay: number; wagePerMonth: number; da: number; perks: number }> = {
-      '1':  { type: 'Unskilled',      wagePerDay: 500,   wagePerMonth: 15000, da: 0, perks: 30 },
-      '2':  { type: 'Unskilled',      wagePerDay: 500,   wagePerMonth: 15000, da: 0, perks: 30 },
-      '3':  { type: 'Semi-Skilled',   wagePerDay: 557.5, wagePerMonth: 16725, da: 0, perks: 30 },
-      '5':  { type: 'Skilled',        wagePerDay: 634.5, wagePerMonth: 19035, da: 0, perks: 30 },
-      '7':  { type: 'Skilled',        wagePerDay: 700,   wagePerMonth: 21000, da: 0, perks: 30 },
-      '9':  { type: 'Highly Skilled', wagePerDay: 800,   wagePerMonth: 24000, da: 0, perks: 30 },
-      '11': { type: 'Highly Skilled', wagePerDay: 900,   wagePerMonth: 27000, da: 0, perks: 30 },
-      '13': { type: 'Highly Skilled', wagePerDay: 1000,  wagePerMonth: 30000, da: 0, perks: 30 },
+    const FALLBACK_GRADE_DEFAULTS: Record<
+      string,
+      {
+        type: string;
+        wagePerDay: number;
+        wagePerMonth: number;
+        da: number;
+        perks: number;
+      }
+    > = {
+      '1': { type: 'Unskilled', wagePerDay: 500, wagePerMonth: 15000, da: 0, perks: 30 },
+      '2': { type: 'Unskilled', wagePerDay: 500, wagePerMonth: 15000, da: 0, perks: 30 },
+      '3': {
+        type: 'Semi-Skilled',
+        wagePerDay: 557.5,
+        wagePerMonth: 16725,
+        da: 0,
+        perks: 30,
+      },
+      '5': { type: 'Skilled', wagePerDay: 634.5, wagePerMonth: 19035, da: 0, perks: 30 },
+      '7': { type: 'Skilled', wagePerDay: 700, wagePerMonth: 21000, da: 0, perks: 30 },
+      '9': {
+        type: 'Highly Skilled',
+        wagePerDay: 800,
+        wagePerMonth: 24000,
+        da: 0,
+        perks: 30,
+      },
+      '11': {
+        type: 'Highly Skilled',
+        wagePerDay: 900,
+        wagePerMonth: 27000,
+        da: 0,
+        perks: 30,
+      },
+      '13': {
+        type: 'Highly Skilled',
+        wagePerDay: 1000,
+        wagePerMonth: 30000,
+        da: 0,
+        perks: 30,
+      },
     };
 
     const importErrors: string[] = [];
@@ -434,42 +559,71 @@ export class LHRService {
     const { data: wageBenchmarkRows } = await this.databaseService
       .getClient(accessToken)
       .from('lhr_wage_benchmarks')
-      .select('grade, labour_type, wage_per_day, wage_per_month, dearness_allowance, perks_pct')
+      .select(
+        'grade, labour_type, wage_per_day, wage_per_month, dearness_allowance, perks_pct',
+      )
       .eq('location', 'India - Manufacturing Standard');
 
-    let GRADE_DEFAULTS: Record<string, { type: string; wagePerDay: number; wagePerMonth: number; da: number; perks: number }>;
+    let GRADE_DEFAULTS: Record<
+      string,
+      {
+        type: string;
+        wagePerDay: number;
+        wagePerMonth: number;
+        da: number;
+        perks: number;
+      }
+    >;
     if (wageBenchmarkRows?.length) {
       GRADE_DEFAULTS = {};
       for (const r of wageBenchmarkRows as any[]) {
         GRADE_DEFAULTS[String(r.grade)] = {
-          type: r.labour_type, wagePerDay: Number(r.wage_per_day), wagePerMonth: Number(r.wage_per_month),
-          da: Number(r.dearness_allowance), perks: Number(r.perks_pct),
+          type: r.labour_type,
+          wagePerDay: Number(r.wage_per_day),
+          wagePerMonth: Number(r.wage_per_month),
+          da: Number(r.dearness_allowance),
+          perks: Number(r.perks_pct),
         };
       }
     } else {
       GRADE_DEFAULTS = FALLBACK_GRADE_DEFAULTS;
-      importErrors.push('Labour wage benchmarks from fallback — seed lhr_wage_benchmarks for admin-editable wage data.');
+      importErrors.push(
+        'Labour wage benchmarks from fallback — seed lhr_wage_benchmarks for admin-editable wage data.',
+      );
     }
 
-    const namedSheet = workbook.worksheets.find(ws =>
-      ['lhr', 'labour hour rate', 'labour hour rates', 'lhr', 'labor hour rate'].includes(ws.name.toLowerCase().trim())
+    const namedSheet = workbook.worksheets.find((ws) =>
+      ['lhr', 'labour hour rate', 'labour hour rates', 'lhr', 'labor hour rate'].includes(
+        ws.name.toLowerCase().trim(),
+      ),
     );
-    const skillSheet = workbook.worksheets.find(ws => ws.name.trim() === 'REF_SKILL_LEVELS');
+    const skillSheet = workbook.worksheets.find(
+      (ws) => ws.name.trim() === 'REF_SKILL_LEVELS',
+    );
     const sheet = namedSheet ?? skillSheet;
 
     if (!sheet) {
-      this.logger.log('No LHR sheet found in Excel file — skipping LHR import', 'LHRService');
+      this.logger.log(
+        'No LHR sheet found in Excel file — skipping LHR import',
+        'LHRService',
+      );
       return { imported: 0, skipped: 0, errors: [] };
     }
 
     const rows: any[] = [];
 
     if (!namedSheet && sheet.name.trim() === 'REF_SKILL_LEVELS') {
-      this.logger.log('Using REF_SKILL_LEVELS sheet with auto-calculated Indian wage defaults', 'LHRService');
+      this.logger.log(
+        'Using REF_SKILL_LEVELS sheet with auto-calculated Indian wage defaults',
+        'LHRService',
+      );
 
       let skipFirstRow = true;
-      sheet.eachRow(row => {
-        if (skipFirstRow) { skipFirstRow = false; return; }
+      sheet.eachRow((row) => {
+        if (skipFirstRow) {
+          skipFirstRow = false;
+          return;
+        }
 
         const gradeVal = toStr(row.getCell(1).value);
         const rolesVal = toStr(row.getCell(2).value);
@@ -483,23 +637,27 @@ export class LHRService {
         const lhr = calcLHR(defaults.wagePerMonth, defaults.da, defaults.perks);
 
         rows.push({
-          user_id:               userId,
-          labour_code:           `GR-${gradeNum.padStart(2, '0')}-L`,
-          labour_type:           defaults.type,
-          description:           rolesVal || null,
-          minimum_wage_per_day:  defaults.wagePerDay,
+          user_id: userId,
+          labour_code: `GR-${gradeNum.padStart(2, '0')}-L`,
+          labour_type: defaults.type,
+          description: rolesVal || null,
+          minimum_wage_per_day: defaults.wagePerDay,
           minimum_wage_per_month: defaults.wagePerMonth,
-          dearness_allowance:    defaults.da,
-          perks_percentage:      defaults.perks,
+          dearness_allowance: defaults.da,
+          perks_percentage: defaults.perks,
           lhr,
-          location:              'India - Manufacturing Standard',
-          reference:             `EMITHRAN ${gradeVal} — auto-calculated at ${WORKING_HOURS_PER_YEAR} hrs/yr`,
+          location: 'India - Manufacturing Standard',
+          reference: `EMITHRAN ${gradeVal} — auto-calculated at ${WORKING_HOURS_PER_YEAR} hrs/yr`,
         });
       });
     } else {
       const colMap: Record<string, number> = {};
       sheet.getRow(1).eachCell((cell, colNum) => {
-        const h = toStr(cell.value).toLowerCase().replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim();
+        const h = toStr(cell.value)
+          .toLowerCase()
+          .replace(/[^a-z0-9\s]/g, ' ')
+          .replace(/\s+/g, ' ')
+          .trim();
         if (h) colMap[h] = colNum;
       });
       const getCol = (...keys: string[]): number | null => {
@@ -515,60 +673,116 @@ export class LHRService {
         return 'Highly Skilled';
       };
 
-      const labourCodeCol       = getCol('labour code', 'labor code');
-      const slNoCol             = getCol('sl no', 'serial no', 'sr no', 's no');
-      const labourTypeCol       = getCol('labour type', 'labor type');
-      const descCol             = getCol('description', 'machine description', 'machine_description');
-      const wageDayCol          = getCol('min wage basis day', 'min wage day', 'minimum wage day', 'min_wage_inr_per_day');
-      const wageMonthCol        = getCol('min wage month', 'minimum wage month', 'min_wage_inr_per_month');
-      const daCol               = getCol('da', 'dearness allowance', 'd a');
-      const perksCol            = getCol('perks', 'perks_pct');
-      const lhrCol              = getCol('lhr local hour', 'lhr local hr', 'lhr hour', 'lhr', 'lhr_inr_per_hour', 'lhr inr hr');
-      const locationCol         = getCol('location');
-      const referenceCol        = getCol('reference');
-      const processGroupCol     = getCol('process group', 'process_group');
-      const machineNameCol2     = getCol('machine name', 'machine_name');
-      const machineDescCol2     = getCol('machine description', 'machine_description');
-      const manufacturerCol2    = getCol('manufacturer');
-      const mfrCountryCol2      = getCol('manufacturer country', 'manufacturer_country');
-      const wageGradeCol2       = getCol('wage grade', 'wage_grade');
-      const operatorsCol2       = getCol('operators');
-      const shiftsCol2          = getCol('shifts per day', 'shifts day', 'shifts_per_day');
-      const hoursCol2           = getCol('hours per shift', 'hours shift', 'hours_per_shift');
-      const daysCol2            = getCol('working days year', 'working days per year', 'working_days_per_year');
-      const totalHrsCol2        = getCol('total hrs year', 'total hrs per year', 'total_hrs_per_year');
-      const usdRateCol          = getCol('labor rate usd hr person', 'labor rate usd hr', 'usd labor rate', 'labor_rate_usd_per_hr_person');
-      const usdBaseCol          = getCol('lhr base usd hr', 'usd lhr base', 'lhr_base_usd_per_hr');
-      const usdBurdenCol        = getCol('lhr burden 38 usd hr', 'usd lhr burden', 'lhr_burden_38pct_usd_per_hr');
-      const usdTotalCol         = getCol('lhr total usd hr', 'usd lhr total', 'lhr_total_usd_per_hr');
-      const currencyCol2            = getCol('currency');
-      const currencySymbolCol2      = getCol('currency symbol');
-      const lhrUsdEffectiveCol2     = getCol('lhr usd hour', 'lhr usd hr');
-      const employerBurdenCol       = getCol('employer burden social costs reference', 'employer burden');
+      const labourCodeCol = getCol('labour code', 'labor code');
+      const slNoCol = getCol('sl no', 'serial no', 'sr no', 's no');
+      const labourTypeCol = getCol('labour type', 'labor type');
+      const descCol = getCol('description', 'machine description', 'machine_description');
+      const wageDayCol = getCol(
+        'min wage basis day',
+        'min wage day',
+        'minimum wage day',
+        'min_wage_inr_per_day',
+      );
+      const wageMonthCol = getCol(
+        'min wage month',
+        'minimum wage month',
+        'min_wage_inr_per_month',
+      );
+      const daCol = getCol('da', 'dearness allowance', 'd a');
+      const perksCol = getCol('perks', 'perks_pct');
+      const lhrCol = getCol(
+        'lhr local hour',
+        'lhr local hr',
+        'lhr hour',
+        'lhr',
+        'lhr_inr_per_hour',
+        'lhr inr hr',
+      );
+      const locationCol = getCol('location');
+      const referenceCol = getCol('reference');
+      const processGroupCol = getCol('process group', 'process_group');
+      const machineNameCol2 = getCol('machine name', 'machine_name');
+      const machineDescCol2 = getCol('machine description', 'machine_description');
+      const manufacturerCol2 = getCol('manufacturer');
+      const mfrCountryCol2 = getCol('manufacturer country', 'manufacturer_country');
+      const wageGradeCol2 = getCol('wage grade', 'wage_grade');
+      const operatorsCol2 = getCol('operators');
+      const shiftsCol2 = getCol('shifts per day', 'shifts day', 'shifts_per_day');
+      const hoursCol2 = getCol('hours per shift', 'hours shift', 'hours_per_shift');
+      const daysCol2 = getCol(
+        'working days year',
+        'working days per year',
+        'working_days_per_year',
+      );
+      const totalHrsCol2 = getCol(
+        'total hrs year',
+        'total hrs per year',
+        'total_hrs_per_year',
+      );
+      const usdRateCol = getCol(
+        'labor rate usd hr person',
+        'labor rate usd hr',
+        'usd labor rate',
+        'labor_rate_usd_per_hr_person',
+      );
+      const usdBaseCol = getCol('lhr base usd hr', 'usd lhr base', 'lhr_base_usd_per_hr');
+      const usdBurdenCol = getCol(
+        'lhr burden 38 usd hr',
+        'usd lhr burden',
+        'lhr_burden_38pct_usd_per_hr',
+      );
+      const usdTotalCol = getCol(
+        'lhr total usd hr',
+        'usd lhr total',
+        'lhr_total_usd_per_hr',
+      );
+      const currencyCol2 = getCol('currency');
+      const currencySymbolCol2 = getCol('currency symbol');
+      const lhrUsdEffectiveCol2 = getCol('lhr usd hour', 'lhr usd hr');
+      const employerBurdenCol = getCol(
+        'employer burden social costs reference',
+        'employer burden',
+      );
 
       let isHeaderRow = true;
       let currentLocation = 'India';
 
-      sheet.eachRow(row => {
-        if (isHeaderRow) { isHeaderRow = false; return; }
+      sheet.eachRow((row) => {
+        if (isHeaderRow) {
+          isHeaderRow = false;
+          return;
+        }
 
-        const isMachineLhr = !labourCodeCol && !wageDayCol && !wageMonthCol && machineNameCol2 !== null;
+        const isMachineLhr =
+          !labourCodeCol && !wageDayCol && !wageMonthCol && machineNameCol2 !== null;
 
-        const locationVal = locationCol ? toStr(row.getCell(locationCol).value, currentLocation) || currentLocation : currentLocation;
-        const processGroupVal = processGroupCol ? toStr(row.getCell(processGroupCol).value) || null : null;
-        const machineNameVal = machineNameCol2 ? toStr(row.getCell(machineNameCol2).value) || null : null;
+        const locationVal = locationCol
+          ? toStr(row.getCell(locationCol).value, currentLocation) || currentLocation
+          : currentLocation;
+        const processGroupVal = processGroupCol
+          ? toStr(row.getCell(processGroupCol).value) || null
+          : null;
+        const machineNameVal = machineNameCol2
+          ? toStr(row.getCell(machineNameCol2).value) || null
+          : null;
 
         let labourCodeVal: string;
         if (labourCodeCol) {
           const col1Val = toStr(row.getCell(1).value);
           labourCodeVal = toStr(row.getCell(labourCodeCol).value);
-          if (col1Val && !labourCodeVal) { currentLocation = col1Val; return; }
+          if (col1Val && !labourCodeVal) {
+            currentLocation = col1Val;
+            return;
+          }
           if (!labourCodeVal) return;
         } else if (isMachineLhr && slNoCol) {
           const slRaw = toStr(row.getCell(slNoCol).value);
           const slNum = parseInt(slRaw, 10);
           if (!slRaw || isNaN(slNum)) return;
-          const locPrefix = locationVal.substring(0, 3).toUpperCase().replace(/[^A-Z]/g, 'X');
+          const locPrefix = locationVal
+            .substring(0, 3)
+            .toUpperCase()
+            .replace(/[^A-Z]/g, 'X');
           labourCodeVal = `LHR-${locPrefix}-${String(slNum).padStart(5, '0')}`;
         } else if (slNoCol) {
           const slRaw = toStr(row.getCell(slNoCol).value);
@@ -581,24 +795,36 @@ export class LHRService {
         }
 
         const monthWage = wageMonthCol ? toNum(row.getCell(wageMonthCol).value, 0) : 0;
-        const da        = daCol ? toNum(row.getCell(daCol).value, 0) : 0;
-        const perksRaw  = perksCol ? row.getCell(perksCol).value : null;
-        const perksParsed = perksRaw != null
-          ? parseFloat(String(perksRaw).replace(/[^0-9.-]/g, ''))
-          : NaN;
+        const da = daCol ? toNum(row.getCell(daCol).value, 0) : 0;
+        const perksRaw = perksCol ? row.getCell(perksCol).value : null;
+        const perksParsed =
+          perksRaw != null ? parseFloat(String(perksRaw).replace(/[^0-9.-]/g, '')) : NaN;
         const perks = isFinite(perksParsed) ? perksParsed : 30;
         if (!isFinite(perksParsed)) hadMissingPerks = true;
         const lhrStored = lhrCol ? toNum(row.getCell(lhrCol).value, 0) : 0;
         const lhr = lhrStored > 0 ? lhrStored : calcLHR(monthWage, da, perks);
         const wageGradeVal = wageGradeCol2 ? toStr(row.getCell(wageGradeCol2).value) : '';
 
-        const rawLhrUsdBase   = usdBaseCol   ? toNum(row.getCell(usdBaseCol).value,   0) || null : null;
-        const rawLhrUsdBurden = usdBurdenCol ? toNum(row.getCell(usdBurdenCol).value, 0) || null : null;
-        const rawLhrUsdTotal  = usdTotalCol  ? toNum(row.getCell(usdTotalCol).value,  0) || null : null;
-        const computedLhrTotal = (rawLhrUsdBase && rawLhrUsdBurden) ? rawLhrUsdBase + rawLhrUsdBurden : null;
+        const rawLhrUsdBase = usdBaseCol
+          ? toNum(row.getCell(usdBaseCol).value, 0) || null
+          : null;
+        const rawLhrUsdBurden = usdBurdenCol
+          ? toNum(row.getCell(usdBurdenCol).value, 0) || null
+          : null;
+        const rawLhrUsdTotal = usdTotalCol
+          ? toNum(row.getCell(usdTotalCol).value, 0) || null
+          : null;
+        const computedLhrTotal =
+          rawLhrUsdBase && rawLhrUsdBurden ? rawLhrUsdBase + rawLhrUsdBurden : null;
         const reconciledLhrTotal = computedLhrTotal ?? rawLhrUsdTotal;
-        const rawLhrUsdEffective = lhrUsdEffectiveCol2 ? toNum(row.getCell(lhrUsdEffectiveCol2).value, 0) || null : null;
-        if (rawLhrUsdEffective && reconciledLhrTotal && Math.abs(rawLhrUsdEffective - reconciledLhrTotal) / reconciledLhrTotal > 0.15) {
+        const rawLhrUsdEffective = lhrUsdEffectiveCol2
+          ? toNum(row.getCell(lhrUsdEffectiveCol2).value, 0) || null
+          : null;
+        if (
+          rawLhrUsdEffective &&
+          reconciledLhrTotal &&
+          Math.abs(rawLhrUsdEffective - reconciledLhrTotal) / reconciledLhrTotal > 0.15
+        ) {
           this.logger.warn(
             `LHR ${labourCodeVal} (${locationVal}): lhr_usd_effective=${rawLhrUsdEffective} vs base+burden=${reconciledLhrTotal.toFixed(2)} — using base+burden`,
             'LHRService.importFromExcel',
@@ -606,10 +832,30 @@ export class LHRService {
         }
         const finalLhrUsdEffective = reconciledLhrTotal ?? rawLhrUsdEffective;
 
-        const currencyLhrVal = currencyCol2 ? toStr(row.getCell(currencyCol2).value) || null : null;
-        const nonCnyLocs = ['usa', 'united states', 'uk', 'united kingdom', 'germany', 'france',
-          'mexico', 'japan', 'taiwan', 'korea', 'australia', 'canada', 'spain', 'italy', 'sweden'];
-        if (currencyLhrVal === 'CNY' && nonCnyLocs.some(l => locationVal.toLowerCase().includes(l))) {
+        const currencyLhrVal = currencyCol2
+          ? toStr(row.getCell(currencyCol2).value) || null
+          : null;
+        const nonCnyLocs = [
+          'usa',
+          'united states',
+          'uk',
+          'united kingdom',
+          'germany',
+          'france',
+          'mexico',
+          'japan',
+          'taiwan',
+          'korea',
+          'australia',
+          'canada',
+          'spain',
+          'italy',
+          'sweden',
+        ];
+        if (
+          currencyLhrVal === 'CNY' &&
+          nonCnyLocs.some((l) => locationVal.toLowerCase().includes(l))
+        ) {
           this.logger.warn(
             `LHR ${labourCodeVal}: currency=CNY but location="${locationVal}" — verify currency`,
             'LHRService.importFromExcel',
@@ -617,39 +863,66 @@ export class LHRService {
         }
 
         rows.push({
-          user_id:                userId,
-          labour_code:            labourCodeVal,
-          labour_type:            labourTypeCol
-            ? toStr(row.getCell(labourTypeCol).value) || processGroupVal || wageGradeToType(wageGradeVal)
+          user_id: userId,
+          labour_code: labourCodeVal,
+          labour_type: labourTypeCol
+            ? toStr(row.getCell(labourTypeCol).value) ||
+              processGroupVal ||
+              wageGradeToType(wageGradeVal)
             : processGroupVal || wageGradeToType(wageGradeVal),
-          description:            descCol ? toStr(row.getCell(descCol).value) || null
-                                          : machineDescCol2 ? toStr(row.getCell(machineDescCol2).value) || null : null,
-          minimum_wage_per_day:   wageDayCol ? toNum(row.getCell(wageDayCol).value, 0) : 0,
+          description: descCol
+            ? toStr(row.getCell(descCol).value) || null
+            : machineDescCol2
+              ? toStr(row.getCell(machineDescCol2).value) || null
+              : null,
+          minimum_wage_per_day: wageDayCol ? toNum(row.getCell(wageDayCol).value, 0) : 0,
           minimum_wage_per_month: monthWage,
-          dearness_allowance:     da,
-          perks_percentage:       perks,
+          dearness_allowance: da,
+          perks_percentage: perks,
           lhr,
-          location:               locationVal,
-          reference:              referenceCol ? toStr(row.getCell(referenceCol).value) || null : null,
-          process_group:          processGroupVal,
-          machine_name:           machineNameVal,
-          machine_description:    machineDescCol2 ? toStr(row.getCell(machineDescCol2).value) || null : null,
-          manufacturer:           manufacturerCol2 ? toStr(row.getCell(manufacturerCol2).value) || null : null,
-          manufacturer_country:   mfrCountryCol2 ? toStr(row.getCell(mfrCountryCol2).value) || null : null,
-          wage_grade:             wageGradeVal || null,
-          operators:              operatorsCol2 ? Math.max(1, toNum(row.getCell(operatorsCol2).value, 1)) : 1,
-          shifts_per_day:         shiftsCol2 ? toNum(row.getCell(shiftsCol2).value, 0) || null : null,
-          hours_per_shift:        hoursCol2 ? toNum(row.getCell(hoursCol2).value, 0) || null : null,
-          working_days_per_year:  daysCol2 ? toNum(row.getCell(daysCol2).value, 0) || null : null,
-          total_hrs_per_year:     totalHrsCol2 ? toNum(row.getCell(totalHrsCol2).value, 0) || null : null,
-          usd_labor_rate_per_hr:  usdRateCol ? toNum(row.getCell(usdRateCol).value, 0) || null : null,
-          usd_lhr_base:           rawLhrUsdBase,
-          usd_lhr_burden:         rawLhrUsdBurden,
-          usd_lhr_total:          reconciledLhrTotal,
-          currency:                    currencyLhrVal,
-          currency_symbol:             currencySymbolCol2 ? toStr(row.getCell(currencySymbolCol2).value) || null : null,
-          lhr_usd_effective:           finalLhrUsdEffective,
-          employer_burden_percentage:  employerBurdenCol ? toNum(row.getCell(employerBurdenCol).value, 0) || null : null,
+          location: locationVal,
+          reference: referenceCol ? toStr(row.getCell(referenceCol).value) || null : null,
+          process_group: processGroupVal,
+          machine_name: machineNameVal,
+          machine_description: machineDescCol2
+            ? toStr(row.getCell(machineDescCol2).value) || null
+            : null,
+          manufacturer: manufacturerCol2
+            ? toStr(row.getCell(manufacturerCol2).value) || null
+            : null,
+          manufacturer_country: mfrCountryCol2
+            ? toStr(row.getCell(mfrCountryCol2).value) || null
+            : null,
+          wage_grade: wageGradeVal || null,
+          operators: operatorsCol2
+            ? Math.max(1, toNum(row.getCell(operatorsCol2).value, 1))
+            : 1,
+          shifts_per_day: shiftsCol2
+            ? toNum(row.getCell(shiftsCol2).value, 0) || null
+            : null,
+          hours_per_shift: hoursCol2
+            ? toNum(row.getCell(hoursCol2).value, 0) || null
+            : null,
+          working_days_per_year: daysCol2
+            ? toNum(row.getCell(daysCol2).value, 0) || null
+            : null,
+          total_hrs_per_year: totalHrsCol2
+            ? toNum(row.getCell(totalHrsCol2).value, 0) || null
+            : null,
+          usd_labor_rate_per_hr: usdRateCol
+            ? toNum(row.getCell(usdRateCol).value, 0) || null
+            : null,
+          usd_lhr_base: rawLhrUsdBase,
+          usd_lhr_burden: rawLhrUsdBurden,
+          usd_lhr_total: reconciledLhrTotal,
+          currency: currencyLhrVal,
+          currency_symbol: currencySymbolCol2
+            ? toStr(row.getCell(currencySymbolCol2).value) || null
+            : null,
+          lhr_usd_effective: finalLhrUsdEffective,
+          employer_burden_percentage: employerBurdenCol
+            ? toNum(row.getCell(employerBurdenCol).value, 0) || null
+            : null,
         });
       });
     }
@@ -661,19 +934,26 @@ export class LHRService {
 
     const client = this.databaseService.getClient(accessToken);
 
-    const { data: existing } = await readAllRows((from, to) => client
-      .from('lhr_records')
-      .select('labour_code')
-      .eq('user_id', userId)
-      .order('id')
-      .range(from, to));
-    const existingCodes = new Set((existing ?? []).map((r: any) => r.labour_code as string));
+    const { data: existing } = await readAllRows((from, to) =>
+      client
+        .from('lhr_records')
+        .select('labour_code')
+        .eq('user_id', userId)
+        .order('id')
+        .range(from, to),
+    );
+    const existingCodes = new Set(
+      (existing ?? []).map((r: any) => r.labour_code as string),
+    );
 
-    const newRows = rows.filter(r => !existingCodes.has(r.labour_code as string));
+    const newRows = rows.filter((r) => !existingCodes.has(r.labour_code as string));
     const skipped = rows.length - newRows.length;
 
     if (newRows.length === 0) {
-      this.logger.log(`LHR import complete: 0 imported, ${skipped} skipped`, 'LHRService');
+      this.logger.log(
+        `LHR import complete: 0 imported, ${skipped} skipped`,
+        'LHRService',
+      );
       return { imported: 0, skipped, errors: importErrors };
     }
 
@@ -684,7 +964,7 @@ export class LHRService {
     }
 
     const results = await Promise.all(
-      chunks.map(chunk => client.from('lhr_records').insert(chunk).select('id'))
+      chunks.map((chunk) => client.from('lhr_records').insert(chunk).select('id')),
     );
 
     let imported = 0;
@@ -699,14 +979,20 @@ export class LHRService {
     });
 
     if (hadMissingPerks) {
-      this.logger.warn('LHR import: one or more rows had a missing/unparseable "perks" cell — defaulted to 30% and fed into calcLHR', 'LHRService');
+      this.logger.warn(
+        'LHR import: one or more rows had a missing/unparseable "perks" cell — defaulted to 30% and fed into calcLHR',
+        'LHRService',
+      );
       errors.push(
         'One or more rows had a missing or unparseable "perks" value — defaulted to 30% for those rows, ' +
-        'which feeds directly into the computed LHR. Add real perks data and re-import for accurate rates.',
+          'which feeds directly into the computed LHR. Add real perks data and re-import for accurate rates.',
       );
     }
 
-    this.logger.log(`LHR import complete: ${imported} imported, ${skipped} skipped`, 'LHRService');
+    this.logger.log(
+      `LHR import complete: ${imported} imported, ${skipped} skipped`,
+      'LHRService',
+    );
     return { imported, skipped, errors };
   }
 
@@ -740,16 +1026,26 @@ export class LHRService {
       operators: row.operators ?? undefined,
       shiftsPerDay: row.shifts_per_day ? parseFloat(row.shifts_per_day) : undefined,
       hoursPerShift: row.hours_per_shift ? parseFloat(row.hours_per_shift) : undefined,
-      workingDaysPerYear: row.working_days_per_year ? parseFloat(row.working_days_per_year) : undefined,
-      totalHrsPerYear: row.total_hrs_per_year ? parseFloat(row.total_hrs_per_year) : undefined,
-      usdLaborRatePerHr: row.usd_labor_rate_per_hr ? parseFloat(row.usd_labor_rate_per_hr) : undefined,
+      workingDaysPerYear: row.working_days_per_year
+        ? parseFloat(row.working_days_per_year)
+        : undefined,
+      totalHrsPerYear: row.total_hrs_per_year
+        ? parseFloat(row.total_hrs_per_year)
+        : undefined,
+      usdLaborRatePerHr: row.usd_labor_rate_per_hr
+        ? parseFloat(row.usd_labor_rate_per_hr)
+        : undefined,
       usdLhrBase: row.usd_lhr_base ? parseFloat(row.usd_lhr_base) : undefined,
       usdLhrBurden: row.usd_lhr_burden ? parseFloat(row.usd_lhr_burden) : undefined,
       usdLhrTotal: row.usd_lhr_total ? parseFloat(row.usd_lhr_total) : undefined,
       currency: row.currency ?? undefined,
       currencySymbol: row.currency_symbol ?? undefined,
-      lhrUsdEffective: row.lhr_usd_effective ? parseFloat(row.lhr_usd_effective) : undefined,
-      employerBurdenPercentage: row.employer_burden_percentage ? parseFloat(row.employer_burden_percentage) : undefined,
+      lhrUsdEffective: row.lhr_usd_effective
+        ? parseFloat(row.lhr_usd_effective)
+        : undefined,
+      employerBurdenPercentage: row.employer_burden_percentage
+        ? parseFloat(row.employer_burden_percentage)
+        : undefined,
       createdAt: row.created_at,
       updatedAt: row.updated_at,
     };

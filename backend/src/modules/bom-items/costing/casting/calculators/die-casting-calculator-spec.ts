@@ -1,7 +1,11 @@
 import spec from './die-casting-calculators.json';
-import type { ReferenceCalculatorField, ReferenceCalculators } from '../../shared/calculators/reference-calculator';
+import type {
+  ReferenceCalculatorField,
+  ReferenceCalculators,
+} from '../../shared/calculators/reference-calculator';
 
-type DieCastingFieldSource = 'cad' | 'alloy' | 'machine' | 'variable' | 'lookup' | 'bom' | 'engine' | 'calculator';
+type DieCastingFieldSource =
+  'cad' | 'alloy' | 'machine' | 'variable' | 'lookup' | 'bom' | 'engine' | 'calculator';
 
 interface DieCastingSpecField {
   name: string;
@@ -38,25 +42,39 @@ export function loadDieCastingCalculatorSpec(): DieCastingCalculatorSpec {
   const raw = spec as unknown as DieCastingCalculatorSpec;
   const keys = new Set<string>();
   for (const c of raw.calculators) {
-    if (keys.has(c.key)) throw new Error(`die-casting calculator key "${c.key}" is not unique`);
+    if (keys.has(c.key))
+      throw new Error(`die-casting calculator key "${c.key}" is not unique`);
     keys.add(c.key);
     if (!c.fields.some((f) => f.name === c.output && f.formula)) {
-      throw new Error(`die-casting calculator "${c.name}": output "${c.output}" is not one of its calculated fields`);
+      throw new Error(
+        `die-casting calculator "${c.name}": output "${c.output}" is not one of its calculated fields`,
+      );
     }
   }
   for (const c of raw.calculators) {
     for (const f of c.fields) {
       if (f.source === 'calculator' && !keys.has(f.from ?? '')) {
-        throw new Error(`die-casting calculator "${c.name}": field "${f.name}" names no calculator "${f.from}"`);
+        throw new Error(
+          `die-casting calculator "${c.name}": field "${f.name}" names no calculator "${f.from}"`,
+        );
       }
     }
   }
   return raw;
 }
 
-export function dieCastingFieldToRow(f: DieCastingSpecField, order: number): ReferenceCalculatorField {
-  const reference = f.source === 'lookup' || f.source === 'variable' || f.source === 'alloy';
-  const table = f.source === 'variable' ? CASTING_VARIABLES_TABLE : f.source === 'alloy' ? CASTING_MATERIALS_TABLE : f.table ?? null;
+export function dieCastingFieldToRow(
+  f: DieCastingSpecField,
+  order: number,
+): ReferenceCalculatorField {
+  const reference =
+    f.source === 'lookup' || f.source === 'variable' || f.source === 'alloy';
+  const table =
+    f.source === 'variable'
+      ? CASTING_VARIABLES_TABLE
+      : f.source === 'alloy'
+        ? CASTING_MATERIALS_TABLE
+        : (f.table ?? null);
   return {
     field_name: f.name,
     display_label: f.unit ? `${f.name} (${f.unit})` : f.name,
@@ -64,20 +82,35 @@ export function dieCastingFieldToRow(f: DieCastingSpecField, order: number): Ref
     default_value: f.formula ?? null,
     unit: f.unit,
     display_order: order,
-    data_source: reference ? CASTING_LOOKUP_DATA_SOURCE : f.source === 'machine' ? 'mhr' : null,
+    data_source: reference
+      ? CASTING_LOOKUP_DATA_SOURCE
+      : f.source === 'machine'
+        ? 'mhr'
+        : null,
     source_table: reference ? table : null,
-    source_field: reference || f.source === 'machine' ? f.column ?? null : null,
+    source_field: reference || f.source === 'machine' ? (f.column ?? null) : null,
   };
 }
 
-export function dieCastingSpecAsCalculators(s: DieCastingCalculatorSpec = loadDieCastingCalculatorSpec()): ReferenceCalculators {
-  return Object.fromEntries(s.calculators.map((c) => [c.key, {
-    calculatorId: c.name, name: c.name, version: 1,
-    fields: c.fields.map((f, i) => dieCastingFieldToRow(f, i + 1)),
-  }]));
+export function dieCastingSpecAsCalculators(
+  s: DieCastingCalculatorSpec = loadDieCastingCalculatorSpec(),
+): ReferenceCalculators {
+  return Object.fromEntries(
+    s.calculators.map((c) => [
+      c.key,
+      {
+        calculatorId: c.name,
+        name: c.name,
+        version: 1,
+        fields: c.fields.map((f, i) => dieCastingFieldToRow(f, i + 1)),
+      },
+    ]),
+  );
 }
 
-export function dieCastingLookupTableNames(s: DieCastingCalculatorSpec = loadDieCastingCalculatorSpec()): string[] {
+export function dieCastingLookupTableNames(
+  s: DieCastingCalculatorSpec = loadDieCastingCalculatorSpec(),
+): string[] {
   const names = new Set<string>([CASTING_VARIABLES_TABLE, CASTING_MATERIALS_TABLE]);
   for (const c of s.calculators) {
     for (const f of c.fields) {

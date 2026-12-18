@@ -1,12 +1,13 @@
-import { useQuery, useMutation, useQueryClient, keepPreviousData } from '@tanstack/react-query';
+import {
+  useQuery,
+  useMutation,
+  useQueryClient,
+  keepPreviousData,
+} from '@tanstack/react-query';
 import { apiClient } from '../client';
 import { toast } from 'sonner';
 
-import type {
-  Currency,
-  Country,
-  MaterialShape,
-} from '@/lib/constants/materials';
+import type { Currency, Country, MaterialShape } from '@/lib/constants/materials';
 
 export interface RawMaterial {
   id: string;
@@ -31,7 +32,12 @@ export interface RawMaterial {
   costWEurope?: number;
   costUsa?: number;
   costIndia?: number;
-  costIndiaKind?: 'market_benchmark' | 'estimated_regional' | 'supplier_quote' | 'customer_approved' | null;
+  costIndiaKind?:
+    | 'market_benchmark'
+    | 'estimated_regional'
+    | 'supplier_quote'
+    | 'customer_approved'
+    | null;
   costIndiaConfidence?: 'listed' | 'derived' | 'estimate' | null;
   costIndiaAsOf?: string | null;
   costIndiaSource?: string | null;
@@ -149,20 +155,38 @@ export interface CreateRawMaterialData {
   scrapFactor?: number;
 }
 
+export interface StatedMaterialMatch {
+  found: 'in_process' | 'elsewhere' | 'nowhere';
+  material: string | null;
+  reason: string;
+  options: { material: string; why: string }[];
+}
 
-export interface StatedMaterialMatch { found: 'in_process' | 'elsewhere' | 'nowhere'; material: string | null; reason: string; options: { material: string; why: string }[] }
-
-export async function statedMaterialMatch(stated: string, processGroup: string): Promise<StatedMaterialMatch> {
-  const got = await apiClient.get<{ found: StatedMaterialMatch['found']; reason: string; material: { material: string } | null; options: { material: { material: string }; why: string }[] }>(
-    '/raw-materials/stated-match', { params: { stated, processGroup } });
-  return { found: got.found, reason: got.reason, material: got.material?.material ?? null, options: got.options.map(o => ({ material: o.material.material, why: o.why })) };
+export async function statedMaterialMatch(
+  stated: string,
+  processGroup: string,
+): Promise<StatedMaterialMatch> {
+  const got = await apiClient.get<{
+    found: StatedMaterialMatch['found'];
+    reason: string;
+    material: { material: string } | null;
+    options: { material: { material: string }; why: string }[];
+  }>('/raw-materials/stated-match', { params: { stated, processGroup } });
+  return {
+    found: got.found,
+    reason: got.reason,
+    material: got.material?.material ?? null,
+    options: got.options.map((o) => ({ material: o.material.material, why: o.why })),
+  };
 }
 
 export function rawMaterialsListQuery(params?: QueryRawMaterialsParams) {
   return {
     queryKey: ['raw-materials', 'list', params],
     queryFn: async () => {
-      const response = await apiClient.get<RawMaterialListResponse>('/raw-materials', { ...(params !== undefined ? { params } : {}) });
+      const response = await apiClient.get<RawMaterialListResponse>('/raw-materials', {
+        ...(params !== undefined ? { params } : {}),
+      });
       return response;
     },
     staleTime: 1000 * 60 * 5,
@@ -209,7 +233,8 @@ export interface MaterialStockPrice {
 export function useMaterialStockPrices() {
   return useQuery({
     queryKey: ['raw-materials', 'stock-prices'],
-    queryFn: async () => (await apiClient.get<MaterialStockPrice[]>('/raw-materials/stock-prices')) ?? [],
+    queryFn: async () =>
+      (await apiClient.get<MaterialStockPrice[]>('/raw-materials/stock-prices')) ?? [],
     staleTime: 1000 * 60 * 30,
   });
 }
@@ -218,7 +243,10 @@ export function useMaterialClasses(names: readonly string[]) {
   const unique = [...new Set(names.filter(Boolean))].sort();
   return useQuery({
     queryKey: ['raw-materials', 'classes', unique],
-    queryFn: () => apiClient.post<Record<string, string | null>>('/raw-materials/classes', { names: unique }),
+    queryFn: () =>
+      apiClient.post<Record<string, string | null>>('/raw-materials/classes', {
+        names: unique,
+      }),
     enabled: unique.length > 0,
     staleTime: 1000 * 60 * 5,
   });
@@ -287,7 +315,9 @@ export function useDeleteAllRawMaterials() {
 
   return useMutation({
     mutationFn: async () => {
-      const response = await apiClient.delete<{ message: string; deleted: number }>('/raw-materials?confirm=delete-all');
+      const response = await apiClient.delete<{ message: string; deleted: number }>(
+        '/raw-materials?confirm=delete-all',
+      );
 
       if (!response) {
         throw new Error('Failed to delete all materials');
@@ -314,7 +344,6 @@ export function useUploadRawMaterialsExcel() {
       formData.append('file', file);
 
       if (process.env.NODE_ENV === 'development') {
-        
       }
 
       const response = await apiClient.uploadFiles<{
@@ -328,19 +357,21 @@ export function useUploadRawMaterialsExcel() {
       });
 
       if (process.env.NODE_ENV === 'development') {
-        
       }
       return response;
     },
     onSuccess: (data) => {
       queryClient.invalidateQueries({ queryKey: ['raw-materials'] });
 
-      if (process.env.NODE_ENV === 'development' && data.errors && data.errors.length > 0) {
+      if (
+        process.env.NODE_ENV === 'development' &&
+        data.errors &&
+        data.errors.length > 0
+      ) {
         console.group('Excel Upload Errors');
         console.table(data.errors.slice(0, 10));
 
         if (data.errors[0]) {
-
           if (data.errors[0].columns) {
           }
 
@@ -355,12 +386,12 @@ export function useUploadRawMaterialsExcel() {
         const errorMsg = data.errors?.[0]?.message || 'Unknown error';
         toast.error(
           `Upload completed: ${data.created} created, ${data.failed} failed.\n${errorMsg}\nCheck browser console (F12) for full details.`,
-          { duration: 10000 }
+          { duration: 10000 },
         );
       } else if (data.dataWarnings && data.dataWarnings.length > 0) {
         toast.warning(
           `Imported ${data.created} materials. ${data.dataWarnings.length} rows have missing density or cost — check your Excel source.\nFirst: ${data.dataWarnings[0]}`,
-          { duration: 12000 }
+          { duration: 12000 },
         );
       } else {
         toast.success(`Successfully imported ${data.created} materials`);
@@ -383,7 +414,8 @@ export interface RawMaterialProperty {
 export function useRawMaterialProperties(materialId: string | null) {
   return useQuery({
     queryKey: ['raw-materials', 'properties', materialId],
-    queryFn: () => apiClient.get<RawMaterialProperty[]>(`/raw-materials/${materialId}/properties`),
+    queryFn: () =>
+      apiClient.get<RawMaterialProperty[]>(`/raw-materials/${materialId}/properties`),
     enabled: !!materialId,
     staleTime: 1000 * 60 * 10,
   });
@@ -410,7 +442,8 @@ export function useStockForms() {
 export function useRawMaterialStockPrices(materialId: string | null) {
   return useQuery({
     queryKey: ['raw-materials', 'stock-prices', materialId],
-    queryFn: () => apiClient.get<MaterialStockPriceRow[]>(`/raw-materials/${materialId}/stock-prices`),
+    queryFn: () =>
+      apiClient.get<MaterialStockPriceRow[]>(`/raw-materials/${materialId}/stock-prices`),
     enabled: !!materialId,
   });
 }
@@ -431,14 +464,19 @@ export interface RawMaterialEditorSave {
     materialDescription: string | null;
     costUsa: number | null;
   };
-  properties: Array<{ propertyKey: string; valueNum?: number | null; valueText?: string | null }>;
+  properties: Array<{
+    propertyKey: string;
+    valueNum?: number | null;
+    valueText?: string | null;
+  }>;
   stockPrices: Array<{ stockForm: string; location: string; pricePerKg: number }>;
 }
 
 export function useRawMaterialEditor(materialId: string | null) {
   return useQuery({
     queryKey: ['raw-materials', 'editor', materialId],
-    queryFn: () => apiClient.get<RawMaterialEditorData>(`/raw-materials/${materialId}/editor`),
+    queryFn: () =>
+      apiClient.get<RawMaterialEditorData>(`/raw-materials/${materialId}/editor`),
     enabled: !!materialId,
   });
 }
@@ -447,7 +485,10 @@ export function useSaveRawMaterialEditor(materialId: string | null) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (payload: RawMaterialEditorSave) =>
-      apiClient.put<RawMaterialEditorData>(`/raw-materials/${materialId}/editor`, payload),
+      apiClient.put<RawMaterialEditorData>(
+        `/raw-materials/${materialId}/editor`,
+        payload,
+      ),
     onSuccess: (saved) => {
       queryClient.setQueryData(['raw-materials', 'editor', materialId], saved);
       queryClient.invalidateQueries({ queryKey: ['raw-materials'] });

@@ -1,10 +1,24 @@
-import { BadGatewayException, BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadGatewayException,
+  BadRequestException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 
-import { AiBudgetService, type AiCaller, type AiUseCase } from '../../../common/ai/ai-budget.service';
+import {
+  AiBudgetService,
+  type AiCaller,
+  type AiUseCase,
+} from '../../../common/ai/ai-budget.service';
 import { VaveService } from '../vave.service';
 import type { VaveBomItemResponseDto } from '../dto/vave.dto';
 import type { VaveBomAnalysisDto } from './vave-ai.dto';
-import { bomAnalysisPrompt, costAnalysisPrompt, ideationPrompt, shouldCostPrompt } from './vave-ai.prompts';
+import {
+  bomAnalysisPrompt,
+  costAnalysisPrompt,
+  ideationPrompt,
+  shouldCostPrompt,
+} from './vave-ai.prompts';
 import {
   AiResultError,
   bomInsightsFromAi,
@@ -45,8 +59,18 @@ export class VaveAiService {
 
   async costAnalysis(projectId: string, caller: AiCaller): Promise<CostAnalysisResult> {
     const items = await this.projectItems(projectId, caller);
-    const answer = await this.ask(caller, 'vave_cost_analysis', costAnalysisPrompt(items), 'medium');
-    const ai = this.parse(() => costAnalysisFromAi(answer(), new Map(items.map((i) => [i.partNumber, i.annualSpend]))));
+    const answer = await this.ask(
+      caller,
+      'vave_cost_analysis',
+      costAnalysisPrompt(items),
+      'medium',
+    );
+    const ai = this.parse(() =>
+      costAnalysisFromAi(
+        answer(),
+        new Map(items.map((i) => [i.partNumber, i.annualSpend])),
+      ),
+    );
 
     const sorted = [...items].sort((a, b) => b.annualSpend - a.annualSpend);
     const totalSpend = sorted.reduce((s, i) => s + i.annualSpend, 0);
@@ -60,7 +84,8 @@ export class VaveAiService {
         description: item.description,
         annualSpend: item.annualSpend,
         cumulativePct,
-        isTopTwenty: cumulativePct <= 80 && totalSpend > 0 && item.annualSpend / totalSpend >= 0.005,
+        isTopTwenty:
+          cumulativePct <= 80 && totalSpend > 0 && item.annualSpend / totalSpend >= 0.005,
       };
     });
     return { paretoItems, ...ai };
@@ -69,29 +94,62 @@ export class VaveAiService {
   async ideation(projectId: string, caller: AiCaller): Promise<VaveIdeaDraft[]> {
     const items = await this.projectItems(projectId, caller);
     const shouldCosts = await this.vave.findShouldCosts(projectId, caller.accessToken);
-    const answer = await this.ask(caller, 'vave_ideation', ideationPrompt(items, shouldCosts), 'medium');
+    const answer = await this.ask(
+      caller,
+      'vave_ideation',
+      ideationPrompt(items, shouldCosts),
+      'medium',
+    );
     return this.parse(() => ideasFromAi(answer()));
   }
 
-  async shouldCost(projectId: string, itemId: string, caller: AiCaller): Promise<ShouldCostResult> {
-    const part = (await this.vave.findBomItems(projectId, caller.accessToken)).find((i) => i.id === itemId);
+  async shouldCost(
+    projectId: string,
+    itemId: string,
+    caller: AiCaller,
+  ): Promise<ShouldCostResult> {
+    const part = (await this.vave.findBomItems(projectId, caller.accessToken)).find(
+      (i) => i.id === itemId,
+    );
     if (!part) throw new NotFoundException('BOM item not found in this VAVE project');
-    const answer = await this.ask(caller, 'vave_should_cost', shouldCostPrompt(part), 'low');
+    const answer = await this.ask(
+      caller,
+      'vave_should_cost',
+      shouldCostPrompt(part),
+      'low',
+    );
     return this.parse(() => shouldCostFromAi(part, answer()));
   }
 
-  async bomAnalysis(input: VaveBomAnalysisDto, caller: AiCaller): Promise<Record<string, unknown>> {
-    const answer = await this.ask(caller, 'vave_bom_analysis', bomAnalysisPrompt(input), 'medium');
+  async bomAnalysis(
+    input: VaveBomAnalysisDto,
+    caller: AiCaller,
+  ): Promise<Record<string, unknown>> {
+    const answer = await this.ask(
+      caller,
+      'vave_bom_analysis',
+      bomAnalysisPrompt(input),
+      'medium',
+    );
     return this.parse(() => bomInsightsFromAi(answer()));
   }
 
-  private async projectItems(projectId: string, caller: AiCaller): Promise<VaveBomItemResponseDto[]> {
+  private async projectItems(
+    projectId: string,
+    caller: AiCaller,
+  ): Promise<VaveBomItemResponseDto[]> {
     const items = await this.vave.findBomItems(projectId, caller.accessToken);
-    if (!items.length) throw new BadRequestException('Add BOM items to this VAVE project first.');
+    if (!items.length)
+      throw new BadRequestException('Add BOM items to this VAVE project first.');
     return items;
   }
 
-  private async ask(caller: AiCaller, useCase: AiUseCase, prompt: string, effort: 'low' | 'medium'): Promise<() => unknown> {
+  private async ask(
+    caller: AiCaller,
+    useCase: AiUseCase,
+    prompt: string,
+    effort: 'low' | 'medium',
+  ): Promise<() => unknown> {
     const session = await this.ai.open(caller, useCase);
     try {
       const message = await session.create({
@@ -99,8 +157,11 @@ export class VaveAiService {
         output_config: { effort },
         messages: [{ role: 'user', content: prompt }],
       });
-      if (message.stop_reason === 'refusal') throw new BadGatewayException('The AI service declined the request.');
-      const text = message.content.flatMap((b) => (b.type === 'text' ? [b.text] : [])).join('');
+      if (message.stop_reason === 'refusal')
+        throw new BadGatewayException('The AI service declined the request.');
+      const text = message.content
+        .flatMap((b) => (b.type === 'text' ? [b.text] : []))
+        .join('');
       if (!text.trim()) throw new BadGatewayException('The AI service returned no text.');
       return () => parseAiJson(text);
     } finally {

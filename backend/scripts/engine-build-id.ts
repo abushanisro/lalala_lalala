@@ -2,8 +2,14 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { computeEngineBuild } from '../src/test-tools/engine-build-id';
 
-export const ROOT_FILE = path.resolve(__dirname, '../src/modules/bom-items/costing/plastic-molding/process/cost-injection-molding-engine.ts');
-export const GENERATED = path.resolve(__dirname, '../src/modules/bom-items/costing/plastic-molding/engine-build.generated.ts');
+export const ROOT_FILE = path.resolve(
+  __dirname,
+  '../src/modules/bom-items/costing/plastic-molding/process/cost-injection-molding-engine.ts',
+);
+export const GENERATED = path.resolve(
+  __dirname,
+  '../src/modules/bom-items/costing/plastic-molding/engine-build.generated.ts',
+);
 const REPO = path.resolve(__dirname, '..');
 
 export function render(): string {
@@ -20,7 +26,9 @@ if (require.main === module) {
   if (process.argv.includes('--check')) {
     const current = fs.existsSync(GENERATED) ? fs.readFileSync(GENERATED, 'utf8') : '';
     if (current !== next) {
-      console.error('engine-build.generated.ts is out of date with the engine code.\nRegenerate it and commit it with your change:\n  cd backend && npm run engine-build');
+      console.error(
+        'engine-build.generated.ts is out of date with the engine code.\nRegenerate it and commit it with your change:\n  cd backend && npm run engine-build',
+      );
       process.exit(1);
     }
     console.log('engine-build.generated.ts is up to date');

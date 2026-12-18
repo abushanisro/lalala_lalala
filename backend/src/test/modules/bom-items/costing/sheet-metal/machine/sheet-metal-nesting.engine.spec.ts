@@ -1,4 +1,12 @@
-import { computeNesting, resolveNestingDimensions, isTrueNestCostingCacheValid, trueNestInputFingerprint, computeMassBasedUtilizationPct, resolvePartSpacingMm, computePartAllowanceMm } from '../../../../../../modules/bom-items/costing/sheet-metal/machine/sheet-metal-nesting.engine';
+import {
+  computeNesting,
+  resolveNestingDimensions,
+  isTrueNestCostingCacheValid,
+  trueNestInputFingerprint,
+  computeMassBasedUtilizationPct,
+  resolvePartSpacingMm,
+  computePartAllowanceMm,
+} from '../../../../../../modules/bom-items/costing/sheet-metal/machine/sheet-metal-nesting.engine';
 import { realPartSpacingTable } from '../real-part-spacing';
 
 const SPACING = realPartSpacingTable();
@@ -77,8 +85,13 @@ const STANDARD_SHEET = { widthMm: 1219.2, lengthMm: 2438.4 };
 
 describe('computeNesting — nests only on the sheet(s) it is given', () => {
   const part = {
-    partAllowanceMm: 1.6, flatPatternLengthMm: 400, flatPatternWidthMm: 300,
-    thicknessMm: 1.6, netWeightKg: 1.2, densityKgM3: 7850, materialPricePerKg: 1,
+    partAllowanceMm: 1.6,
+    flatPatternLengthMm: 400,
+    flatPatternWidthMm: 300,
+    thicknessMm: 1.6,
+    netWeightKg: 1.2,
+    densityKgM3: 7850,
+    materialPricePerKg: 1,
   };
 
   it('uses the selected laser sheet (Salvagnini L3-30: 3048 x 1524)', () => {
@@ -100,7 +113,7 @@ describe('computeNesting — utilization formula (unchanged by the dimension-sou
     const thicknessMm = 0.5;
     const densityKgM3 = 2700;
     const flatPatternAreaMm2 = 350.35;
-    const netWeightKg = (flatPatternAreaMm2 * thicknessMm / 1e9) * densityKgM3;
+    const netWeightKg = ((flatPatternAreaMm2 * thicknessMm) / 1e9) * densityKgM3;
 
     const result = computeNesting({
       partAllowanceMm: computePartAllowanceMm(SPACING, thicknessMm)!,
@@ -109,14 +122,15 @@ describe('computeNesting — utilization formula (unchanged by the dimension-sou
       thicknessMm,
       netWeightKg,
       densityKgM3,
-      materialPricePerKg: 2.70,
+      materialPricePerKg: 2.7,
       sheets: [STANDARD_SHEET],
     });
 
     expect(result.partsPerSheet).toBeGreaterThan(0);
     expect(result.utilisationPct).toBeGreaterThan(0);
     expect(result.utilisationPct).toBeLessThanOrEqual(100);
-    const sheetWeightKg = (result.sheetWidthMm * result.sheetLengthMm * thicknessMm / 1e9) * densityKgM3;
+    const sheetWeightKg =
+      ((result.sheetWidthMm * result.sheetLengthMm * thicknessMm) / 1e9) * densityKgM3;
     const recomputedPct = (netWeightKg / (sheetWeightKg / result.partsPerSheet)) * 100;
     expect(result.utilisationPct).toBeCloseTo(recomputedPct, 1);
   });
@@ -127,11 +141,19 @@ describe('computeNesting — utilization formula (unchanged by the dimension-sou
       thicknessMm: 0.5,
       netWeightKg: 0.001,
       densityKgM3: 2700,
-      materialPricePerKg: 2.70,
+      materialPricePerKg: 2.7,
       sheets: [STANDARD_SHEET],
     };
-    const foldedResult = computeNesting({ ...common, flatPatternLengthMm: 55.0, flatPatternWidthMm: 8.0 });
-    const trueFlatResult = computeNesting({ ...common, flatPatternLengthMm: 90.0, flatPatternWidthMm: 40.0 });
+    const foldedResult = computeNesting({
+      ...common,
+      flatPatternLengthMm: 55.0,
+      flatPatternWidthMm: 8.0,
+    });
+    const trueFlatResult = computeNesting({
+      ...common,
+      flatPatternLengthMm: 90.0,
+      flatPatternWidthMm: 40.0,
+    });
     expect(trueFlatResult.partsPerSheet).toBeLessThanOrEqual(foldedResult.partsPerSheet);
   });
 });
@@ -170,7 +192,10 @@ describe('computeNesting — sheetsRequired / batch consumption (RTP2 MAG2 FRONT
     expect(result.sheetsRequired).toBe(4);
     expect(result.plannedParts).toBe(308);
     expect(result.excessPositions).toBe(58);
-    expect(result.actualBatchGrossMaterialKg).toBeCloseTo(result.sheetsRequired! * result.sheetWeightKg, 3);
+    expect(result.actualBatchGrossMaterialKg).toBeCloseTo(
+      result.sheetsRequired! * result.sheetWeightKg,
+      3,
+    );
   });
 
   it.each([
@@ -178,12 +203,15 @@ describe('computeNesting — sheetsRequired / batch consumption (RTP2 MAG2 FRONT
     [77, 1, 77, 0],
     [78, 2, 154, 76],
     [154, 2, 154, 0],
-  ])('quantity %i -> sheetsRequired %i, plannedParts %i, excessPositions %i', (qty, sheets, planned, excess) => {
-    const result = computeNesting({ ...rtp2Common, quantityRequired: qty });
-    expect(result.sheetsRequired).toBe(sheets);
-    expect(result.plannedParts).toBe(planned);
-    expect(result.excessPositions).toBe(excess);
-  });
+  ])(
+    'quantity %i -> sheetsRequired %i, plannedParts %i, excessPositions %i',
+    (qty, sheets, planned, excess) => {
+      const result = computeNesting({ ...rtp2Common, quantityRequired: qty });
+      expect(result.sheetsRequired).toBe(sheets);
+      expect(result.plannedParts).toBe(planned);
+      expect(result.excessPositions).toBe(excess);
+    },
+  );
 
   it('grossWeightPerPartKg (the theoretical per-part figure cost-engine.ts and RawMaterialDialog consume) is identical whether or not quantityRequired is supplied', () => {
     const withoutQty = computeNesting(rtp2Common);
@@ -196,8 +224,14 @@ describe('computeNesting — sheetsRequired / batch consumption (RTP2 MAG2 FRONT
 
 describe('isTrueNestCostingCacheValid — true-shape nest costing cache correctness gate', () => {
   const validCache = {
-    sheetWidthMm: 2500, sheetLengthMm: 5000, kerfMm: 0.56, edgeMarginMm: 2,
-    partsPerSheet: 91, utilizationPct: 71.8, sheetWeightKg: 157.0, grossWeightPerPartKg: 1.725,
+    sheetWidthMm: 2500,
+    sheetLengthMm: 5000,
+    kerfMm: 0.56,
+    edgeMarginMm: 2,
+    partsPerSheet: 91,
+    utilizationPct: 71.8,
+    sheetWeightKg: 157.0,
+    grossWeightPerPartKg: 1.725,
     cachedAt: '2026-08-17T00:00:00.000Z',
   };
 
@@ -214,10 +248,18 @@ describe('isTrueNestCostingCacheValid — true-shape nest costing cache correctn
     expect(isTrueNestCostingCacheValid(undefined, 0.56, 2)).toBe(false);
     expect(isTrueNestCostingCacheValid(null, 0.56, 2)).toBe(false);
     expect(isTrueNestCostingCacheValid({}, 0.56, 2)).toBe(false);
-    expect(isTrueNestCostingCacheValid({ ...validCache, partsPerSheet: 0 }, 0.56, 2)).toBe(false);
-    expect(isTrueNestCostingCacheValid({ ...validCache, utilizationPct: 'high' }, 0.56, 2)).toBe(false);
-    expect(isTrueNestCostingCacheValid({ ...validCache, sheetWeightKg: undefined }, 0.56, 2)).toBe(false);
-    expect(isTrueNestCostingCacheValid({ ...validCache, grossWeightPerPartKg: 0 }, 0.56, 2)).toBe(false);
+    expect(
+      isTrueNestCostingCacheValid({ ...validCache, partsPerSheet: 0 }, 0.56, 2),
+    ).toBe(false);
+    expect(
+      isTrueNestCostingCacheValid({ ...validCache, utilizationPct: 'high' }, 0.56, 2),
+    ).toBe(false);
+    expect(
+      isTrueNestCostingCacheValid({ ...validCache, sheetWeightKg: undefined }, 0.56, 2),
+    ).toBe(false);
+    expect(
+      isTrueNestCostingCacheValid({ ...validCache, grossWeightPerPartKg: 0 }, 0.56, 2),
+    ).toBe(false);
   });
 
   it('tolerates float rounding noise (sub-0.01) in kerf/margin matching', () => {
@@ -253,7 +295,12 @@ describe('computeMassBasedUtilizationPct — regression for the true-nest costin
 
 describe('trueNestInputFingerprint — ties a cached nest to the geometry it came from', () => {
   const base = {
-    outlinePointsMm: [[0, 0], [100, 0], [100, 50], [0, 50]],
+    outlinePointsMm: [
+      [0, 0],
+      [100, 0],
+      [100, 50],
+      [0, 50],
+    ],
     holesMm: [{ x: 20, y: 20, d: 4.2 }],
     thicknessMm: 1.5,
     densityKgM3: 7850,
@@ -265,12 +312,28 @@ describe('trueNestInputFingerprint — ties a cached nest to the geometry it cam
   });
 
   it('ignores floating-point noise below 0.01mm from an identical re-extraction', () => {
-    const noisy = { ...base, outlinePointsMm: [[0, 0], [100.000000003, 0], [100, 50], [0, 50]] };
+    const noisy = {
+      ...base,
+      outlinePointsMm: [
+        [0, 0],
+        [100.000000003, 0],
+        [100, 50],
+        [0, 50],
+      ],
+    };
     expect(trueNestInputFingerprint(noisy)).toBe(trueNestInputFingerprint(base));
   });
 
   it('changes when the outline really changes', () => {
-    const bigger = { ...base, outlinePointsMm: [[0, 0], [120, 0], [120, 50], [0, 50]] };
+    const bigger = {
+      ...base,
+      outlinePointsMm: [
+        [0, 0],
+        [120, 0],
+        [120, 50],
+        [0, 50],
+      ],
+    };
     expect(trueNestInputFingerprint(bigger)).not.toBe(trueNestInputFingerprint(base));
   });
 
@@ -279,7 +342,7 @@ describe('trueNestInputFingerprint — ties a cached nest to the geometry it cam
       { ...base, holesMm: [{ x: 20, y: 20, d: 8.0 }] },
       { ...base, thicknessMm: 2.0 },
       { ...base, densityKgM3: 2700 },
-      { ...base, netWeightKg: 0.0400 },
+      { ...base, netWeightKg: 0.04 },
     ]) {
       expect(trueNestInputFingerprint(changed)).not.toBe(trueNestInputFingerprint(base));
     }
@@ -293,9 +356,15 @@ describe('trueNestInputFingerprint — ties a cached nest to the geometry it cam
 
 describe('isTrueNestCostingCacheValid — fingerprint gate', () => {
   const cache = {
-    sheetWidthMm: 1250, sheetLengthMm: 2500, kerfMm: 0.56, edgeMarginMm: 2,
-    partsPerSheet: 1079, utilizationPct: 73.8, sheetWeightKg: 36.8,
-    grossWeightPerPartKg: 0.0341, inputFingerprint: 'abc123-4f',
+    sheetWidthMm: 1250,
+    sheetLengthMm: 2500,
+    kerfMm: 0.56,
+    edgeMarginMm: 2,
+    partsPerSheet: 1079,
+    utilizationPct: 73.8,
+    sheetWeightKg: 36.8,
+    grossWeightPerPartKg: 0.0341,
+    inputFingerprint: 'abc123-4f',
   };
 
   it('reuses a cache written from the same geometry', () => {

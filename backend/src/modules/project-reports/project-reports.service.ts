@@ -1,4 +1,9 @@
-import { Injectable, Logger, NotFoundException, BadRequestException } from '@nestjs/common';
+import {
+  Injectable,
+  Logger,
+  NotFoundException,
+  BadRequestException,
+} from '@nestjs/common';
 import { DatabaseService } from '@/common/database/database.service';
 import {
   CreateBalloonDiagramDto,
@@ -49,7 +54,8 @@ export class ProjectReportsService {
           ...createDto,
           created_by: userId,
         })
-        .select(`
+        .select(
+          `
           *,
           annotations:diagram_annotations(
             *,
@@ -60,14 +66,18 @@ export class ProjectReportsService {
               quantity
             )
           )
-        `)
+        `,
+        )
         .single();
 
       if (error) throw error;
 
       return this.transformBalloonDiagramResponse(data);
     } catch (error) {
-      this.logger.error(`Failed to create balloon diagram: ${error.message}`, error.stack);
+      this.logger.error(
+        `Failed to create balloon diagram: ${error.message}`,
+        error.stack,
+      );
       throw new BadRequestException('Failed to create balloon diagram');
     }
   }
@@ -82,7 +92,8 @@ export class ProjectReportsService {
 
       const { data, error } = await database
         .from('balloon_diagrams')
-        .select(`
+        .select(
+          `
           *,
           annotations:diagram_annotations(
             *,
@@ -93,15 +104,19 @@ export class ProjectReportsService {
               quantity
             )
           )
-        `)
+        `,
+        )
         .eq('project_id', projectId)
         .order('created_at', { ascending: false });
 
       if (error) throw error;
 
-      return data.map(diagram => this.transformBalloonDiagramResponse(diagram));
+      return data.map((diagram) => this.transformBalloonDiagramResponse(diagram));
     } catch (error) {
-      this.logger.error(`Failed to fetch balloon diagrams: ${error.message}`, error.stack);
+      this.logger.error(
+        `Failed to fetch balloon diagrams: ${error.message}`,
+        error.stack,
+      );
       throw new BadRequestException('Failed to fetch balloon diagrams');
     }
   }
@@ -122,7 +137,8 @@ export class ProjectReportsService {
           ...annotationDto,
           created_by: userId,
         })
-        .select(`
+        .select(
+          `
           *,
           bom_item:bom_items(
             part_name,
@@ -130,7 +146,8 @@ export class ProjectReportsService {
             material,
             quantity
           )
-        `)
+        `,
+        )
         .single();
 
       if (error) throw error;
@@ -159,7 +176,8 @@ export class ProjectReportsService {
         })
         .eq('id', annotationId)
         .eq('balloon_diagram_id', diagramId)
-        .select(`
+        .select(
+          `
           *,
           bom_item:bom_items(
             part_name,
@@ -167,7 +185,8 @@ export class ProjectReportsService {
             material,
             quantity
           )
-        `)
+        `,
+        )
         .single();
 
       if (error) throw error;
@@ -219,10 +238,12 @@ export class ProjectReportsService {
 
       const { data: inspectionData, error: inspectionError } = await database
         .from('quality_inspections')
-        .select(`
+        .select(
+          `
           *,
           quality_inspection_results (*)
-        `)
+        `,
+        )
         .eq('project_id', projectId)
         .eq('status', 'completed');
 
@@ -230,7 +251,8 @@ export class ProjectReportsService {
 
       const { data: balloonDiagram } = await database
         .from('balloon_diagrams')
-        .select(`
+        .select(
+          `
           *,
           annotations:diagram_annotations(
             *,
@@ -241,7 +263,8 @@ export class ProjectReportsService {
               quantity
             )
           )
-        `)
+        `,
+        )
         .eq('project_id', projectId)
         .limit(1)
         .single();
@@ -253,18 +276,23 @@ export class ProjectReportsService {
         for (const inspection of inspectionData) {
           if (inspection.quality_inspection_results) {
             for (const result of inspection.quality_inspection_results) {
-              const tolerance = typeof result.tolerance === 'number' ? result.tolerance : 0;
+              const tolerance =
+                typeof result.tolerance === 'number' ? result.tolerance : 0;
               inspectionDetails.push({
                 s_no: serialNumber++,
                 description: result.measurement_type || result.description || 'DIMENSION',
                 specification:
-                  result.expected_value != null ? `${result.expected_value} ±${tolerance}` : '',
+                  result.expected_value != null
+                    ? `${result.expected_value} ±${tolerance}`
+                    : '',
                 gt: tolerance,
                 lt: -tolerance,
                 uom: result.unit || 'mm',
                 measurements:
-                  result.actual_values || (result.actual_value != null ? [result.actual_value] : []),
-                remarks: result.result === 'pass' ? 'OK' : result.notes || 'Check required',
+                  result.actual_values ||
+                  (result.actual_value != null ? [result.actual_value] : []),
+                remarks:
+                  result.result === 'pass' ? 'OK' : result.notes || 'Check required',
               });
             }
           }
@@ -272,9 +300,12 @@ export class ProjectReportsService {
       }
 
       const latestInspection = [...(inspectionData || [])].sort((a, b) =>
-        String(b.actual_end_date || b.updated_at || '').localeCompare(String(a.actual_end_date || a.updated_at || '')),
+        String(b.actual_end_date || b.updated_at || '').localeCompare(
+          String(a.actual_end_date || a.updated_at || ''),
+        ),
       )[0];
-      const inspectedOn = latestInspection?.actual_end_date || latestInspection?.updated_at;
+      const inspectedOn =
+        latestInspection?.actual_end_date || latestInspection?.updated_at;
 
       const report: InspectionReportDto = {
         company_name: projectData.company_name || '',
@@ -284,18 +315,26 @@ export class ProjectReportsService {
         revision: projectData.revision || '',
         material: projectData.material || '',
         surface_treatment: projectData.surface_treatment || '',
-        inspection_date: (inspectedOn ? new Date(inspectedOn) : new Date()).toLocaleDateString('en-GB'),
+        inspection_date: (inspectedOn
+          ? new Date(inspectedOn)
+          : new Date()
+        ).toLocaleDateString('en-GB'),
         general_notes: [],
         inspection_details: inspectionDetails,
         raw_material: projectData.material || '',
         inspected_by: latestInspection?.inspector || '',
         approved_by: latestInspection?.approved_by_name || '',
-        balloon_diagram: balloonDiagram ? this.transformBalloonDiagramResponse(balloonDiagram) : undefined,
+        balloon_diagram: balloonDiagram
+          ? this.transformBalloonDiagramResponse(balloonDiagram)
+          : undefined,
       };
 
       return report;
     } catch (error) {
-      this.logger.error(`Failed to generate inspection report: ${error.message}`, error.stack);
+      this.logger.error(
+        `Failed to generate inspection report: ${error.message}`,
+        error.stack,
+      );
       if (error instanceof NotFoundException) throw error;
       throw new BadRequestException('Failed to generate inspection report');
     }
@@ -319,7 +358,10 @@ export class ProjectReportsService {
         balloon_diagrams: balloonDiagrams,
       };
     } catch (error) {
-      this.logger.error(`Failed to generate complete report: ${error.message}`, error.stack);
+      this.logger.error(
+        `Failed to generate complete report: ${error.message}`,
+        error.stack,
+      );
       throw new BadRequestException('Failed to generate complete report');
     }
   }
@@ -343,12 +385,14 @@ export class ProjectReportsService {
         position_z: annotation.position_z,
         annotation_text: annotation.annotation_text,
         leader_line: annotation.leader_line,
-        bom_item: annotation.bom_item ? {
-          part_name: annotation.bom_item.name,
-          part_number: annotation.bom_item.part_number,
-          material: annotation.bom_item.material,
-          quantity: annotation.bom_item.quantity,
-        } : undefined,
+        bom_item: annotation.bom_item
+          ? {
+              part_name: annotation.bom_item.name,
+              part_number: annotation.bom_item.part_number,
+              material: annotation.bom_item.material,
+              quantity: annotation.bom_item.quantity,
+            }
+          : undefined,
       })),
     };
   }

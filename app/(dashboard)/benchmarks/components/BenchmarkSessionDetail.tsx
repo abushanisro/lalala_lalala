@@ -6,11 +6,23 @@ import { useState, useEffect, useMemo } from 'react';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogFooter,
+} from '@/components/ui/dialog';
 import { ArrowLeft, Pencil, Trash2 } from '@/components/ui/icons';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Textarea } from '@/components/ui/textarea';
 import type { BenchmarkSession } from '@/lib/api/benchmark-sessions';
@@ -52,10 +64,16 @@ interface Props {
 }
 
 export function BenchmarkSessionDetail({ sessionId, onBack }: Props) {
-  const [activeTab, setActiveTab] = useState<'projects' | 'boms' | 'comparison'>('projects');
+  const [activeTab, setActiveTab] = useState<'projects' | 'boms' | 'comparison'>(
+    'projects',
+  );
   const [editOpen, setEditOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
-  const [editForm, setEditForm] = useState({ name: '', description: '', status: 'draft' });
+  const [editForm, setEditForm] = useState({
+    name: '',
+    description: '',
+    status: 'draft',
+  });
 
   const [selectedProjects, setSelectedProjects] = useState<SelectedProject[]>([]);
   const [selectedBOMs, setSelectedBOMs] = useState<SelectedBOM[]>([]);
@@ -69,7 +87,6 @@ export function BenchmarkSessionDetail({ sessionId, onBack }: Props) {
 
   const { data: projectsData } = useProjects();
   const allProjects = (projectsData as any)?.projects ?? [];
-
 
   const { data: vendorsData } = useVendors();
   const vendors = (vendorsData as any)?.vendors ?? [];
@@ -117,7 +134,9 @@ export function BenchmarkSessionDetail({ sessionId, onBack }: Props) {
     queries: selectedBOMs.map((bom) => ({
       queryKey: ['bom-items', 'list', bom.id],
       queryFn: async () => {
-        const result = await apiClient.get<{ items: any[] }>(`/bom-items?bomId=${bom.id}`);
+        const result = await apiClient.get<{ items: any[] }>(
+          `/bom-items?bomId=${bom.id}`,
+        );
         return result?.items ?? [];
       },
       staleTime: 2 * 60 * 1000,
@@ -310,7 +329,13 @@ export function BenchmarkSessionDetail({ sessionId, onBack }: Props) {
   return (
     <div className="animate-fade-in space-y-4">
       <div className="flex items-start gap-3">
-        <Button variant="outline" size="icon" className="mt-0.5 h-8 w-8 shrink-0" aria-label="Back to sessions" onClick={onBack}>
+        <Button
+          variant="outline"
+          size="icon"
+          className="mt-0.5 h-8 w-8 shrink-0"
+          aria-label="Back to sessions"
+          onClick={onBack}
+        >
           <ArrowLeft className="h-4 w-4" />
         </Button>
         <div className="min-w-0 flex-1">
@@ -324,7 +349,12 @@ export function BenchmarkSessionDetail({ sessionId, onBack }: Props) {
             >
               {STATUS_LABELS[session.status]}
             </Badge>
-            <Button variant="outline" size="sm" onClick={handleEditOpen} className="gap-1.5">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={handleEditOpen}
+              className="gap-1.5"
+            >
               <Pencil className="h-3.5 w-3.5" />
               Edit
             </Button>
@@ -422,7 +452,10 @@ export function BenchmarkSessionDetail({ sessionId, onBack }: Props) {
       </Tabs>
 
       <Dialog open={editOpen} onOpenChange={setEditOpen}>
-        <DialogContent className="sm:max-w-md" style={{ background: 'hsl(var(--popover))' }}>
+        <DialogContent
+          className="sm:max-w-md"
+          style={{ background: 'hsl(var(--popover))' }}
+        >
           <DialogHeader>
             <DialogTitle>Edit Session</DialogTitle>
           </DialogHeader>
@@ -454,7 +487,9 @@ export function BenchmarkSessionDetail({ sessionId, onBack }: Props) {
               <Label>Description</Label>
               <Textarea
                 value={editForm.description}
-                onChange={(e) => setEditForm((f) => ({ ...f, description: e.target.value }))}
+                onChange={(e) =>
+                  setEditForm((f) => ({ ...f, description: e.target.value }))
+                }
                 rows={3}
               />
             </div>
@@ -474,12 +509,16 @@ export function BenchmarkSessionDetail({ sessionId, onBack }: Props) {
       </Dialog>
 
       <Dialog open={deleteOpen} onOpenChange={setDeleteOpen}>
-        <DialogContent className="sm:max-w-sm" style={{ background: 'hsl(var(--popover))' }}>
+        <DialogContent
+          className="sm:max-w-sm"
+          style={{ background: 'hsl(var(--popover))' }}
+        >
           <DialogHeader>
             <DialogTitle>Delete Session?</DialogTitle>
           </DialogHeader>
           <p className="text-sm text-muted-foreground">
-            This will permanently delete <strong>{session.name}</strong> and all its saved data.
+            This will permanently delete <strong>{session.name}</strong> and all its saved
+            data.
           </p>
           <DialogFooter>
             <Button variant="outline" onClick={() => setDeleteOpen(false)}>

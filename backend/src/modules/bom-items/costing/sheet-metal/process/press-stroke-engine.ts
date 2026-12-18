@@ -1,10 +1,16 @@
 import { resolveYieldPct } from '../../shared/core/default-rates.constants';
 import type { MHRRateInput } from '../../shared/core/cost-engine';
 import type { ProcessLineCost } from '../../../dto/cost-breakdown.dto';
-import type { CuttingProcessContext, CuttingProcessResult } from '../../shared/core/manufacturing-process.types';
+import type {
+  CuttingProcessContext,
+  CuttingProcessResult,
+} from '../../shared/core/manufacturing-process.types';
 import { noRateFallback, eMithranTerms } from '../../shared/core/engine-kernel';
 import { resolveSetupMinutes } from '../../shared/core/engine-kernel';
-import { BaseCuttingEngine, buildCuttingProcessLine } from '../../shared/core/engine-orchestrator';
+import {
+  BaseCuttingEngine,
+  buildCuttingProcessLine,
+} from '../../shared/core/engine-orchestrator';
 
 export interface PressStrokeInput {
   numberOfStrokes: number;
@@ -33,7 +39,13 @@ export interface PressStrokeResult {
 
 export function computePressStrokeCost(
   processLabel: string,
-  machineClass: "standard_press" | "tandem_press" | "progressive_die_press" | "shear" | "compression_molding" | "reaction_injection_molding",
+  machineClass:
+    | 'standard_press'
+    | 'tandem_press'
+    | 'progressive_die_press'
+    | 'shear'
+    | 'compression_molding'
+    | 'reaction_injection_molding',
   input: PressStrokeInput,
 ): PressStrokeResult {
   const warnings: string[] = [];
@@ -42,21 +54,23 @@ export function computePressStrokeCost(
   let cycleMin = 0;
   if (rate.pressCycleTimeS != null && input.numberOfStrokes > 0) {
     const handlingSec =
-      rate.handlingConstS != null && rate.handlingMassCoeffSPerKg != null && input.partWeightKg != null
+      rate.handlingConstS != null &&
+      rate.handlingMassCoeffSPerKg != null &&
+      input.partWeightKg != null
         ? rate.handlingConstS + rate.handlingMassCoeffSPerKg * input.partWeightKg
         : 0;
-    cycleMin = ((rate.pressCycleTimeS * input.numberOfStrokes) + handlingSec) / 60;
+    cycleMin = (rate.pressCycleTimeS * input.numberOfStrokes + handlingSec) / 60;
   } else if (rate.machineName == null || rate.rate <= 0) {
     warnings.push(
       `${processLabel}: no capable machine on file for this part in this location, so no ` +
-      `machine was selected and no cycle time could be resolved. This is a machine ` +
-      `capability/rate gap, not missing press_cycle_time_s — check the capability limits ` +
-      `(thickness, bed, press force) on the candidate machines.`,
+        `machine was selected and no cycle time could be resolved. This is a machine ` +
+        `capability/rate gap, not missing press_cycle_time_s — check the capability limits ` +
+        `(thickness, bed, press force) on the candidate machines.`,
     );
   } else if (input.numberOfStrokes <= 0) {
     warnings.push(
       `${processLabel}: no stroke count was derived for this part, so no cycle time could be ` +
-      `resolved for ${rate.machineName}.`,
+        `resolved for ${rate.machineName}.`,
     );
   } else {
     warnings.push(
@@ -65,7 +79,8 @@ export function computePressStrokeCost(
   }
 
   const progressiveDieMachineSetupHr =
-    machineClass === "progressive_die_press" && input.progressiveDieSetupMinFromMachine != null
+    machineClass === 'progressive_die_press' &&
+    input.progressiveDieSetupMinFromMachine != null
       ? input.progressiveDieSetupMinFromMachine / 60
       : null;
   const setup = resolveSetupMinutes({
@@ -113,11 +128,14 @@ export function computePressStrokeCost(
 }
 
 export class PressStrokeEngine extends BaseCuttingEngine {
-  readonly machineClass: "standard_press" | "tandem_press" | "progressive_die_press";
-  readonly processFamily = "sheet_metal_forming";
+  readonly machineClass: 'standard_press' | 'tandem_press' | 'progressive_die_press';
+  readonly processFamily = 'sheet_metal_forming';
   readonly processLabel: string;
 
-  constructor(machineClass: "standard_press" | "tandem_press" | "progressive_die_press", processLabel: string) {
+  constructor(
+    machineClass: 'standard_press' | 'tandem_press' | 'progressive_die_press',
+    processLabel: string,
+  ) {
     super();
     this.machineClass = machineClass;
     this.processLabel = processLabel;

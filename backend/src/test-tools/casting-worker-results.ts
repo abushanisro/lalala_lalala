@@ -1,4 +1,4 @@
-import Ajv2020 from "ajv8/dist/2020";
+import Ajv2020 from 'ajv8/dist/2020';
 
 type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 type Obj = { [key: string]: any }; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -12,13 +12,13 @@ export interface Check {
 export function same(expected: Json, actual: Json | undefined): boolean {
   if (
     expected !== null &&
-    typeof expected === "object" &&
+    typeof expected === 'object' &&
     !Array.isArray(expected) &&
-    typeof expected.approx === "number" &&
-    typeof expected.within_pct === "number"
+    typeof expected.approx === 'number' &&
+    typeof expected.within_pct === 'number'
   ) {
     return (
-      typeof actual === "number" &&
+      typeof actual === 'number' &&
       Math.abs(actual - expected.approx) <=
         (expected.within_pct / 100) * Math.abs(expected.approx)
     );
@@ -30,13 +30,13 @@ export function same(expected: Json, actual: Json | undefined): boolean {
       expected.every((e, i) => same(e, actual[i]))
     );
   }
-  if (expected !== null && typeof expected === "object") {
-    if (actual === null || typeof actual !== "object" || Array.isArray(actual))
+  if (expected !== null && typeof expected === 'object') {
+    if (actual === null || typeof actual !== 'object' || Array.isArray(actual))
       return false;
     const a = actual as { [key: string]: Json };
     return Object.entries(expected).every(([k, v]) => k in a && same(v, a[k]));
   }
-  if (typeof expected === "number" && typeof actual === "number") {
+  if (typeof expected === 'number' && typeof actual === 'number') {
     return Math.abs(actual - expected) <= Math.max(1e-3, 1e-3 * Math.abs(expected));
   }
   return expected === actual;
@@ -44,25 +44,25 @@ export function same(expected: Json, actual: Json | undefined): boolean {
 
 export function glbJson(bytes: Buffer | undefined): Obj | null {
   if (!bytes || bytes.length < 20) return null;
-  if (bytes.toString("latin1", 0, 4) !== "glTF") return null;
+  if (bytes.toString('latin1', 0, 4) !== 'glTF') return null;
   if (bytes.readUInt32LE(4) !== 2 || bytes.readUInt32LE(8) !== bytes.length) return null;
   if (bytes.readUInt32LE(16) !== 0x4e4f534a) return null;
   const end = 20 + bytes.readUInt32LE(12);
   if (end > bytes.length) return null;
   try {
-    return JSON.parse(bytes.toString("utf8", 20, end)) as Obj;
+    return JSON.parse(bytes.toString('utf8', 20, end)) as Obj;
   } catch {
     return null;
   }
 }
 
 const HOLE_KINDS = [
-  "SimpleHole",
-  "MultiStepHole",
-  "RingedHole",
-  "Ring",
-  "Void",
-  "ComboVoid",
+  'SimpleHole',
+  'MultiStepHole',
+  'RingedHole',
+  'Ring',
+  'Void',
+  'ComboVoid',
 ];
 const one = (n: number) => n.toFixed(1);
 
@@ -71,22 +71,22 @@ export function holesAndRings(features: Obj[] | undefined): string[] {
     .filter((f) => HOLE_KINDS.includes(f.type))
     .map((f) => {
       const p: Obj = f.parameters ?? {};
-      const num = (k: string): number => (typeof p[k] === "number" ? p[k] : 0);
+      const num = (k: string): number => (typeof p[k] === 'number' ? p[k] : 0);
       let s: string;
-      if (f.type === "Void") {
-        s = `Void ${one(num("box_length_mm"))}x${one(num("box_width_mm"))}x${one(num("box_height_mm"))} core=${num("core")}`;
-      } else if (f.type === "ComboVoid") {
-        s = `ComboVoid members=${num("members")} core=${num("core")}`;
+      if (f.type === 'Void') {
+        s = `Void ${one(num('box_length_mm'))}x${one(num('box_width_mm'))}x${one(num('box_height_mm'))} core=${num('core')}`;
+      } else if (f.type === 'ComboVoid') {
+        s = `ComboVoid members=${num('members')} core=${num('core')}`;
       } else {
-        s = `${f.type} d=${one(num("diameter_mm"))}`;
+        s = `${f.type} d=${one(num('diameter_mm'))}`;
       }
-      if (typeof p.max_diameter_mm === "number") s += `-${one(p.max_diameter_mm)}`;
-      if (typeof p.depth_mm === "number") s += ` L=${one(p.depth_mm)}`;
-      if (typeof p.width_mm === "number") s += ` w=${one(p.width_mm)}`;
-      if (typeof p.through === "number") s += p.through === 1 ? " through" : " blind";
-      if (typeof p.outer === "number") s += p.outer === 1 ? " outer" : " inner";
-      if (p.hidden === 1) s += " hidden";
-      if (typeof f.parent === "string") s += ` in ${f.parent.split(":")[0]}`;
+      if (typeof p.max_diameter_mm === 'number') s += `-${one(p.max_diameter_mm)}`;
+      if (typeof p.depth_mm === 'number') s += ` L=${one(p.depth_mm)}`;
+      if (typeof p.width_mm === 'number') s += ` w=${one(p.width_mm)}`;
+      if (typeof p.through === 'number') s += p.through === 1 ? ' through' : ' blind';
+      if (typeof p.outer === 'number') s += p.outer === 1 ? ' outer' : ' inner';
+      if (p.hidden === 1) s += ' hidden';
+      if (typeof f.parent === 'string') s += ` in ${f.parent.split(':')[0]}`;
       return s;
     });
   return lines.sort();
@@ -97,9 +97,9 @@ export function summariseFeatures(result: Obj): void {
     const counts: Record<string, number> = {};
     let concave = 0;
     for (const f of part.features ?? []) {
-      const kind = typeof f.type === "string" ? f.type : "?";
+      const kind = typeof f.type === 'string' ? f.type : '?';
       counts[kind] = (counts[kind] ?? 0) + 1;
-      if (f.type === "SharpEdge" && f.parameters?.convex === 0) concave += 1;
+      if (f.type === 'SharpEdge' && f.parameters?.convex === 0) concave += 1;
     }
     part.feature_counts = counts;
     part.concave_sharp_edges = concave;
@@ -109,7 +109,7 @@ export function summariseFeatures(result: Obj): void {
 
 function instanceIds(nodes: Obj[] | undefined, out: string[]): void {
   for (const node of nodes ?? []) {
-    for (const id of node.instance_ids ?? []) if (typeof id === "string") out.push(id);
+    for (const id of node.instance_ids ?? []) if (typeof id === 'string') out.push(id);
     instanceIds(node.children, out);
   }
 }
@@ -145,7 +145,7 @@ export function compareSample(
 
   let result: Obj = {};
   try {
-    result = JSON.parse(run.result ?? "") as Obj;
+    result = JSON.parse(run.result ?? '') as Obj;
   } catch {
     /* an unreadable result fails the schema check */
   }
@@ -159,7 +159,7 @@ export function compareSample(
 
   const badGlb: string[] = [];
   for (const part of result.parts ?? []) {
-    if (typeof part.glb === "string") {
+    if (typeof part.glb === 'string') {
       const json = glbJson(run.file(part.glb)) ?? {};
       const meshes: Obj[] = json.meshes ?? [];
       const primitives = meshes.reduce((n, m) => n + (m.primitives?.length ?? 0), 0);
@@ -169,11 +169,11 @@ export function compareSample(
       }
     }
     const coresGlb = part.casting?.cores_glb;
-    if (typeof coresGlb === "string") {
+    if (typeof coresGlb === 'string') {
       const json = glbJson(run.file(coresGlb)) ?? {};
       const names: string[] = (json.nodes ?? [])
         .map((n: Obj) => n.name)
-        .filter((n: unknown) => typeof n === "string");
+        .filter((n: unknown) => typeof n === 'string');
       (part.casting.cores ?? []).forEach((core: Obj, i: number) => {
         const name = `core ${i + 1}`;
         if (core.body === true && !names.some((x) => x.startsWith(name))) {
@@ -188,11 +188,11 @@ export function compareSample(
     badGlb,
   );
 
-  if (typeof result.model_glb === "string") {
-    const model = glbJson(run.file("model.glb")) ?? {};
+  if (typeof result.model_glb === 'string') {
+    const model = glbJson(run.file('model.glb')) ?? {};
     const names: string[] = (model.nodes ?? [])
       .map((n: Obj) => n.name)
-      .filter((n: unknown) => typeof n === "string");
+      .filter((n: unknown) => typeof n === 'string');
     const ids: string[] = [];
     instanceIds(result.assembly, ids);
     const missing = ids.filter((id) => !names.some((n) => n.endsWith(`[${id}]`)));
@@ -205,9 +205,9 @@ export function compareSample(
 
   check(
     `${sample}: schema version 1, millimetres`,
-    result.schema_version === 1 && result.units === "mm",
+    result.schema_version === 1 && result.units === 'mm',
   );
-  for (const key of ["status", "diagnostics", "inputs"]) {
+  for (const key of ['status', 'diagnostics', 'inputs']) {
     if (expected[key] !== undefined)
       check(`${sample}: ${key}`, same(expected[key], result[key]), result[key]);
   }
@@ -241,16 +241,16 @@ export function schemaValidator(schema: object): (result: unknown) => string[] {
 export function shiftVertex(text: string): string | null {
   const at = text.indexOf("VERTEX_POINT('");
   if (at < 0) return null;
-  const comma = text.indexOf(",#", at);
+  const comma = text.indexOf(',#', at);
   if (comma < 0) return null;
   const id = /^\d+/.exec(text.slice(comma + 2))?.[0];
   if (!id) return null;
   const line = text.indexOf(`#${id} = CARTESIAN_POINT(`);
   if (line < 0) return null;
-  const open = text.indexOf(",(", line);
+  const open = text.indexOf(',(', line);
   if (open < 0) return null;
   const start = open + 2;
-  const end = text.indexOf(",", start);
+  const end = text.indexOf(',', start);
   if (end < 0) return null;
   const moved = Number(text.slice(start, end).trim()) + 0.5;
   return Number.isFinite(moved)

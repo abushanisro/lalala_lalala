@@ -15,8 +15,13 @@ export interface SecondaryProcessLine {
   status: 'costed' | 'not_applicable' | 'gap';
   reason: string;
   machine: {
-    id: string; name: string; mhrUsd: number; lhrUsd: number;
-    operators: number; setupHr: number; goodPartYield: number;
+    id: string;
+    name: string;
+    mhrUsd: number;
+    lhrUsd: number;
+    operators: number;
+    setupHr: number;
+    goodPartYield: number;
   } | null;
   cycleTimeSec: number | null;
   setupMin: number | null;
@@ -27,7 +32,12 @@ export interface SecondaryProcessLine {
   trace: SecondaryTraceStep[];
   warnings: string[];
   provisional?: boolean;
-  local: { currency: string; machineRate: number | null; laborRate: number | null; costPerPart: number | null };
+  local: {
+    currency: string;
+    machineRate: number | null;
+    laborRate: number | null;
+    costPerPart: number | null;
+  };
 }
 
 export interface SecondaryProcessesResponse {
@@ -44,13 +54,19 @@ export interface SecondaryProcessesResponse {
   dataWarnings: string[];
 }
 
-export function useSecondaryProcesses(itemId: string | undefined, batchSize: number | undefined, location: string) {
+export function useSecondaryProcesses(
+  itemId: string | undefined,
+  batchSize: number | undefined,
+  location: string,
+) {
   return useQuery({
     queryKey: ['secondary-processes', itemId, batchSize ?? null, location],
     queryFn: () => {
       const params = new URLSearchParams({ location });
       if (batchSize != null) params.set('batchSize', String(batchSize));
-      return apiClient.get<SecondaryProcessesResponse>(`/bom-items/${itemId}/secondary-processes?${params}`);
+      return apiClient.get<SecondaryProcessesResponse>(
+        `/bom-items/${itemId}/secondary-processes?${params}`,
+      );
     },
     enabled: useAuthEnabledWith(!!itemId && !!location),
     staleTime: 1000 * 60 * 5,
@@ -68,17 +84,30 @@ export interface NreResponse {
   items: NreItem[];
   totalUsd: number;
   gaps: number;
-  amortization: { enabled: boolean; lifetimeVolume: number | null; perUnitUsd: number | null; reason: string };
+  amortization: {
+    enabled: boolean;
+    lifetimeVolume: number | null;
+    perUnitUsd: number | null;
+    reason: string;
+  };
 }
 
-export function useNre(itemId: string | undefined, batchSize: number | undefined, location: string, productionLifeYears: number | null) {
+export function useNre(
+  itemId: string | undefined,
+  batchSize: number | undefined,
+  location: string,
+  productionLifeYears: number | null,
+) {
   return useQuery({
     queryKey: ['nre', itemId, batchSize ?? null, location, productionLifeYears],
     queryFn: () => {
       const params = new URLSearchParams({ location });
       if (batchSize != null) params.set('batchSize', String(batchSize));
-      if (productionLifeYears != null) params.set('productionLifeYears', String(productionLifeYears));
-      return apiClient.get<NreResponse>(`/bom-items/${itemId}/nre?${params}`, { timeout: 180000 });
+      if (productionLifeYears != null)
+        params.set('productionLifeYears', String(productionLifeYears));
+      return apiClient.get<NreResponse>(`/bom-items/${itemId}/nre?${params}`, {
+        timeout: 180000,
+      });
     },
     enabled: useAuthEnabledWith(!!itemId && !!location),
     staleTime: 1000 * 60 * 5,

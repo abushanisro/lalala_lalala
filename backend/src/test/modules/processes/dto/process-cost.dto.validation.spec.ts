@@ -1,6 +1,9 @@
 import { ArgumentMetadata } from '@nestjs/common';
 import { CustomValidationPipe } from '../../../../common/pipes/validation.pipe';
-import { CreateProcessCostDto, UpdateProcessCostDto } from '../../../../modules/processes/dto/process-cost.dto';
+import {
+  CreateProcessCostDto,
+  UpdateProcessCostDto,
+} from '../../../../modules/processes/dto/process-cost.dto';
 
 describe('ProcessCost DTOs — benchmarkMhrId survives the real request validation pipe', () => {
   const pipe = new CustomValidationPipe({
@@ -11,7 +14,11 @@ describe('ProcessCost DTOs — benchmarkMhrId survives the real request validati
   });
 
   it('keeps benchmarkMhrId on CreateProcessCostDto after whitelist stripping', async () => {
-    const metadata: ArgumentMetadata = { type: 'body', metatype: CreateProcessCostDto, data: '' };
+    const metadata: ArgumentMetadata = {
+      type: 'body',
+      metatype: CreateProcessCostDto,
+      data: '',
+    };
     const raw = {
       processGroup: 'Sheet Metal',
       processRoute: 'Laser Cutting',
@@ -33,7 +40,11 @@ describe('ProcessCost DTOs — benchmarkMhrId survives the real request validati
   });
 
   it('keeps benchmarkMhrId on UpdateProcessCostDto after whitelist stripping', async () => {
-    const metadata: ArgumentMetadata = { type: 'body', metatype: UpdateProcessCostDto, data: '' };
+    const metadata: ArgumentMetadata = {
+      type: 'body',
+      metatype: UpdateProcessCostDto,
+      data: '',
+    };
     const raw = { benchmarkMhrId: 42 };
 
     const result = await pipe.transform(raw, metadata);
@@ -42,8 +53,15 @@ describe('ProcessCost DTOs — benchmarkMhrId survives the real request validati
   });
 
   it('control: confirms whitelist stripping is actually active (an undecorated field IS dropped)', async () => {
-    const metadata: ArgumentMetadata = { type: 'body', metatype: UpdateProcessCostDto, data: '' };
-    const raw = { benchmarkMhrId: 42, thisFieldDoesNotExistOnTheDto: 'should be stripped' };
+    const metadata: ArgumentMetadata = {
+      type: 'body',
+      metatype: UpdateProcessCostDto,
+      data: '',
+    };
+    const raw = {
+      benchmarkMhrId: 42,
+      thisFieldDoesNotExistOnTheDto: 'should be stripped',
+    };
 
     const result = await pipe.transform(raw, metadata);
 
@@ -52,7 +70,11 @@ describe('ProcessCost DTOs — benchmarkMhrId survives the real request validati
   });
 
   it('accepts a string benchmarkMhrId (bigint ids are sometimes serialized as strings over JSON)', async () => {
-    const metadata: ArgumentMetadata = { type: 'body', metatype: UpdateProcessCostDto, data: '' };
+    const metadata: ArgumentMetadata = {
+      type: 'body',
+      metatype: UpdateProcessCostDto,
+      data: '',
+    };
     const raw = { benchmarkMhrId: '42' };
 
     const result = await pipe.transform(raw, metadata);

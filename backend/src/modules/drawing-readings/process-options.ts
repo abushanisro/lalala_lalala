@@ -1,4 +1,11 @@
-import { MAX_REASON_CHARS, MONEY_FIGURE, groupsCard, sentences, sourceFrom, type PlanSource } from './intake-plan';
+import {
+  MAX_REASON_CHARS,
+  MONEY_FIGURE,
+  groupsCard,
+  sentences,
+  sourceFrom,
+  type PlanSource,
+} from './intake-plan';
 
 import type { OptionDfm } from './process-dfm';
 import type Anthropic from '@anthropic-ai/sdk';
@@ -7,16 +14,33 @@ export const SUGGEST_PROCESSES = 'suggest_processes';
 export const MAX_PROCESS_OPTIONS = 4;
 export const MAX_REVIEW_ENTRIES = 30;
 export const MAX_UNDERSTOOD_CHARS = 400;
-const MAX_PART_CHARS = 120, MAX_REF_CHARS = 200, MAX_REFS = 80, MAX_SOURCES = 6;
+const MAX_PART_CHARS = 120,
+  MAX_REF_CHARS = 200,
+  MAX_REFS = 80,
+  MAX_SOURCES = 6;
 
 export interface ProcessOption {
-  processGroup: string; why: string; available: boolean;
+  processGroup: string;
+  why: string;
+  available: boolean;
   dfm?: OptionDfm;
 }
-export interface ProcessSuggestion { part: string; refs: string[]; understood: string; options: ProcessOption[] }
-export interface ProcessReview { suggestions: ProcessSuggestion[]; sources: PlanSource[] }
+export interface ProcessSuggestion {
+  part: string;
+  refs: string[];
+  understood: string;
+  options: ProcessOption[];
+}
+export interface ProcessReview {
+  suggestions: ProcessSuggestion[];
+  sources: PlanSource[];
+}
 
-export interface ProcessChoices { processGroups: string[]; costedHere: string[]; processesOf?: Record<string, string[]> }
+export interface ProcessChoices {
+  processGroups: string[];
+  costedHere: string[];
+  processesOf?: Record<string, string[]>;
+}
 
 export const SUGGEST_PROCESSES_TOOL: Anthropic.Tool = {
   name: SUGGEST_PROCESSES,
@@ -25,22 +49,41 @@ export const SUGGEST_PROCESSES_TOOL: Anthropic.Tool = {
     type: 'object',
     properties: {
       parts: {
-        type: 'array', maxItems: MAX_REVIEW_ENTRIES,
+        type: 'array',
+        maxItems: MAX_REVIEW_ENTRIES,
         description: 'One entry per part, or per group of parts that are made alike.',
         items: {
           type: 'object',
           properties: {
-            part: { type: 'string', description: `The part's name, or what the parts of the entry are ("6 mounting brackets"). At most ${MAX_PART_CHARS} characters.` },
-            refs: { type: 'array', items: { type: 'string' }, description: 'The parts this entry is for, each exactly as it was given to you: its key in square brackets when the parts have keys, else its file name.' },
-            understood: { type: 'string', description: `One short sentence, at most ${MAX_UNDERSTOOD_CHARS} characters: what the part is and what decides how it is made.` },
+            part: {
+              type: 'string',
+              description: `The part's name, or what the parts of the entry are ("6 mounting brackets"). At most ${MAX_PART_CHARS} characters.`,
+            },
+            refs: {
+              type: 'array',
+              items: { type: 'string' },
+              description:
+                'The parts this entry is for, each exactly as it was given to you: its key in square brackets when the parts have keys, else its file name.',
+            },
+            understood: {
+              type: 'string',
+              description: `One short sentence, at most ${MAX_UNDERSTOOD_CHARS} characters: what the part is and what decides how it is made.`,
+            },
             options: {
-              type: 'array', maxItems: MAX_PROCESS_OPTIONS,
+              type: 'array',
+              maxItems: MAX_PROCESS_OPTIONS,
               description: `The process groups that best make it, the recommended one first. ${MAX_PROCESS_OPTIONS} when that many could really make it; fewer only when fewer could.`,
               items: {
                 type: 'object',
                 properties: {
-                  processGroup: { type: 'string', description: 'One of the listed process groups, exactly as listed.' },
-                  why: { type: 'string', description: `One short sentence, at most ${MAX_REASON_CHARS} characters: what in this part makes the process fit, or for one that is not the recommended one, what speaks against it.` },
+                  processGroup: {
+                    type: 'string',
+                    description: 'One of the listed process groups, exactly as listed.',
+                  },
+                  why: {
+                    type: 'string',
+                    description: `One short sentence, at most ${MAX_REASON_CHARS} characters: what in this part makes the process fit, or for one that is not the recommended one, what speaks against it.`,
+                  },
                 },
                 required: ['processGroup', 'why'],
               },
@@ -49,30 +92,54 @@ export const SUGGEST_PROCESSES_TOOL: Anthropic.Tool = {
           required: ['part', 'refs', 'understood', 'options'],
         },
       },
-      sources: { type: 'array', maxItems: MAX_SOURCES, items: { type: 'object', properties: { title: { type: 'string' }, url: { type: 'string' } }, required: ['title', 'url'] }, description: 'The web pages a reason rests on. Only pages a search returned.' },
+      sources: {
+        type: 'array',
+        maxItems: MAX_SOURCES,
+        items: {
+          type: 'object',
+          properties: { title: { type: 'string' }, url: { type: 'string' } },
+          required: ['title', 'url'],
+        },
+        description: 'The web pages a reason rests on. Only pages a search returned.',
+      },
     },
     required: ['parts'],
   },
 };
 
-const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
-const oneLine = (value: unknown, max: number): string => (typeof value === 'string' ? value.replace(/\s+/g, ' ').trim().slice(0, max) : '');
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+const oneLine = (value: unknown, max: number): string =>
+  typeof value === 'string' ? value.replace(/\s+/g, ' ').trim().slice(0, max) : '';
 
-export function processReviewFrom(raw: unknown, choices: ProcessChoices, found: readonly PlanSource[], known?: readonly string[]): { review: ProcessReview } | { refused: string } {
+export function processReviewFrom(
+  raw: unknown,
+  choices: ProcessChoices,
+  found: readonly PlanSource[],
+  known?: readonly string[],
+): { review: ProcessReview } | { refused: string } {
   const given = isRecord(raw) ? raw : {};
-  const listed = new Map(choices.processGroups.map(group => [group.toLowerCase(), group]));
+  const listed = new Map(
+    choices.processGroups.map((group) => [group.toLowerCase(), group]),
+  );
   const here = new Set(choices.costedHere);
   const asListed = `Name only the listed process groups, each exactly as listed: ${choices.processGroups.join(', ')}.`;
   const taken = new Set<string>();
   const suggestions: ProcessSuggestion[] = [];
-  for (const entry of (Array.isArray(given.parts) ? given.parts : []).slice(0, MAX_REVIEW_ENTRIES)) {
+  for (const entry of (Array.isArray(given.parts) ? given.parts : []).slice(
+    0,
+    MAX_REVIEW_ENTRIES,
+  )) {
     if (!isRecord(entry)) continue;
     const part = sentences(entry.part, MAX_PART_CHARS) || 'The part';
     const refs: string[] = [];
     for (const one of Array.isArray(entry.refs) ? entry.refs : []) {
       const ref = oneLine(one, MAX_REF_CHARS).replace(/^\[(.+)\]$/, '$1');
       if (!ref) continue;
-      if (known && !known.includes(ref)) return { refused: `"${ref}" is not one of the parts. Name each part by its key, exactly as listed in square brackets.` };
+      if (known && !known.includes(ref))
+        return {
+          refused: `"${ref}" is not one of the parts. Name each part by its key, exactly as listed in square brackets.`,
+        };
       if (taken.has(ref) || refs.length === MAX_REFS) continue;
       taken.add(ref);
       refs.push(ref);
@@ -82,31 +149,58 @@ export function processReviewFrom(raw: unknown, choices: ProcessChoices, found: 
     for (const option of Array.isArray(entry.options) ? entry.options : []) {
       const named = isRecord(option) ? oneLine(option.processGroup, 120) : '';
       const processGroup = listed.get(named.toLowerCase());
-      if (!processGroup) return { refused: `"${named.slice(0, 80)}" (for ${part}) is not a listed process group. ${asListed}` };
-      if (options.some(have => have.processGroup === processGroup)) continue;
+      if (!processGroup)
+        return {
+          refused: `"${named.slice(0, 80)}" (for ${part}) is not a listed process group. ${asListed}`,
+        };
+      if (options.some((have) => have.processGroup === processGroup)) continue;
       const why = sentences(isRecord(option) ? option.why : '', MAX_REASON_CHARS);
-      if (!why) return { refused: `Give ${processGroup} its reason for ${part}: what in this part makes it fit.` };
-      if (options.length < MAX_PROCESS_OPTIONS) options.push({ processGroup, why, available: here.has(processGroup) });
+      if (!why)
+        return {
+          refused: `Give ${processGroup} its reason for ${part}: what in this part makes it fit.`,
+        };
+      if (options.length < MAX_PROCESS_OPTIONS)
+        options.push({ processGroup, why, available: here.has(processGroup) });
     }
-    if (options.length === 0) return { refused: `Give the processes ${part} could be made by, the one you recommend first. ${asListed}` };
+    if (options.length === 0)
+      return {
+        refused: `Give the processes ${part} could be made by, the one you recommend first. ${asListed}`,
+      };
     const understood = sentences(entry.understood, MAX_UNDERSTOOD_CHARS);
-    if (!understood) return { refused: `Say in a sentence or two what ${part} is and what decides how it is made.` };
-    if ([understood, ...options.map(option => option.why)].some(text => MONEY_FIGURE.test(text))) {
-      return { refused: 'A suggestion holds no cost, price or rate: the cost engines compute the cost once the person has approved the processes.' };
+    if (!understood)
+      return {
+        refused: `Say in a sentence or two what ${part} is and what decides how it is made.`,
+      };
+    if (
+      [understood, ...options.map((option) => option.why)].some((text) =>
+        MONEY_FIGURE.test(text),
+      )
+    ) {
+      return {
+        refused:
+          'A suggestion holds no cost, price or rate: the cost engines compute the cost once the person has approved the processes.',
+      };
     }
     suggestions.push({ part, refs, understood, options });
   }
-  if (suggestions.length === 0) return { refused: 'Give at least one part with the processes it could be made by.' };
-  const opened = new Set(found.map(source => source.url));
-  const sources = (Array.isArray(given.sources) ? given.sources : []).flatMap(source => sourceFrom(source) ?? []).filter(source => opened.has(source.url)).slice(0, MAX_SOURCES);
+  if (suggestions.length === 0)
+    return { refused: 'Give at least one part with the processes it could be made by.' };
+  const opened = new Set(found.map((source) => source.url));
+  const sources = (Array.isArray(given.sources) ? given.sources : [])
+    .flatMap((source) => sourceFrom(source) ?? [])
+    .filter((source) => opened.has(source.url))
+    .slice(0, MAX_SOURCES);
   return { review: { suggestions, sources } };
 }
 
 export function processChoicesCard(choices: ProcessChoices): string {
-  const elsewhere = choices.processGroups.filter(group => !choices.costedHere.includes(group));
+  const elsewhere = choices.processGroups.filter(
+    (group) => !choices.costedHere.includes(group),
+  );
   return [
     ...groupsCard(choices),
-    elsewhere.length === 0 ? 'This installation costs all of them.'
+    elsewhere.length === 0
+      ? 'This installation costs all of them.'
       : `This installation costs only: ${choices.costedHere.join(', ')}. The others are shown to the person as not available here and cannot be chosen: still suggest one where it is truly among a part's best ${MAX_PROCESS_OPTIONS}, and whenever a process costed here could make the part, have the best such process among its ${MAX_PROCESS_OPTIONS}.`,
     `A suggestion names up to ${MAX_PROCESS_OPTIONS} of these process groups for each part, each exactly as written here. A process a group holds may be named in a reason, never as the group.`,
   ].join('\n');

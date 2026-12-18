@@ -14,5 +14,7 @@ export function modelPreviewsChanged(): void {
 
 export function onModelPreviewsChanged(listener: Listener): () => void {
   listeners.add(listener);
-  return () => { listeners.delete(listener); };
+  return () => {
+    listeners.delete(listener);
+  };
 }

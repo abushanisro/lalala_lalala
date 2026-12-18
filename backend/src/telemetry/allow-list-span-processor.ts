@@ -25,10 +25,16 @@ const ALLOWED_PREFIXES = ['emithran.', 'nestjs.'];
 const ALLOWED_EVENT_ATTRIBUTES = new Set(['exception.type']);
 
 export function isAllowedSpanAttribute(key: string): boolean {
-  return ALLOWED_ATTRIBUTES.has(key) || ALLOWED_PREFIXES.some((prefix) => key.startsWith(prefix));
+  return (
+    ALLOWED_ATTRIBUTES.has(key) ||
+    ALLOWED_PREFIXES.some((prefix) => key.startsWith(prefix))
+  );
 }
 
-function prune(attributes: Record<string, unknown> | undefined, allowed: (key: string) => boolean): void {
+function prune(
+  attributes: Record<string, unknown> | undefined,
+  allowed: (key: string) => boolean,
+): void {
   if (!attributes) return;
   for (const key of Object.keys(attributes)) {
     if (!allowed(key)) delete attributes[key];
@@ -46,7 +52,9 @@ export class AllowListSpanProcessor implements SpanProcessor {
     try {
       prune(span.attributes as Record<string, unknown>, isAllowedSpanAttribute);
       for (const event of span.events) {
-        prune(event.attributes as Record<string, unknown> | undefined, (key) => ALLOWED_EVENT_ATTRIBUTES.has(key));
+        prune(event.attributes as Record<string, unknown> | undefined, (key) =>
+          ALLOWED_EVENT_ATTRIBUTES.has(key),
+        );
       }
       if (span.status?.message) {
         try {
@@ -55,7 +63,11 @@ export class AllowListSpanProcessor implements SpanProcessor {
           (span as { status: unknown }).status = { code: span.status.code };
         }
       }
-      for (const link of span.links ?? []) prune(link.attributes as Record<string, unknown> | undefined, isAllowedSpanAttribute);
+      for (const link of span.links ?? [])
+        prune(
+          link.attributes as Record<string, unknown> | undefined,
+          isAllowedSpanAttribute,
+        );
       const queryAt = span.name.indexOf('?');
       if (queryAt >= 0) (span as { name: string }).name = span.name.slice(0, queryAt);
     } catch {

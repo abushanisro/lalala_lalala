@@ -4,7 +4,15 @@
 const fs = require('fs');
 const path = require('path');
 const { execFileSync } = require('child_process');
-const { scanSource, scanRepoJwt, countPrivilegedCalls, compareToBaseline, lowerBaseline, parseBaseline, DATABASE_SERVICE } = require('./rls-bypass-rules');
+const {
+  scanSource,
+  scanRepoJwt,
+  countPrivilegedCalls,
+  compareToBaseline,
+  lowerBaseline,
+  parseBaseline,
+  DATABASE_SERVICE,
+} = require('./rls-bypass-rules');
 
 const backendRoot = path.resolve(__dirname, '..');
 const srcRoot = path.join(backendRoot, 'src');
@@ -28,7 +36,9 @@ for (const file of walk(srcRoot)) {
   const rel = path.relative(backendRoot, file).replace(/\\/g, '/');
   const text = fs.readFileSync(file, 'utf8');
   for (const v of scanSource(rel, text)) {
-    (v.severity === 'error' ? errors : warnings).push(`${rel}:${v.line}  [${v.rule}] ${v.message}`);
+    (v.severity === 'error' ? errors : warnings).push(
+      `${rel}:${v.line}  [${v.rule}] ${v.message}`,
+    );
   }
   const privileged = rel === DATABASE_SERVICE ? 0 : countPrivilegedCalls(text);
   if (privileged > 0) privilegedCounts[rel] = privileged;
@@ -42,21 +52,31 @@ if (process.argv.includes('--update-baseline')) {
 }
 const { increased, decreased } = compareToBaseline(privilegedCounts, baseline);
 for (const r of increased) {
-  errors.push(`${r.file}  [privileged-budget] ${r.now} privileged call(s), baseline ${r.baseline}; use getUserClient(), or raise the entry in scripts/rls-bypass-baseline.json in this PR with the reason`);
+  errors.push(
+    `${r.file}  [privileged-budget] ${r.now} privileged call(s), baseline ${r.baseline}; use getUserClient(), or raise the entry in scripts/rls-bypass-baseline.json in this PR with the reason`,
+  );
 }
 for (const r of decreased) {
-  errors.push(`${r.file}  [privileged-budget] ${r.now} privileged call(s), baseline ${r.baseline}; run npm run check:rls -- --update-baseline`);
+  errors.push(
+    `${r.file}  [privileged-budget] ${r.now} privileged call(s), baseline ${r.baseline}; run npm run check:rls -- --update-baseline`,
+  );
 }
 const total = (counts) => Object.values(counts).reduce((a, b) => a + b, 0);
-console.log(`Privileged calls: ${total(privilegedCounts)} (baseline ${total(baseline)}).`);
+console.log(
+  `Privileged calls: ${total(privilegedCounts)} (baseline ${total(baseline)}).`,
+);
 
 const repoRoot = path.resolve(backendRoot, '..');
 let tracked;
 try {
   tracked = execFileSync('git', ['ls-files', '-z'], { cwd: repoRoot, maxBuffer: 1 << 28 })
-    .toString('utf8').split('\0').filter(Boolean);
+    .toString('utf8')
+    .split('\0')
+    .filter(Boolean);
 } catch (err) {
-  console.error(`error    cannot list tracked files via git (${err.message}); refusing to pass`);
+  console.error(
+    `error    cannot list tracked files via git (${err.message}); refusing to pass`,
+  );
   process.exit(1);
 }
 for (const rel of tracked) {
@@ -69,11 +89,15 @@ for (const rel of tracked) {
     continue;
   }
   for (const v of scanRepoJwt(rel, text)) {
-    (v.severity === 'error' ? errors : warnings).push(`${rel}:${v.line}  [${v.rule}] ${v.message}`);
+    (v.severity === 'error' ? errors : warnings).push(
+      `${rel}:${v.line}  [${v.rule}] ${v.message}`,
+    );
   }
 }
 
 for (const w of warnings) console.warn(`warning  ${w}`);
 for (const e of errors) console.error(`error    ${e}`);
-console.log(`\nRLS boundary check: ${errors.length} error(s), ${warnings.length} warning(s).`);
+console.log(
+  `\nRLS boundary check: ${errors.length} error(s), ${warnings.length} warning(s).`,
+);
 process.exit(errors.length ? 1 : 0);

@@ -9,7 +9,13 @@ import { ExchangeRatesCard } from '@/components/features/process/ExchangeRatesCa
 import { PageHeader } from '@/components/layout/PageHeader';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from '@/components/ui/card';
 import { ComboboxWithPresets } from '@/components/ui/combobox-with-presets';
 import {
   Dialog,
@@ -19,7 +25,23 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
-import { X, Edit2, Trash2, Plus, Save, XCircle, Loader2, Settings, Search, Database, Upload, Download, Info, ChevronDown, ChevronRight } from '@/components/ui/icons';
+import {
+  X,
+  Edit2,
+  Trash2,
+  Plus,
+  Save,
+  XCircle,
+  Loader2,
+  Settings,
+  Search,
+  Database,
+  Upload,
+  Download,
+  Info,
+  ChevronDown,
+  ChevronRight,
+} from '@/components/ui/icons';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { ListSkeleton } from '@/components/ui/loading-skeleton';
@@ -53,7 +75,10 @@ import {
   type ReferenceDomain,
   type ReferenceTable,
 } from '@/lib/api/hooks/useProcesses';
-import { catalogOperationTree, type CatalogOperationNode } from '@/lib/features/catalog-operation-tree';
+import {
+  catalogOperationTree,
+  type CatalogOperationNode,
+} from '@/lib/features/catalog-operation-tree';
 import { isProcessGroupInScope } from '@/lib/features/modules';
 import { hasOperationDetail } from '@/lib/processCatalog/operation-detail';
 import { adaptMappingsToProcessCatalogTree } from '@/lib/processCatalog/process-catalog-tree';
@@ -92,7 +117,9 @@ export default function ProcessPage() {
   const [importMode, setImportMode] = useState<'replace' | 'append'>('append');
 
   const [isAddMappingDialogOpen, setIsAddMappingDialogOpen] = useState(false);
-  const [editingMapping, setEditingMapping] = useState<ProcessCalculatorMapping | null>(null);
+  const [editingMapping, setEditingMapping] = useState<ProcessCalculatorMapping | null>(
+    null,
+  );
   const [mappingFormData, setMappingFormData] = useState({
     processGroup: '',
     processRoute: '',
@@ -116,7 +143,10 @@ export default function ProcessPage() {
   const [variablesDomain, setVariablesDomain] = useState<ReferenceDomain>('sheet_metal');
   const [openLookupKey, setOpenLookupKey] = useState<string | null>(null);
   const { data: referenceDomains } = useReferenceDomains();
-  const { data: openLookup, isLoading: openLookupLoading } = useReferenceLookup(variablesDomain, openLookupKey);
+  const { data: openLookup, isLoading: openLookupLoading } = useReferenceLookup(
+    variablesDomain,
+    openLookupKey,
+  );
   const [variablesSearch, setVariablesSearch] = useState('');
   const [variablesCategory, setVariablesCategory] = useState<string>('');
   const { data: variablesData, isLoading: variablesLoading } = useDomainVariables(
@@ -124,12 +154,16 @@ export default function ProcessPage() {
     { search: variablesSearch || undefined, category: variablesCategory || undefined },
   );
 
-  const { data: processesData, isLoading: processesLoading, error: processesError } = useProcesses();
+  const {
+    data: processesData,
+    isLoading: processesLoading,
+    error: processesError,
+  } = useProcesses();
 
   useEffect(() => {
     if (processesData?.processes && !selectedProcessId) {
       const injectionMoldingProcess = processesData.processes.find(
-        p => p.processName?.toLowerCase() === 'injection molding'
+        (p) => p.processName?.toLowerCase() === 'injection molding',
       );
       if (injectionMoldingProcess) {
         setSelectedProcessId(injectionMoldingProcess.id);
@@ -139,25 +173,35 @@ export default function ProcessPage() {
 
   const { data: referenceTables } = useReferenceTables(selectedProcessId || undefined);
 
-  const { data: modalReferenceTables, isLoading: loadingModalTables, refetch: refetchModalTables } = useReferenceTables(
-    modalProcessId && modalProcessId !== 'test' ? modalProcessId : undefined
+  const {
+    data: modalReferenceTables,
+    isLoading: loadingModalTables,
+    refetch: refetchModalTables,
+  } = useReferenceTables(
+    modalProcessId && modalProcessId !== 'test' ? modalProcessId : undefined,
   );
-  const { data: modalSmLookupTables, isLoading: loadingSmLookupTables } = useSmLookupTables(
-    modalProcessGroup || undefined, modalProcessName || undefined,
-  );
-  const modalAllTables = [...(modalSmLookupTables ?? []), ...(modalReferenceTables ?? [])];
+  const { data: modalSmLookupTables, isLoading: loadingSmLookupTables } =
+    useSmLookupTables(modalProcessGroup || undefined, modalProcessName || undefined);
+  const modalAllTables = [
+    ...(modalSmLookupTables ?? []),
+    ...(modalReferenceTables ?? []),
+  ];
 
-  const { data: calculatorMappings, isLoading: loadingMappings } = useProcessCalculatorMappings({
-    ...(filterProcessGroup && filterProcessGroup !== 'all' ? { processGroup: filterProcessGroup } : {}),
-    ...(filterProcessRoute && filterProcessRoute !== 'all' ? { processRoute: filterProcessRoute } : {}),
-    ...(searchQuery ? { search: searchQuery } : {}),
-    limit: 1000,
-  });
+  const { data: calculatorMappings, isLoading: loadingMappings } =
+    useProcessCalculatorMappings({
+      ...(filterProcessGroup && filterProcessGroup !== 'all'
+        ? { processGroup: filterProcessGroup }
+        : {}),
+      ...(filterProcessRoute && filterProcessRoute !== 'all'
+        ? { processRoute: filterProcessRoute }
+        : {}),
+      ...(searchQuery ? { search: searchQuery } : {}),
+      limit: 1000,
+    });
   const { data: allMappingsForPicker } = useProcessCalculatorMappings(
     { limit: 1000 },
     { enabled: isAddMappingDialogOpen },
   );
-
 
   const bulkUpdateMutation = useBulkUpdateTableRows();
   const updateSmLookupRowMutation = useUpdateSmLookupRow();
@@ -173,18 +217,19 @@ export default function ProcessPage() {
 
   const handleEditTable = (tableId: string) => {
     setEditingTableId(tableId);
-    const table = modalReferenceTables?.find(t => t.id === tableId)
-      || referenceTables?.find(t => t.id === tableId)
-      || modalSmLookupTables?.find(t => t.id === tableId);
+    const table =
+      modalReferenceTables?.find((t) => t.id === tableId) ||
+      referenceTables?.find((t) => t.id === tableId) ||
+      modalSmLookupTables?.find((t) => t.id === tableId);
     if (table?.rows) {
       setEditedTableData({
         ...editedTableData,
-        [tableId]: table.rows.map(row => {
+        [tableId]: table.rows.map((row) => {
           const rowData = (row as any).row_data || row.rowData || {};
 
           const normalizedData: any = { ...rowData };
 
-          table.columnDefinitions.forEach(col => {
+          table.columnDefinitions.forEach((col) => {
             const snakeCase = col.name;
             const camelCase = snakeToCamel(col.name);
 
@@ -198,9 +243,9 @@ export default function ProcessPage() {
           return {
             ...normalizedData,
             _id: row.id,
-            _order: (row as any).row_order || row.rowOrder
+            _order: (row as any).row_order || row.rowOrder,
           };
-        })
+        }),
       });
     }
   };
@@ -218,9 +263,9 @@ export default function ProcessPage() {
 
     if (tableId.startsWith('live:')) {
       const sourceTable = tableId.slice('live:'.length);
-      const originalTable = modalSmLookupTables?.find(t => t.id === tableId);
+      const originalTable = modalSmLookupTables?.find((t) => t.id === tableId);
       const originalRows = originalTable?.rows ?? [];
-      const columnNames = originalTable?.columnDefinitions.map(c => c.name) ?? [];
+      const columnNames = originalTable?.columnDefinitions.map((c) => c.name) ?? [];
       try {
         await Promise.all(
           tableData.map((row, idx) => {
@@ -228,8 +273,12 @@ export default function ProcessPage() {
             if (!rowId) return Promise.resolve(null);
             const updates: Record<string, any> = {};
             for (const name of columnNames) if (name in row) updates[name] = row[name];
-            return updateSmLookupRowMutation.mutateAsync({ table: sourceTable, rowId, updates });
-          })
+            return updateSmLookupRowMutation.mutateAsync({
+              table: sourceTable,
+              rowId,
+              updates,
+            });
+          }),
         );
         setEditingTableId(null);
         setEditedTableData({});
@@ -242,9 +291,9 @@ export default function ProcessPage() {
 
     const rows = tableData.map((row, index) => ({
       row_data: Object.fromEntries(
-        Object.entries(row).filter(([key]) => !key.startsWith('_'))
+        Object.entries(row).filter(([key]) => !key.startsWith('_')),
       ),
-      row_order: index
+      row_order: index,
     }));
 
     try {
@@ -258,11 +307,13 @@ export default function ProcessPage() {
   };
 
   const handleAddRow = (tableId: string) => {
-    const table = modalReferenceTables?.find(t => t.id === tableId) || referenceTables?.find(t => t.id === tableId);
+    const table =
+      modalReferenceTables?.find((t) => t.id === tableId) ||
+      referenceTables?.find((t) => t.id === tableId);
     if (!table) return;
 
     const newRow: Record<string, any> = {};
-    table.columnDefinitions.forEach(col => {
+    table.columnDefinitions.forEach((col) => {
       const defaultValue = col.type === 'number' ? 0 : '';
       newRow[col.name] = defaultValue;
       newRow[snakeToCamel(col.name)] = defaultValue;
@@ -271,7 +322,7 @@ export default function ProcessPage() {
     const currentData = editedTableData[tableId] || [];
     setEditedTableData({
       ...editedTableData,
-      [tableId]: [...currentData, newRow]
+      [tableId]: [...currentData, newRow],
     });
   };
 
@@ -279,11 +330,17 @@ export default function ProcessPage() {
     const currentData = editedTableData[tableId] || [];
     setEditedTableData({
       ...editedTableData,
-      [tableId]: currentData.filter((_, i) => i !== index)
+      [tableId]: currentData.filter((_, i) => i !== index),
     });
   };
 
-  const handleUpdateRow = (tableId: string, index: number, field: string, value: any, fieldType?: string) => {
+  const handleUpdateRow = (
+    tableId: string,
+    index: number,
+    field: string,
+    value: any,
+    fieldType?: string,
+  ) => {
     const currentData = editedTableData[tableId] || [];
     const updated = [...currentData];
 
@@ -293,12 +350,12 @@ export default function ProcessPage() {
     updated[index] = {
       ...updated[index],
       [field]: processedValue,
-      [camelCaseField]: processedValue
+      [camelCaseField]: processedValue,
     };
 
     setEditedTableData({
       ...editedTableData,
-      [tableId]: updated
+      [tableId]: updated,
     });
   };
 
@@ -317,8 +374,8 @@ export default function ProcessPage() {
     };
 
     const displayData = isEditing
-      ? (editedTableData[table.id] || table.rows?.map(mapRowData) || [])
-      : (table.rows?.map(mapRowData) || []);
+      ? editedTableData[table.id] || table.rows?.map(mapRowData) || []
+      : table.rows?.map(mapRowData) || [];
 
     return (
       <Card key={table.id}>
@@ -343,11 +400,7 @@ export default function ProcessPage() {
                 </Button>
               ) : (
                 <>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={handleCancelEdit}
-                  >
+                  <Button variant="outline" size="sm" onClick={handleCancelEdit}>
                     <XCircle className="h-4 w-4 mr-2" />
                     Cancel
                   </Button>
@@ -375,17 +428,27 @@ export default function ProcessPage() {
               <TableHeader>
                 <TableRow>
                   {table.columnDefinitions.map((col, colIdx) => (
-                    <TableHead key={col.name} className={colIdx !== 0 ? 'text-right' : ''}>
+                    <TableHead
+                      key={col.name}
+                      className={colIdx !== 0 ? 'text-right' : ''}
+                    >
                       {col.label}
                     </TableHead>
                   ))}
-                  {isEditing && !isLive && <TableHead className="text-right">Actions</TableHead>}
+                  {isEditing && !isLive && (
+                    <TableHead className="text-right">Actions</TableHead>
+                  )}
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {displayData.length === 0 ? (
                   <TableRow>
-                    <TableCell colSpan={table.columnDefinitions.length + (isEditing && !isLive ? 1 : 0)} className="text-center text-muted-foreground">
+                    <TableCell
+                      colSpan={
+                        table.columnDefinitions.length + (isEditing && !isLive ? 1 : 0)
+                      }
+                      className="text-center text-muted-foreground"
+                    >
                       No data available
                     </TableCell>
                   </TableRow>
@@ -395,12 +458,23 @@ export default function ProcessPage() {
                       {table.columnDefinitions.map((col, colIdx) => {
                         const cellValue = getRowValue(row, col.name);
                         return (
-                          <TableCell key={col.name} className={colIdx !== 0 ? 'text-right' : ''}>
+                          <TableCell
+                            key={col.name}
+                            className={colIdx !== 0 ? 'text-right' : ''}
+                          >
                             {isEditing ? (
                               <Input
                                 type={col.type === 'number' ? 'number' : 'text'}
                                 value={cellValue ?? ''}
-                                onChange={(e) => handleUpdateRow(table.id, idx, col.name, e.target.value, col.type)}
+                                onChange={(e) =>
+                                  handleUpdateRow(
+                                    table.id,
+                                    idx,
+                                    col.name,
+                                    e.target.value,
+                                    col.type,
+                                  )
+                                }
                                 className="h-8"
                               />
                             ) : (
@@ -498,16 +572,23 @@ export default function ProcessPage() {
     }
   };
 
-  const handleDeleteGroup = async (group: string, mappings: ProcessCalculatorMapping[]) => {
-    if (!confirm(`Delete all ${mappings.length} mapping(s) in "${group}"? This cannot be undone.`)) return;
+  const handleDeleteGroup = async (
+    group: string,
+    mappings: ProcessCalculatorMapping[],
+  ) => {
+    if (
+      !confirm(
+        `Delete all ${mappings.length} mapping(s) in "${group}"? This cannot be undone.`,
+      )
+    )
+      return;
     try {
-      await Promise.all(mappings.map(m => deleteMappingMutation.mutateAsync(m.id)));
+      await Promise.all(mappings.map((m) => deleteMappingMutation.mutateAsync(m.id)));
       toast.success(`Group "${group}" deleted`);
     } catch (error) {
       toast.error('Failed to delete group');
     }
   };
-
 
   const handleFileSelected = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -528,10 +609,14 @@ export default function ProcessPage() {
       });
       toast.success(
         `Imported ${result.imported} mapping${result.imported !== 1 ? 's' : ''}` +
-        (result.skipped > 0 ? ` · ${result.skipped} duplicate${result.skipped !== 1 ? 's' : ''} skipped` : ''),
+          (result.skipped > 0
+            ? ` · ${result.skipped} duplicate${result.skipped !== 1 ? 's' : ''} skipped`
+            : ''),
       );
     } catch {
-      toast.error('Import failed. Verify the file uses the expected column layout and try again.');
+      toast.error(
+        'Import failed. Verify the file uses the expected column layout and try again.',
+      );
     } finally {
       setPendingImportFile(null);
     }
@@ -539,12 +624,19 @@ export default function ProcessPage() {
 
   const handleDownloadJson = () => {
     const allMappings = calculatorMappings?.mappings ?? [];
-    const grouped: Record<string, Record<string, { id: string; operation: string; calculatorName: string }[]>> = {};
+    const grouped: Record<
+      string,
+      Record<string, { id: string; operation: string; calculatorName: string }[]>
+    > = {};
     for (const m of allMappings) {
       if (!grouped[m.processGroup]) grouped[m.processGroup] = {};
       const groupEntry = grouped[m.processGroup]!;
       if (!groupEntry[m.processRoute]) groupEntry[m.processRoute] = [];
-      groupEntry[m.processRoute]!.push({ id: m.id, operation: m.operation, calculatorName: m.calculatorName ?? '' });
+      groupEntry[m.processRoute]!.push({
+        id: m.id,
+        operation: m.operation,
+        calculatorName: m.calculatorName ?? '',
+      });
     }
     const payload = {
       exportedAt: new Date().toISOString(),
@@ -552,7 +644,9 @@ export default function ProcessPage() {
       mappings: allMappings,
       hierarchy: grouped,
     };
-    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+    const blob = new Blob([JSON.stringify(payload, null, 2)], {
+      type: 'application/json',
+    });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
@@ -564,16 +658,16 @@ export default function ProcessPage() {
   const handleClearAll = async () => {
     try {
       const result = await clearMappingMutation.mutateAsync();
-      toast.success(`Cleared ${result.deleted} mapping${result.deleted !== 1 ? 's' : ''}`);
+      toast.success(
+        `Cleared ${result.deleted} mapping${result.deleted !== 1 ? 's' : ''}`,
+      );
     } catch {
       toast.error('Failed to clear mappings');
     }
   };
 
   if (authLoading) {
-    return (
-      <ListSkeleton rows={4} label="Loading..." className="py-10" />
-    );
+    return <ListSkeleton rows={4} label="Loading..." className="py-10" />;
   }
 
   if (!user) {
@@ -585,7 +679,18 @@ export default function ProcessPage() {
     <div className="space-y-6">
       <div className="flex items-center gap-4">
         <Button variant="ghost" size="icon" onClick={() => router.push('/')}>
-          <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4">
+          <svg
+            xmlns="http://www.w3.org/2000/svg"
+            width="24"
+            height="24"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            className="h-4 w-4"
+          >
             <path d="m12 19-7-7 7-7"></path>
             <path d="M19 12H5"></path>
           </svg>
@@ -608,15 +713,22 @@ export default function ProcessPage() {
             >
               <div>
                 <CardTitle className="flex items-center gap-2">
-                  {isVariablesExpanded ? <ChevronDown className="h-5 w-5" /> : <ChevronRight className="h-5 w-5" />}
+                  {isVariablesExpanded ? (
+                    <ChevronDown className="h-5 w-5" />
+                  ) : (
+                    <ChevronRight className="h-5 w-5" />
+                  )}
                   <Database className="h-5 w-5" />
                   Variables
                   {variablesData && (
-                    <Badge variant="secondary" className="ml-1">{variablesData.total}</Badge>
+                    <Badge variant="secondary" className="ml-1">
+                      {variablesData.total}
+                    </Badge>
                   )}
                 </CardTitle>
                 <CardDescription>
-                  Licensed Digital Factory reference constants, rate-profile settings, and tool-material properties — Sheet Metal, Plastic Molding, and Machining
+                  Licensed Digital Factory reference constants, rate-profile settings, and
+                  tool-material properties — Sheet Metal, Plastic Molding, and Machining
                 </CardDescription>
               </div>
             </button>
@@ -629,7 +741,10 @@ export default function ProcessPage() {
                     key={d.key}
                     variant={variablesDomain === d.key ? 'default' : 'outline'}
                     size="sm"
-                    onClick={() => { setVariablesDomain(d.key); setVariablesCategory(''); }}
+                    onClick={() => {
+                      setVariablesDomain(d.key);
+                      setVariablesCategory('');
+                    }}
                   >
                     {d.label}
                   </Button>
@@ -691,16 +806,28 @@ export default function ProcessPage() {
                     <TableBody>
                       {variablesData.variables.map((v) => (
                         <TableRow key={v.id}>
-                          <TableCell className="font-mono text-xs whitespace-nowrap">{v.key}</TableCell>
+                          <TableCell className="font-mono text-xs whitespace-nowrap">
+                            {v.key}
+                          </TableCell>
                           <TableCell className="font-mono text-xs">
                             {v.category === 'lookup_table' ? (
-                              <button type="button" className="text-primary underline" onClick={() => setOpenLookupKey(v.key)}>
+                              <button
+                                type="button"
+                                className="text-primary underline"
+                                onClick={() => setOpenLookupKey(v.key)}
+                              >
                                 View {v.value ?? ''} rows
                               </button>
-                            ) : (v.value ?? '—')}
+                            ) : (
+                              (v.value ?? '—')
+                            )}
                           </TableCell>
-                          <TableCell className="text-xs text-muted-foreground whitespace-nowrap">{v.unitType || '—'}</TableCell>
-                          <TableCell className="text-xs text-muted-foreground">{v.notes || '—'}</TableCell>
+                          <TableCell className="text-xs text-muted-foreground whitespace-nowrap">
+                            {v.unitType || '—'}
+                          </TableCell>
+                          <TableCell className="text-xs text-muted-foreground">
+                            {v.notes || '—'}
+                          </TableCell>
                         </TableRow>
                       ))}
                     </TableBody>
@@ -709,7 +836,8 @@ export default function ProcessPage() {
               )}
               {variablesData && variablesData.variables.length > 0 && (
                 <p className="text-xs text-muted-foreground mt-2">
-                  Showing {variablesData.variables.length} of {variablesData.total} variables.
+                  Showing {variablesData.variables.length} of {variablesData.total}{' '}
+                  variables.
                 </p>
               )}
             </CardContent>
@@ -725,7 +853,8 @@ export default function ProcessPage() {
                   Process Calculator Mappings
                 </CardTitle>
                 <CardDescription>
-                  Define which calculator is used for each process group, route, and operation combination
+                  Define which calculator is used for each process group, route, and
+                  operation combination
                 </CardDescription>
               </div>
               <div className="flex items-center gap-2">
@@ -742,16 +871,20 @@ export default function ProcessPage() {
                   onClick={() => importFileInputRef.current?.click()}
                   disabled={importMappingMutation.isPending}
                 >
-                  {importMappingMutation.isPending
-                    ? <Loader2 className="h-4 w-4 mr-2 animate-spin" />
-                    : <Upload className="h-4 w-4 mr-2" />}
+                  {importMappingMutation.isPending ? (
+                    <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                  ) : (
+                    <Upload className="h-4 w-4 mr-2" />
+                  )}
                   Import Excel
                 </Button>
                 <Button
                   variant="outline"
                   size="sm"
                   onClick={handleDownloadJson}
-                  disabled={!calculatorMappings || calculatorMappings.mappings.length === 0}
+                  disabled={
+                    !calculatorMappings || calculatorMappings.mappings.length === 0
+                  }
                   title="Download all process mappings as JSON"
                 >
                   <Download className="h-4 w-4 mr-2" />
@@ -764,9 +897,11 @@ export default function ProcessPage() {
                   disabled={clearMappingMutation.isPending}
                   className="text-destructive hover:text-destructive hover:bg-destructive/10 border-destructive/30"
                 >
-                  {clearMappingMutation.isPending
-                    ? <Loader2 className="h-4 w-4 mr-2 animate-spin" />
-                    : <Trash2 className="h-4 w-4 mr-2" />}
+                  {clearMappingMutation.isPending ? (
+                    <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                  ) : (
+                    <Trash2 className="h-4 w-4 mr-2" />
+                  )}
                   Clear All
                 </Button>
                 <Button onClick={handleAddMapping}>
@@ -789,104 +924,144 @@ export default function ProcessPage() {
                 />
               </div>
               {searchQuery && (
-                <Button variant="ghost" size="sm" onClick={() => setSearchQuery('')} className="h-9">
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => setSearchQuery('')}
+                  className="h-9"
+                >
                   <X className="h-4 w-4 mr-1" /> Clear
                 </Button>
               )}
-              {calculatorMappings && (() => {
-                const distinctOps = new Set(calculatorMappings.mappings.map(m => m.canonicalProcessId ? `cpid:${m.canonicalProcessId}` : `${m.processGroup}\x00${m.operation?.trim()}`));
-                const distinctGroups = new Set(calculatorMappings.mappings.map(m => m.processGroup));
-                return (
-                  <span className="text-xs text-muted-foreground ml-auto">
-                    {distinctOps.size} operations · {distinctGroups.size} groups
-                  </span>
-                );
-              })()}
+              {calculatorMappings &&
+                (() => {
+                  const distinctOps = new Set(
+                    calculatorMappings.mappings.map((m) =>
+                      m.canonicalProcessId
+                        ? `cpid:${m.canonicalProcessId}`
+                        : `${m.processGroup}\x00${m.operation?.trim()}`,
+                    ),
+                  );
+                  const distinctGroups = new Set(
+                    calculatorMappings.mappings.map((m) => m.processGroup),
+                  );
+                  return (
+                    <span className="text-xs text-muted-foreground ml-auto">
+                      {distinctOps.size} operations · {distinctGroups.size} groups
+                    </span>
+                  );
+                })()}
             </div>
             {loadingMappings ? (
               <ListSkeleton rows={4} label="Loading..." className="py-6" />
-            ) : (() => {
-              const allMappings = (calculatorMappings?.mappings ?? []).filter((m) => isProcessGroupInScope(m.processGroup));
-              const q = searchQuery.toLowerCase();
-              const filtered = allMappings
-                .filter(m => !q || (
-                  m.processGroup.toLowerCase().includes(q) ||
-                  m.operation.toLowerCase().includes(q)
-                ));
-
-              const grouped: Record<string, typeof allMappings> = {};
-              const byConsolidationKey = new Map<string, typeof allMappings[number]>();
-              for (const m of filtered) {
-                const op = m.operation?.trim();
-                if (!op) continue;
-                const key = m.canonicalProcessId ? `cpid:${m.canonicalProcessId}` : `${m.processGroup}\x00${op}`;
-                const existing = byConsolidationKey.get(key);
-                if (!existing || (existing.isActive === false && m.isActive !== false)) {
-                  byConsolidationKey.set(key, m);
-                }
-              }
-              for (const m of byConsolidationKey.values()) {
-                if (!grouped[m.processGroup]) grouped[m.processGroup] = [];
-                grouped[m.processGroup]!.push(m);
-              }
-
-              if (filtered.length === 0) {
-                return (
-                  <div className="text-center py-12 text-muted-foreground">
-                    <p className="font-medium">No mappings found</p>
-                    <p className="text-sm mt-1">Try a different search or add a new mapping</p>
-                  </div>
+            ) : (
+              (() => {
+                const allMappings = (calculatorMappings?.mappings ?? []).filter((m) =>
+                  isProcessGroupInScope(m.processGroup),
                 );
-              }
+                const q = searchQuery.toLowerCase();
+                const filtered = allMappings.filter(
+                  (m) =>
+                    !q ||
+                    m.processGroup.toLowerCase().includes(q) ||
+                    m.operation.toLowerCase().includes(q),
+                );
 
-              const openLookupTablesFor = async (group: string, route: string) => {
-                const processes = processesData?.processes || [];
-                let proc = processes.find(p => p.processName === route) ?? processes.find(p => p.processName.toLowerCase() === route.toLowerCase());
-                let processId = proc?.id ?? null;
-                if (!processId) {
-                  try {
-                    const newProcess = await createProcessMutation.mutateAsync({ processName: route, processCategory: group });
-                    processId = newProcess.id;
-                  } catch {
-                    toast.error('Failed to initialize process record');
-                    return;
+                const grouped: Record<string, typeof allMappings> = {};
+                const byConsolidationKey = new Map<
+                  string,
+                  (typeof allMappings)[number]
+                >();
+                for (const m of filtered) {
+                  const op = m.operation?.trim();
+                  if (!op) continue;
+                  const key = m.canonicalProcessId
+                    ? `cpid:${m.canonicalProcessId}`
+                    : `${m.processGroup}\x00${op}`;
+                  const existing = byConsolidationKey.get(key);
+                  if (
+                    !existing ||
+                    (existing.isActive === false && m.isActive !== false)
+                  ) {
+                    byConsolidationKey.set(key, m);
                   }
                 }
-                setModalProcessId(processId);
-                setModalProcessName(route);
-                setModalProcessGroup(group);
-                setExpandedTableId(null);
-                setShowAddTableEditor(false);
-                setInlineEditorTables([]);
-                setIsLookupDialogOpen(true);
-              };
+                for (const m of byConsolidationKey.values()) {
+                  if (!grouped[m.processGroup]) grouped[m.processGroup] = [];
+                  grouped[m.processGroup]!.push(m);
+                }
 
-              return (
-                <div className="space-y-2">
-                  {Object.entries(grouped).map(([group, ops]) => (
-                    <div key={group} className="border border-border rounded-lg overflow-hidden">
-                      <div className="px-4 py-2.5 bg-secondary/50 border-b border-border flex items-center justify-between">
-                        <h3 className="font-semibold text-sm text-foreground">{group}</h3>
-                        <div className="flex items-center gap-2">
-                          <Badge variant="outline" className="text-xs">
-                            {ops.length} ops
-                          </Badge>
-                          <button
-                            className="h-6 w-6 flex items-center justify-center text-muted-foreground hover:text-destructive transition-colors rounded hover:bg-destructive/10"
-                            onClick={() => handleDeleteGroup(group, ops)}
-                            title={`Delete all mappings in "${group}"`}
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </button>
+                if (filtered.length === 0) {
+                  return (
+                    <div className="text-center py-12 text-muted-foreground">
+                      <p className="font-medium">No mappings found</p>
+                      <p className="text-sm mt-1">
+                        Try a different search or add a new mapping
+                      </p>
+                    </div>
+                  );
+                }
+
+                const openLookupTablesFor = async (group: string, route: string) => {
+                  const processes = processesData?.processes || [];
+                  let proc =
+                    processes.find((p) => p.processName === route) ??
+                    processes.find(
+                      (p) => p.processName.toLowerCase() === route.toLowerCase(),
+                    );
+                  let processId = proc?.id ?? null;
+                  if (!processId) {
+                    try {
+                      const newProcess = await createProcessMutation.mutateAsync({
+                        processName: route,
+                        processCategory: group,
+                      });
+                      processId = newProcess.id;
+                    } catch {
+                      toast.error('Failed to initialize process record');
+                      return;
+                    }
+                  }
+                  setModalProcessId(processId);
+                  setModalProcessName(route);
+                  setModalProcessGroup(group);
+                  setExpandedTableId(null);
+                  setShowAddTableEditor(false);
+                  setInlineEditorTables([]);
+                  setIsLookupDialogOpen(true);
+                };
+
+                return (
+                  <div className="space-y-2">
+                    {Object.entries(grouped).map(([group, ops]) => (
+                      <div
+                        key={group}
+                        className="border border-border rounded-lg overflow-hidden"
+                      >
+                        <div className="px-4 py-2.5 bg-secondary/50 border-b border-border flex items-center justify-between">
+                          <h3 className="font-semibold text-sm text-foreground">
+                            {group}
+                          </h3>
+                          <div className="flex items-center gap-2">
+                            <Badge variant="outline" className="text-xs">
+                              {ops.length} ops
+                            </Badge>
+                            <button
+                              className="h-6 w-6 flex items-center justify-center text-muted-foreground hover:text-destructive transition-colors rounded hover:bg-destructive/10"
+                              onClick={() => handleDeleteGroup(group, ops)}
+                              title={`Delete all mappings in "${group}"`}
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
                         </div>
-                      </div>
-                      <div className="p-3">
-                              <div className="flex flex-wrap gap-1.5 items-start">
-                                {ops.map((op) => {
-                                  const hasDetail = hasOperationDetail(op);
-                                  const isExpanded = expandedOpId === op.id;
-                                  return (
-                                  <Fragment key={op.id}>
+                        <div className="p-3">
+                          <div className="flex flex-wrap gap-1.5 items-start">
+                            {ops.map((op) => {
+                              const hasDetail = hasOperationDetail(op);
+                              const isExpanded = expandedOpId === op.id;
+                              return (
+                                <Fragment key={op.id}>
                                   <div
                                     className={`flex items-center gap-1 border rounded-full px-2.5 py-0.5 group ${
                                       op.isActive === false
@@ -895,12 +1070,12 @@ export default function ProcessPage() {
                                     }`}
                                     title={
                                       op.isActive === false
-                                        ? (hasDetail
+                                        ? hasDetail
                                           ? 'Inactive — not offered for costing. Click the operation name to see its feature types and default machine'
-                                          : 'Inactive — not offered for costing')
+                                          : 'Inactive — not offered for costing'
                                         : hasDetail
-                                        ? 'Click the operation name to see feature types, aliases, and default machine'
-                                        : 'No feature-type/alias/default-machine detail on file for this operation yet'
+                                          ? 'Click the operation name to see feature types, aliases, and default machine'
+                                          : 'No feature-type/alias/default-machine detail on file for this operation yet'
                                     }
                                   >
                                     <button
@@ -908,12 +1083,15 @@ export default function ProcessPage() {
                                       className="flex items-center gap-0.5 cursor-pointer"
                                       onClick={() => toggleOpExpanded(op.id)}
                                     >
-                                      {hasDetail && (
-                                        isExpanded
-                                          ? <ChevronDown className="h-2.5 w-2.5 text-muted-foreground" />
-                                          : <ChevronRight className="h-2.5 w-2.5 text-muted-foreground/60" />
-                                      )}
-                                      <span className="text-xs text-foreground">{op.operation}</span>
+                                      {hasDetail &&
+                                        (isExpanded ? (
+                                          <ChevronDown className="h-2.5 w-2.5 text-muted-foreground" />
+                                        ) : (
+                                          <ChevronRight className="h-2.5 w-2.5 text-muted-foreground/60" />
+                                        ))}
+                                      <span className="text-xs text-foreground">
+                                        {op.operation}
+                                      </span>
                                     </button>
                                     {op.machineCategory && (
                                       <span
@@ -924,29 +1102,51 @@ export default function ProcessPage() {
                                       </span>
                                     )}
                                     {op.isActive === false && (
-                                      <span className="text-[10px] uppercase tracking-wide text-muted-foreground">inactive</span>
+                                      <span className="text-[10px] uppercase tracking-wide text-muted-foreground">
+                                        inactive
+                                      </span>
                                     )}
-                                    {op.isActive !== false && hasDetail && !isExpanded && (
-                                      <Info className="h-2.5 w-2.5 text-muted-foreground/60" />
-                                    )}
+                                    {op.isActive !== false &&
+                                      hasDetail &&
+                                      !isExpanded && (
+                                        <Info className="h-2.5 w-2.5 text-muted-foreground/60" />
+                                      )}
                                     <button
                                       className="h-3.5 w-3.5 ml-0.5 opacity-0 group-hover:opacity-100 transition-opacity text-muted-foreground hover:text-primary flex items-center justify-center"
                                       onClick={() => {
-                                        router.push(`/calculators?processGroup=${encodeURIComponent(op.processGroup)}&processRoute=${encodeURIComponent(op.processRoute)}&operation=${encodeURIComponent(op.operation)}`);
+                                        router.push(
+                                          `/calculators?processGroup=${encodeURIComponent(op.processGroup)}&processRoute=${encodeURIComponent(op.processRoute)}&operation=${encodeURIComponent(op.operation)}`,
+                                        );
                                       }}
                                       title="View Calculators"
                                     >
-                                      <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="h-2.5 w-2.5">
-                                        <rect x="4" y="3" width="16" height="2" rx="1"/>
-                                        <rect x="4" y="7" width="16" height="2" rx="1"/>
-                                        <rect x="4" y="11" width="16" height="2" rx="1"/>
-                                        <rect x="4" y="15" width="16" height="2" rx="1"/>
-                                        <rect x="4" y="19" width="16" height="2" rx="1"/>
+                                      <svg
+                                        xmlns="http://www.w3.org/2000/svg"
+                                        width="24"
+                                        height="24"
+                                        viewBox="0 0 24 24"
+                                        fill="none"
+                                        stroke="currentColor"
+                                        strokeWidth="2"
+                                        strokeLinecap="round"
+                                        strokeLinejoin="round"
+                                        className="h-2.5 w-2.5"
+                                      >
+                                        <rect x="4" y="3" width="16" height="2" rx="1" />
+                                        <rect x="4" y="7" width="16" height="2" rx="1" />
+                                        <rect x="4" y="11" width="16" height="2" rx="1" />
+                                        <rect x="4" y="15" width="16" height="2" rx="1" />
+                                        <rect x="4" y="19" width="16" height="2" rx="1" />
                                       </svg>
                                     </button>
                                     <button
                                       className="h-3.5 w-3.5 ml-0.5 opacity-0 group-hover:opacity-100 transition-opacity text-muted-foreground hover:text-primary flex items-center justify-center"
-                                      onClick={() => openLookupTablesFor(op.processGroup, op.processRoute)}
+                                      onClick={() =>
+                                        openLookupTablesFor(
+                                          op.processGroup,
+                                          op.processRoute,
+                                        )
+                                      }
                                       title={`Lookup Tables (${op.processRoute})`}
                                     >
                                       <Database className="h-2.5 w-2.5" />
@@ -968,31 +1168,52 @@ export default function ProcessPage() {
                                   </div>
                                   {isExpanded && op.taxonomy && (
                                     <div className="w-full rounded-md border border-border/60 bg-muted/20 px-3 py-2 text-xs space-y-1.5">
-                                      <div className="font-medium text-foreground">{op.operation}</div>
-                                      {(op.taxonomy.defaultMachineName || op.taxonomy.defaultToolShopName) && (
+                                      <div className="font-medium text-foreground">
+                                        {op.operation}
+                                      </div>
+                                      {(op.taxonomy.defaultMachineName ||
+                                        op.taxonomy.defaultToolShopName) && (
                                         <div className="text-muted-foreground">
-                                          Default machine: <span className="text-foreground">{op.taxonomy.defaultMachineName ?? '—'}</span>
-                                          {op.taxonomy.defaultToolShopName && <> · tool shop: <span className="text-foreground">{op.taxonomy.defaultToolShopName}</span></>}
+                                          Default machine:{' '}
+                                          <span className="text-foreground">
+                                            {op.taxonomy.defaultMachineName ?? '—'}
+                                          </span>
+                                          {op.taxonomy.defaultToolShopName && (
+                                            <>
+                                              {' '}
+                                              · tool shop:{' '}
+                                              <span className="text-foreground">
+                                                {op.taxonomy.defaultToolShopName}
+                                              </span>
+                                            </>
+                                          )}
                                         </div>
                                       )}
                                       {op.taxonomy.aliases.length > 0 && (
-                                        <div className="text-muted-foreground">aka: {op.taxonomy.aliases.join(', ')}</div>
+                                        <div className="text-muted-foreground">
+                                          aka: {op.taxonomy.aliases.join(', ')}
+                                        </div>
                                       )}
                                       {op.taxonomy.operations.length > 0 && (
-                                        <CatalogOperationList nodes={catalogOperationTree(op.taxonomy.operations)} />
+                                        <CatalogOperationList
+                                          nodes={catalogOperationTree(
+                                            op.taxonomy.operations,
+                                          )}
+                                        />
                                       )}
                                     </div>
                                   )}
-                                  </Fragment>
-                                  );
-                                })}
-                              </div>
+                                </Fragment>
+                              );
+                            })}
+                          </div>
+                        </div>
                       </div>
-                    </div>
-                  ))}
-                </div>
-              );
-            })()}
+                    ))}
+                  </div>
+                );
+              })()
+            )}
           </CardContent>
         </Card>
 
@@ -1007,43 +1228,60 @@ export default function ProcessPage() {
         {processesError && (
           <Card className="border-red-200 bg-red-50">
             <CardContent className="p-4">
-              <p className="text-red-800">Error loading processes: {processesError.message}</p>
+              <p className="text-red-800">
+                Error loading processes: {processesError.message}
+              </p>
               <p className="text-sm text-red-600 mt-2">
-                This page loads general manufacturing processes. If you're looking for production lot processes,
-                navigate to a specific production lot instead.
+                This page loads general manufacturing processes. If you're looking for
+                production lot processes, navigate to a specific production lot instead.
               </p>
             </CardContent>
           </Card>
         )}
-
-
       </div>
 
-      <Dialog open={openLookupKey != null} onOpenChange={(open) => { if (!open) setOpenLookupKey(null); }}>
+      <Dialog
+        open={openLookupKey != null}
+        onOpenChange={(open) => {
+          if (!open) setOpenLookupKey(null);
+        }}
+      >
         <DialogContent className="sm:max-w-[900px]">
           <DialogHeader>
             <DialogTitle>{openLookupKey}</DialogTitle>
             <DialogDescription>
-              {openLookup ? `${openLookup.rows.length} rows · source version ${openLookup.sourceVersion}` : 'Staged reference lookup table'}
+              {openLookup
+                ? `${openLookup.rows.length} rows · source version ${openLookup.sourceVersion}`
+                : 'Staged reference lookup table'}
             </DialogDescription>
           </DialogHeader>
           {openLookupLoading || !openLookup ? (
             <div className="flex items-center justify-center py-8 text-muted-foreground">
-              <Loader2 className="h-5 w-5 animate-spin mr-2" />Loading…
+              <Loader2 className="h-5 w-5 animate-spin mr-2" />
+              Loading…
             </div>
           ) : (
             <div className="border rounded-md max-h-[60vh] overflow-auto">
               <Table>
                 <TableHeader className="sticky top-0 bg-background">
                   <TableRow>
-                    {openLookup.columns.map((c) => <TableHead key={c} className="whitespace-nowrap">{c}</TableHead>)}
+                    {openLookup.columns.map((c) => (
+                      <TableHead key={c} className="whitespace-nowrap">
+                        {c}
+                      </TableHead>
+                    ))}
                   </TableRow>
                 </TableHeader>
                 <TableBody>
                   {openLookup.rows.map((r, i) => (
                     <TableRow key={i}>
                       {openLookup.columns.map((c) => (
-                        <TableCell key={c} className="font-mono text-xs whitespace-nowrap">{r[c] == null ? '—' : String(r[c])}</TableCell>
+                        <TableCell
+                          key={c}
+                          className="font-mono text-xs whitespace-nowrap"
+                        >
+                          {r[c] == null ? '—' : String(r[c])}
+                        </TableCell>
                       ))}
                     </TableRow>
                   ))}
@@ -1054,7 +1292,15 @@ export default function ProcessPage() {
         </DialogContent>
       </Dialog>
 
-      <Dialog open={isImportDialogOpen} onOpenChange={(open) => { if (!open) { setIsImportDialogOpen(false); setPendingImportFile(null); } }}>
+      <Dialog
+        open={isImportDialogOpen}
+        onOpenChange={(open) => {
+          if (!open) {
+            setIsImportDialogOpen(false);
+            setPendingImportFile(null);
+          }
+        }}
+      >
         <DialogContent className="sm:max-w-[440px]">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
@@ -1063,12 +1309,16 @@ export default function ProcessPage() {
             </DialogTitle>
             <DialogDescription>
               {pendingImportFile && (
-                <span className="font-medium text-foreground">{pendingImportFile.name}</span>
+                <span className="font-medium text-foreground">
+                  {pendingImportFile.name}
+                </span>
               )}
             </DialogDescription>
           </DialogHeader>
           <div className="py-2 space-y-3">
-            <p className="text-sm text-muted-foreground">Choose how to handle existing mappings:</p>
+            <p className="text-sm text-muted-foreground">
+              Choose how to handle existing mappings:
+            </p>
             <div className="space-y-2">
               <label className="flex items-start gap-3 p-3 rounded-lg border border-border cursor-pointer hover:bg-secondary/30 transition-colors has-checked:border-primary has-checked:bg-primary/5">
                 <input
@@ -1081,7 +1331,9 @@ export default function ProcessPage() {
                 />
                 <div>
                   <p className="text-sm font-medium">Append — skip duplicates</p>
-                  <p className="text-xs text-muted-foreground mt-0.5">Only new combinations are added. Existing entries are left unchanged.</p>
+                  <p className="text-xs text-muted-foreground mt-0.5">
+                    Only new combinations are added. Existing entries are left unchanged.
+                  </p>
                 </div>
               </label>
               <label className="flex items-start gap-3 p-3 rounded-lg border border-border cursor-pointer hover:bg-secondary/30 transition-colors has-checked:border-destructive has-checked:bg-destructive/5">
@@ -1094,14 +1346,24 @@ export default function ProcessPage() {
                   className="mt-0.5"
                 />
                 <div>
-                  <p className="text-sm font-medium text-destructive">Replace — delete all existing first</p>
-                  <p className="text-xs text-muted-foreground mt-0.5">All current mappings are removed before import. This cannot be undone.</p>
+                  <p className="text-sm font-medium text-destructive">
+                    Replace — delete all existing first
+                  </p>
+                  <p className="text-xs text-muted-foreground mt-0.5">
+                    All current mappings are removed before import. This cannot be undone.
+                  </p>
                 </div>
               </label>
             </div>
           </div>
           <DialogFooter>
-            <Button variant="outline" onClick={() => { setIsImportDialogOpen(false); setPendingImportFile(null); }}>
+            <Button
+              variant="outline"
+              onClick={() => {
+                setIsImportDialogOpen(false);
+                setPendingImportFile(null);
+              }}
+            >
               Cancel
             </Button>
             <Button
@@ -1109,7 +1371,9 @@ export default function ProcessPage() {
               disabled={importMappingMutation.isPending}
               variant={importMode === 'replace' ? 'destructive' : 'default'}
             >
-              {importMappingMutation.isPending && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
+              {importMappingMutation.isPending && (
+                <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+              )}
               {importMode === 'replace' ? 'Replace & Import' : 'Import'}
             </Button>
           </DialogFooter>
@@ -1119,7 +1383,9 @@ export default function ProcessPage() {
       <Dialog open={isAddMappingDialogOpen} onOpenChange={setIsAddMappingDialogOpen}>
         <DialogContent className="sm:max-w-[500px]">
           <DialogHeader>
-            <DialogTitle>{editingMapping ? 'Edit' : 'Add'} Calculator Mapping</DialogTitle>
+            <DialogTitle>
+              {editingMapping ? 'Edit' : 'Add'} Calculator Mapping
+            </DialogTitle>
             <DialogDescription>
               Define the relationship between process hierarchy and calculator
             </DialogDescription>
@@ -1130,58 +1396,105 @@ export default function ProcessPage() {
                 allMappingsForPicker?.mappings ?? [],
                 { includeInactive: true },
               );
-              const pickerGroupNode = pickerTree.find(g => g.label === mappingFormData.processGroup);
-              const pickerRouteNode = pickerGroupNode?.children.find(r => r.label === mappingFormData.processRoute);
+              const pickerGroupNode = pickerTree.find(
+                (g) => g.label === mappingFormData.processGroup,
+              );
+              const pickerRouteNode = pickerGroupNode?.children.find(
+                (r) => r.label === mappingFormData.processRoute,
+              );
 
-              const availableGroups = pickerTree.map(g => g.label).sort();
-              const availableRoutes = (pickerGroupNode?.children ?? []).map(r => r.label).sort();
+              const availableGroups = pickerTree.map((g) => g.label).sort();
+              const availableRoutes = (pickerGroupNode?.children ?? [])
+                .map((r) => r.label)
+                .sort();
               const routeTaxonomyOps = new Set<string>();
               for (const m of allMappingsForPicker?.mappings ?? []) {
-                if (m.processGroup !== mappingFormData.processGroup || m.processRoute !== mappingFormData.processRoute) continue;
+                if (
+                  m.processGroup !== mappingFormData.processGroup ||
+                  m.processRoute !== mappingFormData.processRoute
+                )
+                  continue;
                 for (const op of m.taxonomy?.operations ?? []) {
                   const label = `${op.operationCategory ?? '(bare)'}${op.featureType ? ` // ${op.featureType}` : ''}`;
                   routeTaxonomyOps.add(label);
                 }
               }
-              const availableOps = Array.from(new Set([
-                ...(pickerRouteNode?.children ?? []).map(o => o.label),
-                ...routeTaxonomyOps,
-              ])).sort();
+              const availableOps = Array.from(
+                new Set([
+                  ...(pickerRouteNode?.children ?? []).map((o) => o.label),
+                  ...routeTaxonomyOps,
+                ]),
+              ).sort();
               return (
                 <>
                   <div className="grid gap-2">
-                    <Label htmlFor="processGroup">Process Group <span className="text-destructive">*</span></Label>
+                    <Label htmlFor="processGroup">
+                      Process Group <span className="text-destructive">*</span>
+                    </Label>
                     <ComboboxWithPresets
                       value={mappingFormData.processGroup}
-                      onChange={(v) => setMappingFormData({ ...mappingFormData, processGroup: v, processRoute: '', operation: '' })}
-                      presets={availableGroups} placeholder="Select or type a process group…"
-                      typePlaceholder="Select or type (e.g. Machining)…" heading="Process groups on file"
+                      onChange={(v) =>
+                        setMappingFormData({
+                          ...mappingFormData,
+                          processGroup: v,
+                          processRoute: '',
+                          operation: '',
+                        })
+                      }
+                      presets={availableGroups}
+                      placeholder="Select or type a process group…"
+                      typePlaceholder="Select or type (e.g. Machining)…"
+                      heading="Process groups on file"
                     />
                   </div>
                   <div className="grid gap-2">
-                    <Label htmlFor="processRoute">Process Route <span className="text-destructive">*</span></Label>
+                    <Label htmlFor="processRoute">
+                      Process Route <span className="text-destructive">*</span>
+                    </Label>
                     <ComboboxWithPresets
                       value={mappingFormData.processRoute}
-                      onChange={(v) => setMappingFormData({ ...mappingFormData, processRoute: v, operation: '' })}
-                      presets={availableRoutes} placeholder="Select or type a process route…"
-                      typePlaceholder="Select or type (e.g. 5 Axis Mill)…" heading="Process routes on file"
+                      onChange={(v) =>
+                        setMappingFormData({
+                          ...mappingFormData,
+                          processRoute: v,
+                          operation: '',
+                        })
+                      }
+                      presets={availableRoutes}
+                      placeholder="Select or type a process route…"
+                      typePlaceholder="Select or type (e.g. 5 Axis Mill)…"
+                      heading="Process routes on file"
                     />
                   </div>
                   <div className="grid gap-2">
-                    <Label htmlFor="operation">Operation <span className="text-destructive">*</span></Label>
+                    <Label htmlFor="operation">
+                      Operation <span className="text-destructive">*</span>
+                    </Label>
                     <ComboboxWithPresets
                       value={mappingFormData.operation}
-                      onChange={(v) => setMappingFormData({ ...mappingFormData, operation: v })}
-                      presets={availableOps} placeholder="Select or type an operation…"
-                      typePlaceholder="Select or type an operation…" heading="Operations on file"
+                      onChange={(v) =>
+                        setMappingFormData({ ...mappingFormData, operation: v })
+                      }
+                      presets={availableOps}
+                      placeholder="Select or type an operation…"
+                      typePlaceholder="Select or type an operation…"
+                      heading="Operations on file"
                     />
                   </div>
                   <div className="grid gap-2">
-                    <Label htmlFor="calculatorName">Calculator Name <span className="text-muted-foreground text-xs">(optional)</span></Label>
+                    <Label htmlFor="calculatorName">
+                      Calculator Name{' '}
+                      <span className="text-muted-foreground text-xs">(optional)</span>
+                    </Label>
                     <Input
                       id="calculatorName"
                       value={mappingFormData.calculatorName}
-                      onChange={(e) => setMappingFormData({ ...mappingFormData, calculatorName: e.target.value })}
+                      onChange={(e) =>
+                        setMappingFormData({
+                          ...mappingFormData,
+                          calculatorName: e.target.value,
+                        })
+                      }
                       placeholder="e.g., Injection Molding Calculator"
                     />
                   </div>
@@ -1212,14 +1525,17 @@ export default function ProcessPage() {
         </DialogContent>
       </Dialog>
 
-      <Dialog open={isLookupDialogOpen} onOpenChange={(open) => {
-        if (!open) {
-          setIsLookupDialogOpen(false);
-          setExpandedTableId(null);
-          setShowAddTableEditor(false);
-          setInlineEditorTables([]);
-        }
-      }}>
+      <Dialog
+        open={isLookupDialogOpen}
+        onOpenChange={(open) => {
+          if (!open) {
+            setIsLookupDialogOpen(false);
+            setExpandedTableId(null);
+            setShowAddTableEditor(false);
+            setInlineEditorTables([]);
+          }
+        }}
+      >
         <DialogContent className="sm:max-w-[800px] max-h-[85vh] flex flex-col">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
@@ -1232,7 +1548,7 @@ export default function ProcessPage() {
           </DialogHeader>
 
           <div className="flex-1 overflow-y-auto space-y-3 py-2 pr-1">
-            {(loadingModalTables || loadingSmLookupTables) ? (
+            {loadingModalTables || loadingSmLookupTables ? (
               <div className="flex items-center justify-center py-10">
                 <Loader2 className="h-5 w-5 animate-spin text-primary mr-2" />
                 <span className="text-sm text-muted-foreground">Loading tables...</span>
@@ -1241,10 +1557,17 @@ export default function ProcessPage() {
               <>
                 {modalAllTables.length > 0 ? (
                   modalAllTables.map((table) => (
-                    <div key={table.id} className="border border-border rounded-lg bg-card overflow-hidden">
+                    <div
+                      key={table.id}
+                      className="border border-border rounded-lg bg-card overflow-hidden"
+                    >
                       <div
                         className="flex items-center justify-between px-4 py-3 cursor-pointer hover:bg-secondary/30 transition-colors"
-                        onClick={() => setExpandedTableId(expandedTableId === table.id ? null : table.id)}
+                        onClick={() =>
+                          setExpandedTableId(
+                            expandedTableId === table.id ? null : table.id,
+                          )
+                        }
                       >
                         <div className="flex-1 min-w-0">
                           <h3 className="text-sm font-semibold flex items-center gap-1.5">
@@ -1259,16 +1582,25 @@ export default function ProcessPage() {
                             )}
                           </h3>
                           {table.tableDescription && (
-                            <p className="text-xs text-muted-foreground mt-0.5 truncate">{table.tableDescription}</p>
+                            <p className="text-xs text-muted-foreground mt-0.5 truncate">
+                              {table.tableDescription}
+                            </p>
                           )}
                         </div>
                         <div className="flex items-center gap-2 ml-3 shrink-0">
-                          <Badge variant="outline" className="text-xs">{table.rows?.length ?? 0} rows</Badge>
+                          <Badge variant="outline" className="text-xs">
+                            {table.rows?.length ?? 0} rows
+                          </Badge>
                           <Button
                             variant="ghost"
                             size="sm"
                             className="h-7 px-2 text-xs"
-                            onClick={(e) => { e.stopPropagation(); setExpandedTableId(expandedTableId === table.id ? null : table.id); }}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setExpandedTableId(
+                                expandedTableId === table.id ? null : table.id,
+                              );
+                            }}
                           >
                             {expandedTableId === table.id ? 'Collapse' : 'Edit'}
                           </Button>
@@ -1282,11 +1614,16 @@ export default function ProcessPage() {
                                 if (!confirm(`Delete "${table.tableName}"?`)) return;
                                 try {
                                   const { apiClient } = await import('@/lib/api/client');
-                                  await apiClient.delete(`/processes/reference-tables/${table.id}`);
+                                  await apiClient.delete(
+                                    `/processes/reference-tables/${table.id}`,
+                                  );
                                   toast.success(`"${table.tableName}" deleted`);
-                                  if (expandedTableId === table.id) setExpandedTableId(null);
+                                  if (expandedTableId === table.id)
+                                    setExpandedTableId(null);
                                   refetchModalTables();
-                                } catch { toast.error('Failed to delete table'); }
+                                } catch {
+                                  toast.error('Failed to delete table');
+                                }
                               }}
                             >
                               <Trash2 className="h-3.5 w-3.5" />
@@ -1305,7 +1642,9 @@ export default function ProcessPage() {
                   <div className="flex flex-col items-center justify-center py-10 text-center">
                     <Database className="h-8 w-8 text-muted-foreground/40 mb-3" />
                     <p className="text-sm text-muted-foreground">No lookup tables yet</p>
-                    <p className="text-xs text-muted-foreground mt-1">Click "Add Lookup Table" to create one</p>
+                    <p className="text-xs text-muted-foreground mt-1">
+                      Click "Add Lookup Table" to create one
+                    </p>
                   </div>
                 ) : null}
 
@@ -1321,21 +1660,27 @@ export default function ProcessPage() {
                         try {
                           const { apiClient } = await import('@/lib/api/client');
                           for (const table of tables) {
-                            const tableResponse = await apiClient.post(`/processes/${modalProcessId}/reference-tables`, {
-                              processId: modalProcessId,
-                              tableName: table.table_name,
-                              tableDescription: table.table_description,
-                              columnDefinitions: table.column_definitions,
-                              isEditable: true,
-                              displayOrder: 0,
-                            }) as { id: string };
+                            const tableResponse = (await apiClient.post(
+                              `/processes/${modalProcessId}/reference-tables`,
+                              {
+                                processId: modalProcessId,
+                                tableName: table.table_name,
+                                tableDescription: table.table_description,
+                                columnDefinitions: table.column_definitions,
+                                isEditable: true,
+                                displayOrder: 0,
+                              },
+                            )) as { id: string };
                             if (table.rows?.length) {
                               for (let i = 0; i < table.rows.length; i++) {
-                                await apiClient.post(`/processes/reference-tables/${tableResponse.id}/rows`, {
-                                  tableId: tableResponse.id,
-                                  rowData: table.rows[i],
-                                  rowOrder: i,
-                                });
+                                await apiClient.post(
+                                  `/processes/reference-tables/${tableResponse.id}/rows`,
+                                  {
+                                    tableId: tableResponse.id,
+                                    rowData: table.rows[i],
+                                    rowOrder: i,
+                                  },
+                                );
                               }
                             }
                           }
@@ -1343,7 +1688,9 @@ export default function ProcessPage() {
                           refetchModalTables();
                           setInlineEditorTables([]);
                           setShowAddTableEditor(false);
-                        } catch { toast.error('Failed to save reference tables'); }
+                        } catch {
+                          toast.error('Failed to save reference tables');
+                        }
                       }}
                     />
                   </div>
@@ -1358,25 +1705,30 @@ export default function ProcessPage() {
                 variant="outline"
                 size="sm"
                 className="mr-auto border-dashed border-primary/40 text-primary hover:bg-primary/5"
-                onClick={() => { setInlineEditorTables([]); setShowAddTableEditor(true); }}
+                onClick={() => {
+                  setInlineEditorTables([]);
+                  setShowAddTableEditor(true);
+                }}
               >
                 <Plus className="h-4 w-4 mr-1" />
                 Add Lookup Table
               </Button>
             )}
-            <Button variant="outline" onClick={() => {
-              setIsLookupDialogOpen(false);
-              setExpandedTableId(null);
-              setShowAddTableEditor(false);
-              setInlineEditorTables([]);
-            }}>
+            <Button
+              variant="outline"
+              onClick={() => {
+                setIsLookupDialogOpen(false);
+                setExpandedTableId(null);
+                setShowAddTableEditor(false);
+                setInlineEditorTables([]);
+              }}
+            >
               Close
             </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
-
-    </div >
+    </div>
   );
 }
 
@@ -1386,7 +1738,8 @@ function CatalogOperationList({ nodes }: { nodes: CatalogOperationNode[] }) {
       {nodes.map((n) => (
         <li key={`${n.operation ?? ''}//${n.featureType ?? ''}`}>
           <span className="rounded border border-border/60 bg-background px-1.5 py-0.5 text-[10px] text-foreground">
-            {n.operation ?? '(bare)'}{n.featureType ? ` // ${n.featureType}` : ''}
+            {n.operation ?? '(bare)'}
+            {n.featureType ? ` // ${n.featureType}` : ''}
           </span>
           {n.children.length > 0 && (
             <div className="ml-3 mt-0.5 border-l border-border/60 pl-2">

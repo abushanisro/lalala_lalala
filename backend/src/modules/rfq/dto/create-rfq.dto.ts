@@ -1,4 +1,13 @@
-import { IsString, IsUUID, IsArray, ArrayMaxSize, IsOptional, IsEnum, IsDate, MinLength } from 'class-validator';
+import {
+  IsString,
+  IsUUID,
+  IsArray,
+  ArrayMaxSize,
+  IsOptional,
+  IsEnum,
+  IsDate,
+  MinLength,
+} from 'class-validator';
 import { ApiProperty } from '@nestjs/swagger';
 import { Type, Transform } from 'class-transformer';
 
@@ -19,9 +28,9 @@ export class CreateRfqDto {
   @IsUUID()
   projectId?: string;
 
-  @ApiProperty({ 
+  @ApiProperty({
     description: 'Array of BOM item IDs to include in RFQ',
-    type: [String]
+    type: [String],
   })
   @IsArray()
   @IsUUID('4', { each: true })
@@ -37,9 +46,9 @@ export class CreateRfqDto {
   })
   bomItemIds: string[];
 
-  @ApiProperty({ 
+  @ApiProperty({
     description: 'Array of vendor IDs to send RFQ to',
-    type: [String]
+    type: [String],
   })
   @IsArray()
   @IsUUID('4', { each: true })
@@ -61,10 +70,10 @@ export class CreateRfqDto {
   @IsDate()
   quoteDeadline?: Date;
 
-  @ApiProperty({ 
+  @ApiProperty({
     description: 'Type of supplier selection',
     enum: RfqSelectionType,
-    default: RfqSelectionType.COMPETITIVE
+    default: RfqSelectionType.COMPETITIVE,
   })
   @IsEnum(RfqSelectionType)
   selectionType: RfqSelectionType;

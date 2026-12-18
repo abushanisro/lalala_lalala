@@ -7,7 +7,10 @@ const { validateDirectory } = require('./lib/electronics-memory-format');
 const dir = path.resolve(__dirname, '../../memory/Electronics');
 const problems = validateDirectory(dir);
 
-for (const p of problems) console.error(`memory/Electronics/${p.file}${p.line ? `:${p.line}` : ''}  ${p.message}`);
+for (const p of problems)
+  console.error(
+    `memory/Electronics/${p.file}${p.line ? `:${p.line}` : ''}  ${p.message}`,
+  );
 if (problems.length > 0) {
   console.error(`memory/Electronics: ${problems.length} problem(s)`);
   process.exit(1);

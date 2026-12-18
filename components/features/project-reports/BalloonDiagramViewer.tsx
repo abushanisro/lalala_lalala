@@ -28,8 +28,13 @@ import type { ThreeEvent } from '@react-three/fiber';
 
 interface BalloonDiagramViewerProps {
   diagram: BalloonDiagram;
-  onAnnotationAdd?: (annotation: Omit<BalloonDiagramAnnotation, 'id' | 'bom_item'>) => void;
-  onAnnotationUpdate?: (annotationId: string, annotation: Partial<BalloonDiagramAnnotation>) => void;
+  onAnnotationAdd?: (
+    annotation: Omit<BalloonDiagramAnnotation, 'id' | 'bom_item'>,
+  ) => void;
+  onAnnotationUpdate?: (
+    annotationId: string,
+    annotation: Partial<BalloonDiagramAnnotation>,
+  ) => void;
   onAnnotationDelete?: (annotationId: string) => void;
   onSaveDiagram?: (diagramData: any) => void;
   isEditing?: boolean;
@@ -48,13 +53,13 @@ interface AnnotationMarker {
   };
 }
 
-function BalloonAnnotation({ 
-  annotation, 
-  onEdit, 
+function BalloonAnnotation({
+  annotation,
+  onEdit,
   onDelete,
-  isEditing 
-}: { 
-  annotation: AnnotationMarker; 
+  isEditing,
+}: {
+  annotation: AnnotationMarker;
   onEdit?: (id: string) => void;
   onDelete?: (id: string) => void;
   isEditing?: boolean;
@@ -64,7 +69,7 @@ function BalloonAnnotation({
   return (
     <Html position={annotation.position} distanceFactor={20}>
       <div className="relative flex items-center justify-center">
-        <div 
+        <div
           className={`
             flex items-center justify-center w-8 h-8 rounded-full border-2 
             ${hover ? 'bg-brand-600 border-brand-400' : 'bg-brand-500 border-brand-300'}
@@ -77,7 +82,7 @@ function BalloonAnnotation({
         >
           {annotation.balloonNumber}
         </div>
-        
+
         {hover && (
           <Card className="absolute top-10 left-1/2 transform -translate-x-1/2 p-3 min-w-[200px] z-10 shadow-lg">
             <div className="space-y-2">
@@ -85,10 +90,18 @@ function BalloonAnnotation({
                 <Badge variant="outline">#{annotation.balloonNumber}</Badge>
                 {isEditing && (
                   <div className="flex gap-1">
-                    <Button size="sm" variant="ghost" onClick={() => onEdit?.(annotation.id)}>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => onEdit?.(annotation.id)}
+                    >
                       <Edit className="h-3 w-3" />
                     </Button>
-                    <Button size="sm" variant="ghost" onClick={() => onDelete?.(annotation.id)}>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => onDelete?.(annotation.id)}
+                    >
                       <Trash2 className="h-3 w-3" />
                     </Button>
                   </div>
@@ -96,25 +109,31 @@ function BalloonAnnotation({
               </div>
               {annotation.bomItem && (
                 <div className="space-y-1 text-sm">
-                  <div><strong>Part:</strong> {annotation.bomItem.part_name}</div>
-                  <div><strong>Number:</strong> {annotation.bomItem.part_number}</div>
-                  <div><strong>Material:</strong> {annotation.bomItem.material}</div>
-                  <div><strong>Qty:</strong> {annotation.bomItem.quantity}</div>
+                  <div>
+                    <strong>Part:</strong> {annotation.bomItem.part_name}
+                  </div>
+                  <div>
+                    <strong>Number:</strong> {annotation.bomItem.part_number}
+                  </div>
+                  <div>
+                    <strong>Material:</strong> {annotation.bomItem.material}
+                  </div>
+                  <div>
+                    <strong>Qty:</strong> {annotation.bomItem.quantity}
+                  </div>
                 </div>
               )}
               {annotation.text && (
-                <div className="text-sm text-muted-foreground">
-                  {annotation.text}
-                </div>
+                <div className="text-sm text-muted-foreground">{annotation.text}</div>
               )}
             </div>
           </Card>
         )}
-        
-        <svg 
-          className="absolute top-8 left-4 pointer-events-none" 
-          width="40" 
-          height="40" 
+
+        <svg
+          className="absolute top-8 left-4 pointer-events-none"
+          width="40"
+          height="40"
           viewBox="0 0 40 40"
         >
           <path
@@ -145,13 +164,13 @@ function BalloonAnnotation({
   );
 }
 
-function ModelViewer({ 
+function ModelViewer({
   fileUrl,
   annotations,
   onAnnotationAdd,
   onAnnotationEdit,
   onAnnotationDelete,
-  isEditing 
+  isEditing,
 }: {
   fileUrl: string;
   annotations: AnnotationMarker[];
@@ -163,17 +182,20 @@ function ModelViewer({
   const geometry = useLoader(STLLoader, fileUrl);
   const meshRef = useRef<THREE.Mesh>(null);
 
-  const handleClick = useCallback((event: ThreeEvent<MouseEvent>) => {
-    if (!isEditing || !onAnnotationAdd) return;
+  const handleClick = useCallback(
+    (event: ThreeEvent<MouseEvent>) => {
+      if (!isEditing || !onAnnotationAdd) return;
 
-    event.stopPropagation();
+      event.stopPropagation();
 
-    const intersection = event.intersections?.[0];
-    if (intersection) {
-      const worldPosition = intersection.point;
-      onAnnotationAdd([worldPosition.x, worldPosition.y, worldPosition.z]);
-    }
-  }, [isEditing, onAnnotationAdd]);
+      const intersection = event.intersections?.[0];
+      if (intersection) {
+        const worldPosition = intersection.point;
+        onAnnotationAdd([worldPosition.x, worldPosition.y, worldPosition.z]);
+      }
+    },
+    [isEditing, onAnnotationAdd],
+  );
 
   useEffect(() => {
     if (geometry) {
@@ -192,7 +214,7 @@ function ModelViewer({
           side={THREE.DoubleSide}
         />
       </mesh>
-      
+
       {annotations.map((annotation) => (
         <BalloonAnnotation
           key={annotation.id}
@@ -225,7 +247,9 @@ export default function BalloonDiagramViewer({
   isEditing = false,
 }: BalloonDiagramViewerProps) {
   const [cameraDistance] = useState(100);
-  const [view, setView] = useState<'home' | 'front' | 'back' | 'top' | 'bottom' | 'right' | 'left' | 'isometric'>('home');
+  const [view, setView] = useState<
+    'home' | 'front' | 'back' | 'top' | 'bottom' | 'right' | 'left' | 'isometric'
+  >('home');
   const [showGrid, setShowGrid] = useState(true);
   const [showWireframe, setShowWireframe] = useState(false);
   const [, setSelectedAnnotation] = useState<string | null>(null);
@@ -237,38 +261,49 @@ export default function BalloonDiagramViewer({
 
   const cameraPositions = getCADViews(cameraDistance);
 
-  const annotations: AnnotationMarker[] = diagram.annotations?.map((ann) => ({
-    id: ann.id,
-    balloonNumber: ann.balloon_number,
-    position: [ann.position_x, ann.position_y, ann.position_z || 0] as [number, number, number],
-    ...(ann.annotation_text !== undefined ? { text: ann.annotation_text } : {}),
-    ...(ann.bom_item !== undefined ? { bomItem: ann.bom_item } : {}),
-  })) || [];
+  const annotations: AnnotationMarker[] =
+    diagram.annotations?.map((ann) => ({
+      id: ann.id,
+      balloonNumber: ann.balloon_number,
+      position: [ann.position_x, ann.position_y, ann.position_z || 0] as [
+        number,
+        number,
+        number,
+      ],
+      ...(ann.annotation_text !== undefined ? { text: ann.annotation_text } : {}),
+      ...(ann.bom_item !== undefined ? { bomItem: ann.bom_item } : {}),
+    })) || [];
 
-  const handleAddAnnotation = useCallback((position: [number, number, number]) => {
-    if (!onAnnotationAdd) return;
+  const handleAddAnnotation = useCallback(
+    (position: [number, number, number]) => {
+      if (!onAnnotationAdd) return;
 
-    const newAnnotation = {
-      bom_item_id: newAnnotationData.bomItemId || 'temp-id',
-      balloon_number: Math.max(...annotations.map(a => a.balloonNumber), 0) + 1,
-      position_x: position[0],
-      position_y: position[1],
-      position_z: position[2],
-      annotation_text: newAnnotationData.text,
-    };
+      const newAnnotation = {
+        bom_item_id: newAnnotationData.bomItemId || 'temp-id',
+        balloon_number: Math.max(...annotations.map((a) => a.balloonNumber), 0) + 1,
+        position_x: position[0],
+        position_y: position[1],
+        position_z: position[2],
+        annotation_text: newAnnotationData.text,
+      };
 
-    onAnnotationAdd(newAnnotation);
-  }, [onAnnotationAdd, annotations, newAnnotationData]);
+      onAnnotationAdd(newAnnotation);
+    },
+    [onAnnotationAdd, annotations, newAnnotationData],
+  );
 
   const handleEditAnnotation = useCallback((id: string) => {
     setSelectedAnnotation(id);
   }, []);
 
-  const handleDeleteAnnotation = useCallback((id: string) => {
-    if (onAnnotationDelete) {
-      onAnnotationDelete(id);
-    }
-  }, [onAnnotationDelete]);
+  const handleDeleteAnnotation = useCallback(
+    (id: string) => {
+      if (onAnnotationDelete) {
+        onAnnotationDelete(id);
+      }
+    },
+    [onAnnotationDelete],
+  );
 
   const handleSave = useCallback(() => {
     if (onSaveDiagram) {
@@ -292,7 +327,9 @@ export default function BalloonDiagramViewer({
       <Card className="p-8 text-center">
         <Box className="h-12 w-12 mx-auto mb-4 text-gray-400" />
         <h3 className="text-lg font-semibold mb-2">No CAD File</h3>
-        <p className="text-muted-foreground">Upload a CAD file to create a balloon diagram</p>
+        <p className="text-muted-foreground">
+          Upload a CAD file to create a balloon diagram
+        </p>
       </Card>
     );
   }
@@ -304,7 +341,7 @@ export default function BalloonDiagramViewer({
           <h3 className="text-lg font-semibold">{diagram.name}</h3>
           <Badge variant="outline">{annotations.length} Annotations</Badge>
         </div>
-        
+
         <div className="flex items-center space-x-2">
           {isEditing && (
             <Button onClick={handleSave} size="sm">
@@ -312,29 +349,29 @@ export default function BalloonDiagramViewer({
               Save
             </Button>
           )}
-          
+
           <Button variant="outline" size="sm" onClick={() => setView('home')}>
             <Home className="h-4 w-4" />
           </Button>
-          
-          <Button 
-            variant="outline" 
-            size="sm" 
+
+          <Button
+            variant="outline"
+            size="sm"
             onClick={() => setShowGrid(!showGrid)}
             data-active={showGrid}
           >
             <Grid3x3 className="h-4 w-4" />
           </Button>
-          
-          <Button 
-            variant="outline" 
-            size="sm" 
+
+          <Button
+            variant="outline"
+            size="sm"
             onClick={() => setShowWireframe(!showWireframe)}
             data-active={showWireframe}
           >
             <Eye className="h-4 w-4" />
           </Button>
-          
+
           <Button variant="outline" size="sm">
             <Download className="h-4 w-4" />
           </Button>
@@ -345,13 +382,13 @@ export default function BalloonDiagramViewer({
         <div className="flex-1 relative">
           <Canvas shadows>
             <Suspense fallback={<LoadingFallback />}>
-              <PerspectiveCamera 
-                makeDefault 
-                position={cameraPositions[view].position} 
+              <PerspectiveCamera
+                makeDefault
+                position={cameraPositions[view].position}
                 fov={45}
               />
-              
-              <OrbitControls 
+
+              <OrbitControls
                 enablePan={true}
                 enableZoom={true}
                 enableRotate={true}
@@ -368,10 +405,7 @@ export default function BalloonDiagramViewer({
                 shadow-mapSize-width={2048}
                 shadow-mapSize-height={2048}
               />
-              <directionalLight
-                position={[-10, -10, -5]}
-                intensity={0.3}
-              />
+              <directionalLight position={[-10, -10, -5]} intensity={0.3} />
 
               {showGrid && <Grid infiniteGrid args={[100, 100]} />}
 
@@ -391,48 +425,52 @@ export default function BalloonDiagramViewer({
           <Card className="w-80 p-4 border-l">
             <div className="space-y-4">
               <h4 className="font-semibold">Annotation Tools</h4>
-              
+
               <div className="space-y-2">
                 <Label htmlFor="balloonNumber">Next Balloon Number</Label>
                 <Input
                   id="balloonNumber"
                   type="number"
                   value={newAnnotationData.balloonNumber}
-                  onChange={(e) => setNewAnnotationData(prev => ({
-                    ...prev,
-                    balloonNumber: parseInt(e.target.value) || 1
-                  }))}
+                  onChange={(e) =>
+                    setNewAnnotationData((prev) => ({
+                      ...prev,
+                      balloonNumber: parseInt(e.target.value) || 1,
+                    }))
+                  }
                 />
               </div>
-              
+
               <div className="space-y-2">
                 <Label htmlFor="annotationText">Annotation Text</Label>
                 <Input
                   id="annotationText"
                   value={newAnnotationData.text}
-                  onChange={(e) => setNewAnnotationData(prev => ({
-                    ...prev,
-                    text: e.target.value
-                  }))}
+                  onChange={(e) =>
+                    setNewAnnotationData((prev) => ({
+                      ...prev,
+                      text: e.target.value,
+                    }))
+                  }
                   placeholder="Optional description"
                 />
               </div>
-              
+
               <div className="text-sm text-muted-foreground">
                 <p>Click on the 3D model to place annotations</p>
                 <p>Hover over balloons to see details</p>
               </div>
-              
+
               <div className="space-y-2">
                 <h5 className="font-medium">Existing Annotations</h5>
                 {annotations.map((annotation) => (
-                  <div 
+                  <div
                     key={annotation.id}
                     className="flex items-center justify-between p-2 border rounded"
                   >
                     <span>#{annotation.balloonNumber}</span>
-                    <Button 
-                      size="sm" 
+                    <Button
+                      size="sm"
                       variant="ghost"
                       onClick={() => handleDeleteAnnotation(annotation.id)}
                     >
@@ -450,12 +488,18 @@ export default function BalloonDiagramViewer({
 }
 
 const getCADViews = (distance: number) => ({
-  home: { position: [distance, distance, distance] as [number, number, number], name: 'Home' },
+  home: {
+    position: [distance, distance, distance] as [number, number, number],
+    name: 'Home',
+  },
   front: { position: [0, 0, distance] as [number, number, number], name: 'Front' },
   back: { position: [0, 0, -distance] as [number, number, number], name: 'Back' },
   top: { position: [0, distance, 0] as [number, number, number], name: 'Top' },
   bottom: { position: [0, -distance, 0] as [number, number, number], name: 'Bottom' },
   right: { position: [distance, 0, 0] as [number, number, number], name: 'Right' },
   left: { position: [-distance, 0, 0] as [number, number, number], name: 'Left' },
-  isometric: { position: [distance, distance, distance] as [number, number, number], name: 'Isometric' },
+  isometric: {
+    position: [distance, distance, distance] as [number, number, number],
+    name: 'Isometric',
+  },
 });

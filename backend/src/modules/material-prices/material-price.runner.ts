@@ -1,4 +1,9 @@
-import { Injectable, Logger, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
+import {
+  Injectable,
+  Logger,
+  type OnModuleDestroy,
+  type OnModuleInit,
+} from '@nestjs/common';
 
 import { MaterialPriceStore, type PriceIndex } from './material-price.store';
 import { PriceIndexReader, type PriceSource } from './price-index-reader';
@@ -9,7 +14,8 @@ const CHECK_MS = 60 * 60 * 1000;
 const FIRST_CHECK_MS = 60_000;
 const QUEUE = 'material_price';
 
-const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
+const messageOf = (error: unknown) =>
+  error instanceof Error ? error.message : String(error);
 
 @Injectable()
 export class MaterialPriceRunner implements OnModuleInit, OnModuleDestroy {
@@ -57,10 +63,16 @@ export class MaterialPriceRunner implements OnModuleInit, OnModuleDestroy {
     const failed: string[] = [];
     const close = async (outcome: string) => {
       await this.store.finish(failed.length === 0, outcome).catch((error: unknown) => {
-        this.logger.error(`Material price refresh could not be closed: ${messageOf(error)}`);
+        this.logger.error(
+          `Material price refresh could not be closed: ${messageOf(error)}`,
+        );
       });
       try {
-        recordJobDuration(Number(process.hrtime.bigint() - started) / 1e9, QUEUE, failed.length ? 'error' : 'ok');
+        recordJobDuration(
+          Number(process.hrtime.bigint() - started) / 1e9,
+          QUEUE,
+          failed.length ? 'error' : 'ok',
+        );
       } catch {
         /* a metric that cannot be recorded must not fail the refresh */
       }
@@ -68,7 +80,8 @@ export class MaterialPriceRunner implements OnModuleInit, OnModuleDestroy {
     try {
       let read = 0;
       const bySource = new Map<PriceSource, PriceIndex[]>();
-      for (const index of await this.store.indices()) bySource.set(index.source, [...(bySource.get(index.source) ?? []), index]);
+      for (const index of await this.store.indices())
+        bySource.set(index.source, [...(bySource.get(index.source) ?? []), index]);
       for (const [source, indices] of bySource) {
         const results = await this.readSource(source, indices);
         read += results.read;
@@ -87,7 +100,10 @@ export class MaterialPriceRunner implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  private async readSource(source: PriceSource, indices: readonly PriceIndex[]): Promise<{ read: number; failed: string[] }> {
+  private async readSource(
+    source: PriceSource,
+    indices: readonly PriceIndex[],
+  ): Promise<{ read: number; failed: string[] }> {
     const failed: string[] = [];
     let read = 0;
     const fail = async (index: PriceIndex, why: string) => {
@@ -96,14 +112,21 @@ export class MaterialPriceRunner implements OnModuleInit, OnModuleDestroy {
     };
     let values: Awaited<ReturnType<PriceIndexReader['read']>>;
     try {
-      values = await this.reader.read(source, indices.map((index) => index.series));
+      values = await this.reader.read(
+        source,
+        indices.map((index) => index.series),
+      );
     } catch (error) {
       for (const index of indices) await fail(index, messageOf(error));
       return { read, failed };
     }
     for (const index of indices) {
       const observations = values.get(index.series) ?? [];
-      const why = whyNotStorable(observations, await this.store.lastStored(index.code), new Date());
+      const why = whyNotStorable(
+        observations,
+        await this.store.lastStored(index.code),
+        new Date(),
+      );
       if (why) {
         await fail(index, why);
         continue;

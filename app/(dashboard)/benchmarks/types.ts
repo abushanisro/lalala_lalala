@@ -1,4 +1,4 @@
-import type { BOMItem } from "@/lib/api/hooks/useBOMItems";
+import type { BOMItem } from '@/lib/api/hooks/useBOMItems';
 
 export type EnrichedBOMItem = BOMItem & {
   manufacturingProcess?: string;
@@ -61,5 +61,5 @@ export interface BOMMetricEntry {
   items: EnrichedBOMItem[] | undefined;
 }
 
-export type MaterialCategory = "Ferrous" | "Non-Ferrous" | "Plastic & Rubber" | "Unclassified";
-
+export type MaterialCategory =
+  'Ferrous' | 'Non-Ferrous' | 'Plastic & Rubber' | 'Unclassified';

@@ -7,19 +7,42 @@ import type { AdditiveMaterial } from '../../../../../modules/bom-items/costing/
 import { machineOf } from './additive-test-data';
 
 // eslint-disable-next-line @typescript-eslint/no-var-requires
-const { readCsv, specKey } = require('../../../../../../migrations/scripts/lib/memory-machine-seed.js');
+const {
+  readCsv,
+  specKey,
+} = require('../../../../../../migrations/scripts/lib/memory-machine-seed.js');
 const DIR = join(__dirname, '../../../../../../../memory/Rapid prototyping');
 const rows = (rel: string): Array<Record<string, any>> => readCsv(join(DIR, rel)).rows;
 
-const stagedVariables = rows('rapid_prototyping_variables.csv').map((r) => ({ key: String(r['Variable Name']), value: r['String Value'] == null ? null : String(r['String Value']), unit_type: r['Unit Type Name'] || null }));
-const stagedLookups = readdirSync(join(DIR, 'Lookup')).filter((f) => f.endsWith('.csv')).map((f) => ({ key: f.replace(/\.csv$/, ''), raw: { rows: rows(`Lookup/${f}`) } }));
-export const realRapidPrototypingReference = () => resolveSandReference({ variables: stagedVariables, lookups: stagedLookups });
+const stagedVariables = rows('rapid_prototyping_variables.csv').map((r) => ({
+  key: String(r['Variable Name']),
+  value: r['String Value'] == null ? null : String(r['String Value']),
+  unit_type: r['Unit Type Name'] || null,
+}));
+const stagedLookups = readdirSync(join(DIR, 'Lookup'))
+  .filter((f) => f.endsWith('.csv'))
+  .map((f) => ({ key: f.replace(/\.csv$/, ''), raw: { rows: rows(`Lookup/${f}`) } }));
+export const realRapidPrototypingReference = () =>
+  resolveSandReference({ variables: stagedVariables, lookups: stagedLookups });
 
 const RENAME: Record<string, Record<string, string>> = {
-  [RAPID_PROTOTYPING_CLASS.printing]: { layer_speed: 'layer_speed_m_per_s', layer_thickness: 'layer_thickness_mm', scanning_speed: 'scanning_width_mm' },
-  [RAPID_PROTOTYPING_CLASS.resinCuring]: { scanning_speed: 'scanning_speed_mm_per_s', wiper_speed: 'wiper_speed_mm_per_s' },
+  [RAPID_PROTOTYPING_CLASS.printing]: {
+    layer_speed: 'layer_speed_m_per_s',
+    layer_thickness: 'layer_thickness_mm',
+    scanning_speed: 'scanning_width_mm',
+  },
+  [RAPID_PROTOTYPING_CLASS.resinCuring]: {
+    scanning_speed: 'scanning_speed_mm_per_s',
+    wiper_speed: 'wiper_speed_mm_per_s',
+  },
 };
-const laserRates = (file: string) => Object.fromEntries(rows(`Lookup/${file}`).map((r) => [r['Machine'], Number(r['Laser Cost Per Hour (USD / hr)'])]));
+const laserRates = (file: string) =>
+  Object.fromEntries(
+    rows(`Lookup/${file}`).map((r) => [
+      r['Machine'],
+      Number(r['Laser Cost Per Hour (USD / hr)']),
+    ]),
+  );
 const LASER: Record<string, Record<string, number>> = {
   [RAPID_PROTOTYPING_CLASS.laserSintering]: laserRates('laser_cost_per_hour.csv'),
   [RAPID_PROTOTYPING_CLASS.resinCuring]: laserRates('laser_replacement.csv'),
@@ -39,14 +62,37 @@ function machines(file: string, machineClass: string): SandMachine[] {
 }
 
 export const allRapidPrototypingMachines = (): Record<string, SandMachine[]> => ({
-  [RAPID_PROTOTYPING_CLASS.laserSintering]: machines('machines_laser_sintering.csv', RAPID_PROTOTYPING_CLASS.laserSintering),
-  [RAPID_PROTOTYPING_CLASS.printing]: machines('machines_printing.csv', RAPID_PROTOTYPING_CLASS.printing),
-  [RAPID_PROTOTYPING_CLASS.resinCuring]: machines('machines_resin_curing.csv', RAPID_PROTOTYPING_CLASS.resinCuring),
-  [RAPID_PROTOTYPING_CLASS.partCuring]: machines('machines_part_curing.csv', RAPID_PROTOTYPING_CLASS.partCuring),
-  [RAPID_PROTOTYPING_CLASS.cleaning]: [machineOf({
-    name: 'Default Cleaning', labor_rate_usd_per_hr: 30.49, direct_overhead_rate_usd_per_hr: 0.15, indirect_overhead_rate_usd_per_hr: 14.48,
-    number_of_operators: 1, setup_time_hr: 0, machine_power_kw: 1,
-  }, RAPID_PROTOTYPING_CLASS.cleaning, 0)],
+  [RAPID_PROTOTYPING_CLASS.laserSintering]: machines(
+    'machines_laser_sintering.csv',
+    RAPID_PROTOTYPING_CLASS.laserSintering,
+  ),
+  [RAPID_PROTOTYPING_CLASS.printing]: machines(
+    'machines_printing.csv',
+    RAPID_PROTOTYPING_CLASS.printing,
+  ),
+  [RAPID_PROTOTYPING_CLASS.resinCuring]: machines(
+    'machines_resin_curing.csv',
+    RAPID_PROTOTYPING_CLASS.resinCuring,
+  ),
+  [RAPID_PROTOTYPING_CLASS.partCuring]: machines(
+    'machines_part_curing.csv',
+    RAPID_PROTOTYPING_CLASS.partCuring,
+  ),
+  [RAPID_PROTOTYPING_CLASS.cleaning]: [
+    machineOf(
+      {
+        name: 'Default Cleaning',
+        labor_rate_usd_per_hr: 30.49,
+        direct_overhead_rate_usd_per_hr: 0.15,
+        indirect_overhead_rate_usd_per_hr: 14.48,
+        number_of_operators: 1,
+        setup_time_hr: 0,
+        machine_power_kw: 1,
+      },
+      RAPID_PROTOTYPING_CLASS.cleaning,
+      0,
+    ),
+  ],
 });
 
 export function rapidPrototypingMaterial(name: string): AdditiveMaterial {
@@ -54,7 +100,15 @@ export function rapidPrototypingMaterial(name: string): AdditiveMaterial {
   if (!r) throw new Error(`no Rapid Prototyping material ${name}`);
   const n = (h: string) => (r[h] == null || r[h] === '' ? null : Number(r[h]));
   return {
-    id: `raw-materials:${name}`, name, grade: String(r['Source Name']), materialType: String(r['Material Type Name']), process: String(r['Process']),
-    densityKgM3: n('Density (kg / m^3)'), costPerKgUsd: n('Cost Per KG (USD / kg)'), tappedDensityKgM3: null, maxPowderCycles: null, recycleFraction: null,
+    id: `raw-materials:${name}`,
+    name,
+    grade: String(r['Source Name']),
+    materialType: String(r['Material Type Name']),
+    process: String(r['Process']),
+    densityKgM3: n('Density (kg / m^3)'),
+    costPerKgUsd: n('Cost Per KG (USD / kg)'),
+    tappedDensityKgM3: null,
+    maxPowderCycles: null,
+    recycleFraction: null,
   };
 }

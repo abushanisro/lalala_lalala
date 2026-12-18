@@ -4,8 +4,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { proxy } from '@/proxy';
 
 let session: object | null = null;
-const middleware = vi.fn(() => Promise.resolve(NextResponse.redirect('https://auth.example.com/oidc/logout?id_token_hint=x')));
-vi.mock('@/lib/auth0', () => ({ getAuth0: () => ({ getSession: () => Promise.resolve(session), middleware }) }));
+const middleware = vi.fn(() =>
+  Promise.resolve(
+    NextResponse.redirect('https://auth.example.com/oidc/logout?id_token_hint=x'),
+  ),
+);
+vi.mock('@/lib/auth0', () => ({
+  getAuth0: () => ({ getSession: () => Promise.resolve(session), middleware }),
+}));
 
 beforeEach(() => {
   vi.stubEnv('APP_BASE_URL', 'https://app.example.com');

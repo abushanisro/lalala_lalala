@@ -1,7 +1,13 @@
 'use client';
 
 import { Badge } from '@/components/ui/badge';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from '@/components/ui/card';
 import {
   TrendingUp,
   Package,
@@ -9,7 +15,7 @@ import {
   Clock,
   AlertCircle,
   CheckCircle,
-  BarChart3
+  BarChart3,
 } from '@/components/ui/icons';
 import { Progress } from '@/components/ui/progress';
 
@@ -74,7 +80,9 @@ export function ProductionDashboard({ dashboardData }: ProductionDashboardProps)
             <BarChart3 className="h-4 w-4 text-muted-foreground" />
           </CardHeader>
           <CardContent>
-            <div className={`text-2xl font-bold ${efficiencyColor(summary.averageEfficiency || 0)}`}>
+            <div
+              className={`text-2xl font-bold ${efficiencyColor(summary.averageEfficiency || 0)}`}
+            >
               {summary.averageEfficiency || 0}%
             </div>
             <Progress value={summary.averageEfficiency || 0} className="mt-2" />
@@ -89,8 +97,13 @@ export function ProductionDashboard({ dashboardData }: ProductionDashboardProps)
           <CardContent>
             <div className="text-2xl font-bold text-green-600">
               {summary.overallProduction && summary.overallRejected
-                ? Math.round(((summary.overallProduction - summary.overallRejected) / summary.overallProduction) * 100)
-                : 0}%
+                ? Math.round(
+                    ((summary.overallProduction - summary.overallRejected) /
+                      summary.overallProduction) *
+                      100,
+                  )
+                : 0}
+              %
             </div>
             <div className="flex items-center gap-1 text-xs text-muted-foreground">
               <span>{summary.overallRejected || 0} rejected units</span>
@@ -113,9 +126,15 @@ export function ProductionDashboard({ dashboardData }: ProductionDashboardProps)
                   <span className="text-sm">Planned</span>
                 </div>
                 <div className="flex items-center gap-2">
-                  <span className="text-sm font-semibold">{summary.plannedLots || 0}</span>
+                  <span className="text-sm font-semibold">
+                    {summary.plannedLots || 0}
+                  </span>
                   <Progress
-                    value={summary.totalLots ? (summary.plannedLots / summary.totalLots) * 100 : 0}
+                    value={
+                      summary.totalLots
+                        ? (summary.plannedLots / summary.totalLots) * 100
+                        : 0
+                    }
                     className="w-16"
                   />
                 </div>
@@ -129,7 +148,11 @@ export function ProductionDashboard({ dashboardData }: ProductionDashboardProps)
                 <div className="flex items-center gap-2">
                   <span className="text-sm font-semibold">{summary.activeLots || 0}</span>
                   <Progress
-                    value={summary.totalLots ? (summary.activeLots / summary.totalLots) * 100 : 0}
+                    value={
+                      summary.totalLots
+                        ? (summary.activeLots / summary.totalLots) * 100
+                        : 0
+                    }
                     className="w-16"
                   />
                 </div>
@@ -141,9 +164,15 @@ export function ProductionDashboard({ dashboardData }: ProductionDashboardProps)
                   <span className="text-sm">Completed</span>
                 </div>
                 <div className="flex items-center gap-2">
-                  <span className="text-sm font-semibold">{summary.completedLots || 0}</span>
+                  <span className="text-sm font-semibold">
+                    {summary.completedLots || 0}
+                  </span>
                   <Progress
-                    value={summary.totalLots ? (summary.completedLots / summary.totalLots) * 100 : 0}
+                    value={
+                      summary.totalLots
+                        ? (summary.completedLots / summary.totalLots) * 100
+                        : 0
+                    }
                     className="w-16"
                   />
                 </div>
@@ -151,7 +180,8 @@ export function ProductionDashboard({ dashboardData }: ProductionDashboardProps)
 
               <div className="pt-4 border-t">
                 <div className="text-sm text-muted-foreground">
-                  Total Lots: <span className="font-semibold">{summary.totalLots || 0}</span>
+                  Total Lots:{' '}
+                  <span className="font-semibold">{summary.totalLots || 0}</span>
                 </div>
               </div>
             </div>
@@ -172,11 +202,17 @@ export function ProductionDashboard({ dashboardData }: ProductionDashboardProps)
                 </div>
               ) : (
                 recentLots.map((lot: any) => {
-                  const StatusIcon = statusConfig[lot.status as keyof typeof statusConfig]?.icon || Clock;
-                  const statusColor = statusConfig[lot.status as keyof typeof statusConfig]?.color || 'bg-muted text-foreground';
+                  const StatusIcon =
+                    statusConfig[lot.status as keyof typeof statusConfig]?.icon || Clock;
+                  const statusColor =
+                    statusConfig[lot.status as keyof typeof statusConfig]?.color ||
+                    'bg-muted text-foreground';
 
                   return (
-                    <div key={lot.id} className="flex items-center justify-between p-3 border rounded-lg">
+                    <div
+                      key={lot.id}
+                      className="flex items-center justify-between p-3 border rounded-lg"
+                    >
                       <div className="flex items-center gap-3">
                         <StatusIcon className="h-4 w-4 text-muted-foreground" />
                         <div>

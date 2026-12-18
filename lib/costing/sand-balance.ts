@@ -12,19 +12,32 @@ export interface MetalBalance {
   residualKg: number;
 }
 
-const valueOf = (trace: readonly CalculationTraceStep[] | undefined, field: string): number | null => {
+const valueOf = (
+  trace: readonly CalculationTraceStep[] | undefined,
+  field: string,
+): number | null => {
   const v = trace?.find((s) => s.displayLabel === field || s.fieldName === field)?.value;
   return typeof v === 'number' && Number.isFinite(v) ? v : null;
 };
 
-export function metalBalance(runs: Record<string, CalculatorRun> | undefined): MetalBalance | null {
+export function metalBalance(
+  runs: Record<string, CalculatorRun> | undefined,
+): MetalBalance | null {
   const trace = runs?.['Sand material cost']?.trace;
   const net = valueOf(trace, 'Net Weight');
   const poured = valueOf(trace, 'Poured Weight');
   const melt = valueOf(trace, 'Melt Loss');
   const bought = valueOf(trace, 'Bought Weight');
   const allowance = valueOf(trace, 'Remelt Allowance');
-  if (net == null || poured == null || melt == null || bought == null || allowance == null || !(poured > 0)) return null;
+  if (
+    net == null ||
+    poured == null ||
+    melt == null ||
+    bought == null ||
+    allowance == null ||
+    !(poured > 0)
+  )
+    return null;
   const gates = poured - net;
   const returned = gates * Math.min(Math.max(allowance, 0), 1);
   return {

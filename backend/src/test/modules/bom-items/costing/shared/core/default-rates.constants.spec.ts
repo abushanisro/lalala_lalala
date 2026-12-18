@@ -1,15 +1,26 @@
 import {
-  classifyInspectionResource, estimateBendTonnage, recommendedBendTonnage, bendShoulderWidthMm,
-  classifyMaterialFamily, resolveBendRadiusMinFactor, BEND_COEFFICIENT, BEND_RECOMMENDED_FORCE_FACTOR, resolveUtsMpa,
+  classifyInspectionResource,
+  estimateBendTonnage,
+  recommendedBendTonnage,
+  bendShoulderWidthMm,
+  classifyMaterialFamily,
+  resolveBendRadiusMinFactor,
+  BEND_COEFFICIENT,
+  BEND_RECOMMENDED_FORCE_FACTOR,
+  resolveUtsMpa,
 } from '../../../../../../modules/bom-items/costing/shared/core/default-rates.constants';
 
 describe('classifyInspectionResource', () => {
   it('classifies an explicit machine_class=cmm row as CMM even when the name has no CMM-indicating word', () => {
-    expect(classifyInspectionResource('cmm', 'Axiom Zenith 1000 (X1500 x Y1000 x Z1000)')).toBe('CMM');
+    expect(
+      classifyInspectionResource('cmm', 'Axiom Zenith 1000 (X1500 x Y1000 x Z1000)'),
+    ).toBe('CMM');
   });
 
   it('classifies a known manual-inspection resource as MANUAL_INSPECTION even when machine_class is (over-broadly) cmm', () => {
-    expect(classifyInspectionResource('cmm', 'Manual Inspection')).toBe('MANUAL_INSPECTION');
+    expect(classifyInspectionResource('cmm', 'Manual Inspection')).toBe(
+      'MANUAL_INSPECTION',
+    );
   });
 
   it('does not classify a known manual-inspection resource as CMM (excluded from CMM-specific pricing)', () => {
@@ -17,7 +28,9 @@ describe('classifyInspectionResource', () => {
   });
 
   it('classifies "Manual Inspection Bench" as MANUAL_INSPECTION too', () => {
-    expect(classifyInspectionResource('cmm', 'Manual Inspection Bench')).toBe('MANUAL_INSPECTION');
+    expect(classifyInspectionResource('cmm', 'Manual Inspection Bench')).toBe(
+      'MANUAL_INSPECTION',
+    );
   });
 
   it('falls back to the CMM name-pattern heuristic when machine_class is null', () => {
@@ -36,7 +49,6 @@ describe('classifyInspectionResource', () => {
     expect(classifyInspectionResource(null, 'Generic 30 Ton Press')).toBe('OTHER');
   });
 });
-
 
 describe('press brake tonnage (Bending calculator formula)', () => {
   it('uses the calculator constants: coefficient 1.33, recommended = theoretical x 1.25', () => {
@@ -67,8 +79,12 @@ describe('press brake tonnage (Bending calculator formula)', () => {
     ['null UTS (grade not on file)', null, 2, 1000],
     ['zero UTS', 0, 2, 1000],
   ])('returns null (never a guessed tonnage) for %s', (_label, uts, t, len) => {
-    expect(estimateBendTonnage(uts as number | null, t as number, len as number)).toBeNull();
-    expect(recommendedBendTonnage(uts as number | null, t as number, len as number)).toBeNull();
+    expect(
+      estimateBendTonnage(uts as number | null, t as number, len as number),
+    ).toBeNull();
+    expect(
+      recommendedBendTonnage(uts as number | null, t as number, len as number),
+    ).toBeNull();
   });
 });
 
@@ -106,10 +122,13 @@ describe('resolveUtsMpa', () => {
 });
 
 describe('stainless detection is shared by every classifier', () => {
-  it.each(['SUS304', '304', '316L', 'SS 201', 'AISI 430', 'Stainless 321'])('%s is stainless', (g) => {
-    expect(classifyMaterialFamily(g)).toBe('stainless');
-    expect(resolveBendRadiusMinFactor(g, 3)).toBe(2.0);
-  });
+  it.each(['SUS304', '304', '316L', 'SS 201', 'AISI 430', 'Stainless 321'])(
+    '%s is stainless',
+    (g) => {
+      expect(classifyMaterialFamily(g)).toBe('stainless');
+      expect(resolveBendRadiusMinFactor(g, 3)).toBe(2.0);
+    },
+  );
   it('does not read BRASS or a plain number as stainless', () => {
     expect(classifyMaterialFamily('Brass C360')).not.toBe('stainless');
     expect(classifyMaterialFamily('IS2062 3041')).not.toBe('stainless');

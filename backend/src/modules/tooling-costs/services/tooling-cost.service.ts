@@ -1,4 +1,9 @@
-import { Injectable, NotFoundException, BadRequestException, Logger } from '@nestjs/common';
+import {
+  Injectable,
+  NotFoundException,
+  BadRequestException,
+  Logger,
+} from '@nestjs/common';
 import { DatabaseService } from '../../../common/database/database.service';
 import { catalogSourceProblem } from '../catalog/tooling-catalog';
 import { ToolingCatalogService } from './tooling-catalog.service';
@@ -21,8 +26,14 @@ export class ToolingCostService {
     private readonly catalogs: ToolingCatalogService,
   ) {}
 
-  private async checkCatalogSource(row: { process: string | null; source: string | null; isCustom: boolean }, accessToken: string): Promise<void> {
-    const catalog = row.source && row.process && !row.isCustom ? await this.catalogs.catalog(row.process, accessToken) : null;
+  private async checkCatalogSource(
+    row: { process: string | null; source: string | null; isCustom: boolean },
+    accessToken: string,
+  ): Promise<void> {
+    const catalog =
+      row.source && row.process && !row.isCustom
+        ? await this.catalogs.catalog(row.process, accessToken)
+        : null;
     const problem = catalogSourceProblem(row, catalog);
     if (problem) throw new BadRequestException(problem);
   }
@@ -35,7 +46,8 @@ export class ToolingCostService {
   ) {
     const totalToolingInvestment = unitCost * quantity;
 
-    const costPerPart = (totalToolingInvestment * (usagePercentage / 100)) / amortizationParts;
+    const costPerPart =
+      (totalToolingInvestment * (usagePercentage / 100)) / amortizationParts;
 
     return {
       totalCost: costPerPart,
@@ -82,7 +94,7 @@ export class ToolingCostService {
       }
       if (search) {
         queryBuilder = queryBuilder.or(
-          orIlikeContains(['description', 'supplier', 'specifications'], search)
+          orIlikeContains(['description', 'supplier', 'specifications'], search),
         );
       }
 
@@ -143,7 +155,14 @@ export class ToolingCostService {
   ): Promise<ToolingCostResponseDto> {
     try {
       const client = this.databaseService.getClient(accessToken);
-      await this.checkCatalogSource({ process: dto.manufacturingProcess ?? null, source: dto.catalogSource ?? null, isCustom: dto.isCustom === true }, accessToken);
+      await this.checkCatalogSource(
+        {
+          process: dto.manufacturingProcess ?? null,
+          source: dto.catalogSource ?? null,
+          isCustom: dto.isCustom === true,
+        },
+        accessToken,
+      );
 
       const calculatedCosts = this.calculateToolingCosts(
         dto.unitCost,
@@ -174,7 +193,10 @@ export class ToolingCostService {
         catalog_source: dto.catalogSource ?? null,
         is_active: dto.isActive ?? true,
 
-        ...declareCostRecordCurrency({ declaredCurrency: declared?.currency ?? null, storedCurrencyFallback: 'USD' }),
+        ...declareCostRecordCurrency({
+          declaredCurrency: declared?.currency ?? null,
+          storedCurrencyFallback: 'USD',
+        }),
       };
 
       const { data, error } = await client
@@ -214,11 +236,21 @@ export class ToolingCostService {
         throw new NotFoundException('Tooling cost record not found');
       }
 
-      await this.checkCatalogSource({
-        process: dto.manufacturingProcess !== undefined ? dto.manufacturingProcess : (existing.manufacturing_process ?? null),
-        source: dto.catalogSource !== undefined ? dto.catalogSource : (existing.catalog_source ?? null),
-        isCustom: dto.isCustom !== undefined ? dto.isCustom : existing.is_custom === true,
-      }, accessToken);
+      await this.checkCatalogSource(
+        {
+          process:
+            dto.manufacturingProcess !== undefined
+              ? dto.manufacturingProcess
+              : (existing.manufacturing_process ?? null),
+          source:
+            dto.catalogSource !== undefined
+              ? dto.catalogSource
+              : (existing.catalog_source ?? null),
+          isCustom:
+            dto.isCustom !== undefined ? dto.isCustom : existing.is_custom === true,
+        },
+        accessToken,
+      );
 
       const unitCost = dto.unitCost ?? existing.unit_cost;
       const quantity = dto.quantity ?? existing.quantity;
@@ -247,16 +279,20 @@ export class ToolingCostService {
       const updateData: any = {};
       if (dto.toolingType !== undefined) updateData.tooling_type = dto.toolingType;
       if (dto.description !== undefined) updateData.description = dto.description;
-      if (dto.specifications !== undefined) updateData.specifications = dto.specifications;
+      if (dto.specifications !== undefined)
+        updateData.specifications = dto.specifications;
       if (dto.unitCost !== undefined) updateData.unit_cost = dto.unitCost;
       if (dto.quantity !== undefined) updateData.quantity = dto.quantity;
-      if (dto.amortizationParts !== undefined) updateData.amortization_parts = dto.amortizationParts;
-      if (dto.usagePercentage !== undefined) updateData.usage_percentage = dto.usagePercentage;
+      if (dto.amortizationParts !== undefined)
+        updateData.amortization_parts = dto.amortizationParts;
+      if (dto.usagePercentage !== undefined)
+        updateData.usage_percentage = dto.usagePercentage;
       if (dto.isCustom !== undefined) updateData.is_custom = dto.isCustom;
       if (dto.supplier !== undefined) updateData.supplier = dto.supplier;
       if (dto.leadTime !== undefined) updateData.lead_time = dto.leadTime;
       if (dto.notes !== undefined) updateData.notes = dto.notes;
-      if (dto.manufacturingProcess !== undefined) updateData.manufacturing_process = dto.manufacturingProcess;
+      if (dto.manufacturingProcess !== undefined)
+        updateData.manufacturing_process = dto.manufacturingProcess;
       if (dto.subProcess !== undefined) updateData.sub_process = dto.subProcess;
       if (dto.catalogSource !== undefined) updateData.catalog_source = dto.catalogSource;
       if (dto.isActive !== undefined) updateData.is_active = dto.isActive;
@@ -285,18 +321,11 @@ export class ToolingCostService {
     }
   }
 
-  async remove(
-    id: string,
-    userId: string,
-    accessToken: string,
-  ): Promise<void> {
+  async remove(id: string, userId: string, accessToken: string): Promise<void> {
     try {
       const client = this.databaseService.getClient(accessToken);
 
-      const { error } = await client
-        .from('tooling_cost_records')
-        .delete()
-        .eq('id', id);
+      const { error } = await client.from('tooling_cost_records').delete().eq('id', id);
 
       if (error) {
         this.logger.error('Error deleting tooling cost:', error);

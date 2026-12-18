@@ -4,11 +4,21 @@ export type MachineLibraryDetailGroup = {
 };
 
 const ALREADY_SHOWN = new Set([
-  'name', 'description', 'categoryDataNote',
-  'laborRateUsdHr', 'directOverheadRateUsdHr', 'indirectOverheadRateUsdHr',
-  'numberOfOperators', 'wageGradeName', 'machineCategory',
-  'machinePriceUsd', 'setupTimeHr',
-  'primaryId', 'laborRateUsdPerHr', 'directOverheadRateUsdPerHr', 'indirectOverheadRateUsdPerHr',
+  'name',
+  'description',
+  'categoryDataNote',
+  'laborRateUsdHr',
+  'directOverheadRateUsdHr',
+  'indirectOverheadRateUsdHr',
+  'numberOfOperators',
+  'wageGradeName',
+  'machineCategory',
+  'machinePriceUsd',
+  'setupTimeHr',
+  'primaryId',
+  'laborRateUsdPerHr',
+  'directOverheadRateUsdPerHr',
+  'indirectOverheadRateUsdPerHr',
 ]);
 
 const LABEL_OVERRIDES: Record<string, string> = {
@@ -27,7 +37,16 @@ const LABEL_OVERRIDES: Record<string, string> = {
 };
 
 const UNIT_SUFFIXES: Record<string, string> = {
-  Mm: 'mm', S: 's', Kn: 'kN', Kw: 'kW', Hr: 'hr', Mpa: 'MPa', Min: 'min', Grams: 'g', Kg: 'kg', Usd: '$',
+  Mm: 'mm',
+  S: 's',
+  Kn: 'kN',
+  Kw: 'kW',
+  Hr: 'hr',
+  Mpa: 'MPa',
+  Min: 'min',
+  Grams: 'g',
+  Kg: 'kg',
+  Usd: '$',
 };
 
 function splitCamel(key: string): string[] {
@@ -62,37 +81,77 @@ function formatValue(v: unknown): string {
 }
 
 const RATE_LABOUR_FIELDS = new Set([
-  'laborRateUsdHr', 'laborRateUsdPerHr',
-  'directOverheadRateUsdHr', 'directOverheadRateUsdPerHr',
-  'indirectOverheadRateUsdHr', 'indirectOverheadRateUsdPerHr',
-  'overheadMultiplier', 'numberOfOperators', 'laborTimeStandard',
-  'wageGradeName', 'workCenterLaborRateFactor', 'setupTimeHr', 'specialToolSetupHr',
+  'laborRateUsdHr',
+  'laborRateUsdPerHr',
+  'directOverheadRateUsdHr',
+  'directOverheadRateUsdPerHr',
+  'indirectOverheadRateUsdHr',
+  'indirectOverheadRateUsdPerHr',
+  'overheadMultiplier',
+  'numberOfOperators',
+  'laborTimeStandard',
+  'wageGradeName',
+  'workCenterLaborRateFactor',
+  'setupTimeHr',
+  'specialToolSetupHr',
 ]);
 
 const OWNERSHIP_FIELDS = new Set([
-  'machinePriceUsd', 'machineLifeYr', 'machineUptimePct', 'avgUtilization',
-  'goodPartYield', 'annualMaintenanceFactorPct', 'installationFactorPct',
-  'salvageValueFactorPct', 'suppliesCostUsdYr', 'suppliesCostUsdPerHr',
-  'footprintAllowanceFactor', 'machinePowerKw', 'powerWatts',
-  'machineLengthMm', 'machineWidthMm', 'weightKg',
+  'machinePriceUsd',
+  'machineLifeYr',
+  'machineUptimePct',
+  'avgUtilization',
+  'goodPartYield',
+  'annualMaintenanceFactorPct',
+  'installationFactorPct',
+  'salvageValueFactorPct',
+  'suppliesCostUsdYr',
+  'suppliesCostUsdPerHr',
+  'footprintAllowanceFactor',
+  'machinePowerKw',
+  'powerWatts',
+  'machineLengthMm',
+  'machineWidthMm',
+  'weightKg',
 ]);
 
 function groupOf(key: string): string {
   const lower = key.toLowerCase();
   if (RATE_LABOUR_FIELDS.has(key)) return 'Rates & Labour';
   if (OWNERSHIP_FIELDS.has(key)) return 'Ownership & Economics';
-  if (['machineCategory', 'isPreferred', 'machineManufacturerLocation', 'deNestingMethod', 'note'].includes(key)) {
+  if (
+    [
+      'machineCategory',
+      'isPreferred',
+      'machineManufacturerLocation',
+      'deNestingMethod',
+      'note',
+    ].includes(key)
+  ) {
     return 'Identity & Provenance';
   }
-  if (lower.startsWith('maxthickness') || key === 'steelThicknessMm') return 'Thickness & Material Limits';
-  if (/(bed[A-Z]|presstable|sheet[A-Z]|rollwidth|nominalsheet|shutheight|trimstrip|straightlength|maxsheet|maxpart)/.test(lower)) {
+  if (lower.startsWith('maxthickness') || key === 'steelThicknessMm')
+    return 'Thickness & Material Limits';
+  if (
+    /(bed[A-Z]|presstable|sheet[A-Z]|rollwidth|nominalsheet|shutheight|trimstrip|straightlength|maxsheet|maxpart)/.test(
+      lower,
+    )
+  ) {
     return 'Geometry & Envelope';
   }
-  if (/(costusd|tooloverlap|toolchangetime|toolsetup)/.test(lower)) return 'Tooling & Costs';
-  if (/(cycletime|speed|rate|coeff|strokesper|prebend|nozzledelay|shuttletime)/.test(lower)) return 'Cycle Time & Speed';
+  if (/(costusd|tooloverlap|toolchangetime|toolsetup)/.test(lower))
+    return 'Tooling & Costs';
+  if (
+    /(cycletime|speed|rate|coeff|strokesper|prebend|nozzledelay|shuttletime)/.test(lower)
+  )
+    return 'Cycle Time & Speed';
   if (/(abrasive|orifice|mixingtube|pressurenmm2)/.test(lower)) return 'Waterjet Process';
-  if (/(nibble|punchsize|numberoftoolstations)/.test(lower)) return 'Punch / Nibble Process';
-  if (/(bendlength|formdepth|multipass|singlepass|radiustothickness|pairedform)/.test(lower)) return 'Bend / Form Process';
+  if (/(nibble|punchsize|numberoftoolstations)/.test(lower))
+    return 'Punch / Nibble Process';
+  if (
+    /(bendlength|formdepth|multipass|singlepass|radiustothickness|pairedform)/.test(lower)
+  )
+    return 'Bend / Form Process';
   if (/(pressforce|presscycle)/.test(lower)) return 'Press Process';
   return 'Other Process Parameters';
 }
@@ -130,7 +189,8 @@ export function specsReferenceDetail(
   specs: Record<string, any> | null | undefined,
   fallbackSourceKey?: string | null,
 ): { found: boolean; sourceKey: string | null; raw: Record<string, any> | null } {
-  if (!specs || typeof specs !== 'object' || Array.isArray(specs)) return { found: false, sourceKey: null, raw: null };
+  if (!specs || typeof specs !== 'object' || Array.isArray(specs))
+    return { found: false, sourceKey: null, raw: null };
   const raw: Record<string, any> = {};
   let source: string | null = null;
   for (const [k, v] of Object.entries(specs)) {
@@ -165,10 +225,12 @@ export function groupMachineLibraryDetail(
     if (value === null || value === undefined || value === '') continue;
     const group = groupOf(key);
     if (!byGroup.has(group)) byGroup.set(group, { title: group, entries: [] });
-    byGroup.get(group)!.entries.push({ key, label: toLabel(key), value: formatValue(value) });
+    byGroup
+      .get(group)!
+      .entries.push({ key, label: toLabel(key), value: formatValue(value) });
   }
 
-  return GROUP_ORDER
-    .map((g) => byGroup.get(g))
-    .filter((g): g is MachineLibraryDetailGroup => !!g && g.entries.length > 0);
+  return GROUP_ORDER.map((g) => byGroup.get(g)).filter(
+    (g): g is MachineLibraryDetailGroup => !!g && g.entries.length > 0,
+  );
 }

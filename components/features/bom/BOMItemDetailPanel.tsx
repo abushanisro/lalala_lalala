@@ -6,7 +6,15 @@ import { toast } from 'sonner';
 
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { X, Download, FileText, Maximize2, Upload, Loader2, Box } from '@/components/ui/icons';
+import {
+  X,
+  Download,
+  FileText,
+  Maximize2,
+  Upload,
+  Loader2,
+  Box,
+} from '@/components/ui/icons';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { ListSkeleton } from '@/components/ui/loading-skeleton';
@@ -15,11 +23,9 @@ import { apiClient } from '@/lib/api/client';
 import { apiConfig } from '@/lib/api/config';
 import type { BOMItem } from '@/lib/api/hooks/useBOMItems';
 
-
-
 const DXFViewerComponent = dynamic(
   () => import('@/components/ui/dxf-viewer-component').then((m) => m.DXFViewerComponent),
-  { ssr: false, loading: () => null }
+  { ssr: false, loading: () => null },
 );
 
 interface BOMItemDetailPanelProps {
@@ -29,7 +35,12 @@ interface BOMItemDetailPanelProps {
   preferredView?: '2d' | '3d';
 }
 
-export function BOMItemDetailPanel({ item, onClose, onUpdate, preferredView = '3d' }: BOMItemDetailPanelProps) {
+export function BOMItemDetailPanel({
+  item,
+  onClose,
+  onUpdate,
+  preferredView = '3d',
+}: BOMItemDetailPanelProps) {
   const [file2dUrl, setFile2dUrl] = useState<string | null>(null);
   const [file3dUrl, setFile3dUrl] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -39,32 +50,41 @@ export function BOMItemDetailPanel({ item, onClose, onUpdate, preferredView = '3
   const [selectedFile3d, setSelectedFile3d] = useState<File | null>(null);
   const [activeTab, setActiveTab] = useState<'3d' | '2d'>('3d');
   const [manufacturingFeatures] = useState<ManufacturingFeature[]>([]);
-  const [selectedFeature, setSelectedFeature] = useState<ManufacturingFeature | null>(null);
+  const [selectedFeature, setSelectedFeature] = useState<ManufacturingFeature | null>(
+    null,
+  );
   const [showFeatures] = useState(false);
   const file2dInputRef = useRef<HTMLInputElement>(null);
   const file3dInputRef = useRef<HTMLInputElement>(null);
 
-interface ManufacturingFeature {
-  id: string;
-  type: 'hole' | 'pocket' | 'slot' | 'boss' | 'rib' | 'thin_wall' | 'overhang' | 'undercut';
-  position: { x: number; y: number; z: number };
-  dimensions: { length?: number; width?: number; diameter?: number; depth?: number };
-  manufacturingProcess: string;
-  cycleTime: number;
-  tooling: string[];
-  warnings: string[];
-  aiRecommendations: string[];
-}
+  interface ManufacturingFeature {
+    id: string;
+    type:
+      'hole' | 'pocket' | 'slot' | 'boss' | 'rib' | 'thin_wall' | 'overhang' | 'undercut';
+    position: { x: number; y: number; z: number };
+    dimensions: { length?: number; width?: number; diameter?: number; depth?: number };
+    manufacturingProcess: string;
+    cycleTime: number;
+    tooling: string[];
+    warnings: string[];
+    aiRecommendations: string[];
+  }
 
   useEffect(() => {
     if (!item) {
-      setFile2dUrl(prev => { if (prev?.startsWith('blob:')) URL.revokeObjectURL(prev); return null; });
+      setFile2dUrl((prev) => {
+        if (prev?.startsWith('blob:')) URL.revokeObjectURL(prev);
+        return null;
+      });
       setFile3dUrl(null);
       setSelectedFile2d(null);
       setSelectedFile3d(null);
       return;
     }
-    setFile2dUrl(prev => { if (prev?.startsWith('blob:')) URL.revokeObjectURL(prev); return null; });
+    setFile2dUrl((prev) => {
+      if (prev?.startsWith('blob:')) URL.revokeObjectURL(prev);
+      return null;
+    });
 
     if (preferredView === '2d' && item.file2dPath) {
       setActiveTab('2d');
@@ -81,18 +101,28 @@ interface ManufacturingFeature {
       try {
         if (item.file2dPath) {
           const lp = item.file2dPath.toLowerCase();
-          const isDxf = lp.endsWith('.dxf') || lp.endsWith('.dwg') || lp.endsWith('.dxf.gz') || lp.endsWith('.dwg.gz');
+          const isDxf =
+            lp.endsWith('.dxf') ||
+            lp.endsWith('.dwg') ||
+            lp.endsWith('.dxf.gz') ||
+            lp.endsWith('.dwg.gz');
           if (isDxf) {
-            const r = await fetch(`${apiConfig.endpoints.api.v1}/bom-items/${item.id}/dxf-content-legacy`);
+            const r = await fetch(
+              `${apiConfig.endpoints.api.v1}/bom-items/${item.id}/dxf-content-legacy`,
+            );
             if (r.ok) setFile2dUrl(URL.createObjectURL(await r.blob()));
           } else {
-            const response = await apiClient.get<{ url: string }>(`/bom-items/${item.id}/file-url/2d`);
+            const response = await apiClient.get<{ url: string }>(
+              `/bom-items/${item.id}/file-url/2d`,
+            );
             if (response) setFile2dUrl(response.url);
           }
         }
 
         if (item.file3dPath) {
-          const response = await apiClient.get<{ url: string }>(`/bom-items/${item.id}/file-url/3d`);
+          const response = await apiClient.get<{ url: string }>(
+            `/bom-items/${item.id}/file-url/3d`,
+          );
           if (response) setFile3dUrl(response.url);
         }
       } catch {
@@ -112,7 +142,9 @@ interface ManufacturingFeature {
     }
 
     if (selectedFile2d) {
-      const ext = selectedFile2d.name.toLowerCase().substring(selectedFile2d.name.lastIndexOf('.'));
+      const ext = selectedFile2d.name
+        .toLowerCase()
+        .substring(selectedFile2d.name.lastIndexOf('.'));
       if (!['.pdf', '.png', '.jpg', '.jpeg'].includes(ext)) {
         toast.error('Invalid drawing file type. Please select a PDF, PNG, or JPG.');
         return;
@@ -124,9 +156,13 @@ interface ManufacturingFeature {
     }
 
     if (selectedFile3d) {
-      const ext = selectedFile3d.name.toLowerCase().substring(selectedFile3d.name.lastIndexOf('.'));
+      const ext = selectedFile3d.name
+        .toLowerCase()
+        .substring(selectedFile3d.name.lastIndexOf('.'));
       if (!['.stp', '.step', '.stl', '.obj', '.iges', '.igs'].includes(ext)) {
-        toast.error('Invalid 3D file type. Please select a STEP, STL, OBJ, or IGES file.');
+        toast.error(
+          'Invalid 3D file type. Please select a STEP, STL, OBJ, or IGES file.',
+        );
         return;
       }
       if (selectedFile3d.size > 100 * 1024 * 1024) {
@@ -143,7 +179,9 @@ interface ManufacturingFeature {
 
       await apiClient.uploadFiles<BOMItem>(`/bom-items/${item.id}/files`, formData);
 
-      const names = [selectedFile2d?.name, selectedFile3d?.name].filter(Boolean).join(' and ');
+      const names = [selectedFile2d?.name, selectedFile3d?.name]
+        .filter(Boolean)
+        .join(' and ');
       toast.success(`${names} uploaded successfully.`);
 
       setSelectedFile2d(null);
@@ -153,7 +191,9 @@ interface ManufacturingFeature {
 
       onUpdate?.();
     } catch (error: any) {
-      toast.error(`File upload failed: ${error?.message ?? 'Please try again.'}`, { duration: 8000 });
+      toast.error(`File upload failed: ${error?.message ?? 'Please try again.'}`, {
+        duration: 8000,
+      });
     } finally {
       setUploading(false);
     }
@@ -162,9 +202,16 @@ interface ManufacturingFeature {
   if (!item) return null;
 
   const lowerPath = item.file2dPath?.toLowerCase() ?? '';
-  const isDxfFile = lowerPath.endsWith('.dxf') || lowerPath.endsWith('.dwg') ||
-                    lowerPath.endsWith('.dxf.gz') || lowerPath.endsWith('.dwg.gz');
-  const isImage2d = !isDxfFile && (lowerPath.endsWith('.png') || lowerPath.endsWith('.jpg') || lowerPath.endsWith('.jpeg'));
+  const isDxfFile =
+    lowerPath.endsWith('.dxf') ||
+    lowerPath.endsWith('.dwg') ||
+    lowerPath.endsWith('.dxf.gz') ||
+    lowerPath.endsWith('.dwg.gz');
+  const isImage2d =
+    !isDxfFile &&
+    (lowerPath.endsWith('.png') ||
+      lowerPath.endsWith('.jpg') ||
+      lowerPath.endsWith('.jpeg'));
   const isPdf2d = !isDxfFile && lowerPath.endsWith('.pdf');
 
   return (
@@ -175,13 +222,25 @@ interface ManufacturingFeature {
             <div className="flex items-center gap-2 mb-1">
               <h2 className="text-xl font-semibold">{item.name}</h2>
               {(item.file3dPath || item.file2dPath) && (
-                <Badge variant={item.file3dPath ? 'default' : 'secondary'} className="text-xs">
+                <Badge
+                  variant={item.file3dPath ? 'default' : 'secondary'}
+                  className="text-xs"
+                >
                   {item.file3dPath ? (
-                    <><Box className="h-3 w-3 mr-1" />3D Model</>
+                    <>
+                      <Box className="h-3 w-3 mr-1" />
+                      3D Model
+                    </>
                   ) : isDxfFile ? (
-                    <><FileText className="h-3 w-3 mr-1" />DXF Drawing</>
+                    <>
+                      <FileText className="h-3 w-3 mr-1" />
+                      DXF Drawing
+                    </>
                   ) : (
-                    <><FileText className="h-3 w-3 mr-1" />2D Drawing</>
+                    <>
+                      <FileText className="h-3 w-3 mr-1" />
+                      2D Drawing
+                    </>
                   )}
                 </Badge>
               )}
@@ -226,167 +285,197 @@ interface ManufacturingFeature {
       </div>
 
       <div className="flex-1 overflow-hidden">
+        {activeTab === '3d' && (
+          <div className="h-full flex flex-col">
+            {loading && <ListSkeleton rows={4} label="Loading…" className="py-6" />}
 
-            {activeTab === '3d' && (
-              <div className="h-full flex flex-col">
-                {loading && (
-                  <ListSkeleton rows={4} label="Loading…" className="py-6" />
-                )}
-
-                {!loading && file3dUrl && (
-                  <div className="flex-1 overflow-hidden">
-                    <ModelViewer
-                      key={file3dUrl}
-                      fileUrl={file3dUrl}
-                      fileName={item.file3dPath?.split('/').pop() || 'model'}
-                      fileType={item.file3dPath?.split('.').pop() || 'stl'}
-                      bomItemId={item.id}
-                      manufacturingFeatures={manufacturingFeatures}
-                      selectedFeature={selectedFeature}
-                      onFeatureSelect={setSelectedFeature}
-                      showFeatures={showFeatures}
-                    />
-                  </div>
-                )}
-
-                {!loading && !file3dUrl && (
-                  <div className="flex items-center justify-center flex-1 text-muted-foreground">
-                    <p className="text-sm">3D model could not be loaded</p>
-                  </div>
-                )}
+            {!loading && file3dUrl && (
+              <div className="flex-1 overflow-hidden">
+                <ModelViewer
+                  key={file3dUrl}
+                  fileUrl={file3dUrl}
+                  fileName={item.file3dPath?.split('/').pop() || 'model'}
+                  fileType={item.file3dPath?.split('.').pop() || 'stl'}
+                  bomItemId={item.id}
+                  manufacturingFeatures={manufacturingFeatures}
+                  selectedFeature={selectedFeature}
+                  onFeatureSelect={setSelectedFeature}
+                  showFeatures={showFeatures}
+                />
               </div>
             )}
 
-            {activeTab === '2d' && (
-              <div className={`h-full ${isDxfFile ? 'overflow-hidden' : 'overflow-y-auto p-6 space-y-4'}`}>
-                {loading && (
-                  <ListSkeleton rows={4} label="Loading…" className="py-6" />
-                )}
+            {!loading && !file3dUrl && (
+              <div className="flex items-center justify-center flex-1 text-muted-foreground">
+                <p className="text-sm">3D model could not be loaded</p>
+              </div>
+            )}
+          </div>
+        )}
 
-                {!loading && file2dUrl && isDxfFile && (
-                  <div className="h-full min-h-[500px]">
-                    <DXFViewerComponent
-                      fileUrl={file2dUrl}
-                      fileName={item.file2dPath?.split('/').pop()?.replace(/\.gz$/, '') || 'drawing.dxf'}
-                    />
-                  </div>
-                )}
+        {activeTab === '2d' && (
+          <div
+            className={`h-full ${isDxfFile ? 'overflow-hidden' : 'overflow-y-auto p-6 space-y-4'}`}
+          >
+            {loading && <ListSkeleton rows={4} label="Loading…" className="py-6" />}
 
-                {!loading && file2dUrl && isImage2d && (
-                  <div className="space-y-2">
-                    <div className="flex items-center justify-between">
-                      <p className="text-sm text-muted-foreground">{item.file2dPath?.split('/').pop()}</p>
-                      <Button variant="ghost" size="sm" onClick={() => setImageView(imageView === 'fit' ? 'full' : 'fit')}>
-                        <Maximize2 className="h-4 w-4" />
-                      </Button>
-                    </div>
-                    <div className={`border rounded-lg overflow-hidden bg-muted/30 ${imageView === 'fit' ? 'max-h-[400px]' : ''}`}>
-                      <img src={file2dUrl} alt={item.name} className={`w-full ${imageView === 'fit' ? 'object-contain max-h-[400px]' : 'object-cover'}`} />
-                    </div>
-                    <Button variant="outline" className="w-full" asChild>
-                      <a href={file2dUrl} download target="_blank" rel="noopener noreferrer">
-                        <Download className="h-4 w-4 mr-2" />Download Image
-                      </a>
-                    </Button>
-                  </div>
-                )}
-
-                {!loading && file2dUrl && isPdf2d && (
-                  <div className="space-y-2">
-                    <p className="text-sm text-muted-foreground">{item.file2dPath?.split('/').pop()}</p>
-                    <div className="border rounded-lg overflow-hidden" style={{ height: '800px' }}>
-                      <iframe src={`/api/file-proxy?url=${encodeURIComponent(file2dUrl)}`} className="w-full h-full" title="PDF Preview" />
-                    </div>
-                    <Button variant="outline" className="w-full" asChild>
-                      <a href={file2dUrl} download target="_blank" rel="noopener noreferrer">
-                        <Download className="h-4 w-4 mr-2" />Download PDF
-                      </a>
-                    </Button>
-                  </div>
-                )}
-
-                {!loading && !file2dUrl && (
-                  <div className="text-center py-12 text-muted-foreground">
-                    <p className="text-sm">{isDxfFile ? 'DXF drawing' : '2D drawing'} could not be loaded</p>
-                  </div>
-                )}
+            {!loading && file2dUrl && isDxfFile && (
+              <div className="h-full min-h-[500px]">
+                <DXFViewerComponent
+                  fileUrl={file2dUrl}
+                  fileName={
+                    item.file2dPath?.split('/').pop()?.replace(/\.gz$/, '') ||
+                    'drawing.dxf'
+                  }
+                />
               </div>
             )}
 
-                {!item.file2dPath && !item.file3dPath && (
-                  <div className="border rounded-lg p-6">
-                <div className="text-center mb-6">
-                  <Upload className="h-12 w-12 mx-auto mb-3 text-muted-foreground/50" />
-                  <p className="text-sm text-muted-foreground mb-1">No technical files attached</p>
-                  <p className="text-xs text-muted-foreground">Upload 2D drawings and 3D models</p>
-                </div>
-
-                <div className="space-y-4">
-                  <div className="space-y-2">
-                    <Label htmlFor="upload-2d" className="text-sm font-medium">
-                      2D Drawing (PDF, PNG, JPG)
-                    </Label>
-                    <div className="flex gap-2">
-                      <Input
-                        ref={file2dInputRef}
-                        id="upload-2d"
-                        type="file"
-                        accept=".pdf,.png,.jpg,.jpeg"
-                        onChange={(e) => setSelectedFile2d(e.target.files?.[0] || null)}
-                        disabled={uploading}
-                        className="flex-1"
-                      />
-                    </div>
-                    {selectedFile2d && (
-                      <p className="text-xs text-muted-foreground">
-                        Selected: {selectedFile2d.name} ({(selectedFile2d.size / 1024).toFixed(1)} KB)
-                      </p>
-                    )}
-                  </div>
-
-                  <div className="space-y-2">
-                    <Label htmlFor="upload-3d" className="text-sm font-medium">
-                      3D Model (STEP, STL, OBJ)
-                    </Label>
-                    <div className="flex gap-2">
-                      <Input
-                        ref={file3dInputRef}
-                        id="upload-3d"
-                        type="file"
-                        accept=".stp,.step,.stl,.obj,.iges,.igs"
-                        onChange={(e) => setSelectedFile3d(e.target.files?.[0] || null)}
-                        disabled={uploading}
-                        className="flex-1"
-                      />
-                    </div>
-                    {selectedFile3d && (
-                      <p className="text-xs text-muted-foreground">
-                        Selected: {selectedFile3d.name} ({(selectedFile3d.size / 1024).toFixed(1)} KB)
-                      </p>
-                    )}
-                  </div>
-
+            {!loading && file2dUrl && isImage2d && (
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <p className="text-sm text-muted-foreground">
+                    {item.file2dPath?.split('/').pop()}
+                  </p>
                   <Button
-                    onClick={handleFileUpload}
-                    disabled={uploading || (!selectedFile2d && !selectedFile3d)}
-                    className="w-full"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => setImageView(imageView === 'fit' ? 'full' : 'fit')}
                   >
-                    {uploading ? (
-                      <>
-                        <Loader2 className="h-4 w-4 mr-2 animate-spin" />
-                        Uploading...
-                      </>
-                    ) : (
-                      <>
-                        <Upload className="h-4 w-4 mr-2" />
-                        Upload Files
-                      </>
-                    )}
+                    <Maximize2 className="h-4 w-4" />
                   </Button>
-                  </div>
                 </div>
-                )}
+                <div
+                  className={`border rounded-lg overflow-hidden bg-muted/30 ${imageView === 'fit' ? 'max-h-[400px]' : ''}`}
+                >
+                  <img
+                    src={file2dUrl}
+                    alt={item.name}
+                    className={`w-full ${imageView === 'fit' ? 'object-contain max-h-[400px]' : 'object-cover'}`}
+                  />
+                </div>
+                <Button variant="outline" className="w-full" asChild>
+                  <a href={file2dUrl} download target="_blank" rel="noopener noreferrer">
+                    <Download className="h-4 w-4 mr-2" />
+                    Download Image
+                  </a>
+                </Button>
+              </div>
+            )}
 
+            {!loading && file2dUrl && isPdf2d && (
+              <div className="space-y-2">
+                <p className="text-sm text-muted-foreground">
+                  {item.file2dPath?.split('/').pop()}
+                </p>
+                <div
+                  className="border rounded-lg overflow-hidden"
+                  style={{ height: '800px' }}
+                >
+                  <iframe
+                    src={`/api/file-proxy?url=${encodeURIComponent(file2dUrl)}`}
+                    className="w-full h-full"
+                    title="PDF Preview"
+                  />
+                </div>
+                <Button variant="outline" className="w-full" asChild>
+                  <a href={file2dUrl} download target="_blank" rel="noopener noreferrer">
+                    <Download className="h-4 w-4 mr-2" />
+                    Download PDF
+                  </a>
+                </Button>
+              </div>
+            )}
+
+            {!loading && !file2dUrl && (
+              <div className="text-center py-12 text-muted-foreground">
+                <p className="text-sm">
+                  {isDxfFile ? 'DXF drawing' : '2D drawing'} could not be loaded
+                </p>
+              </div>
+            )}
+          </div>
+        )}
+
+        {!item.file2dPath && !item.file3dPath && (
+          <div className="border rounded-lg p-6">
+            <div className="text-center mb-6">
+              <Upload className="h-12 w-12 mx-auto mb-3 text-muted-foreground/50" />
+              <p className="text-sm text-muted-foreground mb-1">
+                No technical files attached
+              </p>
+              <p className="text-xs text-muted-foreground">
+                Upload 2D drawings and 3D models
+              </p>
+            </div>
+
+            <div className="space-y-4">
+              <div className="space-y-2">
+                <Label htmlFor="upload-2d" className="text-sm font-medium">
+                  2D Drawing (PDF, PNG, JPG)
+                </Label>
+                <div className="flex gap-2">
+                  <Input
+                    ref={file2dInputRef}
+                    id="upload-2d"
+                    type="file"
+                    accept=".pdf,.png,.jpg,.jpeg"
+                    onChange={(e) => setSelectedFile2d(e.target.files?.[0] || null)}
+                    disabled={uploading}
+                    className="flex-1"
+                  />
+                </div>
+                {selectedFile2d && (
+                  <p className="text-xs text-muted-foreground">
+                    Selected: {selectedFile2d.name} (
+                    {(selectedFile2d.size / 1024).toFixed(1)} KB)
+                  </p>
+                )}
+              </div>
+
+              <div className="space-y-2">
+                <Label htmlFor="upload-3d" className="text-sm font-medium">
+                  3D Model (STEP, STL, OBJ)
+                </Label>
+                <div className="flex gap-2">
+                  <Input
+                    ref={file3dInputRef}
+                    id="upload-3d"
+                    type="file"
+                    accept=".stp,.step,.stl,.obj,.iges,.igs"
+                    onChange={(e) => setSelectedFile3d(e.target.files?.[0] || null)}
+                    disabled={uploading}
+                    className="flex-1"
+                  />
+                </div>
+                {selectedFile3d && (
+                  <p className="text-xs text-muted-foreground">
+                    Selected: {selectedFile3d.name} (
+                    {(selectedFile3d.size / 1024).toFixed(1)} KB)
+                  </p>
+                )}
+              </div>
+
+              <Button
+                onClick={handleFileUpload}
+                disabled={uploading || (!selectedFile2d && !selectedFile3d)}
+                className="w-full"
+              >
+                {uploading ? (
+                  <>
+                    <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                    Uploading...
+                  </>
+                ) : (
+                  <>
+                    <Upload className="h-4 w-4 mr-2" />
+                    Upload Files
+                  </>
+                )}
+              </Button>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

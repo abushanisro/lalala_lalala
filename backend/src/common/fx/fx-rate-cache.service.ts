@@ -24,7 +24,9 @@ export class FxRateCacheService {
     const from = base.toUpperCase();
     const to = quote.toUpperCase();
     const today = todayIso();
-    const client = this.databaseService.getPrivilegedClient('system-cache: fx_rate_snapshots, no user context');
+    const client = this.databaseService.getPrivilegedClient(
+      'system-cache: fx_rate_snapshots, no user context',
+    );
 
     const { data: cached, error: cacheError } = await client
       .from('fx_rate_snapshots')
@@ -83,24 +85,24 @@ export class FxRateCacheService {
   private async fetchAndCache(from: string, to: string): Promise<CachedFxRate> {
     const result = await this.provider.getRate(from, to);
     const retrievedAt = new Date().toISOString();
-    const client = this.databaseService.getPrivilegedClient('system-cache: fx_rate_snapshots, no user context');
+    const client = this.databaseService.getPrivilegedClient(
+      'system-cache: fx_rate_snapshots, no user context',
+    );
 
-    const { error } = await client
-      .from('fx_rate_snapshots')
-      .upsert(
-        {
-          provider: this.provider.providerName,
-          provider_source: this.provider.providerSource,
-          base_currency: from,
-          quote_currency: to,
-          rate: result.rate,
-          rate_date: result.rateDate,
-          provider_timestamp: result.providerTimestamp,
-          retrieved_at: retrievedAt,
-          source_metadata: result.sourceMetadata,
-        },
-        { onConflict: 'provider,base_currency,quote_currency,rate_date' },
-      );
+    const { error } = await client.from('fx_rate_snapshots').upsert(
+      {
+        provider: this.provider.providerName,
+        provider_source: this.provider.providerSource,
+        base_currency: from,
+        quote_currency: to,
+        rate: result.rate,
+        rate_date: result.rateDate,
+        provider_timestamp: result.providerTimestamp,
+        retrieved_at: retrievedAt,
+        source_metadata: result.sourceMetadata,
+      },
+      { onConflict: 'provider,base_currency,quote_currency,rate_date' },
+    );
 
     if (error) {
       this.logger.error(`Failed to cache FX rate ${from} → ${to}: ${error.message}`);

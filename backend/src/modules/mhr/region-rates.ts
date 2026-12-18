@@ -29,7 +29,10 @@ export interface MachineRegionRateRow {
   machine_rate: Numeric;
   labour_rate: Numeric;
   components: Record<string, unknown> | null;
-  machine: { rate_fx: string | number | null } | Array<{ rate_fx: string | number | null }> | null;
+  machine:
+    | { rate_fx: string | number | null }
+    | Array<{ rate_fx: string | number | null }>
+    | null;
 }
 
 export function numberOrNull(value: unknown): number | null {
@@ -38,7 +41,10 @@ export function numberOrNull(value: unknown): number | null {
   return Number.isFinite(n) ? n : null;
 }
 
-export function toCostRegions(regions: CostRegionRow[], inputs: RegionCostInputRow[]): CostRegionDto[] {
+export function toCostRegions(
+  regions: CostRegionRow[],
+  inputs: RegionCostInputRow[],
+): CostRegionDto[] {
   const inputOf = new Map(inputs.map((row) => [row.region, row]));
   return regions
     .map((row) => {
@@ -56,10 +62,14 @@ export function toCostRegions(regions: CostRegionRow[], inputs: RegionCostInputR
         asOf: input?.as_of ?? null,
       };
     })
-    .sort((a, b) => Number(b.isDefault) - Number(a.isDefault) || a.name.localeCompare(b.name));
+    .sort(
+      (a, b) => Number(b.isDefault) - Number(a.isDefault) || a.name.localeCompare(b.name),
+    );
 }
 
-export function toMachineRegionRate(row: MachineRegionRateRow): MachineRegionRateDto | null {
+export function toMachineRegionRate(
+  row: MachineRegionRateRow,
+): MachineRegionRateDto | null {
   const machinePrice = numberOrNull(row.machine_price);
   const directRate = numberOrNull(row.direct_rate);
   const indirectRate = numberOrNull(row.indirect_rate);
@@ -78,7 +88,9 @@ export function toMachineRegionRate(row: MachineRegionRateRow): MachineRegionRat
     machinePrice,
     directRate,
     indirectRate,
-    machineRate: numberOrNull(row.machine_rate) ?? Math.round((directRate + indirectRate) * 100) / 100,
+    machineRate:
+      numberOrNull(row.machine_rate) ??
+      Math.round((directRate + indirectRate) * 100) / 100,
     labourRate: numberOrNull(row.labour_rate),
     components,
     localPerUsd: localPerUsd !== null && localPerUsd > 0 ? localPerUsd : null,

@@ -1,4 +1,4 @@
-import { DIE_CAST_CATEGORIES } from "@/lib/features/die-casting-feature-tree";
+import { DIE_CAST_CATEGORIES } from '@/lib/features/die-casting-feature-tree';
 
 export interface CastingWorkerFeature {
   id: string;
@@ -53,8 +53,8 @@ export function groupCastingFeatures(
     .map((type) => ({ type, rows: byType.get(type)! }));
   if (other.length > 0)
     groups.push({
-      key: "other",
-      label: "Other",
+      key: 'other',
+      label: 'Other',
       types: other,
       count: other.reduce((n, t) => n + t.rows.length, 0),
     });
@@ -64,11 +64,11 @@ export function groupCastingFeatures(
 export function castingFeatureProperties(
   row: CastingFeatureRow,
 ): { name: string; value: string }[] {
-  const out = [{ name: "Name", value: row.label }];
-  if (row.parent) out.push({ name: "Part of", value: row.parent });
+  const out = [{ name: 'Name', value: row.label }];
+  if (row.parent) out.push({ name: 'Part of', value: row.parent });
   for (const [name, v] of Object.entries(row.feature.parameters)) {
     out.push({ name, value: Number.isInteger(v) ? String(v) : v.toFixed(2) });
   }
-  out.push({ name: "Faces", value: String(row.feature.faces.length) });
+  out.push({ name: 'Faces', value: String(row.feature.faces.length) });
   return out;
 }

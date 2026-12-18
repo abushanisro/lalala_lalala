@@ -5,7 +5,8 @@ import type { MachineRequirement } from '../costing/shared/capability/machine-se
 import type { WireEdmTech } from '../costing/machining/operation/wire-edm-time';
 
 type CapabilitySource = 'imported' | 'seed' | 'default_class';
-export type AvailabilityStatus = 'available' | 'maintenance' | 'down' | 'retired' | 'commissioning';
+export type AvailabilityStatus =
+  'available' | 'maintenance' | 'down' | 'retired' | 'commissioning';
 
 export interface MachineCandidate {
   machineId: string | null;
@@ -102,7 +103,11 @@ export interface MachineSelectionResult {
   overridden: boolean;
   availabilityWarning?: string;
   ranking?: MachineRankEntry[];
-  rejected?: Array<{ machineId: string | null; machineName: string | null; reasons: string[] }>;
+  rejected?: Array<{
+    machineId: string | null;
+    machineName: string | null;
+    reasons: string[];
+  }>;
   steps?: MachineSelectionStep[];
   decision?: MachineSelectionDecision;
 }

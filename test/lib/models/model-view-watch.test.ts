@@ -1,6 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { mergeModelViews, ModelViewWatcher, WATCH_BATCH, type ModelViewRow } from '@/lib/models/model-view-watch';
+import {
+  mergeModelViews,
+  ModelViewWatcher,
+  WATCH_BATCH,
+  type ModelViewRow,
+} from '@/lib/models/model-view-watch';
 
 const STEP = 'u/p/bom-items/i/3d/1_bracket.step';
 const STL = 'u/p/bom-items/i/3d/1_bracket.stl';
@@ -14,8 +19,16 @@ describe('mergeModelViews', () => {
   ];
 
   it('gives a row its mesh, its analysed file and its picture, and leaves everything else of it alone', () => {
-    const merged = mergeModelViews(list, [{ id: 'a', file3dPath: STL, fileStepPath: STEP, thumbnailUrl: PICTURE }]);
-    expect(merged[0]).toEqual({ id: 'a', name: 'Bracket', file3dPath: STL, fileStepPath: STEP, thumbnailUrl: PICTURE });
+    const merged = mergeModelViews(list, [
+      { id: 'a', file3dPath: STL, fileStepPath: STEP, thumbnailUrl: PICTURE },
+    ]);
+    expect(merged[0]).toEqual({
+      id: 'a',
+      name: 'Bracket',
+      file3dPath: STL,
+      fileStepPath: STEP,
+      thumbnailUrl: PICTURE,
+    });
     expect(merged[1]).toBe(list[1]);
     expect(merged[2]).toBe(list[2]);
     expect(list[0]).toEqual({ id: 'a', name: 'Bracket', file3dPath: STEP });
@@ -24,16 +37,28 @@ describe('mergeModelViews', () => {
   it('hands the same list back when nothing changed, so nothing is drawn again', () => {
     const same: ModelViewRow[] = [
       { id: 'a', file3dPath: STEP, fileStepPath: null, thumbnailUrl: null },
-      { id: 'b', file3dPath: 'u/p/2_cover.stl', fileStepPath: null, thumbnailUrl: PICTURE },
+      {
+        id: 'b',
+        file3dPath: 'u/p/2_cover.stl',
+        fileStepPath: null,
+        thumbnailUrl: PICTURE,
+      },
       { id: 'c', file3dPath: null, fileStepPath: null, thumbnailUrl: null },
-      { id: 'not in the list', file3dPath: STL, fileStepPath: STEP, thumbnailUrl: PICTURE },
+      {
+        id: 'not in the list',
+        file3dPath: STL,
+        fileStepPath: STEP,
+        thumbnailUrl: PICTURE,
+      },
     ];
     expect(mergeModelViews(list, same)).toBe(list);
     expect(mergeModelViews(list, [])).toBe(list);
   });
 
   it('takes away what the server no longer has (a model that was removed), leaving no empty field behind', () => {
-    const merged = mergeModelViews(list, [{ id: 'b', file3dPath: null, fileStepPath: null, thumbnailUrl: null }]);
+    const merged = mergeModelViews(list, [
+      { id: 'b', file3dPath: null, fileStepPath: null, thumbnailUrl: null },
+    ]);
     expect(merged[1]).toEqual({ id: 'b', name: 'Cover' });
     expect(Object.keys(merged[1] ?? {})).not.toContain('thumbnailUrl');
   });
@@ -44,19 +69,37 @@ function setup(fetchViews: (ids: string[]) => Promise<ModelViewRow[] | null>) {
   const apply = vi.fn();
   const fetched = vi.fn(fetchViews);
   const watcher = new ModelViewWatcher({
-    fetchViews: fetched, apply,
-    schedule: (run, ms) => { const entry = { run, ms }; pending.push(entry); return entry; },
-    cancel: (handle) => { const at = pending.indexOf(handle as (typeof pending)[number]); if (at >= 0) pending.splice(at, 1); },
+    fetchViews: fetched,
+    apply,
+    schedule: (run, ms) => {
+      const entry = { run, ms };
+      pending.push(entry);
+      return entry;
+    },
+    cancel: (handle) => {
+      const at = pending.indexOf(handle as (typeof pending)[number]);
+      if (at >= 0) pending.splice(at, 1);
+    },
   });
-  const turn = async () => { pending.shift()?.run(); await new Promise((resolve) => setTimeout(resolve, 0)); };
+  const turn = async () => {
+    pending.shift()?.run();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  };
   return { watcher, apply, fetched, pending, turn };
 }
 
 describe('ModelViewWatcher', () => {
-  const row: ModelViewRow = { id: 'a', file3dPath: STL, fileStepPath: STEP, thumbnailUrl: PICTURE };
+  const row: ModelViewRow = {
+    id: 'a',
+    file3dPath: STL,
+    fileStepPath: STEP,
+    thumbnailUrl: PICTURE,
+  };
 
   it('asks about every waiting row in one call, every few seconds, and applies the answer', async () => {
-    const { watcher, apply, fetched, pending, turn } = setup(() => Promise.resolve([row]));
+    const { watcher, apply, fetched, pending, turn } = setup(() =>
+      Promise.resolve([row]),
+    );
     watcher.watch('a');
     watcher.watch('b');
     expect(pending).toHaveLength(1);
@@ -86,7 +129,10 @@ describe('ModelViewWatcher', () => {
 
   it('does not ask again by itself after the last row stopped waiting while the server was being asked', async () => {
     let stop: () => void = () => undefined;
-    const { watcher, pending, turn } = setup(() => { stop(); return Promise.resolve([row]); });
+    const { watcher, pending, turn } = setup(() => {
+      stop();
+      return Promise.resolve([row]);
+    });
     stop = watcher.watch('a');
     await turn();
     expect(pending).toHaveLength(0);

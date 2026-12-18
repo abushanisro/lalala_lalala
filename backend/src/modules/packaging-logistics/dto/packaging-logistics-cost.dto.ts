@@ -1,5 +1,15 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsString, IsNumber, IsOptional, IsBoolean, IsUUID, IsEnum, Min, Max, IsObject } from 'class-validator';
+import {
+  IsString,
+  IsNumber,
+  IsOptional,
+  IsBoolean,
+  IsUUID,
+  IsEnum,
+  Min,
+  Max,
+  IsObject,
+} from 'class-validator';
 import { PAGE_LIMIT_PICKER_MAX } from '../../../common/dto/page-query';
 import { Type } from 'class-transformer';
 import { IsOptionalBoolean } from '../../../common/decorators/validation.decorators';
@@ -50,7 +60,11 @@ export class CreatePackagingLogisticsCostDto {
   @IsEnum(CostBasis)
   costBasis: CostBasis;
 
-  @ApiPropertyOptional({ description: 'Flexible parameters (JSONB)', type: 'object', additionalProperties: true })
+  @ApiPropertyOptional({
+    description: 'Flexible parameters (JSONB)',
+    type: 'object',
+    additionalProperties: true,
+  })
   @IsOptional()
   @IsObject()
   parameters?: Record<string, any>;
@@ -65,7 +79,11 @@ export class CreatePackagingLogisticsCostDto {
   @Min(0.0001)
   quantity: number;
 
-  @ApiPropertyOptional({ description: 'Cost breakdown details', type: 'object', additionalProperties: true })
+  @ApiPropertyOptional({
+    description: 'Cost breakdown details',
+    type: 'object',
+    additionalProperties: true,
+  })
   @IsOptional()
   @IsObject()
   costBreakdown?: Record<string, any>;
@@ -112,7 +130,11 @@ export class UpdatePackagingLogisticsCostDto {
   @IsEnum(CostBasis)
   costBasis?: CostBasis;
 
-  @ApiPropertyOptional({ description: 'Parameters', type: 'object', additionalProperties: true })
+  @ApiPropertyOptional({
+    description: 'Parameters',
+    type: 'object',
+    additionalProperties: true,
+  })
   @IsOptional()
   @IsObject()
   parameters?: Record<string, any>;
@@ -129,7 +151,11 @@ export class UpdatePackagingLogisticsCostDto {
   @Min(0.0001)
   quantity?: number;
 
-  @ApiPropertyOptional({ description: 'Cost breakdown', type: 'object', additionalProperties: true })
+  @ApiPropertyOptional({
+    description: 'Cost breakdown',
+    type: 'object',
+    additionalProperties: true,
+  })
   @IsOptional()
   @IsObject()
   costBreakdown?: Record<string, any>;
@@ -172,7 +198,12 @@ export class QueryPackagingLogisticsCostsDto {
   @Min(1)
   page?: number;
 
-  @ApiPropertyOptional({ description: 'Items per page', minimum: 1, maximum: 100, default: 10 })
+  @ApiPropertyOptional({
+    description: 'Items per page',
+    minimum: 1,
+    maximum: 100,
+    default: 10,
+  })
   @IsOptional()
   @Type(() => Number)
   @IsNumber()

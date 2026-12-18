@@ -53,20 +53,21 @@ export function useSendRfq() {
   return useMutation({
     mutationFn: (id: string) => rfqApi.send(id),
     onSuccess: (_data, variables) => {
-      queryClient.setQueryData(
-        rfqKeys.detail(variables),
-        (old: any) => old ? { ...old, status: 'sent', sentAt: new Date() } : old
+      queryClient.setQueryData(rfqKeys.detail(variables), (old: any) =>
+        old ? { ...old, status: 'sent', sentAt: new Date() } : old,
       );
-      
+
       queryClient.invalidateQueries({ queryKey: rfqKeys.lists() });
-      
+
       queryClient.invalidateQueries({ queryKey: rfqTrackingKeys.all });
-      
+
       toast.success('RFQ sent to vendors successfully');
     },
     onError: (error: ApiError) => {
       if (error.status === 400) {
-        toast.error('Please ensure all required RFQ information is complete before sending.');
+        toast.error(
+          'Please ensure all required RFQ information is complete before sending.',
+        );
       } else if (error.status === 404) {
         toast.error('This RFQ no longer exists. It may have been deleted.');
       } else if (error.status === 409) {
@@ -74,7 +75,9 @@ export function useSendRfq() {
       } else if (error.status === 403) {
         toast.error('You do not have permission to send this RFQ.');
       } else if (error.status === 422) {
-        toast.error('No valid vendor contacts found. Please check vendor email addresses.');
+        toast.error(
+          'No valid vendor contacts found. Please check vendor email addresses.',
+        );
       } else {
         toast.error('Unable to send RFQ. Please try again or contact support.');
       }

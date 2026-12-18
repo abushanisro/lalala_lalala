@@ -5,13 +5,30 @@ import path from 'node:path';
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-const SCRIPT = path.resolve(process.cwd(), 'backend/scripts/check-migrations-immutable.sh');
-const ENV = { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@example.com', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@example.com', GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null' };
+const SCRIPT = path.resolve(
+  process.cwd(),
+  'backend/scripts/check-migrations-immutable.sh',
+);
+const ENV = {
+  ...process.env,
+  GIT_AUTHOR_NAME: 't',
+  GIT_AUTHOR_EMAIL: 't@example.com',
+  GIT_COMMITTER_NAME: 't',
+  GIT_COMMITTER_EMAIL: 't@example.com',
+  GIT_CONFIG_GLOBAL: '/dev/null',
+  GIT_CONFIG_SYSTEM: '/dev/null',
+};
 
 let tmp: string;
 let origin: string;
 let author: string;
-const git = (cwd: string, ...args: string[]) => execFileSync('git', args, { cwd, env: ENV, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+const git = (cwd: string, ...args: string[]) =>
+  execFileSync('git', args, {
+    cwd,
+    env: ENV,
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'pipe'],
+  }).trim();
 const write = (cwd: string, file: string, text: string) => {
   fs.mkdirSync(path.dirname(path.join(cwd, file)), { recursive: true });
   fs.writeFileSync(path.join(cwd, file), text);
@@ -40,7 +57,11 @@ function check(n: number): { status: number | null; out: string } {
   git(job, 'remote', 'add', 'origin', origin);
   git(job, 'fetch', '-q', '--no-tags', '--depth=1', 'origin', `refs/pull/${n}/merge`);
   git(job, 'checkout', '-q', '--detach', 'FETCH_HEAD');
-  const run = spawnSync('bash', [SCRIPT, 'develop'], { cwd: job, env: ENV, encoding: 'utf8' });
+  const run = spawnSync('bash', [SCRIPT, 'develop'], {
+    cwd: job,
+    env: ENV,
+    encoding: 'utf8',
+  });
   return { status: run.status, out: `${run.stdout}${run.stderr}` };
 }
 
@@ -60,33 +81,45 @@ beforeAll(() => {
   git(author, 'push', '-q', 'origin', 'develop');
   git(author, 'fetch', '-q', 'origin');
 });
-afterAll(() => { fs.rmSync(tmp, { recursive: true, force: true }); });
+afterAll(() => {
+  fs.rmSync(tmp, { recursive: true, force: true });
+});
 
 describe('check-migrations-immutable.sh', () => {
   it('accepts a pull request that adds a migration', () => {
-    pullRequest(1, (cwd) => { write(cwd, 'backend/migrations/1002_new.sql', 'select 1;\n'); });
+    pullRequest(1, (cwd) => {
+      write(cwd, 'backend/migrations/1002_new.sql', 'select 1;\n');
+    });
     const { status, out } = check(1);
     expect(out).toContain('nothing on develop was changed (1 new)');
     expect(status).toBe(0);
   });
 
   it('refuses one that edits a migration the base has, and names it', () => {
-    pullRequest(2, (cwd) => { write(cwd, 'backend/migrations/1000_first.sql', 'select 99;\n'); });
+    pullRequest(2, (cwd) => {
+      write(cwd, 'backend/migrations/1000_first.sql', 'select 99;\n');
+    });
     const { status, out } = check(2);
     expect(status).toBe(1);
     expect(out).toMatch(/M\tbackend\/migrations\/1000_first\.sql/);
   });
 
   it('refuses one that deletes a migration the base has', () => {
-    pullRequest(3, (cwd) => { fs.rmSync(path.join(cwd, 'backend/migrations/1001_second.sql')); });
+    pullRequest(3, (cwd) => {
+      fs.rmSync(path.join(cwd, 'backend/migrations/1001_second.sql'));
+    });
     const { status, out } = check(3);
     expect(status).toBe(1);
     expect(out).toMatch(/D\tbackend\/migrations\/1001_second\.sql/);
   });
 
   it('does not blame a pull request for a migration that reached the base after its merge commit was made', () => {
-    pullRequest(4, (cwd) => { write(cwd, 'backend/migrations/1004_mine.sql', 'select 1;\n'); });
-    pullRequest(5, (cwd) => { write(cwd, 'backend/migrations/1000_first.sql', 'select 99;\n'); });
+    pullRequest(4, (cwd) => {
+      write(cwd, 'backend/migrations/1004_mine.sql', 'select 1;\n');
+    });
+    pullRequest(5, (cwd) => {
+      write(cwd, 'backend/migrations/1000_first.sql', 'select 99;\n');
+    });
     baseMovesOn('backend/migrations/1003_theirs.sql');
     const added = check(4);
     expect(added.out).not.toContain('1003_theirs.sql');
@@ -105,7 +138,11 @@ describe('check-migrations-immutable.sh', () => {
     write(local, 'backend/migrations/1001_second.sql', 'select 99;\n');
     git(local, 'add', '-A');
     git(local, 'commit', '-q', '-m', 'edit');
-    const run = spawnSync('bash', [SCRIPT, 'develop'], { cwd: local, env: ENV, encoding: 'utf8' });
+    const run = spawnSync('bash', [SCRIPT, 'develop'], {
+      cwd: local,
+      env: ENV,
+      encoding: 'utf8',
+    });
     expect(run.status).toBe(1);
     expect(run.stdout).toMatch(/M\tbackend\/migrations\/1001_second\.sql/);
   });

@@ -1,6 +1,16 @@
-import { inspectZip, type ZipLimits, type ZipRejection } from '../../../../../common/archive/inspect-zip';
+import {
+  inspectZip,
+  type ZipLimits,
+  type ZipRejection,
+} from '../../../../../common/archive/inspect-zip';
 import { RESOURCE_LIMITS } from '../../../../../common/resource-limits';
-import { MAX_ARCHIVE_ENTRIES, MAX_ARCHIVE_RATIO, MAX_UPLOAD_BYTES, validateUpload, type UploadVerdict } from './validate-upload';
+import {
+  MAX_ARCHIVE_ENTRIES,
+  MAX_ARCHIVE_RATIO,
+  MAX_UPLOAD_BYTES,
+  validateUpload,
+  type UploadVerdict,
+} from './validate-upload';
 
 export const ELECTRONICS_ARCHIVE_LIMITS: ZipLimits = {
   maxEntries: MAX_ARCHIVE_ENTRIES,
@@ -9,11 +19,17 @@ export const ELECTRONICS_ARCHIVE_LIMITS: ZipLimits = {
   maxRatio: MAX_ARCHIVE_RATIO,
 };
 
-export type DesignFileVerdict = UploadVerdict | { ok: false; code: ZipRejection; message: string };
+export type DesignFileVerdict =
+  UploadVerdict | { ok: false; code: ZipRejection; message: string };
 
-export function validateDesignFile(fileName: string, bytes: Buffer, limits: ZipLimits = ELECTRONICS_ARCHIVE_LIMITS): DesignFileVerdict {
+export function validateDesignFile(
+  fileName: string,
+  bytes: Buffer,
+  limits: ZipLimits = ELECTRONICS_ARCHIVE_LIMITS,
+): DesignFileVerdict {
   const verdict = validateUpload(fileName, bytes);
-  if (!verdict.ok || (verdict.format !== 'zip' && verdict.format !== 'xlsx')) return verdict;
+  if (!verdict.ok || (verdict.format !== 'zip' && verdict.format !== 'xlsx'))
+    return verdict;
   const inspected = inspectZip(bytes, limits);
   return inspected.ok ? verdict : inspected;
 }

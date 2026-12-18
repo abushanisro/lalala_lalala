@@ -33,8 +33,12 @@ const messageOf = (error: unknown): string =>
   error instanceof Error && error.message ? error.message : String(error);
 
 export const CostDataProvider: React.FC<CostDataProviderProps> = ({ children }) => {
-  const [bomCosts, setBomCosts] = useState<Map<string, CostCalculationResult[]>>(new Map());
-  const [aggregatedData, setAggregatedData] = useState<Map<string, AggregatedBomCosts>>(new Map());
+  const [bomCosts, setBomCosts] = useState<Map<string, CostCalculationResult[]>>(
+    new Map(),
+  );
+  const [aggregatedData, setAggregatedData] = useState<Map<string, AggregatedBomCosts>>(
+    new Map(),
+  );
   const [errors, setErrors] = useState<Map<string, string>>(new Map());
   const [isCalculating, setIsCalculating] = useState(false);
   const [calculatingBoms, setCalculatingBoms] = useState<Set<string>>(new Set());
@@ -44,36 +48,46 @@ export const CostDataProvider: React.FC<CostDataProviderProps> = ({ children }) 
       return;
     }
 
-    setCalculatingBoms(prev => new Set(prev).add(bomId));
+    setCalculatingBoms((prev) => new Set(prev).add(bomId));
     setIsCalculating(true);
-    setErrors(prev => {
+    setErrors((prev) => {
       const next = new Map(prev);
       next.delete(bomId);
       return next;
     });
 
     try {
-      const response = await apiClient.get<{ items?: BOMItem[]; data?: BOMItem[] } | null>(`/bom-items?bomId=${encodeURIComponent(bomId)}&limit=${BOM_ITEMS_PAGE_MAX}`);
+      const response = await apiClient.get<{
+        items?: BOMItem[];
+        data?: BOMItem[];
+      } | null>(
+        `/bom-items?bomId=${encodeURIComponent(bomId)}&limit=${BOM_ITEMS_PAGE_MAX}`,
+      );
       const bomItems: BOMItem[] = response?.items ?? response?.data ?? [];
 
       const itemCosts = await Promise.all(
         bomItems.map(async (item) => {
           try {
-            const analysis = await apiClient.get<BomItemCostAnalysis | null>(`/cost-analysis/bom-item/${item.id}`);
+            const analysis = await apiClient.get<BomItemCostAnalysis | null>(
+              `/cost-analysis/bom-item/${item.id}`,
+            );
             return costResultFromAnalysis(item.id, analysis ?? {});
           } catch (error) {
-            throw new Error(`Cost analysis for "${item.name || item.id}" failed: ${messageOf(error)}`, { cause: error });
+            throw new Error(
+              `Cost analysis for "${item.name || item.id}" failed: ${messageOf(error)}`,
+              { cause: error },
+            );
           }
         }),
       );
 
-      setBomCosts(prev => new Map(prev).set(bomId, itemCosts));
-      setAggregatedData(prev => new Map(prev).set(bomId, aggregateBomCosts(itemCosts)));
+      setBomCosts((prev) => new Map(prev).set(bomId, itemCosts));
+      setAggregatedData((prev) => new Map(prev).set(bomId, aggregateBomCosts(itemCosts)));
     } catch (error) {
       console.error('Cost calculation failed:', error);
-      setErrors(prev => new Map(prev).set(bomId, messageOf(error)));
+      setErrors((prev) => new Map(prev).set(bomId, messageOf(error)));
     } finally {
-      setCalculatingBoms(prev => {
+      setCalculatingBoms((prev) => {
         const newSet = new Set(prev);
         newSet.delete(bomId);
         return newSet;
@@ -82,9 +96,11 @@ export const CostDataProvider: React.FC<CostDataProviderProps> = ({ children }) 
     }
   };
 
-  const getCostData = (bomId: string): CostCalculationResult[] | null => bomCosts.get(bomId) ?? null;
+  const getCostData = (bomId: string): CostCalculationResult[] | null =>
+    bomCosts.get(bomId) ?? null;
 
-  const getAggregatedData = (bomId: string): AggregatedBomCosts | null => aggregatedData.get(bomId) ?? null;
+  const getAggregatedData = (bomId: string): AggregatedBomCosts | null =>
+    aggregatedData.get(bomId) ?? null;
 
   const getError = (bomId: string): string | null => errors.get(bomId) ?? null;
 
@@ -105,9 +121,7 @@ export const CostDataProvider: React.FC<CostDataProviderProps> = ({ children }) 
   };
 
   return (
-    <CostDataContext.Provider value={contextValue}>
-      {children}
-    </CostDataContext.Provider>
+    <CostDataContext.Provider value={contextValue}>{children}</CostDataContext.Provider>
   );
 };
 

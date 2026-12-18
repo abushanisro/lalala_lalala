@@ -24,7 +24,10 @@ interface Service {
   healthcheck?: unknown;
   deploy?: { resources?: { limits?: { memory?: string } } };
 }
-const compose = loadYaml(read('docker-compose.monitoring.yml')) as { services: Record<string, Service>; volumes: Record<string, unknown> };
+const compose = loadYaml(read('docker-compose.monitoring.yml')) as {
+  services: Record<string, Service>;
+  volumes: Record<string, unknown>;
+};
 const services = Object.entries(compose.services);
 
 describe('docker-compose.monitoring.yml', () => {
@@ -45,7 +48,9 @@ describe('docker-compose.monitoring.yml', () => {
   });
 
   it('publishes exactly one port, Grafana, on the loopback interface only; Prometheus and the exporters are unreachable from outside', () => {
-    const published = services.flatMap(([name, s]) => (s.ports ?? []).map((p) => [name, String(p)] as const));
+    const published = services.flatMap(([name, s]) =>
+      (s.ports ?? []).map((p) => [name, String(p)] as const),
+    );
     expect(published).toHaveLength(1);
     expect(published[0]?.[0]).toBe('grafana');
     expect(published[0]?.[1]).toMatch(/^127\.0\.0\.1:/);
@@ -57,7 +62,8 @@ describe('docker-compose.monitoring.yml', () => {
         expect(volume, name).not.toContain('docker.sock');
         const host = volume.split(':')[0] ?? '';
         const isHostPath = host.startsWith('/') || host.startsWith('.');
-        if (isHostPath && name !== 'node-exporter') expect(volume, `${name} must mount config read-only`).toMatch(/:ro$/);
+        if (isHostPath && name !== 'node-exporter')
+          expect(volume, `${name} must mount config read-only`).toMatch(/:ro$/);
       }
     }
     expect(compose.services['node-exporter']?.profiles).toEqual(['host-metrics']);
@@ -73,7 +79,9 @@ describe('docker-compose.monitoring.yml', () => {
     const env = compose.services.grafana?.environment ?? {};
     expect(env.GF_AUTH_ANONYMOUS_ENABLED).toBe('false');
     expect(env.GF_USERS_ALLOW_SIGN_UP).toBe('false');
-    expect(String(env.GF_SECURITY_ADMIN_PASSWORD)).toMatch(/^\$\{GRAFANA_ADMIN_PASSWORD:\?/);
+    expect(String(env.GF_SECURITY_ADMIN_PASSWORD)).toMatch(
+      /^\$\{GRAFANA_ADMIN_PASSWORD:\?/,
+    );
     expect(String(env.GF_SECURITY_SECRET_KEY)).toMatch(/^\$\{GRAFANA_SECRET_KEY:\?/);
     expect(String(env.GRAFANA_PG_PASSWORD)).not.toMatch(/:-[^}]/);
   });
@@ -87,64 +95,127 @@ describe('docker-compose.monitoring.yml', () => {
 
   it('contains no secret value, only references to the env file', () => {
     const text = read('docker-compose.monitoring.yml');
-    expect(text).not.toMatch(/sb_secret_|eyJ[A-Za-z0-9_-]{20,}|sk-ant-|AIza[0-9A-Za-z_-]{20,}|supabase\.co/);
+    expect(text).not.toMatch(
+      /sb_secret_|eyJ[A-Za-z0-9_-]{20,}|sk-ant-|AIza[0-9A-Za-z_-]{20,}|supabase\.co/,
+    );
   });
 
   it('is fully described by the env templates: every required variable exists in both', () => {
-    const required = [...new Set([...read('docker-compose.monitoring.yml').matchAll(/\$\{([A-Z0-9_]+):\?/g)].map((m) => m[1]))];
+    const required = [
+      ...new Set(
+        [...read('docker-compose.monitoring.yml').matchAll(/\$\{([A-Z0-9_]+):\?/g)].map(
+          (m) => m[1],
+        ),
+      ),
+    ];
     for (const template of ['env/stage.env.example', 'env/prd.env.example']) {
-      const defined = new Set(read(template).split('\n').filter((l) => /^[A-Z]/.test(l)).map((l) => l.split('=')[0]));
-      expect(required.filter((v) => !defined.has(v!)), template).toEqual([]);
+      const defined = new Set(
+        read(template)
+          .split('\n')
+          .filter((l) => /^[A-Z]/.test(l))
+          .map((l) => l.split('=')[0]),
+      );
+      expect(
+        required.filter((v) => !defined.has(v!)),
+        template,
+      ).toEqual([]);
     }
   });
 
   it('is not a dependency of the app: no app compose file mentions the monitoring services', () => {
     for (const file of ['docker-compose.prod.yml', 'docker-compose.yml']) {
-      const appServices = Object.keys((loadYaml(read(file)) as { services: Record<string, unknown> }).services);
-      expect(appServices.filter((n) => ['prometheus', 'grafana', 'blackbox', 'node-exporter'].includes(n)), file).toEqual([]);
-      const dependsOnMonitoring = JSON.stringify(Object.values((loadYaml(read(file)) as { services: Record<string, { depends_on?: unknown }> }).services).map((x) => x.depends_on ?? null));
+      const appServices = Object.keys(
+        (loadYaml(read(file)) as { services: Record<string, unknown> }).services,
+      );
+      expect(
+        appServices.filter((n) =>
+          ['prometheus', 'grafana', 'blackbox', 'node-exporter'].includes(n),
+        ),
+        file,
+      ).toEqual([]);
+      const dependsOnMonitoring = JSON.stringify(
+        Object.values(
+          (loadYaml(read(file)) as { services: Record<string, { depends_on?: unknown }> })
+            .services,
+        ).map((x) => x.depends_on ?? null),
+      );
       expect(dependsOnMonitoring, file).not.toMatch(/prometheus|grafana|blackbox/);
     }
   });
 });
 
 describe('Grafana dashboards and rules', () => {
-  const dashboardFiles = fs.readdirSync(path.resolve(root, 'monitoring/grafana/dashboards')).filter((f) => f.endsWith('.json'));
+  const dashboardFiles = fs
+    .readdirSync(path.resolve(root, 'monitoring/grafana/dashboards'))
+    .filter((f) => f.endsWith('.json'));
   type Target = { datasource?: { uid?: string }; expr?: string; rawSql?: string };
   type Panel = { type: string; title?: string; targets?: Target[]; panels?: Panel[] };
   const targets = dashboardFiles.flatMap((f) => {
-    const d = JSON.parse(read(`monitoring/grafana/dashboards/${f}`)) as { panels: Panel[] };
-    return d.panels.flatMap((p) => (p.targets ?? []).map((t) => ({ file: f, title: p.title, ...t })));
+    const d = JSON.parse(read(`monitoring/grafana/dashboards/${f}`)) as {
+      panels: Panel[];
+    };
+    return d.panels.flatMap((p) =>
+      (p.targets ?? []).map((t) => ({ file: f, title: p.title, ...t })),
+    );
   });
 
   it('has the four dashboards, each a valid JSON document with a stable uid', () => {
-    expect(dashboardFiles.sort()).toEqual(['application-performance.json', 'cad-and-costing.json', 'executive-kpi-overview.json', 'infrastructure-and-database.json']);
-    const uids = dashboardFiles.map((f) => (JSON.parse(read(`monitoring/grafana/dashboards/${f}`)) as { uid: string }).uid);
+    expect(dashboardFiles.sort()).toEqual([
+      'application-performance.json',
+      'cad-and-costing.json',
+      'executive-kpi-overview.json',
+      'infrastructure-and-database.json',
+    ]);
+    const uids = dashboardFiles.map(
+      (f) =>
+        (JSON.parse(read(`monitoring/grafana/dashboards/${f}`)) as { uid: string }).uid,
+    );
     expect(new Set(uids).size).toBe(4);
   });
 
   it('queries only the two provisioned datasources', () => {
-    for (const t of targets) expect(['prometheus', 'kpi-postgres'], `${t.file}: ${t.title}`).toContain(t.datasource?.uid);
+    for (const t of targets)
+      expect(['prometheus', 'kpi-postgres'], `${t.file}: ${t.title}`).toContain(
+        t.datasource?.uid,
+      );
   });
 
   it('never groups or filters a metric by an identifier (organization, user, item, file, request)', () => {
-    for (const t of targets.filter((x) => x.expr)) expect(t.expr, `${t.file}: ${t.title}`).not.toMatch(/\b(org|organization|user|actor|item|file|bom|request_id|session|email)[a-z_]*\s*[=~!,)]/i);
+    for (const t of targets.filter((x) => x.expr))
+      expect(t.expr, `${t.file}: ${t.title}`).not.toMatch(
+        /\b(org|organization|user|actor|item|file|bom|request_id|session|email)[a-z_]*\s*[=~!,)]/i,
+      );
   });
 
   it('reads only the aggregate kpi views from the database, never a base table', () => {
     for (const t of targets.filter((x) => x.rawSql)) {
-      const tables = [...(t.rawSql ?? '').matchAll(/\b(?:from|join)\s+([a-z_.]+)/gi)].map((m) => m[1]);
-      for (const table of tables) expect(table, `${t.file}: ${t.title}`).toMatch(/^kpi\./);
+      const tables = [...(t.rawSql ?? '').matchAll(/\b(?:from|join)\s+([a-z_.]+)/gi)].map(
+        (m) => m[1],
+      );
+      for (const table of tables)
+        expect(table, `${t.file}: ${t.title}`).toMatch(/^kpi\./);
     }
   });
 
   it('every alert rule has a severity, a hold time, a summary and a response', () => {
-    const doc = loadYaml(read('monitoring/prometheus/rules/alerts.yml')) as { groups: { rules: { alert: string; for?: string; labels?: { severity?: string }; annotations?: { summary?: string; response?: string } }[] }[] };
+    const doc = loadYaml(read('monitoring/prometheus/rules/alerts.yml')) as {
+      groups: {
+        rules: {
+          alert: string;
+          for?: string;
+          labels?: { severity?: string };
+          annotations?: { summary?: string; response?: string };
+        }[];
+      }[];
+    };
     const rules = doc.groups.flatMap((g) => g.rules);
     expect(rules.length).toBeGreaterThanOrEqual(10);
     for (const r of rules) {
       expect(r.labels?.severity, r.alert).toMatch(/^(warning|critical)$/);
-      expect(r.for, `${r.alert} must wait, so a short spike does not fire it`).toBeTruthy();
+      expect(
+        r.for,
+        `${r.alert} must wait, so a short spike does not fire it`,
+      ).toBeTruthy();
       expect(r.annotations?.summary, r.alert).toBeTruthy();
       expect(r.annotations?.response, r.alert).toBeTruthy();
     }

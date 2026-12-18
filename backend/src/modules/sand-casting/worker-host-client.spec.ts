@@ -1,7 +1,7 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { createServer, type Server, type Socket } from "node:net";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { mkdtempSync, rmSync } from 'node:fs';
+import { createServer, type Server, type Socket } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 import {
   classifyOutcome,
@@ -9,7 +9,7 @@ import {
   WorkerHostClient,
   WorkerRunError,
   type WorkerOutcome,
-} from "./worker-host-client";
+} from './worker-host-client';
 
 const LIMITS = {
   deadlineMs: 2000,
@@ -17,7 +17,7 @@ const LIMITS = {
   maxOutputs: 10,
   maxOutputBytes: 1024,
 };
-const OK: WorkerOutcome = { ended: { exited: 0 }, tail: "" };
+const OK: WorkerOutcome = { ended: { exited: 0 }, tail: '' };
 
 async function host(
   answer: (request: {
@@ -30,15 +30,15 @@ async function host(
         outputs: { name: string; body: Buffer }[];
         raw?: Buffer;
       }
-    | "silent",
+    | 'silent',
 ) {
-  const dir = mkdtempSync(join(tmpdir(), "casting-host-"));
-  const path = join(dir, "worker.sock");
+  const dir = mkdtempSync(join(tmpdir(), 'casting-host-'));
+  const path = join(dir, 'worker.sock');
   const sockets: Socket[] = [];
   const server: Server = createServer((socket) => {
     sockets.push(socket);
     let buffer = Buffer.alloc(0);
-    socket.on("data", (chunk) => {
+    socket.on('data', (chunk) => {
       buffer = Buffer.concat([buffer, chunk]);
       if (buffer.length < 4) return;
       const headerLength = buffer.readUInt32BE(0);
@@ -56,7 +56,7 @@ async function host(
         return body;
       });
       const reply = answer({ ...header, bodies });
-      if (reply === "silent") return;
+      if (reply === 'silent') return;
       const head = Buffer.from(
         JSON.stringify({
           outcome: reply.outcome,
@@ -80,8 +80,8 @@ async function host(
   };
 }
 
-describe("WorkerHostClient", () => {
-  it("sends the file with the deadline and returns result.json and the part files", async () => {
+describe('WorkerHostClient', () => {
+  it('sends the file with the deadline and returns result.json and the part files', async () => {
     let seen: { deadline_ms: number; names: string[]; body: string } | null = null;
     const h = await host((request) => {
       seen = {
@@ -92,22 +92,22 @@ describe("WorkerHostClient", () => {
       return {
         outcome: OK,
         outputs: [
-          { name: "result.json", body: Buffer.from('{"a":1}') },
-          { name: "parts/p1.glb", body: Buffer.from("glb") },
+          { name: 'result.json', body: Buffer.from('{"a":1}') },
+          { name: 'parts/p1.glb', body: Buffer.from('glb') },
         ],
       };
     });
     try {
       const out = await new WorkerHostClient(h.path, LIMITS).run([
-        { name: "part.step", bytes: Buffer.from("STEP DATA") },
+        { name: 'part.step', bytes: Buffer.from('STEP DATA') },
       ]);
       expect(seen).toEqual({
         deadline_ms: 2000,
-        names: ["part.step"],
-        body: "STEP DATA",
+        names: ['part.step'],
+        body: 'STEP DATA',
       });
       expect(out.result?.toString()).toBe('{"a":1}');
-      expect(out.parts.get("p1.glb")?.toString()).toBe("glb");
+      expect(out.parts.get('p1.glb')?.toString()).toBe('glb');
     } finally {
       h.close();
     }
@@ -115,17 +115,17 @@ describe("WorkerHostClient", () => {
 
   it("treats an unreadable STEP file as the file's fault, and a crash as retryable", async () => {
     for (const [ended, code, permanent] of [
-      [{ exited: 2 }, "unreadable_step", true],
-      [{ exited: 3 }, "no_solids", true],
-      [{ exited: 4 }, "deadline_exceeded", false],
-      ["signalled", "worker_killed", false],
-      ["overran", "deadline_exceeded", false],
+      [{ exited: 2 }, 'unreadable_step', true],
+      [{ exited: 3 }, 'no_solids', true],
+      [{ exited: 4 }, 'deadline_exceeded', false],
+      ['signalled', 'worker_killed', false],
+      ['overran', 'deadline_exceeded', false],
     ] as const) {
-      const h = await host(() => ({ outcome: { ended, tail: "boom" }, outputs: [] }));
+      const h = await host(() => ({ outcome: { ended, tail: 'boom' }, outputs: [] }));
       try {
         await expect(
           new WorkerHostClient(h.path, LIMITS).run([
-            { name: "part.step", bytes: Buffer.from("x") },
+            { name: 'part.step', bytes: Buffer.from('x') },
           ]),
         ).rejects.toMatchObject({ code, permanent });
       } finally {
@@ -134,35 +134,35 @@ describe("WorkerHostClient", () => {
     }
   });
 
-  it("refuses an answer outside its contract: a name that leaves its folder, too many files, too many bytes", async () => {
+  it('refuses an answer outside its contract: a name that leaves its folder, too many files, too many bytes', async () => {
     for (const outputs of [
-      [{ name: "parts/../evil", body: Buffer.from("x") }],
-      [{ name: "/etc/passwd", body: Buffer.from("x") }],
+      [{ name: 'parts/../evil', body: Buffer.from('x') }],
+      [{ name: '/etc/passwd', body: Buffer.from('x') }],
       [
-        { name: "result.json", body: Buffer.from("x") },
-        { name: "result.json", body: Buffer.from("y") },
+        { name: 'result.json', body: Buffer.from('x') },
+        { name: 'result.json', body: Buffer.from('y') },
       ],
-      [{ name: "result.json", body: Buffer.alloc(2000) }],
+      [{ name: 'result.json', body: Buffer.alloc(2000) }],
       Array.from({ length: 11 }, (_, i) => ({
         name: `parts/${i}`,
-        body: Buffer.from("x"),
+        body: Buffer.from('x'),
       })),
     ]) {
       const h = await host(() => ({ outcome: OK, outputs }));
       try {
         await expect(
           new WorkerHostClient(h.path, LIMITS).run([
-            { name: "part.step", bytes: Buffer.from("x") },
+            { name: 'part.step', bytes: Buffer.from('x') },
           ]),
-        ).rejects.toMatchObject({ code: "host_protocol", permanent: false });
+        ).rejects.toMatchObject({ code: 'host_protocol', permanent: false });
       } finally {
         h.close();
       }
     }
   });
 
-  it("gives up on a host that does not answer, and reports one that is not there, both as retryable", async () => {
-    const silent = await host(() => "silent");
+  it('gives up on a host that does not answer, and reports one that is not there, both as retryable', async () => {
+    const silent = await host(() => 'silent');
     try {
       const started = Date.now();
       await expect(
@@ -170,45 +170,45 @@ describe("WorkerHostClient", () => {
           ...LIMITS,
           deadlineMs: 100,
           answerMarginMs: 100,
-        }).run([{ name: "part.step", bytes: Buffer.from("x") }]),
-      ).rejects.toMatchObject({ code: "host_timeout", permanent: false });
+        }).run([{ name: 'part.step', bytes: Buffer.from('x') }]),
+      ).rejects.toMatchObject({ code: 'host_timeout', permanent: false });
       expect(Date.now() - started).toBeLessThan(1500);
     } finally {
       silent.close();
     }
     await expect(
-      new WorkerHostClient(join(tmpdir(), "no-such-casting-host.sock"), LIMITS).run([
-        { name: "part.step", bytes: Buffer.from("x") },
+      new WorkerHostClient(join(tmpdir(), 'no-such-casting-host.sock'), LIMITS).run([
+        { name: 'part.step', bytes: Buffer.from('x') },
       ]),
-    ).rejects.toMatchObject({ code: "host_unreachable", permanent: false });
+    ).rejects.toMatchObject({ code: 'host_unreachable', permanent: false });
   });
 });
 
-describe("classifyOutcome and isOutputName", () => {
-  it("passes a clean exit", () => {
+describe('classifyOutcome and isOutputName', () => {
+  it('passes a clean exit', () => {
     expect(() => classifyOutcome(OK)).not.toThrow();
   });
-  it("cleans the tail of a failure into one short line", () => {
+  it('cleans the tail of a failure into one short line', () => {
     expect.assertions(2);
     try {
-      classifyOutcome({ ended: { exited: 2 }, tail: "line one\n\n  line two" });
+      classifyOutcome({ ended: { exited: 2 }, tail: 'line one\n\n  line two' });
     } catch (error) {
       expect(error).toBeInstanceOf(WorkerRunError);
-      expect((error as Error).message).toContain("line one line two");
+      expect((error as Error).message).toContain('line one line two');
     }
   });
-  it("allows result.json and parts/<plain name> only", () => {
-    expect(isOutputName("result.json")).toBe(true);
-    expect(isOutputName("parts/a.glb")).toBe(true);
+  it('allows result.json and parts/<plain name> only', () => {
+    expect(isOutputName('result.json')).toBe(true);
+    expect(isOutputName('parts/a.glb')).toBe(true);
     for (const bad of [
-      "",
-      "parts/",
-      "parts/a/b",
-      "parts/..",
-      "parts/.",
-      "../result.json",
-      "other.json",
-      "parts/a\0",
+      '',
+      'parts/',
+      'parts/a/b',
+      'parts/..',
+      'parts/.',
+      '../result.json',
+      'other.json',
+      'parts/a\0',
     ])
       expect(isOutputName(bad)).toBe(false);
   });

@@ -1,15 +1,20 @@
-import { apiClient } from "./client";
+import { apiClient } from './client';
 
 export interface SandSnapshot {
   id: string;
   label: string;
   createdBy: string;
   createdAt: string;
-  status: "submitted" | "approved" | "rejected";
+  status: 'submitted' | 'approved' | 'rejected';
   reviewedBy: string | null;
   reviewedAt: string | null;
   reviewNote: string | null;
-  figures: { pieceCost: number | null; materialCost: number | null; mouldingMachine: string | null; cavities: number | null };
+  figures: {
+    pieceCost: number | null;
+    materialCost: number | null;
+    mouldingMachine: string | null;
+    cavities: number | null;
+  };
   context: {
     location: string;
     batchSize: number | null;
@@ -27,14 +32,25 @@ export const sandSnapshotsApi = {
   },
   create(
     bomItemId: string,
-    body: { label: string; location: string; batchSize?: number; productionLifeYears?: number },
+    body: {
+      label: string;
+      location: string;
+      batchSize?: number;
+      productionLifeYears?: number;
+    },
   ): Promise<{ snapshot: SandSnapshot }> {
-    return apiClient.post(`/bom-items/${encodeURIComponent(bomItemId)}/sand-snapshots`, body);
+    return apiClient.post(
+      `/bom-items/${encodeURIComponent(bomItemId)}/sand-snapshots`,
+      body,
+    );
   },
   review(
     snapshotId: string,
-    body: { decision: "approved" | "rejected"; note: string },
+    body: { decision: 'approved' | 'rejected'; note: string },
   ): Promise<{ snapshot: SandSnapshot }> {
-    return apiClient.post(`/sand-snapshots/${encodeURIComponent(snapshotId)}/review`, body);
+    return apiClient.post(
+      `/sand-snapshots/${encodeURIComponent(snapshotId)}/review`,
+      body,
+    );
   },
 };

@@ -11,11 +11,18 @@ export interface MoldabilityMaterial {
   materialType?: string | null;
 }
 
-export type MoldabilityKind = 'metal' | 'additive_feedstock' | 'casting_resin' | 'not_molding_feedstock' | 'no_injection_data';
+export type MoldabilityKind =
+  | 'metal'
+  | 'additive_feedstock'
+  | 'casting_resin'
+  | 'not_molding_feedstock'
+  | 'no_injection_data';
 
-const METAL_TYPE = /\b(alumin(i)?um|steel|iron|copper|brass|bronze|magnesium|zinc|titanium|inconel|nickel|cobalt|lead|tin|tungsten|manganese|super alloys?)\b/i;
+const METAL_TYPE =
+  /\b(alumin(i)?um|steel|iron|copper|brass|bronze|magnesium|zinc|titanium|inconel|nickel|cobalt|lead|tin|tungsten|manganese|super alloys?)\b/i;
 
-export const isMetalType = (materialType: string | null | undefined): boolean => METAL_TYPE.test(materialType ?? '');
+export const isMetalType = (materialType: string | null | undefined): boolean =>
+  METAL_TYPE.test(materialType ?? '');
 
 export interface MoldabilityGap {
   kind: MoldabilityKind;
@@ -25,9 +32,17 @@ export interface MoldabilityGap {
 
 const ADDITIVE_FORM_WORDS = ['resin', 'powder', 'wax'] as const;
 
-const ADDITIVE_FORM = new RegExp(`\\((?:SLA|SLS|DLP|MJP|PolyJet|FDM|FFF)\\)|photopolymer|${ADDITIVE_FORM_WORDS.join('|')}`, 'i');
+const ADDITIVE_FORM = new RegExp(
+  `\\((?:SLA|SLS|DLP|MJP|PolyJet|FDM|FFF)\\)|photopolymer|${ADDITIVE_FORM_WORDS.join('|')}`,
+  'i',
+);
 
-export const MOLDING_FEEDSTOCK_WORDS = ['granule', 'pellet', 'compound', 'prepreg'] as const;
+export const MOLDING_FEEDSTOCK_WORDS = [
+  'granule',
+  'pellet',
+  'compound',
+  'prepreg',
+] as const;
 
 export const CASTING_RESIN_FORM = 'vacuum casting';
 
@@ -39,8 +54,13 @@ export function castingResinFilter(): string {
   return `stock_form.ilike.*${CASTING_RESIN_FORM}*`;
 }
 
-export function isAdditiveFeedstock(stockForm: string | null, matlState: string | null): boolean {
-  return ADDITIVE_FORM.test(stockForm ?? '') || /photopolymer|powder/i.test(matlState ?? '');
+export function isAdditiveFeedstock(
+  stockForm: string | null,
+  matlState: string | null,
+): boolean {
+  return (
+    ADDITIVE_FORM.test(stockForm ?? '') || /photopolymer|powder/i.test(matlState ?? '')
+  );
 }
 
 function isMoldingFeedstockForm(stockForm: string | null): boolean {
@@ -54,11 +74,15 @@ export function missingInjectionData(m: MoldabilityMaterial): string[] {
   if (m.flowLengthRatio == null) missing.push('flow length ratio');
   if (!(m.meltingTempC != null && m.meltingTempC > 0)) missing.push('melt temperature');
   if (!(m.moldTempC != null && m.moldTempC > 0)) missing.push('mold temperature');
-  if (!(m.densityOfMeltKgM3 != null && m.densityOfMeltKgM3 > 0)) missing.push('melt density');
+  if (!(m.densityOfMeltKgM3 != null && m.densityOfMeltKgM3 > 0))
+    missing.push('melt density');
   return missing;
 }
 
-export function injectionMoldabilityGap(m: MoldabilityMaterial, isLsr = false): MoldabilityGap | null {
+export function injectionMoldabilityGap(
+  m: MoldabilityMaterial,
+  isLsr = false,
+): MoldabilityGap | null {
   const label = m.grade ? `"${m.grade}"` : 'This material';
   if (isMetalType(m.materialType)) {
     return {
@@ -67,7 +91,9 @@ export function injectionMoldabilityGap(m: MoldabilityMaterial, isLsr = false): 
       missing: [],
     };
   }
-  const form = [m.stockForm, m.matlState].filter((s): s is string => !!s && s.trim() !== '').join(', ');
+  const form = [m.stockForm, m.matlState]
+    .filter((s): s is string => !!s && s.trim() !== '')
+    .join(', ');
   if (isAdditiveFeedstock(m.stockForm, m.matlState)) {
     return {
       kind: 'additive_feedstock',
@@ -101,7 +127,9 @@ export function injectionMoldabilityGap(m: MoldabilityMaterial, isLsr = false): 
 
 export function moldingFeedstockFilter(): string {
   const words = MOLDING_FEEDSTOCK_WORDS.map((w) => `stock_form.ilike.*${w}*`);
-  const notAdditive = ADDITIVE_FORM_WORDS.map((w) => `stock_form.not.ilike.*${w}*`).join(',');
+  const notAdditive = ADDITIVE_FORM_WORDS.map((w) => `stock_form.not.ilike.*${w}*`).join(
+    ',',
+  );
   return `stock_form.is.null,and(or(${words.join(',')}),${notAdditive})`;
 }
 
@@ -109,4 +137,8 @@ export function moldingCostableFilter(): string {
   return 'im_injection_pressure_max_mpa.not.is.null,cure_time_min.not.is.null';
 }
 
-export const MOLDING_PROCESS_GROUPS: ReadonlySet<string> = new Set(['Plastic Molding', 'Assembly Molding', 'Assembly Plastic Molding']);
+export const MOLDING_PROCESS_GROUPS: ReadonlySet<string> = new Set([
+  'Plastic Molding',
+  'Assembly Molding',
+  'Assembly Plastic Molding',
+]);

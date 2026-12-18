@@ -16,6 +16,15 @@ export class SafeHtml {
 
 export function html(strings: TemplateStringsArray, ...values: unknown[]): SafeHtml {
   const part = (v: unknown): string =>
-    v instanceof SafeHtml ? v.value : Array.isArray(v) ? v.map(part).join('') : escapeHtml(v);
-  return new SafeHtml(strings.reduce((out, s, i) => out + s + (i < values.length ? part(values[i]) : ''), ''));
+    v instanceof SafeHtml
+      ? v.value
+      : Array.isArray(v)
+        ? v.map(part).join('')
+        : escapeHtml(v);
+  return new SafeHtml(
+    strings.reduce(
+      (out, s, i) => out + s + (i < values.length ? part(values[i]) : ''),
+      '',
+    ),
+  );
 }

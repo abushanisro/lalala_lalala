@@ -33,9 +33,7 @@ import { OrgRole } from '../../../common/authz/authz-policy';
 @Controller('raw-material-costs')
 @UseGuards(RequestAuthGuard)
 export class RawMaterialCostController {
-  constructor(
-    private readonly rawMaterialCostService: RawMaterialCostService,
-  ) {}
+  constructor(private readonly rawMaterialCostService: RawMaterialCostService) {}
 
   @OrgRole('viewer')
   @Get()
@@ -100,5 +98,4 @@ export class RawMaterialCostController {
   ): Promise<void> {
     await this.rawMaterialCostService.remove(id, userId, accessToken);
   }
-
 }

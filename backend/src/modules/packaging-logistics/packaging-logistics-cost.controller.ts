@@ -45,7 +45,7 @@ export class PackagingLogisticsCostController {
     description: 'Returns paginated list of packaging/logistics costs',
     type: PackagingLogisticsCostListResponseDto,
   })
-async findAll(
+  async findAll(
     @Query() query: QueryPackagingLogisticsCostsDto,
     @CurrentUser('id') userId: string,
     @AccessToken() accessToken: string,
@@ -95,7 +95,12 @@ async findAll(
     @AccessToken() accessToken: string | undefined,
     @CurrentOrganization() organizationId: string,
   ): Promise<PackagingLogisticsCostResponseDto> {
-    return this.packagingLogisticsCostService.create(dto, userId, accessToken, organizationId);
+    return this.packagingLogisticsCostService.create(
+      dto,
+      userId,
+      accessToken,
+      organizationId,
+    );
   }
 
   @Put(':id')
@@ -118,7 +123,10 @@ async findAll(
   @Delete(':id')
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiOperation({ summary: 'Delete packaging/logistics cost' })
-  @ApiResponse({ status: 200, description: 'Packaging/logistics cost deleted successfully' })
+  @ApiResponse({
+    status: 200,
+    description: 'Packaging/logistics cost deleted successfully',
+  })
   @ApiResponse({ status: 404, description: 'Packaging/logistics cost not found' })
   async delete(
     @Param('id') id: string,
@@ -127,5 +135,4 @@ async findAll(
   ): Promise<{ message: string }> {
     return this.packagingLogisticsCostService.delete(id, userId, accessToken);
   }
-
 }

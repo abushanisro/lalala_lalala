@@ -19,14 +19,20 @@ export const calculatorKeys = {
   list: (query?: CalculatorQuery) => [...calculatorKeys.lists(), query] as const,
   details: () => [...calculatorKeys.all, 'detail'] as const,
   detail: (id: string) => [...calculatorKeys.details(), id] as const,
-  fields: (calculatorId: string) => [...calculatorKeys.detail(calculatorId), 'fields'] as const,
-  formulas: (calculatorId: string) => [...calculatorKeys.detail(calculatorId), 'formulas'] as const,
+  fields: (calculatorId: string) =>
+    [...calculatorKeys.detail(calculatorId), 'fields'] as const,
+  formulas: (calculatorId: string) =>
+    [...calculatorKeys.detail(calculatorId), 'formulas'] as const,
   executions: () => [...calculatorKeys.all, 'executions'] as const,
-  executionList: (query?: ExecutionQuery) => [...calculatorKeys.executions(), query] as const,
+  executionList: (query?: ExecutionQuery) =>
+    [...calculatorKeys.executions(), query] as const,
   execution: (id: string) => [...calculatorKeys.executions(), id] as const,
 };
 
-export const PROCESS_DIALOG_CALCULATOR_QUERY: CalculatorQuery = { limit: 100, summary: true };
+export const PROCESS_DIALOG_CALCULATOR_QUERY: CalculatorQuery = {
+  limit: 100,
+  summary: true,
+};
 
 export function useCalculators(query?: CalculatorQuery, options?: { enabled?: boolean }) {
   const { user, loading: authLoading } = useAuth();
@@ -89,23 +95,17 @@ export function useUpdateCalculator() {
     mutationFn: ({ id, data }: { id: string; data: UpdateCalculatorData }) =>
       calculatorsApi.update(id, data),
     onSuccess: (updatedCalculator, variables) => {
-      queryClient.setQueriesData(
-        { queryKey: calculatorKeys.lists() },
-        (oldData: any) => {
-          if (!oldData) return oldData;
-          return {
-            ...oldData,
-            calculators: oldData.calculators.map((calc: any) =>
-              calc.id === variables.id ? updatedCalculator : calc
-            ),
-          };
-        }
-      );
+      queryClient.setQueriesData({ queryKey: calculatorKeys.lists() }, (oldData: any) => {
+        if (!oldData) return oldData;
+        return {
+          ...oldData,
+          calculators: oldData.calculators.map((calc: any) =>
+            calc.id === variables.id ? updatedCalculator : calc,
+          ),
+        };
+      });
 
-      queryClient.setQueryData(
-        calculatorKeys.detail(variables.id),
-        updatedCalculator
-      );
+      queryClient.setQueryData(calculatorKeys.detail(variables.id), updatedCalculator);
 
       toast.success('Calculator updated successfully');
     },
@@ -115,7 +115,9 @@ export function useUpdateCalculator() {
       } else if (error.status === 404) {
         toast.error('This calculator no longer exists. It may have been deleted.');
       } else if (error.status === 409) {
-        toast.error('Another user is editing this calculator. Please refresh and try again.');
+        toast.error(
+          'Another user is editing this calculator. Please refresh and try again.',
+        );
       } else if (error.status === 403) {
         toast.error('You do not have permission to edit this calculator.');
       } else {
@@ -138,7 +140,9 @@ export function useDeleteCalculator() {
       if (error.status === 404) {
         toast.error('This calculator has already been deleted.');
       } else if (error.status === 409) {
-        toast.error('Cannot delete calculator because it is being used in active calculations.');
+        toast.error(
+          'Cannot delete calculator because it is being used in active calculations.',
+        );
       } else if (error.status === 403) {
         toast.error('You do not have permission to delete this calculator.');
       } else {
@@ -154,32 +158,47 @@ export function useCreateField() {
   return useMutation({
     mutationFn: (data: CreateFieldData) => calculatorsApi.createField(data),
     onMutate: async (newFieldData) => {
-      await queryClient.cancelQueries({ queryKey: calculatorKeys.detail(newFieldData.calculatorId!) });
+      await queryClient.cancelQueries({
+        queryKey: calculatorKeys.detail(newFieldData.calculatorId!),
+      });
 
-      const previousCalculator = queryClient.getQueryData<any>(calculatorKeys.detail(newFieldData.calculatorId!));
+      const previousCalculator = queryClient.getQueryData<any>(
+        calculatorKeys.detail(newFieldData.calculatorId!),
+      );
 
       if (previousCalculator) {
         queryClient.setQueryData(calculatorKeys.detail(newFieldData.calculatorId!), {
           ...previousCalculator,
-          fields: [...(previousCalculator.fields || []), { ...newFieldData, id: 'optimistic' }],
+          fields: [
+            ...(previousCalculator.fields || []),
+            { ...newFieldData, id: 'optimistic' },
+          ],
         });
       }
 
       return { previousCalculator };
     },
     onSuccess: (savedField, variables) => {
-      queryClient.setQueryData(calculatorKeys.detail(variables.calculatorId!), (old: any) => {
-        if (!old) return old;
-        return {
-          ...old,
-          fields: (old.fields || []).map((f: any) => f.id === 'optimistic' ? savedField : f)
-        };
-      });
+      queryClient.setQueryData(
+        calculatorKeys.detail(variables.calculatorId!),
+        (old: any) => {
+          if (!old) return old;
+          return {
+            ...old,
+            fields: (old.fields || []).map((f: any) =>
+              f.id === 'optimistic' ? savedField : f,
+            ),
+          };
+        },
+      );
       toast.success('Field added successfully');
     },
     onError: (error: ApiError, variables, context) => {
       if (context?.previousCalculator) {
-        queryClient.setQueryData(calculatorKeys.detail(variables.calculatorId!), context.previousCalculator);
+        queryClient.setQueryData(
+          calculatorKeys.detail(variables.calculatorId!),
+          context.previousCalculator,
+        );
       }
       if (error.status === 400) {
         toast.error('Please check all field details are filled out correctly.');
@@ -197,7 +216,9 @@ export function useCreateField() {
     },
     onSettled: (_, __, variables) => {
       if (variables.calculatorId) {
-        queryClient.invalidateQueries({ queryKey: calculatorKeys.detail(variables.calculatorId!) });
+        queryClient.invalidateQueries({
+          queryKey: calculatorKeys.detail(variables.calculatorId!),
+        });
       }
     },
   });
@@ -207,17 +228,26 @@ export function useUpdateField() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: ({ calculatorId, fieldId, data }: { calculatorId: string; fieldId: string; data: UpdateFieldData }) =>
-      calculatorsApi.updateField(calculatorId, fieldId, data),
+    mutationFn: ({
+      calculatorId,
+      fieldId,
+      data,
+    }: {
+      calculatorId: string;
+      fieldId: string;
+      data: UpdateFieldData;
+    }) => calculatorsApi.updateField(calculatorId, fieldId, data),
     onMutate: async ({ calculatorId, fieldId, data }) => {
       await queryClient.cancelQueries({ queryKey: calculatorKeys.detail(calculatorId) });
-      const previousCalculator = queryClient.getQueryData<any>(calculatorKeys.detail(calculatorId));
+      const previousCalculator = queryClient.getQueryData<any>(
+        calculatorKeys.detail(calculatorId),
+      );
 
       if (previousCalculator) {
         queryClient.setQueryData(calculatorKeys.detail(calculatorId), {
           ...previousCalculator,
           fields: (previousCalculator.fields || []).map((f: any) =>
-            f.id === fieldId ? { ...f, ...data } : f
+            f.id === fieldId ? { ...f, ...data } : f,
           ),
         });
       }
@@ -225,18 +255,26 @@ export function useUpdateField() {
       return { previousCalculator };
     },
     onSuccess: (updatedField, variables) => {
-      queryClient.setQueryData(calculatorKeys.detail(variables.calculatorId), (old: any) => {
-        if (!old) return old;
-        return {
-          ...old,
-          fields: (old.fields || []).map((f: any) => f.id === variables.fieldId ? updatedField : f)
-        };
-      });
+      queryClient.setQueryData(
+        calculatorKeys.detail(variables.calculatorId),
+        (old: any) => {
+          if (!old) return old;
+          return {
+            ...old,
+            fields: (old.fields || []).map((f: any) =>
+              f.id === variables.fieldId ? updatedField : f,
+            ),
+          };
+        },
+      );
       toast.success('Field updated successfully');
     },
     onError: (error: ApiError, variables, context) => {
       if (context?.previousCalculator) {
-        queryClient.setQueryData(calculatorKeys.detail(variables.calculatorId), context.previousCalculator);
+        queryClient.setQueryData(
+          calculatorKeys.detail(variables.calculatorId),
+          context.previousCalculator,
+        );
       }
       if (error.status === 400) {
         toast.error('Please check that all field information is valid.');
@@ -253,7 +291,9 @@ export function useUpdateField() {
       }
     },
     onSettled: (_, __, variables) => {
-      queryClient.invalidateQueries({ queryKey: calculatorKeys.detail(variables.calculatorId) });
+      queryClient.invalidateQueries({
+        queryKey: calculatorKeys.detail(variables.calculatorId),
+      });
     },
   });
 }
@@ -266,7 +306,9 @@ export function useDeleteField() {
       calculatorsApi.deleteField(calculatorId, fieldId),
     onMutate: async ({ calculatorId, fieldId }) => {
       await queryClient.cancelQueries({ queryKey: calculatorKeys.detail(calculatorId) });
-      const previousCalculator = queryClient.getQueryData<any>(calculatorKeys.detail(calculatorId));
+      const previousCalculator = queryClient.getQueryData<any>(
+        calculatorKeys.detail(calculatorId),
+      );
 
       if (previousCalculator) {
         queryClient.setQueryData(calculatorKeys.detail(calculatorId), {
@@ -282,7 +324,10 @@ export function useDeleteField() {
     },
     onError: (error: ApiError, variables, context) => {
       if (context?.previousCalculator) {
-        queryClient.setQueryData(calculatorKeys.detail(variables.calculatorId!), context.previousCalculator);
+        queryClient.setQueryData(
+          calculatorKeys.detail(variables.calculatorId!),
+          context.previousCalculator,
+        );
       }
       if (error.status === 404) {
         toast.error('This field has already been deleted.');
@@ -295,7 +340,9 @@ export function useDeleteField() {
       }
     },
     onSettled: (_, __, variables) => {
-      queryClient.invalidateQueries({ queryKey: calculatorKeys.detail(variables.calculatorId!) });
+      queryClient.invalidateQueries({
+        queryKey: calculatorKeys.detail(variables.calculatorId!),
+      });
     },
   });
 }

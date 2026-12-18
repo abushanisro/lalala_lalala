@@ -58,7 +58,8 @@ export class TokenBucket {
 
     if (elapsed > this.config.refillInterval) {
       const tokensToAdd =
-        (elapsed / this.config.refillInterval) * (this.config.refillRate * this.config.refillInterval / 1000);
+        (elapsed / this.config.refillInterval) *
+        ((this.config.refillRate * this.config.refillInterval) / 1000);
       this.tokens = Math.min(this.config.capacity, this.tokens + tokensToAdd);
       this.lastRefill = now;
     }
@@ -331,5 +332,3 @@ export function createRateLimitMiddleware(
     },
   };
 }
-
-

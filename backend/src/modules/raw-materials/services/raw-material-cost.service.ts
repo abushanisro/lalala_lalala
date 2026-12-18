@@ -1,4 +1,9 @@
-import { Injectable, NotFoundException, InternalServerErrorException, BadRequestException } from '@nestjs/common';
+import {
+  Injectable,
+  NotFoundException,
+  InternalServerErrorException,
+  BadRequestException,
+} from '@nestjs/common';
 import { Logger } from '../../../common/logger/logger.service';
 import { DatabaseService } from '../../../common/database/database.service';
 import { ExchangeRateService } from '../../../common/exchange-rate/exchange-rate.service';
@@ -16,7 +21,11 @@ import {
   RawMaterialCostCalculationEngine,
   RawMaterialCostInput,
 } from '../engines/raw-material-cost-calculation.engine';
-import { escapeLikePattern, orIlikeContains, quoteFilterValue } from '../../../common/db/postgrest-filter';
+import {
+  escapeLikePattern,
+  orIlikeContains,
+  quoteFilterValue,
+} from '../../../common/db/postgrest-filter';
 
 @Injectable()
 export class RawMaterialCostService {
@@ -55,7 +64,7 @@ export class RawMaterialCostService {
 
     if (query.search) {
       queryBuilder = queryBuilder.or(
-        orIlikeContains(['material_name', 'cost_name'], query.search)
+        orIlikeContains(['material_name', 'cost_name'], query.search),
       );
     }
 
@@ -78,14 +87,23 @@ export class RawMaterialCostService {
     const { data, error, count } = await queryBuilder;
 
     if (error) {
-      this.logger.error(`Error fetching raw material costs: ${error.message}`, 'RawMaterialCostService');
-      throw new InternalServerErrorException(`Failed to fetch raw material costs: ${error.message}`);
+      this.logger.error(
+        `Error fetching raw material costs: ${error.message}`,
+        'RawMaterialCostService',
+      );
+      throw new InternalServerErrorException(
+        `Failed to fetch raw material costs: ${error.message}`,
+      );
     }
 
     const rows = data || [];
-    const missingIds = [...new Set(
-      rows.filter(r => !r.material_name && r.material_id).map(r => String(r.material_id))
-    )];
+    const missingIds = [
+      ...new Set(
+        rows
+          .filter((r) => !r.material_name && r.material_id)
+          .map((r) => String(r.material_id)),
+      ),
+    ];
     const materialMap = new Map<string, string>();
     if (missingIds.length > 0) {
       const { data: mats } = await this.databaseService
@@ -93,12 +111,12 @@ export class RawMaterialCostService {
         .from('raw_materials')
         .select('id, grade')
         .in('id', missingIds);
-      (mats || []).forEach(m => materialMap.set(String(m.id), m.grade));
+      (mats || []).forEach((m) => materialMap.set(String(m.id), m.grade));
     }
-    const enriched = rows.map(r =>
+    const enriched = rows.map((r) =>
       !r.material_name && r.material_id && materialMap.has(String(r.material_id))
         ? { ...r, material_name: materialMap.get(String(r.material_id)) }
-        : r
+        : r,
     );
 
     const records = enriched.map((row) => RawMaterialCostResponseDto.fromDatabase(row));
@@ -114,7 +132,11 @@ export class RawMaterialCostService {
     };
   }
 
-  async findOne(id: string, userId: string, accessToken: string): Promise<RawMaterialCostResponseDto> {
+  async findOne(
+    id: string,
+    userId: string,
+    accessToken: string,
+  ): Promise<RawMaterialCostResponseDto> {
     this.logger.log(`Fetching raw material cost: ${id}`, 'RawMaterialCostService');
 
     const { data, error } = await this.databaseService
@@ -159,14 +181,22 @@ export class RawMaterialCostService {
     let currencyProvenance = declareCostRecordCurrency({});
     if (resolvedUnitCost === 0 && createDto.materialName) {
       const lookup = await this.lookupMaterialPrice(
-        accessToken, createDto.materialName, createDto.country ?? '',
+        accessToken,
+        createDto.materialName,
+        createDto.country ?? '',
       );
       if (lookup.found && lookup.price > 0) {
-        const rates = await this.exchangeRateService.getSnapshot(accessToken, organizationId ?? null);
+        const rates = await this.exchangeRateService.getSnapshot(
+          accessToken,
+          organizationId ?? null,
+        );
         resolvedUnitCost = rates.toUsd(lookup.price, lookup.currency);
         currencyProvenance = declareCostRecordCurrency({
           declaredCurrency: 'USD',
-          convertedFrom: { fromCurrency: lookup.currency, rateToStored: rates.toUsd(1, lookup.currency) },
+          convertedFrom: {
+            fromCurrency: lookup.currency,
+            rateToStored: rates.toUsd(1, lookup.currency),
+          },
         });
       } else {
         resolvedUnitCost = lookup.price;
@@ -222,7 +252,9 @@ export class RawMaterialCostService {
       scrap: createDto.scrap,
       overhead: createDto.overhead,
       gross_usage_is_overridden: createDto.grossUsageIsOverridden ?? false,
-      gross_usage_override_reason: createDto.grossUsageIsOverridden ? (createDto.grossUsageOverrideReason ?? null) : null,
+      gross_usage_override_reason: createDto.grossUsageIsOverridden
+        ? (createDto.grossUsageOverrideReason ?? null)
+        : null,
 
       total_cost: calculationResult.totalCost,
       gross_material_cost: calculationResult.grossMaterialCost,
@@ -253,7 +285,10 @@ export class RawMaterialCostService {
       ...currencyProvenance,
     };
 
-    this.logger.log(`Inserting data: ${JSON.stringify(recordData, null, 2)}`, 'RawMaterialCostService');
+    this.logger.log(
+      `Inserting data: ${JSON.stringify(recordData, null, 2)}`,
+      'RawMaterialCostService',
+    );
 
     const { data, error } = await this.databaseService
       .getClient(accessToken)
@@ -263,8 +298,13 @@ export class RawMaterialCostService {
       .single();
 
     if (error || !data) {
-      this.logger.error(`Error creating raw material cost: ${error?.message}`, 'RawMaterialCostService');
-      throw new InternalServerErrorException(`Failed to create raw material cost: ${error?.message}`);
+      this.logger.error(
+        `Error creating raw material cost: ${error?.message}`,
+        'RawMaterialCostService',
+      );
+      throw new InternalServerErrorException(
+        `Failed to create raw material cost: ${error?.message}`,
+      );
     }
 
     return RawMaterialCostResponseDto.fromDatabase(data);
@@ -312,21 +352,31 @@ export class RawMaterialCostService {
 
     const updateData: any = {};
 
-    if (updateDto.materialCategoryId !== undefined) updateData.material_category_id = updateDto.materialCategoryId;
-    if (updateDto.materialTypeId !== undefined) updateData.material_type_id = updateDto.materialTypeId;
+    if (updateDto.materialCategoryId !== undefined)
+      updateData.material_category_id = updateDto.materialCategoryId;
+    if (updateDto.materialTypeId !== undefined)
+      updateData.material_type_id = updateDto.materialTypeId;
     if (updateDto.materialId !== undefined) updateData.material_id = updateDto.materialId;
-    if (updateDto.materialName !== undefined) updateData.material_name = updateDto.materialName;
-    if (updateDto.materialCategory !== undefined) updateData.material_category = updateDto.materialCategory;
-    if (updateDto.materialType !== undefined) updateData.material_type = updateDto.materialType;
-    if (updateDto.materialGroup !== undefined) updateData.material_group = updateDto.materialGroup;
-    if (updateDto.materialDescription !== undefined) updateData.material_description = updateDto.materialDescription;
-    if (updateDto.stockLabel !== undefined) updateData.stock_label = updateDto.stockLabel || null;
+    if (updateDto.materialName !== undefined)
+      updateData.material_name = updateDto.materialName;
+    if (updateDto.materialCategory !== undefined)
+      updateData.material_category = updateDto.materialCategory;
+    if (updateDto.materialType !== undefined)
+      updateData.material_type = updateDto.materialType;
+    if (updateDto.materialGroup !== undefined)
+      updateData.material_group = updateDto.materialGroup;
+    if (updateDto.materialDescription !== undefined)
+      updateData.material_description = updateDto.materialDescription;
+    if (updateDto.stockLabel !== undefined)
+      updateData.stock_label = updateDto.stockLabel || null;
     if (updateDto.country !== undefined) updateData.country = updateDto.country;
     if (updateDto.quarter !== undefined) updateData.quarter = updateDto.quarter;
-    if (updateDto.materialCostId !== undefined) updateData.material_cost_id = updateDto.materialCostId;
+    if (updateDto.materialCostId !== undefined)
+      updateData.material_cost_id = updateDto.materialCostId;
     if (updateDto.costName !== undefined) updateData.cost_name = updateDto.costName;
     if (updateDto.unitCost !== undefined) updateData.unit_cost = updateDto.unitCost;
-    if (updateDto.reclaimRate !== undefined) updateData.reclaim_rate = updateDto.reclaimRate;
+    if (updateDto.reclaimRate !== undefined)
+      updateData.reclaim_rate = updateDto.reclaimRate;
     if (updateDto.uom !== undefined) updateData.uom = updateDto.uom;
     if (updateDto.grossUsage !== undefined) updateData.gross_usage = updateDto.grossUsage;
     if (updateDto.netUsage !== undefined) updateData.net_usage = updateDto.netUsage;
@@ -334,14 +384,19 @@ export class RawMaterialCostService {
     if (updateDto.overhead !== undefined) updateData.overhead = updateDto.overhead;
     if (updateDto.isActive !== undefined) updateData.is_active = updateDto.isActive;
     if (updateDto.notes !== undefined) updateData.notes = updateDto.notes;
-    if (declaredCurrency) Object.assign(updateData, declareCostRecordCurrency({ declaredCurrency }));
-    if (engineUnitCostUsd !== undefined) updateData.engine_unit_cost_usd = engineUnitCostUsd;
+    if (declaredCurrency)
+      Object.assign(updateData, declareCostRecordCurrency({ declaredCurrency }));
+    if (engineUnitCostUsd !== undefined)
+      updateData.engine_unit_cost_usd = engineUnitCostUsd;
     if (updateDto.grossUsageIsOverridden !== undefined) {
       updateData.gross_usage_is_overridden = updateDto.grossUsageIsOverridden;
-      updateData.gross_usage_override_reason = updateDto.grossUsageIsOverridden ? (updateDto.grossUsageOverrideReason ?? null) : null;
+      updateData.gross_usage_override_reason = updateDto.grossUsageIsOverridden
+        ? (updateDto.grossUsageOverrideReason ?? null)
+        : null;
     }
     if (updateDto.bomItemId !== undefined) updateData.bom_item_id = updateDto.bomItemId;
-    if (updateDto.processRouteId !== undefined) updateData.process_route_id = updateDto.processRouteId;
+    if (updateDto.processRouteId !== undefined)
+      updateData.process_route_id = updateDto.processRouteId;
     if (updateDto.projectId !== undefined) updateData.project_id = updateDto.projectId;
 
     updateData.total_cost = calculationResult.totalCost;
@@ -365,14 +420,21 @@ export class RawMaterialCostService {
       .single();
 
     if (error || !data) {
-      this.logger.error(`Error updating raw material cost: ${error?.message}`, 'RawMaterialCostService');
+      this.logger.error(
+        `Error updating raw material cost: ${error?.message}`,
+        'RawMaterialCostService',
+      );
       throw new NotFoundException(`Failed to update raw material cost with ID ${id}`);
     }
 
     return RawMaterialCostResponseDto.fromDatabase(data);
   }
 
-  async remove(id: string, userId: string, accessToken: string): Promise<{ message: string }> {
+  async remove(
+    id: string,
+    userId: string,
+    accessToken: string,
+  ): Promise<{ message: string }> {
     this.logger.log(`Deleting raw material cost: ${id}`, 'RawMaterialCostService');
 
     const { error } = await this.databaseService
@@ -382,8 +444,13 @@ export class RawMaterialCostService {
       .eq('id', id);
 
     if (error) {
-      this.logger.error(`Error deleting raw material cost: ${error.message}`, 'RawMaterialCostService');
-      throw new InternalServerErrorException(`Failed to delete raw material cost: ${error.message}`);
+      this.logger.error(
+        `Error deleting raw material cost: ${error.message}`,
+        'RawMaterialCostService',
+      );
+      throw new InternalServerErrorException(
+        `Failed to delete raw material cost: ${error.message}`,
+      );
     }
 
     return { message: 'Raw material cost deleted successfully' };
@@ -443,32 +510,56 @@ export class RawMaterialCostService {
   ): Promise<MaterialPriceLookup> {
     const g = materialName.trim();
     const local = priceColumnOf(country);
-    const columns = local && local !== 'cost_india' ? `${local}, cost_india, density` : 'cost_india, density';
+    const columns =
+      local && local !== 'cost_india'
+        ? `${local}, cost_india, density`
+        : 'cost_india, density';
     const client = this.databaseService.getClient(accessToken);
     const fail = (message: string): never => {
-      this.logger.error(`Material price lookup failed for "${materialName}" (${country}): ${message}`, 'RawMaterialCostService');
-      throw new InternalServerErrorException(`Failed to look up a price for "${materialName}": ${message}`);
+      this.logger.error(
+        `Material price lookup failed for "${materialName}" (${country}): ${message}`,
+        'RawMaterialCostService',
+      );
+      throw new InternalServerErrorException(
+        `Failed to look up a price for "${materialName}": ${message}`,
+      );
     };
 
-    const exact = await client.from('raw_materials').select(`name, grade, ${columns}`)
-      .or(`name.ilike.${quoteFilterValue(escapeLikePattern(g))},grade.ilike.${quoteFilterValue(escapeLikePattern(g))}`)
+    const exact = await client
+      .from('raw_materials')
+      .select(`name, grade, ${columns}`)
+      .or(
+        `name.ilike.${quoteFilterValue(escapeLikePattern(g))},grade.ilike.${quoteFilterValue(escapeLikePattern(g))}`,
+      )
       .not('density', 'is', null)
       .limit(20);
     if (exact.error) fail(exact.error.message);
-    const exactRows = orderExactNameFirst((exact.data ?? []) as unknown as Array<Record<string, unknown>>, g);
+    const exactRows = orderExactNameFirst(
+      (exact.data ?? []) as unknown as Array<Record<string, unknown>>,
+      g,
+    );
     if (exactRows.length > 0) return pickRegionalMaterialPrice(exactRows, country);
 
     const tokens = g.split(/[\s\-\/]+/).filter((t) => t.length >= 3);
-    let query = client.from('raw_materials').select(`name, grade, ${columns}`).not('density', 'is', null);
-    for (const t of tokens.length > 1 ? tokens : [g]) query = query.or(orIlikeContains(['name', 'grade'], t));
+    let query = client
+      .from('raw_materials')
+      .select(`name, grade, ${columns}`)
+      .not('density', 'is', null);
+    for (const t of tokens.length > 1 ? tokens : [g])
+      query = query.or(orIlikeContains(['name', 'grade'], t));
     const { data, error } = await query.limit(5);
     if (error) fail(error.message);
-    return pickRegionalMaterialPrice(orderExactNameFirst((data ?? []) as unknown as Array<Record<string, unknown>>, g), country);
+    return pickRegionalMaterialPrice(
+      orderExactNameFirst((data ?? []) as unknown as Array<Record<string, unknown>>, g),
+      country,
+    );
   }
 }
 
 function priceColumnOf(country: string): string | undefined {
-  return Object.hasOwn(LOCATION_INFO, country) ? LOCATION_INFO[country].materialCol : undefined;
+  return Object.hasOwn(LOCATION_INFO, country)
+    ? LOCATION_INFO[country].materialCol
+    : undefined;
 }
 
 export type MaterialPriceSource = 'local' | 'fallback_india' | 'none';
@@ -481,13 +572,20 @@ export interface MaterialPriceLookup {
   warning?: string;
 }
 
-export function orderExactNameFirst(rows: ReadonlyArray<Record<string, unknown>>, materialName: string): Array<Record<string, unknown>> {
+export function orderExactNameFirst(
+  rows: ReadonlyArray<Record<string, unknown>>,
+  materialName: string,
+): Array<Record<string, unknown>> {
   const want = materialName.trim().toLowerCase();
-  const isNamed = (r: Record<string, unknown>) => typeof r['name'] === 'string' && (r['name'] as string).trim().toLowerCase() === want;
+  const isNamed = (r: Record<string, unknown>) =>
+    typeof r['name'] === 'string' && (r['name'] as string).trim().toLowerCase() === want;
   return [...rows.filter(isNamed), ...rows.filter((r) => !isNamed(r))];
 }
 
-export function pickRegionalMaterialPrice(rows: Record<string, unknown>[], country: string): MaterialPriceLookup {
+export function pickRegionalMaterialPrice(
+  rows: Record<string, unknown>[],
+  country: string,
+): MaterialPriceLookup {
   const local = priceColumnOf(country);
   const currency = RAW_MATERIAL_PRICE_CURRENCY;
   const positive = (v: unknown): number | null => {
@@ -505,7 +603,9 @@ export function pickRegionalMaterialPrice(rows: Record<string, unknown>[], count
       const p = positive(row.cost_india);
       if (p === null) continue;
       const where = country || '(no location given)';
-      const why = local ? `has no ${where} price for this material` : `has no price column for location "${where}"`;
+      const why = local
+        ? `has no ${where} price for this material`
+        : `has no price column for location "${where}"`;
       return {
         price: p,
         found: true,

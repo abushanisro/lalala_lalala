@@ -1,10 +1,21 @@
-import { InMemorySpanExporter, SimpleSpanProcessor, TracerProvider, type ReadableSpan, type SpanProcessor } from '@opentelemetry/sdk-trace';
+import {
+  InMemorySpanExporter,
+  SimpleSpanProcessor,
+  TracerProvider,
+  type ReadableSpan,
+  type SpanProcessor,
+} from '@opentelemetry/sdk-trace';
 
-import { AllowListSpanProcessor, isAllowedSpanAttribute } from './allow-list-span-processor';
+import {
+  AllowListSpanProcessor,
+  isAllowedSpanAttribute,
+} from './allow-list-span-processor';
 
 function setup() {
   const exporter = new InMemorySpanExporter();
-  const provider = new TracerProvider({ spanProcessors: [new AllowListSpanProcessor(new SimpleSpanProcessor({ exporter }))] });
+  const provider = new TracerProvider({
+    spanProcessors: [new AllowListSpanProcessor(new SimpleSpanProcessor({ exporter }))],
+  });
   return { exporter, tracer: provider.getTracer('test') };
 }
 
@@ -33,9 +44,17 @@ describe('AllowListSpanProcessor: nothing outside the allow-list leaves the proc
 
     const [exported] = exporter.getFinishedSpans();
     expect(Object.keys(exported.attributes).sort()).toEqual(
-      ['emithran.operation', 'http.request.method', 'http.response.status_code', 'http.route', 'nestjs.controller'].sort(),
+      [
+        'emithran.operation',
+        'http.request.method',
+        'http.response.status_code',
+        'http.route',
+        'nestjs.controller',
+      ].sort(),
     );
-    expect(JSON.stringify(exported.attributes)).not.toMatch(/SECRET|ACME|bracket|user-123/);
+    expect(JSON.stringify(exported.attributes)).not.toMatch(
+      /SECRET|ACME|bracket|user-123/,
+    );
   });
 
   it('exports no free text in the span status message', () => {
@@ -51,7 +70,9 @@ describe('AllowListSpanProcessor: nothing outside the allow-list leaves the proc
   it('keeps only the exception class on error events: the message and stack can carry values', () => {
     const { exporter, tracer } = setup();
     const span = tracer.startSpan('failing');
-    span.recordException(new TypeError('constraint violated for customer ACME, file bracket.step'));
+    span.recordException(
+      new TypeError('constraint violated for customer ACME, file bracket.step'),
+    );
     span.end();
 
     const [exported] = exporter.getFinishedSpans();
@@ -68,7 +89,12 @@ describe('AllowListSpanProcessor: nothing outside the allow-list leaves the proc
 
   it('drops a span it cannot sanitise instead of exporting it unsanitised or throwing into the request', () => {
     const passedOn: ReadableSpan[] = [];
-    const next = { onStart: () => undefined, onEnd: (s: ReadableSpan) => passedOn.push(s), forceFlush: async () => undefined, shutdown: async () => undefined } as SpanProcessor;
+    const next = {
+      onStart: () => undefined,
+      onEnd: (s: ReadableSpan) => passedOn.push(s),
+      forceFlush: async () => undefined,
+      shutdown: async () => undefined,
+    } as SpanProcessor;
     const processor = new AllowListSpanProcessor(next);
     const broken = {
       name: 'broken',
@@ -86,7 +112,15 @@ describe('AllowListSpanProcessor: nothing outside the allow-list leaves the proc
     expect(isAllowedSpanAttribute('http.route')).toBe(true);
     expect(isAllowedSpanAttribute('emithran.anything')).toBe(true);
     expect(isAllowedSpanAttribute('nestjs.type')).toBe(true);
-    for (const key of ['url.full', 'http.url', 'http.target', 'db.statement', 'enduser.id', 'http.request.header.cookie', 'process.command_args']) {
+    for (const key of [
+      'url.full',
+      'http.url',
+      'http.target',
+      'db.statement',
+      'enduser.id',
+      'http.request.header.cookie',
+      'process.command_args',
+    ]) {
       expect(isAllowedSpanAttribute(key)).toBe(false);
     }
   });

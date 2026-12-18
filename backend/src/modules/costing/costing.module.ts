@@ -10,7 +10,13 @@ import { BOMItemsModule } from '../bom-items/bom-items.module';
 import { QuoteRatesModule } from '../../common/quote-rates/quote-rates.module';
 
 @Module({
-  imports: [DatabaseModule, LoggerModule, ExchangeRateModule, BOMItemsModule, QuoteRatesModule],
+  imports: [
+    DatabaseModule,
+    LoggerModule,
+    ExchangeRateModule,
+    BOMItemsModule,
+    QuoteRatesModule,
+  ],
   controllers: [CostAnalysisController],
   providers: [CostAggregationService, LocationComparisonService, ExcelReportService],
   exports: [CostAggregationService, LocationComparisonService, ExcelReportService],

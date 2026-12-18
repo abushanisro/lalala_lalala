@@ -3,10 +3,37 @@ import { resolve } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
-import { MACHINED_FAMILY_HINT, familyToProcessGroupLabel, isCostedProcessGroup, processGroupOptionLabel, processGroupToFamilyHint, routingFamilyOf } from '@/lib/features/process-group';
+import {
+  MACHINED_FAMILY_HINT,
+  familyToProcessGroupLabel,
+  isCostedProcessGroup,
+  processGroupOptionLabel,
+  processGroupToFamilyHint,
+  routingFamilyOf,
+} from '@/lib/features/process-group';
 
 describe('process groups with a cost model', () => {
-  it.each(['Sheet Metal', 'Machining', 'Plastic Molding', 'Die Casting', 'Sand Casting', 'Casting Investment', 'Sheet Metal - Hydroforming', 'Sheet Metal Roll Forming', 'Casting', 'Forging', 'Powder Metal', 'Additive Manufacturing', 'Bar and Tube Fabrication', 'Assembly', 'Assembly Molding', 'Part Assembly', 'PCB', 'Rapid Prototyping', 'Roto & Blow Molding'])('%s is costed', (group) => {
+  it.each([
+    'Sheet Metal',
+    'Machining',
+    'Plastic Molding',
+    'Die Casting',
+    'Sand Casting',
+    'Casting Investment',
+    'Sheet Metal - Hydroforming',
+    'Sheet Metal Roll Forming',
+    'Casting',
+    'Forging',
+    'Powder Metal',
+    'Additive Manufacturing',
+    'Bar and Tube Fabrication',
+    'Assembly',
+    'Assembly Molding',
+    'Part Assembly',
+    'PCB',
+    'Rapid Prototyping',
+    'Roto & Blow Molding',
+  ])('%s is costed', (group) => {
     expect(isCostedProcessGroup(group)).toBe(true);
     expect(processGroupOptionLabel(group)).toBe(group);
   });
@@ -53,14 +80,23 @@ describe('process groups with a cost model', () => {
 
   it('the hint is the one the backend sends on a later analysis (no drift between upload and analysis)', () => {
     const backend = readFileSync(
-      resolve(__dirname, '../../backend/src/modules/bom-items/costing/shared/core/part-family-process-group.ts'), 'utf-8',
+      resolve(
+        __dirname,
+        '../../backend/src/modules/bom-items/costing/shared/core/part-family-process-group.ts',
+      ),
+      'utf-8',
     );
-    expect(backend).toContain(`export const MACHINED_FAMILY_HINT = '${MACHINED_FAMILY_HINT}';`);
-    const engine = readFileSync(resolve(__dirname, '../../cad-engine/shared/part_family.py'), 'utf-8');
+    expect(backend).toContain(
+      `export const MACHINED_FAMILY_HINT = '${MACHINED_FAMILY_HINT}';`,
+    );
+    const engine = readFileSync(
+      resolve(__dirname, '../../cad-engine/shared/part_family.py'),
+      'utf-8',
+    );
     expect(engine).toContain(`MACHINED_HINT = "${MACHINED_FAMILY_HINT}"`);
   });
 
-  it('the Workflow Builder lists an assembly\'s or a weldment\'s routes by the family it is costed as, any other part\'s by its CAD family', () => {
+  it("the Workflow Builder lists an assembly's or a weldment's routes by the family it is costed as, any other part's by its CAD family", () => {
     expect(routingFamilyOf('milled', 'part_assembly')).toBe('part_assembly');
     expect(routingFamilyOf(null, 'assembly')).toBe('assembly');
     expect(routingFamilyOf('sheet_metal', 'pcb')).toBe('pcb');
@@ -69,10 +105,16 @@ describe('process groups with a cost model', () => {
     expect(routingFamilyOf(undefined, undefined)).toBeNull();
   });
 
-  it('a hydroformed part (analysed as sheet metal) lists its Process\'s complete routes, not the sheet-metal cut-then-form builder', () => {
-    expect(routingFamilyOf('sheet_metal', 'sheet_metal', 'Sheet Metal - Hydroforming')).toBe('hydroforming');
-    expect(routingFamilyOf('sheet_metal', 'sheet_metal', 'Sheet Metal Roll Forming')).toBe('roll_forming');
-    expect(routingFamilyOf('sheet_metal', 'sheet_metal', 'Sheet Metal')).toBe('sheet_metal');
+  it("a hydroformed part (analysed as sheet metal) lists its Process's complete routes, not the sheet-metal cut-then-form builder", () => {
+    expect(
+      routingFamilyOf('sheet_metal', 'sheet_metal', 'Sheet Metal - Hydroforming'),
+    ).toBe('hydroforming');
+    expect(
+      routingFamilyOf('sheet_metal', 'sheet_metal', 'Sheet Metal Roll Forming'),
+    ).toBe('roll_forming');
+    expect(routingFamilyOf('sheet_metal', 'sheet_metal', 'Sheet Metal')).toBe(
+      'sheet_metal',
+    );
     expect(routingFamilyOf('sheet_metal', 'sheet_metal', null)).toBe('sheet_metal');
   });
 });

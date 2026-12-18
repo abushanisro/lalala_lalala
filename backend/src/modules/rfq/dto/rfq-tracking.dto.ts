@@ -1,4 +1,13 @@
-import { IsString, IsUUID, IsArray, IsOptional, IsNumber, IsEnum, ValidateNested, Min } from 'class-validator';
+import {
+  IsString,
+  IsUUID,
+  IsArray,
+  IsOptional,
+  IsNumber,
+  IsEnum,
+  ValidateNested,
+  Min,
+} from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 
@@ -77,18 +86,18 @@ export class CreateRfqTrackingDto {
   @IsString()
   rfqNumber: string;
 
-  @ApiProperty({ 
+  @ApiProperty({
     description: 'Vendors receiving this RFQ',
-    type: [RfqTrackingVendorDto]
+    type: [RfqTrackingVendorDto],
   })
   @IsArray()
   @ValidateNested({ each: true })
   @Type(() => RfqTrackingVendorDto)
   vendors: RfqTrackingVendorDto[];
 
-  @ApiProperty({ 
+  @ApiProperty({
     description: 'Parts included in this RFQ',
-    type: [RfqTrackingPartDto]
+    type: [RfqTrackingPartDto],
   })
   @IsArray()
   @ValidateNested({ each: true })
@@ -96,11 +105,10 @@ export class CreateRfqTrackingDto {
   parts: RfqTrackingPartDto[];
 }
 
-
 export class UpdateTrackingStatusDto {
-  @ApiProperty({ 
+  @ApiProperty({
     description: 'Updated RFQ tracking status',
-    enum: RfqTrackingStatus
+    enum: RfqTrackingStatus,
   })
   @IsEnum(RfqTrackingStatus)
   status: RfqTrackingStatus;
@@ -177,9 +185,9 @@ export class RfqTrackingResponseDto {
   @ApiProperty({ description: 'RFQ number for reference' })
   rfqNumber: string;
 
-  @ApiProperty({ 
+  @ApiProperty({
     description: 'Current RFQ status',
-    enum: RfqTrackingStatus
+    enum: RfqTrackingStatus,
   })
   status: RfqTrackingStatus;
 
@@ -204,15 +212,15 @@ export class RfqTrackingResponseDto {
   @ApiPropertyOptional({ description: 'When RFQ was completed' })
   completedAt?: Date;
 
-  @ApiProperty({ 
+  @ApiProperty({
     description: 'Vendors and their response status',
-    type: [RfqTrackingVendorResponseDto]
+    type: [RfqTrackingVendorResponseDto],
   })
   vendors: RfqTrackingVendorResponseDto[];
 
-  @ApiProperty({ 
+  @ApiProperty({
     description: 'Parts included in this RFQ',
-    type: [RfqTrackingPartResponseDto]
+    type: [RfqTrackingPartResponseDto],
   })
   parts: RfqTrackingPartResponseDto[];
 }

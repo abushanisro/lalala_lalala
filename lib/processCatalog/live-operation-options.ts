@@ -3,8 +3,17 @@ export interface LiveOperationLine {
   machineClass: string;
   cycleTimeMin: number;
   featureBreakdown?: ReadonlyArray<{ name: string }>;
-  featureOperations?: ReadonlyArray<{ operation: string | null; featureType: string; instances: ReadonlyArray<unknown> }>;
-  catalogOperations?: ReadonlyArray<{ operations: readonly string[]; featureType: string; count: number; status: string }>;
+  featureOperations?: ReadonlyArray<{
+    operation: string | null;
+    featureType: string;
+    instances: ReadonlyArray<unknown>;
+  }>;
+  catalogOperations?: ReadonlyArray<{
+    operations: readonly string[];
+    featureType: string;
+    count: number;
+    status: string;
+  }>;
 }
 
 export interface LiveOperationOption {
@@ -37,7 +46,13 @@ export function liveOperationOptions(
     if (catalogOps.length > 0) {
       for (const c of catalogOps) {
         if (byValue.has(c.operation)) continue;
-        byValue.set(c.operation, { value: c.operation, label: `${c.operation} [${c.count}]`, detail, cycleTimeMin: 0, lineProcess: line.process });
+        byValue.set(c.operation, {
+          value: c.operation,
+          label: `${c.operation} [${c.count}]`,
+          detail,
+          cycleTimeMin: 0,
+          lineProcess: line.process,
+        });
       }
       continue;
     }
@@ -50,8 +65,17 @@ export function liveOperationOptions(
       lineProcess: line.process,
     });
   }
-  addCatalogOperations(byValue, lines, machineClasses, catalogOperations, savedLineProcess);
-  return [...byValue.values()].sort((a, b) => Number(!!a.notOnPart) - Number(!!b.notOnPart) || a.label.localeCompare(b.label));
+  addCatalogOperations(
+    byValue,
+    lines,
+    machineClasses,
+    catalogOperations,
+    savedLineProcess,
+  );
+  return [...byValue.values()].sort(
+    (a, b) =>
+      Number(!!a.notOnPart) - Number(!!b.notOnPart) || a.label.localeCompare(b.label),
+  );
 }
 
 function addCatalogOperations(
@@ -61,13 +85,21 @@ function addCatalogOperations(
   catalogOperations: readonly CatalogOperation[],
   savedLineProcess: string | null,
 ): void {
-  const hostProcess = lines.find((l) => machineClasses.has(l.machineClass))?.process ?? savedLineProcess;
+  const hostProcess =
+    lines.find((l) => machineClasses.has(l.machineClass))?.process ?? savedLineProcess;
   if (!hostProcess) return;
   for (const c of catalogOperations) {
     if (!c.operationCategory || !c.featureType) continue;
     const value = `${c.operationCategory} // ${c.featureType}`;
     if (byValue.has(value)) continue;
-    byValue.set(value, { value, label: value, detail: null, cycleTimeMin: 0, lineProcess: hostProcess, notOnPart: true });
+    byValue.set(value, {
+      value,
+      label: value,
+      detail: null,
+      cycleTimeMin: 0,
+      lineProcess: hostProcess,
+      notOnPart: true,
+    });
   }
 }
 
@@ -77,13 +109,20 @@ export function resolveSavedOperation(
   savedMachineClass: string,
 ): string {
   if (!savedOperation) return savedOperation;
-  if (lines.some((l) => catalogOperationsOf(l).some((c) => c.operation === savedOperation))) return savedOperation;
+  if (
+    lines.some((l) => catalogOperationsOf(l).some((c) => c.operation === savedOperation))
+  )
+    return savedOperation;
   if (lines.some((l) => l.process === savedOperation)) return savedOperation;
-  const onClass = new Set(lines.filter((l) => l.machineClass === savedMachineClass).map((l) => l.process));
+  const onClass = new Set(
+    lines.filter((l) => l.machineClass === savedMachineClass).map((l) => l.process),
+  );
   return onClass.size === 1 ? [...onClass][0]! : savedOperation;
 }
 
-function catalogOperationsOf(line: LiveOperationLine): Array<{ operation: string; count: number }> {
+function catalogOperationsOf(
+  line: LiveOperationLine,
+): Array<{ operation: string; count: number }> {
   const byOp = new Map<string, number>();
   for (const f of line.featureOperations ?? []) {
     const op = `${f.operation ?? 'Operation not determined'} // ${f.featureType}`;
@@ -105,7 +144,8 @@ export function effectiveOperation(input: {
 }): string {
   const offered = (value: string) => input.options.some((o) => o.value === value);
   if (input.choice !== null && offered(input.choice)) return input.choice;
-  if (input.savedApplies && input.savedOperation && offered(input.savedOperation)) return input.savedOperation;
+  if (input.savedApplies && input.savedOperation && offered(input.savedOperation))
+    return input.savedOperation;
   return '';
 }
 
@@ -118,9 +158,23 @@ export function operationChoices(input: {
   savedApplies: boolean;
   categoryOperation: string | null;
 }): LiveOperationOption[] {
-  const base = liveOperationOptions(input.lines ?? [], input.machineClasses, input.featureTypeByOperation, input.catalogOperations, input.savedOperation || input.categoryOperation);
+  const base = liveOperationOptions(
+    input.lines ?? [],
+    input.machineClasses,
+    input.featureTypeByOperation,
+    input.catalogOperations,
+    input.savedOperation || input.categoryOperation,
+  );
   const saved = input.savedOperation;
   if (!input.savedApplies || !saved || base.some((o) => o.value === saved)) return base;
-  return [...base, { value: saved, label: `${saved} (saved on this line)`, detail: null, cycleTimeMin: 0, lineProcess: saved }];
+  return [
+    ...base,
+    {
+      value: saved,
+      label: `${saved} (saved on this line)`,
+      detail: null,
+      cycleTimeMin: 0,
+      lineProcess: saved,
+    },
+  ];
 }
-

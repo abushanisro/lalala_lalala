@@ -26,17 +26,25 @@ function row(overrides: Record<string, unknown> = {}) {
 
 describe('effectiveProcessGroupOf', () => {
   it('falls back to commodity_code, which is where the group lives on most real rows', () => {
-    expect(effectiveProcessGroupOf(row({ processGroup: undefined, commodityCode: 'Sheet Metal' })))
-      .toBe('Sheet Metal');
+    expect(
+      effectiveProcessGroupOf(
+        row({ processGroup: undefined, commodityCode: 'Sheet Metal' }),
+      ),
+    ).toBe('Sheet Metal');
   });
 
   it('prefers a real process_group when the row has one', () => {
-    expect(effectiveProcessGroupOf(row({ processGroup: 'Machining', commodityCode: 'Sheet Metal' })))
-      .toBe('Machining');
+    expect(
+      effectiveProcessGroupOf(
+        row({ processGroup: 'Machining', commodityCode: 'Sheet Metal' }),
+      ),
+    ).toBe('Machining');
   });
 
   it('reports "-" only when the row genuinely states neither', () => {
-    expect(effectiveProcessGroupOf({ processGroup: undefined, commodityCode: undefined })).toBe('-');
+    expect(
+      effectiveProcessGroupOf({ processGroup: undefined, commodityCode: undefined }),
+    ).toBe('-');
   });
 });
 
@@ -52,7 +60,9 @@ describe('buildHrRatesIndex process groups', () => {
   });
 
   it('does not lose a group that only ever appears in commodity_code', () => {
-    const groups = buildHrRatesIndex([row({ processGroup: undefined, commodityCode: 'Sheet Metal' })]).processGroups;
+    const groups = buildHrRatesIndex([
+      row({ processGroup: undefined, commodityCode: 'Sheet Metal' }),
+    ]).processGroups;
     expect(groups).toEqual(['Sheet Metal']);
   });
 });
@@ -63,7 +73,11 @@ describe('categoryOptionsFrom', () => {
       [
         row({ benchmarkSourceKey: '3 Roll Bender:A' }),
         row({ benchmarkSourceKey: '2 Roll Bender:B' }),
-        row({ benchmarkSourceKey: 'Wire EDM:C', processGroup: 'Machining', commodityCode: undefined }),
+        row({
+          benchmarkSourceKey: 'Wire EDM:C',
+          processGroup: 'Machining',
+          commodityCode: undefined,
+        }),
       ],
       'Sheet Metal',
     );
@@ -90,8 +104,12 @@ describe('matchesProcessAndCategory', () => {
       processGroup: 'Machining',
       commodityCode: undefined,
     });
-    expect(matchesProcessAndCategory(machiningInspection, 'Machining', 'Inspection')).toBe(true);
-    expect(matchesProcessAndCategory(machiningInspection, 'Post Processing', 'Inspection')).toBe(false);
+    expect(
+      matchesProcessAndCategory(machiningInspection, 'Machining', 'Inspection'),
+    ).toBe(true);
+    expect(
+      matchesProcessAndCategory(machiningInspection, 'Post Processing', 'Inspection'),
+    ).toBe(false);
   });
 
   it('still matches a row whose group is only in commodity_code', () => {
@@ -122,7 +140,10 @@ describe('categoryMachineClassesOf', () => {
   it('keeps every class a category legitimately spans', () => {
     const classes = categoryMachineClassesOf(
       [
-        row({ machineClass: 'fiber_laser', benchmarkSourceKey: 'Laser Cutting Machine:A' }),
+        row({
+          machineClass: 'fiber_laser',
+          benchmarkSourceKey: 'Laser Cutting Machine:A',
+        }),
         row({ machineClass: 'co2_laser', benchmarkSourceKey: 'Laser Cutting Machine:B' }),
       ],
       'Sheet Metal',
@@ -137,13 +158,26 @@ describe('categoryMachineClassesOf', () => {
 });
 
 describe('calculator resolution by machine class', () => {
-  const bendBrake = { machineClass: 'press_brake', operation: 'Bend Brake', lhrProcessGroup: 'Sheet Metal' };
-  const progDie = { machineClass: 'press_brake', operation: 'Progressive Die Press', lhrProcessGroup: 'Sheet Metal' };
-  const rollBend = { machineClass: 'roll_bending_3', operation: '3 Roll Bending', lhrProcessGroup: 'Sheet Metal' };
+  const bendBrake = {
+    machineClass: 'press_brake',
+    operation: 'Bend Brake',
+    lhrProcessGroup: 'Sheet Metal',
+  };
+  const progDie = {
+    machineClass: 'press_brake',
+    operation: 'Progressive Die Press',
+    lhrProcessGroup: 'Sheet Metal',
+  };
+  const rollBend = {
+    machineClass: 'roll_bending_3',
+    operation: '3 Roll Bending',
+    lhrProcessGroup: 'Sheet Metal',
+  };
 
   it('joins on machine_class, a real column on both tables', () => {
-    expect(calculatorMappingsForMachineClass([bendBrake, progDie, rollBend], 'roll_bending_3'))
-      .toEqual([rollBend]);
+    expect(
+      calculatorMappingsForMachineClass([bendBrake, progDie, rollBend], 'roll_bending_3'),
+    ).toEqual([rollBend]);
   });
 
   it('returns nothing for an unresolved class instead of everything', () => {
@@ -162,16 +196,21 @@ describe('calculator resolution by machine class', () => {
     expect(unambiguousMapping([])).toBeUndefined();
   });
 
-  it('resolves an ambiguous class by the line\'s own operation', () => {
-    const rows = [{ operation: 'Counterboring' }, { operation: 'Countersinking' }, { operation: 'Drill Press' }];
+  it("resolves an ambiguous class by the line's own operation", () => {
+    const rows = [
+      { operation: 'Counterboring' },
+      { operation: 'Countersinking' },
+      { operation: 'Drill Press' },
+    ];
     expect(unambiguousMapping(rows, 'counterboring')).toBe(rows[0]);
     expect(unambiguousMapping(rows, 'Reaming')).toBeUndefined();
   });
 
-  it('resolves a machine\'s own line to the new class\'s station row', () => {
+  it("resolves a machine's own line to the new class's station row", () => {
     const rows = [
       { operation: '5 Axis Mill', processRoute: '5 Axis Mill' },
-      { operation: 'Drilling', processRoute: '5 Axis Mill' }, { operation: 'Tapping', processRoute: '5 Axis Mill' },
+      { operation: 'Drilling', processRoute: '5 Axis Mill' },
+      { operation: 'Tapping', processRoute: '5 Axis Mill' },
     ];
     expect(unambiguousMapping(rows, '3 Axis Mill', true)).toBe(rows[0]);
     expect(unambiguousMapping(rows, '3 Axis Mill')).toBeUndefined();
@@ -185,34 +224,54 @@ describe('optionsKeepingSelection', () => {
   });
 
   it('keeps a saved value the rows no longer have, in sorted position', () => {
-    expect(optionsKeepingSelection(['Machining', 'Sheet Metal'], 'Other Secondary Processes'))
-      .toEqual(['Machining', 'Other Secondary Processes', 'Sheet Metal']);
+    expect(
+      optionsKeepingSelection(['Machining', 'Sheet Metal'], 'Other Secondary Processes'),
+    ).toEqual(['Machining', 'Other Secondary Processes', 'Sheet Metal']);
   });
 
   it('adds nothing when the value is already an option or nothing is selected', () => {
-    expect(optionsKeepingSelection(['Machining', 'Sheet Metal'], 'Sheet Metal')).toEqual(['Machining', 'Sheet Metal']);
+    expect(optionsKeepingSelection(['Machining', 'Sheet Metal'], 'Sheet Metal')).toEqual([
+      'Machining',
+      'Sheet Metal',
+    ]);
     expect(optionsKeepingSelection(['Machining'], '')).toEqual(['Machining']);
   });
 });
 
 describe('selectionForMachineClass', () => {
-  const cmm = (name: string) => row({
-    machineClass: 'cmm', processGroup: 'Other Secondary Processes', commodityCode: undefined,
-    benchmarkSourceKey: `CMM Inspection:${name}`,
-  });
+  const cmm = (name: string) =>
+    row({
+      machineClass: 'cmm',
+      processGroup: 'Other Secondary Processes',
+      commodityCode: undefined,
+      benchmarkSourceKey: `CMM Inspection:${name}`,
+    });
   const rows = [cmm('Axiom Too 1200'), cmm('Axiom Zenith 1000'), row()];
 
   it('fills Process and Category for a line with no machine from its saved class', () => {
     const cat = mhrCategoryOf(rows[0]!);
-    expect(selectionForMachineClass(rows, 'cmm', '')).toEqual({ processGroup: 'Other Secondary Processes', category: cat });
+    expect(selectionForMachineClass(rows, 'cmm', '')).toEqual({
+      processGroup: 'Other Secondary Processes',
+      category: cat,
+    });
   });
 
   it('keeps the line Process and fills only the Category', () => {
-    expect(selectionForMachineClass(rows, 'cmm', 'Other Secondary Processes').processGroup).toBe('Other Secondary Processes');
+    expect(
+      selectionForMachineClass(rows, 'cmm', 'Other Secondary Processes').processGroup,
+    ).toBe('Other Secondary Processes');
   });
 
   it('names no category when the class spans several', () => {
-    const spread = [...rows, row({ machineClass: 'cmm', processGroup: 'Other Secondary Processes', commodityCode: undefined, benchmarkSourceKey: 'Inspection Bench:Granite Table' })];
+    const spread = [
+      ...rows,
+      row({
+        machineClass: 'cmm',
+        processGroup: 'Other Secondary Processes',
+        commodityCode: undefined,
+        benchmarkSourceKey: 'Inspection Bench:Granite Table',
+      }),
+    ];
     expect(selectionForMachineClass(spread, 'cmm', '').category).toBeUndefined();
   });
 
@@ -224,25 +283,44 @@ describe('selectionForMachineClass', () => {
 describe('buildHrRatesIndex', () => {
   const rows = [
     row(),
-    row({ machineClass: 'press_brake', benchmarkSourceKey: 'Bend Press Brake:Trumpf TruBend 5130' }),
-    row({ machineClass: 'cmm', processGroup: 'Other Secondary Processes', commodityCode: undefined, benchmarkSourceKey: 'CMM Inspection:Axiom Too 1200' }),
+    row({
+      machineClass: 'press_brake',
+      benchmarkSourceKey: 'Bend Press Brake:Trumpf TruBend 5130',
+    }),
+    row({
+      machineClass: 'cmm',
+      processGroup: 'Other Secondary Processes',
+      commodityCode: undefined,
+      benchmarkSourceKey: 'CMM Inspection:Axiom Too 1200',
+    }),
   ];
   const index = buildHrRatesIndex(rows);
 
   it('answers every picker from one pass, matching the row-scan functions', () => {
     expect(index.processGroups).toEqual(['Other Secondary Processes', 'Sheet Metal']);
-    expect(index.categoriesOf('Sheet Metal')).toEqual(categoryOptionsFrom(rows, 'Sheet Metal'));
-    expect([...index.machineClassesOf('Sheet Metal', 'Bend Press Brake')]).toEqual(['press_brake']);
+    expect(index.categoriesOf('Sheet Metal')).toEqual(
+      categoryOptionsFrom(rows, 'Sheet Metal'),
+    );
+    expect([...index.machineClassesOf('Sheet Metal', 'Bend Press Brake')]).toEqual([
+      'press_brake',
+    ]);
   });
 
   it('reads the reverse direction, class to Process and Category', () => {
-    expect(index.selectionForMachineClass('cmm', '')).toEqual({ processGroup: 'Other Secondary Processes', category: 'CMM Inspection' });
+    expect(index.selectionForMachineClass('cmm', '')).toEqual({
+      processGroup: 'Other Secondary Processes',
+      category: 'CMM Inspection',
+    });
   });
 
   it('returns the same object for the same question, so memoized dependents do not re-run', () => {
     expect(index.categoriesOf('Sheet Metal')).toBe(index.categoriesOf('Sheet Metal'));
-    expect(index.machineClassesOf('Sheet Metal', 'Bend Press Brake')).toBe(index.machineClassesOf('Sheet Metal', 'Bend Press Brake'));
-    expect(index.machineClassesOf('Sheet Metal', 'Unknown')).toBe(index.machineClassesOf('Machining', 'Unknown'));
+    expect(index.machineClassesOf('Sheet Metal', 'Bend Press Brake')).toBe(
+      index.machineClassesOf('Sheet Metal', 'Bend Press Brake'),
+    );
+    expect(index.machineClassesOf('Sheet Metal', 'Unknown')).toBe(
+      index.machineClassesOf('Machining', 'Unknown'),
+    );
   });
 
   it('answers empty, not undefined, for an unknown group or category', () => {
@@ -252,23 +330,48 @@ describe('buildHrRatesIndex', () => {
 });
 
 describe('identityMappings (the route and operation a line saves as)', () => {
-  const blackOxide = { processRoute: 'Black Oxide', operation: 'Black Oxide', isActive: false };
+  const blackOxide = {
+    processRoute: 'Black Oxide',
+    operation: 'Black Oxide',
+    isActive: false,
+  };
 
   it('a class whose only row has no calculator still has its route', () => {
     expect(identityMappings([blackOxide])).toEqual([blackOxide]);
   });
 
   it('active rows win over deactivated duplicates', () => {
-    const laser = { processRoute: 'Laser Cutting', operation: 'Laser Cut', isActive: true };
-    expect(identityMappings([laser, { processRoute: 'Sheet Cutting', operation: 'Co2 Laser Cutting', isActive: false }])).toEqual([laser]);
+    const laser = {
+      processRoute: 'Laser Cutting',
+      operation: 'Laser Cut',
+      isActive: true,
+    };
+    expect(
+      identityMappings([
+        laser,
+        {
+          processRoute: 'Sheet Cutting',
+          operation: 'Co2 Laser Cutting',
+          isActive: false,
+        },
+      ]),
+    ).toEqual([laser]);
   });
 });
 
 describe('filterHrRatesRows', () => {
   const rows = [
-    { machineName: 'Trumpf TruLaser 3030', machineDescription: 'Fiber laser', processGroup: 'Sheet Metal' },
+    {
+      machineName: 'Trumpf TruLaser 3030',
+      machineDescription: 'Fiber laser',
+      processGroup: 'Sheet Metal',
+    },
     { machineName: 'Amada HG 1003', processGroup: null, commodityCode: 'Sheet Metal' },
-    { machineName: 'Haas VF-2', machineDescription: 'Vertical mill', processGroup: 'Machining' },
+    {
+      machineName: 'Haas VF-2',
+      machineDescription: 'Vertical mill',
+      processGroup: 'Machining',
+    },
   ];
 
   it('keeps the chosen process group, including rows that carry it only in commodity_code', () => {
@@ -279,8 +382,12 @@ describe('filterHrRatesRows', () => {
   });
 
   it('matches the search in the name or the description, ignoring case and surrounding spaces', () => {
-    expect(filterHrRatesRows(rows, '', '  trumpf ').map((r) => r.machineName)).toEqual(['Trumpf TruLaser 3030']);
-    expect(filterHrRatesRows(rows, '', 'VERTICAL').map((r) => r.machineName)).toEqual(['Haas VF-2']);
+    expect(filterHrRatesRows(rows, '', '  trumpf ').map((r) => r.machineName)).toEqual([
+      'Trumpf TruLaser 3030',
+    ]);
+    expect(filterHrRatesRows(rows, '', 'VERTICAL').map((r) => r.machineName)).toEqual([
+      'Haas VF-2',
+    ]);
   });
 
   it('applies the group and the search together', () => {

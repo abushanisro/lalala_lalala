@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 export function useCounterAnimation(
   targetValue: number,
   duration: number = 1500,
-  enabled: boolean = true
+  enabled: boolean = true,
 ) {
   const [count, setCount] = useState(enabled ? 0 : targetValue);
 

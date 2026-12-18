@@ -124,29 +124,41 @@ export const WORKFLOW_MODULES: WorkflowModule[] = [
 ];
 
 export function offeredWorkflow(off?: ReadonlySet<OptionalModule>): WorkflowModule[] {
-  return WORKFLOW_MODULES.filter((module) => disabledModuleOfPath(module.route.split('?')[0] ?? module.route, off) === null);
+  return WORKFLOW_MODULES.filter(
+    (module) =>
+      disabledModuleOfPath(module.route.split('?')[0] ?? module.route, off) === null,
+  );
 }
 
-export const isLastWorkflowModule = (moduleId: string): boolean => WORKFLOW_MODULES.at(-1)?.id === moduleId;
+export const isLastWorkflowModule = (moduleId: string): boolean =>
+  WORKFLOW_MODULES.at(-1)?.id === moduleId;
 
-export const getNextModule = (currentModuleId: string, modules: WorkflowModule[] = offeredWorkflow()): WorkflowModule | null => {
-  const currentIndex = modules.findIndex(module => module.id === currentModuleId);
+export const getNextModule = (
+  currentModuleId: string,
+  modules: WorkflowModule[] = offeredWorkflow(),
+): WorkflowModule | null => {
+  const currentIndex = modules.findIndex((module) => module.id === currentModuleId);
   if (currentIndex >= 0 && currentIndex < modules.length - 1) {
     return modules[currentIndex + 1] ?? null;
   }
   return null;
 };
 
-export const getPreviousModule = (currentModuleId: string, modules: WorkflowModule[] = offeredWorkflow()): WorkflowModule | null => {
-  const currentIndex = modules.findIndex(module => module.id === currentModuleId);
+export const getPreviousModule = (
+  currentModuleId: string,
+  modules: WorkflowModule[] = offeredWorkflow(),
+): WorkflowModule | null => {
+  const currentIndex = modules.findIndex((module) => module.id === currentModuleId);
   if (currentIndex > 0) {
     return modules[currentIndex - 1] ?? null;
   }
   return null;
 };
 
-export const getModuleProgress = (currentModuleId: string, modules: WorkflowModule[] = offeredWorkflow()): number => {
-  const currentIndex = modules.findIndex(module => module.id === currentModuleId);
+export const getModuleProgress = (
+  currentModuleId: string,
+  modules: WorkflowModule[] = offeredWorkflow(),
+): number => {
+  const currentIndex = modules.findIndex((module) => module.id === currentModuleId);
   return currentIndex >= 0 ? ((currentIndex + 1) / modules.length) * 100 : 0;
 };
-

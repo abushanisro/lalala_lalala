@@ -72,21 +72,31 @@ function round(value: number, decimals: number): number {
 }
 
 export function calculateMHR(inputs: MHRInputs): MHRCalculations {
-  const workingHoursPerYear = inputs.shiftsPerDay * inputs.hoursPerShift * inputs.workingDaysPerYear;
-  const availableHoursPerYear = workingHoursPerYear - inputs.plannedMaintenanceHoursPerYear;
-  const effectiveHoursPerYear = availableHoursPerYear * (inputs.capacityUtilizationRate / 100);
+  const workingHoursPerYear =
+    inputs.shiftsPerDay * inputs.hoursPerShift * inputs.workingDaysPerYear;
+  const availableHoursPerYear =
+    workingHoursPerYear - inputs.plannedMaintenanceHoursPerYear;
+  const effectiveHoursPerYear =
+    availableHoursPerYear * (inputs.capacityUtilizationRate / 100);
 
-  const accessoriesCost = inputs.landedMachineCost * (inputs.accessoriesCostPercentage / 100);
+  const accessoriesCost =
+    inputs.landedMachineCost * (inputs.accessoriesCostPercentage / 100);
   const baseForInstallation = inputs.landedMachineCost + accessoriesCost;
-  const installationCost = baseForInstallation * (inputs.installationCostPercentage / 100);
-  const totalCapitalInvestment = inputs.landedMachineCost + accessoriesCost + installationCost;
+  const installationCost =
+    baseForInstallation * (inputs.installationCostPercentage / 100);
+  const totalCapitalInvestment =
+    inputs.landedMachineCost + accessoriesCost + installationCost;
 
   const depreciationPerAnnum = totalCapitalInvestment / inputs.paybackPeriodYears;
   const interestPerAnnum = depreciationPerAnnum * (inputs.interestRatePercentage / 100);
-  const insurancePerAnnum = totalCapitalInvestment * (inputs.insuranceRatePercentage / 100);
-  const rentPerAnnum = inputs.machineFootprintSqm * inputs.rentPerSqmPerMonth * MONTHS_PER_YEAR;
-  const maintenancePerAnnum = totalCapitalInvestment * (inputs.maintenanceCostPercentage / 100);
-  const electricityPerAnnum = inputs.powerKwhPerHour * inputs.electricityCostPerKwh * effectiveHoursPerYear;
+  const insurancePerAnnum =
+    totalCapitalInvestment * (inputs.insuranceRatePercentage / 100);
+  const rentPerAnnum =
+    inputs.machineFootprintSqm * inputs.rentPerSqmPerMonth * MONTHS_PER_YEAR;
+  const maintenancePerAnnum =
+    totalCapitalInvestment * (inputs.maintenanceCostPercentage / 100);
+  const electricityPerAnnum =
+    inputs.powerKwhPerHour * inputs.electricityCostPerKwh * effectiveHoursPerYear;
 
   const totalFixedCostPerAnnum =
     depreciationPerAnnum +
@@ -98,26 +108,31 @@ export function calculateMHR(inputs: MHRInputs): MHRCalculations {
   const totalVariableCostPerAnnum = electricityPerAnnum;
   const totalAnnualCost = totalFixedCostPerAnnum + totalVariableCostPerAnnum;
 
-  const depreciationPerHour = effectiveHoursPerYear > 0 ? depreciationPerAnnum / effectiveHoursPerYear : 0;
-  const interestPerHour = effectiveHoursPerYear > 0 ? interestPerAnnum / effectiveHoursPerYear : 0;
-  const insurancePerHour = effectiveHoursPerYear > 0 ? insurancePerAnnum / effectiveHoursPerYear : 0;
-  const rentPerHour = effectiveHoursPerYear > 0 ? rentPerAnnum / effectiveHoursPerYear : 0;
-  const maintenancePerHour = effectiveHoursPerYear > 0 ? maintenancePerAnnum / effectiveHoursPerYear : 0;
-  const electricityPerHour = effectiveHoursPerYear > 0 ? electricityPerAnnum / effectiveHoursPerYear : 0;
+  const depreciationPerHour =
+    effectiveHoursPerYear > 0 ? depreciationPerAnnum / effectiveHoursPerYear : 0;
+  const interestPerHour =
+    effectiveHoursPerYear > 0 ? interestPerAnnum / effectiveHoursPerYear : 0;
+  const insurancePerHour =
+    effectiveHoursPerYear > 0 ? insurancePerAnnum / effectiveHoursPerYear : 0;
+  const rentPerHour =
+    effectiveHoursPerYear > 0 ? rentPerAnnum / effectiveHoursPerYear : 0;
+  const maintenancePerHour =
+    effectiveHoursPerYear > 0 ? maintenancePerAnnum / effectiveHoursPerYear : 0;
+  const electricityPerHour =
+    effectiveHoursPerYear > 0 ? electricityPerAnnum / effectiveHoursPerYear : 0;
 
   const costOfOwnershipPerHour =
-    depreciationPerHour +
-    interestPerHour +
-    insurancePerHour +
-    rentPerHour;
+    depreciationPerHour + interestPerHour + insurancePerHour + rentPerHour;
 
   const totalFixedCostPerHour = costOfOwnershipPerHour + maintenancePerHour;
   const totalVariableCostPerHour = electricityPerHour;
   const totalOperatingCostPerHour = totalFixedCostPerHour + totalVariableCostPerHour;
 
-  const adminOverheadPerHour = totalOperatingCostPerHour * (inputs.adminOverheadPercentage / 100);
+  const adminOverheadPerHour =
+    totalOperatingCostPerHour * (inputs.adminOverheadPercentage / 100);
   const subtotalBeforeProfit = totalOperatingCostPerHour + adminOverheadPerHour;
-  const profitMarginPerHour = subtotalBeforeProfit * (inputs.profitMarginPercentage / 100);
+  const profitMarginPerHour =
+    subtotalBeforeProfit * (inputs.profitMarginPercentage / 100);
   const totalMachineHourRate = subtotalBeforeProfit + profitMarginPerHour;
 
   return {

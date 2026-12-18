@@ -13,7 +13,11 @@ export function yieldVariableFor(materialType: string | null): string | null {
   return (materialType != null && YIELD_VARIABLE[materialType]) || null;
 }
 
-export function referenceYieldNote(ref: SandReference, materialType: string | null, designedYieldPct: number): string | null {
+export function referenceYieldNote(
+  ref: SandReference,
+  materialType: string | null,
+  designedYieldPct: number,
+): string | null {
   const name = yieldVariableFor(materialType);
   const baseline = name ? ref.number(name) : null;
   if (name == null || baseline == null) return null;

@@ -38,7 +38,7 @@ async function hashBody(body: any): Promise<string> {
     let hash = 0;
     for (let i = 0; i < text.length; i++) {
       const char = text.charCodeAt(i);
-      hash = ((hash << 5) - hash) + char;
+      hash = (hash << 5) - hash + char;
       hash = hash & hash;
     }
     return Math.abs(hash).toString(16);
@@ -163,13 +163,15 @@ export class IdempotencyManager {
     });
 
     toDelete.forEach((key) => this.records.delete(key));
-
   }
 
   private startCleanup(): void {
-    this.cleanupTimer = setInterval(() => {
-      this.cleanup();
-    }, 5 * 60 * 1000);
+    this.cleanupTimer = setInterval(
+      () => {
+        this.cleanup();
+      },
+      5 * 60 * 1000,
+    );
   }
 
   stopCleanup(): void {
@@ -238,11 +240,15 @@ export const idempotencyManager = new IdempotencyManager();
 
 export const IdempotencyBestPractices = {
   userAction(_userId: string, _action: string, _params?: any): string {
-    return typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : Date.now().toString();
+    return typeof crypto !== 'undefined' && crypto.randomUUID
+      ? crypto.randomUUID()
+      : Date.now().toString();
   },
 
   scheduledJob(_jobName: string, _executionTime: Date): string {
-    return typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : Date.now().toString();
+    return typeof crypto !== 'undefined' && crypto.randomUUID
+      ? crypto.randomUUID()
+      : Date.now().toString();
   },
 
   webhook(webhookId: string, eventType: string): string {
@@ -306,5 +312,3 @@ export function createIdempotencyMiddleware(
     },
   };
 }
-
-

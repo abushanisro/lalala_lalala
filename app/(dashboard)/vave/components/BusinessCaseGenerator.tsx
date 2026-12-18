@@ -8,7 +8,13 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Checkbox } from '@/components/ui/checkbox';
 import {
-  Printer, Download, TrendingUp, Clock, DollarSign, BarChart2, FileOutput,
+  Printer,
+  Download,
+  TrendingUp,
+  Clock,
+  DollarSign,
+  BarChart2,
+  FileOutput,
 } from '@/components/ui/icons';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -34,15 +40,21 @@ function calcNPV(annualSavings: number, investment: number, years: number, rate:
   return npv;
 }
 
-function calcIRR(annualSavings: number, investment: number, years: number): number | null {
+function calcIRR(
+  annualSavings: number,
+  investment: number,
+  years: number,
+): number | null {
   if (annualSavings <= 0 || investment <= 0) return null;
-  let lo = -0.5, hi = 10.0;
+  let lo = -0.5,
+    hi = 10.0;
   for (let iter = 0; iter < 100; iter++) {
     const mid = (lo + hi) / 2;
     let npv = -investment;
     for (let t = 1; t <= years; t++) npv += annualSavings / Math.pow(1 + mid, t);
     if (Math.abs(npv) < 0.01) return mid * 100;
-    if (npv > 0) lo = mid; else hi = mid;
+    if (npv > 0) lo = mid;
+    else hi = mid;
   }
   return ((lo + hi) / 2) * 100;
 }
@@ -51,29 +63,57 @@ function truncate(s: string, n: number) {
   return s.length > n ? s.slice(0, n - 1) + '…' : s;
 }
 
-const QUADRANT_COLORS: Record<string, { bar: string; text: string; border: string; bg: string }> = {
-  QuickWin:  { bar: 'bg-success/100', text: 'text-success', border: 'border-success/40', bg: 'bg-success/10' },
-  Strategic: { bar: 'bg-brand-500', text: 'text-primary', border: 'border-primary/40', bg: 'bg-primary/10' },
-  FillIn:    { bar: 'bg-warning/100',   text: 'text-warning',   border: 'border-warning/40',   bg: 'bg-warning/10' },
-  Avoid:     { bar: 'bg-muted-foreground', text: 'text-muted-foreground', border: 'border-border', bg: 'bg-muted/40' },
+const QUADRANT_COLORS: Record<
+  string,
+  { bar: string; text: string; border: string; bg: string }
+> = {
+  QuickWin: {
+    bar: 'bg-success/100',
+    text: 'text-success',
+    border: 'border-success/40',
+    bg: 'bg-success/10',
+  },
+  Strategic: {
+    bar: 'bg-brand-500',
+    text: 'text-primary',
+    border: 'border-primary/40',
+    bg: 'bg-primary/10',
+  },
+  FillIn: {
+    bar: 'bg-warning/100',
+    text: 'text-warning',
+    border: 'border-warning/40',
+    bg: 'bg-warning/10',
+  },
+  Avoid: {
+    bar: 'bg-muted-foreground',
+    text: 'text-muted-foreground',
+    border: 'border-border',
+    bg: 'bg-muted/40',
+  },
 };
 
 const FRAMEWORK_COLORS: Record<string, { bar: string; text: string }> = {
-  SCAMPER: { bar: 'bg-primary',            text: 'text-primary' },
-  TRIZ:    { bar: 'bg-brand-500',         text: 'text-primary' },
-  FAST:    { bar: 'bg-warning/100',          text: 'text-warning' },
-  Manual:  { bar: 'bg-muted-foreground',   text: 'text-muted-foreground' },
+  SCAMPER: { bar: 'bg-primary', text: 'text-primary' },
+  TRIZ: { bar: 'bg-brand-500', text: 'text-primary' },
+  FAST: { bar: 'bg-warning/100', text: 'text-warning' },
+  Manual: { bar: 'bg-muted-foreground', text: 'text-muted-foreground' },
 };
 
-function getBarStyle(idea: VaveIdea): { bar: string; text: string; border: string; bg: string } {
+function getBarStyle(idea: VaveIdea): {
+  bar: string;
+  text: string;
+  border: string;
+  bg: string;
+} {
   const qc = idea.quadrant ? QUADRANT_COLORS[idea.quadrant] : undefined;
   if (qc) return qc;
   const fc = FRAMEWORK_COLORS[idea.framework];
   return {
-    bar:    fc?.bar    ?? 'bg-muted-foreground',
-    text:   fc?.text   ?? 'text-muted-foreground',
+    bar: fc?.bar ?? 'bg-muted-foreground',
+    text: fc?.text ?? 'text-muted-foreground',
     border: 'border-border',
-    bg:     'bg-muted/20',
+    bg: 'bg-muted/20',
   };
 }
 
@@ -91,9 +131,22 @@ interface A3Props {
 }
 
 function A3Report({
-  ideas, annualSavings, investment, npv, irr, roi, paybackMonths, years, discountRatePct, totalSpend,
+  ideas,
+  annualSavings,
+  investment,
+  npv,
+  irr,
+  roi,
+  paybackMonths,
+  years,
+  discountRatePct,
+  totalSpend,
 }: A3Props) {
-  const today = new Date().toLocaleDateString('en-IN', { year: 'numeric', month: 'short', day: 'numeric' });
+  const today = new Date().toLocaleDateString('en-IN', {
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
+  });
   const maxTimeline = Math.max(...ideas.map((i) => i.timeToImplementMonths ?? 3), 1);
   const frameworks = [...new Set(ideas.map((i) => i.framework))];
   const affectedParts = [...new Set(ideas.flatMap((i) => i.affectedParts))];
@@ -104,8 +157,12 @@ function A3Report({
     <div className="rounded-xl border-2 border-border overflow-hidden text-sm">
       <div className="flex items-center justify-between px-5 py-3 bg-primary/10 border-b border-primary/30">
         <div>
-          <p className="font-bold text-base tracking-wide text-foreground">VAVE A3 BUSINESS CASE</p>
-          <p className="text-[10px] text-muted-foreground mt-0.5">Value Analysis · Value Engineering</p>
+          <p className="font-bold text-base tracking-wide text-foreground">
+            VAVE A3 BUSINESS CASE
+          </p>
+          <p className="text-[10px] text-muted-foreground mt-0.5">
+            Value Analysis · Value Engineering
+          </p>
         </div>
         <div className="text-right text-xs text-muted-foreground">
           <p className="font-medium text-foreground">EMITHRAN MFG</p>
@@ -115,38 +172,84 @@ function A3Report({
 
       <div className="grid grid-cols-2 border-b border-border">
         <div className="px-4 py-3 border-r border-border">
-          <p className="text-[10px] font-bold text-primary uppercase tracking-widest mb-1.5">Problem Statement</p>
+          <p className="text-[10px] font-bold text-primary uppercase tracking-widest mb-1.5">
+            Problem Statement
+          </p>
           <p className="text-xs text-muted-foreground leading-relaxed">
-            Current product cost structure has identifiable reduction opportunities.
-            VAVE analysis identified <strong className="text-foreground">{ideas.length} initiative{ideas.length !== 1 ? 's' : ''}</strong> across{' '}
-            <strong className="text-foreground">{frameworks.join(', ')}</strong> frameworks
-            affecting <strong className="text-foreground">{affectedParts.length}</strong> parts.
+            Current product cost structure has identifiable reduction opportunities. VAVE
+            analysis identified{' '}
+            <strong className="text-foreground">
+              {ideas.length} initiative{ideas.length !== 1 ? 's' : ''}
+            </strong>{' '}
+            across <strong className="text-foreground">{frameworks.join(', ')}</strong>{' '}
+            frameworks affecting{' '}
+            <strong className="text-foreground">{affectedParts.length}</strong> parts.
           </p>
         </div>
         <div className="px-4 py-3">
-          <p className="text-[10px] font-bold text-primary uppercase tracking-widest mb-1.5">Current State</p>
+          <p className="text-[10px] font-bold text-primary uppercase tracking-widest mb-1.5">
+            Current State
+          </p>
           <div className="space-y-1 text-xs text-muted-foreground">
             {totalSpend > 0 && (
-              <p>Total annual spend on selected parts: <span className="text-foreground font-semibold">{formatUSD(totalSpend)}</span></p>
+              <p>
+                Total annual spend on selected parts:{' '}
+                <span className="text-foreground font-semibold">
+                  {formatUSD(totalSpend)}
+                </span>
+              </p>
             )}
-            <p>Est. annual savings opportunity: <span className="text-success font-semibold">{formatUSD(annualSavings)}</span></p>
-            <p>Required investment: <span className="text-primary font-semibold">{formatUSD(investment)}</span></p>
+            <p>
+              Est. annual savings opportunity:{' '}
+              <span className="text-success font-semibold">
+                {formatUSD(annualSavings)}
+              </span>
+            </p>
+            <p>
+              Required investment:{' '}
+              <span className="text-primary font-semibold">{formatUSD(investment)}</span>
+            </p>
           </div>
         </div>
       </div>
 
       <div className="grid grid-cols-2 border-b border-border">
         <div className="px-4 py-3 border-r border-border">
-          <p className="text-[10px] font-bold text-primary uppercase tracking-widest mb-1.5">Target</p>
+          <p className="text-[10px] font-bold text-primary uppercase tracking-widest mb-1.5">
+            Target
+          </p>
           <div className="text-xs text-muted-foreground space-y-1">
-            <p>Achieve <span className="text-success font-semibold">{formatUSD(annualSavings)}</span>/yr savings</p>
-            <p>Payback in <span className="text-foreground font-semibold">{paybackMonths != null ? `${paybackMonths.toFixed(1)} months` : 'N/A'}</span></p>
-            <p>Implementation span: <span className="text-foreground font-semibold">{maxTimeline} months</span></p>
-            <p>NPV ({years}yr @ {discountRatePct}%): <span className={`font-semibold ${npv >= 0 ? 'text-success' : 'text-destructive'}`}>{formatUSD(npv)}</span></p>
+            <p>
+              Achieve{' '}
+              <span className="text-success font-semibold">
+                {formatUSD(annualSavings)}
+              </span>
+              /yr savings
+            </p>
+            <p>
+              Payback in{' '}
+              <span className="text-foreground font-semibold">
+                {paybackMonths != null ? `${paybackMonths.toFixed(1)} months` : 'N/A'}
+              </span>
+            </p>
+            <p>
+              Implementation span:{' '}
+              <span className="text-foreground font-semibold">{maxTimeline} months</span>
+            </p>
+            <p>
+              NPV ({years}yr @ {discountRatePct}%):{' '}
+              <span
+                className={`font-semibold ${npv >= 0 ? 'text-success' : 'text-destructive'}`}
+              >
+                {formatUSD(npv)}
+              </span>
+            </p>
           </div>
         </div>
         <div className="px-4 py-3">
-          <p className="text-[10px] font-bold text-primary uppercase tracking-widest mb-1.5">Analysis Summary</p>
+          <p className="text-[10px] font-bold text-primary uppercase tracking-widest mb-1.5">
+            Analysis Summary
+          </p>
           <div className="grid grid-cols-3 gap-2 mt-1">
             <div className="text-center rounded-lg bg-muted/30 py-2 px-1">
               <p className="text-lg font-bold text-foreground">{ideas.length}</p>
@@ -166,20 +269,38 @@ function A3Report({
 
       <div className="border-b border-border">
         <div className="px-4 pt-3 pb-2">
-          <p className="text-[10px] font-bold text-primary uppercase tracking-widest mb-2">Selected Initiatives</p>
+          <p className="text-[10px] font-bold text-primary uppercase tracking-widest mb-2">
+            Selected Initiatives
+          </p>
         </div>
         <div className="overflow-x-auto">
           <table className="w-full text-xs">
             <thead className="bg-muted/40">
               <tr>
-                <th className="px-4 py-2 text-left font-semibold text-muted-foreground">#</th>
-                <th className="px-4 py-2 text-left font-semibold text-muted-foreground">Title</th>
-                <th className="px-4 py-2 text-left font-semibold text-muted-foreground">Framework</th>
-                <th className="px-4 py-2 text-right font-semibold text-muted-foreground">Savings</th>
-                <th className="px-4 py-2 text-right font-semibold text-muted-foreground">Investment</th>
-                <th className="px-4 py-2 text-center font-semibold text-muted-foreground">Complexity</th>
-                <th className="px-4 py-2 text-center font-semibold text-muted-foreground">Risk</th>
-                <th className="px-4 py-2 text-center font-semibold text-muted-foreground">Timeline</th>
+                <th className="px-4 py-2 text-left font-semibold text-muted-foreground">
+                  #
+                </th>
+                <th className="px-4 py-2 text-left font-semibold text-muted-foreground">
+                  Title
+                </th>
+                <th className="px-4 py-2 text-left font-semibold text-muted-foreground">
+                  Framework
+                </th>
+                <th className="px-4 py-2 text-right font-semibold text-muted-foreground">
+                  Savings
+                </th>
+                <th className="px-4 py-2 text-right font-semibold text-muted-foreground">
+                  Investment
+                </th>
+                <th className="px-4 py-2 text-center font-semibold text-muted-foreground">
+                  Complexity
+                </th>
+                <th className="px-4 py-2 text-center font-semibold text-muted-foreground">
+                  Risk
+                </th>
+                <th className="px-4 py-2 text-center font-semibold text-muted-foreground">
+                  Timeline
+                </th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border/40">
@@ -187,21 +308,38 @@ function A3Report({
                 <tr key={idea.id} className="hover:bg-muted/10">
                   <td className="px-4 py-2 text-muted-foreground">{idx + 1}</td>
                   <td className="px-4 py-2">
-                    <p className="font-medium max-w-[240px] truncate" title={idea.title}>{idea.title}</p>
+                    <p className="font-medium max-w-[240px] truncate" title={idea.title}>
+                      {idea.title}
+                    </p>
                   </td>
                   <td className="px-4 py-2">
-                    <Badge variant="outline" className="text-[9px] h-4 px-1">{idea.framework}</Badge>
+                    <Badge variant="outline" className="text-[9px] h-4 px-1">
+                      {idea.framework}
+                    </Badge>
                   </td>
-                  <td className="px-4 py-2 text-right font-semibold text-success">{formatUSD(idea.estSavingsUsd)}</td>
-                  <td className="px-4 py-2 text-right text-muted-foreground">{formatUSD(idea.estInvestmentUsd)}</td>
-                  <td className="px-4 py-2 text-center">
-                    <Badge variant="secondary" className="text-[9px] h-4 px-1">{idea.complexity}</Badge>
+                  <td className="px-4 py-2 text-right font-semibold text-success">
+                    {formatUSD(idea.estSavingsUsd)}
+                  </td>
+                  <td className="px-4 py-2 text-right text-muted-foreground">
+                    {formatUSD(idea.estInvestmentUsd)}
                   </td>
                   <td className="px-4 py-2 text-center">
-                    <span className={`text-[10px] font-medium ${
-                      idea.risk === 'High' ? 'text-destructive' :
-                      idea.risk === 'Medium' ? 'text-warning' : 'text-success'
-                    }`}>{idea.risk}</span>
+                    <Badge variant="secondary" className="text-[9px] h-4 px-1">
+                      {idea.complexity}
+                    </Badge>
+                  </td>
+                  <td className="px-4 py-2 text-center">
+                    <span
+                      className={`text-[10px] font-medium ${
+                        idea.risk === 'High'
+                          ? 'text-destructive'
+                          : idea.risk === 'Medium'
+                            ? 'text-warning'
+                            : 'text-success'
+                      }`}
+                    >
+                      {idea.risk}
+                    </span>
                   </td>
                   <td className="px-4 py-2 text-center text-muted-foreground">
                     {idea.timeToImplementMonths ? `${idea.timeToImplementMonths}mo` : '—'}
@@ -215,15 +353,42 @@ function A3Report({
 
       <div className="grid grid-cols-2">
         <div className="px-4 py-3 border-r border-border">
-          <p className="text-[10px] font-bold text-primary uppercase tracking-widest mb-2">Financial Summary</p>
+          <p className="text-[10px] font-bold text-primary uppercase tracking-widest mb-2">
+            Financial Summary
+          </p>
           <div className="space-y-1.5 text-xs">
             {[
-              { label: 'NPV', value: formatUSD(npv), color: npv >= 0 ? 'text-success' : 'text-destructive' },
-              { label: 'IRR', value: irr != null ? `${irr.toFixed(1)}%` : 'N/A', color: 'text-primary' },
-              { label: 'Payback', value: paybackMonths != null ? `${paybackMonths.toFixed(1)} months` : 'N/A', color: 'text-warning' },
-              { label: `ROI (${years}yr)`, value: roi != null ? `${roi.toFixed(1)}%` : 'N/A', color: 'text-foreground' },
-              { label: 'Discount Rate', value: `${discountRatePct}%`, color: 'text-muted-foreground' },
-              { label: 'Analysis Period', value: `${years} years`, color: 'text-muted-foreground' },
+              {
+                label: 'NPV',
+                value: formatUSD(npv),
+                color: npv >= 0 ? 'text-success' : 'text-destructive',
+              },
+              {
+                label: 'IRR',
+                value: irr != null ? `${irr.toFixed(1)}%` : 'N/A',
+                color: 'text-primary',
+              },
+              {
+                label: 'Payback',
+                value:
+                  paybackMonths != null ? `${paybackMonths.toFixed(1)} months` : 'N/A',
+                color: 'text-warning',
+              },
+              {
+                label: `ROI (${years}yr)`,
+                value: roi != null ? `${roi.toFixed(1)}%` : 'N/A',
+                color: 'text-foreground',
+              },
+              {
+                label: 'Discount Rate',
+                value: `${discountRatePct}%`,
+                color: 'text-muted-foreground',
+              },
+              {
+                label: 'Analysis Period',
+                value: `${years} years`,
+                color: 'text-muted-foreground',
+              },
             ].map(({ label, value, color }) => (
               <div key={label} className="flex justify-between items-center">
                 <span className="text-muted-foreground">{label}</span>
@@ -233,16 +398,48 @@ function A3Report({
           </div>
         </div>
         <div className="px-4 py-3">
-          <p className="text-[10px] font-bold text-primary uppercase tracking-widest mb-2">Implementation Notes</p>
+          <p className="text-[10px] font-bold text-primary uppercase tracking-widest mb-2">
+            Implementation Notes
+          </p>
           <div className="space-y-1.5 text-xs text-muted-foreground">
-            <p>• Approval required: <span className="text-foreground">Engineering + Finance sign-off</span></p>
-            <p>• ECO required: <span className={`font-semibold ${ecoRequired ? 'text-warning' : 'text-success'}`}>{ecoRequired ? 'Yes — L3/High-risk changes' : 'No'}</span></p>
-            <p>• Risk level: <span className={`font-semibold ${
-              highRiskCount > ideas.length / 2 ? 'text-destructive' :
-              highRiskCount > 0 ? 'text-warning' : 'text-success'
-            }`}>{highRiskCount > ideas.length / 2 ? 'High' : highRiskCount > 0 ? 'Medium' : 'Low'}</span></p>
-            <p>• High-risk ideas: <span className="text-foreground">{highRiskCount}</span> of {ideas.length}</p>
-            <p>• Frameworks used: <span className="text-foreground">{frameworks.join(', ')}</span></p>
+            <p>
+              • Approval required:{' '}
+              <span className="text-foreground">Engineering + Finance sign-off</span>
+            </p>
+            <p>
+              • ECO required:{' '}
+              <span
+                className={`font-semibold ${ecoRequired ? 'text-warning' : 'text-success'}`}
+              >
+                {ecoRequired ? 'Yes — L3/High-risk changes' : 'No'}
+              </span>
+            </p>
+            <p>
+              • Risk level:{' '}
+              <span
+                className={`font-semibold ${
+                  highRiskCount > ideas.length / 2
+                    ? 'text-destructive'
+                    : highRiskCount > 0
+                      ? 'text-warning'
+                      : 'text-success'
+                }`}
+              >
+                {highRiskCount > ideas.length / 2
+                  ? 'High'
+                  : highRiskCount > 0
+                    ? 'Medium'
+                    : 'Low'}
+              </span>
+            </p>
+            <p>
+              • High-risk ideas: <span className="text-foreground">{highRiskCount}</span>{' '}
+              of {ideas.length}
+            </p>
+            <p>
+              • Frameworks used:{' '}
+              <span className="text-foreground">{frameworks.join(', ')}</span>
+            </p>
           </div>
         </div>
       </div>
@@ -262,9 +459,9 @@ function ImplementationGantt({ ideas }: { ideas: VaveIdea[] }) {
   const monthCols = Array.from({ length: gridMonths }, (_, i) => i + 1);
 
   const phases = [
-    { label: 'Design Review', month: 2,                        color: 'text-primary' },
-    { label: 'ECO',           month: Math.round(maxMonths / 2), color: 'text-warning' },
-    { label: 'Production',    month: maxMonths,                 color: 'text-success' },
+    { label: 'Design Review', month: 2, color: 'text-primary' },
+    { label: 'ECO', month: Math.round(maxMonths / 2), color: 'text-warning' },
+    { label: 'Production', month: maxMonths, color: 'text-success' },
   ].filter((p, i, arr) => arr.findIndex((x) => x.month === p.month) === i);
 
   return (
@@ -290,7 +487,10 @@ function ImplementationGantt({ ideas }: { ideas: VaveIdea[] }) {
               style={{ gridTemplateColumns: `repeat(${gridMonths}, minmax(0, 1fr))` }}
             >
               {monthCols.map((m) => (
-                <div key={m} className={`text-center border-l border-border/30 flex flex-col justify-center ${m % 2 === 0 ? 'bg-muted/20' : ''}`}>
+                <div
+                  key={m}
+                  className={`text-center border-l border-border/30 flex flex-col justify-center ${m % 2 === 0 ? 'bg-muted/20' : ''}`}
+                >
                   <span className="text-[8px] text-muted-foreground/60">M{m}</span>
                 </div>
               ))}
@@ -299,9 +499,14 @@ function ImplementationGantt({ ideas }: { ideas: VaveIdea[] }) {
               <div
                 key={phase.label}
                 className="absolute top-0 bottom-0 flex flex-col justify-center pointer-events-none"
-                style={{ left: `${((phase.month - 1) / gridMonths) * 100}%`, transform: 'translateX(-50%)' }}
+                style={{
+                  left: `${((phase.month - 1) / gridMonths) * 100}%`,
+                  transform: 'translateX(-50%)',
+                }}
               >
-                <span className={`text-[8px] font-semibold whitespace-nowrap px-1 ${phase.color}`}>
+                <span
+                  className={`text-[8px] font-semibold whitespace-nowrap px-1 ${phase.color}`}
+                >
                   ▼ {phase.label}
                 </span>
               </div>
@@ -311,24 +516,38 @@ function ImplementationGantt({ ideas }: { ideas: VaveIdea[] }) {
 
         <div className="divide-y divide-border/30">
           {ideasWithMonths.map((idea) => {
-            const { text: barTextColor, border: barBorder, bg: barBg } = getBarStyle(idea);
+            const {
+              text: barTextColor,
+              border: barBorder,
+              bg: barBg,
+            } = getBarStyle(idea);
             const widthPct = (idea.months / gridMonths) * 100;
 
             return (
-              <div key={idea.id} className="flex items-center hover:bg-muted/10 transition-colors">
+              <div
+                key={idea.id}
+                className="flex items-center hover:bg-muted/10 transition-colors"
+              >
                 <div className="w-[200px] shrink-0 px-3 py-3">
                   <p className="text-xs font-medium truncate" title={idea.title}>
                     {truncate(idea.title, 28)}
                   </p>
-                  <p className="text-[9px] text-muted-foreground mt-0.5">{idea.framework}</p>
+                  <p className="text-[9px] text-muted-foreground mt-0.5">
+                    {idea.framework}
+                  </p>
                 </div>
                 <div className="flex-1 relative py-3" style={{ height: '52px' }}>
                   <div
                     className="absolute inset-0 grid pointer-events-none"
-                    style={{ gridTemplateColumns: `repeat(${gridMonths}, minmax(0, 1fr))` }}
+                    style={{
+                      gridTemplateColumns: `repeat(${gridMonths}, minmax(0, 1fr))`,
+                    }}
                   >
                     {monthCols.map((m) => (
-                      <div key={m} className={`border-l border-border/20 ${m % 2 === 0 ? 'bg-muted/10' : ''}`} />
+                      <div
+                        key={m}
+                        className={`border-l border-border/20 ${m % 2 === 0 ? 'bg-muted/10' : ''}`}
+                      />
                     ))}
                   </div>
 
@@ -367,7 +586,9 @@ function ImplementationGantt({ ideas }: { ideas: VaveIdea[] }) {
           return (
             <div key={q} className="flex items-center gap-1">
               <span className={`h-2.5 w-4 rounded-sm ${c.bg} border ${c.border}`} />
-              <span>{q === 'QuickWin' ? 'Quick Win' : q === 'FillIn' ? 'Fill-in' : q}</span>
+              <span>
+                {q === 'QuickWin' ? 'Quick Win' : q === 'FillIn' ? 'Fill-in' : q}
+              </span>
             </div>
           );
         })}
@@ -398,25 +619,31 @@ export function BusinessCaseGenerator({ projectId }: Props) {
 
   const allIdeas = (ideas as VaveIdea[]) ?? [];
   const approvedIdeas = allIdeas.filter(
-    (i) => i.status === 'approved' || i.status === 'in-progress' || i.status === 'done'
+    (i) => i.status === 'approved' || i.status === 'in-progress' || i.status === 'done',
   );
   const selectedIdeas = approvedIdeas.filter((i) => selectedIds.has(i.id));
 
   const annualSavings = selectedIdeas.reduce((s, i) => s + i.estSavingsUsd, 0);
   const autoInvestment = selectedIdeas.reduce((s, i) => s + i.estInvestmentUsd, 0);
   const investment = parseFloat(investmentOverride) || autoInvestment;
-  const paybackMonths = investment > 0 && annualSavings > 0 ? (investment / annualSavings) * 12 : null;
+  const paybackMonths =
+    investment > 0 && annualSavings > 0 ? (investment / annualSavings) * 12 : null;
   const npv = calcNPV(annualSavings, investment, years, discountRatePct / 100);
   const irr = calcIRR(annualSavings, investment, years);
-  const roi = investment > 0 ? ((annualSavings * years - investment) / investment) * 100 : null;
+  const roi =
+    investment > 0 ? ((annualSavings * years - investment) / investment) * 100 : null;
 
-  const totalSpend = (shouldCosts as { actualCost: number }[] | undefined)
-    ?.reduce((s, sc) => s + (sc.actualCost ?? 0), 0) ?? 0;
+  const totalSpend =
+    (shouldCosts as { actualCost: number }[] | undefined)?.reduce(
+      (s, sc) => s + (sc.actualCost ?? 0),
+      0,
+    ) ?? 0;
 
   const toggleIdea = (id: string) => {
     setSelectedIds((prev) => {
       const next = new Set(prev);
-      if (next.has(id)) next.delete(id); else next.add(id);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
       return next;
     });
   };
@@ -427,18 +654,19 @@ export function BusinessCaseGenerator({ projectId }: Props) {
 
   const handleExcelDownload = async () => {
     try {
-      const { addAoaSheet, addJsonSheet, createWorkbook, downloadWorkbook } = await import('@/lib/utils/excel-browser');
+      const { addAoaSheet, addJsonSheet, createWorkbook, downloadWorkbook } =
+        await import('@/lib/utils/excel-browser');
       const wb = createWorkbook();
 
       const ideasRows = selectedIdeas.map((idea) => ({
-        'Title': idea.title,
-        'Framework': idea.framework,
+        Title: idea.title,
+        Framework: idea.framework,
         'Est. Savings ($)': idea.estSavingsUsd,
         'Est. Investment ($)': idea.estInvestmentUsd,
-        'Feasibility': idea.feasibility,
-        'Complexity': idea.complexity,
-        'Risk': idea.risk,
-        'Status': idea.status,
+        Feasibility: idea.feasibility,
+        Complexity: idea.complexity,
+        Risk: idea.risk,
+        Status: idea.status,
         'Timeline (months)': idea.timeToImplementMonths ?? 3,
       }));
       addJsonSheet(wb, 'VAVE Ideas', ideasRows);
@@ -464,7 +692,11 @@ export function BusinessCaseGenerator({ projectId }: Props) {
 
   const handleApprovalRequest = () => {
     if (selectedIdeas.length === 0) return;
-    const today = new Date().toLocaleDateString('en-IN', { year: 'numeric', month: 'long', day: 'numeric' });
+    const today = new Date().toLocaleDateString('en-IN', {
+      year: 'numeric',
+      month: 'long',
+      day: 'numeric',
+    });
     const ideasRows = selectedIdeas
       .map(
         (idea, i) =>
@@ -477,7 +709,7 @@ export function BusinessCaseGenerator({ projectId }: Props) {
             <td style="padding:6px 10px;border:1px solid #e2e8f0">${escapeHtml(idea.complexity)}</td>
             <td style="padding:6px 10px;border:1px solid #e2e8f0">${escapeHtml(idea.risk)}</td>
             <td style="padding:6px 10px;border:1px solid #e2e8f0">${idea.timeToImplementMonths ? idea.timeToImplementMonths + ' mo' : '3 mo (est.)'}</td>
-          </tr>`
+          </tr>`,
       )
       .join('');
 
@@ -577,7 +809,9 @@ export function BusinessCaseGenerator({ projectId }: Props) {
     <div className="space-y-8">
       <div className="space-y-1">
         <h3 className="text-sm font-semibold text-foreground">ROI Calculator</h3>
-        <p className="text-xs text-muted-foreground">Select approved ideas to compute return metrics.</p>
+        <p className="text-xs text-muted-foreground">
+          Select approved ideas to compute return metrics.
+        </p>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
@@ -587,9 +821,19 @@ export function BusinessCaseGenerator({ projectId }: Props) {
               Select Ideas for Business Case
             </h4>
             <div className="flex gap-2 text-xs">
-              <button onClick={selectAll} className="text-primary underline-offset-2 hover:underline">All</button>
+              <button
+                onClick={selectAll}
+                className="text-primary underline-offset-2 hover:underline"
+              >
+                All
+              </button>
               <span className="text-muted-foreground">·</span>
-              <button onClick={clearAll} className="text-primary underline-offset-2 hover:underline">None</button>
+              <button
+                onClick={clearAll}
+                className="text-primary underline-offset-2 hover:underline"
+              >
+                None
+              </button>
             </div>
           </div>
 
@@ -626,10 +870,16 @@ export function BusinessCaseGenerator({ projectId }: Props) {
                         </span>
                       </div>
                       <div className="flex items-center gap-2 mt-1">
-                        <Badge variant="outline" className="text-[9px] h-4 px-1">{idea.framework}</Badge>
-                        <Badge variant="outline" className="text-[9px] h-4 px-1">{idea.complexity}</Badge>
+                        <Badge variant="outline" className="text-[9px] h-4 px-1">
+                          {idea.framework}
+                        </Badge>
+                        <Badge variant="outline" className="text-[9px] h-4 px-1">
+                          {idea.complexity}
+                        </Badge>
                         {idea.timeToImplementMonths && (
-                          <span className="text-[10px] text-muted-foreground">{idea.timeToImplementMonths}mo</span>
+                          <span className="text-[10px] text-muted-foreground">
+                            {idea.timeToImplementMonths}mo
+                          </span>
                         )}
                       </div>
                     </div>
@@ -649,7 +899,9 @@ export function BusinessCaseGenerator({ projectId }: Props) {
                 onChange={(e) => setInvestmentOverride(e.target.value)}
                 className="h-8 text-sm"
               />
-              <p className="text-[10px] text-muted-foreground">Auto: {formatUSD(autoInvestment)}</p>
+              <p className="text-[10px] text-muted-foreground">
+                Auto: {formatUSD(autoInvestment)}
+              </p>
             </div>
             <div className="space-y-1.5">
               <Label className="text-xs">Analysis Period (years)</Label>
@@ -658,12 +910,16 @@ export function BusinessCaseGenerator({ projectId }: Props) {
                 min={1}
                 max={10}
                 value={years}
-                onChange={(e) => setYears(Math.max(1, Math.min(10, parseInt(e.target.value) || 3)))}
+                onChange={(e) =>
+                  setYears(Math.max(1, Math.min(10, parseInt(e.target.value) || 3)))
+                }
                 className="h-8 text-sm"
               />
             </div>
             <div className="space-y-1.5">
-              <Label htmlFor="npv-discount-rate" className="text-xs">NPV Discount Rate (%)</Label>
+              <Label htmlFor="npv-discount-rate" className="text-xs">
+                NPV Discount Rate (%)
+              </Label>
               <Input
                 id="npv-discount-rate"
                 type="number"
@@ -673,7 +929,8 @@ export function BusinessCaseGenerator({ projectId }: Props) {
                 value={discountRatePct}
                 onChange={(e) => {
                   const v = parseFloat(e.target.value);
-                  if (Number.isFinite(v)) setDiscountRatePct(Math.max(0, Math.min(100, v)));
+                  if (Number.isFinite(v))
+                    setDiscountRatePct(Math.max(0, Math.min(100, v)));
                 }}
                 className="h-8 text-sm"
               />
@@ -687,7 +944,9 @@ export function BusinessCaseGenerator({ projectId }: Props) {
                   <TrendingUp className="h-4 w-4 text-success" />
                   <span className="text-xs text-muted-foreground">Annual Savings</span>
                 </div>
-                <p className="text-xl font-bold text-success">{formatUSD(annualSavings)}</p>
+                <p className="text-xl font-bold text-success">
+                  {formatUSD(annualSavings)}
+                </p>
               </CardContent>
             </Card>
             <Card className="bg-primary/10 border-primary/30">
@@ -710,13 +969,23 @@ export function BusinessCaseGenerator({ projectId }: Props) {
                 </p>
               </CardContent>
             </Card>
-            <Card className={npv >= 0 ? 'bg-success/10 border-success/30' : 'bg-destructive/10 border-destructive/30'}>
+            <Card
+              className={
+                npv >= 0
+                  ? 'bg-success/10 border-success/30'
+                  : 'bg-destructive/10 border-destructive/30'
+              }
+            >
               <CardContent className="pt-3 pb-3">
                 <div className="flex items-center gap-2 mb-1">
                   <BarChart2 className="h-4 w-4 text-primary" />
-                  <span className="text-xs text-muted-foreground">NPV ({years}yr @ {discountRatePct}%)</span>
+                  <span className="text-xs text-muted-foreground">
+                    NPV ({years}yr @ {discountRatePct}%)
+                  </span>
                 </div>
-                <p className={`text-xl font-bold ${npv >= 0 ? 'text-success' : 'text-destructive'}`}>
+                <p
+                  className={`text-xl font-bold ${npv >= 0 ? 'text-success' : 'text-destructive'}`}
+                >
                   {formatUSD(npv)}
                 </p>
               </CardContent>
@@ -746,15 +1015,26 @@ export function BusinessCaseGenerator({ projectId }: Props) {
         <div className="print-scope space-y-3">
           <div className="flex items-center justify-between flex-wrap gap-2">
             <div>
-              <h3 className="text-sm font-semibold text-foreground">A3 Business Case Report</h3>
-              <p className="text-xs text-muted-foreground">{selectedIdeas.length} initiative{selectedIdeas.length !== 1 ? 's' : ''} · {new Date().toLocaleDateString()}</p>
+              <h3 className="text-sm font-semibold text-foreground">
+                A3 Business Case Report
+              </h3>
+              <p className="text-xs text-muted-foreground">
+                {selectedIdeas.length} initiative{selectedIdeas.length !== 1 ? 's' : ''} ·{' '}
+                {new Date().toLocaleDateString()}
+              </p>
             </div>
             <div className="flex gap-2 flex-wrap">
               <Button variant="outline" size="sm" onClick={handlePrint}>
                 <Printer className="h-3.5 w-3.5 mr-1.5" />
                 Print / PDF
               </Button>
-              <Button variant="outline" size="sm" onClick={() => { void handleExcelDownload(); }}>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  void handleExcelDownload();
+                }}
+              >
                 <Download className="h-3.5 w-3.5 mr-1.5" />
                 Export Excel
               </Button>
@@ -783,7 +1063,9 @@ export function BusinessCaseGenerator({ projectId }: Props) {
       {selectedIdeas.length > 0 && (
         <div className="space-y-3">
           <div>
-            <h3 className="text-sm font-semibold text-foreground">Implementation Gantt</h3>
+            <h3 className="text-sm font-semibold text-foreground">
+              Implementation Gantt
+            </h3>
             <p className="text-xs text-muted-foreground">
               Horizontal timeline for selected initiatives with phase markers.
             </p>

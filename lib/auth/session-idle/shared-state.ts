@@ -76,10 +76,13 @@ export function browserIdleStorage(): IdleStorage {
     subscribe(listener) {
       if (typeof window === 'undefined') return noop;
       const onStorage = (e: StorageEvent) => {
-        if (e.key?.startsWith(PREFIX)) listener(e.key.slice(PREFIX.length) as SharedField, e.newValue);
+        if (e.key?.startsWith(PREFIX))
+          listener(e.key.slice(PREFIX.length) as SharedField, e.newValue);
       };
       window.addEventListener('storage', onStorage);
-      return () => { window.removeEventListener('storage', onStorage); };
+      return () => {
+        window.removeEventListener('storage', onStorage);
+      };
     },
   };
 }

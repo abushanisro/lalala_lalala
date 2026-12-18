@@ -31,20 +31,35 @@ export function describePmiRecord(r: ReviewablePmiRecord): string {
   if (r.nominalMm == null) return `${kind}: ${r.decodedText ?? 'value not read'}`;
   const l = r.limits;
   if (!l) return `${kind} ${trim(r.nominalMm)} mm (no tolerance read)`;
-  const tolerance = Math.abs(l.upperMm + l.lowerMm) < 1e-9 ? `±${trim(l.upperMm)}` : `+${trim(l.upperMm)}/−${trim(Math.abs(l.lowerMm))}`;
+  const tolerance =
+    Math.abs(l.upperMm + l.lowerMm) < 1e-9
+      ? `±${trim(l.upperMm)}`
+      : `+${trim(l.upperMm)}/−${trim(Math.abs(l.lowerMm))}`;
   return `${kind} ${trim(r.nominalMm)} ${tolerance} mm (${trim(l.minMm)} – ${trim(l.maxMm)})`;
 }
 
-const ORDER: Record<ReviewablePmiRecord['recordType'], number> = { dimension: 0, gdt: 1, datum: 2 };
+const ORDER: Record<ReviewablePmiRecord['recordType'], number> = {
+  dimension: 0,
+  gdt: 1,
+  datum: 2,
+};
 
-export function pmiOfFaces(records: readonly ReviewablePmiRecord[], faceIds: Iterable<number>): SelectionPmi {
+export function pmiOfFaces(
+  records: readonly ReviewablePmiRecord[],
+  faceIds: Iterable<number>,
+): SelectionPmi {
   const faces = new Set(faceIds);
   const lines = records
     .filter((r) => r.faceIds.some((f) => faces.has(f)))
     .sort((a, b) => ORDER[a.recordType] - ORDER[b.recordType])
     .map((r) => {
       const state = rowState(r);
-      return { id: r.id, text: describePmiRecord(r), state: SHORT_STATE[state], needsReview: state !== 'verified' && state !== 'approved' };
+      return {
+        id: r.id,
+        text: describePmiRecord(r),
+        state: SHORT_STATE[state],
+        needsReview: state !== 'verified' && state !== 'approved',
+      };
     });
   return { lines, partRecords: records.length };
 }

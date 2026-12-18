@@ -1,4 +1,6 @@
-export function appliedRouteForTree<R extends { routeId: string; processLines: readonly unknown[] }>(
+export function appliedRouteForTree<
+  R extends { routeId: string; processLines: readonly unknown[] },
+>(
   routes: readonly R[] | null | undefined,
   appliedRouteId: string | null | undefined,
 ): R | null {

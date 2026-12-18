@@ -22,4 +22,4 @@ import { DatabaseModule } from '../../common/database/database.module';
   providers: [VendorsService],
   exports: [VendorsService],
 })
-export class VendorsModule { }
+export class VendorsModule {}

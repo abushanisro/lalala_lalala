@@ -22,14 +22,20 @@ export interface CalculationEntry {
   noTraceReason: string | null;
 }
 
-export function splitSandRuns(runs: Record<string, CalculatorRun> | undefined): { material: Record<string, CalculatorRun>; tooling: Record<string, CalculatorRun> } {
+export function splitSandRuns(runs: Record<string, CalculatorRun> | undefined): {
+  material: Record<string, CalculatorRun>;
+  tooling: Record<string, CalculatorRun>;
+} {
   const material: Record<string, CalculatorRun> = {};
   const tooling: Record<string, CalculatorRun> = {};
-  for (const [key, run] of Object.entries(runs ?? {})) (key.startsWith('Sand core box') ? tooling : material)[key] = run;
+  for (const [key, run] of Object.entries(runs ?? {}))
+    (key.startsWith('Sand core box') ? tooling : material)[key] = run;
   return { material, tooling };
 }
 
-export function calculatorRunEntries(runs: Record<string, CalculatorRun> | undefined): CalculationEntry[] {
+export function calculatorRunEntries(
+  runs: Record<string, CalculatorRun> | undefined,
+): CalculationEntry[] {
   return Object.entries(runs ?? {}).map(([name, r]) => ({
     key: `run:${name}`,
     title: r.name || name,
@@ -47,6 +53,8 @@ function round(n: number): number {
 }
 
 export function variableOfSource(source: string | undefined): string | null {
-  const m = /^(?:Sand|Your value for sand) casting variable ([A-Za-z][A-Za-z0-9_]*)/.exec(source ?? '');
+  const m = /^(?:Sand|Your value for sand) casting variable ([A-Za-z][A-Za-z0-9_]*)/.exec(
+    source ?? '',
+  );
   return m?.[1] ?? null;
 }

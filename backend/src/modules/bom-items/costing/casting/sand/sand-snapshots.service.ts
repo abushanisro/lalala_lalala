@@ -1,4 +1,10 @@
-import { ConflictException, ForbiddenException, Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
+import {
+  ConflictException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+  UnprocessableEntityException,
+} from '@nestjs/common';
 
 import { AuditService } from '../../../../../common/audit/audit.service';
 import { isMissingTable } from '../../../../../common/db/missing-table';
@@ -30,7 +36,12 @@ export interface SnapshotView {
   reviewedBy: string | null;
   reviewedAt: string | null;
   reviewNote: string | null;
-  figures: { pieceCost: number | null; materialCost: number | null; mouldingMachine: string | null; cavities: number | null };
+  figures: {
+    pieceCost: number | null;
+    materialCost: number | null;
+    mouldingMachine: string | null;
+    cavities: number | null;
+  };
   context: SnapshotContext;
 }
 
@@ -47,15 +58,18 @@ interface Row {
   review_note: string | null;
 }
 
-const COLUMNS = 'id, label, summary, context, status, created_by, created_at, reviewed_by, reviewed_at, review_note';
-const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+const COLUMNS =
+  'id, label, summary, context, status, created_by, created_at, reviewed_by, reviewed_at, review_note';
+const num = (v: unknown): number | null =>
+  typeof v === 'number' && Number.isFinite(v) ? v : null;
 
 export function figuresOf(summary: Record<string, unknown>): SnapshotView['figures'] {
   const sand = (summary['sandCasting'] ?? {}) as Record<string, unknown>;
   return {
     pieceCost: num(summary['totalCost']),
     materialCost: num(summary['materialCost']),
-    mouldingMachine: typeof sand['mouldingMachine'] === 'string' ? sand['mouldingMachine'] : null,
+    mouldingMachine:
+      typeof sand['mouldingMachine'] === 'string' ? sand['mouldingMachine'] : null,
     cavities: num(sand['cavities']),
   };
 }
@@ -93,12 +107,25 @@ export class SandSnapshotsService {
     return ((data ?? []) as Row[]).map(view);
   }
 
-  async create(input: SnapshotRequest, label: string, summary: Record<string, unknown>, context: SnapshotContext): Promise<SnapshotView> {
+  async create(
+    input: SnapshotRequest,
+    label: string,
+    summary: Record<string, unknown>,
+    context: SnapshotContext,
+  ): Promise<SnapshotView> {
     await this.readItem(input.bomItemId, input.token, input.organizationId);
     const sand = summary['sandCasting'] as Record<string, unknown> | undefined;
-    if (!sand) throw new UnprocessableEntityException({ code: 'not_sand_cast', message: 'This cost summary has no sand-casting route to freeze.' });
+    if (!sand)
+      throw new UnprocessableEntityException({
+        code: 'not_sand_cast',
+        message: 'This cost summary has no sand-casting route to freeze.',
+      });
     if (sand['complete'] !== true) {
-      throw new UnprocessableEntityException({ code: 'route_incomplete', message: 'The route is incomplete (a step has no machine): fix it before freezing a cost.' });
+      throw new UnprocessableEntityException({
+        code: 'route_incomplete',
+        message:
+          'The route is incomplete (a step has no machine): fix it before freezing a cost.',
+      });
     }
     const { data, error } = await this.admin()
       .from('sand_cost_snapshots')
@@ -119,32 +146,60 @@ export class SandSnapshotsService {
       targetType: 'bom_item',
       targetId: input.bomItemId,
       organizationId: input.organizationId,
-      meta: { snapshotId: row.id, label: row.label, pieceCost: figuresOf(summary).pieceCost },
+      meta: {
+        snapshotId: row.id,
+        label: row.label,
+        pieceCost: figuresOf(summary).pieceCost,
+      },
     });
     return view(row);
   }
 
-  async review(input: Omit<SnapshotRequest, 'bomItemId'>, snapshotId: string, decision: 'approved' | 'rejected', note: string): Promise<SnapshotView> {
+  async review(
+    input: Omit<SnapshotRequest, 'bomItemId'>,
+    snapshotId: string,
+    decision: 'approved' | 'rejected',
+    note: string,
+  ): Promise<SnapshotView> {
     const { data: found, error: readError } = await this.database
       .getUserClient(input.token)
       .from('sand_cost_snapshots')
       .select(`${COLUMNS}, bom_item_id`)
       .eq('id', snapshotId)
       .maybeSingle();
-    if (readError) throw new Error(`Could not read the cost snapshot: ${readError.message}`);
+    if (readError)
+      throw new Error(`Could not read the cost snapshot: ${readError.message}`);
     const current = found as (Row & { bom_item_id: string }) | null;
     if (!current) throw new NotFoundException(`Cost snapshot ${snapshotId} not found`);
-    if (current.created_by === input.userId) throw new ForbiddenException({ code: 'own_snapshot', message: 'A snapshot is reviewed by a different member than the one who froze it.' });
-    if (current.status !== 'submitted') throw new ConflictException({ code: 'already_reviewed', message: `This snapshot was already ${current.status}.` });
+    if (current.created_by === input.userId)
+      throw new ForbiddenException({
+        code: 'own_snapshot',
+        message:
+          'A snapshot is reviewed by a different member than the one who froze it.',
+      });
+    if (current.status !== 'submitted')
+      throw new ConflictException({
+        code: 'already_reviewed',
+        message: `This snapshot was already ${current.status}.`,
+      });
     const { data, error } = await this.admin()
       .from('sand_cost_snapshots')
-      .update({ status: decision, reviewed_by: input.userId, reviewed_at: new Date().toISOString(), review_note: note.trim() })
+      .update({
+        status: decision,
+        reviewed_by: input.userId,
+        reviewed_at: new Date().toISOString(),
+        review_note: note.trim(),
+      })
       .eq('id', snapshotId)
       .eq('status', 'submitted')
       .select(COLUMNS)
       .maybeSingle();
     if (error) throw new Error(`Could not record the review: ${error.message}`);
-    if (!data) throw new ConflictException({ code: 'already_reviewed', message: 'This snapshot was reviewed by someone else just now.' });
+    if (!data)
+      throw new ConflictException({
+        code: 'already_reviewed',
+        message: 'This snapshot was reviewed by someone else just now.',
+      });
     await this.audit.recordBestEffort({
       action: 'sand_snapshot.reviewed',
       targetType: 'bom_item',
@@ -156,13 +211,25 @@ export class SandSnapshotsService {
   }
 
   private admin() {
-    return this.database.getPrivilegedClient('sand cost snapshots: freeze and review a part\'s cost after an RLS check of the BOM item');
+    return this.database.getPrivilegedClient(
+      "sand cost snapshots: freeze and review a part's cost after an RLS check of the BOM item",
+    );
   }
 
-  private async readItem(bomItemId: string, token: string, organizationId?: string): Promise<void> {
-    const { data, error } = await this.database.getUserClient(token).from('bom_items').select('id, organization_id').eq('id', bomItemId).maybeSingle();
+  private async readItem(
+    bomItemId: string,
+    token: string,
+    organizationId?: string,
+  ): Promise<void> {
+    const { data, error } = await this.database
+      .getUserClient(token)
+      .from('bom_items')
+      .select('id, organization_id')
+      .eq('id', bomItemId)
+      .maybeSingle();
     if (error) throw new Error(`Could not read the BOM item: ${error.message}`);
     const owner = (data as { organization_id?: string | null } | null)?.organization_id;
-    if (!data || (organizationId && owner && owner !== organizationId)) throw new NotFoundException(`BOM item ${bomItemId} not found`);
+    if (!data || (organizationId && owner && owner !== organizationId))
+      throw new NotFoundException(`BOM item ${bomItemId} not found`);
   }
 }

@@ -1,6 +1,7 @@
 import { apiClient } from './client';
 
-export type CadUploadStatus = 'queued' | 'running' | 'analysed' | 'materializing' | 'done' | 'failed';
+export type CadUploadStatus =
+  'queued' | 'running' | 'analysed' | 'materializing' | 'done' | 'failed';
 
 export interface AssemblyNode {
   definition: string;
@@ -15,7 +16,13 @@ export interface AssemblyReport {
   status: 'complete' | 'partial';
   inputs: { file: string; status: 'ok' | 'unreadable'; inside: string | null }[];
   assembly: AssemblyNode[];
-  parts: { id: string; name: string; quantityTotal: number; volumeMm3?: number | null; boundingBox?: { length: number; width: number; height: number } | null }[];
+  parts: {
+    id: string;
+    name: string;
+    quantityTotal: number;
+    volumeMm3?: number | null;
+    boundingBox?: { length: number; width: number; height: number } | null;
+  }[];
   problems: { part: string; code: string }[];
 }
 
@@ -52,9 +59,13 @@ export interface CadUploadDrawing {
 }
 
 export interface DrawingStates {
-  partName: string | null; material: string | null; finish: string | null; weightG: number | null;
+  partName: string | null;
+  material: string | null;
+  finish: string | null;
+  weightG: number | null;
   process: string | null;
-  notes: string[]; unsure: string[];
+  notes: string[];
+  unsure: string[];
 }
 
 export interface CadUpload {
@@ -67,7 +78,9 @@ export interface CadUpload {
   errorDetail: string | null;
   createdItemIds: string[];
   result: {
-    report: AssemblyReport; skipped: { path: string; reason: string }[]; items?: { id: string; definition: string | null }[];
+    report: AssemblyReport;
+    skipped: { path: string; reason: string }[];
+    items?: { id: string; definition: string | null }[];
     withoutModel?: { definition: string; name: string; reason: string }[];
     converted?: ConvertedFile[];
     drawingsOnly?: boolean;
@@ -96,8 +109,14 @@ export const cadUploadsApi = {
   approve(id: string, bomId: string): Promise<CadUpload> {
     return apiClient.post<CadUpload>(`/cad-uploads/${id}/approvals`, { bomId });
   },
-  readDrawings(id: string): Promise<{ drawings: CadUploadDrawing[]; note: string | null }> {
-    return apiClient.post<{ drawings: CadUploadDrawing[]; note: string | null }>(`/cad-uploads/${id}/drawing-readings`, {}, { timeout: 240_000, retry: false });
+  readDrawings(
+    id: string,
+  ): Promise<{ drawings: CadUploadDrawing[]; note: string | null }> {
+    return apiClient.post<{ drawings: CadUploadDrawing[]; note: string | null }>(
+      `/cad-uploads/${id}/drawing-readings`,
+      {},
+      { timeout: 240_000, retry: false },
+    );
   },
   get(id: string): Promise<CadUpload> {
     return apiClient.get<CadUpload>(`/cad-uploads/${id}`);

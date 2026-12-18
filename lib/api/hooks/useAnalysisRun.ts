@@ -10,8 +10,14 @@ export function useAnalysisRun(bomItemId: string | undefined) {
   return useMutation({
     mutationFn: (): Promise<AnalysisRunResult> => {
       if (!bomItemId) throw new Error('The analysis run needs a BOM item id');
-      return apiClient.post<AnalysisRunResult>(`/bom-items/${bomItemId}/analysis-runs?wait=false`, {}, { retry: false });
+      return apiClient.post<AnalysisRunResult>(
+        `/bom-items/${bomItemId}/analysis-runs?wait=false`,
+        {},
+        { retry: false },
+      );
     },
-    onSuccess: (result) => { queryClient.setQueryData(analysisStatusKey(bomItemId), result.status); },
+    onSuccess: (result) => {
+      queryClient.setQueryData(analysisStatusKey(bomItemId), result.status);
+    },
   });
 }

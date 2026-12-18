@@ -1,4 +1,9 @@
-import type { AllowanceBasis, AllowanceDecisionRequest, AllowanceStatus, FeatureAllowance } from '@/lib/api/hooks/useMachiningAllowance';
+import type {
+  AllowanceBasis,
+  AllowanceDecisionRequest,
+  AllowanceStatus,
+  FeatureAllowance,
+} from '@/lib/api/hooks/useMachiningAllowance';
 
 export const STATUS_LABEL: Record<AllowanceStatus, string> = {
   specified: 'Specified (drawing / PMI / customer)',
@@ -9,7 +14,11 @@ export const STATUS_LABEL: Record<AllowanceStatus, string> = {
 };
 
 export const SHORT_STATUS: Record<AllowanceStatus, string> = {
-  specified: 'specified', standard_derived: 'standard', foundry_profile_derived: 'profile', estimated: 'estimate', requires_review: 'review',
+  specified: 'specified',
+  standard_derived: 'standard',
+  foundry_profile_derived: 'profile',
+  estimated: 'estimate',
+  requires_review: 'review',
 };
 
 export const STATUS_CLASS: Record<AllowanceStatus, string> = {
@@ -31,7 +40,8 @@ export const RMAG_GRADES = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'J', 'K'] as
 
 export function sourceLine(f: FeatureAllowance): string {
   const s = f.source;
-  if (s.kind === 'none') return 'No source: enter the value from the drawing, or an estimate with its reason.';
+  if (s.kind === 'none')
+    return 'No source: enter the value from the drawing, or an estimate with its reason.';
   if (s.kind === 'decision') {
     const when = s.setAt ? ` on ${new Date(s.setAt).toLocaleDateString()}` : '';
     const basis = (BASIS_LABEL as Partial<Record<string, string>>)[s.basis ?? ''];
@@ -54,15 +64,29 @@ export interface DecisionForm {
   reason: string;
 }
 
-export function decisionRequest(featureKey: string, form: DecisionForm): { request: AllowanceDecisionRequest } | { error: string } {
+export function decisionRequest(
+  featureKey: string,
+  form: DecisionForm,
+): { request: AllowanceDecisionRequest } | { error: string } {
   const reason = form.reason.trim();
-  if (reason.length < 3) return { error: 'Say where the value comes from (at least 3 characters).' };
+  if (reason.length < 3)
+    return { error: 'Say where the value comes from (at least 3 characters).' };
   if (reason.length > 500) return { error: 'The reason is at most 500 characters.' };
   if (!form.machined) return { request: { featureKey, machined: false, reason } };
   const mm = Number(form.allowanceMm);
-  if (!form.allowanceMm.trim() || !Number.isFinite(mm) || mm <= 0) return { error: 'Enter the allowance per face in mm (a positive number).' };
+  if (!form.allowanceMm.trim() || !Number.isFinite(mm) || mm <= 0)
+    return { error: 'Enter the allowance per face in mm (a positive number).' };
   if (!form.basis) return { error: 'Choose the source of the value.' };
-  return { request: { featureKey, machined: true, allowanceMm: mm, sides: form.sides === '2' ? 2 : 1, basis: form.basis, reason } };
+  return {
+    request: {
+      featureKey,
+      machined: true,
+      allowanceMm: mm,
+      sides: form.sides === '2' ? 2 : 1,
+      basis: form.basis,
+      reason,
+    },
+  };
 }
 
 export function initialForm(f: FeatureAllowance): DecisionForm {

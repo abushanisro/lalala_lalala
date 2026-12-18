@@ -12,7 +12,10 @@ import { type MachiningLookupService } from '../../../modules/bom-items/costing/
 import { type MaterialResolutionService } from '../../../modules/bom-items/services/material-resolution.service';
 import { type CalculatorCatalogService } from '../../../modules/bom-items/services/calculator-catalog.service';
 import { type MachineDiscoveryService } from '../../../modules/bom-items/services/machine-discovery.service';
-import { type ExchangeRateService, type RateSnapshot } from '../../../common/exchange-rate/exchange-rate.service';
+import {
+  type ExchangeRateService,
+  type RateSnapshot,
+} from '../../../common/exchange-rate/exchange-rate.service';
 import { type DatabaseService } from '../../../common/database/database.service';
 import { type InspectionKnowledgeService } from '../../../modules/manufacturing-knowledge/services/inspection-knowledge.service';
 import type { CostSummaryDto } from '../../../modules/bom-items/dto/cost-breakdown.dto';
@@ -20,7 +23,8 @@ import type { CostSummaryDto } from '../../../modules/bom-items/dto/cost-breakdo
 function buildService() {
   return new BomItemCostingService(
     new BOMItemsService({} as never, {} as never),
-    {} as never, {} as never,
+    {} as never,
+    {} as never,
     {} as never,
     {} as unknown as DatabaseService,
     {} as unknown as InspectionKnowledgeService,
@@ -55,8 +59,14 @@ function makeRates(inrPerUnit: Record<string, number>): RateSnapshot {
     if (r == null) throw new Error(`No exchange rate on file for '${from}' → '${to}'`);
     return r;
   };
-  return { convertOptional, convertStrict, toUsd: (amount, from) => amount * convertStrict(from, 'USD'),
-    has: (c) => rates.has(c.toUpperCase()), rates: () => Object.fromEntries(rates), organizationId: null };
+  return {
+    convertOptional,
+    convertStrict,
+    toUsd: (amount, from) => amount * convertStrict(from, 'USD'),
+    has: (c) => rates.has(c.toUpperCase()),
+    rates: () => Object.fromEntries(rates),
+    organizationId: null,
+  };
 }
 
 function minimalCostSummary(overrides: Partial<CostSummaryDto> = {}): CostSummaryDto {
@@ -73,8 +83,14 @@ function minimalCostSummary(overrides: Partial<CostSummaryDto> = {}): CostSummar
 
 const IN_DOLLARS = {
   fxSnapshot: {
-    factoryCurrency: 'INR', scenarioCurrency: 'USD', provider: 'frankfurter', source: 'ECB reference rates', rate: 1 / 83.5,
-    rateDate: '2026-08-01', rateType: 'reference', retrievedAt: '2026-08-01T00:00:00Z',
+    factoryCurrency: 'INR',
+    scenarioCurrency: 'USD',
+    provider: 'frankfurter',
+    source: 'ECB reference rates',
+    rate: 1 / 83.5,
+    rateDate: '2026-08-01',
+    rateType: 'reference',
+    retrievedAt: '2026-08-01T00:00:00Z',
   },
 };
 
@@ -83,14 +99,24 @@ describe('BOMItemsService.resolveDisplayCurrency', () => {
     const service = buildService() as any;
     const rates = makeRates({ USD: 83.5 });
     const result = service.resolveDisplayCurrency(null, 'INR', rates);
-    expect(result).toEqual({ currency: 'INR', currencySymbol: '₹', rate: 1, usdToDisplayRate: 83.5 });
+    expect(result).toEqual({
+      currency: 'INR',
+      currencySymbol: '₹',
+      rate: 1,
+      usdToDisplayRate: 83.5,
+    });
   });
 
   it('is a true identity (rate 1) when the local currency is already USD and there is no snapshot', () => {
     const service = buildService() as any;
     const rates = makeRates({});
     const result = service.resolveDisplayCurrency(null, 'USD', rates);
-    expect(result).toEqual({ currency: 'USD', currencySymbol: '$', rate: 1, usdToDisplayRate: 1 });
+    expect(result).toEqual({
+      currency: 'USD',
+      currencySymbol: '$',
+      rate: 1,
+      usdToDisplayRate: 1,
+    });
   });
 
   it('uses the scenario fxSnapshot verbatim when its factoryCurrency matches — never re-derives from the live rate table', () => {
@@ -98,9 +124,14 @@ describe('BOMItemsService.resolveDisplayCurrency', () => {
     const rates = makeRates({ EUR: 200, USD: 83.5 });
     const scenarioOverrides = {
       fxSnapshot: {
-        factoryCurrency: 'INR', scenarioCurrency: 'EUR',
-        provider: 'frankfurter', source: 'ECB reference rates', rate: 0.011,
-        rateDate: '2026-08-01', rateType: 'reference', retrievedAt: '2026-08-01T00:00:00Z',
+        factoryCurrency: 'INR',
+        scenarioCurrency: 'EUR',
+        provider: 'frankfurter',
+        source: 'ECB reference rates',
+        rate: 0.011,
+        rateDate: '2026-08-01',
+        rateType: 'reference',
+        retrievedAt: '2026-08-01T00:00:00Z',
       },
     };
     const result = service.resolveDisplayCurrency(scenarioOverrides, 'INR', rates);
@@ -115,21 +146,37 @@ describe('BOMItemsService.resolveDisplayCurrency', () => {
     const rates = makeRates({ USD: 83.5 });
     const scenarioOverrides = {
       fxSnapshot: {
-        factoryCurrency: 'EUR', scenarioCurrency: 'GBP',
-        provider: 'frankfurter', source: 'ECB reference rates', rate: 0.85,
-        rateDate: '2026-08-01', rateType: 'reference', retrievedAt: '2026-08-01T00:00:00Z',
+        factoryCurrency: 'EUR',
+        scenarioCurrency: 'GBP',
+        provider: 'frankfurter',
+        source: 'ECB reference rates',
+        rate: 0.85,
+        rateDate: '2026-08-01',
+        rateType: 'reference',
+        retrievedAt: '2026-08-01T00:00:00Z',
       },
     };
     const result = service.resolveDisplayCurrency(scenarioOverrides, 'INR', rates);
-    expect(result).toEqual({ currency: 'INR', currencySymbol: '₹', rate: 1, usdToDisplayRate: 83.5 });
+    expect(result).toEqual({
+      currency: 'INR',
+      currencySymbol: '₹',
+      rate: 1,
+      usdToDisplayRate: 83.5,
+    });
   });
 
   it('resolves each factory currency independently — no shared global assumption across locations', () => {
     const service = buildService() as any;
     const rates = makeRates({ USD: 83.5, EUR: 89.0, CNY: 11.52 });
-    expect(service.resolveDisplayCurrency(null, 'INR', rates).usdToDisplayRate).toBeCloseTo(83.5, 6);
-    expect(service.resolveDisplayCurrency(null, 'EUR', rates).usdToDisplayRate).toBeCloseTo(83.5 / 89.0, 6);
-    expect(service.resolveDisplayCurrency(null, 'CNY', rates).usdToDisplayRate).toBeCloseTo(83.5 / 11.52, 6);
+    expect(
+      service.resolveDisplayCurrency(null, 'INR', rates).usdToDisplayRate,
+    ).toBeCloseTo(83.5, 6);
+    expect(
+      service.resolveDisplayCurrency(null, 'EUR', rates).usdToDisplayRate,
+    ).toBeCloseTo(83.5 / 89.0, 6);
+    expect(
+      service.resolveDisplayCurrency(null, 'CNY', rates).usdToDisplayRate,
+    ).toBeCloseTo(83.5 / 11.52, 6);
   });
 
   it('India factory + INR scenario currency (identity) still yields a real, non-1 usdToDisplayRate', () => {
@@ -137,9 +184,14 @@ describe('BOMItemsService.resolveDisplayCurrency', () => {
     const rates = makeRates({ USD: 83.5 });
     const scenarioOverrides = {
       fxSnapshot: {
-        factoryCurrency: 'INR', scenarioCurrency: 'INR',
-        provider: null, source: 'identity', rate: 1,
-        rateDate: '2026-08-17', rateType: 'reference', retrievedAt: '2026-08-17T00:00:00Z',
+        factoryCurrency: 'INR',
+        scenarioCurrency: 'INR',
+        provider: null,
+        source: 'identity',
+        rate: 1,
+        rateDate: '2026-08-17',
+        rateType: 'reference',
+        retrievedAt: '2026-08-17T00:00:00Z',
       },
     };
     const result = service.resolveDisplayCurrency(scenarioOverrides, 'INR', rates);
@@ -166,9 +218,14 @@ describe('BOMItemsService.normalizeCostSummaryToCurrency', () => {
     expect(result.totalCost).toBe(150);
   });
 
-  it("keeps a non-USD local item with no scenario currency in its own currency: nothing converted, rupees shown", () => {
+  it('keeps a non-USD local item with no scenario currency in its own currency: nothing converted, rupees shown', () => {
     const service = buildService() as any;
-    const result = service.normalizeCostSummaryToCurrency(minimalCostSummary(), makeRates({ USD: 83.5 }), 'INR', null);
+    const result = service.normalizeCostSummaryToCurrency(
+      minimalCostSummary(),
+      makeRates({ USD: 83.5 }),
+      'INR',
+      null,
+    );
     expect(result.currency).toBe('INR');
     expect(result.currencySymbol).toBe('₹');
     expect(result.materialCost).toBe(100);
@@ -187,36 +244,69 @@ describe('BOMItemsService.normalizeCostSummaryToCurrency', () => {
     expect(result.toUsdRate).toBeCloseTo(rate, 6);
   });
 
-  it('converts a line\'s other charge in its own currency with its money; the USD figure its detail states stays USD', () => {
+  it("converts a line's other charge in its own currency with its money; the USD figure its detail states stays USD", () => {
     const service = buildService() as any;
     const rates = makeRates({ USD: 83.5 });
-    const line = { process: 'Manual MIG Welding', setupCost: 0, runCost: 167, totalCost: 167, hourlyRate: 835, otherCostPerPart: 83.5, otherCostPerPartUsd: 1 };
-    const result = service.normalizeCostSummaryToCurrency(minimalCostSummary({ processLines: [line] } as never), rates, 'INR', IN_DOLLARS);
+    const line = {
+      process: 'Manual MIG Welding',
+      setupCost: 0,
+      runCost: 167,
+      totalCost: 167,
+      hourlyRate: 835,
+      otherCostPerPart: 83.5,
+      otherCostPerPartUsd: 1,
+    };
+    const result = service.normalizeCostSummaryToCurrency(
+      minimalCostSummary({ processLines: [line] } as never),
+      rates,
+      'INR',
+      IN_DOLLARS,
+    );
     expect(result.processLines[0].otherCostPerPart).toBeCloseTo(1, 9);
     expect(result.processLines[0].otherCostPerPartUsd).toBe(1);
     expect(result.processLines[0].totalCost).toBeCloseTo(2, 9);
   });
 
-  it('converts the route options of every family, an assembly\'s consumables and a weldment\'s wire, with the lines (an India quote is not half in rupees)', () => {
+  it("converts the route options of every family, an assembly's consumables and a weldment's wire, with the lines (an India quote is not half in rupees)", () => {
     const service = buildService() as any;
     const rates = makeRates({ USD: 83.5 });
-    const option = (route: string, totalCost: number | null) => ({ route, label: route, complete: totalCost != null, totalCost, reason: null });
+    const option = (route: string, totalCost: number | null) => ({
+      route,
+      label: route,
+      complete: totalCost != null,
+      totalCost,
+      reason: null,
+    });
     const dto = minimalCostSummary({
       additive: { options: [option('printing', 835), option('resin_curing', null)] },
       composites: { options: [option('hand_layup', 167)] },
       forging: { options: [option('closed_die', 83.5)] },
-      assembly: { options: [option('manual', 1670)], consumablesCost: 58.89, joints: [{ id: 'w1', consumablesCost: 58.89 }, { id: 's1', consumablesCost: null }] },
-      partAssembly: { options: [option('manual', 14588), option('robotic', null)], wireCost: 12.525 },
+      assembly: {
+        options: [option('manual', 1670)],
+        consumablesCost: 58.89,
+        joints: [
+          { id: 'w1', consumablesCost: 58.89 },
+          { id: 's1', consumablesCost: null },
+        ],
+      },
+      partAssembly: {
+        options: [option('manual', 14588), option('robotic', null)],
+        wireCost: 12.525,
+      },
     } as never);
     const result = service.normalizeCostSummaryToCurrency(dto, rates, 'INR', IN_DOLLARS);
-    expect(result.additive.options.map((o: { totalCost: number | null }) => o.totalCost)).toEqual([10, null]);
+    expect(
+      result.additive.options.map((o: { totalCost: number | null }) => o.totalCost),
+    ).toEqual([10, null]);
     expect(result.composites.options[0].totalCost).toBeCloseTo(2, 9);
     expect(result.forging.options[0].totalCost).toBeCloseTo(1, 9);
     expect(result.assembly.options[0].totalCost).toBeCloseTo(20, 9);
     expect(result.assembly.consumablesCost).toBeCloseTo(58.89 / 83.5, 9);
     expect(result.assembly.joints[0].consumablesCost).toBeCloseTo(58.89 / 83.5, 9);
     expect(result.assembly.joints[1].consumablesCost).toBeNull();
-    expect(result.partAssembly.options.map((o: { totalCost: number | null }) => o.totalCost)).toEqual([14588 / 83.5, null]);
+    expect(
+      result.partAssembly.options.map((o: { totalCost: number | null }) => o.totalCost),
+    ).toEqual([14588 / 83.5, null]);
     expect(result.partAssembly.wireCost).toBeCloseTo(0.15, 9);
   });
 
@@ -226,12 +316,22 @@ describe('BOMItemsService.normalizeCostSummaryToCurrency', () => {
     const dto = minimalCostSummary();
     const scenarioOverrides = {
       fxSnapshot: {
-        factoryCurrency: 'INR', scenarioCurrency: 'EUR',
-        provider: 'frankfurter', source: 'ECB reference rates', rate: 0.011,
-        rateDate: '2026-08-01', rateType: 'reference', retrievedAt: '2026-08-01T00:00:00Z',
+        factoryCurrency: 'INR',
+        scenarioCurrency: 'EUR',
+        provider: 'frankfurter',
+        source: 'ECB reference rates',
+        rate: 0.011,
+        rateDate: '2026-08-01',
+        rateType: 'reference',
+        retrievedAt: '2026-08-01T00:00:00Z',
       },
     };
-    const result = service.normalizeCostSummaryToCurrency(dto, rates, 'INR', scenarioOverrides);
+    const result = service.normalizeCostSummaryToCurrency(
+      dto,
+      rates,
+      'INR',
+      scenarioOverrides,
+    );
     expect(result.currency).toBe('EUR');
     expect(result.currencySymbol).toBe('€');
     expect(result.materialCost).toBeCloseTo(100 * 0.011, 6);
@@ -244,12 +344,22 @@ describe('BOMItemsService.normalizeCostSummaryToCurrency', () => {
     const dto = minimalCostSummary();
     const scenarioOverrides = {
       fxSnapshot: {
-        factoryCurrency: 'INR', scenarioCurrency: 'INR',
-        provider: null, source: 'identity', rate: 1,
-        rateDate: '2026-08-17', rateType: 'reference', retrievedAt: '2026-08-17T00:00:00Z',
+        factoryCurrency: 'INR',
+        scenarioCurrency: 'INR',
+        provider: null,
+        source: 'identity',
+        rate: 1,
+        rateDate: '2026-08-17',
+        rateType: 'reference',
+        retrievedAt: '2026-08-17T00:00:00Z',
       },
     };
-    const result = service.normalizeCostSummaryToCurrency(dto, rates, 'INR', scenarioOverrides);
+    const result = service.normalizeCostSummaryToCurrency(
+      dto,
+      rates,
+      'INR',
+      scenarioOverrides,
+    );
     expect(result.currency).toBe('INR');
     expect(result.toUsdRate).toBe(1);
     expect(result.usdToDisplayRate).toBeCloseTo(83.5, 6);

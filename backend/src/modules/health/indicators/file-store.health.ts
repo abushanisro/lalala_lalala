@@ -28,7 +28,8 @@ export class FileStoreHealthIndicator {
 
   async check<const Key extends string>(key: Key): Promise<HealthIndicatorResult<Key>> {
     const indicator = this.health.check(key);
-    if (this.answeredAt !== null && Date.now() - this.answeredAt < REMEMBER_UP_MS) return indicator.up();
+    if (this.answeredAt !== null && Date.now() - this.answeredAt < REMEMBER_UP_MS)
+      return indicator.up();
     try {
       await this.store.ping(AbortSignal.timeout(PROBE_TIMEOUT_MS));
       this.answeredAt = Date.now();

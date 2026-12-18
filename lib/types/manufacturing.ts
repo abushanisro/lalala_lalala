@@ -1,7 +1,16 @@
 export type ManufacturingFamily =
-  | 'sheet_metal' | 'milled' | 'turned'
-  | 'plastic_molded' | 'casting' | 'die_cast' | 'sand_cast' | 'investment_cast' | 'forging'
-  | 'extrusion' | 'weldment' | 'additive';
+  | 'sheet_metal'
+  | 'milled'
+  | 'turned'
+  | 'plastic_molded'
+  | 'casting'
+  | 'die_cast'
+  | 'sand_cast'
+  | 'investment_cast'
+  | 'forging'
+  | 'extrusion'
+  | 'weldment'
+  | 'additive';
 
 export type CostDriverType =
   | 'laser_time'
@@ -73,7 +82,14 @@ export type DFMSeverity = 'critical' | 'warning' | 'info';
 export interface DFMWarning {
   id: string;
   severity: DFMSeverity;
-  category: 'draft_angle' | 'fillet' | 'thin_wall' | 'deep_pocket' | 'undercut' | 'sharp_corner' | 'general';
+  category:
+    | 'draft_angle'
+    | 'fillet'
+    | 'thin_wall'
+    | 'deep_pocket'
+    | 'undercut'
+    | 'sharp_corner'
+    | 'general';
   message: string;
   featureRef?: string;
   recommendation: string;
@@ -121,7 +137,11 @@ export interface FeatureGraphSummary {
   sharpCornerCount?: number;
   acuteCornerCount?: number;
   smallHoleCount?: number;
-  cutLengthBreakdownMm?: { outerProfile: number; circularHoles: number; internalProfiles: number };
+  cutLengthBreakdownMm?: {
+    outerProfile: number;
+    circularHoles: number;
+    internalProfiles: number;
+  };
   longestContinuousCutMm?: number;
   rapidTraverseSec?: number;
   flatPatternBoundingRectMm2?: number;
@@ -170,13 +190,23 @@ export interface DrawingMeasure {
   surfaceAreaMm2: number;
   sharpEdgeLengthMm: number;
   box: { lengthMm: number; widthMm: number; heightMm: number };
-  holes: { diameterMm: number; count: number; depthMm: number; through: boolean; thread: string | null }[];
+  holes: {
+    diameterMm: number;
+    count: number;
+    depthMm: number;
+    through: boolean;
+    thread: string | null;
+  }[];
   working: DrawingWorking[];
   assumptions: string[];
   unmeasured?: { feature: string; upToMm3: number | null }[];
   volumeBasis?: {
     from: 'weight' | 'features';
-    known: { weightG: number; source: 'person' | 'drawing'; materialGrade: string | null } | null;
+    known: {
+      weightG: number;
+      source: 'person' | 'drawing';
+      materialGrade: string | null;
+    } | null;
     formAndFeaturesMm3: number;
   };
   status?: 'complete' | 'incomplete' | 'weight';
@@ -186,28 +216,52 @@ export interface DrawingMeasure {
 
 export const FINISHED_WEIGHT_KEY = 'finishedWeightKg';
 
-export function drawingVolumeBasisText(measure: Pick<DrawingMeasure, 'volumeBasis'>): string | null {
+export function drawingVolumeBasisText(
+  measure: Pick<DrawingMeasure, 'volumeBasis'>,
+): string | null {
   const basis = measure.volumeBasis;
   if (!basis?.known) return null;
-  const kg = (basis.known.weightG / 1000).toLocaleString('en-IN', { maximumFractionDigits: 3 });
-  const whose = basis.known.source === 'person' ? 'the finished weight entered for the part' : 'the weight the drawing states';
+  const kg = (basis.known.weightG / 1000).toLocaleString('en-IN', {
+    maximumFractionDigits: 3,
+  });
+  const whose =
+    basis.known.source === 'person'
+      ? 'the finished weight entered for the part'
+      : 'the weight the drawing states';
   return basis.from === 'weight'
     ? `From ${whose} (${kg} kg) over the material's density.`
     : `A weight is known (${kg} kg, ${whose}) but is not used: see how it is worked out.`;
 }
 
-export function drawingVolumeLeftOut(measure: Pick<DrawingMeasure, 'volumeMm3' | 'unmeasured'>): { upToMm3: number; share: number; features: number; bounded: number } | null {
+export function drawingVolumeLeftOut(
+  measure: Pick<DrawingMeasure, 'volumeMm3' | 'unmeasured'>,
+): { upToMm3: number; share: number; features: number; bounded: number } | null {
   const all = measure.unmeasured ?? [];
-  const sized = all.filter((u): u is { feature: string; upToMm3: number } => typeof u.upToMm3 === 'number' && u.upToMm3 > 0);
+  const sized = all.filter(
+    (u): u is { feature: string; upToMm3: number } =>
+      typeof u.upToMm3 === 'number' && u.upToMm3 > 0,
+  );
   if (all.length === 0 || !(measure.volumeMm3 > 0)) return null;
-  const upToMm3 = Math.min(measure.volumeMm3, sized.reduce((sum, u) => sum + u.upToMm3, 0));
-  return { upToMm3, share: upToMm3 / measure.volumeMm3, features: all.length, bounded: sized.length };
+  const upToMm3 = Math.min(
+    measure.volumeMm3,
+    sized.reduce((sum, u) => sum + u.upToMm3, 0),
+  );
+  return {
+    upToMm3,
+    share: upToMm3 / measure.volumeMm3,
+    features: all.length,
+    bounded: sized.length,
+  };
 }
 
-export function drawingMeasureStatusText(measure: Pick<DrawingMeasure, 'status' | 'unmeasured'>): string {
+export function drawingMeasureStatusText(
+  measure: Pick<DrawingMeasure, 'status' | 'unmeasured'>,
+): string {
   const left = (measure.unmeasured ?? []).length;
-  if (measure.status === 'weight') return 'Estimated from the drawing · volume from the known weight';
-  if (measure.status === 'incomplete' || left > 0) return `Estimated from the drawing · incomplete: ${left === 1 ? 'one feature is' : `${left.toString()} features are`} not measured`;
+  if (measure.status === 'weight')
+    return 'Estimated from the drawing · volume from the known weight';
+  if (measure.status === 'incomplete' || left > 0)
+    return `Estimated from the drawing · incomplete: ${left === 1 ? 'one feature is' : `${left.toString()} features are`} not measured`;
   return 'Estimated from the drawing · every feature read is measured';
 }
 
@@ -279,9 +333,12 @@ export interface FeatureOccurrence {
   bend_angle_deg?: number | null;
   edge_to_bend_distance_mm?: number | null;
   hole_cluster_bbox_mm?: {
-    x_min: number; x_max: number;
-    y_min: number; y_max: number;
-    extent_x: number; extent_y: number;
+    x_min: number;
+    x_max: number;
+    y_min: number;
+    y_max: number;
+    extent_x: number;
+    extent_y: number;
     diagonal: number;
     count: number;
   } | null;
@@ -332,14 +389,39 @@ export interface FaceGraph {
     axis?: [number, number, number];
     radius_mm?: number;
   }[];
-  edge_graph: { a: number; b: number; convexity: 'convex' | 'concave' | 'smooth'; dihedral_deg: number }[];
+  edge_graph: {
+    a: number;
+    b: number;
+    convexity: 'convex' | 'concave' | 'smooth';
+    dihedral_deg: number;
+  }[];
 }
 
-export type MeasurementKey = 'pierce_count' | 'bend_line_length' | 'flat_pattern_area' | 'wall_thickness' | 'part_volume'
-  | 'projected_area' | 'parting_perimeter' | 'die_depth' | 'plan_length' | 'plan_width' | 'tool_area' | 'trim_length' | 'skin_area' | 'layup_height' | 'footprint_length' | 'footprint_width'
-  | 'build_height' | 'overhang_area' | 'support_volume' | 'plate_contact_area'
-  | 'developed_length' | 'section_area'
-  | 'inside_volume' | 'parting_line';
+export type MeasurementKey =
+  | 'pierce_count'
+  | 'bend_line_length'
+  | 'flat_pattern_area'
+  | 'wall_thickness'
+  | 'part_volume'
+  | 'projected_area'
+  | 'parting_perimeter'
+  | 'die_depth'
+  | 'plan_length'
+  | 'plan_width'
+  | 'tool_area'
+  | 'trim_length'
+  | 'skin_area'
+  | 'layup_height'
+  | 'footprint_length'
+  | 'footprint_width'
+  | 'build_height'
+  | 'overhang_area'
+  | 'support_volume'
+  | 'plate_contact_area'
+  | 'developed_length'
+  | 'section_area'
+  | 'inside_volume'
+  | 'parting_line';
 
 export interface FeatureMeasurement {
   value: number;

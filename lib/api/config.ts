@@ -27,11 +27,12 @@ export interface ApiConfig {
 
 function createApiConfig(): ApiConfig {
   const baseUrl = process.env.NEXT_PUBLIC_API_GATEWAY_URL || 'http://localhost:4000';
-  const apiUrl = typeof window !== 'undefined'
-    ? BFF_PATH
-    : process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000/api/v1';
+  const apiUrl =
+    typeof window !== 'undefined'
+      ? BFF_PATH
+      : process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000/api/v1';
   const cadUrl = process.env.NEXT_PUBLIC_CAD_ENGINE_URL || 'http://localhost:5055';
-  
+
   return {
     endpoints: {
       base: baseUrl,
@@ -57,5 +58,3 @@ function createApiConfig(): ApiConfig {
 }
 
 export const apiConfig = createApiConfig();
-
-

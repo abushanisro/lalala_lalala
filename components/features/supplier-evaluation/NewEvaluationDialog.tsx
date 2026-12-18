@@ -38,15 +38,14 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
-import {
-  useBOMs,
-  useBOMItems
-} from '@/lib/api/hooks';
+import { useBOMs, useBOMItems } from '@/lib/api/hooks';
 import { useCreateSupplierEvaluationGroup } from '@/lib/api/hooks/useSupplierEvaluationGroups';
 
-
 const evaluationFormSchema = z.object({
-  supplierGroupName: z.string().min(1, 'Please enter a supplier group name').max(100, 'Name must be less than 100 characters'),
+  supplierGroupName: z
+    .string()
+    .min(1, 'Please enter a supplier group name')
+    .max(100, 'Name must be less than 100 characters'),
   bomId: z.string().uuid('Please select a valid BOM'),
   bomItemIds: z.array(z.string().uuid()).min(1, 'Please select at least one part'),
   notes: z.string().optional(),
@@ -63,7 +62,7 @@ interface NewEvaluationDialogProps {
 export function NewEvaluationDialog({
   open,
   onOpenChange,
-  onSuccess
+  onSuccess,
 }: NewEvaluationDialogProps) {
   const params = useParams<{ id: string }>();
   const router = useRouter();
@@ -86,11 +85,11 @@ export function NewEvaluationDialog({
   const [bomSearch, setBomSearch] = React.useState('');
 
   const { data: bomsData, isLoading: bomsLoading } = useBOMs({
-    projectId: projectId
+    projectId: projectId,
   });
 
   const { data: bomItemsData, isLoading: bomItemsLoading } = useBOMItems(
-    selectedBomId || undefined
+    selectedBomId || undefined,
   );
 
   const createEvaluationGroupMutation = useCreateSupplierEvaluationGroup();
@@ -98,7 +97,7 @@ export function NewEvaluationDialog({
   const boms = bomsData?.boms || [];
   const bomItems = bomItemsData?.items || [];
 
-  const filteredBomItems = bomItems.filter(item => {
+  const filteredBomItems = bomItems.filter((item) => {
     if (!bomSearch) return true;
     const searchLower = bomSearch.toLowerCase();
     return (
@@ -116,15 +115,15 @@ export function NewEvaluationDialog({
         projectId,
         name: data.supplierGroupName,
         ...(data.notes ? { notes: data.notes } : {}),
-        bomItems: sanitizedBomItemIds.map(bomItemId => {
-          const item = bomItems.find(b => b.id === bomItemId);
+        bomItems: sanitizedBomItemIds.map((bomItemId) => {
+          const item = bomItems.find((b) => b.id === bomItemId);
           return {
             id: bomItemId,
             bomId: data.bomId,
             name: item?.name || 'Unknown Part',
             partNumber: item?.partNumber || '',
             material: item?.material || '',
-            quantity: item?.quantity || 1
+            quantity: item?.quantity || 1,
           };
         }),
         processes: [],
@@ -164,7 +163,10 @@ export function NewEvaluationDialog({
   const toggleBomItem = (bomItemId: string) => {
     const currentItems = form.getValues('bomItemIds');
     if (currentItems.includes(bomItemId)) {
-      form.setValue('bomItemIds', currentItems.filter(id => id !== bomItemId));
+      form.setValue(
+        'bomItemIds',
+        currentItems.filter((id) => id !== bomItemId),
+      );
     } else {
       form.setValue('bomItemIds', [...currentItems, bomItemId]);
     }
@@ -184,7 +186,8 @@ export function NewEvaluationDialog({
           <DialogHeader className="shrink-0">
             <DialogTitle>New Supplier Evaluation</DialogTitle>
             <DialogDescription>
-              Create a new supplier evaluation by selecting BOM parts. You'll manage processes and select vendors on the next page.
+              Create a new supplier evaluation by selecting BOM parts. You'll manage
+              processes and select vendors on the next page.
             </DialogDescription>
           </DialogHeader>
 
@@ -284,11 +287,16 @@ export function NewEvaluationDialog({
                                     </div>
                                   ) : filteredBomItems.length === 0 ? (
                                     <div className="text-sm text-muted-foreground p-4 text-center">
-                                      {bomSearch ? 'No parts found matching search criteria' : 'No parts available'}
+                                      {bomSearch
+                                        ? 'No parts found matching search criteria'
+                                        : 'No parts available'}
                                     </div>
                                   ) : (
                                     filteredBomItems.map((item) => (
-                                      <div key={item.id} className="flex items-start space-x-2 p-2 hover:bg-muted/50 rounded">
+                                      <div
+                                        key={item.id}
+                                        className="flex items-start space-x-2 p-2 hover:bg-muted/50 rounded"
+                                      >
                                         <Checkbox
                                           id={`part-${item.id}`}
                                           checked={selectedBomItemIds.includes(item.id)}
@@ -302,7 +310,8 @@ export function NewEvaluationDialog({
                                             {item.name}
                                           </label>
                                           <div className="text-xs text-muted-foreground">
-                                            {item.partNumber && `Part: ${item.partNumber} • `}
+                                            {item.partNumber &&
+                                              `Part: ${item.partNumber} • `}
                                             {item.itemType} • Qty: {item.quantity}
                                             {item.material && ` • ${item.material}`}
                                           </div>
@@ -320,9 +329,13 @@ export function NewEvaluationDialog({
                                   </div>
                                   <div className="flex flex-wrap gap-1">
                                     {selectedBomItemIds.map((itemId) => {
-                                      const item = bomItems.find(b => b.id === itemId);
+                                      const item = bomItems.find((b) => b.id === itemId);
                                       return item ? (
-                                        <Badge key={itemId} variant="secondary" className="text-xs">
+                                        <Badge
+                                          key={itemId}
+                                          variant="secondary"
+                                          className="text-xs"
+                                        >
                                           {item.name}
                                         </Badge>
                                       ) : null;
@@ -377,7 +390,6 @@ export function NewEvaluationDialog({
           </DialogFooter>
         </ErrorBoundary>
       </DialogContent>
-
     </Dialog>
   );
 }

@@ -1,11 +1,22 @@
-import { apiClient } from "@/lib/api/client";
+import { apiClient } from '@/lib/api/client';
 
-export type CostElement = "rawMaterial" | "process" | "tooling" | "packagingLogistics" | "procuredParts";
+export type CostElement =
+  'rawMaterial' | 'process' | 'tooling' | 'packagingLogistics' | 'procuredParts';
 
 export type CostDriver =
-  | "machineTime" | "labourTime" | "setup" | "processScrap" | "processOther"
-  | "materialInPart" | "materialRemoved" | "materialScrap" | "materialOverhead" | "materialOther"
-  | "tooling" | "packagingLogistics" | "procuredParts";
+  | 'machineTime'
+  | 'labourTime'
+  | 'setup'
+  | 'processScrap'
+  | 'processOther'
+  | 'materialInPart'
+  | 'materialRemoved'
+  | 'materialScrap'
+  | 'materialOverhead'
+  | 'materialOther'
+  | 'tooling'
+  | 'packagingLogistics'
+  | 'procuredParts';
 
 export interface PartCostRow {
   id: string;
@@ -28,8 +39,22 @@ export interface PartCostRow {
   annualGap: number | null;
 }
 
-export interface GroupCost { name: string; parts: number; records: number; unitCost: number; annualSpend: number; annualHours: number }
-export interface MaterialCost { name: string; parts: number; unitCost: number; annualSpend: number; grossKg: number; netKg: number }
+export interface GroupCost {
+  name: string;
+  parts: number;
+  records: number;
+  unitCost: number;
+  annualSpend: number;
+  annualHours: number;
+}
+export interface MaterialCost {
+  name: string;
+  parts: number;
+  unitCost: number;
+  annualSpend: number;
+  grossKg: number;
+  netKg: number;
+}
 export interface BomCost {
   id: string;
   name: string;
@@ -83,5 +108,5 @@ export interface CostAnalytics {
 }
 
 export const costAnalyticsApi = {
-  get: () => apiClient.get<CostAnalytics>("/cost-analytics"),
+  get: () => apiClient.get<CostAnalytics>('/cost-analytics'),
 };

@@ -18,13 +18,18 @@ import {
   DialogTitle,
   DialogTrigger,
 } from '@/components/ui/dialog';
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import { EmptyState } from '@/components/ui/empty-state';
-import { 
-  FileText, 
-  Download, 
-  Plus, 
-  Edit, 
+import {
+  FileText,
+  Download,
+  Plus,
+  Edit,
   Printer,
   Settings,
   ArrowLeft,
@@ -62,11 +67,11 @@ interface CreateDiagramFormData {
   cadFilePath: string;
 }
 
-function CreateBalloonDiagramDialog({ 
-  projectId, 
-  onSuccess 
-}: { 
-  projectId: string; 
+function CreateBalloonDiagramDialog({
+  projectId,
+  onSuccess,
+}: {
+  projectId: string;
   onSuccess: () => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -81,25 +86,28 @@ function CreateBalloonDiagramDialog({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    
+
     if (!formData.name || !formData.bomId) {
       toast.error('Please fill in all required fields');
       return;
     }
 
-    createBalloonDiagram.mutate({
-      project_id: projectId,
-      bom_id: formData.bomId,
-      name: formData.name,
-      ...(formData.cadFilePath ? { cad_file_path: formData.cadFilePath } : {}),
-    }, {
-      onSuccess: () => {
-        setOpen(false);
-        setFormData({ name: '', bomId: '', cadFilePath: '' });
-        onSuccess();
-        toast.success('Balloon diagram created successfully');
+    createBalloonDiagram.mutate(
+      {
+        project_id: projectId,
+        bom_id: formData.bomId,
+        name: formData.name,
+        ...(formData.cadFilePath ? { cad_file_path: formData.cadFilePath } : {}),
       },
-    });
+      {
+        onSuccess: () => {
+          setOpen(false);
+          setFormData({ name: '', bomId: '', cadFilePath: '' });
+          onSuccess();
+          toast.success('Balloon diagram created successfully');
+        },
+      },
+    );
   };
 
   return (
@@ -120,17 +128,19 @@ function CreateBalloonDiagramDialog({
             <Input
               id="name"
               value={formData.name}
-              onChange={(e) => setFormData(prev => ({ ...prev, name: e.target.value }))}
+              onChange={(e) => setFormData((prev) => ({ ...prev, name: e.target.value }))}
               placeholder="e.g., Camera Holder - Main Assembly"
               required
             />
           </div>
-          
+
           <div>
             <Label htmlFor="bomId">BOM*</Label>
             <Select
               value={formData.bomId}
-              onValueChange={(value) => setFormData(prev => ({ ...prev, bomId: value }))}
+              onValueChange={(value) =>
+                setFormData((prev) => ({ ...prev, bomId: value }))
+              }
             >
               <SelectTrigger>
                 <SelectValue placeholder="Select BOM" />
@@ -144,17 +154,19 @@ function CreateBalloonDiagramDialog({
               </SelectContent>
             </Select>
           </div>
-          
+
           <div>
             <Label htmlFor="cadFilePath">CAD File Path</Label>
             <Input
               id="cadFilePath"
               value={formData.cadFilePath}
-              onChange={(e) => setFormData(prev => ({ ...prev, cadFilePath: e.target.value }))}
+              onChange={(e) =>
+                setFormData((prev) => ({ ...prev, cadFilePath: e.target.value }))
+              }
               placeholder="/uploads/models/camera-holder.stl"
             />
           </div>
-          
+
           <div className="flex justify-end space-x-2">
             <Button type="button" variant="outline" onClick={() => setOpen(false)}>
               Cancel
@@ -174,10 +186,10 @@ function CreateBalloonDiagramDialog({
   );
 }
 
-function ReportHeader({ 
-  projectName, 
-  inspectionReport 
-}: { 
+function ReportHeader({
+  projectName,
+  inspectionReport,
+}: {
   projectName: string;
   inspectionReport: any;
 }) {
@@ -204,7 +216,9 @@ function ReportHeader({
         size="icon"
         className="mt-0.5 h-8 w-8 shrink-0"
         aria-label="Back to project"
-        onClick={() => { router.push(`/projects/${projectId}`); }}
+        onClick={() => {
+          router.push(`/projects/${projectId}`);
+        }}
       >
         <ArrowLeft className="h-4 w-4" />
       </Button>
@@ -212,7 +226,10 @@ function ReportHeader({
         <PageHeader title="Project Report" description={projectName}>
           {inspectionReport && (
             <div className="flex items-center gap-2">
-              <Badge variant="outline" className="gap-1 border-success/30 bg-success/10 text-success">
+              <Badge
+                variant="outline"
+                className="gap-1 border-success/30 bg-success/10 text-success"
+              >
                 <CheckCircle className="h-3 w-3" />
                 Report Generated
               </Badge>
@@ -257,15 +274,19 @@ export default function ProjectReportPage() {
   const [isEditingDiagram, setIsEditingDiagram] = useState(false);
 
   const { data: currentProject, isLoading: isLoadingProject } = useProject(projectId);
-  const { data: balloonDiagrams, refetch: refetchDiagrams } = useBalloonDiagrams(projectId);
-  const { data: inspectionReport, isLoading: isLoadingReport } = useInspectionReport(projectId);
-  const { data: completeReport, isLoading: isLoadingComplete } = useCompleteReport(projectId);
+  const { data: balloonDiagrams, refetch: refetchDiagrams } =
+    useBalloonDiagrams(projectId);
+  const { data: inspectionReport, isLoading: isLoadingReport } =
+    useInspectionReport(projectId);
+  const { data: completeReport, isLoading: isLoadingComplete } =
+    useCompleteReport(projectId);
 
   const addAnnotation = useAddAnnotation();
   const updateAnnotation = useUpdateAnnotation();
   const deleteAnnotation = useDeleteAnnotation();
 
-  const selectedDiagram = balloonDiagrams?.find((d: any) => d.id === selectedDiagramId) || balloonDiagrams?.[0];
+  const selectedDiagram =
+    balloonDiagrams?.find((d: any) => d.id === selectedDiagramId) || balloonDiagrams?.[0];
 
   useEffect(() => {
     if (balloonDiagrams && balloonDiagrams.length > 0 && !selectedDiagramId) {
@@ -275,7 +296,7 @@ export default function ProjectReportPage() {
 
   const handleAnnotationAdd = (annotation: any) => {
     if (!selectedDiagram) return;
-    
+
     addAnnotation.mutate({
       diagramId: selectedDiagram.id,
       data: annotation,
@@ -284,7 +305,7 @@ export default function ProjectReportPage() {
 
   const handleAnnotationUpdate = (annotationId: string, annotation: any) => {
     if (!selectedDiagram) return;
-    
+
     updateAnnotation.mutate({
       diagramId: selectedDiagram.id,
       annotationId,
@@ -294,7 +315,7 @@ export default function ProjectReportPage() {
 
   const handleAnnotationDelete = (annotationId: string) => {
     if (!selectedDiagram) return;
-    
+
     deleteAnnotation.mutate({
       diagramId: selectedDiagram.id,
       annotationId,
@@ -318,14 +339,30 @@ export default function ProjectReportPage() {
   }
 
   const overviewStats = [
-    { label: 'Balloon Diagrams', icon: FileText, value: balloonDiagrams?.length || 0, tone: 'bg-primary/10 text-primary' },
-    { label: 'Inspections', icon: CheckCircle, value: inspectionReport?.inspection_details?.length || 0, tone: 'bg-success/10 text-success' },
-    { label: 'Annotations', icon: Settings, value: balloonDiagrams?.reduce((sum, d) => sum + (d.annotations?.length || 0), 0) || 0, tone: 'bg-primary/10 text-primary' },
+    {
+      label: 'Balloon Diagrams',
+      icon: FileText,
+      value: balloonDiagrams?.length || 0,
+      tone: 'bg-primary/10 text-primary',
+    },
+    {
+      label: 'Inspections',
+      icon: CheckCircle,
+      value: inspectionReport?.inspection_details?.length || 0,
+      tone: 'bg-success/10 text-success',
+    },
+    {
+      label: 'Annotations',
+      icon: Settings,
+      value:
+        balloonDiagrams?.reduce((sum, d) => sum + (d.annotations?.length || 0), 0) || 0,
+      tone: 'bg-primary/10 text-primary',
+    },
   ];
 
   return (
     <div className="animate-fade-in space-y-6">
-      <ReportHeader 
+      <ReportHeader
         projectName={currentProject.name}
         inspectionReport={inspectionReport}
       />
@@ -340,165 +377,192 @@ export default function ProjectReportPage() {
           <TabsTrigger value="complete-report">Complete Report</TabsTrigger>
         </TabsList>
 
-          <TabsContent value="overview" className="space-y-6">
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-              {overviewStats.map(({ label, icon: Icon, value, tone }) => (
-                <Card key={label}>
-                  <div className="flex items-center justify-between gap-3 p-4">
-                    <div className="min-w-0">
-                      <p className="text-xs font-medium text-muted-foreground">{label}</p>
-                      <p className="mt-1 text-2xl font-semibold tabular-nums tracking-tight">{value}</p>
-                    </div>
-                    <div className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-md ${tone}`}>
-                      <Icon className="h-4 w-4" aria-hidden="true" />
-                    </div>
+        <TabsContent value="overview" className="space-y-6">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+            {overviewStats.map(({ label, icon: Icon, value, tone }) => (
+              <Card key={label}>
+                <div className="flex items-center justify-between gap-3 p-4">
+                  <div className="min-w-0">
+                    <p className="text-xs font-medium text-muted-foreground">{label}</p>
+                    <p className="mt-1 text-2xl font-semibold tabular-nums tracking-tight">
+                      {value}
+                    </p>
                   </div>
-                </Card>
-              ))}
-            </div>
-
-            <Card className="overflow-hidden">
-              <div className="border-b bg-muted/40 px-6 py-3">
-                <h3 className="text-sm font-semibold">Recent Activity</h3>
-              </div>
-              <ul className="divide-y text-sm">
-                <li className="flex items-center justify-between gap-3 px-6 py-3">
-                  <span>Project report generated</span>
-                  <Badge variant="outline">{inspectionReport?.inspection_date || 'N/A'}</Badge>
-                </li>
-                <li className="flex items-center justify-between gap-3 px-6 py-3">
-                  <span>Balloon diagrams created</span>
-                  <Badge variant="outline">{balloonDiagrams?.length || 0} diagrams</Badge>
-                </li>
-                <li className="flex items-center justify-between gap-3 px-6 py-3">
-                  <span>Quality inspections completed</span>
-                  <Badge variant="outline">Latest: {inspectionReport?.inspection_date || 'N/A'}</Badge>
-                </li>
-              </ul>
-            </Card>
-          </TabsContent>
-
-          <TabsContent value="balloon-diagram" className="space-y-6">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="flex flex-wrap items-center gap-4">
-                <h2 className="text-lg font-semibold">Balloon Diagrams</h2>
-                {balloonDiagrams && balloonDiagrams.length > 1 && (
-                  <Select value={selectedDiagramId || ''} onValueChange={setSelectedDiagramId}>
-                    <SelectTrigger className="w-64">
-                      <SelectValue placeholder="Select diagram" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {balloonDiagrams.map((diagram) => (
-                        <SelectItem key={diagram.id} value={diagram.id}>
-                          {diagram.name}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                )}
-              </div>
-              
-              <div className="flex items-center gap-2">
-                <Button
-                  variant={isEditingDiagram ? "default" : "outline"}
-                  size="sm"
-                  onClick={() => setIsEditingDiagram(!isEditingDiagram)}
-                >
-                  <Edit className="h-4 w-4 mr-2" />
-                  {isEditingDiagram ? 'Editing' : 'Edit'}
-                </Button>
-                <CreateBalloonDiagramDialog
-                  projectId={projectId}
-                  onSuccess={refetchDiagrams}
-                />
-              </div>
-            </div>
-            
-            <Card className="h-[600px]">
-              {selectedDiagram ? (
-                <BalloonDiagramViewer
-                  diagram={selectedDiagram}
-                  onAnnotationAdd={handleAnnotationAdd}
-                  onAnnotationUpdate={handleAnnotationUpdate}
-                  onAnnotationDelete={handleAnnotationDelete}
-                  isEditing={isEditingDiagram}
-                />
-              ) : (
-                <div className="flex h-full items-center justify-center">
-                  <EmptyState
-                    icon={FileText}
-                    title="No Balloon Diagrams"
-                    description="Create your first balloon diagram to get started."
+                  <div
+                    className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-md ${tone}`}
                   >
-                    <CreateBalloonDiagramDialog
-                      projectId={projectId}
-                      onSuccess={refetchDiagrams}
-                    />
-                  </EmptyState>
+                    <Icon className="h-4 w-4" aria-hidden="true" />
+                  </div>
                 </div>
+              </Card>
+            ))}
+          </div>
+
+          <Card className="overflow-hidden">
+            <div className="border-b bg-muted/40 px-6 py-3">
+              <h3 className="text-sm font-semibold">Recent Activity</h3>
+            </div>
+            <ul className="divide-y text-sm">
+              <li className="flex items-center justify-between gap-3 px-6 py-3">
+                <span>Project report generated</span>
+                <Badge variant="outline">
+                  {inspectionReport?.inspection_date || 'N/A'}
+                </Badge>
+              </li>
+              <li className="flex items-center justify-between gap-3 px-6 py-3">
+                <span>Balloon diagrams created</span>
+                <Badge variant="outline">{balloonDiagrams?.length || 0} diagrams</Badge>
+              </li>
+              <li className="flex items-center justify-between gap-3 px-6 py-3">
+                <span>Quality inspections completed</span>
+                <Badge variant="outline">
+                  Latest: {inspectionReport?.inspection_date || 'N/A'}
+                </Badge>
+              </li>
+            </ul>
+          </Card>
+        </TabsContent>
+
+        <TabsContent value="balloon-diagram" className="space-y-6">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-4">
+              <h2 className="text-lg font-semibold">Balloon Diagrams</h2>
+              {balloonDiagrams && balloonDiagrams.length > 1 && (
+                <Select
+                  value={selectedDiagramId || ''}
+                  onValueChange={setSelectedDiagramId}
+                >
+                  <SelectTrigger className="w-64">
+                    <SelectValue placeholder="Select diagram" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {balloonDiagrams.map((diagram) => (
+                      <SelectItem key={diagram.id} value={diagram.id}>
+                        {diagram.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               )}
-            </Card>
-          </TabsContent>
-          
-          <TabsContent value="inspection-report">
-            {isLoadingReport ? (
-              <ListSkeleton rows={5} label="Loading inspection report..." />
-            ) : inspectionReport ? (
-              <InspectionReportTable report={inspectionReport} />
+            </div>
+
+            <div className="flex items-center gap-2">
+              <Button
+                variant={isEditingDiagram ? 'default' : 'outline'}
+                size="sm"
+                onClick={() => setIsEditingDiagram(!isEditingDiagram)}
+              >
+                <Edit className="h-4 w-4 mr-2" />
+                {isEditingDiagram ? 'Editing' : 'Edit'}
+              </Button>
+              <CreateBalloonDiagramDialog
+                projectId={projectId}
+                onSuccess={refetchDiagrams}
+              />
+            </div>
+          </div>
+
+          <Card className="h-[600px]">
+            {selectedDiagram ? (
+              <BalloonDiagramViewer
+                diagram={selectedDiagram}
+                onAnnotationAdd={handleAnnotationAdd}
+                onAnnotationUpdate={handleAnnotationUpdate}
+                onAnnotationDelete={handleAnnotationDelete}
+                isEditing={isEditingDiagram}
+              />
             ) : (
-              <Card>
+              <div className="flex h-full items-center justify-center">
                 <EmptyState
-                  icon={AlertTriangle}
-                  title="No Inspection Report"
-                  description="Complete quality inspections to generate the report."
-                />
-              </Card>
-            )}
-          </TabsContent>
-          
-          <TabsContent value="complete-report">
-            {isLoadingComplete ? (
-              <ListSkeleton rows={5} label="Loading complete report..." />
-            ) : completeReport ? (
-              <div className="space-y-6">
-                {completeReport.balloon_drawing && (
-                  <Card className="p-6">
-                    <h2 className="mb-4 text-lg font-semibold">1.3 BALLOON DRAWING</h2>
-                    <dl className="grid grid-cols-1 gap-x-6 gap-y-4 text-sm sm:grid-cols-2">
-                      <div>
-                        <dt className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Material</dt>
-                        <dd className="mt-1 font-medium">{completeReport.balloon_drawing.material}</dd>
-                      </div>
-                      <div>
-                        <dt className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Surface Treatment</dt>
-                        <dd className="mt-1 font-medium">{completeReport.balloon_drawing.surface_treatment}</dd>
-                      </div>
-                      <div>
-                        <dt className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Part Name</dt>
-                        <dd className="mt-1 font-medium">{completeReport.balloon_drawing.part_name}</dd>
-                      </div>
-                      <div>
-                        <dt className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Drawing No.</dt>
-                        <dd className="mt-1 font-medium">{completeReport.balloon_drawing.drawing_no}</dd>
-                      </div>
-                    </dl>
-                  </Card>
-                )}
-                
-                {completeReport.final_inspection_report && (
-                  <InspectionReportTable report={completeReport.final_inspection_report} />
-                )}
+                  icon={FileText}
+                  title="No Balloon Diagrams"
+                  description="Create your first balloon diagram to get started."
+                >
+                  <CreateBalloonDiagramDialog
+                    projectId={projectId}
+                    onSuccess={refetchDiagrams}
+                  />
+                </EmptyState>
               </div>
-            ) : (
-              <Card>
-                <EmptyState
-                  icon={AlertTriangle}
-                  title="Complete Report Not Available"
-                  description="Complete balloon diagrams and inspections to generate the full report."
-                />
-              </Card>
             )}
-          </TabsContent>
+          </Card>
+        </TabsContent>
+
+        <TabsContent value="inspection-report">
+          {isLoadingReport ? (
+            <ListSkeleton rows={5} label="Loading inspection report..." />
+          ) : inspectionReport ? (
+            <InspectionReportTable report={inspectionReport} />
+          ) : (
+            <Card>
+              <EmptyState
+                icon={AlertTriangle}
+                title="No Inspection Report"
+                description="Complete quality inspections to generate the report."
+              />
+            </Card>
+          )}
+        </TabsContent>
+
+        <TabsContent value="complete-report">
+          {isLoadingComplete ? (
+            <ListSkeleton rows={5} label="Loading complete report..." />
+          ) : completeReport ? (
+            <div className="space-y-6">
+              {completeReport.balloon_drawing && (
+                <Card className="p-6">
+                  <h2 className="mb-4 text-lg font-semibold">1.3 BALLOON DRAWING</h2>
+                  <dl className="grid grid-cols-1 gap-x-6 gap-y-4 text-sm sm:grid-cols-2">
+                    <div>
+                      <dt className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                        Material
+                      </dt>
+                      <dd className="mt-1 font-medium">
+                        {completeReport.balloon_drawing.material}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                        Surface Treatment
+                      </dt>
+                      <dd className="mt-1 font-medium">
+                        {completeReport.balloon_drawing.surface_treatment}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                        Part Name
+                      </dt>
+                      <dd className="mt-1 font-medium">
+                        {completeReport.balloon_drawing.part_name}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                        Drawing No.
+                      </dt>
+                      <dd className="mt-1 font-medium">
+                        {completeReport.balloon_drawing.drawing_no}
+                      </dd>
+                    </div>
+                  </dl>
+                </Card>
+              )}
+
+              {completeReport.final_inspection_report && (
+                <InspectionReportTable report={completeReport.final_inspection_report} />
+              )}
+            </div>
+          ) : (
+            <Card>
+              <EmptyState
+                icon={AlertTriangle}
+                title="Complete Report Not Available"
+                description="Complete balloon diagrams and inspections to generate the full report."
+              />
+            </Card>
+          )}
+        </TabsContent>
       </Tabs>
     </div>
   );

@@ -20,7 +20,11 @@ import {
 } from '@/components/ui/select';
 import { Label } from '@/components/ui/label';
 import { Card, CardContent } from '@/components/ui/card';
-import { LogisticsType, CostBasis, useFreightRateBenchmarks } from '@/lib/api/hooks/usePackagingLogisticsCosts';
+import {
+  LogisticsType,
+  CostBasis,
+  useFreightRateBenchmarks,
+} from '@/lib/api/hooks/usePackagingLogisticsCosts';
 
 interface LogisticsDialogProps {
   open: boolean;
@@ -207,26 +211,38 @@ export function LogisticsDialog({
                   onChange={(e) => setUnitCost(parseFloat(e.target.value) || 0)}
                   placeholder="Enter unit cost"
                 />
-                {logisticsType === LogisticsType.OUTBOUND && costBasis === CostBasis.PER_KG && !!freightRateBenchmarks?.length && (
-                  <div className="space-y-1 pt-1">
-                    <Label className="text-xs text-muted-foreground">Reference freight rate (optional)</Label>
-                    <Select onValueChange={(rateType) => {
-                      const match = freightRateBenchmarks.find((r) => r.rateType === rateType);
-                      if (match) setUnitCost(match.rateUsdPerKg);
-                    }}>
-                      <SelectTrigger className="h-8 text-xs">
-                        <SelectValue placeholder="Pick the lane matching this shipment" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {freightRateBenchmarks.map((r) => (
-                          <SelectItem key={r.rateType} value={r.rateType} className="text-xs">
-                            {r.rateType} — ${r.rateUsdPerKg.toFixed(2)}/kg
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-                )}
+                {logisticsType === LogisticsType.OUTBOUND &&
+                  costBasis === CostBasis.PER_KG &&
+                  !!freightRateBenchmarks?.length && (
+                    <div className="space-y-1 pt-1">
+                      <Label className="text-xs text-muted-foreground">
+                        Reference freight rate (optional)
+                      </Label>
+                      <Select
+                        onValueChange={(rateType) => {
+                          const match = freightRateBenchmarks.find(
+                            (r) => r.rateType === rateType,
+                          );
+                          if (match) setUnitCost(match.rateUsdPerKg);
+                        }}
+                      >
+                        <SelectTrigger className="h-8 text-xs">
+                          <SelectValue placeholder="Pick the lane matching this shipment" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {freightRateBenchmarks.map((r) => (
+                            <SelectItem
+                              key={r.rateType}
+                              value={r.rateType}
+                              className="text-xs"
+                            >
+                              {r.rateType} — ${r.rateUsdPerKg.toFixed(2)}/kg
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  )}
               </div>
 
               <div className="space-y-2">
@@ -247,7 +263,9 @@ export function LogisticsDialog({
                 <Label className="block mb-2">Total Cost</Label>
                 <div className="flex items-center gap-2">
                   <span className="text-sm font-medium">USD</span>
-                  <span className="text-2xl font-bold text-primary">${totalCost.toFixed(2)}</span>
+                  <span className="text-2xl font-bold text-primary">
+                    ${totalCost.toFixed(2)}
+                  </span>
                 </div>
               </CardContent>
             </Card>

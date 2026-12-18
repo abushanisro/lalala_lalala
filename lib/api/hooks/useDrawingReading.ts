@@ -20,7 +20,12 @@ export interface DrawingReadingView {
 export function useDrawingReading(itemId: string | undefined) {
   return useQuery({
     queryKey: ['bom-items', itemId, 'drawing-reading'] as const,
-    queryFn: async () => (await apiClient.get<{ reading: DrawingReadingView | null }>(`/bom-items/${itemId ?? ''}/drawing-reading`)).reading,
+    queryFn: async () =>
+      (
+        await apiClient.get<{ reading: DrawingReadingView | null }>(
+          `/bom-items/${itemId ?? ''}/drawing-reading`,
+        )
+      ).reading,
     enabled: useAuthEnabledWith(!!itemId),
     staleTime: 5 * 60 * 1000,
   });

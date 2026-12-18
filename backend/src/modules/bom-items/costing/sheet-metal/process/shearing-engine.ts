@@ -1,6 +1,9 @@
 import { SHEARING_CUTS_PER_BLANK } from '../../shared/core/default-rates.constants';
 import { computePressStrokeCost } from './press-stroke-engine';
-import type { CuttingProcessContext, CuttingProcessResult } from '../../shared/core/manufacturing-process.types';
+import type {
+  CuttingProcessContext,
+  CuttingProcessResult,
+} from '../../shared/core/manufacturing-process.types';
 import { BaseCuttingEngine } from '../../shared/core/engine-orchestrator';
 
 export class ShearingEngine extends BaseCuttingEngine {

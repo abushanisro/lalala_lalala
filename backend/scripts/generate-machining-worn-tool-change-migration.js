@@ -3,19 +3,32 @@ const { join } = require('path');
 const { readCsv } = require('../migrations/scripts/lib/memory-machine-seed.js');
 
 const MEMORY = process.env.MACHINING_MEMORY ?? join(__dirname, '../../memory');
-const OUT = join(process.env.MACHINING_OUT ?? join(__dirname, '../migrations'), '1183_machining_worn_tool_change_time.sql');
+const OUT = join(
+  process.env.MACHINING_OUT ?? join(__dirname, '../migrations'),
+  '1183_machining_worn_tool_change_time.sql',
+);
 
-const machining = (file, machineClass) => ({ file: `machining/machine/${file}`, classOf: () => machineClass });
+const machining = (file, machineClass) => ({
+  file: `machining/machine/${file}`,
+  classOf: () => machineClass,
+});
 const SOURCES = [
   {
     file: 'machining/machine/machiningusa.csv',
-    classOf: (r) => ({
-      '2 Axis Lathe': '2_axis_lathe', '3 Axis Lathe': '3_axis_lathe',
-      '2 Axis Bar Feed Lathe with Sub Spindle': '2_axis_bar_feed_lathe_with_sub_spindle',
-      '3 Axis Bar Feed Lathe with Sub Spindle': '3_axis_bar_feed_lathe_with_sub_spindle',
-      '3 Axis Mill': '3_axis_mill', '4 Axis Mill': '4_axis_mill', '5 Axis Mill': '5_axis_mill',
-      '3 Axis Router': '3_axis_router', '5 Axis Router': '5_axis_router',
-    })[String(r.primaryId).trim()] ?? null,
+    classOf: (r) =>
+      ({
+        '2 Axis Lathe': '2_axis_lathe',
+        '3 Axis Lathe': '3_axis_lathe',
+        '2 Axis Bar Feed Lathe with Sub Spindle':
+          '2_axis_bar_feed_lathe_with_sub_spindle',
+        '3 Axis Bar Feed Lathe with Sub Spindle':
+          '3_axis_bar_feed_lathe_with_sub_spindle',
+        '3 Axis Mill': '3_axis_mill',
+        '4 Axis Mill': '4_axis_mill',
+        '5 Axis Mill': '5_axis_mill',
+        '3 Axis Router': '3_axis_router',
+        '5 Axis Router': '5_axis_router',
+      })[String(r.primaryId).trim()] ?? null,
   },
   machining('millturn_usa.csv', 'machining_millturn'),
   machining('stock_prep_lathe_usa.csv', 'stock_prep_lathe'),
@@ -39,7 +52,10 @@ for (const src of SOURCES) {
   const columns = Object.keys(rows[0] ?? {});
   const nameColumn = NAME_COLUMNS.find((c) => columns.includes(c));
   const timeColumn = columns.find((c) => WORN_TOOL_CHANGE.test(c));
-  if (!nameColumn || !timeColumn) throw new Error(`${src.file}: no name or worn-tool change time column (${columns.slice(0, 8).join(', ')}, ...)`);
+  if (!nameColumn || !timeColumn)
+    throw new Error(
+      `${src.file}: no name or worn-tool change time column (${columns.slice(0, 8).join(', ')}, ...)`,
+    );
   for (const r of rows) {
     const machineClass = src.classOf(r);
     if (!machineClass) continue;
@@ -47,13 +63,18 @@ for (const src of SOURCES) {
     const text = String(r[timeColumn] ?? '').trim();
     if (text === '') continue;
     const seconds = Number(text);
-    if (!Number.isFinite(seconds) || seconds <= 0) throw new Error(`${src.file} ${name}: not a time to replace a worn tool "${r[timeColumn]}"`);
+    if (!Number.isFinite(seconds) || seconds <= 0)
+      throw new Error(
+        `${src.file} ${name}: not a time to replace a worn tool "${r[timeColumn]}"`,
+      );
     const key = `${machineClass}\u0000${name}`;
     if (machines.has(key)) throw new Error(`${machineClass} ${name} listed twice`);
     machines.set(key, { machineClass, name, seconds });
   }
 }
-const list = [...machines.values()].sort((a, b) => a.machineClass.localeCompare(b.machineClass) || a.name.localeCompare(b.name));
+const list = [...machines.values()].sort(
+  (a, b) => a.machineClass.localeCompare(b.machineClass) || a.name.localeCompare(b.name),
+);
 const classes = [...new Set(list.map((m) => m.machineClass))].sort();
 const row = (m) => `  (${[q(m.machineClass), q(m.name), m.seconds].join(', ')})`;
 

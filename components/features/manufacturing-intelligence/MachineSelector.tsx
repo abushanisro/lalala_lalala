@@ -13,7 +13,15 @@ import type {
 } from '@/lib/api/hooks/useBOMItems';
 import { cn } from '@/lib/utils';
 
-function SelectionWhy({ selection, fmtRate, currencySymbol }: { selection: MachineSelectionResult; fmtRate: (r: number) => string; currencySymbol: string }) {
+function SelectionWhy({
+  selection,
+  fmtRate,
+  currencySymbol,
+}: {
+  selection: MachineSelectionResult;
+  fmtRate: (r: number) => string;
+  currencySymbol: string;
+}) {
   const [open, setOpen] = useState(false);
   const { ranking, decision, steps, rejected } = selection;
   if (!ranking?.length || !decision || !steps?.length) return null;
@@ -21,27 +29,48 @@ function SelectionWhy({ selection, fmtRate, currencySymbol }: { selection: Machi
   const runner = ranking.find((r) => r.machineId === decision.runnerUpId);
   const name = (r: { machineName: string | null }) => r.machineName ?? 'Class default';
   const perPart = ranking.some((r) => r.costPerPart != null);
-  const cost = (r: MachineRankEntry) => (r.costPerPart != null ? `${currencySymbol}${r.costPerPart.toFixed(4)} per part` : fmtRate(r.hourlyRate));
+  const cost = (r: MachineRankEntry) =>
+    r.costPerPart != null
+      ? `${currencySymbol}${r.costPerPart.toFixed(4)} per part`
+      : fmtRate(r.hourlyRate);
 
   let over: string | null = null;
   if (runner) {
     switch (decision.decidingFactor) {
-      case 'cost': over = `${cost(winner)} against ${cost(runner)} on ${name(runner)}`; break;
-      case 'fit': over = `the same cost as ${name(runner)}; the part fills this machine better (fit ${winner.fit} against ${runner.fit})`; break;
-      case 'name': over = `the same cost and fit as ${name(runner)}; taken by name`; break;
-      default: over = null;
+      case 'cost':
+        over = `${cost(winner)} against ${cost(runner)} on ${name(runner)}`;
+        break;
+      case 'fit':
+        over = `the same cost as ${name(runner)}; the part fills this machine better (fit ${winner.fit} against ${runner.fit})`;
+        break;
+      case 'name':
+        over = `the same cost and fit as ${name(runner)}; taken by name`;
+        break;
+      default:
+        over = null;
     }
   }
-  const flags = (r: MachineRankEntry) => [r.virtual ? 'virtual' : null, r.preferred ? 'preferred' : null].filter(Boolean).join(', ');
+  const flags = (r: MachineRankEntry) =>
+    [r.virtual ? 'virtual' : null, r.preferred ? 'preferred' : null]
+      .filter(Boolean)
+      .join(', ');
   const setAside = ranking.filter((r) => !r.inPool).length;
 
   return (
     <div className="space-y-1">
       <p className="text-[10px] text-muted-foreground leading-snug">
-        <span className="font-semibold">Chosen:</span> {steps.map((s) => s.text).join('; ')}{over ? ` (${over})` : ''}.
+        <span className="font-semibold">Chosen:</span>{' '}
+        {steps.map((s) => s.text).join('; ')}
+        {over ? ` (${over})` : ''}.
       </p>
-      <button type="button" onClick={() => setOpen((v) => !v)} className="text-[10px] text-muted-foreground hover:text-foreground">
-        {open ? 'Hide machines' : `Show machines (${ranking.length} capable${rejected?.length ? `, ${rejected.length} rejected` : ''})`}
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        className="text-[10px] text-muted-foreground hover:text-foreground"
+      >
+        {open
+          ? 'Hide machines'
+          : `Show machines (${ranking.length} capable${rejected?.length ? `, ${rejected.length} rejected` : ''})`}
       </button>
       {open && (
         <div className="rounded border border-border/40 p-1.5 space-y-1">
@@ -58,26 +87,45 @@ function SelectionWhy({ selection, fmtRate, currencySymbol }: { selection: Machi
               {ranking.map((r) => (
                 <tr
                   key={r.machineId ?? r.machineName ?? 'x'}
-                  className={r.machineId === winner.machineId ? 'text-foreground font-medium' : r.inPool ? 'text-foreground' : 'text-muted-foreground'}
+                  className={
+                    r.machineId === winner.machineId
+                      ? 'text-foreground font-medium'
+                      : r.inPool
+                        ? 'text-foreground'
+                        : 'text-muted-foreground'
+                  }
                 >
-                  <td className="text-left truncate max-w-[140px]" title={name(r)}>{name(r)}</td>
+                  <td className="text-left truncate max-w-[140px]" title={name(r)}>
+                    {name(r)}
+                  </td>
                   <td className="text-left">{flags(r) || '—'}</td>
                   <td className="text-right">{fmtRate(r.hourlyRate)}</td>
-                  {perPart && <td className="text-right">{r.costPerPart != null ? `${currencySymbol}${r.costPerPart.toFixed(4)}` : '—'}</td>}
+                  {perPart && (
+                    <td className="text-right">
+                      {r.costPerPart != null
+                        ? `${currencySymbol}${r.costPerPart.toFixed(4)}`
+                        : '—'}
+                    </td>
+                  )}
                 </tr>
               ))}
             </tbody>
           </table>
           {setAside > 0 && (
             <p className="text-[9px] text-muted-foreground/70 leading-snug">
-              The {setAside} greyed machine{setAside === 1 ? ' is' : 's are'} capable too; the choice was made from the others first, as the steps above say.
+              The {setAside} greyed machine{setAside === 1 ? ' is' : 's are'} capable too;
+              the choice was made from the others first, as the steps above say.
             </p>
           )}
           {rejected && rejected.length > 0 && (
             <div className="space-y-0.5 pt-1 border-t border-border/30">
               {rejected.map((r) => (
-                <p key={r.machineId ?? r.machineName ?? 'r'} className="text-[10px] text-red-500/80 leading-snug">
-                  <Mark kind="fail" /> {name(r)} — cannot hold this part: {r.reasons.join('; ')}
+                <p
+                  key={r.machineId ?? r.machineName ?? 'r'}
+                  className="text-[10px] text-red-500/80 leading-snug"
+                >
+                  <Mark kind="fail" /> {name(r)} — cannot hold this part:{' '}
+                  {r.reasons.join('; ')}
                 </p>
               ))}
             </div>
@@ -88,11 +136,14 @@ function SelectionWhy({ selection, fmtRate, currencySymbol }: { selection: Machi
   );
 }
 
-
 function AvailabilityChip({ candidate }: { candidate: MachineCandidate }) {
   const status = candidate.availabilityStatus;
   if (status === 'down' || status === 'retired' || status === 'maintenance') {
-    return <span className="text-[10px] text-red-500">{status === 'maintenance' ? 'Maintenance' : 'Down'}</span>;
+    return (
+      <span className="text-[10px] text-red-500">
+        {status === 'maintenance' ? 'Maintenance' : 'Down'}
+      </span>
+    );
   }
   if (status === 'commissioning') {
     return <span className="text-[10px] text-amber-500">Commissioning</span>;
@@ -130,8 +181,15 @@ export function MachineSelector({
   onApply?: (candidate: MachineCandidate | null) => void;
   applyPending?: boolean;
   applyError?: boolean;
-  currentMachine?: { mhrId?: string | null; machineName?: string | null; machineRate?: number | null } | null;
-  savedExplanation?: { reasons: string[]; capabilityCheck: CapabilityCheck | null } | null;
+  currentMachine?: {
+    mhrId?: string | null;
+    machineName?: string | null;
+    machineRate?: number | null;
+  } | null;
+  savedExplanation?: {
+    reasons: string[];
+    capabilityCheck: CapabilityCheck | null;
+  } | null;
 }) {
   const override = useMachineOverride(itemId, location);
 
@@ -140,7 +198,8 @@ export function MachineSelector({
   const fmtRate = (rate: number) => `${currencySymbol}${rate.toFixed(2)}/hr`;
 
   const hasSavedMachine = !!(currentMachine?.mhrId || currentMachine?.machineName);
-  const differsFromLive = hasSavedMachine && currentMachine?.mhrId !== liveRecommended.machineId;
+  const differsFromLive =
+    hasSavedMachine && currentMachine?.mhrId !== liveRecommended.machineId;
 
   const recommended: MachineCandidate = differsFromLive
     ? {
@@ -162,15 +221,21 @@ export function MachineSelector({
       }
     : liveRecommended;
 
-  const explanation: { reasons: string[]; capabilityCheck: CapabilityCheck | null } | null = differsFromLive
+  const explanation: {
+    reasons: string[];
+    capabilityCheck: CapabilityCheck | null;
+  } | null = differsFromLive
     ? (savedExplanation ?? null)
     : { reasons: active.reasons, capabilityCheck: active.capabilityCheck ?? null };
 
-  const alternativeTag = (c: MachineCandidate): string | null => (
-    c.machineId === selection.cheapest.candidate.machineId ? 'lowest rate of all capable' : null
-  );
+  const alternativeTag = (c: MachineCandidate): string | null =>
+    c.machineId === selection.cheapest.candidate.machineId
+      ? 'lowest rate of all capable'
+      : null;
 
-  const alternativeCandidates = selection.alternatives.filter((c) => c.machineId !== recommended.machineId);
+  const alternativeCandidates = selection.alternatives.filter(
+    (c) => c.machineId !== recommended.machineId,
+  );
 
   const isPending = onApply ? !!applyPending : override.isPending;
   const isError = onApply ? !!applyError : override.isError;
@@ -188,10 +253,17 @@ export function MachineSelector({
       <div className="flex items-baseline justify-between gap-2">
         <div className="min-w-0">
           <span className="text-xs text-foreground">
-            {differsFromLive || selection.overridden ? <Pencil className="mr-1 inline h-3 w-3" /> : <Mark kind="star" className="mr-1" />}
-            {recommended.machineName ?? `Class default (${recommended.machineClass.replace(/_/g, ' ')})`}
+            {differsFromLive || selection.overridden ? (
+              <Pencil className="mr-1 inline h-3 w-3" />
+            ) : (
+              <Mark kind="star" className="mr-1" />
+            )}
+            {recommended.machineName ??
+              `Class default (${recommended.machineClass.replace(/_/g, ' ')})`}
           </span>
-          <span className="text-[10px] text-muted-foreground ml-1.5">{fmtRate(recommended.hourlyRate)}</span>
+          <span className="text-[10px] text-muted-foreground ml-1.5">
+            {fmtRate(recommended.hourlyRate)}
+          </span>
         </div>
         <div className="shrink-0 flex items-center gap-2">
           <AvailabilityChip candidate={recommended} />
@@ -199,7 +271,9 @@ export function MachineSelector({
       </div>
 
       {selection.availabilityWarning && (
-        <p className="text-[10px] text-amber-500"><Mark kind="warn" /> {selection.availabilityWarning}</p>
+        <p className="text-[10px] text-amber-500">
+          <Mark kind="warn" /> {selection.availabilityWarning}
+        </p>
       )}
 
       {alternativeCandidates.map((c) => (
@@ -212,9 +286,13 @@ export function MachineSelector({
         >
           <span className="text-xs text-muted-foreground min-w-0">
             ○ {c.machineName ?? 'Class default'}
-            {alternativeTag(c) && <span className="text-[10px] ml-1.5 italic">— {alternativeTag(c)}</span>}
+            {alternativeTag(c) && (
+              <span className="text-[10px] ml-1.5 italic">— {alternativeTag(c)}</span>
+            )}
           </span>
-          <span className="text-[10px] text-muted-foreground tabular-nums shrink-0">{fmtRate(c.hourlyRate)}</span>
+          <span className="text-[10px] text-muted-foreground tabular-nums shrink-0">
+            {fmtRate(c.hourlyRate)}
+          </span>
         </button>
       ))}
 
@@ -223,20 +301,39 @@ export function MachineSelector({
           {explanation.capabilityCheck.materialGrade && (
             <>
               <span className="text-muted-foreground">Material</span>
-              <span className="text-foreground text-right">{explanation.capabilityCheck.materialGrade}</span>
+              <span className="text-foreground text-right">
+                {explanation.capabilityCheck.materialGrade}
+              </span>
             </>
           )}
-          <span className="text-muted-foreground">{explanation.capabilityCheck.parameter}</span>
+          <span className="text-muted-foreground">
+            {explanation.capabilityCheck.parameter}
+          </span>
           <span className="text-foreground text-right tabular-nums">
             {explanation.capabilityCheck.value} {explanation.capabilityCheck.unit}
           </span>
           <span className="text-muted-foreground">Machine Capacity</span>
           <span className="text-foreground text-right tabular-nums">
-            {explanation.capabilityCheck.limit != null ? `${explanation.capabilityCheck.limit} ${explanation.capabilityCheck.unit}` : 'unknown'}
+            {explanation.capabilityCheck.limit != null
+              ? `${explanation.capabilityCheck.limit} ${explanation.capabilityCheck.unit}`
+              : 'unknown'}
           </span>
           <span className="text-muted-foreground">Status</span>
-          <span className={cn('text-right', explanation.capabilityCheck.supported ? 'text-emerald-500' : 'text-red-500')}>
-            {explanation.capabilityCheck.supported ? <><Mark kind="ok" /> Supported</> : <><Mark kind="fail" /> Not Supported</>}
+          <span
+            className={cn(
+              'text-right',
+              explanation.capabilityCheck.supported ? 'text-emerald-500' : 'text-red-500',
+            )}
+          >
+            {explanation.capabilityCheck.supported ? (
+              <>
+                <Mark kind="ok" /> Supported
+              </>
+            ) : (
+              <>
+                <Mark kind="fail" /> Not Supported
+              </>
+            )}
           </span>
         </div>
       )}
@@ -246,7 +343,13 @@ export function MachineSelector({
           <span className="font-semibold">Why:</span> {explanation.reasons.join('; ')}
         </p>
       )}
-      {!differsFromLive && !selection.overridden && <SelectionWhy selection={selection} fmtRate={fmtRate} currencySymbol={currencySymbol} />}
+      {!differsFromLive && !selection.overridden && (
+        <SelectionWhy
+          selection={selection}
+          fmtRate={fmtRate}
+          currencySymbol={currencySymbol}
+        />
+      )}
       {differsFromLive && !savedExplanation && (
         <p className="text-[10px] text-muted-foreground/60 italic">
           Manually selected — differs from the current algorithm recommendation
@@ -265,7 +368,9 @@ export function MachineSelector({
           </button>
         )}
         {isPending && <span className="text-[10px] text-muted-foreground">Saving…</span>}
-        {isError && <span className="text-[10px] text-red-500">Failed to save — retry</span>}
+        {isError && (
+          <span className="text-[10px] text-red-500">Failed to save — retry</span>
+        )}
       </div>
     </div>
   );

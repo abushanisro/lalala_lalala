@@ -15,14 +15,18 @@ function symbolPattern(symbol: string): RegExp {
 }
 
 export function polymerNamesIn(term: string): string[] {
-  return Object.entries(POLYMER_SYMBOL_NAMES).filter(([symbol]) => symbolPattern(symbol).test(term)).flatMap(([, names]) => names);
+  return Object.entries(POLYMER_SYMBOL_NAMES)
+    .filter(([symbol]) => symbolPattern(symbol).test(term))
+    .flatMap(([, names]) => names);
 }
 
 export function polymerSymbolVariants(term: string): string[] {
   let variants = [term];
   for (const [symbol, names] of Object.entries(POLYMER_SYMBOL_NAMES)) {
     if (!symbolPattern(symbol).test(term)) continue;
-    variants = variants.flatMap((v) => names.map((name) => v.replace(symbolPattern(symbol), name)));
+    variants = variants.flatMap((v) =>
+      names.map((name) => v.replace(symbolPattern(symbol), name)),
+    );
   }
   return variants.filter((v) => v !== term);
 }

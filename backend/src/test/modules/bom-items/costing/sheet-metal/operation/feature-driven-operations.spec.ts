@@ -7,16 +7,27 @@ import {
 import type { ProcessLineCost } from '../../../../../../modules/bom-items/dto/cost-breakdown.dto';
 
 const rate = (machineClass: string) => ({
-  rate: 20, source: 'mhr_database' as const, machineClass,
-  machineName: 'test machine', commodityCode: null,
+  rate: 20,
+  source: 'mhr_database' as const,
+  machineClass,
+  machineName: 'test machine',
+  commodityCode: null,
 });
 
 const CTX: EMithranSharedContext = {
-  dlrPerHr: 36.3, qairPerHr: 46.67, inspTimeMin: 0.5, samplingRate: 0.08,
-  yieldPct: 100, netMatCost: 0.04, netWeightKg: 0.024, scrapPricePerKg: 0,
+  dlrPerHr: 36.3,
+  qairPerHr: 46.67,
+  inspTimeMin: 0.5,
+  samplingRate: 0.08,
+  yieldPct: 100,
+  netMatCost: 0.04,
+  netWeightKg: 0.024,
+  scrapPricePerKg: 0,
 };
 
-function seccPart(over: Partial<FeatureDrivenOperationInput> = {}): FeatureDrivenOperationInput {
+function seccPart(
+  over: Partial<FeatureDrivenOperationInput> = {},
+): FeatureDrivenOperationInput {
   return {
     batchSize: 100_000,
     cutLengthMm: 290,
@@ -52,7 +63,9 @@ describe('composeFeatureDrivenOperations — the reported SECC part', () => {
   });
 
   it('includes Deburring, because the part has a real cut length', () => {
-    expect(names(composeFeatureDrivenOperations(seccPart(), CTX).postForm)).toContain('Deburring');
+    expect(names(composeFeatureDrivenOperations(seccPart(), CTX).postForm)).toContain(
+      'Deburring',
+    );
   });
 
   it('omits every operation whose real feature gate is not satisfied', () => {
@@ -74,7 +87,12 @@ describe('composeFeatureDrivenOperations — the reported SECC part', () => {
 describe('composeFeatureDrivenOperations — gating is driven by real features', () => {
   it('adds Hole Extrusion only when an extruded flange was detected', () => {
     const withFlange = composeFeatureDrivenOperations(
-      seccPart({ extrudedFlangeCount: 2, burringCycleTimeSecFromCalculator: 6, burringCalculatorId: 'b' }), CTX,
+      seccPart({
+        extrudedFlangeCount: 2,
+        burringCycleTimeSecFromCalculator: 6,
+        burringCalculatorId: 'b',
+      }),
+      CTX,
     );
     expect(names(withFlange.preForm)).toContain('Hole Extrusion (Burring)');
   });
@@ -83,26 +101,41 @@ describe('composeFeatureDrivenOperations — gating is driven by real features',
     const threaded = composeFeatureDrivenOperations(
       seccPart({
         threads: [{ size: 'M3', count: 2 }],
-        tappingCycleTimeSecFromCalculator: 4, tappingCalculatorId: 't',
-      }), CTX,
+        tappingCycleTimeSecFromCalculator: 4,
+        tappingCalculatorId: 't',
+      }),
+      CTX,
     );
     expect(names(threaded.preForm)).toContain('Tapping');
   });
 
   it('adds Counterboring and Countersinking only for their own detected groups', () => {
     const bored = composeFeatureDrivenOperations(
-      seccPart({ counterboreCount: 3, counterboreCycleTimeSecFromCalculator: 9, counterboreCalculatorId: 'c' }), CTX,
+      seccPart({
+        counterboreCount: 3,
+        counterboreCycleTimeSecFromCalculator: 9,
+        counterboreCalculatorId: 'c',
+      }),
+      CTX,
     );
     expect(names(bored.postForm)).toContain('Counterboring');
     expect(names(bored.postForm)).not.toContain('Countersinking');
   });
 
   it('adds Reaming only when a real tight-tolerance callout exists', () => {
-    const loose = composeFeatureDrivenOperations(seccPart({ tightestToleranceMm: 0.5 }), CTX);
+    const loose = composeFeatureDrivenOperations(
+      seccPart({ tightestToleranceMm: 0.5 }),
+      CTX,
+    );
     expect(names(loose.postForm)).not.toContain('Reaming');
 
     const tight = composeFeatureDrivenOperations(
-      seccPart({ tightestToleranceMm: 0.01, reamCycleTimeSecFromCalculator: 12, reamCalculatorId: 'r' }), CTX,
+      seccPart({
+        tightestToleranceMm: 0.01,
+        reamCycleTimeSecFromCalculator: 12,
+        reamCalculatorId: 'r',
+      }),
+      CTX,
     );
     expect(names(tight.postForm)).toContain('Reaming');
   });
@@ -110,10 +143,14 @@ describe('composeFeatureDrivenOperations — gating is driven by real features',
   it('places hole extrusion and tapping BEFORE forming, finishing after', () => {
     const r = composeFeatureDrivenOperations(
       seccPart({
-        extrudedFlangeCount: 1, burringCycleTimeSecFromCalculator: 6, burringCalculatorId: 'b',
+        extrudedFlangeCount: 1,
+        burringCycleTimeSecFromCalculator: 6,
+        burringCalculatorId: 'b',
         threads: [{ size: 'M3', count: 2 }],
-        tappingCycleTimeSecFromCalculator: 4, tappingCalculatorId: 't',
-      }), CTX,
+        tappingCycleTimeSecFromCalculator: 4,
+        tappingCalculatorId: 't',
+      }),
+      CTX,
     );
     expect(names(r.preForm)).toEqual(['Hole Extrusion (Burring)', 'Tapping']);
     expect(names(r.postForm)).toEqual(['Deburring', 'PEM Insertion']);
@@ -121,11 +158,19 @@ describe('composeFeatureDrivenOperations — gating is driven by real features',
 });
 
 describe('composeOperationSequence — the final operation sequence', () => {
-  const line = (process: string): ProcessLineCost => ({
-    process, machineClass: 'x', machineName: null, commodityCode: null,
-    setupCost: 0, runCost: 0, totalCost: 0, cycleTimeMin: 1,
-    hourlyRate: 10, rateSource: 'mhr_database',
-  } as ProcessLineCost);
+  const line = (process: string): ProcessLineCost =>
+    ({
+      process,
+      machineClass: 'x',
+      machineName: null,
+      commodityCode: null,
+      setupCost: 0,
+      runCost: 0,
+      totalCost: 0,
+      cycleTimeMin: 1,
+      hourlyRate: 10,
+      rateSource: 'mhr_database',
+    }) as ProcessLineCost;
 
   const featureDriven = {
     preForm: [line('Hole Extrusion (Burring)'), line('Tapping')],
@@ -135,13 +180,22 @@ describe('composeOperationSequence — the final operation sequence', () => {
   };
 
   it('wraps a cutting route: cut, flat-state ops, bend, finishing', () => {
-    expect(names(composeOperationSequence({
-      coreCutting: [line('Laser Cutting')],
-      coreForming: [line('Press Brake')],
-      featureDriven,
-    }))).toEqual([
-      'Laser Cutting', 'Hole Extrusion (Burring)', 'Tapping',
-      'Press Brake', 'Deburring', 'PEM Insertion', 'Inspection',
+    expect(
+      names(
+        composeOperationSequence({
+          coreCutting: [line('Laser Cutting')],
+          coreForming: [line('Press Brake')],
+          featureDriven,
+        }),
+      ),
+    ).toEqual([
+      'Laser Cutting',
+      'Hole Extrusion (Burring)',
+      'Tapping',
+      'Press Brake',
+      'Deburring',
+      'PEM Insertion',
+      'Inspection',
     ]);
   });
 
@@ -153,17 +207,23 @@ describe('composeOperationSequence — the final operation sequence', () => {
     });
     expect(names(seq)).not.toContain('Press Brake');
     expect(names(seq)).toEqual([
-      'Standard Press', 'Hole Extrusion (Burring)', 'Tapping',
-      'Deburring', 'PEM Insertion', 'Inspection',
+      'Standard Press',
+      'Hole Extrusion (Burring)',
+      'Tapping',
+      'Deburring',
+      'PEM Insertion',
+      'Inspection',
     ]);
   });
 
   it('emits each operation exactly once — no double charging', () => {
-    const seq = names(composeOperationSequence({
-      coreCutting: [line('Laser Cutting')],
-      coreForming: [line('Press Brake')],
-      featureDriven,
-    }));
+    const seq = names(
+      composeOperationSequence({
+        coreCutting: [line('Laser Cutting')],
+        coreForming: [line('Press Brake')],
+        featureDriven,
+      }),
+    );
     expect(new Set(seq).size).toBe(seq.length);
   });
 });
@@ -201,7 +261,13 @@ describe('through-holes are produced by the blank-cutting operation', () => {
   it('creates no separate hole-making operation for plain through-holes', () => {
     const r = composeFeatureDrivenOperations(seccPart({ holeCount: 4 }), CTX);
     const all = [...names(r.preForm), ...names(r.postForm)];
-    for (const op of ['Drilling', 'Hole Making', 'Piercing', 'Punching', 'Hole Extrusion (Burring)']) {
+    for (const op of [
+      'Drilling',
+      'Hole Making',
+      'Piercing',
+      'Punching',
+      'Hole Extrusion (Burring)',
+    ]) {
       expect(all).not.toContain(op);
     }
   });
@@ -215,12 +281,19 @@ describe('through-holes are produced by the blank-cutting operation', () => {
 
   it('gives a detected extruded flange its own forming operation, ahead of forming', () => {
     const r = composeFeatureDrivenOperations(
-      seccPart({ extrudedFlangeCount: 1, burringCycleTimeSecFromCalculator: 6, burringCalculatorId: 'b' }),
+      seccPart({
+        extrudedFlangeCount: 1,
+        burringCycleTimeSecFromCalculator: 6,
+        burringCalculatorId: 'b',
+      }),
       CTX,
     );
     expect(names(r.preForm)).toContain('Hole Extrusion (Burring)');
     expect(names(r.postForm)).not.toContain('Hole Extrusion (Burring)');
-    const without = composeFeatureDrivenOperations(seccPart({ extrudedFlangeCount: 0 }), CTX);
+    const without = composeFeatureDrivenOperations(
+      seccPart({ extrudedFlangeCount: 0 }),
+      CTX,
+    );
     expect(names(without.preForm)).not.toContain('Hole Extrusion (Burring)');
   });
 });

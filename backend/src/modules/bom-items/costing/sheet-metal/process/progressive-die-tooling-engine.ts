@@ -37,7 +37,13 @@ interface ProgressiveDieToolingInput {
 }
 
 interface ProgressiveDieToolingResult {
-  items: Array<{ componentName: string; model: string | null; qty: number; unitCostUsd: number; totalCostUsd: number }>;
+  items: Array<{
+    componentName: string;
+    model: string | null;
+    qty: number;
+    unitCostUsd: number;
+    totalCostUsd: number;
+  }>;
   bomSubtotalUsd: number;
   toolingCostUsd: number;
   toolingCostPerPartUsd: number | null;
@@ -46,8 +52,18 @@ interface ProgressiveDieToolingResult {
   warnings: string[];
 }
 
-function estimateStationCount(input: Pick<ProgressiveDieToolingInput, 'bendCount' | 'threadGroupCount' | 'extrudedFlangeCount'>): number {
-  return 1 + Math.max(0, input.bendCount) + Math.max(0, input.threadGroupCount) + (input.extrudedFlangeCount > 0 ? 1 : 0);
+function estimateStationCount(
+  input: Pick<
+    ProgressiveDieToolingInput,
+    'bendCount' | 'threadGroupCount' | 'extrudedFlangeCount'
+  >,
+): number {
+  return (
+    1 +
+    Math.max(0, input.bendCount) +
+    Math.max(0, input.threadGroupCount) +
+    (input.extrudedFlangeCount > 0 ? 1 : 0)
+  );
 }
 
 export function estimateToolBuildHours(input: ProgressiveDieToolingInput): number {
@@ -62,7 +78,8 @@ export function estimateToolBuildHours(input: ProgressiveDieToolingInput): numbe
   const stationCount = estimateStationCount(input);
   const fabHrs = perDieBlockHrs * stationCount;
 
-  const assemblyDial = input.machineClass === 'progressive_die_press' ? (v.progDieAssemblyDial ?? 1) : 1;
+  const assemblyDial =
+    input.machineClass === 'progressive_die_press' ? (v.progDieAssemblyDial ?? 1) : 1;
 
   const designHrs = fabHrs * (v.designHoursPct ?? 0);
   const assemblyHrs = fabHrs * (v.assemblyHoursPct ?? 0) * assemblyDial;
@@ -72,7 +89,11 @@ export function estimateToolBuildHours(input: ProgressiveDieToolingInput): numbe
   return fabHrs + designHrs + assemblyHrs + debugHrs + reworkHrs;
 }
 
-function findCost(catalog: readonly ToolingComponentCost[], componentName: string, model: string | null = null): number | null {
+function findCost(
+  catalog: readonly ToolingComponentCost[],
+  componentName: string,
+  model: string | null = null,
+): number | null {
   const row = catalog.find((c) => c.componentName === componentName && c.model === model);
   return row ? row.costUsd : null;
 }
@@ -84,7 +105,9 @@ const SCOPE_WARNING =
   'labor rate exists on file to price those honestly; the true tooling investment is very likely higher than ' +
   'this figure.';
 
-export function computeProgressiveDieToolingCost(input: ProgressiveDieToolingInput): ProgressiveDieToolingResult {
+export function computeProgressiveDieToolingCost(
+  input: ProgressiveDieToolingInput,
+): ProgressiveDieToolingResult {
   const items: ProgressiveDieToolingResult['items'] = [];
   const missingComponents: string[] = [];
 
@@ -95,7 +118,13 @@ export function computeProgressiveDieToolingCost(input: ProgressiveDieToolingInp
       missingComponents.push(model ? `${componentName} (${model})` : componentName);
       return;
     }
-    items.push({ componentName, model, qty, unitCostUsd, totalCostUsd: unitCostUsd * qty });
+    items.push({
+      componentName,
+      model,
+      qty,
+      unitCostUsd,
+      totalCostUsd: unitCostUsd * qty,
+    });
   };
 
   add('guidePinAssy', 'small', 1);
@@ -117,8 +146,10 @@ export function computeProgressiveDieToolingCost(input: ProgressiveDieToolingInp
   const toolingCostUsd = bomSubtotalUsd * (1 + pctSum);
 
   const toolingCostPerPartUsd =
-    input.annualVolume !== null && input.annualVolume > 0 &&
-    input.productionLifeYears !== null && input.productionLifeYears > 0
+    input.annualVolume !== null &&
+    input.annualVolume > 0 &&
+    input.productionLifeYears !== null &&
+    input.productionLifeYears > 0
       ? toolingCostUsd / (input.annualVolume * input.productionLifeYears)
       : null;
 
@@ -133,33 +164,47 @@ export function computeProgressiveDieToolingCost(input: ProgressiveDieToolingInp
   if (estimatedToolBuildHours > 0) {
     warnings.push(
       `An estimated ${estimatedToolBuildHours.toFixed(1)} real toolmaker hours (design/CNC/grinding/wire-EDM/` +
-      `assembly/debug/rework, from sm_reference_data's real per-die-block figures) are needed to build this die. ` +
-      `No toolroom labor rate exists on file for any location, so this hours estimate is NOT priced into the ` +
-      `figure above — the true tooling cost is materially higher.`,
+        `assembly/debug/rework, from sm_reference_data's real per-die-block figures) are needed to build this die. ` +
+        `No toolroom labor rate exists on file for any location, so this hours estimate is NOT priced into the ` +
+        `figure above — the true tooling cost is materially higher.`,
     );
   }
 
-  return { items, bomSubtotalUsd, toolingCostUsd, toolingCostPerPartUsd, missingComponents, estimatedToolBuildHours, warnings };
+  return {
+    items,
+    bomSubtotalUsd,
+    toolingCostUsd,
+    toolingCostPerPartUsd,
+    missingComponents,
+    estimatedToolBuildHours,
+    warnings,
+  };
 }
 
 export function progressiveDieToolingDataGap(
   machineClass: string,
-  result: Pick<ProgressiveDieToolingResult, 'toolingCostPerPartUsd' | 'bomSubtotalUsd' | 'estimatedToolBuildHours'>,
+  result: Pick<
+    ProgressiveDieToolingResult,
+    'toolingCostPerPartUsd' | 'bomSubtotalUsd' | 'estimatedToolBuildHours'
+  >,
 ): RouteDataGap | null {
   if (result.bomSubtotalUsd <= 0) return null;
-  const process = machineClass === 'progressive_die_press' ? 'Progressive Die' : 'Tandem Press';
+  const process =
+    machineClass === 'progressive_die_press' ? 'Progressive Die' : 'Tandem Press';
 
   if (result.toolingCostPerPartUsd === null) {
     return {
-      process, machineClass,
+      process,
+      machineClass,
       reason:
-        'Real tooling cost was computed but could not be amortised into a per-part cost — this part\'s ' +
+        "Real tooling cost was computed but could not be amortised into a per-part cost — this part's " +
         'annual volume or production life is unresolved.',
     };
   }
   if (result.estimatedToolBuildHours > 0) {
     return {
-      process, machineClass,
+      process,
+      machineClass,
       reason:
         `${result.estimatedToolBuildHours.toFixed(1)} real toolmaker build hours are required for this die and ` +
         `have no priced toolroom labor rate on file (see progressive-die-tooling-engine.ts) — this route's ` +
@@ -174,18 +219,23 @@ export function buildProgressiveDieToolingLine(
   result: ProgressiveDieToolingResult,
 ): ProcessLineCost[] {
   if (result.bomSubtotalUsd <= 0 || result.toolingCostPerPartUsd === null) return [];
-  const process = machineClass === 'progressive_die_press' ? 'Progressive Die Tooling (amortized)' : 'Tandem Press Stage Tooling (amortized)';
-  return [{
-    process,
-    setupCost: 0,
-    runCost: result.toolingCostPerPartUsd,
-    totalCost: result.toolingCostPerPartUsd,
-    cycleTimeMin: 0.01 / 60,
-    setupTimeMin: 0,
-    hourlyRate: 0,
-    rateSource: 'tooling_amortization',
-    machineClass,
-    machineName: null,
-    commodityCode: null,
-  } as ProcessLineCost];
+  const process =
+    machineClass === 'progressive_die_press'
+      ? 'Progressive Die Tooling (amortized)'
+      : 'Tandem Press Stage Tooling (amortized)';
+  return [
+    {
+      process,
+      setupCost: 0,
+      runCost: result.toolingCostPerPartUsd,
+      totalCost: result.toolingCostPerPartUsd,
+      cycleTimeMin: 0.01 / 60,
+      setupTimeMin: 0,
+      hourlyRate: 0,
+      rateSource: 'tooling_amortization',
+      machineClass,
+      machineName: null,
+      commodityCode: null,
+    } as ProcessLineCost,
+  ];
 }

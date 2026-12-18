@@ -1,5 +1,13 @@
 import { execFileSync, spawnSync } from 'node:child_process';
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -10,21 +18,43 @@ let dir: string;
 let state: string;
 
 const run = (vmOutput: string, vmExit: number) => {
-  writeFileSync(join(dir, 'vm.sh'), `#!/usr/bin/env bash\ncat <<'OUT'\n${vmOutput}\nOUT\nexit ${vmExit}\n`);
+  writeFileSync(
+    join(dir, 'vm.sh'),
+    `#!/usr/bin/env bash\ncat <<'OUT'\n${vmOutput}\nOUT\nexit ${vmExit}\n`,
+  );
   const res = spawnSync('bash', [join(dir, 'vm-retry.sh')], {
     encoding: 'utf8',
-    env: { PATH: `${join(dir, 'bin')}:${process.env.PATH ?? ''}`, HOME: dir, ORACLE_RETRY_STATE: state, ORACLE_ENV: join(dir, 'oracle.env') },
+    env: {
+      PATH: `${join(dir, 'bin')}:${process.env.PATH ?? ''}`,
+      HOME: dir,
+      ORACLE_RETRY_STATE: state,
+      ORACLE_ENV: join(dir, 'oracle.env'),
+    },
   });
-  return { code: res.status, log: existsSync(join(state, 'retry.log')) ? readFileSync(join(state, 'retry.log'), 'utf8') : '' };
+  return {
+    code: res.status,
+    log: existsSync(join(state, 'retry.log'))
+      ? readFileSync(join(state, 'retry.log'), 'utf8')
+      : '',
+  };
 };
-const calls = (tool: string) => (existsSync(join(dir, `${tool}.calls`)) ? readFileSync(join(dir, `${tool}.calls`), 'utf8').trim().split('\n').filter(Boolean) : []);
+const calls = (tool: string) =>
+  existsSync(join(dir, `${tool}.calls`))
+    ? readFileSync(join(dir, `${tool}.calls`), 'utf8')
+        .trim()
+        .split('\n')
+        .filter(Boolean)
+    : [];
 
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), 'vm-retry-'));
   state = join(dir, 'state');
   mkdirSync(join(dir, 'bin'));
   for (const tool of ['osascript', 'launchctl']) {
-    writeFileSync(join(dir, 'bin', tool), `#!/usr/bin/env bash\necho "$*" >> "${join(dir, `${tool}.calls`)}"\n`);
+    writeFileSync(
+      join(dir, 'bin', tool),
+      `#!/usr/bin/env bash\necho "$*" >> "${join(dir, `${tool}.calls`)}"\n`,
+    );
     chmodSync(join(dir, 'bin', tool), 0o755);
   }
   copyFileSync(join(ROOT, 'infra/oracle/vm-retry.sh'), join(dir, 'vm-retry.sh'));
@@ -34,8 +64,14 @@ beforeEach(() => {
 describe('infra/oracle/vm-retry.sh', () => {
   it('is syntactically valid bash and recorded as executable', () => {
     execFileSync('bash', ['-n', join(ROOT, 'infra/oracle/vm-retry.sh')]);
-    const modes = execFileSync('git', ['ls-files', '-s', 'infra/oracle/vm-retry.sh', 'infra/oracle/launcher-setup.sh'], { cwd: ROOT, encoding: 'utf8' })
-      .trim().split('\n').map((l) => l.split(/\s+/)[0]);
+    const modes = execFileSync(
+      'git',
+      ['ls-files', '-s', 'infra/oracle/vm-retry.sh', 'infra/oracle/launcher-setup.sh'],
+      { cwd: ROOT, encoding: 'utf8' },
+    )
+      .trim()
+      .split('\n')
+      .map((l) => l.split(/\s+/)[0]);
     expect(modes).toEqual(['100755', '100755']);
   });
 
@@ -60,7 +96,8 @@ describe('infra/oracle/vm-retry.sh', () => {
   });
 
   it('an expired or rejected login is announced (once), not mistaken for capacity', () => {
-    const msg = 'ERROR: This CLI session has expired\nDo you want to re-authenticate your CLI session profile? [Y/n]: Abort:';
+    const msg =
+      'ERROR: This CLI session has expired\nDo you want to re-authenticate your CLI session profile? [Y/n]: Abort:';
     expect(run(msg, 1).code).toBe(0);
     expect(run(msg, 1).code).toBe(0);
     expect(calls('osascript')).toHaveLength(1);
@@ -69,7 +106,7 @@ describe('infra/oracle/vm-retry.sh', () => {
     expect(existsSync(join(state, 'RESULT'))).toBe(false);
   });
 
-  it('an unexpected error is logged with Oracle\'s words and announced', () => {
+  it("an unexpected error is logged with Oracle's words and announced", () => {
     const r = run('{"code": "LimitExceeded", "message": "a quota blocks this"}', 1);
     expect(r.log).toContain('unexpected');
     expect(r.log).toContain('LimitExceeded');
@@ -99,15 +136,26 @@ describe('infra/oracle/launcher-setup.sh INSTALL_ONLY', () => {
     mkdirSync(join(home, 'Library/LaunchAgents'), { recursive: true });
     mkdirSync(join(home, 'bin'));
     const calls = join(home, 'launchctl.calls');
-    writeFileSync(join(home, 'bin', 'launchctl'), `#!/usr/bin/env bash\necho "$*" >> "${calls}"\n`);
+    writeFileSync(
+      join(home, 'bin', 'launchctl'),
+      `#!/usr/bin/env bash\necho "$*" >> "${calls}"\n`,
+    );
     chmodSync(join(home, 'bin', 'launchctl'), 0o755);
     const res = spawnSync('bash', [join(ROOT, 'infra/oracle/launcher-setup.sh')], {
       encoding: 'utf8',
-      env: { PATH: `${join(home, 'bin')}:${process.env.PATH ?? ''}`, HOME: home, INSTALL_ONLY: '1' },
+      env: {
+        PATH: `${join(home, 'bin')}:${process.env.PATH ?? ''}`,
+        HOME: home,
+        INSTALL_ONLY: '1',
+      },
     });
     expect(res.status).toBe(0);
-    for (const f of ['vm.sh', 'vm-retry.sh']) expect(existsSync(join(home, '.emithran/oracle', f))).toBe(true);
-    const plist = readFileSync(join(home, 'Library/LaunchAgents/com.emithran.oracle-retry.plist'), 'utf8');
+    for (const f of ['vm.sh', 'vm-retry.sh'])
+      expect(existsSync(join(home, '.emithran/oracle', f))).toBe(true);
+    const plist = readFileSync(
+      join(home, 'Library/LaunchAgents/com.emithran.oracle-retry.plist'),
+      'utf8',
+    );
     expect(plist).toContain(join(home, '.emithran/oracle/vm-retry.sh'));
     expect(plist).not.toContain(ROOT);
     expect(plist).toContain('<integer>600</integer>');
@@ -116,18 +164,32 @@ describe('infra/oracle/launcher-setup.sh INSTALL_ONLY', () => {
 });
 
 describe('infra/oracle/micro-release.sh', () => {
-  const env = (dir: string) => ({ PATH: process.env.PATH ?? '', HOME: dir, APP_HOST: '192.0.2.1', ENGINE_HOST: '192.0.2.2', ENGINE_PRIVATE_IP: '10.0.0.2', MICRO_ENV: join(dir, 'none.env') });
+  const env = (dir: string) => ({
+    PATH: process.env.PATH ?? '',
+    HOME: dir,
+    APP_HOST: '192.0.2.1',
+    ENGINE_HOST: '192.0.2.2',
+    ENGINE_PRIVATE_IP: '10.0.0.2',
+    MICRO_ENV: join(dir, 'none.env'),
+  });
 
   it('is valid bash and recorded as executable', () => {
     execFileSync('bash', ['-n', join(ROOT, 'infra/oracle/micro-release.sh')]);
-    expect(execFileSync('git', ['ls-files', '-s', 'infra/oracle/micro-release.sh'], { cwd: ROOT, encoding: 'utf8' }).split(/\s+/)[0]).toBe('100755');
+    expect(
+      execFileSync('git', ['ls-files', '-s', 'infra/oracle/micro-release.sh'], {
+        cwd: ROOT,
+        encoding: 'utf8',
+      }).split(/\s+/)[0],
+    ).toBe('100755');
   });
 
   it('runs the migrations (with --confirm, which production requires) BEFORE shipping any image, and detects changes by layer contents', () => {
     const text = readFileSync(join(ROOT, 'infra/oracle/micro-release.sh'), 'utf8');
     expect(text).toContain('scripts/migrate.ts --env prd --confirm');
     expect(text.indexOf('== 3/6 migrations')).toBeGreaterThan(0);
-    expect(text.indexOf('== 3/6 migrations')).toBeLessThan(text.indexOf('== 4/6 ship what changed'));
+    expect(text.indexOf('== 3/6 migrations')).toBeLessThan(
+      text.indexOf('== 4/6 ship what changed'),
+    );
     expect(text).toContain('{{json .RootFS.Layers}}');
   });
 
@@ -143,7 +205,11 @@ describe('infra/oracle/micro-release.sh', () => {
 
   it('refuses an unknown ref before touching any server', () => {
     const dir = mkdtempSync(join(tmpdir(), 'release-'));
-    const res = spawnSync('bash', [join(ROOT, 'infra/oracle/micro-release.sh'), 'no-such-ref-anywhere'], { encoding: 'utf8', cwd: ROOT, env: env(dir) });
+    const res = spawnSync(
+      'bash',
+      [join(ROOT, 'infra/oracle/micro-release.sh'), 'no-such-ref-anywhere'],
+      { encoding: 'utf8', cwd: ROOT, env: env(dir) },
+    );
     expect(res.status).toBe(2);
     expect(res.stderr).toContain('unknown git ref');
     expect(res.stdout).not.toContain('preflight');
@@ -153,14 +219,28 @@ describe('infra/oracle/micro-release.sh', () => {
     const dir = mkdtempSync(join(tmpdir(), 'release-'));
     const repo = join(dir, 'old-release');
     mkdirSync(repo);
-    const git = (...args: string[]) => execFileSync('git', ['-c', 'user.email=t@example.com', '-c', 'user.name=t', ...args], { cwd: repo, encoding: 'utf8' });
+    const git = (...args: string[]) =>
+      execFileSync(
+        'git',
+        ['-c', 'user.email=t@example.com', '-c', 'user.name=t', ...args],
+        { cwd: repo, encoding: 'utf8' },
+      );
     git('init', '-q');
-    writeFileSync(join(repo, 'README.md'), 'a release that predates the deploy tooling\n');
+    writeFileSync(
+      join(repo, 'README.md'),
+      'a release that predates the deploy tooling\n',
+    );
     git('add', 'README.md');
     git('commit', '-q', '-m', 'old');
-    const res = spawnSync('bash', [join(ROOT, 'infra/oracle/micro-release.sh'), 'HEAD'], { encoding: 'utf8', cwd: repo, env: env(dir) });
+    const res = spawnSync('bash', [join(ROOT, 'infra/oracle/micro-release.sh'), 'HEAD'], {
+      encoding: 'utf8',
+      cwd: repo,
+      env: env(dir),
+    });
     expect(res.status).toBe(2);
-    expect(res.stderr).toMatch(/does not contain docker-compose\.prod\.yml: nothing was changed/);
+    expect(res.stderr).toMatch(
+      /does not contain docker-compose\.prod\.yml: nothing was changed/,
+    );
     expect(res.stdout).not.toContain('preflight');
   });
 });

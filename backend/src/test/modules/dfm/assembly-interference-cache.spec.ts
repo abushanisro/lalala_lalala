@@ -1,33 +1,86 @@
 import { runWithRequestAuth } from '../../../common/request-context/request-auth-context';
 import { cadEngineHttp } from '../../../common/resilience/engine-http';
-import { AssemblyInterferenceService, KEEP_MS } from '../../../modules/dfm/assembly-interference.service';
+import {
+  AssemblyInterferenceService,
+  KEEP_MS,
+} from '../../../modules/dfm/assembly-interference.service';
 
 import type { InterferenceResult } from '../../../modules/dfm/assembly-interference';
 
 const at = (x: number) => [1, 0, 0, 0, 1, 0, 0, 0, 1, x, 0, 0];
 const ROWS = [
-  { id: 'A', parent_item_id: null, name: 'Top', item_type: 'assembly', instance_placements: null, file_step_path: null, file_3d_path: null },
-  { id: 'P1', parent_item_id: 'A', name: 'Housing', item_type: 'child_part', instance_placements: [at(0)], file_step_path: 'o/housing.step', file_3d_path: null },
-  { id: 'P2', parent_item_id: 'A', name: 'Insert', item_type: 'child_part', instance_placements: [at(5)], file_step_path: 'o/insert.step', file_3d_path: null },
+  {
+    id: 'A',
+    parent_item_id: null,
+    name: 'Top',
+    item_type: 'assembly',
+    instance_placements: null,
+    file_step_path: null,
+    file_3d_path: null,
+  },
+  {
+    id: 'P1',
+    parent_item_id: 'A',
+    name: 'Housing',
+    item_type: 'child_part',
+    instance_placements: [at(0)],
+    file_step_path: 'o/housing.step',
+    file_3d_path: null,
+  },
+  {
+    id: 'P2',
+    parent_item_id: 'A',
+    name: 'Insert',
+    item_type: 'child_part',
+    instance_placements: [at(5)],
+    file_step_path: 'o/insert.step',
+    file_3d_path: null,
+  },
 ];
 const ANSWER: InterferenceResult = {
-  version: 'clash_2', status: 'complete', instances: 2, pairs: { apart_by_box: 0, compared: 1, no_shared_volume: 0, failed: 0 },
-  interferences: [{ a: { name: 'Housing', path: 'Top > Housing' }, b: { name: 'Insert', path: 'Top > Insert' }, volume_mm3: 12.5, centre_mm: [0, 0, 0], extent_mm: [1, 1, 1] }],
-  not_checked: [], skipped_parts: [],
+  version: 'clash_2',
+  status: 'complete',
+  instances: 2,
+  pairs: { apart_by_box: 0, compared: 1, no_shared_volume: 0, failed: 0 },
+  interferences: [
+    {
+      a: { name: 'Housing', path: 'Top > Housing' },
+      b: { name: 'Insert', path: 'Top > Insert' },
+      volume_mm3: 12.5,
+      centre_mm: [0, 0, 0],
+      extent_mm: [1, 1, 1],
+    },
+  ],
+  not_checked: [],
+  skipped_parts: [],
 };
 
 describe('the interference check is worked once per input', () => {
   let post: jest.SpyInstance;
   let bytes: Record<string, Buffer>;
-  const database = { getUserClient: () => ({ from: () => ({ select: () => ({ eq: async () => ({ data: ROWS, error: null }) }) }) }) };
-  const plain = () => new AssemblyInterferenceService(database as never, { download: async (p: string) => bytes[p] ?? null } as never);
+  const database = {
+    getUserClient: () => ({
+      from: () => ({ select: () => ({ eq: async () => ({ data: ROWS, error: null }) }) }),
+    }),
+  };
+  const plain = () =>
+    new AssemblyInterferenceService(
+      database as never,
+      { download: async (p: string) => bytes[p] ?? null } as never,
+    );
   const asOrg = (s: AssemblyInterferenceService, org: string) => ({
-    check: (id: string, bom: string, token: string) => runWithRequestAuth({ accessToken: token, userId: 'u', organizationId: org }, () => s.check(id, bom, token)),
+    check: (id: string, bom: string, token: string) =>
+      runWithRequestAuth({ accessToken: token, userId: 'u', organizationId: org }, () =>
+        s.check(id, bom, token),
+      ),
   });
   const service = () => asOrg(plain(), 'org-1');
 
   beforeEach(() => {
-    bytes = { 'o/housing.step': Buffer.from('ISO-10303-21; housing'), 'o/insert.step': Buffer.from('ISO-10303-21; insert') };
+    bytes = {
+      'o/housing.step': Buffer.from('ISO-10303-21; housing'),
+      'o/insert.step': Buffer.from('ISO-10303-21; insert'),
+    };
     post = jest.spyOn(cadEngineHttp, 'post').mockResolvedValue({ data: ANSWER });
   });
   afterEach(() => jest.restoreAllMocks());
@@ -60,7 +113,10 @@ describe('the interference check is worked once per input', () => {
   it('an engine failure is the check not evaluated, and the next request asks again', async () => {
     post.mockRejectedValueOnce(new Error('engine busy'));
     const s = service();
-    expect((await s.check('A', 'B', 't')).check).toMatchObject({ status: 'not_evaluated', detail: 'The CAD engine could not check the assembly now: try again later.' });
+    expect((await s.check('A', 'B', 't')).check).toMatchObject({
+      status: 'not_evaluated',
+      detail: 'The CAD engine could not check the assembly now: try again later.',
+    });
     expect((await s.check('A', 'B', 't')).check.status).toBe('failed');
     expect(post).toHaveBeenCalledTimes(2);
   });
@@ -76,29 +132,55 @@ describe('the interference check is worked once per input', () => {
 });
 
 describe('the interference check holds a heavy-work slot', () => {
-  const bytes: Record<string, Buffer> = { 'o/housing.step': Buffer.from('ISO-10303-21; housing'), 'o/insert.step': Buffer.from('ISO-10303-21; insert') };
-  const database = { getUserClient: () => ({ from: () => ({ select: () => ({ eq: async () => ({ data: ROWS, error: null }) }) }) }) };
-  const asOrg = (s: AssemblyInterferenceService, org: string) =>
-    (id: string) => runWithRequestAuth({ accessToken: 't', userId: 'u', organizationId: org }, () => s.check(id, 'B', 't'));
+  const bytes: Record<string, Buffer> = {
+    'o/housing.step': Buffer.from('ISO-10303-21; housing'),
+    'o/insert.step': Buffer.from('ISO-10303-21; insert'),
+  };
+  const database = {
+    getUserClient: () => ({
+      from: () => ({ select: () => ({ eq: async () => ({ data: ROWS, error: null }) }) }),
+    }),
+  };
+  const asOrg = (s: AssemblyInterferenceService, org: string) => (id: string) =>
+    runWithRequestAuth({ accessToken: 't', userId: 'u', organizationId: org }, () =>
+      s.check(id, 'B', 't'),
+    );
   afterEach(() => jest.restoreAllMocks());
 
   it('a second check of the same organization while one runs is not evaluated, and the engine is not asked twice', async () => {
     let answer: (v: unknown) => void = () => undefined;
-    const post = jest.spyOn(cadEngineHttp, 'post').mockImplementation(() => new Promise((resolve) => { answer = resolve; }));
-    const s = new AssemblyInterferenceService(database as never, { download: async (p: string) => bytes[p] ?? null } as never);
+    const post = jest.spyOn(cadEngineHttp, 'post').mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          answer = resolve;
+        }),
+    );
+    const s = new AssemblyInterferenceService(
+      database as never,
+      { download: async (p: string) => bytes[p] ?? null } as never,
+    );
     const check = asOrg(s, 'org-busy');
     const first = check('A');
     await new Promise((r) => setImmediate(r));
     const second = await check('A');
-    expect(second.check).toMatchObject({ status: 'not_evaluated', detail: 'The server is busy with other large files: try again shortly.' });
+    expect(second.check).toMatchObject({
+      status: 'not_evaluated',
+      detail: 'The server is busy with other large files: try again shortly.',
+    });
     answer({ data: ANSWER });
     expect((await first).check.status).toBe('failed');
     expect(post).toHaveBeenCalledTimes(1);
   });
 
   it('the slot is given back after an answer and after an engine failure', async () => {
-    const post = jest.spyOn(cadEngineHttp, 'post').mockRejectedValueOnce(new Error('engine down')).mockResolvedValue({ data: ANSWER });
-    const s = new AssemblyInterferenceService(database as never, { download: async (p: string) => bytes[p] ?? null } as never);
+    const post = jest
+      .spyOn(cadEngineHttp, 'post')
+      .mockRejectedValueOnce(new Error('engine down'))
+      .mockResolvedValue({ data: ANSWER });
+    const s = new AssemblyInterferenceService(
+      database as never,
+      { download: async (p: string) => bytes[p] ?? null } as never,
+    );
     const check = asOrg(s, 'org-freed');
     expect((await check('A')).check.status).toBe('not_evaluated');
     expect((await check('A')).check.status).toBe('failed');

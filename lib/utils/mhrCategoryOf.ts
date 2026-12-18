@@ -18,5 +18,8 @@ export function mhrCategoryOf(record: {
   const fromBenchmarkKey = record.benchmarkSourceKey?.split(':')[0]?.trim();
   if (fromBenchmarkKey) return fromBenchmarkKey;
   if (!record.machineClass) return '-';
-  return VERIFIED_CLASS_CATEGORY[record.machineClass] ?? humanizeMachineClass(record.machineClass);
+  return (
+    VERIFIED_CLASS_CATEGORY[record.machineClass] ??
+    humanizeMachineClass(record.machineClass)
+  );
 }

@@ -11,7 +11,13 @@ const MAX_RETRY_AFTER_MS = 60_000;
 
 export function engineMayAnswerLater(error: unknown): boolean {
   const status = (error as { response?: { status?: number } } | null)?.response?.status;
-  return typeof status !== 'number' || status === 429 || status === 502 || status === 503 || status === 504;
+  return (
+    typeof status !== 'number' ||
+    status === 429 ||
+    status === 502 ||
+    status === 503 ||
+    status === 504
+  );
 }
 
 export async function retryOnRateLimit<T>(
@@ -23,9 +29,18 @@ export async function retryOnRateLimit<T>(
     try {
       return await attempt();
     } catch (error) {
-      if (!isAxiosError(error) || error.response?.status !== 429 || retry >= delaysMs.length) throw error;
+      if (
+        !isAxiosError(error) ||
+        error.response?.status !== 429 ||
+        retry >= delaysMs.length
+      )
+        throw error;
       const retryAfterS = Number(error.response.headers['retry-after']);
-      await wait(retryAfterS > 0 ? Math.min(retryAfterS * 1000, MAX_RETRY_AFTER_MS) : delaysMs[retry]);
+      await wait(
+        retryAfterS > 0
+          ? Math.min(retryAfterS * 1000, MAX_RETRY_AFTER_MS)
+          : delaysMs[retry],
+      );
     }
   }
 }
@@ -36,7 +51,9 @@ interface MultipartBody {
 }
 
 const isMultipart = (data: unknown): data is MultipartBody =>
-  typeof data === 'object' && data !== null && typeof (data as MultipartBody).getBuffer === 'function';
+  typeof data === 'object' &&
+  data !== null &&
+  typeof (data as MultipartBody).getBuffer === 'function';
 
 export interface EngineWatch {
   fromTimeoutMs: number;
@@ -52,7 +69,12 @@ function envMs(name: string, fallback: number): number {
 
 export const engineWatch = (): EngineWatch => {
   const silentMs = envMs('ENGINE_SILENT_MS', 90_000);
-  return { fromTimeoutMs: 60_000, everyMs: envMs('ENGINE_WATCH_EVERY_MS', 10_000), probeTimeoutMs: Math.min(5_000, silentMs), silentMs };
+  return {
+    fromTimeoutMs: 60_000,
+    everyMs: envMs('ENGINE_WATCH_EVERY_MS', 10_000),
+    probeTimeoutMs: Math.min(5_000, silentMs),
+    silentMs,
+  };
 };
 
 export class EngineSilentError extends Error {
@@ -76,14 +98,19 @@ export async function watched<T>(
   const timer = setInterval(() => {
     if (asking) return;
     asking = true;
-    void answers().then((heard) => heard, () => false).then((heard) => {
-      asking = false;
-      if (heard) heardAt = now();
-      else if (!ended.silent && now() - heardAt >= watch.silentMs) {
-        ended.silent = new EngineSilentError(now() - heardAt);
-        ending.abort(ended.silent);
-      }
-    });
+    void answers()
+      .then(
+        (heard) => heard,
+        () => false,
+      )
+      .then((heard) => {
+        asking = false;
+        if (heard) heardAt = now();
+        else if (!ended.silent && now() - heardAt >= watch.silentMs) {
+          ended.silent = new EngineSilentError(now() - heardAt);
+          ending.abort(ended.silent);
+        }
+      });
   }, watch.everyMs);
   timer.unref();
   try {
@@ -95,10 +122,19 @@ export async function watched<T>(
   }
 }
 
-async function engineAnswers(url: string, headers: Record<string, unknown>, timeoutMs: number): Promise<boolean> {
-  const apiKey = Object.entries(headers).find(([name]) => name.toLowerCase() === 'x-api-key')?.[1];
+async function engineAnswers(
+  url: string,
+  headers: Record<string, unknown>,
+  timeoutMs: number,
+): Promise<boolean> {
+  const apiKey = Object.entries(headers).find(
+    ([name]) => name.toLowerCase() === 'x-api-key',
+  )?.[1];
   await axios.get(new URL('/health', url).toString(), {
-    adapter: transport, timeout: timeoutMs, validateStatus: () => true, ...(typeof apiKey === 'string' ? { headers: { 'X-API-Key': apiKey } } : {}),
+    adapter: transport,
+    timeout: timeoutMs,
+    validateStatus: () => true,
+    ...(typeof apiKey === 'string' ? { headers: { 'X-API-Key': apiKey } } : {}),
   });
   return true;
 }
@@ -106,18 +142,29 @@ async function engineAnswers(url: string, headers: Record<string, unknown>, time
 const sent: AxiosAdapter = (config) => {
   const watch = engineWatch();
   const url = config.url ? axios.getUri(config) : '';
-  if (!/^https?:/i.test(url) || !(typeof config.timeout === 'number' && config.timeout >= watch.fromTimeoutMs)) return transport(config);
+  if (
+    !/^https?:/i.test(url) ||
+    !(typeof config.timeout === 'number' && config.timeout >= watch.fromTimeoutMs)
+  )
+    return transport(config);
   const own = config.signal as AbortSignal | undefined;
   return watched(
-    (signal) => transport({ ...config, signal: own ? AbortSignal.any([own, signal]) : signal }),
-    () => engineAnswers(url, config.headers.toJSON() as Record<string, unknown>, watch.probeTimeoutMs),
+    (signal) =>
+      transport({ ...config, signal: own ? AbortSignal.any([own, signal]) : signal }),
+    () =>
+      engineAnswers(
+        url,
+        config.headers.toJSON() as Record<string, unknown>,
+        watch.probeTimeoutMs,
+      ),
     watch,
   );
 };
 
 export const cadEngineHttp = axios.create({
   adapter: (config) => {
-    const send = () => breakerFor(CAD_ENGINE).exec(() => sent(config), isServiceUnavailable);
+    const send = () =>
+      breakerFor(CAD_ENGINE).exec(() => sent(config), isServiceUnavailable);
     if (!isMultipart(config.data)) return retryOnRateLimit(send);
     try {
       const form = config.data;

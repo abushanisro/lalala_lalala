@@ -18,7 +18,8 @@ export function castingFaceBridge(
   faceKeys: readonly string[] | null | undefined,
   stableFaceIds: Readonly<Record<string, string>> | null | undefined,
 ): Map<number, number> | null {
-  if (!faceKeys?.length || !stableFaceIds || Object.keys(stableFaceIds).length === 0) return null;
+  if (!faceKeys?.length || !stableFaceIds || Object.keys(stableFaceIds).length === 0)
+    return null;
   const cadByHash = new Map<string, number[]>();
   for (const [id, hash] of Object.entries(stableFaceIds)) {
     const n = Number(id);
@@ -45,11 +46,16 @@ export interface WorkerFeature {
   edgeFaces: readonly number[];
 }
 
-function workerFacesOf(id: string, all: readonly WorkerFeature[], childrenOf: Map<string, WorkerFeature[]>): number[] {
+function workerFacesOf(
+  id: string,
+  all: readonly WorkerFeature[],
+  childrenOf: Map<string, WorkerFeature[]>,
+): number[] {
   const f = all.find((x) => x.id === id);
   if (!f) return [];
   const out = new Set<number>([...f.faces, ...f.edgeFaces]);
-  for (const c of childrenOf.get(id) ?? []) for (const n of workerFacesOf(c.id, all, childrenOf)) out.add(n);
+  for (const c of childrenOf.get(id) ?? [])
+    for (const n of workerFacesOf(c.id, all, childrenOf)) out.add(n);
   return [...out];
 }
 
@@ -63,9 +69,12 @@ export function featureCadFaces(
   bridge: ReadonlyMap<number, number>,
 ): { byFeature: Map<string, FeatureCadFaces>; used: number; matched: number } {
   const childrenOf = new Map<string, WorkerFeature[]>();
-  for (const f of features) if (f.parent) childrenOf.set(f.parent, [...(childrenOf.get(f.parent) ?? []), f]);
+  for (const f of features)
+    if (f.parent) childrenOf.set(f.parent, [...(childrenOf.get(f.parent) ?? []), f]);
   const toCad = (faces: readonly number[]) =>
-    [...new Set(faces.map((n) => bridge.get(n)).filter((n): n is number => n != null))].sort((a, b) => a - b);
+    [
+      ...new Set(faces.map((n) => bridge.get(n)).filter((n): n is number => n != null)),
+    ].sort((a, b) => a - b);
   const byFeature = new Map<string, FeatureCadFaces>();
   const used = new Set<number>();
   for (const f of features) {
@@ -76,7 +85,10 @@ export function featureCadFaces(
     const workerByType = new Map<string, number[]>();
     const walk = (id: string) => {
       for (const c of childrenOf.get(id) ?? []) {
-        workerByType.set(c.type, [...(workerByType.get(c.type) ?? []), ...workerFacesOf(c.id, features, childrenOf)]);
+        workerByType.set(c.type, [
+          ...(workerByType.get(c.type) ?? []),
+          ...workerFacesOf(c.id, features, childrenOf),
+        ]);
         walk(c.id);
       }
     };

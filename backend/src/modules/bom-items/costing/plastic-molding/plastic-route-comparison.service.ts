@@ -1,7 +1,10 @@
 import { electricityUsd, loadLocationElectricity } from '../shared/location-electricity';
 import { Injectable } from '@nestjs/common';
 
-import { CalculatorFieldOverridesService, overridesByCalculator } from '../../services/calculator-field-overrides.service';
+import {
+  CalculatorFieldOverridesService,
+  overridesByCalculator,
+} from '../../services/calculator-field-overrides.service';
 import { DatabaseService } from '../../../../common/database/database.service';
 import type { RateSnapshot } from '../../../../common/exchange-rate/exchange-rate.service';
 import type { BOMItemResponseDto } from '../../dto/bom-item-response.dto';
@@ -11,22 +14,43 @@ import type { MaterialResolutionService } from '../../services/material-resoluti
 import { CalculatorCatalogService } from '../../services/calculator-catalog.service';
 import { PlasticReferenceService } from './lookup/plastic-reference.service';
 import { injectionMoldabilityGap } from '../../../raw-materials/material-moldability';
-import { buildMoldingCommonInput, cadFaceCount, type MoldingSummary } from './molding-input';
+import {
+  buildMoldingCommonInput,
+  cadFaceCount,
+  type MoldingSummary,
+} from './molding-input';
 import { fetchMachinePool } from '../shared/capability/machine-selection/selector';
-import { MATERIAL_OVERHEAD_PCT, RATES_SOURCE_LABEL } from '../shared/core/default-rates.constants';
-import { findRouteDataGaps, rankedWithTooling, rankingCost } from '../shared/core/engine-kernel';
+import {
+  MATERIAL_OVERHEAD_PCT,
+  RATES_SOURCE_LABEL,
+} from '../shared/core/default-rates.constants';
+import {
+  findRouteDataGaps,
+  rankedWithTooling,
+  rankingCost,
+} from '../shared/core/engine-kernel';
 import { resolveScenarioCavityCount } from '../shared/physics/scenario-overrides';
 import { undercutCountFromDraftSummary, type DraftSummary } from './draft-signals';
-import { injectionPressRequirements, moldingPressOf, selectIMmachinesByTier } from './machine/machine-selector-im';
+import {
+  injectionPressRequirements,
+  moldingPressOf,
+  selectIMmachinesByTier,
+} from './machine/machine-selector-im';
 import { computeCompressionMoldingCost } from './process/cost-compression-molding-engine';
-import { computeInjectionMoldedCostSummary, costMoldOnPresses, type InjectionMoldingCostInput } from './process/cost-injection-molding-engine';
+import {
+  computeInjectionMoldedCostSummary,
+  costMoldOnPresses,
+  type InjectionMoldingCostInput,
+} from './process/cost-injection-molding-engine';
 import { computeReactionInjectionMoldingCost } from './process/cost-reaction-injection-molding-engine';
 import { processCompatibilityGap, type MoldingProcess } from './process-compatibility';
 import { sideActionSignals } from './side-action-signals';
 import { VacuumCastingService } from './vacuum-casting/vacuum-casting.service';
 import type { PlasticFeatureGraph } from './operation/plastic-catalog-operations.service';
 
-type ResolvedMaterial = Awaited<ReturnType<MaterialResolutionService['resolveMaterialForFamily']>>;
+type ResolvedMaterial = Awaited<
+  ReturnType<MaterialResolutionService['resolveMaterialForFamily']>
+>;
 type ResolvedRates = Awaited<ReturnType<RateResolutionService['resolveMHRRates']>>;
 
 const r2 = (n: number): number => Math.round(n * 100) / 100;
@@ -56,16 +80,27 @@ export interface PlasticComparison {
 }
 
 export function assignMoldingRouteBadges(routes: RouteResultDto[]): void {
-  for (const r of routes) { r.badges.lowestCost = false; r.badges.fastest = false; }
-  const capableRoutes = routes.filter((r) => r.capability.overallCapable && r.compatibility?.status !== 'incompatible');
+  for (const r of routes) {
+    r.badges.lowestCost = false;
+    r.badges.fastest = false;
+  }
+  const capableRoutes = routes.filter(
+    (r) => r.capability.overallCapable && r.compatibility?.status !== 'incompatible',
+  );
   if (capableRoutes.length === 0) return;
   const feasibleRoutes = capableRoutes.filter((r) => r.isFeasible && r.totalCost != null);
   if (feasibleRoutes.length > 0) {
     const withTooling = rankedWithTooling(feasibleRoutes);
-    const minFeasibleCost = Math.min(...feasibleRoutes.map((r) => rankingCost(r, withTooling)));
-    feasibleRoutes.forEach((r) => { r.badges.lowestCost = rankingCost(r, withTooling) === minFeasibleCost; });
+    const minFeasibleCost = Math.min(
+      ...feasibleRoutes.map((r) => rankingCost(r, withTooling)),
+    );
+    feasibleRoutes.forEach((r) => {
+      r.badges.lowestCost = rankingCost(r, withTooling) === minFeasibleCost;
+    });
   }
-  capableRoutes.reduce((a, b) => a.cycleTimes.totalMin < b.cycleTimes.totalMin ? a : b).badges.fastest = true;
+  capableRoutes.reduce((a, b) =>
+    a.cycleTimes.totalMin < b.cycleTimes.totalMin ? a : b,
+  ).badges.fastest = true;
 }
 
 @Injectable()
@@ -78,19 +113,46 @@ export class PlasticRouteComparisonService {
   ) {}
 
   async compare(input: PlasticComparisonInput): Promise<PlasticComparison> {
-    const { item, summary, grade, mhrRates, rates, location, batchSize, annualVolume, productionLifeYears, accessToken } = input;
+    const {
+      item,
+      summary,
+      grade,
+      mhrRates,
+      rates,
+      location,
+      batchSize,
+      annualVolume,
+      productionLifeYears,
+      accessToken,
+    } = input;
     const locInfo = input.locationInfo;
     const comparisonWarnings = [...input.comparisonWarnings];
     const {
-      materialCostPerKg, materialDensityKgM3, materialSource, cureTimeMinFromMaterial: rcCureTimeMinFromMaterial, materialType: rcMaterialType,
-      stockForm: rcStockForm, matlState: rcMatlState, clampProperties: rcClampProperties, densityOfMeltKgM3: rcDensityOfMeltKgM3,
+      materialCostPerKg,
+      materialDensityKgM3,
+      materialSource,
+      cureTimeMinFromMaterial: rcCureTimeMinFromMaterial,
+      materialType: rcMaterialType,
+      stockForm: rcStockForm,
+      matlState: rcMatlState,
+      clampProperties: rcClampProperties,
+      densityOfMeltKgM3: rcDensityOfMeltKgM3,
     } = input.material;
     const family = 'plastic_molded';
-    const calculators = await this.calculatorCatalog.loadPlasticMoldingCalculators(accessToken);
-    const calculatorOverrides = overridesByCalculator(await CalculatorFieldOverridesService.rows(this.database.getClient(accessToken), item.id));
+    const calculators =
+      await this.calculatorCatalog.loadPlasticMoldingCalculators(accessToken);
+    const calculatorOverrides = overridesByCalculator(
+      await CalculatorFieldOverridesService.rows(
+        this.database.getClient(accessToken),
+        item.id,
+      ),
+    );
     const rcRealResinInputs = {
-      meltingTempC: input.material.meltingTempC, moldTempC: input.material.moldTempC, ejectionTempC: input.material.ejectionTempC,
-      specificHeatMeltJgC: input.material.specificHeatMeltJgC, thermalConductivityMeltWMK: input.material.thermalConductivityMeltWMK,
+      meltingTempC: input.material.meltingTempC,
+      moldTempC: input.material.moldTempC,
+      ejectionTempC: input.material.ejectionTempC,
+      specificHeatMeltJgC: input.material.specificHeatMeltJgC,
+      thermalConductivityMeltWMK: input.material.thermalConductivityMeltWMK,
       densityOfMeltKgM3: rcDensityOfMeltKgM3,
     };
     const client = this.database.getClient(accessToken);
@@ -100,36 +162,81 @@ export class PlasticRouteComparisonService {
     const plasticRef = plasticRefSet.reference;
     const pool = await fetchMachinePool(client, location);
     if (!plasticRef) {
-      comparisonWarnings.push(`Injection presses not evaluated: Plastic reference data missing (${plasticRefSet.missing.join('; ')}).`);
+      comparisonWarnings.push(
+        `Injection presses not evaluated: Plastic reference data missing (${plasticRefSet.missing.join('; ')}).`,
+      );
     }
     const tiers = plasticRef
-      ? selectIMmachinesByTier(pool, injectionPressRequirements({ item, grade, material: input.material, reference: plasticRef }))
+      ? selectIMmachinesByTier(
+          pool,
+          injectionPressRequirements({
+            item,
+            grade,
+            material: input.material,
+            reference: plasticRef,
+          }),
+        )
       : [];
     const sfmCandidate = mhrRates.structuralFoamMolding.selection?.balanced?.candidate;
     const rimCandidate = mhrRates.reactionInjectionMolding.selection?.balanced?.candidate;
-    const compressionCandidate = mhrRates.compressionMolding.selection?.balanced?.candidate;
-    const pressRecordsRC = await this.plasticReference.getPressRecords(
-      client,
-      [...tiers.flatMap((t) => t.candidates.map((e) => e.candidate.machineId ?? '')), sfmCandidate?.machineId ?? '', rimCandidate?.machineId ?? '', compressionCandidate?.machineId ?? ''],
-    );
-    const rcUsdToLocal = locInfo.code === 'USD' ? 1 : rates.convertStrict('USD', locInfo.code);
+    const compressionCandidate =
+      mhrRates.compressionMolding.selection?.balanced?.candidate;
+    const pressRecordsRC = await this.plasticReference.getPressRecords(client, [
+      ...tiers.flatMap((t) => t.candidates.map((e) => e.candidate.machineId ?? '')),
+      sfmCandidate?.machineId ?? '',
+      rimCandidate?.machineId ?? '',
+      compressionCandidate?.machineId ?? '',
+    ]);
+    const rcUsdToLocal =
+      locInfo.code === 'USD' ? 1 : rates.convertStrict('USD', locInfo.code);
     const imCommon = buildMoldingCommonInput({
-      item, summary, cadFaceCount: cadFaceCount((item as { featureGraph?: unknown }).featureGraph), grade, family, location, batchSize, annualVolume, productionLifeYears,
+      item,
+      summary,
+      cadFaceCount: cadFaceCount((item as { featureGraph?: unknown }).featureGraph),
+      grade,
+      family,
+      location,
+      batchSize,
+      annualVolume,
+      productionLifeYears,
       material: {
-        materialCostPerKg, materialDensityKgM3, materialSource, materialType: rcMaterialType, materialStockForm: rcStockForm,
-        materialMatlState: rcMatlState, materialClamp: rcClampProperties, realResinInputs: rcRealResinInputs,
+        materialCostPerKg,
+        materialDensityKgM3,
+        materialSource,
+        materialType: rcMaterialType,
+        materialStockForm: rcStockForm,
+        materialMatlState: rcMatlState,
+        materialClamp: rcClampProperties,
+        realResinInputs: rcRealResinInputs,
         materialRecord: input.material.materialRecord,
       },
-      plasticReference: { plasticReference: plasticRef, plasticReferenceMissing: plasticRefSet.missing },
-      electricity: electricityUsd(await loadLocationElectricity(client, location), location,
-        (value, currency) => { try { return value * rates.convertStrict(currency, 'USD'); } catch { return null; } }),
-      calculators, calculatorOverrides,
-      currencySymbol: locInfo.symbol, usdToLocal: rcUsdToLocal,
-      deburrRate: mhrRates.deburring, inspectionRate: mhrRates.inspection,
+      plasticReference: {
+        plasticReference: plasticRef,
+        plasticReferenceMissing: plasticRefSet.missing,
+      },
+      electricity: electricityUsd(
+        await loadLocationElectricity(client, location),
+        location,
+        (value, currency) => {
+          try {
+            return value * rates.convertStrict(currency, 'USD');
+          } catch {
+            return null;
+          }
+        },
+      ),
+      calculators,
+      calculatorOverrides,
+      currencySymbol: locInfo.symbol,
+      usdToLocal: rcUsdToLocal,
+      deburrRate: mhrRates.deburring,
+      inspectionRate: mhrRates.inspection,
       cavityCountOverride: resolveScenarioCavityCount(item.scenarioOverrides),
     });
     const materialNote = injectionMoldabilityGap({
-      grade, stockForm: rcStockForm, matlState: rcMatlState,
+      grade,
+      stockForm: rcStockForm,
+      matlState: rcMatlState,
       injectionPressureMaxMpa: rcClampProperties?.injectionPressureMaxMpa ?? null,
       flowLengthRatio: rcClampProperties?.flowLengthRatio ?? null,
       meltingTempC: rcRealResinInputs?.meltingTempC ?? null,
@@ -139,30 +246,49 @@ export class PlasticRouteComparisonService {
       materialType: rcMaterialType ?? null,
     });
     const realTiers = tiers.flatMap((tier) => {
-      const real = tier.candidates.filter((e) => e.candidate.machineId && e.candidate.capability.maxTonnage != null && e.candidate.capability.shotCapacityGrams != null);
+      const real = tier.candidates.filter(
+        (e) =>
+          e.candidate.machineId &&
+          e.candidate.capability.maxTonnage != null &&
+          e.candidate.capability.shotCapacityGrams != null,
+      );
       if (real.length === 0) {
-        comparisonWarnings.push(`No ${tier.tierLabel} injection press with clamp tonnage and shot size in HR Rates for ${location} — that size is not offered.`);
+        comparisonWarnings.push(
+          `No ${tier.tierLabel} injection press with clamp tonnage and shot size in HR Rates for ${location} — that size is not offered.`,
+        );
         return [];
       }
       const capablePresses = real.filter((e) => e.capable);
       const offered = capablePresses.length > 0 ? capablePresses : [real[0]!];
-      const { result: cost, press } = costMoldOnPresses(imCommon, offered.map((ev) => moldingPressOf(ev.candidate, pressRecordsRC, rcUsdToLocal)));
+      const { result: cost, press } = costMoldOnPresses(
+        imCommon,
+        offered.map((ev) => moldingPressOf(ev.candidate, pressRecordsRC, rcUsdToLocal)),
+      );
       return [{ tier, ev: offered[Math.max(press, 0)]!, cost }];
     });
 
-    const withMold = (cost: { totalCost: number; tooling?: { moldCostPerPartUsd: number } }): number | null =>
-      (cost.tooling ? cost.totalCost + cost.tooling.moldCostPerPartUsd * rcUsdToLocal : null);
+    const withMold = (cost: {
+      totalCost: number;
+      tooling?: { moldCostPerPartUsd: number };
+    }): number | null =>
+      cost.tooling
+        ? cost.totalCost + cost.tooling.moldCostPerPartUsd * rcUsdToLocal
+        : null;
 
-    const TIER_ROUTE_IDS: Record<string, 'im-small-50t' | 'im-standard-200t' | 'im-large-500t'> = {
-      small:  'im-small-50t',
+    const TIER_ROUTE_IDS: Record<
+      string,
+      'im-small-50t' | 'im-standard-200t' | 'im-large-500t'
+    > = {
+      small: 'im-small-50t',
       medium: 'im-standard-200t',
-      large:  'im-large-500t',
+      large: 'im-large-500t',
     };
 
     const imRoutes: RouteResultDto[] = realTiers.map(({ tier, ev, cost }) => {
       const cand = ev.candidate;
       cost.warnings.push(...comparisonWarnings);
-      const repeatsMaterialGap = (r: string) => materialNote != null && /^(Clamp force|Shot size) not derivable/.test(r);
+      const repeatsMaterialGap = (r: string) =>
+        materialNote != null && /^(Clamp force|Shot size) not derivable/.test(r);
       const tierReasons = ev.blockReasons.filter((r) => !repeatsMaterialGap(r));
       if (!ev.capable) cost.warnings.push(...tierReasons);
 
@@ -175,7 +301,9 @@ export class PlasticRouteComparisonService {
         processFamily: 'cutting',
         toolingVolumeNote: null,
         autoRoutable: true,
-        processLines: cost.processLines, materialCost: cost.materialCost, abrasiveCost: 0,
+        processLines: cost.processLines,
+        materialCost: cost.materialCost,
+        abrasiveCost: 0,
         totalProcessCost: cost.totalProcessCost,
         isFeasible: capable,
         dataComplete: findRouteDataGaps(cost.processLines).length === 0,
@@ -183,32 +311,44 @@ export class PlasticRouteComparisonService {
         totalCost: capable ? cost.totalCost : null,
         costPerPartWithTooling: capable ? withMold(cost) : null,
         cycleTimes: {
-          cuttingMin: cost.cycleTimes.laserMin, pressBrakeMin: cost.cycleTimes.pressBrakeMin,
-          tappingMin: cost.cycleTimes.tappingMin, deburrMin: cost.cycleTimes.deburrMin,
+          cuttingMin: cost.cycleTimes.laserMin,
+          pressBrakeMin: cost.cycleTimes.pressBrakeMin,
+          tappingMin: cost.cycleTimes.tappingMin,
+          deburrMin: cost.cycleTimes.deburrMin,
           totalMin: cost.cycleTimes.totalMin,
         },
         badges: { lowestCost: false, fastest: false, bestQuality: false },
         capability: {
-          cuttingCapable: capable, pressBrakeCapable: capable, overallCapable: capable,
+          cuttingCapable: capable,
+          pressBrakeCapable: capable,
+          overallCapable: capable,
           confidence: cand.capabilitySource === 'imported' ? 'high' : 'medium',
           estimatedTonnage: cand.capability.maxTonnage,
           reasonCodes: capable ? [] : ['DIMENSIONS_UNAVAILABLE' as const],
           warnings: tierReasons,
         },
-        warnings: cost.warnings, ratesSource: cost.ratesSource,
-        sustainability: cost.sustainability ? {
-          totalCo2Kg: cost.sustainability.totalCo2Kg,
-          totalProcessEnergyKwh: cost.sustainability.totalProcessEnergyKwh,
-          wasteCostInr: cost.sustainability.wasteCostInr,
-          sustainabilityScore: cost.sustainability.sustainabilityScore,
-        } : undefined,
+        warnings: cost.warnings,
+        ratesSource: cost.ratesSource,
+        sustainability: cost.sustainability
+          ? {
+              totalCo2Kg: cost.sustainability.totalCo2Kg,
+              totalProcessEnergyKwh: cost.sustainability.totalProcessEnergyKwh,
+              wasteCostInr: cost.sustainability.wasteCostInr,
+              sustainabilityScore: cost.sustainability.sustainabilityScore,
+            }
+          : undefined,
         injectionMolding: {
-          clampRequiredT: cost.injectionMolding?.clampRequiredT ?? ev.clampRequiredT ?? null,
+          clampRequiredT:
+            cost.injectionMolding?.clampRequiredT ?? ev.clampRequiredT ?? null,
           clampMachineT: ev.clampMachineT,
-          clampUtilPct: cost.injectionMolding?.clampUtilPct ?? (ev.clampUtil != null ? Math.round(ev.clampUtil * 1000) / 10 : null),
+          clampUtilPct:
+            cost.injectionMolding?.clampUtilPct ??
+            (ev.clampUtil != null ? Math.round(ev.clampUtil * 1000) / 10 : null),
           shotRequiredG: cost.injectionMolding?.shotRequiredG ?? ev.shotRequiredG ?? null,
           shotMachineG: ev.shotMachineG ?? null,
-          shotUtilPct: cost.injectionMolding?.shotUtilPct ?? (ev.shotUtil != null ? Math.round(ev.shotUtil * 1000) / 10 : null),
+          shotUtilPct:
+            cost.injectionMolding?.shotUtilPct ??
+            (ev.shotUtil != null ? Math.round(ev.shotUtil * 1000) / 10 : null),
           cavityCount: cost.injectionMolding?.cavityCount ?? 1,
           gateType: cost.injectionMolding?.gateType ?? 'edge',
           machineDataSource: 'imported',
@@ -223,14 +363,22 @@ export class PlasticRouteComparisonService {
       partWeightKg: netWeightKgRC > 0 ? netWeightKgRC : undefined,
       rate: mhrRates.compressionMolding,
       cureTimeMinFromMaterial: rcCureTimeMinFromMaterial,
-      machineRecord: compressionCandidate?.machineId ? pressRecordsRC.get(compressionCandidate.machineId)?.record ?? null : null,
+      machineRecord: compressionCandidate?.machineId
+        ? (pressRecordsRC.get(compressionCandidate.machineId)?.record ?? null)
+        : null,
       materialRecord: input.material.materialRecord,
-      calculators, calculatorOverrides,
+      calculators,
+      calculatorOverrides,
     });
-    const processCompat = await this.plasticReference.getProcessCompatibility(client, grade);
-    const compatGap = (process: MoldingProcess) => processCompatibilityGap(processCompat, process, grade);
+    const processCompat = await this.plasticReference.getProcessCompatibility(
+      client,
+      grade,
+    );
+    const compatGap = (process: MoldingProcess) =>
+      processCompatibilityGap(processCompat, process, grade);
     const compressionGap = compatGap('compression');
-    const compressionCapable = mhrRates.compressionMolding.source === 'mhr_database' && compressionGap == null;
+    const compressionCapable =
+      mhrRates.compressionMolding.source === 'mhr_database' && compressionGap == null;
     imRoutes.push({
       routeId: 'im-compression-molding',
       routeLabel: mhrRates.compressionMolding.machineName
@@ -239,25 +387,51 @@ export class PlasticRouteComparisonService {
       processFamily: 'cutting',
       toolingVolumeNote: null,
       autoRoutable: true,
-      processLines: compressionResult.processLines, materialCost: compressionMaterialCost, abrasiveCost: 0,
-      totalProcessCost: r2(compressionResult.processLines.reduce((s, l) => s + l.totalCost, 0)),
+      processLines: compressionResult.processLines,
+      materialCost: compressionMaterialCost,
+      abrasiveCost: 0,
+      totalProcessCost: r2(
+        compressionResult.processLines.reduce((s, l) => s + l.totalCost, 0),
+      ),
       isFeasible: compressionCapable,
       dataComplete: findRouteDataGaps(compressionResult.processLines).length === 0,
       dataGaps: findRouteDataGaps(compressionResult.processLines),
-      totalCost: compressionCapable ? r2(compressionMaterialCost + compressionResult.processLines.reduce((s, l) => s + l.totalCost, 0)) : null,
+      totalCost: compressionCapable
+        ? r2(
+            compressionMaterialCost +
+              compressionResult.processLines.reduce((s, l) => s + l.totalCost, 0),
+          )
+        : null,
       cycleTimes: {
-        cuttingMin: 0, pressBrakeMin: r2(compressionResult.cuttingMin), tappingMin: 0, deburrMin: 0,
+        cuttingMin: 0,
+        pressBrakeMin: r2(compressionResult.cuttingMin),
+        tappingMin: 0,
+        deburrMin: 0,
         totalMin: r2(compressionResult.cuttingMin),
       },
       badges: { lowestCost: false, fastest: false, bestQuality: false },
       capability: {
-        cuttingCapable: compressionCapable, pressBrakeCapable: compressionCapable, overallCapable: compressionCapable,
+        cuttingCapable: compressionCapable,
+        pressBrakeCapable: compressionCapable,
+        overallCapable: compressionCapable,
         confidence: compressionCapable ? 'medium' : 'low',
         estimatedTonnage: null,
-        reasonCodes: compressionCapable ? [] : [compressionGap ? 'MATERIAL_NOT_COMPATIBLE' as any : 'NO_REAL_MACHINE_RATE' as any],
-        warnings: compressionCapable ? [] : [compressionGap ?? 'No real compression_molding machine rate resolved for this location'],
+        reasonCodes: compressionCapable
+          ? []
+          : [
+              compressionGap
+                ? ('MATERIAL_NOT_COMPATIBLE' as any)
+                : ('NO_REAL_MACHINE_RATE' as any),
+            ],
+        warnings: compressionCapable
+          ? []
+          : [
+              compressionGap ??
+                'No real compression_molding machine rate resolved for this location',
+            ],
       },
-      warnings: [...compressionResult.warnings, ...comparisonWarnings], ratesSource: RATES_SOURCE_LABEL,
+      warnings: [...compressionResult.warnings, ...comparisonWarnings],
+      ratesSource: RATES_SOURCE_LABEL,
     } satisfies RouteResultDto);
 
     const rimResult = computeReactionInjectionMoldingCost({
@@ -266,13 +440,19 @@ export class PlasticRouteComparisonService {
       rate: mhrRates.reactionInjectionMolding,
       cureTimeMinFromMaterial: rcCureTimeMinFromMaterial,
       partVolumeMm3: partVolumeMm3 > 0 ? partVolumeMm3 : null,
-      injectionRateMm3PerS: rimCandidate?.machineId ? pressRecordsRC.get(rimCandidate.machineId)?.injectionRateMm3PerS ?? null : null,
-      machineRecord: rimCandidate?.machineId ? pressRecordsRC.get(rimCandidate.machineId)?.record ?? null : null,
+      injectionRateMm3PerS: rimCandidate?.machineId
+        ? (pressRecordsRC.get(rimCandidate.machineId)?.injectionRateMm3PerS ?? null)
+        : null,
+      machineRecord: rimCandidate?.machineId
+        ? (pressRecordsRC.get(rimCandidate.machineId)?.record ?? null)
+        : null,
       materialRecord: input.material.materialRecord,
-      calculators, calculatorOverrides,
+      calculators,
+      calculatorOverrides,
     });
     const rimGap = compatGap('reaction_injection');
-    const rimCapable = mhrRates.reactionInjectionMolding.source === 'mhr_database' && rimGap == null;
+    const rimCapable =
+      mhrRates.reactionInjectionMolding.source === 'mhr_database' && rimGap == null;
     imRoutes.push({
       routeId: 'im-reaction-injection-molding',
       routeLabel: mhrRates.reactionInjectionMolding.machineName
@@ -281,28 +461,52 @@ export class PlasticRouteComparisonService {
       processFamily: 'cutting',
       toolingVolumeNote: null,
       autoRoutable: true,
-      processLines: rimResult.processLines, materialCost: compressionMaterialCost, abrasiveCost: 0,
+      processLines: rimResult.processLines,
+      materialCost: compressionMaterialCost,
+      abrasiveCost: 0,
       totalProcessCost: r2(rimResult.processLines.reduce((s, l) => s + l.totalCost, 0)),
       isFeasible: rimCapable,
       dataComplete: findRouteDataGaps(rimResult.processLines).length === 0,
       dataGaps: findRouteDataGaps(rimResult.processLines),
-      totalCost: rimCapable ? r2(compressionMaterialCost + rimResult.processLines.reduce((s, l) => s + l.totalCost, 0)) : null,
+      totalCost: rimCapable
+        ? r2(
+            compressionMaterialCost +
+              rimResult.processLines.reduce((s, l) => s + l.totalCost, 0),
+          )
+        : null,
       cycleTimes: {
-        cuttingMin: 0, pressBrakeMin: r2(rimResult.cuttingMin), tappingMin: 0, deburrMin: 0,
+        cuttingMin: 0,
+        pressBrakeMin: r2(rimResult.cuttingMin),
+        tappingMin: 0,
+        deburrMin: 0,
         totalMin: r2(rimResult.cuttingMin),
       },
       badges: { lowestCost: false, fastest: false, bestQuality: false },
       capability: {
-        cuttingCapable: rimCapable, pressBrakeCapable: rimCapable, overallCapable: rimCapable,
+        cuttingCapable: rimCapable,
+        pressBrakeCapable: rimCapable,
+        overallCapable: rimCapable,
         confidence: rimCapable ? 'medium' : 'low',
-        estimatedTonnage: mhrRates.reactionInjectionMolding.selection?.balanced?.candidate?.capability?.maxTonnage ?? null,
-        reasonCodes: rimCapable ? [] : [rimGap ? 'MATERIAL_NOT_COMPATIBLE' as any : 'NO_REAL_MACHINE_RATE' as any],
-        warnings: rimCapable ? [] : [
-          rimGap ?? mhrRates.reactionInjectionMolding.selection?.balanced?.reasons?.[0]
-            ?? 'No real reaction_injection_molding machine rate resolved for this location',
-        ],
+        estimatedTonnage:
+          mhrRates.reactionInjectionMolding.selection?.balanced?.candidate?.capability
+            ?.maxTonnage ?? null,
+        reasonCodes: rimCapable
+          ? []
+          : [
+              rimGap
+                ? ('MATERIAL_NOT_COMPATIBLE' as any)
+                : ('NO_REAL_MACHINE_RATE' as any),
+            ],
+        warnings: rimCapable
+          ? []
+          : [
+              rimGap ??
+                mhrRates.reactionInjectionMolding.selection?.balanced?.reasons?.[0] ??
+                'No real reaction_injection_molding machine rate resolved for this location',
+            ],
       },
-      warnings: [...rimResult.warnings, ...comparisonWarnings], ratesSource: RATES_SOURCE_LABEL,
+      warnings: [...rimResult.warnings, ...comparisonWarnings],
+      ratesSource: RATES_SOURCE_LABEL,
     } satisfies RouteResultDto);
 
     const structuralFoamInput: InjectionMoldingCostInput = {
@@ -310,13 +514,18 @@ export class PlasticRouteComparisonService {
       mhrRate: mhrRates.structuralFoamMolding,
       machineClampTonnes: sfmCandidate?.capability?.maxTonnage ?? null,
       machineShotCapacityG: sfmCandidate?.capability?.shotCapacityGrams ?? null,
-      pressTiming: sfmCandidate?.machineId ? pressRecordsRC.get(sfmCandidate.machineId) ?? null : null,
-      goodPartYield: sfmCandidate?.machineId ? pressRecordsRC.get(sfmCandidate.machineId)?.goodPartYield ?? null : null,
+      pressTiming: sfmCandidate?.machineId
+        ? (pressRecordsRC.get(sfmCandidate.machineId) ?? null)
+        : null,
+      goodPartYield: sfmCandidate?.machineId
+        ? (pressRecordsRC.get(sfmCandidate.machineId)?.goodPartYield ?? null)
+        : null,
     };
     const structuralFoamCost = computeInjectionMoldedCostSummary(structuralFoamInput);
     structuralFoamCost.warnings.push(...comparisonWarnings);
     const foamGap = compatGap('injection_or_foam');
-    const structuralFoamCapable = mhrRates.structuralFoamMolding.source === 'mhr_database' && foamGap == null;
+    const structuralFoamCapable =
+      mhrRates.structuralFoamMolding.source === 'mhr_database' && foamGap == null;
     imRoutes.push({
       routeId: 'im-structural-foam-molding',
       routeLabel: mhrRates.structuralFoamMolding.machineName
@@ -325,7 +534,9 @@ export class PlasticRouteComparisonService {
       processFamily: 'cutting',
       toolingVolumeNote: null,
       autoRoutable: true,
-      processLines: structuralFoamCost.processLines, materialCost: structuralFoamCost.materialCost, abrasiveCost: 0,
+      processLines: structuralFoamCost.processLines,
+      materialCost: structuralFoamCost.materialCost,
+      abrasiveCost: 0,
       totalProcessCost: structuralFoamCost.totalProcessCost,
       isFeasible: structuralFoamCapable,
       dataComplete: findRouteDataGaps(structuralFoamCost.processLines).length === 0,
@@ -333,42 +544,83 @@ export class PlasticRouteComparisonService {
       totalCost: structuralFoamCapable ? structuralFoamCost.totalCost : null,
       costPerPartWithTooling: structuralFoamCapable ? withMold(structuralFoamCost) : null,
       cycleTimes: {
-        cuttingMin: structuralFoamCost.cycleTimes.laserMin, pressBrakeMin: structuralFoamCost.cycleTimes.pressBrakeMin,
-        tappingMin: structuralFoamCost.cycleTimes.tappingMin, deburrMin: structuralFoamCost.cycleTimes.deburrMin,
+        cuttingMin: structuralFoamCost.cycleTimes.laserMin,
+        pressBrakeMin: structuralFoamCost.cycleTimes.pressBrakeMin,
+        tappingMin: structuralFoamCost.cycleTimes.tappingMin,
+        deburrMin: structuralFoamCost.cycleTimes.deburrMin,
         totalMin: structuralFoamCost.cycleTimes.totalMin,
       },
       badges: { lowestCost: false, fastest: false, bestQuality: false },
       capability: {
-        cuttingCapable: structuralFoamCapable, pressBrakeCapable: structuralFoamCapable, overallCapable: structuralFoamCapable,
+        cuttingCapable: structuralFoamCapable,
+        pressBrakeCapable: structuralFoamCapable,
+        overallCapable: structuralFoamCapable,
         confidence: structuralFoamCapable ? 'medium' : 'low',
-        estimatedTonnage: mhrRates.structuralFoamMolding.selection?.balanced?.candidate?.capability?.maxTonnage ?? null,
-        reasonCodes: structuralFoamCapable ? [] : [foamGap ? 'MATERIAL_NOT_COMPATIBLE' as any : 'NO_REAL_MACHINE_RATE' as any],
-        warnings: structuralFoamCapable ? [] : [
-          foamGap ?? mhrRates.structuralFoamMolding.selection?.balanced?.reasons?.[0]
-            ?? 'No real structural_foam_molding machine rate resolved for this location',
-        ],
+        estimatedTonnage:
+          mhrRates.structuralFoamMolding.selection?.balanced?.candidate?.capability
+            ?.maxTonnage ?? null,
+        reasonCodes: structuralFoamCapable
+          ? []
+          : [
+              foamGap
+                ? ('MATERIAL_NOT_COMPATIBLE' as any)
+                : ('NO_REAL_MACHINE_RATE' as any),
+            ],
+        warnings: structuralFoamCapable
+          ? []
+          : [
+              foamGap ??
+                mhrRates.structuralFoamMolding.selection?.balanced?.reasons?.[0] ??
+                'No real structural_foam_molding machine rate resolved for this location',
+            ],
       },
-      warnings: structuralFoamCost.warnings, ratesSource: structuralFoamCost.ratesSource,
+      warnings: structuralFoamCost.warnings,
+      ratesSource: structuralFoamCost.ratesSource,
       ...(structuralFoamCost.tooling ? { tooling: structuralFoamCost.tooling } : {}),
-      sustainability: structuralFoamCost.sustainability ? {
-        totalCo2Kg: structuralFoamCost.sustainability.totalCo2Kg,
-        totalProcessEnergyKwh: structuralFoamCost.sustainability.totalProcessEnergyKwh,
-        wasteCostInr: structuralFoamCost.sustainability.wasteCostInr,
-        sustainabilityScore: structuralFoamCost.sustainability.sustainabilityScore,
-      } : undefined,
+      sustainability: structuralFoamCost.sustainability
+        ? {
+            totalCo2Kg: structuralFoamCost.sustainability.totalCo2Kg,
+            totalProcessEnergyKwh:
+              structuralFoamCost.sustainability.totalProcessEnergyKwh,
+            wasteCostInr: structuralFoamCost.sustainability.wasteCostInr,
+            sustainabilityScore: structuralFoamCost.sustainability.sustainabilityScore,
+          }
+        : undefined,
     } satisfies RouteResultDto);
 
-    imRoutes.push(await this.vacuumCasting.route({
-      client, accessToken, location, item, summary, grade, materialType: rcMaterialType ?? null, stockForm: rcStockForm ?? null,
-      batchSize, annualVolume, productionLifeYears, usdToLocal: rcUsdToLocal, rates, comparisonWarnings,
-    }));
+    imRoutes.push(
+      await this.vacuumCasting.route({
+        client,
+        accessToken,
+        location,
+        item,
+        summary,
+        grade,
+        materialType: rcMaterialType ?? null,
+        stockForm: rcStockForm ?? null,
+        batchSize,
+        annualVolume,
+        productionLifeYears,
+        usdToLocal: rcUsdToLocal,
+        rates,
+        comparisonWarnings,
+      }),
+    );
 
     assignMoldingRouteBadges(imRoutes);
 
-    const imGrossKg = (partVolumeMm3 / 1e9) * materialDensityKgM3 * (1 + MATERIAL_OVERHEAD_PCT / 100);
+    const imGrossKg =
+      (partVolumeMm3 / 1e9) * materialDensityKgM3 * (1 + MATERIAL_OVERHEAD_PCT / 100);
 
     const imGrossKgOut = imGrossKg;
-    const medRoute = imRoutes.find((r) => r.routeId === 'im-standard-200t') ?? imRoutes[0];
-    return { routes: imRoutes, comparisonWarnings, materialNote, materialCost: medRoute?.materialCost ?? 0, grossWeightKg: imGrossKgOut };
+    const medRoute =
+      imRoutes.find((r) => r.routeId === 'im-standard-200t') ?? imRoutes[0];
+    return {
+      routes: imRoutes,
+      comparisonWarnings,
+      materialNote,
+      materialCost: medRoute?.materialCost ?? 0,
+      grossWeightKg: imGrossKgOut,
+    };
   }
 }

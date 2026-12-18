@@ -172,7 +172,9 @@ describe('resolveCostingInputs — production life', () => {
   });
 
   it('accepts a request value, and rejects a non-positive one', () => {
-    expect(resolveCostingInputs({ requested: { productionLifeYears: 1 } }).productionLifeYears).toBe(1);
+    expect(
+      resolveCostingInputs({ requested: { productionLifeYears: 1 } }).productionLifeYears,
+    ).toBe(1);
     for (const bad of [0, -1, Number.NaN]) {
       const r = resolveCostingInputs({
         requested: { productionLifeYears: bad },
@@ -185,10 +187,15 @@ describe('resolveCostingInputs — production life', () => {
 
 describe('resolveCostingInputs — location', () => {
   it('prefers the request, then the override', () => {
-    expect(resolveCostingInputs({
-      requested: { location: 'India' }, scenarioOverrides: { location: 'USA' },
-    }).location).toBe('India');
-    expect(resolveCostingInputs({ scenarioOverrides: { location: 'USA' } }).location).toBe('USA');
+    expect(
+      resolveCostingInputs({
+        requested: { location: 'India' },
+        scenarioOverrides: { location: 'USA' },
+      }).location,
+    ).toBe('India');
+    expect(
+      resolveCostingInputs({ scenarioOverrides: { location: 'USA' } }).location,
+    ).toBe('USA');
   });
 
   it('reports absence rather than defaulting to a country', () => {
@@ -198,7 +205,10 @@ describe('resolveCostingInputs — location', () => {
   });
 
   it('ignores a blank string', () => {
-    const r = resolveCostingInputs({ requested: { location: '   ' }, scenarioOverrides: { location: 'China' } });
+    const r = resolveCostingInputs({
+      requested: { location: '   ' },
+      scenarioOverrides: { location: 'China' },
+    });
     expect(r.location).toBe('China');
   });
 });
@@ -211,7 +221,10 @@ describe('resolveCostingInputs — every input resolved in one pass', () => {
       item: { annualVolume: 500_000 },
     });
     expect(r).toMatchObject({
-      batchSize: 10_000, location: 'USA', annualVolume: 500_000, productionLifeYears: 10,
+      batchSize: 10_000,
+      location: 'USA',
+      annualVolume: 500_000,
+      productionLifeYears: 10,
     });
     expect(r.provenance).toEqual({
       batchSize: 'request',
@@ -232,30 +245,44 @@ describe('findStaleInputKeys', () => {
   const effective = { batchSize: 10_000, location: 'USA' };
 
   it('flags a snapshot saved at a different batch size', () => {
-    expect(findStaleInputKeys({ batchSize: 100_000, location: 'USA' }, effective)).toEqual(['batchSize']);
+    expect(
+      findStaleInputKeys({ batchSize: 100_000, location: 'USA' }, effective),
+    ).toEqual(['batchSize']);
   });
 
   it('flags a snapshot saved for a different location', () => {
-    expect(findStaleInputKeys({ batchSize: 10_000, location: 'India' }, effective)).toEqual(['location']);
+    expect(
+      findStaleInputKeys({ batchSize: 10_000, location: 'India' }, effective),
+    ).toEqual(['location']);
   });
 
   it('flags both when both differ', () => {
-    expect(findStaleInputKeys({ batchSize: 250, location: 'India' }, effective))
-      .toEqual(['batchSize', 'location']);
+    expect(findStaleInputKeys({ batchSize: 250, location: 'India' }, effective)).toEqual([
+      'batchSize',
+      'location',
+    ]);
   });
 
   it('reports nothing when the snapshot matches', () => {
-    expect(findStaleInputKeys({ batchSize: 10_000, location: 'USA' }, effective)).toEqual([]);
+    expect(findStaleInputKeys({ batchSize: 10_000, location: 'USA' }, effective)).toEqual(
+      [],
+    );
   });
 
   it('treats an unknown persisted value as unknown, never stale', () => {
-    expect(findStaleInputKeys({ batchSize: null, location: null }, effective)).toEqual([]);
+    expect(findStaleInputKeys({ batchSize: null, location: null }, effective)).toEqual(
+      [],
+    );
     expect(findStaleInputKeys({}, effective)).toEqual([]);
   });
 
   it('does not flag location when the current scenario has none to compare against', () => {
-    expect(findStaleInputKeys({ batchSize: 10_000, location: 'USA' }, { batchSize: 10_000, location: null }))
-      .toEqual([]);
+    expect(
+      findStaleInputKeys(
+        { batchSize: 10_000, location: 'USA' },
+        { batchSize: 10_000, location: null },
+      ),
+    ).toEqual([]);
   });
 });
 
@@ -280,7 +307,10 @@ describe('an annual volume that is genuinely not on file', () => {
   });
 
   it('still honours an explicit batch size when the volume is unknown', () => {
-    const r = resolveCostingInputs({ item: { annualVolume: null }, requested: { batchSize: 500 } });
+    const r = resolveCostingInputs({
+      item: { annualVolume: null },
+      requested: { batchSize: 500 },
+    });
     expect(r.batchSize).toBe(500);
     expect(r.provenance.batchSize).toBe('request');
   });

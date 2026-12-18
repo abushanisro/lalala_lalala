@@ -9,7 +9,9 @@ const pct = (v: number, total: number) =>
   total > 0 ? `${((v / total) * 100).toFixed(1)}%` : '0.0%';
 
 const s = (obj: Record<string, string | number>) =>
-  Object.entries(obj).map(([k, v]) => `${k.replace(/([A-Z])/g, '-$1').toLowerCase()}:${v}`).join(';');
+  Object.entries(obj)
+    .map(([k, v]) => `${k.replace(/([A-Z])/g, '-$1').toLowerCase()}:${v}`)
+    .join(';');
 
 const th = (text: string) =>
   `<th style="${s({ padding: '8px 10px', textAlign: 'left', fontWeight: '700', fontSize: '12px', color: '#fff', backgroundColor: '#1a1a1a', borderBottom: '2px solid #1a1a1a' })}">${escapeHtml(text)}</th>`;
@@ -31,7 +33,9 @@ const sectionTitle = (title: string) =>
 
 function buildHtml(analysis: BomItemCostAnalysis, part: PartInfo): string {
   const today = new Date().toLocaleDateString('en-US', {
-    day: '2-digit', month: 'short', year: 'numeric',
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
   });
   const mfg = analysis.manufacturingCost;
 
@@ -41,39 +45,55 @@ function buildHtml(analysis: BomItemCostAnalysis, part: PartInfo): string {
 
   const summaryRows = (
     [
-      ['Raw Materials',         rs(analysis.rawMaterialCost),  pct(analysis.rawMaterialCost,  mfg)],
-      ['Process Costs',         rs(analysis.processCost),      pct(analysis.processCost,      mfg)],
-      ['Tooling & Fixtures',    rs(analysis.toolingCost),      pct(analysis.toolingCost,      mfg)],
-      ['Packaging & Logistics', rs(analysis.packagingCost),    pct(analysis.packagingCost,    mfg)],
-      ['Procured Parts',        rs(analysis.procuredPartCost), pct(analysis.procuredPartCost, mfg)],
+      ['Raw Materials', rs(analysis.rawMaterialCost), pct(analysis.rawMaterialCost, mfg)],
+      ['Process Costs', rs(analysis.processCost), pct(analysis.processCost, mfg)],
+      ['Tooling & Fixtures', rs(analysis.toolingCost), pct(analysis.toolingCost, mfg)],
+      [
+        'Packaging & Logistics',
+        rs(analysis.packagingCost),
+        pct(analysis.packagingCost, mfg),
+      ],
+      [
+        'Procured Parts',
+        rs(analysis.procuredPartCost),
+        pct(analysis.procuredPartCost, mfg),
+      ],
     ] as [string, string, string][]
-  ).map(([c0, c1, c2], i) =>
-    `<tr>${td(c0, false, false, i % 2 ? '#fafafa' : '#fff')}${td(c1, true, false, i % 2 ? '#fafafa' : '#fff')}${td(c2, true, false, i % 2 ? '#fafafa' : '#fff')}</tr>`,
-  ).join('');
+  )
+    .map(
+      ([c0, c1, c2], i) =>
+        `<tr>${td(c0, false, false, i % 2 ? '#fafafa' : '#fff')}${td(c1, true, false, i % 2 ? '#fafafa' : '#fff')}${td(c2, true, false, i % 2 ? '#fafafa' : '#fff')}</tr>`,
+    )
+    .join('');
 
   const summaryFoot = (
     [
-      ['Total Mfg Cost',  rs(mfg),                   '100%'],
-      ['SGA (12.5%)',      rs(analysis.sgaCost),      ''],
-      ['Profit (8%)',      rs(analysis.profitCost),   ''],
-      ['Selling Price',   rs(analysis.sellingPrice), ''],
+      ['Total Mfg Cost', rs(mfg), '100%'],
+      ['SGA (12.5%)', rs(analysis.sgaCost), ''],
+      ['Profit (8%)', rs(analysis.profitCost), ''],
+      ['Selling Price', rs(analysis.sellingPrice), ''],
     ] as [string, string, string][]
-  ).map(([c0, c1, c2]) =>
-    `<tr>${tdFoot(c0)}${tdFoot(c1, true)}${tdFoot(c2, true)}</tr>`,
-  ).join('');
+  )
+    .map(([c0, c1, c2]) => `<tr>${tdFoot(c0)}${tdFoot(c1, true)}${tdFoot(c2, true)}</tr>`)
+    .join('');
 
-  const driversRows = analysis.costDrivers.map((d, i) =>
-    `<tr>
+  const driversRows = analysis.costDrivers
+    .map(
+      (d, i) =>
+        `<tr>
       ${td(`${i + 1}`, true, false, i % 2 ? '#fafafa' : '#fff')}
       ${td(d.label, false, false, i % 2 ? '#fafafa' : '#fff')}
       ${td(d.category.replace(/_/g, ' '), false, false, i % 2 ? '#fafafa' : '#fff')}
       ${td(rs(d.costPerPart), true, false, i % 2 ? '#fafafa' : '#fff')}
       ${td(`${d.pctOfMfgCost.toFixed(1)}%`, true, false, i % 2 ? '#fafafa' : '#fff')}
     </tr>`,
-  ).join('');
+    )
+    .join('');
 
-  const processRows = analysis.processLines.map((l, i) =>
-    `<tr>
+  const processRows = analysis.processLines
+    .map(
+      (l, i) =>
+        `<tr>
       ${td(l.opNbr?.toString() ?? '', true, false, i % 2 ? '#fafafa' : '#fff')}
       ${td(l.operation ?? '', false, false, i % 2 ? '#fafafa' : '#fff')}
       ${td(l.processGroup ?? '', false, false, i % 2 ? '#fafafa' : '#fff')}
@@ -84,13 +104,15 @@ function buildHtml(analysis: BomItemCostAnalysis, part: PartInfo): string {
       ${td(l.cycleCostPerPart.toFixed(4), true, false, i % 2 ? '#fafafa' : '#fff')}
       ${td(l.totalCostPerPart.toFixed(4), true, false, i % 2 ? '#fafafa' : '#fff')}
     </tr>`,
-  ).join('');
+    )
+    .join('');
 
-  const processFoot =
-    `<tr>${['', '', '', '', '', '', '', 'Total', rs(analysis.processCost)].map((c, i) => tdFoot(c, i >= 7)).join('')}</tr>`;
+  const processFoot = `<tr>${['', '', '', '', '', '', '', 'Total', rs(analysis.processCost)].map((c, i) => tdFoot(c, i >= 7)).join('')}</tr>`;
 
-  const matRows = analysis.materialLines.map((m, i) =>
-    `<tr>
+  const matRows = analysis.materialLines
+    .map(
+      (m, i) =>
+        `<tr>
       ${td(m.materialName, false, false, i % 2 ? '#fafafa' : '#fff')}
       ${td(m.materialDescription ?? '—', false, false, i % 2 ? '#fafafa' : '#fff')}
       ${td(m.netUsage.toFixed(4), true, false, i % 2 ? '#fafafa' : '#fff')}
@@ -99,10 +121,10 @@ function buildHtml(analysis: BomItemCostAnalysis, part: PartInfo): string {
       ${td(m.unitCost.toFixed(2), true, false, i % 2 ? '#fafafa' : '#fff')}
       ${td(rs(m.totalCost), true, false, i % 2 ? '#fafafa' : '#fff')}
     </tr>`,
-  ).join('');
+    )
+    .join('');
 
-  const matFoot =
-    `<tr>${['', '', '', '', '', 'Total', rs(analysis.rawMaterialCost)].map((c, i) => tdFoot(c, i >= 5)).join('')}</tr>`;
+  const matFoot = `<tr>${['', '', '', '', '', 'Total', rs(analysis.rawMaterialCost)].map((c, i) => tdFoot(c, i >= 5)).join('')}</tr>`;
 
   return `
 <div style="${s({ fontFamily: 'Arial,Helvetica,sans-serif', background: '#fff', color: '#1a1a1a', padding: '40px', width: '860px', boxSizing: 'border-box' })}">
@@ -147,30 +169,42 @@ function buildHtml(analysis: BomItemCostAnalysis, part: PartInfo): string {
   `)}
 
   <!-- Top Cost Drivers -->
-  ${analysis.costDrivers.length > 0 ? `
+  ${
+    analysis.costDrivers.length > 0
+      ? `
   ${sectionTitle('TOP COST DRIVERS')}
   ${tableWrap(`
     <thead><tr>${th('#')}${th('Driver')}${th('Category')}${thR('Rs. / Part')}${thR('% Mfg Cost')}</tr></thead>
     <tbody>${driversRows}</tbody>
-  `)}` : ''}
+  `)}`
+      : ''
+  }
 
   <!-- Process Cost Breakdown -->
-  ${analysis.processLines.length > 0 ? `
+  ${
+    analysis.processLines.length > 0
+      ? `
   ${sectionTitle('PROCESS COST BREAKDOWN')}
   ${tableWrap(`
     <thead><tr>${th('Op#')}${th('Operation')}${th('Group')}${thR('Cycle (s)')}${thR('MHR')}${thR('LHR')}${thR('Setup/part')}${thR('Cycle/part')}${thR('Total/part')}</tr></thead>
     <tbody>${processRows}</tbody>
     <tfoot>${processFoot}</tfoot>
-  `)}` : ''}
+  `)}`
+      : ''
+  }
 
   <!-- Raw Material Breakdown -->
-  ${analysis.materialLines.length > 0 ? `
+  ${
+    analysis.materialLines.length > 0
+      ? `
   ${sectionTitle('RAW MATERIAL BREAKDOWN')}
   ${tableWrap(`
     <thead><tr>${th('Material')}${th('Grade / Spec')}${thR('Net (kg)')}${thR('Gross (kg)')}${thR('Scrap %')}${thR('Rs./kg')}${thR('Total/part')}</tr></thead>
     <tbody>${matRows}</tbody>
     <tfoot>${matFoot}</tfoot>
-  `)}` : ''}
+  `)}`
+      : ''
+  }
 
   <!-- Footer -->
   <hr style="${s({ border: 'none', borderTop: '1px solid #ddd', margin: '24px 0 8px' })}">

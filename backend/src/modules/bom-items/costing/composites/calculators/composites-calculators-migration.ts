@@ -6,9 +6,11 @@ export const COMPOSITES_CALCULATORS_MIGRATION = 1065;
 export function buildCompositesCalculatorsMigrationSql(): string {
   return buildDomainCalculatorsMigrationSql(loadCompositesCalculatorSpec(), {
     number: COMPOSITES_CALCULATORS_MIGRATION,
-    title: 'Composites calculators -- tool clean to autoclave cure as real database calculators.',
+    title:
+      'Composites calculators -- tool clean to autoclave cure as real database calculators.',
     generator: 'scripts/generate-composites-calculators-migration.ts',
-    specPath: 'src/modules/bom-items/costing/composites/calculators/composites-calculators.json',
+    specPath:
+      'src/modules/bom-items/costing/composites/calculators/composites-calculators.json',
     rootCause: [
       'Composites was staged (reference data 2026-Composites: 82 variables, 3 lookup tables; 87 HR Rates machines, 23 materials) but had',
       'no cost engine: its catalog processes had no calculator, and a part whose Process is Composites was not costed. These are the',

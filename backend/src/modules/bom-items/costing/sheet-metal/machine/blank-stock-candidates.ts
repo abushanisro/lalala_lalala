@@ -7,7 +7,14 @@ export interface BoundingBox {
   height: number;
 }
 
-export type StockForm = 'round_bar' | 'hex_bar' | 'rectangular_bar' | 'square_bar' | 'plate' | 'round_tube' | 'billet';
+export type StockForm =
+  | 'round_bar'
+  | 'hex_bar'
+  | 'rectangular_bar'
+  | 'square_bar'
+  | 'plate'
+  | 'round_tube'
+  | 'billet';
 
 export interface BlankResult {
   form: string;
@@ -35,7 +42,7 @@ export function billetFallback(
   const vol = (bbox.length + allow) * (bbox.width + allow) * (bbox.height + allow);
   const util = vol > 0 && partVolMm3 > 0 ? (partVolMm3 / vol) * 100 : null;
   return {
-    form: "billet",
+    form: 'billet',
     sizeLabel: `${(bbox.length + allow).toFixed(0)}×${(bbox.width + allow).toFixed(0)}×${(bbox.height + allow).toFixed(0)} billet`,
     billetVolMm3: vol,
     utilizationPct: util !== null ? Math.min(100, util) : null,

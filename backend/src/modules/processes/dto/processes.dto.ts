@@ -1,5 +1,15 @@
 import { ApiProperty, ApiPropertyOptional, PartialType } from '@nestjs/swagger';
-import { IsString, IsOptional, IsNumber, IsBoolean, Min, Max, IsArray, IsObject, ValidateNested } from 'class-validator';
+import {
+  IsString,
+  IsOptional,
+  IsNumber,
+  IsBoolean,
+  Min,
+  Max,
+  IsArray,
+  IsObject,
+  ValidateNested,
+} from 'class-validator';
 import { Type } from 'class-transformer';
 
 export class CreateProcessDto {
@@ -122,8 +132,8 @@ export class CreateReferenceTableDto {
   @ApiProperty({
     example: [
       { name: 'flow_path_ratio', type: 'number', label: 'Flow Path Ratio' },
-      { name: 'pressure', type: 'number', label: 'Pressure (Bar)' }
-    ]
+      { name: 'pressure', type: 'number', label: 'Pressure (Bar)' },
+    ],
   })
   @IsArray()
   @ValidateNested({ each: true })
@@ -164,8 +174,8 @@ export class BulkUpdateTableRowsDto {
   @ApiProperty({
     example: [
       { row_data: { flow_path_ratio: 50, pressure: 100 }, row_order: 1 },
-      { row_data: { flow_path_ratio: 60, pressure: 110 }, row_order: 2 }
-    ]
+      { row_data: { flow_path_ratio: 60, pressure: 110 }, row_order: 2 },
+    ],
   })
   @IsArray()
   rows: Array<{ row_data: Record<string, any>; row_order: number }>;

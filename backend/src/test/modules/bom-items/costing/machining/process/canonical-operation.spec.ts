@@ -8,40 +8,58 @@ import { isReferenceOperation } from '../../../../../../modules/bom-items/costin
 describe('resolveCanonicalOperation', () => {
   it('labels plain, cross and patterned holes as Drilling // SimpleHole', () => {
     for (const variant of ['through', 'blind', 'cross', 'pcd_pattern']) {
-      expect(resolveCanonicalOperation('SimpleHole', variant, 'milling')).toBe('Drilling // SimpleHole');
+      expect(resolveCanonicalOperation('SimpleHole', variant, 'milling')).toBe(
+        'Drilling // SimpleHole',
+      );
     }
   });
 
   it('labels a threaded hole as Tapping // SimpleHole', () => {
-    expect(resolveCanonicalOperation('SimpleHole', 'threaded', 'milling')).toBe('Tapping // SimpleHole');
+    expect(resolveCanonicalOperation('SimpleHole', 'threaded', 'milling')).toBe(
+      'Tapping // SimpleHole',
+    );
   });
 
   it('labels a counterbore by the operation the catalog attaches to its MultiStepHole', () => {
-    expect(resolveCanonicalOperation('MultiStepHole', 'counterbore', 'milling')).toBe('Multistep Holemaking // MultiStepHole');
+    expect(resolveCanonicalOperation('MultiStepHole', 'counterbore', 'milling')).toBe(
+      'Multistep Holemaking // MultiStepHole',
+    );
   });
 
   it('uses the lathe-specific chamfer operation on turning routes', () => {
-    expect(resolveCanonicalOperation('Edge', 'chamfer', 'milling')).toBe('Chamfering // Edge');
-    expect(resolveCanonicalOperation('Edge', 'chamfer', 'turning')).toBe('Mill Chamfering // Edge');
+    expect(resolveCanonicalOperation('Edge', 'chamfer', 'milling')).toBe(
+      'Chamfering // Edge',
+    );
+    expect(resolveCanonicalOperation('Edge', 'chamfer', 'turning')).toBe(
+      'Mill Chamfering // Edge',
+    );
   });
 
   it('labels a keyway by the operation the cost engine mills it by, so the feature and its cost row carry one name', () => {
     for (const family of ['milling', 'turning'] as const) {
-      expect(resolveCanonicalOperation('Keyway', 'default', family)).toBe('Obround Slot Milling // Keyway');
-      expect(resolveCanonicalOperation('Keyway', 'default', family)).toBe(`${KEYWAY_MILLING} // Keyway`);
+      expect(resolveCanonicalOperation('Keyway', 'default', family)).toBe(
+        'Obround Slot Milling // Keyway',
+      );
+      expect(resolveCanonicalOperation('Keyway', 'default', family)).toBe(
+        `${KEYWAY_MILLING} // Keyway`,
+      );
     }
   });
 
   it('labels a flat on a turned diameter by the operation the cost engine mills it by, Rough Milling', () => {
     for (const family of ['milling', 'turning'] as const) {
-      expect(resolveCanonicalOperation('Flat', 'default', family)).toBe('Rough Milling // Flat');
+      expect(resolveCanonicalOperation('Flat', 'default', family)).toBe(
+        'Rough Milling // Flat',
+      );
     }
     expect(isReferenceOperation('machining', 'Flat', 'Setup:Rough Milling')).toBe(true);
     expect(isReferenceOperation('machining', 'Flat', 'Rough Milling')).toBe(false);
   });
 
   it('treats a missing variant as "default"', () => {
-    expect(resolveCanonicalOperation('PocketV2', undefined, 'milling')).toBe('Rough Milling // PocketV2');
+    expect(resolveCanonicalOperation('PocketV2', undefined, 'milling')).toBe(
+      'Rough Milling // PocketV2',
+    );
   });
 
   it('returns null for an unmapped feature instead of a fabricated label', () => {

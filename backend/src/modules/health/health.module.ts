@@ -11,6 +11,11 @@ import { DatabaseModule } from '../../common/database/database.module';
 @Module({
   imports: [TerminusModule, HttpModule, DatabaseModule],
   controllers: [HealthController],
-  providers: [DatabaseHealthIndicator, EngineHealthIndicator, CastingWorkerHealthIndicator, FileStoreHealthIndicator],
+  providers: [
+    DatabaseHealthIndicator,
+    EngineHealthIndicator,
+    CastingWorkerHealthIndicator,
+    FileStoreHealthIndicator,
+  ],
 })
 export class HealthModule {}

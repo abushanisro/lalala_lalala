@@ -1,9 +1,17 @@
 import { MULTI_SPINDLE_CYCLE_SOURCE } from './multi-spindle-research';
-import { planStations, type SpindleLayout, type StationOp, type StationPlan } from './multi-spindle-stations';
+import {
+  planStations,
+  type SpindleLayout,
+  type StationOp,
+  type StationPlan,
+} from './multi-spindle-stations';
 import { machineValue, type SandMachine } from '../casting/sand/sand-machines';
 import { seedsFor } from '../casting/sand/sand-seeds';
 import { selectAndCost, type StepOutcome } from '../casting/sand/sand-steps';
-import { runReferenceCalculator, type ReferenceCalculatorDef } from '../shared/calculators/reference-calculator';
+import {
+  runReferenceCalculator,
+  type ReferenceCalculatorDef,
+} from '../shared/calculators/reference-calculator';
 import { derivedSeed, inputStep, resultStep } from '../shared/calculators/seed-refs';
 import { MULTI_SPINDLE_PROCESS_GROUP } from '../shared/core/part-family-process-group';
 
@@ -16,9 +24,18 @@ import type { DomainCalculatorSpec } from '../shared/calculators/domain-calculat
 export { MULTI_SPINDLE_PROCESS_GROUP };
 export const MULTI_SPINDLE_PROCESS = 'Simultaneous Turning';
 export const MULTI_SPINDLE_MACHINE_CLASS = 'simultaneous_turning';
-export const MULTI_SPINDLE_CALC = { stock: 'Multi-Spindle Machining - Bar Stock', cycle: 'Multi-Spindle Machining - Cycle' } as const;
+export const MULTI_SPINDLE_CALC = {
+  stock: 'Multi-Spindle Machining - Bar Stock',
+  cycle: 'Multi-Spindle Machining - Cycle',
+} as const;
 export const MULTI_SPINDLE_MACHINE_COLUMNS = [
-  'number_spindles', 'max_diameter_mm', 'max_length_mm', 'drum_index_time_s', 'transfer_time_s', 'stock_feed_time_s', 'speed_synchronization_time_s',
+  'number_spindles',
+  'max_diameter_mm',
+  'max_length_mm',
+  'drum_index_time_s',
+  'transfer_time_s',
+  'stock_feed_time_s',
+  'speed_synchronization_time_s',
 ] as const;
 
 export const MULTI_SPINDLE_ROUTES = [
@@ -32,7 +49,11 @@ export interface SplitRule {
   passes: number;
   threshold: number;
 }
-export type SplitRules = (feature: string, operation: string, spindles: number) => SplitRule | null;
+export type SplitRules = (
+  feature: string,
+  operation: string,
+  spindles: number,
+) => SplitRule | null;
 
 export interface MultiSpindleWork {
   ops: readonly WorkOp[];
@@ -53,8 +74,10 @@ export interface MultiSpindleRoute {
   warnings: string[];
 }
 
-const num = (v: unknown) => (v == null || v === '' || !Number.isFinite(Number(v)) ? null : Number(v));
-const spindleList = (v: unknown): number[] => (Array.isArray(v) ? v.map(Number).filter((n) => Number.isInteger(n) && n > 0) : []);
+const num = (v: unknown) =>
+  v == null || v === '' || !Number.isFinite(Number(v)) ? null : Number(v);
+const spindleList = (v: unknown): number[] =>
+  Array.isArray(v) ? v.map(Number).filter((n) => Number.isInteger(n) && n > 0) : [];
 const r1 = (n: number) => Math.round(n * 10) / 10;
 export const keyName = (key: string) => key.split(' (')[0].trim();
 
@@ -63,27 +86,49 @@ export function layoutOf(m: SandMachine): SpindleLayout | null {
   const od = spindleList(m.specs.od_slide_spindles);
   if (spindles == null || od.length === 0) return null;
   return {
-    spindles, od, end: spindleList(m.specs.end_slide_spindles), live: spindleList(m.specs.live_tooling_spindles), back: spindleList(m.specs.back_work_spindles),
+    spindles,
+    od,
+    end: spindleList(m.specs.end_slide_spindles),
+    live: spindleList(m.specs.live_tooling_spindles),
+    back: spindleList(m.specs.back_work_spindles),
   };
 }
 
-export function splitOps(ops: readonly WorkOp[], spindles: number, rules: SplitRules): { ops: StationOp[]; notes: string[] } {
+export function splitOps(
+  ops: readonly WorkOp[],
+  spindles: number,
+  rules: SplitRules,
+): { ops: StationOp[]; notes: string[] } {
   const notes: string[] = [];
   const out = ops.map(({ splitBy, ...op }): StationOp => {
     const rule = splitBy ? rules(splitBy.feature, splitBy.operation, spindles) : null;
-    if (!splitBy || !rule || rule.passes <= 1 || splitBy.ratio < rule.threshold) return op;
-    notes.push(`${op.name} split over ${rule.passes} stations: ${splitBy.what} = ${splitBy.ratio.toFixed(2)}, at least ${rule.threshold} (tblMultiSpindleOpSplitting, ${spindles} spindles)`);
+    if (!splitBy || !rule || rule.passes <= 1 || splitBy.ratio < rule.threshold)
+      return op;
+    notes.push(
+      `${op.name} split over ${rule.passes} stations: ${splitBy.what} = ${splitBy.ratio.toFixed(2)}, at least ${rule.threshold} (tblMultiSpindleOpSplitting, ${spindles} spindles)`,
+    );
     return { ...op, split: rule.passes };
   });
   return { ops: out, notes };
 }
 
-export function capacityReasons(m: SandMachine, work: Pick<MultiSpindleWork, 'barCircumscribedMm' | 'lengthPerPartMm'>): string[] {
+export function capacityReasons(
+  m: SandMachine,
+  work: Pick<MultiSpindleWork, 'barCircumscribedMm' | 'lengthPerPartMm'>,
+): string[] {
   const maxD = num(machineValue(m, 'max_diameter_mm'));
   const maxL = num(machineValue(m, 'max_length_mm'));
   return [
-    maxD == null ? 'no bar capacity on file (migration 1093)' : work.barCircumscribedMm > maxD + 1e-9 ? `takes bar up to Ø${maxD} mm, the bar is Ø${r1(work.barCircumscribedMm)} mm across its corners` : '',
-    maxL == null ? 'no part length limit on file (migration 1093)' : work.lengthPerPartMm > maxL + 1e-9 ? `takes parts up to ${maxL} mm long, each part takes ${r1(work.lengthPerPartMm)} mm of bar` : '',
+    maxD == null
+      ? 'no bar capacity on file (migration 1093)'
+      : work.barCircumscribedMm > maxD + 1e-9
+        ? `takes bar up to Ø${maxD} mm, the bar is Ø${r1(work.barCircumscribedMm)} mm across its corners`
+        : '',
+    maxL == null
+      ? 'no part length limit on file (migration 1093)'
+      : work.lengthPerPartMm > maxL + 1e-9
+        ? `takes parts up to ${maxL} mm long, each part takes ${r1(work.lengthPerPartMm)} mm of bar`
+        : '',
   ].filter(Boolean);
 }
 
@@ -99,63 +144,166 @@ export function buildMultiSpindleRoutes(input: {
 }): MultiSpindleRoute[] {
   const calc = input.spec.calculators.find((c) => c.name === MULTI_SPINDLE_CALC.cycle);
   return MULTI_SPINDLE_ROUTES.map((route) => {
-    const plans = new Map<string, { plan: StationPlan; indexSec: number; notes: string[] }>();
+    const plans = new Map<
+      string,
+      { plan: StationPlan; indexSec: number; notes: string[] }
+    >();
     const evaluate = (m: SandMachine): StepOutcome => {
       const layout = layoutOf(m);
-      if (!layout) return { ok: false, reasons: ['no spindle or slide configuration on file (migration 1093)'] };
+      if (!layout)
+        return {
+          ok: false,
+          reasons: ['no spindle or slide configuration on file (migration 1093)'],
+        };
       const work = input.workFor(m);
       const reasons = capacityReasons(m, work);
       if (reasons.length) return { ok: false, reasons };
-      if (!calc) return { ok: false, reasons: [`${MULTI_SPINDLE_CALC.cycle} is not in the calculator spec`] };
+      if (!calc)
+        return {
+          ok: false,
+          reasons: [`${MULTI_SPINDLE_CALC.cycle} is not in the calculator spec`],
+        };
       const { ops, notes } = splitOps(work.ops, layout.spindles, input.rules);
       const plan = planStations(ops, layout, {
-        toolPositioningSec: num(m.specs.tool_positioning_time_s) ?? 0, partEjectSec: num(m.specs.part_eject_time_s) ?? 0,
+        toolPositioningSec: num(m.specs.tool_positioning_time_s) ?? 0,
+        partEjectSec: num(m.specs.part_eject_time_s) ?? 0,
       });
       if ('missing' in plan) return { ok: false, reasons: [plan.missing] };
       const slowest = plan.slowest;
       const doing = slowest.ops.map((o) => o.name).join(', ') || 'the part eject';
-      const specRef = (column: string) => ({ kind: 'machine' as const, machineId: m.id, machineName: m.name, machineClass: m.machineClass, location: m.location, column });
-      const slowestSeed = derivedSeed(slowest.seconds, `Station ${slowest.spindle}${slowest.back ? ' (back work)' : ''}: ${doing}, the slowest of ${plan.stations.length}. ${MULTI_SPINDLE_CYCLE_SOURCE}`,
-        `The station plan on ${m.name}`, [
-          inputStep('Tool positioning', 's', num(m.specs.tool_positioning_time_s) ?? 0, `${m.name}: tool_positioning_time_s (HR Rates), added to each operation`, specRef('tool_positioning_time_s')),
-          inputStep('Part eject', 's', num(m.specs.part_eject_time_s) ?? 0, `${m.name}: part_eject_time_s (HR Rates), on the last back-work station`, specRef('part_eject_time_s')),
-          ...notes.map((n, i) => inputStep(`Split ${i + 1}`, null, n, 'tblMultiSpindleOpSplitting: an operation split over stations')),
-          ...plan.stations.map((st) => inputStep(`Station ${st.spindle}${st.back ? ' (back work)' : ''}`, 's', st.seconds,
-            st.ops.length ? st.ops.map((o) => `${o.name} on the ${o.slide} slide ${Math.round(o.seconds * 100) / 100} s`).join('; ') : 'no operation')),
-          resultStep('Slowest Station', 's', slowest.seconds, 'the longest station: its slides work in parallel, the slowest slide sets it'),
-        ]);
+      const specRef = (column: string) => ({
+        kind: 'machine' as const,
+        machineId: m.id,
+        machineName: m.name,
+        machineClass: m.machineClass,
+        location: m.location,
+        column,
+      });
+      const slowestSeed = derivedSeed(
+        slowest.seconds,
+        `Station ${slowest.spindle}${slowest.back ? ' (back work)' : ''}: ${doing}, the slowest of ${plan.stations.length}. ${MULTI_SPINDLE_CYCLE_SOURCE}`,
+        `The station plan on ${m.name}`,
+        [
+          inputStep(
+            'Tool positioning',
+            's',
+            num(m.specs.tool_positioning_time_s) ?? 0,
+            `${m.name}: tool_positioning_time_s (HR Rates), added to each operation`,
+            specRef('tool_positioning_time_s'),
+          ),
+          inputStep(
+            'Part eject',
+            's',
+            num(m.specs.part_eject_time_s) ?? 0,
+            `${m.name}: part_eject_time_s (HR Rates), on the last back-work station`,
+            specRef('part_eject_time_s'),
+          ),
+          ...notes.map((n, i) =>
+            inputStep(
+              `Split ${i + 1}`,
+              null,
+              n,
+              'tblMultiSpindleOpSplitting: an operation split over stations',
+            ),
+          ),
+          ...plan.stations.map((st) =>
+            inputStep(
+              `Station ${st.spindle}${st.back ? ' (back work)' : ''}`,
+              's',
+              st.seconds,
+              st.ops.length
+                ? st.ops
+                    .map(
+                      (o) =>
+                        `${o.name} on the ${o.slide} slide ${Math.round(o.seconds * 100) / 100} s`,
+                    )
+                    .join('; ')
+                : 'no operation',
+            ),
+          ),
+          resultStep(
+            'Slowest Station',
+            's',
+            slowest.seconds,
+            'the longest station: its slides work in parallel, the slowest slide sets it',
+          ),
+        ],
+      );
       const { seeds, missing } = seedsFor(calc, {
-        engine: (source) => (keyName(source) === 'slowest_station_s' ? slowestSeed : null),
+        engine: (source) =>
+          keyName(source) === 'slowest_station_s' ? slowestSeed : null,
         machine: (column) => {
           const value = machineValue(m, column);
-          return value == null ? null : {
-            value, source: `${m.name}: ${column} (HR Rates)`,
-            ref: { kind: 'machine', machineId: m.id, machineName: m.name, machineClass: m.machineClass, location: m.location, column },
-          };
+          return value == null
+            ? null
+            : {
+                value,
+                source: `${m.name}: ${column} (HR Rates)`,
+                ref: {
+                  kind: 'machine',
+                  machineId: m.id,
+                  machineName: m.name,
+                  machineClass: m.machineClass,
+                  location: m.location,
+                  column,
+                },
+              };
         },
       });
-      if (missing.length) return { ok: false, reasons: missing.map((x) => `${MULTI_SPINDLE_CALC.cycle}: ${x}`) };
-      const run = runReferenceCalculator(input.calculators, MULTI_SPINDLE_CALC.cycle, seeds, 'Cycle Time');
+      if (missing.length)
+        return {
+          ok: false,
+          reasons: missing.map((x) => `${MULTI_SPINDLE_CALC.cycle}: ${x}`),
+        };
+      const run = runReferenceCalculator(
+        input.calculators,
+        MULTI_SPINDLE_CALC.cycle,
+        seeds,
+        'Cycle Time',
+      );
       if (run.value == null) return { ok: false, reasons: run.missing };
       plans.set(m.id, { plan, indexSec: run.outputs['Index Time'] ?? 0, notes });
       return { ok: true, sec: run.value, run, energyCostUsd: 0, notes: [] };
     };
     const step = selectAndCost({
-      process: MULTI_SPINDLE_PROCESS, machineClass: MULTI_SPINDLE_MACHINE_CLASS, processGroup: MULTI_SPINDLE_PROCESS_GROUP, partName: 'part',
-      machines: input.machines.filter((m) => machineValue(m, 'number_spindles') === route.spindles),
-      criteria: [`A ${route.label}`, 'Its bar capacity takes the bar, and its length the bar each part takes', 'A slide of each kind the operations need'],
-      evaluate, batchSize: input.batchSize, costContext: input.costContext, ref: input.ref,
+      process: MULTI_SPINDLE_PROCESS,
+      machineClass: MULTI_SPINDLE_MACHINE_CLASS,
+      processGroup: MULTI_SPINDLE_PROCESS_GROUP,
+      partName: 'part',
+      machines: input.machines.filter(
+        (m) => machineValue(m, 'number_spindles') === route.spindles,
+      ),
+      criteria: [
+        `A ${route.label}`,
+        'Its bar capacity takes the bar, and its length the bar each part takes',
+        'A slide of each kind the operations need',
+      ],
+      evaluate,
+      batchSize: input.batchSize,
+      costContext: input.costContext,
+      ref: input.ref,
     });
     const chosen = step.machine ? plans.get(step.machine.id) : undefined;
     return {
-      key: route.key, label: route.label, line: step.line, machine: step.machine, plan: chosen?.plan ?? null,
-      cycleSec: step.outcome?.sec ?? null, indexSec: chosen?.indexSec ?? null,
-      complete: step.line.physicsGap == null, splits: chosen?.notes ?? [], warnings: step.warnings,
+      key: route.key,
+      label: route.label,
+      line: step.line,
+      machine: step.machine,
+      plan: chosen?.plan ?? null,
+      cycleSec: step.outcome?.sec ?? null,
+      indexSec: chosen?.indexSec ?? null,
+      complete: step.line.physicsGap == null,
+      splits: chosen?.notes ?? [],
+      warnings: step.warnings,
     };
   });
 }
 
-export function chooseMultiSpindleRoute<T extends { key: string; complete: boolean }>(routes: readonly T[], chosen: string | null | undefined, cost: (route: T) => number): T | null {
+export function chooseMultiSpindleRoute<T extends { key: string; complete: boolean }>(
+  routes: readonly T[],
+  chosen: string | null | undefined,
+  cost: (route: T) => number,
+): T | null {
   const set = chosen ? routes.find((r) => r.key === chosen) : undefined;
   if (set) return set;
   const complete = routes.filter((r) => r.complete).sort((a, b) => cost(a) - cost(b));

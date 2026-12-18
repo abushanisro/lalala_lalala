@@ -7,20 +7,9 @@ import { ToolingCatalogController } from './controllers/tooling-catalog.controll
 import { ToolingCatalogService } from './services/tooling-catalog.service';
 
 @Module({
-  imports: [
-    DatabaseModule,
-    ExchangeRateModule,
-  ],
-  controllers: [
-    ToolingCostController,
-    ToolingCatalogController,
-  ],
-  providers: [
-    ToolingCostService,
-    ToolingCatalogService,
-  ],
-  exports: [
-    ToolingCostService,
-  ],
+  imports: [DatabaseModule, ExchangeRateModule],
+  controllers: [ToolingCostController, ToolingCatalogController],
+  providers: [ToolingCostService, ToolingCatalogService],
+  exports: [ToolingCostService],
 })
 export class ToolingCostsModule {}

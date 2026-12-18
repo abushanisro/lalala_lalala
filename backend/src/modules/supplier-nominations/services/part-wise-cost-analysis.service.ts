@@ -16,7 +16,7 @@ export class PartWiseCostAnalysisService {
     userId: string,
     nominationId: string,
     bomItemId: string,
-    accessToken: string
+    accessToken: string,
   ): Promise<{
     costAnalysis: PartWiseCostAnalysisDto[];
     baseData: PartWiseCostBaseDataDto | null;
@@ -33,7 +33,9 @@ export class PartWiseCostAnalysisService {
 
       if (costAnalysisError) {
         this.logger.error('Failed to fetch part-wise cost analysis', costAnalysisError);
-        throw new BadRequestException(`Failed to fetch cost analysis: ${costAnalysisError.message}`);
+        throw new BadRequestException(
+          `Failed to fetch cost analysis: ${costAnalysisError.message}`,
+        );
       }
 
       const { data: baseData, error: baseError } = await client
@@ -62,7 +64,7 @@ export class PartWiseCostAnalysisService {
     userId: string,
     nominationId: string,
     bomItemId: string,
-    accessToken: string
+    accessToken: string,
   ): Promise<void> {
     const client = this.databaseService.getClient(accessToken);
 
@@ -82,7 +84,7 @@ export class PartWiseCostAnalysisService {
         return;
       }
 
-      const costAnalysisRecords = vendorEvaluations.map(evaluation => ({
+      const costAnalysisRecords = vendorEvaluations.map((evaluation) => ({
         nomination_id: nominationId,
         bom_item_id: bomItemId,
         vendor_id: evaluation.vendor_id,
@@ -93,34 +95,43 @@ export class PartWiseCostAnalysisService {
         .from('part_wise_cost_analysis')
         .upsert(costAnalysisRecords, {
           onConflict: 'nomination_id,bom_item_id,vendor_id',
-          ignoreDuplicates: true
+          ignoreDuplicates: true,
         });
 
       if (insertError) {
         this.logger.error('Failed to initialize cost analysis records', insertError);
-        throw new BadRequestException(`Failed to initialize cost analysis: ${insertError.message}`);
+        throw new BadRequestException(
+          `Failed to initialize cost analysis: ${insertError.message}`,
+        );
       }
 
       const { error: baseInsertError } = await client
         .from('part_wise_cost_base_data')
-        .upsert({
-          nomination_id: nominationId,
-          bom_item_id: bomItemId,
-          cost_factor_weight: 33.33,
-          development_cost_factor_weight: 33.33,
-          lead_time_factor_weight: 33.34,
-          created_by: userId,
-        }, {
-          onConflict: 'nomination_id,bom_item_id',
-          ignoreDuplicates: true
-        });
+        .upsert(
+          {
+            nomination_id: nominationId,
+            bom_item_id: bomItemId,
+            cost_factor_weight: 33.33,
+            development_cost_factor_weight: 33.33,
+            lead_time_factor_weight: 33.34,
+            created_by: userId,
+          },
+          {
+            onConflict: 'nomination_id,bom_item_id',
+            ignoreDuplicates: true,
+          },
+        );
 
       if (baseInsertError) {
         this.logger.error('Failed to initialize base data', baseInsertError);
-        throw new BadRequestException(`Failed to initialize base data: ${baseInsertError.message}`);
+        throw new BadRequestException(
+          `Failed to initialize base data: ${baseInsertError.message}`,
+        );
       }
 
-      this.logger.log(`Initialized cost analysis for nomination ${nominationId}, BOM item ${bomItemId}`);
+      this.logger.log(
+        `Initialized cost analysis for nomination ${nominationId}, BOM item ${bomItemId}`,
+      );
     } catch (error) {
       this.logger.error('Error in initializePartWiseCostAnalysis', error);
       throw error;
@@ -132,7 +143,7 @@ export class PartWiseCostAnalysisService {
     nominationId: string,
     bomItemId: string,
     updateDto: BulkUpdatePartWiseCostAnalysisDto,
-    accessToken: string
+    accessToken: string,
   ): Promise<{
     costAnalysis: PartWiseCostAnalysisDto[];
     baseData: PartWiseCostBaseDataDto | null;
@@ -159,22 +170,27 @@ export class PartWiseCostAnalysisService {
 
         const { error: baseUpdateError } = await client
           .from('part_wise_cost_base_data')
-          .upsert({
-            nomination_id: nominationId,
-            bom_item_id: bomItemId,
-            ...baseDataToUpdate,
-          }, {
-            onConflict: 'nomination_id,bom_item_id'
-          });
+          .upsert(
+            {
+              nomination_id: nominationId,
+              bom_item_id: bomItemId,
+              ...baseDataToUpdate,
+            },
+            {
+              onConflict: 'nomination_id,bom_item_id',
+            },
+          );
 
         if (baseUpdateError) {
           this.logger.error('Failed to update base data', baseUpdateError);
-          throw new BadRequestException(`Failed to update base data: ${baseUpdateError.message}`);
+          throw new BadRequestException(
+            `Failed to update base data: ${baseUpdateError.message}`,
+          );
         }
       }
 
       if (updateDto.vendorCostData && updateDto.vendorCostData.length > 0) {
-        const vendorDataToUpdate = updateDto.vendorCostData.map(data => ({
+        const vendorDataToUpdate = updateDto.vendorCostData.map((data) => ({
           nomination_id: nominationId,
           bom_item_id: bomItemId,
           vendor_id: data.vendorId,
@@ -193,12 +209,14 @@ export class PartWiseCostAnalysisService {
         const { error: vendorUpdateError } = await client
           .from('part_wise_cost_analysis')
           .upsert(vendorDataToUpdate, {
-            onConflict: 'nomination_id,bom_item_id,vendor_id'
+            onConflict: 'nomination_id,bom_item_id,vendor_id',
           });
 
         if (vendorUpdateError) {
           this.logger.error('Failed to update vendor cost data', vendorUpdateError);
-          throw new BadRequestException(`Failed to update vendor data: ${vendorUpdateError.message}`);
+          throw new BadRequestException(
+            `Failed to update vendor data: ${vendorUpdateError.message}`,
+          );
         }
       }
 
@@ -214,7 +232,7 @@ export class PartWiseCostAnalysisService {
   private async recalculateRankings(
     nominationId: string,
     bomItemId: string,
-    accessToken: string
+    accessToken: string,
   ): Promise<void> {
     const client = this.databaseService.getClient(accessToken);
 
@@ -229,7 +247,9 @@ export class PartWiseCostAnalysisService {
         throw new BadRequestException(`Failed to recalculate rankings: ${error.message}`);
       }
 
-      this.logger.log(`Recalculated rankings for nomination ${nominationId}, BOM item ${bomItemId}`);
+      this.logger.log(
+        `Recalculated rankings for nomination ${nominationId}, BOM item ${bomItemId}`,
+      );
     } catch (error) {
       this.logger.error('Error in recalculateRankings', error);
       throw error;
@@ -237,7 +257,7 @@ export class PartWiseCostAnalysisService {
   }
 
   private mapCostAnalysisData(data: any[]): PartWiseCostAnalysisDto[] {
-    return data.map(item => ({
+    return data.map((item) => ({
       id: item.id,
       nominationId: item.nomination_id,
       bomItemId: item.bom_item_id,

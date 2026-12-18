@@ -37,7 +37,10 @@ import { useUpdateSupplierEvaluationGroup } from '@/lib/api/hooks/useSupplierEva
 import type { SupplierEvaluationGroupSummary } from '@/lib/api/supplier-evaluation-groups';
 
 const editEvaluationFormSchema = z.object({
-  name: z.string().min(1, 'Please enter a name').max(100, 'Name must be less than 100 characters'),
+  name: z
+    .string()
+    .min(1, 'Please enter a name')
+    .max(100, 'Name must be less than 100 characters'),
   description: z.string().optional(),
   notes: z.string().optional(),
   status: z.enum(['draft', 'active', 'completed', 'archived']),
@@ -56,7 +59,7 @@ export function EditSupplierEvaluationDialog({
   open,
   onOpenChange,
   group,
-  onSuccess
+  onSuccess,
 }: EditSupplierEvaluationDialogProps) {
   const updateMutation = useUpdateSupplierEvaluationGroup();
 
@@ -100,7 +103,7 @@ export function EditSupplierEvaluationDialog({
       onSuccess?.();
     } catch (error) {
       toast.error('Failed to update supplier evaluation. Please try again.');
-      
+
       if (process.env.NODE_ENV === 'development') {
         console.error('Error updating supplier evaluation:', error);
       }
@@ -133,10 +136,7 @@ export function EditSupplierEvaluationDialog({
                 <FormItem>
                   <FormLabel>Name *</FormLabel>
                   <FormControl>
-                    <Input
-                      placeholder="Enter evaluation group name"
-                      {...field}
-                    />
+                    <Input placeholder="Enter evaluation group name" {...field} />
                   </FormControl>
                   <FormMessage />
                 </FormItem>
@@ -216,9 +216,7 @@ export function EditSupplierEvaluationDialog({
             disabled={updateMutation.isPending}
             className="gap-2"
           >
-            {updateMutation.isPending && (
-              <Loader2 className="h-4 w-4 animate-spin" />
-            )}
+            {updateMutation.isPending && <Loader2 className="h-4 w-4 animate-spin" />}
             Update Evaluation
           </Button>
         </DialogFooter>

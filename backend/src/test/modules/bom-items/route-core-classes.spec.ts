@@ -8,7 +8,15 @@ import {
 } from '../../../modules/bom-items/costing/shared/core/manufacturing-process-registry';
 import { MHR_RATE_MACHINE_CLASSES } from '../../../modules/bom-items/services/rate-resolution.service';
 
-const SERVICE = join(__dirname, '..', '..', '..', 'modules', 'bom-items', 'bom-item-costing.service.ts');
+const SERVICE = join(
+  __dirname,
+  '..',
+  '..',
+  '..',
+  'modules',
+  'bom-items',
+  'bom-item-costing.service.ts',
+);
 const source = readFileSync(SERVICE, 'utf8');
 
 describe('the applied-generation read is not filtered by process class', () => {
@@ -32,7 +40,14 @@ describe('the applied-generation read is not filtered by process class', () => {
 
   it('does not admit a secondary-op class as a route core process', () => {
     const core = getRouteCoreProcessClasses();
-    for (const cls of ['tapping', 'deburring', 'pem_press', 'drill_press', 'hole_forming', 'cmm']) {
+    for (const cls of [
+      'tapping',
+      'deburring',
+      'pem_press',
+      'drill_press',
+      'hole_forming',
+      'cmm',
+    ]) {
       expect(core.has(cls)).toBe(false);
     }
   });
@@ -49,8 +64,10 @@ describe('every registered route engine gets an MHR rate resolved', () => {
   const rated = new Set<string>(MHR_RATE_MACHINE_CLASSES as readonly string[]);
 
   it.each(
-    [...getEnginesForFamily('sheet_metal_cutting'), ...getEnginesForFamily('sheet_metal_forming')]
-      .map((e) => [e.machineClass as string] as const),
+    [
+      ...getEnginesForFamily('sheet_metal_cutting'),
+      ...getEnginesForFamily('sheet_metal_forming'),
+    ].map((e) => [e.machineClass as string] as const),
   )('resolves a rate for %s', (cls) => {
     expect(rated.has(cls)).toBe(true);
   });

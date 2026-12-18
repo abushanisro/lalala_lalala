@@ -1,4 +1,4 @@
-import { apiClient } from "@/lib/api/client";
+import { apiClient } from '@/lib/api/client';
 
 export type Vec3 = [number, number, number];
 
@@ -18,7 +18,7 @@ export interface FillSimulationRequest {
   meltTempC?: number;
   rheology?: CrossWlf;
   flowLengthRatio?: number;
-  pullAxis?: "x" | "y" | "z";
+  pullAxis?: 'x' | 'y' | 'z';
   maxInjectionPressureMpa?: number;
 }
 
@@ -59,7 +59,7 @@ export interface FillMeshReport {
 
 export interface FillIssue {
   code: string;
-  severity: "error" | "warning" | "info";
+  severity: 'error' | 'warning' | 'info';
   message: string;
 }
 
@@ -85,8 +85,15 @@ export interface FillRun {
     meltTempC: number | null;
     flowRateMm3S: number;
     switchover: number;
-    viscosity: { model: "cross_wlf" } | { model: "flow_length_estimate"; effectiveViscosityPaS: number; flowLengthRatio: number; pressureMpa: number };
-    pull: { vector: Vec3; source: "given" | "automatic" } | null;
+    viscosity:
+      | { model: 'cross_wlf' }
+      | {
+          model: 'flow_length_estimate';
+          effectiveViscosityPaS: number;
+          flowLengthRatio: number;
+          pressureMpa: number;
+        };
+    pull: { vector: Vec3; source: 'given' | 'automatic' } | null;
   };
   fillTimeS: (number | null)[];
   pressureMpa: (number | null)[];
@@ -111,9 +118,15 @@ export interface FillSimulationResponse {
 
 export const fillSimulationApi = {
   inputs(bomItemId: string): Promise<FillSimulationInputs> {
-    return apiClient.get<FillSimulationInputs>(`/bom-items/${encodeURIComponent(bomItemId)}/fill-simulation-inputs`);
+    return apiClient.get<FillSimulationInputs>(
+      `/bom-items/${encodeURIComponent(bomItemId)}/fill-simulation-inputs`,
+    );
   },
   run(bomItemId: string, body: FillSimulationRequest): Promise<FillSimulationResponse> {
-    return apiClient.post<FillSimulationResponse>(`/bom-items/${encodeURIComponent(bomItemId)}/fill-simulations`, body, { timeout: 250_000, retry: false });
+    return apiClient.post<FillSimulationResponse>(
+      `/bom-items/${encodeURIComponent(bomItemId)}/fill-simulations`,
+      body,
+      { timeout: 250_000, retry: false },
+    );
   },
 };

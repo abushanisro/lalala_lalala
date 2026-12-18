@@ -1,7 +1,12 @@
 #!/usr/bin/env node
 const { readdirSync, writeFileSync } = require('fs');
 const { join } = require('path');
-const { readCsv, sqlStr, sqlNum, twinMachinesSql } = require('../migrations/scripts/lib/memory-machine-seed.js');
+const {
+  readCsv,
+  sqlStr,
+  sqlNum,
+  twinMachinesSql,
+} = require('../migrations/scripts/lib/memory-machine-seed.js');
 
 const MEMORY = join(__dirname, '../../memory');
 const DIR = 'Sheet metal roll forming';
@@ -21,12 +26,27 @@ const PROCESSES = {
   'Roll Forming Mill': 'roll_forming_mill_machines.csv',
   Uncoiler: 'uncoiler_machines.csv',
 };
-const classOf = (process) => `sheet_roll_forming_${process.toLowerCase().replace(/[^a-z0-9]+/g, '_')}`;
+const classOf = (process) =>
+  `sheet_roll_forming_${process.toLowerCase().replace(/[^a-z0-9]+/g, '_')}`;
 const USA_PROXY = 'Netherlands_XML_Data_.csv';
 const INDIA = 'India_XML_Data_.csv';
-const GRADE_RATE = { '4 - Metal': { USA: 43.21, India: 2.30 }, '3 - Metal': { USA: 36.30, India: 1.73 }, '0 - Metal': { USA: 0, India: 0 } };
-const MACHINE_COLUMNS = ['setupTime', 'maxLineSpeed', 'strokesPerMinute', 'coilLoadTime', 'numRollStands', 'shaftDiameter', 'maxStockThickness',
-  'maxSectionHeight', 'maxCoilCapacity', 'maxStockWidth'];
+const GRADE_RATE = {
+  '4 - Metal': { USA: 43.21, India: 2.3 },
+  '3 - Metal': { USA: 36.3, India: 1.73 },
+  '0 - Metal': { USA: 0, India: 0 },
+};
+const MACHINE_COLUMNS = [
+  'setupTime',
+  'maxLineSpeed',
+  'strokesPerMinute',
+  'coilLoadTime',
+  'numRollStands',
+  'shaftDiameter',
+  'maxStockThickness',
+  'maxSectionHeight',
+  'maxCoilCapacity',
+  'maxStockWidth',
+];
 
 const num = (v) => {
   if (v == null) return null;
@@ -39,12 +59,21 @@ const cents = (v, what) => {
   if (n == null || n < 0) throw new Error(`not a rate: ${what} = ${v}`);
   return Math.round(n * 100) / 100;
 };
-const machineName = (s) => String(s).trim().replace(/^Mulitpress\b/, 'Multipress');
+const machineName = (s) =>
+  String(s)
+    .trim()
+    .replace(/^Mulitpress\b/, 'Multipress');
 
-const grades = Object.fromEntries(readCsv(join(MEMORY, DIR, 'roll_forming_wage_grades.csv')).rows.map((r) => [r['Process Name'], r['Wage Grade Name']]));
+const grades = Object.fromEntries(
+  readCsv(join(MEMORY, DIR, 'roll_forming_wage_grades.csv')).rows.map((r) => [
+    r['Process Name'],
+    r['Wage Grade Name'],
+  ]),
+);
 const seed = {};
 for (const [process, file] of Object.entries(PROCESSES)) {
-  if (!GRADE_RATE[grades[process]]) throw new Error(`${process}: wage grade ${grades[process]} has no rate here`);
+  if (!GRADE_RATE[grades[process]])
+    throw new Error(`${process}: wage grade ${grades[process]} has no rate here`);
   seed[process] = readCsv(join(MEMORY, DIR, 'Machines', file)).rows.map((r) => ({
     name: machineName(r['Name']),
     direct: cents(r['Direct Overhead Rate (USD / hr)'], `${process} ${r['Name']}`),
@@ -58,55 +87,96 @@ function exportRows(file) {
   const t = readCsv(join(MEMORY, COUNTRIES, file));
   const col = (name) => t.columns.find((c) => c.trim() === name);
   const out = new Map();
-  for (const r of t.rows.filter((row) => String(row[col('Commodity')]).trim() === COMMODITY)) {
-    out.set(`${String(r[col('Machine Type')]).trim()}|${machineName(r[col('name')])}`, { get: (name) => (col(name) ? r[col(name)] : undefined) });
+  for (const r of t.rows.filter(
+    (row) => String(row[col('Commodity')]).trim() === COMMODITY,
+  )) {
+    out.set(`${String(r[col('Machine Type')]).trim()}|${machineName(r[col('name')])}`, {
+      get: (name) => (col(name) ? r[col(name)] : undefined),
+    });
   }
   return out;
 }
-const exportsByFile = Object.fromEntries(readdirSync(join(MEMORY, COUNTRIES)).filter((f) => f.endsWith('.csv')).sort().map((f) => [f, exportRows(f)]));
-const expected = Object.entries(seed).flatMap(([process, ms]) => ms.map((m) => `${process}|${m.name}`)).sort();
+const exportsByFile = Object.fromEntries(
+  readdirSync(join(MEMORY, COUNTRIES))
+    .filter((f) => f.endsWith('.csv'))
+    .sort()
+    .map((f) => [f, exportRows(f)]),
+);
+const expected = Object.entries(seed)
+  .flatMap(([process, ms]) => ms.map((m) => `${process}|${m.name}`))
+  .sort();
 for (const [file, rows] of Object.entries(exportsByFile)) {
-  if (JSON.stringify([...rows.keys()].sort()) !== JSON.stringify(expected)) throw new Error(`${file}: its ${COMMODITY} machines are not the World Average files'`);
+  if (JSON.stringify([...rows.keys()].sort()) !== JSON.stringify(expected))
+    throw new Error(
+      `${file}: its ${COMMODITY} machines are not the World Average files'`,
+    );
 }
 const proxy = exportsByFile[USA_PROXY];
 for (const [file, rows] of Object.entries(exportsByFile)) {
   for (const [key, r] of rows) {
     for (const c of MACHINE_COLUMNS) {
-      if (num(r.get(c)) !== num(proxy.get(key).get(c))) throw new Error(`${file} ${key}: ${c} ${r.get(c)} differs from ${USA_PROXY}'s ${proxy.get(key).get(c)}`);
+      if (num(r.get(c)) !== num(proxy.get(key).get(c)))
+        throw new Error(
+          `${file} ${key}: ${c} ${r.get(c)} differs from ${USA_PROXY}'s ${proxy.get(key).get(c)}`,
+        );
     }
   }
 }
 for (const [process, ms] of Object.entries(seed)) {
   for (const m of ms) {
     const s = num(proxy.get(`${process}|${m.name}`).get('setupTime'));
-    if (Math.abs(s - m.setup) > 0.005) throw new Error(`${process} ${m.name}: setup time ${s} in the exports, ${m.setup} in the World Average file`);
+    if (Math.abs(s - m.setup) > 0.005)
+      throw new Error(
+        `${process} ${m.name}: setup time ${s} in the exports, ${m.setup} in the World Average file`,
+      );
   }
 }
 
-const usaBasis = (process) => `overheads memory/${COUNTRIES}/${USA_PROXY} (no export lists the USA); labour ${grades[process]} USA ${GRADE_RATE[grades[process]].USA.toFixed(2)}`;
-const indiaBasis = (process) => `overheads memory/${COUNTRIES}/${INDIA}; labour ${grades[process]} India ${GRADE_RATE[grades[process]].India.toFixed(2)}`;
+const usaBasis = (process) =>
+  `overheads memory/${COUNTRIES}/${USA_PROXY} (no export lists the USA); labour ${grades[process]} USA ${GRADE_RATE[grades[process]].USA.toFixed(2)}`;
+const indiaBasis = (process) =>
+  `overheads memory/${COUNTRIES}/${INDIA}; labour ${grades[process]} India ${GRADE_RATE[grades[process]].India.toFixed(2)}`;
 
-const usa = Object.entries(seed).flatMap(([process, ms]) => ms.map((m) => {
-  const r = proxy.get(`${process}|${m.name}`);
-  return {
-    process, cls: classOf(process), name: m.name, seed: m,
-    direct: cents(r.get('customWorkCenterDirectOverheadRate'), `NL ${m.name}`), indirect: cents(r.get('customWorkCenterIndirectOverheadRate'), `NL ${m.name}`),
-    labour: GRADE_RATE[grades[process]].USA,
-  };
-})).sort((a, b) => (a.cls + a.name).localeCompare(b.cls + b.name));
+const usa = Object.entries(seed)
+  .flatMap(([process, ms]) =>
+    ms.map((m) => {
+      const r = proxy.get(`${process}|${m.name}`);
+      return {
+        process,
+        cls: classOf(process),
+        name: m.name,
+        seed: m,
+        direct: cents(r.get('customWorkCenterDirectOverheadRate'), `NL ${m.name}`),
+        indirect: cents(r.get('customWorkCenterIndirectOverheadRate'), `NL ${m.name}`),
+        labour: GRADE_RATE[grades[process]].USA,
+      };
+    }),
+  )
+  .sort((a, b) => (a.cls + a.name).localeCompare(b.cls + b.name));
 
 const india = exportsByFile[INDIA];
 const twins = usa.map((u) => {
   const r = india.get(`${u.process}|${u.name}`);
   return {
-    location: 'India', countryCode: 'IN', machineClass: u.cls, machineName: u.name, labour: GRADE_RATE[grades[u.process]].India,
-    direct: cents(r.get('customWorkCenterDirectOverheadRate'), `India ${u.name}`), indirect: cents(r.get('customWorkCenterIndirectOverheadRate'), `India ${u.name}`),
+    location: 'India',
+    countryCode: 'IN',
+    machineClass: u.cls,
+    machineName: u.name,
+    labour: GRADE_RATE[grades[u.process]].India,
+    direct: cents(r.get('customWorkCenterDirectOverheadRate'), `India ${u.name}`),
+    indirect: cents(r.get('customWorkCenterIndirectOverheadRate'), `India ${u.name}`),
     sourceKey: `${u.process}:${u.name}:India`,
   };
 });
 
-const materials = readCsv(join(MEMORY, DIR, 'Raw Materials', 'material_master.csv')).rows.length;
-const byProcess = Object.entries(seed).map(([p, ms]) => `--   ${p.padEnd(32)}${String(ms.length).padStart(3)} machine(s), ${classOf(p)}, ${grades[p]}`).join('\n');
+const materials = readCsv(join(MEMORY, DIR, 'Raw Materials', 'material_master.csv')).rows
+  .length;
+const byProcess = Object.entries(seed)
+  .map(
+    ([p, ms]) =>
+      `--   ${p.padEnd(32)}${String(ms.length).padStart(3)} machine(s), ${classOf(p)}, ${grades[p]}`,
+  )
+  .join('\n');
 const mill = usa.find((u) => u.name === 'Bradbury 2.5" Shaft Diameter 12 stand');
 const millIndia = twins.find((t) => t.machineName === mill.name);
 
@@ -154,7 +224,9 @@ ${twinMachinesSql({ tag: 'roll_forming_machines', processGroup: GROUP, twins })}
 
 UPDATE mhr_records m SET specs = m.specs || jsonb_build_object('rate_basis', v.basis), updated_at = now()
 FROM (VALUES
-${Object.keys(PROCESSES).map((p) => `  (${sqlStr(classOf(p))}, ${sqlStr(indiaBasis(p))})`).join(',\n')}
+${Object.keys(PROCESSES)
+  .map((p) => `  (${sqlStr(classOf(p))}, ${sqlStr(indiaBasis(p))})`)
+  .join(',\n')}
 ) AS v(machine_class, basis)
 WHERE m.process_group = ${sqlStr(GROUP)} AND m.location = 'India' AND m.machine_class = v.machine_class AND m.specs IS NOT NULL
   AND m.specs ->> 'rate_basis' IS DISTINCT FROM v.basis;
@@ -193,4 +265,6 @@ END $roll_forming_check$;
 NOTIFY pgrst, 'reload schema';
 `;
 writeFileSync(OUT, sql);
-console.log(`wrote ${OUT} (${usa.length} USA machines rated, ${twins.length} India twins; default mill USA ${mill.direct} + ${mill.indirect} + ${mill.labour}, India ${millIndia.direct} + ${millIndia.indirect} + ${millIndia.labour.toFixed(2)})`);
+console.log(
+  `wrote ${OUT} (${usa.length} USA machines rated, ${twins.length} India twins; default mill USA ${mill.direct} + ${mill.indirect} + ${mill.labour}, India ${millIndia.direct} + ${millIndia.indirect} + ${millIndia.labour.toFixed(2)})`,
+);

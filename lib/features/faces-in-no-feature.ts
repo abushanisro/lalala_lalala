@@ -1,7 +1,13 @@
 interface StoredAnalysis {
   feature_graph_v2?: {
-    metadata?: { face_map?: readonly { face_id: number; tri_count: number }[] | null } | null;
-    features?: readonly { occurrences?: readonly { face_ids?: readonly number[] | null }[] | null }[] | null;
+    metadata?: {
+      face_map?: readonly { face_id: number; tri_count: number }[] | null;
+    } | null;
+    features?:
+      | readonly {
+          occurrences?: readonly { face_ids?: readonly number[] | null }[] | null;
+        }[]
+      | null;
   } | null;
 }
 
@@ -12,10 +18,16 @@ export interface FacesInNoFeature {
   share: number;
 }
 
-export function facesInNoFeature(featureGraph: StoredAnalysis | null | undefined): FacesInNoFeature | null {
+export function facesInNoFeature(
+  featureGraph: StoredAnalysis | null | undefined,
+): FacesInNoFeature | null {
   const graph = featureGraph?.feature_graph_v2;
   if (!graph) return null;
-  const drawn = new Set((graph.metadata?.face_map ?? []).filter((entry) => entry.tri_count > 0).map((entry) => entry.face_id));
+  const drawn = new Set(
+    (graph.metadata?.face_map ?? [])
+      .filter((entry) => entry.tri_count > 0)
+      .map((entry) => entry.face_id),
+  );
   if (drawn.size === 0) return null;
   const owned = new Set<number>();
   for (const feature of graph.features ?? []) {
@@ -24,7 +36,12 @@ export function facesInNoFeature(featureGraph: StoredAnalysis | null | undefined
     }
   }
   const faceIds = [...drawn].filter((faceId) => !owned.has(faceId)).sort((a, b) => a - b);
-  return { faceIds, count: faceIds.length, total: drawn.size, share: faceIds.length / drawn.size };
+  return {
+    faceIds,
+    count: faceIds.length,
+    total: drawn.size,
+    share: faceIds.length / drawn.size,
+  };
 }
 
 export const FACES_IN_NO_FEATURE_COLOR = '#d946ef';
@@ -37,13 +54,18 @@ export interface FacesInNoFeatureHighlight {
   centroidFromFaces: true;
 }
 
-export function facesInNoFeatureHighlight(faces: FacesInNoFeature | null | undefined): FacesInNoFeatureHighlight | null {
+export function facesInNoFeatureHighlight(
+  faces: FacesInNoFeature | null | undefined,
+): FacesInNoFeatureHighlight | null {
   if (!faces || faces.count === 0) return null;
   return {
     id: `faces-in-no-feature:${faces.count}`,
     feature_type: 'FacesInNoFeature',
     label: 'Faces in no feature',
-    occurrences: faces.faceIds.map((faceId) => ({ centroid: [0, 0, 0], face_ids: [faceId] })),
+    occurrences: faces.faceIds.map((faceId) => ({
+      centroid: [0, 0, 0],
+      face_ids: [faceId],
+    })),
     centroidFromFaces: true,
   };
 }

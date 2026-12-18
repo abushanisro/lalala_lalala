@@ -11,8 +11,13 @@ interface Sent {
   all: Record<string, string>;
 }
 
-const okResponse = () => new Response(JSON.stringify({ success: true, data: { ok: true } }), { status: 200, headers: { 'content-type': 'application/json' } });
-const part = (traceparent: string | undefined, index: number): string => (traceparent ?? '').split('-')[index] ?? '';
+const okResponse = () =>
+  new Response(JSON.stringify({ success: true, data: { ok: true } }), {
+    status: 200,
+    headers: { 'content-type': 'application/json' },
+  });
+const part = (traceparent: string | undefined, index: number): string =>
+  (traceparent ?? '').split('-')[index] ?? '';
 
 describe('headers the API client puts on the wire', () => {
   let sent: Sent[];
@@ -24,16 +29,30 @@ describe('headers the API client puts on the wire', () => {
     vi.stubGlobal(
       'fetch',
       vi.fn((_url: string, init?: RequestInit) => {
-        const headers = Object.fromEntries(Object.entries((init?.headers ?? {}) as Record<string, string>).map(([k, v]) => [k.toLowerCase(), v]));
-        sent.push({ traceparent: headers.traceparent, requestId: headers['x-request-id'], userId: headers['x-user-id'], all: headers });
+        const headers = Object.fromEntries(
+          Object.entries((init?.headers ?? {}) as Record<string, string>).map(
+            ([k, v]) => [k.toLowerCase(), v],
+          ),
+        );
+        sent.push({
+          traceparent: headers.traceparent,
+          requestId: headers['x-request-id'],
+          userId: headers['x-user-id'],
+          all: headers,
+        });
         try {
           return Promise.resolve((script.shift() ?? okResponse)());
         } catch (error) {
-          return Promise.reject(error instanceof Error ? error : new Error(String(error)));
+          return Promise.reject(
+            error instanceof Error ? error : new Error(String(error)),
+          );
         }
       }),
     );
-    correlationManager.initialize({ sessionId: 'session-under-test', userId: 'user-must-not-be-sent' });
+    correlationManager.initialize({
+      sessionId: 'session-under-test',
+      userId: 'user-must-not-be-sent',
+    });
     setupInterceptors(apiClient);
   });
   afterEach(() => vi.unstubAllGlobals());
@@ -68,6 +87,8 @@ describe('headers the API client puts on the wire', () => {
     expect(attempts.length).toBeGreaterThanOrEqual(2);
     expect(new Set(attempts.map((s) => part(s.traceparent, 1))).size).toBe(1);
     expect(new Set(attempts.map((s) => s.requestId)).size).toBe(1);
-    expect(new Set(attempts.map((s) => part(s.traceparent, 2))).size).toBe(attempts.length);
+    expect(new Set(attempts.map((s) => part(s.traceparent, 2))).size).toBe(
+      attempts.length,
+    );
   }, 20_000);
 });

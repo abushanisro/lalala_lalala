@@ -51,15 +51,16 @@ export function BOMSelectionCard({
   onPartChange,
   onSearchChange,
   onStatusFilterChange,
-  onTypeFilterChange
+  onTypeFilterChange,
 }: BOMSelectionCardProps) {
-  const selectedBom = boms.find(b => b.id === selectedBomId);
+  const selectedBom = boms.find((b) => b.id === selectedBomId);
 
   const filteredItems = useMemo(() => {
     if (!selectedBom) return [];
 
-    return selectedBom.items.filter(item => {
-      const matchesSearch = searchTerm === '' ||
+    return selectedBom.items.filter((item) => {
+      const matchesSearch =
+        searchTerm === '' ||
         item.partNumber.toLowerCase().includes(searchTerm.toLowerCase()) ||
         item.description.toLowerCase().includes(searchTerm.toLowerCase());
 
@@ -71,12 +72,15 @@ export function BOMSelectionCard({
   }, [selectedBom, searchTerm, statusFilter, typeFilter]);
 
   const totalItems = selectedBom?.items.length || 0;
-  const completedItems = selectedBom?.items.filter(i => i.status === 'completed').length || 0;
+  const completedItems =
+    selectedBom?.items.filter((i) => i.status === 'completed').length || 0;
   return (
     <div className="card border rounded-lg overflow-hidden bg-card">
       <div className="border-b bg-muted/40 py-2 px-3">
         <div className="flex items-center justify-between">
-          <h6 className="m-0 text-sm font-semibold text-foreground">BOM & Part Selection</h6>
+          <h6 className="m-0 text-sm font-semibold text-foreground">
+            BOM & Part Selection
+          </h6>
           {selectedBomId && (
             <Badge variant="secondary" className="text-xs">
               {filteredItems.length}/{totalItems} parts
@@ -108,8 +112,12 @@ export function BOMSelectionCard({
           {selectedBomId && (
             <>
               <div className="bg-primary/10 dark:bg-primary/50 rounded-lg p-2 border border-primary/40 dark:border-primary/40">
-                <p className="text-[10px] font-medium text-primary dark:text-primary">Total Items</p>
-                <p className="text-sm font-bold text-primary dark:text-primary">{totalItems}</p>
+                <p className="text-[10px] font-medium text-primary dark:text-primary">
+                  Total Items
+                </p>
+                <p className="text-sm font-bold text-primary dark:text-primary">
+                  {totalItems}
+                </p>
               </div>
               <div className="bg-success/10 rounded-lg p-2 border border-success/30">
                 <p className="text-[10px] font-medium text-success">Completed</p>
@@ -154,13 +162,19 @@ export function BOMSelectionCard({
                     <SelectContent>
                       <SelectItem value="all">All Types</SelectItem>
                       <SelectItem value="assembly">
-                        <Badge variant="default" className="text-[9px]">Assembly</Badge>
+                        <Badge variant="default" className="text-[9px]">
+                          Assembly
+                        </Badge>
                       </SelectItem>
                       <SelectItem value="sub_assembly">
-                        <Badge variant="secondary" className="text-[9px]">Sub-Assembly</Badge>
+                        <Badge variant="secondary" className="text-[9px]">
+                          Sub-Assembly
+                        </Badge>
                       </SelectItem>
                       <SelectItem value="child_part">
-                        <Badge variant="outline" className="text-[9px]">Child Part</Badge>
+                        <Badge variant="outline" className="text-[9px]">
+                          Child Part
+                        </Badge>
                       </SelectItem>
                     </SelectContent>
                   </Select>
@@ -175,17 +189,16 @@ export function BOMSelectionCard({
                   {filteredItems.length} results
                 </Badge>
               </label>
-              <Select
-                value={selectedPartNumber}
-                onValueChange={onPartChange}
-              >
+              <Select value={selectedPartNumber} onValueChange={onPartChange}>
                 <SelectTrigger className="h-8 bg-background border-2 text-xs">
                   <SelectValue placeholder="Choose a part from filtered results..." />
                 </SelectTrigger>
                 <SelectContent>
                   {filteredItems.length === 0 ? (
                     <div className="p-3 text-center">
-                      <p className="text-xs text-muted-foreground">No parts match your filters</p>
+                      <p className="text-xs text-muted-foreground">
+                        No parts match your filters
+                      </p>
                     </div>
                   ) : (
                     filteredItems.map((item) => (
@@ -193,16 +206,24 @@ export function BOMSelectionCard({
                         <div className="flex items-center gap-2">
                           <Badge
                             variant={
-                              item.itemType === 'assembly' ? 'default' :
-                                item.itemType === 'sub_assembly' ? 'secondary' :
-                                  'outline'
+                              item.itemType === 'assembly'
+                                ? 'default'
+                                : item.itemType === 'sub_assembly'
+                                  ? 'secondary'
+                                  : 'outline'
                             }
                             className="text-[8px] px-1 py-0"
                           >
-                            {item.itemType === 'assembly' ? 'ASM' : item.itemType === 'sub_assembly' ? 'SUB' : 'PRT'}
+                            {item.itemType === 'assembly'
+                              ? 'ASM'
+                              : item.itemType === 'sub_assembly'
+                                ? 'SUB'
+                                : 'PRT'}
                           </Badge>
                           <span className="font-medium text-xs">{item.partNumber}</span>
-                          <span className="text-muted-foreground text-xs">- {item.description}</span>
+                          <span className="text-muted-foreground text-xs">
+                            - {item.description}
+                          </span>
                         </div>
                       </SelectItem>
                     ))
@@ -215,7 +236,9 @@ export function BOMSelectionCard({
 
         {boms.length === 0 && (
           <div className="text-center py-6 px-4">
-            <p className="text-sm font-medium text-muted-foreground mb-1">No BOMs Available</p>
+            <p className="text-sm font-medium text-muted-foreground mb-1">
+              No BOMs Available
+            </p>
             <p className="text-xs text-muted-foreground">
               Create a BOM in your project to start process planning
             </p>

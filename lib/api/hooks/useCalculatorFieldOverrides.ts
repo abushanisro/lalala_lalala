@@ -1,9 +1,9 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 
-import { calculatorFieldOverridesApi } from "../calculator-field-overrides";
+import { calculatorFieldOverridesApi } from '../calculator-field-overrides';
 
 function required(id: string | undefined): string {
-  if (!id) throw new Error("This needs a BOM item id");
+  if (!id) throw new Error('This needs a BOM item id');
   return id;
 }
 
@@ -11,15 +11,24 @@ function useRefresh(bomItemId: string | undefined) {
   const queryClient = useQueryClient();
   return () =>
     Promise.all([
-      queryClient.invalidateQueries({ queryKey: ["bom-items", bomItemId, "cost-summary"] }),
-      queryClient.invalidateQueries({ queryKey: ["bom-items", bomItemId, "route-comparison"] }),
+      queryClient.invalidateQueries({
+        queryKey: ['bom-items', bomItemId, 'cost-summary'],
+      }),
+      queryClient.invalidateQueries({
+        queryKey: ['bom-items', bomItemId, 'route-comparison'],
+      }),
     ]);
 }
 
 export function useSetCalculatorFieldOverride(bomItemId: string | undefined) {
   const refresh = useRefresh(bomItemId);
   return useMutation({
-    mutationFn: (a: { calculator: string; field: string; value: number; reason: string }) => calculatorFieldOverridesApi.set(required(bomItemId), a),
+    mutationFn: (a: {
+      calculator: string;
+      field: string;
+      value: number;
+      reason: string;
+    }) => calculatorFieldOverridesApi.set(required(bomItemId), a),
     onSuccess: refresh,
   });
 }
@@ -27,7 +36,8 @@ export function useSetCalculatorFieldOverride(bomItemId: string | undefined) {
 export function useClearCalculatorFieldOverride(bomItemId: string | undefined) {
   const refresh = useRefresh(bomItemId);
   return useMutation({
-    mutationFn: (a: { calculator: string; field: string }) => calculatorFieldOverridesApi.clear(required(bomItemId), a.calculator, a.field),
+    mutationFn: (a: { calculator: string; field: string }) =>
+      calculatorFieldOverridesApi.clear(required(bomItemId), a.calculator, a.field),
     onSuccess: refresh,
   });
 }

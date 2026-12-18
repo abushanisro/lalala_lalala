@@ -23,8 +23,14 @@ export class ToolingCatalogController {
 
   @Get(':domain')
   @UseGuards(OrganizationContextGuard)
-  @ApiOperation({ summary: 'The priced tooling items of one domain, from its staged reference data' })
-  findOne(@Param('domain') domain: string, @AccessToken() accessToken: string, @CurrentOrganization() organizationId: string) {
+  @ApiOperation({
+    summary: 'The priced tooling items of one domain, from its staged reference data',
+  })
+  findOne(
+    @Param('domain') domain: string,
+    @AccessToken() accessToken: string,
+    @CurrentOrganization() organizationId: string,
+  ) {
     return this.catalogs.catalog(domain, accessToken, organizationId ?? null);
   }
 }

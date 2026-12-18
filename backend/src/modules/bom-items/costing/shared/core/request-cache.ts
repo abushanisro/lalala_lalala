@@ -31,7 +31,10 @@ export function requestScoped<T>(key: symbol, init: () => T): T | null {
   const cache = storage.getStore();
   if (!cache) return null;
   let values = scoped.get(cache);
-  if (!values) { values = new Map(); scoped.set(cache, values); }
+  if (!values) {
+    values = new Map();
+    scoped.set(cache, values);
+  }
   if (!values.has(key)) values.set(key, init());
   return values.get(key) as T;
 }
@@ -41,20 +44,27 @@ export async function cachedBatch<V>(
   ids: readonly string[],
   load: (missing: string[]) => Promise<Map<string, V>>,
 ): Promise<Map<string, V>> {
-  const known = await cachedRead(`batch:${scope}`, async () => new Map<string, Promise<V | undefined>>());
+  const known = await cachedRead(
+    `batch:${scope}`,
+    async () => new Map<string, Promise<V | undefined>>(),
+  );
   const missing = [...new Set(ids)].filter((id) => !known.has(id));
   if (missing.length > 0) {
     const batch = load(missing);
     for (const id of missing) {
       const one = batch.then((m) => m.get(id));
-      one.catch(() => { if (known.get(id) === one) known.delete(id); });
+      one.catch(() => {
+        if (known.get(id) === one) known.delete(id);
+      });
       known.set(id, one);
     }
   }
   const out = new Map<string, V>();
-  await Promise.all([...new Set(ids)].map(async (id) => {
-    const v = await known.get(id);
-    if (v !== undefined) out.set(id, v);
-  }));
+  await Promise.all(
+    [...new Set(ids)].map(async (id) => {
+      const v = await known.get(id);
+      if (v !== undefined) out.set(id, v);
+    }),
+  );
   return out;
 }

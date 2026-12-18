@@ -1,4 +1,15 @@
-import { BadRequestException, Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Put, UseGuards } from '@nestjs/common';
+import {
+  BadRequestException,
+  Body,
+  Controller,
+  Delete,
+  Get,
+  HttpCode,
+  Param,
+  ParseUUIDPipe,
+  Put,
+  UseGuards,
+} from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiProperty, ApiTags } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
 import { IsString, MaxLength, MinLength } from 'class-validator';
@@ -10,17 +21,28 @@ import { OrganizationContextGuard } from '../../common/guards/organization-conte
 import { OrgRole } from '../../common/authz/authz-policy';
 import { SandVariableOverridesService } from './costing/casting/sand/sand-variable-overrides.service';
 
-const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
+const trim = ({ value }: { value: unknown }) =>
+  typeof value === 'string' ? value.trim() : value;
 
 export class SetSandVariableOverrideDto {
-  @ApiProperty({ minLength: 1, maxLength: 100, description: 'The part\'s own value: a number for a numeric plant variable, text for an enum.' })
+  @ApiProperty({
+    minLength: 1,
+    maxLength: 100,
+    description:
+      "The part's own value: a number for a numeric plant variable, text for an enum.",
+  })
   @Transform(trim)
   @IsString()
   @MinLength(1)
   @MaxLength(100)
   value!: string;
 
-  @ApiProperty({ minLength: 3, maxLength: 500, description: 'Why this part differs from the plant value. Required, and kept in the audit trail.' })
+  @ApiProperty({
+    minLength: 3,
+    maxLength: 500,
+    description:
+      'Why this part differs from the plant value. Required, and kept in the audit trail.',
+  })
   @Transform(trim)
   @IsString()
   @MinLength(3)
@@ -40,13 +62,19 @@ export class SandVariableOverridesController {
 
   @OrgRole('viewer')
   @Get()
-  @ApiOperation({ summary: 'The part\'s own sand-casting variable values, each with the plant value, the reason, who and when.' })
+  @ApiOperation({
+    summary:
+      "The part's own sand-casting variable values, each with the plant value, the reason, who and when.",
+  })
   async list(@Param('id', ParseUUIDPipe) id: string, @AccessToken() token: string) {
     return { overrides: await this.overrides.list(id, token) };
   }
 
   @Put(':variable')
-  @ApiOperation({ summary: 'Set one plant variable for this part (with the reason). The cost is recalculated with it. Audited.' })
+  @ApiOperation({
+    summary:
+      'Set one plant variable for this part (with the reason). The cost is recalculated with it. Audited.',
+  })
   async set(
     @Param('id', ParseUUIDPipe) id: string,
     @Param('variable') variable: string,
@@ -56,12 +84,21 @@ export class SandVariableOverridesController {
     @CurrentOrganization() organizationId: string,
   ) {
     assertVariable(variable);
-    return { overrides: await this.overrides.set({ bomItemId: id, userId: user.id, organizationId, token }, variable, body.value, body.reason) };
+    return {
+      overrides: await this.overrides.set(
+        { bomItemId: id, userId: user.id, organizationId, token },
+        variable,
+        body.value,
+        body.reason,
+      ),
+    };
   }
 
   @Delete(':variable')
   @HttpCode(200)
-  @ApiOperation({ summary: 'Return one variable to the plant value for this part. Audited.' })
+  @ApiOperation({
+    summary: 'Return one variable to the plant value for this part. Audited.',
+  })
   async clear(
     @Param('id', ParseUUIDPipe) id: string,
     @Param('variable') variable: string,
@@ -70,7 +107,12 @@ export class SandVariableOverridesController {
     @CurrentOrganization() organizationId: string,
   ) {
     assertVariable(variable);
-    return { overrides: await this.overrides.clear({ bomItemId: id, userId: user.id, organizationId, token }, variable) };
+    return {
+      overrides: await this.overrides.clear(
+        { bomItemId: id, userId: user.id, organizationId, token },
+        variable,
+      ),
+    };
   }
 }
 

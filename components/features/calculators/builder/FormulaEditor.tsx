@@ -7,11 +7,7 @@ import { Button } from '@/components/ui/button';
 import { AlertCircle, CheckCircle2, Info } from '@/components/ui/icons';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from '@/components/ui/popover';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import {
   Select,
   SelectContent,
@@ -47,8 +43,8 @@ export function FormulaEditor({
   const suggestionsRef = useRef<HTMLDivElement>(null);
 
   const fieldNames = availableFields
-    .filter(f => f.name && f.name.trim() !== '')
-    .map(f => f.name);
+    .filter((f) => f.name && f.name.trim() !== '')
+    .map((f) => f.name);
   const validation = validateFormula(value, fieldNames);
   const suggestions = getAutocompleteSuggestions(value, cursorPosition, fieldNames);
 
@@ -95,7 +91,10 @@ export function FormulaEditor({
     }
   };
 
-  const insertSuggestion = (suggestion: { type: 'field' | 'function'; value: string }) => {
+  const insertSuggestion = (suggestion: {
+    type: 'field' | 'function';
+    value: string;
+  }) => {
     if (!inputRef.current) return;
 
     const before = value.substring(0, cursorPosition);
@@ -172,7 +171,12 @@ export function FormulaEditor({
           {showHelp && (
             <Popover open={showFunctionHelp} onOpenChange={setShowFunctionHelp}>
               <PopoverTrigger asChild>
-                <Button variant="ghost" size="sm" className="h-6 px-2" disabled={disabled}>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="h-6 px-2"
+                  disabled={disabled}
+                >
                   <span className="text-xs">Functions</span>
                 </Button>
               </PopoverTrigger>
@@ -186,7 +190,9 @@ export function FormulaEditor({
                   </div>
 
                   {['math', 'logical', 'statistical'].map((category) => {
-                    const funcs = FORMULA_FUNCTIONS.filter(f => f.category === category);
+                    const funcs = FORMULA_FUNCTIONS.filter(
+                      (f) => f.category === category,
+                    );
                     if (funcs.length === 0) return null;
 
                     return (
@@ -242,9 +248,12 @@ export function FormulaEditor({
             disabled={disabled}
             className={cn(
               'font-mono text-sm',
-              disabled ? "bg-secondary/20" : "bg-primary/5 border-primary/10",
-              validation.errors.length > 0 && 'border-destructive focus-visible:ring-destructive',
-              validation.isValid && value && 'border-green-500 focus-visible:ring-green-500'
+              disabled ? 'bg-secondary/20' : 'bg-primary/5 border-primary/10',
+              validation.errors.length > 0 &&
+                'border-destructive focus-visible:ring-destructive',
+              validation.isValid &&
+                value &&
+                'border-green-500 focus-visible:ring-green-500',
             )}
           />
 
@@ -260,13 +269,18 @@ export function FormulaEditor({
                   className="w-full text-left px-3 py-2 hover:bg-accent text-sm flex items-center justify-between"
                 >
                   <div className="flex items-center gap-2">
-                    <Badge variant={suggestion.type === 'field' ? 'default' : 'secondary'} className="text-xs">
+                    <Badge
+                      variant={suggestion.type === 'field' ? 'default' : 'secondary'}
+                      className="text-xs"
+                    >
                       {suggestion.type}
                     </Badge>
                     <span className="font-mono">{suggestion.value}</span>
                   </div>
                   {suggestion.description && (
-                    <span className="text-xs text-muted-foreground">{suggestion.description}</span>
+                    <span className="text-xs text-muted-foreground">
+                      {suggestion.description}
+                    </span>
                   )}
                 </button>
               ))}
@@ -306,10 +320,16 @@ export function FormulaEditor({
         </div>
 
         <p className="text-xs text-muted-foreground">
-          Use <code className="px-1 py-0.5 bg-muted rounded">{'{fieldName}'}</code> for fields,{' '}
-          <code className="px-1 py-0.5 bg-muted rounded">FUNCTION()</code> for functions.{' '}
-          Examples: <code className="px-1 py-0.5 bg-muted rounded">SUM({'{volume}'}, {'{weight}'})</code>,{' '}
-          <code className="px-1 py-0.5 bg-muted rounded">IF({'{quantity}'} {'>'} 100, {'{price}'} * 0.9, {'{price}'})</code>
+          Use <code className="px-1 py-0.5 bg-muted rounded">{'{fieldName}'}</code> for
+          fields, <code className="px-1 py-0.5 bg-muted rounded">FUNCTION()</code> for
+          functions. Examples:{' '}
+          <code className="px-1 py-0.5 bg-muted rounded">
+            SUM({'{volume}'}, {'{weight}'})
+          </code>
+          ,{' '}
+          <code className="px-1 py-0.5 bg-muted rounded">
+            IF({'{quantity}'} {'>'} 100, {'{price}'} * 0.9, {'{price}'})
+          </code>
         </p>
       </div>
 
@@ -324,8 +344,15 @@ export function FormulaEditor({
               }
             }}
           >
-            <SelectTrigger className={cn("h-9 text-xs", disabled ? "bg-secondary/20" : "bg-primary/5 border-primary/10")}>
-              <SelectValue placeholder={availableFields.length > 0 ? "+ Insert Field" : "No fields"} />
+            <SelectTrigger
+              className={cn(
+                'h-9 text-xs',
+                disabled ? 'bg-secondary/20' : 'bg-primary/5 border-primary/10',
+              )}
+            >
+              <SelectValue
+                placeholder={availableFields.length > 0 ? '+ Insert Field' : 'No fields'}
+              />
             </SelectTrigger>
             <SelectContent>
               {availableFields.length > 0 ? (
@@ -337,36 +364,54 @@ export function FormulaEditor({
                     </SelectItem>
                   ))
               ) : (
-                <SelectItem value="_none" disabled>No fields available</SelectItem>
+                <SelectItem value="_none" disabled>
+                  No fields available
+                </SelectItem>
               )}
-              {availableFields.length > 0 && availableFields.filter((field) => field.name && field.name.trim() !== '').length === 0 && (
-                <SelectItem value="_none" disabled>No fields with labels yet</SelectItem>
-              )}
+              {availableFields.length > 0 &&
+                availableFields.filter((field) => field.name && field.name.trim() !== '')
+                  .length === 0 && (
+                  <SelectItem value="_none" disabled>
+                    No fields with labels yet
+                  </SelectItem>
+                )}
             </SelectContent>
           </Select>
         </div>
 
         <Popover>
           <PopoverTrigger asChild>
-            <Button variant="outline" size="sm" className={cn("w-full justify-start text-xs", disabled ? "bg-secondary/20" : "bg-primary/5 border-primary/10")} disabled={disabled}>
+            <Button
+              variant="outline"
+              size="sm"
+              className={cn(
+                'w-full justify-start text-xs',
+                disabled ? 'bg-secondary/20' : 'bg-primary/5 border-primary/10',
+              )}
+              disabled={disabled}
+            >
               <span className="mr-2">ƒ</span> Insert Function
             </Button>
           </PopoverTrigger>
           <PopoverContent className="w-64 p-2" align="end">
             <div className="space-y-1 max-h-60 overflow-y-auto">
-              {['SUM', 'AVG', 'MIN', 'MAX', 'IF', 'ROUND', 'LN', 'LOG'].map((funcName) => {
-                const func = FORMULA_FUNCTIONS.find(f => f.name === funcName);
-                return (
-                  <button
-                    key={funcName}
-                    onClick={() => insertFunction(funcName)}
-                    className="w-full text-left px-2 py-1.5 rounded-md hover:bg-accent text-xs"
-                  >
-                    <div className="font-mono font-semibold">{func?.syntax}</div>
-                    <div className="text-muted-foreground text-[10px] mt-0.5">{func?.description}</div>
-                  </button>
-                );
-              })}
+              {['SUM', 'AVG', 'MIN', 'MAX', 'IF', 'ROUND', 'LN', 'LOG'].map(
+                (funcName) => {
+                  const func = FORMULA_FUNCTIONS.find((f) => f.name === funcName);
+                  return (
+                    <button
+                      key={funcName}
+                      onClick={() => insertFunction(funcName)}
+                      className="w-full text-left px-2 py-1.5 rounded-md hover:bg-accent text-xs"
+                    >
+                      <div className="font-mono font-semibold">{func?.syntax}</div>
+                      <div className="text-muted-foreground text-[10px] mt-0.5">
+                        {func?.description}
+                      </div>
+                    </button>
+                  );
+                },
+              )}
             </div>
           </PopoverContent>
         </Popover>
@@ -378,11 +423,15 @@ export function FormulaEditor({
             <div className="flex items-center gap-1">
               <span className="text-xs text-muted-foreground">Fields:</span>
               {validation.fields
-                .filter(fieldName => fieldName && fieldName.trim() !== '')
+                .filter((fieldName) => fieldName && fieldName.trim() !== '')
                 .map((fieldName, idx) => {
-                  const field = availableFields.find(f => f.name === fieldName);
+                  const field = availableFields.find((f) => f.name === fieldName);
                   return (
-                    <Badge key={`${fieldName}-${idx}`} variant="default" className="text-xs">
+                    <Badge
+                      key={`${fieldName}-${idx}`}
+                      variant="default"
+                      className="text-xs"
+                    >
                       {field?.label || fieldName}
                     </Badge>
                   );

@@ -1,6 +1,13 @@
 import type { GtolCategory } from '../tolerance/process-capability';
 
-export const MEASURE_KINDS = ['outside_size', 'inside_size', 'length', 'position_form', 'roundness', 'roughness'] as const;
+export const MEASURE_KINDS = [
+  'outside_size',
+  'inside_size',
+  'length',
+  'position_form',
+  'roundness',
+  'roughness',
+] as const;
 export type MeasureKind = (typeof MEASURE_KINDS)[number];
 
 export interface Instrument {
@@ -15,53 +22,110 @@ export interface Instrument {
   source: string | null;
 }
 
-export interface GaugeRule { recommended: number; review: number; basis: { recommended: string; review: string } }
+export interface GaugeRule {
+  recommended: number;
+  review: number;
+  basis: { recommended: string; review: string };
+}
 
 const num = (value: unknown): number | null => {
   if (value === null || value === undefined || value === '') return null;
   const n = Number(value);
   return Number.isFinite(n) ? n : null;
 };
-const isKind = (value: unknown): value is MeasureKind => (MEASURE_KINDS as readonly unknown[]).includes(value);
+const isKind = (value: unknown): value is MeasureKind =>
+  (MEASURE_KINDS as readonly unknown[]).includes(value);
 const text = (value: unknown): string => (typeof value === 'string' ? value : '');
 
 export interface InstrumentRow {
-  Instrument?: unknown; Measures?: unknown; 'Accuracy A (um)'?: unknown; 'Accuracy B (um/mm)'?: unknown; 'From (mm)'?: unknown; 'Up To (mm)'?: unknown;
-  Rank?: unknown; Basis?: unknown; Source?: unknown;
+  Instrument?: unknown;
+  Measures?: unknown;
+  'Accuracy A (um)'?: unknown;
+  'Accuracy B (um/mm)'?: unknown;
+  'From (mm)'?: unknown;
+  'Up To (mm)'?: unknown;
+  Rank?: unknown;
+  Basis?: unknown;
+  Source?: unknown;
 }
-export interface GaugeRuleRow { Verdict?: unknown; 'Tolerance To Accuracy'?: unknown; Basis?: unknown; Source?: unknown }
+export interface GaugeRuleRow {
+  Verdict?: unknown;
+  'Tolerance To Accuracy'?: unknown;
+  Basis?: unknown;
+  Source?: unknown;
+}
 
-export function resolveInstruments(rows: readonly InstrumentRow[] | null | undefined): Instrument[] {
+export function resolveInstruments(
+  rows: readonly InstrumentRow[] | null | undefined,
+): Instrument[] {
   return (rows ?? []).flatMap((row) => {
     const name = text(row.Instrument).trim();
     const a = num(row['Accuracy A (um)']);
     const measures = Array.isArray(row.Measures) ? row.Measures.filter(isKind) : [];
     if (name === '' || a === null || a <= 0 || measures.length === 0) return [];
-    return [{
-      name, measures, accuracyAUm: a, accuracyBUmPerMm: num(row['Accuracy B (um/mm)']) ?? 0, fromMm: num(row['From (mm)']), upToMm: num(row['Up To (mm)']),
-      rank: num(row.Rank) ?? 99, basis: text(row.Basis), source: typeof row.Source === 'string' ? row.Source : null,
-    }];
+    return [
+      {
+        name,
+        measures,
+        accuracyAUm: a,
+        accuracyBUmPerMm: num(row['Accuracy B (um/mm)']) ?? 0,
+        fromMm: num(row['From (mm)']),
+        upToMm: num(row['Up To (mm)']),
+        rank: num(row.Rank) ?? 99,
+        basis: text(row.Basis),
+        source: typeof row.Source === 'string' ? row.Source : null,
+      },
+    ];
   });
 }
 
-export function resolveGaugeRule(rows: readonly GaugeRuleRow[] | null | undefined): GaugeRule | null {
+export function resolveGaugeRule(
+  rows: readonly GaugeRuleRow[] | null | undefined,
+): GaugeRule | null {
   const of = (verdict: string) => (rows ?? []).find((row) => row.Verdict === verdict);
   const [recommended, review] = [of('recommended'), of('review')];
-  const [high, low] = [num(recommended?.['Tolerance To Accuracy']), num(review?.['Tolerance To Accuracy'])];
+  const [high, low] = [
+    num(recommended?.['Tolerance To Accuracy']),
+    num(review?.['Tolerance To Accuracy']),
+  ];
   if (high === null || low === null || high <= 0 || low <= 0 || low > high) return null;
-  return { recommended: high, review: low, basis: { recommended: text(recommended?.Basis), review: text(review?.Basis) } };
+  return {
+    recommended: high,
+    review: low,
+    basis: { recommended: text(recommended?.Basis), review: text(review?.Basis) },
+  };
 }
 
-const INSIDE_FEATURES: ReadonlySet<string> = new Set(['SimpleHole', 'MultiStepHole', 'PocketV2', 'Slot', 'Keyway', 'Cutout']);
+const INSIDE_FEATURES: ReadonlySet<string> = new Set([
+  'SimpleHole',
+  'MultiStepHole',
+  'PocketV2',
+  'Slot',
+  'Keyway',
+  'Cutout',
+]);
 
-export function measureKindOf(category: GtolCategory, featureType: string): MeasureKind | null {
+export function measureKindOf(
+  category: GtolCategory,
+  featureType: string,
+): MeasureKind | null {
   switch (category) {
-    case 'diamTolerance': return INSIDE_FEATURES.has(featureType) ? 'inside_size' : 'outside_size';
-    case 'tolerance': return 'length';
-    case 'roughness': case 'roughnessRz': return 'roughness';
-    case 'circularity': case 'cylindricity': case 'runout': case 'totalRunout': return 'roundness';
-    case 'bendAngleTolerance': return null;
-    default: return 'position_form';
+    case 'diamTolerance':
+      return INSIDE_FEATURES.has(featureType) ? 'inside_size' : 'outside_size';
+    case 'tolerance':
+      return 'length';
+    case 'roughness':
+    case 'roughnessRz':
+      return 'roughness';
+    case 'circularity':
+    case 'cylindricity':
+    case 'runout':
+    case 'totalRunout':
+      return 'roundness';
+    case 'bendAngleTolerance':
+      return null;
+    default:
+      return 'position_form';
   }
 }
 
@@ -85,34 +149,87 @@ export interface GaugeChoice {
   source: string | null;
 }
 
-const round = (value: number, digits: number) => Math.round(value * 10 ** digits) / 10 ** digits;
+const round = (value: number, digits: number) =>
+  Math.round(value * 10 ** digits) / 10 ** digits;
 const um = (value: number) => `${String(round(value, value < 1 ? 2 : 1))} um`;
 
-export const accuracyAt = (instrument: Instrument, sizeMm: number | null): number => instrument.accuracyAUm + instrument.accuracyBUmPerMm * (sizeMm ?? 0);
+export const accuracyAt = (instrument: Instrument, sizeMm: number | null): number =>
+  instrument.accuracyAUm + instrument.accuracyBUmPerMm * (sizeMm ?? 0);
 
-export function selectGauge(instruments: readonly Instrument[], rule: GaugeRule, need: { kind: MeasureKind | null; toleranceUm: number; sizeMm: number | null }): GaugeChoice {
-  const none = (reason: string): GaugeChoice => ({ verdict: 'not_covered', instrument: null, accuracyUm: null, ratio: null, reason, basis: null, source: null });
-  if (need.kind === null) return none('No instrument on file measures this kind of requirement.');
-  if (!(need.toleranceUm > 0)) return none('The requirement has no value to hold an instrument against.');
+export function selectGauge(
+  instruments: readonly Instrument[],
+  rule: GaugeRule,
+  need: { kind: MeasureKind | null; toleranceUm: number; sizeMm: number | null },
+): GaugeChoice {
+  const none = (reason: string): GaugeChoice => ({
+    verdict: 'not_covered',
+    instrument: null,
+    accuracyUm: null,
+    ratio: null,
+    reason,
+    basis: null,
+    source: null,
+  });
+  if (need.kind === null)
+    return none('No instrument on file measures this kind of requirement.');
+  if (!(need.toleranceUm > 0))
+    return none('The requirement has no value to hold an instrument against.');
   const size = need.sizeMm;
-  const takes = (i: Instrument) => size === null || ((i.fromMm === null || size >= i.fromMm) && (i.upToMm === null || size <= i.upToMm));
+  const takes = (i: Instrument) =>
+    size === null ||
+    ((i.fromMm === null || size >= i.fromMm) && (i.upToMm === null || size <= i.upToMm));
   const kind = need.kind;
-  const candidates = instruments.filter((i) => i.measures.includes(kind) && takes(i))
-    .map((i) => { const accuracyUm = accuracyAt(i, size); return { i, accuracyUm, ratio: need.toleranceUm / accuracyUm }; });
+  const candidates = instruments
+    .filter((i) => i.measures.includes(kind) && takes(i))
+    .map((i) => {
+      const accuracyUm = accuracyAt(i, size);
+      return { i, accuracyUm, ratio: need.toleranceUm / accuracyUm };
+    });
   if (candidates.length === 0) {
-    return none(size === null ? 'No instrument on file measures this kind of requirement.' : `No instrument on file measures this at a size of ${String(round(size, 2))} mm.`);
+    return none(
+      size === null
+        ? 'No instrument on file measures this kind of requirement.'
+        : `No instrument on file measures this at a size of ${String(round(size, 2))} mm.`,
+    );
   }
-  const simplest = (list: typeof candidates) => [...list].sort((a, b) => a.i.rank - b.i.rank || a.accuracyUm - b.accuracyUm).at(0);
-  const said = (c: (typeof candidates)[number]) => `${c.i.name} is accurate to ${um(c.accuracyUm)}${size === null && c.i.accuracyBUmPerMm > 0 ? ' (the feature has no size on file: its fixed part alone)' : ''}, the tolerance is ${um(need.toleranceUm)}: ${String(round(c.ratio, 1))} to 1`;
-  const chosen = (c: (typeof candidates)[number], verdict: GaugeVerdict, reason: string): GaugeChoice =>
-    ({ verdict, instrument: c.i.name, accuracyUm: round(c.accuracyUm, 3), ratio: round(c.ratio, 1), reason, basis: c.i.basis, source: c.i.source });
+  const simplest = (list: typeof candidates) =>
+    [...list].sort((a, b) => a.i.rank - b.i.rank || a.accuracyUm - b.accuracyUm).at(0);
+  const said = (c: (typeof candidates)[number]) =>
+    `${c.i.name} is accurate to ${um(c.accuracyUm)}${size === null && c.i.accuracyBUmPerMm > 0 ? ' (the feature has no size on file: its fixed part alone)' : ''}, the tolerance is ${um(need.toleranceUm)}: ${String(round(c.ratio, 1))} to 1`;
+  const chosen = (
+    c: (typeof candidates)[number],
+    verdict: GaugeVerdict,
+    reason: string,
+  ): GaugeChoice => ({
+    verdict,
+    instrument: c.i.name,
+    accuracyUm: round(c.accuracyUm, 3),
+    ratio: round(c.ratio, 1),
+    reason,
+    basis: c.i.basis,
+    source: c.i.source,
+  });
 
   const fine = simplest(candidates.filter((c) => c.ratio >= rule.recommended));
-  if (fine) return chosen(fine, 'recommended', `${said(fine)}. The rule asks ${String(rule.recommended)} to 1.`);
+  if (fine)
+    return chosen(
+      fine,
+      'recommended',
+      `${said(fine)}. The rule asks ${String(rule.recommended)} to 1.`,
+    );
   const usable = simplest(candidates.filter((c) => c.ratio >= rule.review));
-  if (usable) return chosen(usable, 'review', `${said(usable)}. That is under the ${String(rule.recommended)} to 1 the rule asks and at least ${String(rule.review)} to 1: prove the gauge with a repeatability and reproducibility study before relying on it.`);
+  if (usable)
+    return chosen(
+      usable,
+      'review',
+      `${said(usable)}. That is under the ${String(rule.recommended)} to 1 the rule asks and at least ${String(rule.review)} to 1: prove the gauge with a repeatability and reproducibility study before relying on it.`,
+    );
   const finest = [...candidates].sort((a, b) => a.accuracyUm - b.accuracyUm).at(0);
   return finest
-    ? chosen(finest, 'none', `No instrument on file is fine enough. The finest, ${said(finest)}, under the ${String(rule.review)} to 1 a gauge must reach. This tolerance needs an instrument that is not in the catalogue.`)
+    ? chosen(
+        finest,
+        'none',
+        `No instrument on file is fine enough. The finest, ${said(finest)}, under the ${String(rule.review)} to 1 a gauge must reach. This tolerance needs an instrument that is not in the catalogue.`,
+      )
     : none('No instrument on file measures this kind of requirement.');
 }

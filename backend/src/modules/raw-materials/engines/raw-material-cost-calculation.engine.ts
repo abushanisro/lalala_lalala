@@ -63,20 +63,17 @@ export class RawMaterialCostCalculationEngine {
       normalized.grossUsage,
       normalized.netUsage,
       normalized.unitCost,
-      normalized.reclaimRate
+      normalized.reclaimRate,
     );
 
     const scrapAdjusted = { scrapAdjustment: 0, subtotal: materialCosts.netMaterialCost };
 
-    const withOverhead = this.applyOverhead(
-      scrapAdjusted.subtotal,
-      normalized.overhead
-    );
+    const withOverhead = this.applyOverhead(scrapAdjusted.subtotal, normalized.overhead);
 
     const perUnit = this.calculatePerUnitCosts(
       withOverhead.totalCost,
       normalized.netUsage,
-      normalized.grossUsage
+      normalized.grossUsage,
     );
 
     const metrics = this.calculateEfficiencyMetrics(
@@ -85,7 +82,7 @@ export class RawMaterialCostCalculationEngine {
       materialCosts.grossMaterialCost,
       materialCosts.reclaimValue,
       withOverhead.overheadCost,
-      withOverhead.totalCost
+      withOverhead.totalCost,
     );
 
     return this.buildResult(
@@ -94,30 +91,50 @@ export class RawMaterialCostCalculationEngine {
       scrapAdjusted,
       withOverhead,
       perUnit,
-      metrics
+      metrics,
     );
   }
 
   private validateInput(input: RawMaterialCostInput): void {
     const validation = RAW_MATERIAL_COST_CONSTANTS.VALIDATION;
 
-    if (input.unitCost < validation.UNIT_COST.MIN || input.unitCost > validation.UNIT_COST.MAX) {
-      throw new Error(`Unit Cost must be between ₹${validation.UNIT_COST.MIN} and ₹${validation.UNIT_COST.MAX}`);
+    if (
+      input.unitCost < validation.UNIT_COST.MIN ||
+      input.unitCost > validation.UNIT_COST.MAX
+    ) {
+      throw new Error(
+        `Unit Cost must be between ₹${validation.UNIT_COST.MIN} and ₹${validation.UNIT_COST.MAX}`,
+      );
     }
 
-    if (input.grossUsage < validation.USAGE.MIN || input.grossUsage > validation.USAGE.MAX) {
-      throw new Error(`Gross Usage must be between ${validation.USAGE.MIN} and ${validation.USAGE.MAX}`);
+    if (
+      input.grossUsage < validation.USAGE.MIN ||
+      input.grossUsage > validation.USAGE.MAX
+    ) {
+      throw new Error(
+        `Gross Usage must be between ${validation.USAGE.MIN} and ${validation.USAGE.MAX}`,
+      );
     }
 
     if (input.scrap < validation.SCRAP.MIN || input.scrap > validation.SCRAP.MAX) {
-      throw new Error(`Scrap % must be between ${validation.SCRAP.MIN} and ${validation.SCRAP.MAX}`);
+      throw new Error(
+        `Scrap % must be between ${validation.SCRAP.MIN} and ${validation.SCRAP.MAX}`,
+      );
     }
 
-    if (input.overhead < validation.OVERHEAD.MIN || input.overhead > validation.OVERHEAD.MAX) {
-      throw new Error(`Overhead % must be between ${validation.OVERHEAD.MIN} and ${validation.OVERHEAD.MAX}`);
+    if (
+      input.overhead < validation.OVERHEAD.MIN ||
+      input.overhead > validation.OVERHEAD.MAX
+    ) {
+      throw new Error(
+        `Overhead % must be between ${validation.OVERHEAD.MIN} and ${validation.OVERHEAD.MAX}`,
+      );
     }
 
-    if (input.reclaimRate !== undefined && (input.reclaimRate < 0 || input.reclaimRate > input.unitCost)) {
+    if (
+      input.reclaimRate !== undefined &&
+      (input.reclaimRate < 0 || input.reclaimRate > input.unitCost)
+    ) {
       throw new Error('Reclaim Rate must be between ₹0 and Unit Cost');
     }
   }
@@ -144,7 +161,7 @@ export class RawMaterialCostCalculationEngine {
     grossUsage: number,
     netUsage: number,
     unitCost: number,
-    reclaimRate: number
+    reclaimRate: number,
   ) {
     const grossMaterialCost = grossUsage * unitCost;
 
@@ -162,10 +179,7 @@ export class RawMaterialCostCalculationEngine {
     };
   }
 
-  private applyScrapAdjustment(
-    netMaterialCost: number,
-    scrapPercentage: number
-  ) {
+  private applyScrapAdjustment(netMaterialCost: number, scrapPercentage: number) {
     const scrapAdjustment = netMaterialCost * (scrapPercentage / 100);
     const subtotal = netMaterialCost + scrapAdjustment;
 
@@ -175,10 +189,7 @@ export class RawMaterialCostCalculationEngine {
     };
   }
 
-  private applyOverhead(
-    subtotal: number,
-    overheadPercentage: number
-  ) {
+  private applyOverhead(subtotal: number, overheadPercentage: number) {
     const overheadCost = subtotal * (overheadPercentage / 100);
     const totalCost = subtotal + overheadCost;
 
@@ -188,11 +199,7 @@ export class RawMaterialCostCalculationEngine {
     };
   }
 
-  private calculatePerUnitCosts(
-    totalCost: number,
-    netUsage: number,
-    grossUsage: number
-  ) {
+  private calculatePerUnitCosts(totalCost: number, netUsage: number, grossUsage: number) {
     const totalCostPerUnit = grossUsage > 0 ? totalCost / grossUsage : 0;
 
     const effectiveCostPerUnit = netUsage > 0 ? totalCost / netUsage : 0;
@@ -209,22 +216,34 @@ export class RawMaterialCostCalculationEngine {
     grossMaterialCost: number,
     reclaimValue: number,
     overheadCost: number,
-    totalCost: number
+    totalCost: number,
   ) {
     const materialUtilizationRate = grossUsage > 0 ? (netUsage / grossUsage) * 100 : 0;
 
     const scrapRate = grossUsage > 0 ? ((grossUsage - netUsage) / grossUsage) * 100 : 0;
 
-    const materialCostPercentage = totalCost > 0 ? (grossMaterialCost / totalCost) * 100 : 0;
-    const reclaimPercentage = grossMaterialCost > 0 ? (reclaimValue / grossMaterialCost) * 100 : 0;
-    const overheadPercentage_ofTotal = totalCost > 0 ? (overheadCost / totalCost) * 100 : 0;
+    const materialCostPercentage =
+      totalCost > 0 ? (grossMaterialCost / totalCost) * 100 : 0;
+    const reclaimPercentage =
+      grossMaterialCost > 0 ? (reclaimValue / grossMaterialCost) * 100 : 0;
+    const overheadPercentage_ofTotal =
+      totalCost > 0 ? (overheadCost / totalCost) * 100 : 0;
 
     return {
-      materialUtilizationRate: this.round(materialUtilizationRate, this.precision.PERCENTAGE),
+      materialUtilizationRate: this.round(
+        materialUtilizationRate,
+        this.precision.PERCENTAGE,
+      ),
       scrapRate: this.round(scrapRate, this.precision.PERCENTAGE),
-      materialCostPercentage: this.round(materialCostPercentage, this.precision.PERCENTAGE),
+      materialCostPercentage: this.round(
+        materialCostPercentage,
+        this.precision.PERCENTAGE,
+      ),
       reclaimPercentage: this.round(reclaimPercentage, this.precision.PERCENTAGE),
-      overheadPercentage_ofTotal: this.round(overheadPercentage_ofTotal, this.precision.PERCENTAGE),
+      overheadPercentage_ofTotal: this.round(
+        overheadPercentage_ofTotal,
+        this.precision.PERCENTAGE,
+      ),
     };
   }
 
@@ -234,7 +253,7 @@ export class RawMaterialCostCalculationEngine {
     scrapAdjusted: ReturnType<typeof this.applyScrapAdjustment>,
     withOverhead: ReturnType<typeof this.applyOverhead>,
     perUnit: ReturnType<typeof this.calculatePerUnitCosts>,
-    metrics: ReturnType<typeof this.calculateEfficiencyMetrics>
+    metrics: ReturnType<typeof this.calculateEfficiencyMetrics>,
   ): RawMaterialCostResult {
     return {
       materialName: normalized.materialName,

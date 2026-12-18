@@ -34,7 +34,11 @@ export const projectTeamApi = {
     return apiClient.post<TeamMember>(`/projects/${projectId}/team`, data);
   },
 
-  update: async (projectId: string, memberId: string, data: UpdateTeamMemberData): Promise<TeamMember> => {
+  update: async (
+    projectId: string,
+    memberId: string,
+    data: UpdateTeamMemberData,
+  ): Promise<TeamMember> => {
     return apiClient.put<TeamMember>(`/projects/${projectId}/team/${memberId}`, data);
   },
 

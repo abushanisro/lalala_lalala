@@ -3,8 +3,13 @@ import { Logger } from '@nestjs/common';
 export type BreakerState = 'closed' | 'open' | 'half_open';
 
 export class CircuitOpenError extends Error {
-  constructor(readonly service: string, readonly retryInMs: number) {
-    super(`${service} is unavailable (circuit open after repeated failures); retrying in ${Math.ceil(retryInMs / 1000)} s`);
+  constructor(
+    readonly service: string,
+    readonly retryInMs: number,
+  ) {
+    super(
+      `${service} is unavailable (circuit open after repeated failures); retrying in ${Math.ceil(retryInMs / 1000)} s`,
+    );
     this.name = 'CircuitOpenError';
   }
 }
@@ -30,22 +35,42 @@ export class CircuitBreaker {
   private readonly now: () => number;
   private readonly logger = new Logger(`CircuitBreaker:${this.service}`);
 
-  constructor(readonly service: string, private readonly options: BreakerOptions) {
+  constructor(
+    readonly service: string,
+    private readonly options: BreakerOptions,
+  ) {
     this.now = options.now ?? Date.now;
   }
 
   snapshot(): BreakerSnapshot {
-    return { service: this.service, state: this.currentState(), consecutiveFailures: this.failures, openedAt: this.openedAt };
+    return {
+      service: this.service,
+      state: this.currentState(),
+      consecutiveFailures: this.failures,
+      openedAt: this.openedAt,
+    };
   }
 
   private currentState(): BreakerState {
-    if (this.state === 'open' && this.openedAt !== null && this.now() - this.openedAt >= this.options.openMs) return 'half_open';
+    if (
+      this.state === 'open' &&
+      this.openedAt !== null &&
+      this.now() - this.openedAt >= this.options.openMs
+    )
+      return 'half_open';
     return this.state;
   }
 
-  async exec<T>(work: () => Promise<T>, isFailure: (error: unknown) => boolean = () => true): Promise<T> {
+  async exec<T>(
+    work: () => Promise<T>,
+    isFailure: (error: unknown) => boolean = () => true,
+  ): Promise<T> {
     const state = this.currentState();
-    if (state === 'open') throw new CircuitOpenError(this.service, this.options.openMs - (this.now() - (this.openedAt ?? this.now())));
+    if (state === 'open')
+      throw new CircuitOpenError(
+        this.service,
+        this.options.openMs - (this.now() - (this.openedAt ?? this.now())),
+      );
     if (state === 'half_open') {
       if (this.trialInFlight) throw new CircuitOpenError(this.service, 0);
       this.trialInFlight = true;
@@ -64,7 +89,8 @@ export class CircuitBreaker {
   }
 
   private onSuccess(): void {
-    if (this.state !== 'closed') this.logger.log(`${this.service} answered again; circuit closed`);
+    if (this.state !== 'closed')
+      this.logger.log(`${this.service} answered again; circuit closed`);
     this.state = 'closed';
     this.failures = 0;
     this.openedAt = null;
@@ -74,7 +100,10 @@ export class CircuitBreaker {
     this.failures += 1;
     const wasHalfOpen = this.currentState() === 'half_open';
     if (wasHalfOpen || this.failures >= this.options.failureThreshold) {
-      if (this.state !== 'open' || wasHalfOpen) this.logger.warn(`${this.service} failed ${this.failures} time(s) in a row; circuit open for ${this.options.openMs} ms`);
+      if (this.state !== 'open' || wasHalfOpen)
+        this.logger.warn(
+          `${this.service} failed ${this.failures} time(s) in a row; circuit open for ${this.options.openMs} ms`,
+        );
       this.state = 'open';
       this.openedAt = this.now();
     }
@@ -92,17 +121,20 @@ function envInt(name: string, fallback: number): number {
 export function breakerFor(service: string): CircuitBreaker {
   let breaker = breakers.get(service);
   if (!breaker) {
-    breaker = new CircuitBreaker(service, { failureThreshold: envInt('ENGINE_BREAKER_FAILURES', 5), openMs: envInt('ENGINE_BREAKER_OPEN_MS', 30_000) });
+    breaker = new CircuitBreaker(service, {
+      failureThreshold: envInt('ENGINE_BREAKER_FAILURES', 5),
+      openMs: envInt('ENGINE_BREAKER_OPEN_MS', 30_000),
+    });
     breakers.set(service, breaker);
   }
   return breaker;
 }
 
-
 export function isServiceUnavailable(error: unknown): boolean {
   if (error instanceof CircuitOpenError) return false;
   const status = (error as { response?: { status?: number } } | null)?.response?.status;
-  if (typeof status === 'number') return status === 502 || status === 503 || status === 504;
+  if (typeof status === 'number')
+    return status === 502 || status === 503 || status === 504;
   return true;
 }
 

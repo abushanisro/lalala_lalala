@@ -25,7 +25,11 @@ export function useCadUpload(uploadId: string | null) {
     enabled: !!uploadId,
     refetchInterval: (query) => {
       const data: CadUpload | undefined = query.state.data;
-      const wait = pollDelay(POLL_MS, query.state.status === 'error', query.state.errorUpdateCount);
+      const wait = pollDelay(
+        POLL_MS,
+        query.state.status === 'error',
+        query.state.errorUpdateCount,
+      );
       if (data) return isInFlight(data.status) ? wait : false;
       const error = query.state.error;
       return error instanceof ApiError && error.status === 404 ? false : wait;

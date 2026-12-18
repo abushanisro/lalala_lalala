@@ -17,13 +17,17 @@ export const POURS_AS: Readonly<Record<string, string>> = {
 
 const KG_PER_LB = 0.45359237;
 
-export function copperAlloyPouringCoefficient(materialType: string, pounds: number): { value: number; source: string } | null {
+export function copperAlloyPouringCoefficient(
+  materialType: string,
+  pounds: number,
+): { value: number; source: string } | null {
   const k = COPPER_ALLOY_POURING_K[materialType];
   if (k == null || !(pounds > 0)) return null;
   const value = (k * Math.cbrt(pounds * KG_PER_LB)) / Math.sqrt(pounds);
   return {
     value,
-    source: `${materialType} pours by the copper-alloy rule t = ${k} x cbrt(W kg) (Rao, Manufacturing Technology, gating design): `
-      + `${value.toFixed(4)} x sqrt(${pounds.toFixed(1)} lb) gives it at the weight poured (tblPouringCoefficients lists no copper alloy)`,
+    source:
+      `${materialType} pours by the copper-alloy rule t = ${k} x cbrt(W kg) (Rao, Manufacturing Technology, gating design): ` +
+      `${value.toFixed(4)} x sqrt(${pounds.toFixed(1)} lb) gives it at the weight poured (tblPouringCoefficients lists no copper alloy)`,
   };
 }

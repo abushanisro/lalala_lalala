@@ -1,8 +1,13 @@
 import { describe, it, expect } from 'vitest';
-import { adaptMappingsToProcessCatalogTree, ProcessCatalogValidationError } from '@/lib/processCatalog/process-catalog-tree';
+import {
+  adaptMappingsToProcessCatalogTree,
+  ProcessCatalogValidationError,
+} from '@/lib/processCatalog/process-catalog-tree';
 import type { ProcessCalculatorMapping } from '@/lib/api/hooks/useProcessCalculatorMappings';
 
-function mapping(overrides: Partial<ProcessCalculatorMapping> = {}): ProcessCalculatorMapping {
+function mapping(
+  overrides: Partial<ProcessCalculatorMapping> = {},
+): ProcessCalculatorMapping {
   return {
     id: 'map-1',
     processGroup: 'Sheet Metal',
@@ -21,9 +26,16 @@ describe('adaptMappingsToProcessCatalogTree', () => {
   it('builds a real 3-level Group -> Route -> Operation tree from the flat mappings list', () => {
     const tree = adaptMappingsToProcessCatalogTree([mapping()]);
     expect(tree).toHaveLength(1);
-    expect(tree[0]).toMatchObject({ id: 'Sheet Metal', label: 'Sheet Metal', level: 'group' });
+    expect(tree[0]).toMatchObject({
+      id: 'Sheet Metal',
+      label: 'Sheet Metal',
+      level: 'group',
+    });
     expect(tree[0]!.children).toHaveLength(1);
-    expect(tree[0]!.children[0]).toMatchObject({ id: 'Sheet Metal::Bending/Floating /Forming', level: 'route' });
+    expect(tree[0]!.children[0]).toMatchObject({
+      id: 'Sheet Metal::Bending/Floating /Forming',
+      level: 'route',
+    });
     expect(tree[0]!.children[0]!.children).toHaveLength(1);
     expect(tree[0]!.children[0]!.children[0]).toMatchObject({
       id: 'Sheet Metal::Bending/Floating /Forming::Bend Brake',
@@ -37,12 +49,24 @@ describe('adaptMappingsToProcessCatalogTree', () => {
   it('groups multiple real operations under the same route, and multiple routes under the same group', () => {
     const tree = adaptMappingsToProcessCatalogTree([
       mapping({ id: 'm1', operation: 'Bend Brake', machineClass: 'press_brake' }),
-      mapping({ id: 'm2', operation: 'Deburr', machineClass: 'deburring', processRoute: 'Finishing' }),
-      mapping({ id: 'm3', operation: 'Laser Cut', machineClass: 'fiber_laser', processRoute: 'Laser Cutting' }),
+      mapping({
+        id: 'm2',
+        operation: 'Deburr',
+        machineClass: 'deburring',
+        processRoute: 'Finishing',
+      }),
+      mapping({
+        id: 'm3',
+        operation: 'Laser Cut',
+        machineClass: 'fiber_laser',
+        processRoute: 'Laser Cutting',
+      }),
     ]);
     expect(tree).toHaveLength(1);
     const routeLabels = tree[0]!.children.map((r) => r.label).sort();
-    expect(routeLabels).toEqual(['Bending/Floating /Forming', 'Finishing', 'Laser Cutting'].sort());
+    expect(routeLabels).toEqual(
+      ['Bending/Floating /Forming', 'Finishing', 'Laser Cutting'].sort(),
+    );
   });
 
   it('excludes inactive mappings — never shown as a pickable operation', () => {
@@ -57,7 +81,13 @@ describe('adaptMappingsToProcessCatalogTree', () => {
   it('a route/group whose only mapping is inactive is omitted entirely, not shown as an empty dead end', () => {
     const tree = adaptMappingsToProcessCatalogTree([
       mapping({ id: 'm1', operation: 'Bend Brake', isActive: true }),
-      mapping({ id: 'm2', operation: 'Old Op', isActive: false, processRoute: 'Retired Route', processGroup: 'Retired Group' }),
+      mapping({
+        id: 'm2',
+        operation: 'Old Op',
+        isActive: false,
+        processRoute: 'Retired Route',
+        processGroup: 'Retired Group',
+      }),
     ]);
     expect(tree).toHaveLength(1);
     expect(tree[0]!.label).toBe('Sheet Metal');
@@ -74,22 +104,48 @@ describe('adaptMappingsToProcessCatalogTree', () => {
 
   it("never offers another group's route, or another route's operation, under this one", () => {
     const tree = adaptMappingsToProcessCatalogTree([
-      mapping({ id: 'm1', processGroup: 'Sheet Metal', processRoute: 'Laser Cutting', operation: 'Laser Cut' }),
-      mapping({ id: 'm2', processGroup: 'Machining', processRoute: 'Drilling', operation: 'Tapping' }),
-      mapping({ id: 'm3', processGroup: 'Sheet Metal', processRoute: 'Finishing', operation: 'Deslag' }),
+      mapping({
+        id: 'm1',
+        processGroup: 'Sheet Metal',
+        processRoute: 'Laser Cutting',
+        operation: 'Laser Cut',
+      }),
+      mapping({
+        id: 'm2',
+        processGroup: 'Machining',
+        processRoute: 'Drilling',
+        operation: 'Tapping',
+      }),
+      mapping({
+        id: 'm3',
+        processGroup: 'Sheet Metal',
+        processRoute: 'Finishing',
+        operation: 'Deslag',
+      }),
     ]);
 
     const sheetMetal = tree.find((g) => g.label === 'Sheet Metal')!;
     const machining = tree.find((g) => g.label === 'Machining')!;
 
-    expect(sheetMetal.children.map((r) => r.label).sort()).toEqual(['Finishing', 'Laser Cutting']);
+    expect(sheetMetal.children.map((r) => r.label).sort()).toEqual([
+      'Finishing',
+      'Laser Cutting',
+    ]);
     expect(machining.children.map((r) => r.label)).toEqual(['Drilling']);
 
     for (const route of sheetMetal.children) {
       expect(route.children.map((o) => o.label)).not.toContain('Tapping');
     }
-    expect(sheetMetal.children.find((r) => r.label === 'Laser Cutting')!.children.map((o) => o.label)).toEqual(['Laser Cut']);
-    expect(sheetMetal.children.find((r) => r.label === 'Finishing')!.children.map((o) => o.label)).toEqual(['Deslag']);
+    expect(
+      sheetMetal.children
+        .find((r) => r.label === 'Laser Cutting')!
+        .children.map((o) => o.label),
+    ).toEqual(['Laser Cut']);
+    expect(
+      sheetMetal.children
+        .find((r) => r.label === 'Finishing')!
+        .children.map((o) => o.label),
+    ).toEqual(['Deslag']);
   });
 
   describe('includeInactive (authoring surfaces)', () => {
@@ -109,13 +165,21 @@ describe('adaptMappingsToProcessCatalogTree', () => {
       );
       expect(tree.map((g) => g.label).sort()).toEqual(['Machining', 'Sheet Metal']);
       const machining = tree.find((g) => g.label === 'Machining')!;
-      expect(machining.children[0]!.children[0]).toMatchObject({ label: 'Tapping', isActive: false });
+      expect(machining.children[0]!.children[0]).toMatchObject({
+        label: 'Tapping',
+        isActive: false,
+      });
     });
 
     it('still scopes each level — an inactive row does not leak across groups either', () => {
       const tree = adaptMappingsToProcessCatalogTree(
         [
-          mapping({ id: 'm1', processGroup: 'Sheet Metal', processRoute: 'Finishing', operation: 'Deburr' }),
+          mapping({
+            id: 'm1',
+            processGroup: 'Sheet Metal',
+            processRoute: 'Finishing',
+            operation: 'Deburr',
+          }),
           mapping({
             id: 'm2',
             processGroup: 'Machining',
@@ -147,7 +211,11 @@ describe('adaptMappingsToProcessCatalogTree', () => {
   });
 
   it('rejects a malformed mapping (missing processGroup) loudly instead of silently producing a broken tree', () => {
-    const malformed = [{ ...mapping(), processGroup: undefined }] as unknown as ProcessCalculatorMapping[];
-    expect(() => adaptMappingsToProcessCatalogTree(malformed)).toThrow(ProcessCatalogValidationError);
+    const malformed = [
+      { ...mapping(), processGroup: undefined },
+    ] as unknown as ProcessCalculatorMapping[];
+    expect(() => adaptMappingsToProcessCatalogTree(malformed)).toThrow(
+      ProcessCatalogValidationError,
+    );
   });
 });

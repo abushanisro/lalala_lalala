@@ -2,7 +2,6 @@ import { MHR_CALCULATION_CONSTANTS } from '../constants/mhr-calculation.constant
 import { CreateMHRDto, UpdateMHRDto } from '../dto/mhr.dto';
 import { MHRCalculationResult } from '../dto/mhr-response.dto';
 
-
 export class MHRCalculationEngine {
   private readonly precision = MHR_CALCULATION_CONSTANTS.PRECISION;
   private readonly defaults = MHR_CALCULATION_CONSTANTS.DEFAULTS;
@@ -12,23 +11,42 @@ export class MHRCalculationEngine {
 
     const capital = this.calculateCapitalInvestment(dto);
 
-    const annualCosts = this.calculateAnnualCosts(dto, capital, hours.effectiveHoursPerYear);
+    const annualCosts = this.calculateAnnualCosts(
+      dto,
+      capital,
+      hours.effectiveHoursPerYear,
+    );
 
-    const hourlyCosts = this.calculateHourlyCosts(annualCosts, hours.effectiveHoursPerYear);
+    const hourlyCosts = this.calculateHourlyCosts(
+      annualCosts,
+      hours.effectiveHoursPerYear,
+    );
 
     const costCategories = this.calculateCostCategories(hourlyCosts);
 
-    const finalMHR = this.calculateFinalMHR(dto, costCategories.totalOperatingCostPerHour);
+    const finalMHR = this.calculateFinalMHR(
+      dto,
+      costCategories.totalOperatingCostPerHour,
+    );
 
-    return this.buildCalculationResult(hours, capital, annualCosts, hourlyCosts, costCategories, finalMHR);
+    return this.buildCalculationResult(
+      hours,
+      capital,
+      annualCosts,
+      hourlyCosts,
+      costCategories,
+      finalMHR,
+    );
   }
 
   private calculateWorkingHours(dto: CreateMHRDto | UpdateMHRDto) {
     const shiftsPerDay = dto.shiftsPerDay ?? this.defaults.SHIFTS_PER_DAY;
     const hoursPerShift = dto.hoursPerShift ?? this.defaults.HOURS_PER_SHIFT;
-    const workingDaysPerYear = dto.workingDaysPerYear ?? this.defaults.WORKING_DAYS_PER_YEAR;
+    const workingDaysPerYear =
+      dto.workingDaysPerYear ?? this.defaults.WORKING_DAYS_PER_YEAR;
     const plannedMaintenanceHours = dto.plannedMaintenanceHoursPerYear ?? 0;
-    const capacityUtilization = dto.capacityUtilizationRate ?? this.defaults.CAPACITY_UTILIZATION_RATE;
+    const capacityUtilization =
+      dto.capacityUtilizationRate ?? this.defaults.CAPACITY_UTILIZATION_RATE;
 
     const workingHoursPerYear = shiftsPerDay * hoursPerShift * workingDaysPerYear;
     const availableHoursPerYear = workingHoursPerYear - plannedMaintenanceHours;
@@ -43,8 +61,10 @@ export class MHRCalculationEngine {
 
   private calculateCapitalInvestment(dto: CreateMHRDto | UpdateMHRDto) {
     const landedCost = dto.landedMachineCost ?? 0;
-    const accessoriesPercentage = dto.accessoriesCostPercentage ?? this.defaults.ACCESSORIES_COST_PERCENTAGE;
-    const installationPercentage = dto.installationCostPercentage ?? this.defaults.INSTALLATION_COST_PERCENTAGE;
+    const accessoriesPercentage =
+      dto.accessoriesCostPercentage ?? this.defaults.ACCESSORIES_COST_PERCENTAGE;
+    const installationPercentage =
+      dto.installationCostPercentage ?? this.defaults.INSTALLATION_COST_PERCENTAGE;
 
     const accessoriesCost = landedCost * (accessoriesPercentage / 100);
     const baseForInstallation = landedCost + accessoriesCost;
@@ -62,22 +82,27 @@ export class MHRCalculationEngine {
   private calculateAnnualCosts(
     dto: CreateMHRDto | UpdateMHRDto,
     capital: ReturnType<typeof this.calculateCapitalInvestment>,
-    effectiveHoursPerYear: number
+    effectiveHoursPerYear: number,
   ) {
     const paybackPeriod = dto.paybackPeriodYears ?? this.defaults.PAYBACK_PERIOD_YEARS;
     const interestRate = dto.interestRatePercentage ?? this.defaults.INTEREST_RATE;
     const insuranceRate = dto.insuranceRatePercentage ?? this.defaults.INSURANCE_RATE;
-    const maintenanceRate = dto.maintenanceCostPercentage ?? this.defaults.MAINTENANCE_COST_PERCENTAGE;
+    const maintenanceRate =
+      dto.maintenanceCostPercentage ?? this.defaults.MAINTENANCE_COST_PERCENTAGE;
 
     const depreciationPerAnnum = capital.totalCapitalInvestment / paybackPeriod;
     const interestPerAnnum = depreciationPerAnnum * (interestRate / 100);
     const insurancePerAnnum = capital.totalCapitalInvestment * (insuranceRate / 100);
-    const rentPerAnnum = (dto.machineFootprintSqm ?? 0) * (dto.rentPerSqmPerMonth ?? 0) * MHR_CALCULATION_CONSTANTS.TIME.MONTHS_PER_YEAR;
+    const rentPerAnnum =
+      (dto.machineFootprintSqm ?? 0) *
+      (dto.rentPerSqmPerMonth ?? 0) *
+      MHR_CALCULATION_CONSTANTS.TIME.MONTHS_PER_YEAR;
     const maintenancePerAnnum = capital.totalCapitalInvestment * (maintenanceRate / 100);
 
     const powerPerHour = dto.powerKwhPerHour ?? 0;
     const electricityCostPerKwh = dto.electricityCostPerKwh ?? 0;
-    const electricityPerAnnum = powerPerHour * electricityCostPerKwh * effectiveHoursPerYear;
+    const electricityPerAnnum =
+      powerPerHour * electricityCostPerKwh * effectiveHoursPerYear;
 
     return {
       depreciationPerAnnum: this.round(depreciationPerAnnum, this.precision.CURRENCY),
@@ -91,7 +116,7 @@ export class MHRCalculationEngine {
 
   private calculateHourlyCosts(
     annualCosts: ReturnType<typeof this.calculateAnnualCosts>,
-    effectiveHoursPerYear: number
+    effectiveHoursPerYear: number,
   ) {
     if (effectiveHoursPerYear === 0) {
       return {
@@ -105,16 +130,36 @@ export class MHRCalculationEngine {
     }
 
     return {
-      depreciationPerHour: this.round(annualCosts.depreciationPerAnnum / effectiveHoursPerYear, this.precision.RATE),
-      interestPerHour: this.round(annualCosts.interestPerAnnum / effectiveHoursPerYear, this.precision.RATE),
-      insurancePerHour: this.round(annualCosts.insurancePerAnnum / effectiveHoursPerYear, this.precision.RATE),
-      rentPerHour: this.round(annualCosts.rentPerAnnum / effectiveHoursPerYear, this.precision.RATE),
-      maintenancePerHour: this.round(annualCosts.maintenancePerAnnum / effectiveHoursPerYear, this.precision.RATE),
-      electricityPerHour: this.round(annualCosts.electricityPerAnnum / effectiveHoursPerYear, this.precision.RATE),
+      depreciationPerHour: this.round(
+        annualCosts.depreciationPerAnnum / effectiveHoursPerYear,
+        this.precision.RATE,
+      ),
+      interestPerHour: this.round(
+        annualCosts.interestPerAnnum / effectiveHoursPerYear,
+        this.precision.RATE,
+      ),
+      insurancePerHour: this.round(
+        annualCosts.insurancePerAnnum / effectiveHoursPerYear,
+        this.precision.RATE,
+      ),
+      rentPerHour: this.round(
+        annualCosts.rentPerAnnum / effectiveHoursPerYear,
+        this.precision.RATE,
+      ),
+      maintenancePerHour: this.round(
+        annualCosts.maintenancePerAnnum / effectiveHoursPerYear,
+        this.precision.RATE,
+      ),
+      electricityPerHour: this.round(
+        annualCosts.electricityPerAnnum / effectiveHoursPerYear,
+        this.precision.RATE,
+      ),
     };
   }
 
-  private calculateCostCategories(hourlyCosts: ReturnType<typeof this.calculateHourlyCosts>) {
+  private calculateCostCategories(
+    hourlyCosts: ReturnType<typeof this.calculateHourlyCosts>,
+  ) {
     const costOfOwnershipPerHour =
       hourlyCosts.depreciationPerHour +
       hourlyCosts.interestPerHour +
@@ -131,18 +176,22 @@ export class MHRCalculationEngine {
       costOfOwnershipPerHour: this.round(costOfOwnershipPerHour, this.precision.RATE),
       totalFixedCostPerHour: this.round(totalFixedCostPerHour, this.precision.RATE),
       totalVariableCostPerHour: this.round(totalVariableCostPerHour, this.precision.RATE),
-      totalOperatingCostPerHour: this.round(totalOperatingCostPerHour, this.precision.RATE),
+      totalOperatingCostPerHour: this.round(
+        totalOperatingCostPerHour,
+        this.precision.RATE,
+      ),
     };
   }
 
   private calculateFinalMHR(
     dto: CreateMHRDto | UpdateMHRDto,
-    totalOperatingCostPerHour: number
+    totalOperatingCostPerHour: number,
   ) {
     const adminOverheadPercentage = dto.adminOverheadPercentage ?? 0;
     const profitMarginPercentage = dto.profitMarginPercentage ?? 0;
 
-    const adminOverheadPerHour = totalOperatingCostPerHour * (adminOverheadPercentage / 100);
+    const adminOverheadPerHour =
+      totalOperatingCostPerHour * (adminOverheadPercentage / 100);
 
     const subtotalBeforeProfit = totalOperatingCostPerHour + adminOverheadPerHour;
 
@@ -163,7 +212,7 @@ export class MHRCalculationEngine {
     annualCosts: ReturnType<typeof this.calculateAnnualCosts>,
     hourlyCosts: ReturnType<typeof this.calculateHourlyCosts>,
     costCategories: ReturnType<typeof this.calculateCostCategories>,
-    finalMHR: ReturnType<typeof this.calculateFinalMHR>
+    finalMHR: ReturnType<typeof this.calculateFinalMHR>,
   ): MHRCalculationResult {
     const totalFixedCostPerAnnum =
       annualCosts.depreciationPerAnnum +
@@ -203,7 +252,10 @@ export class MHRCalculationEngine {
       maintenancePerAnnum: annualCosts.maintenancePerAnnum,
       electricityPerAnnum: annualCosts.electricityPerAnnum,
       totalFixedCostPerAnnum: this.round(totalFixedCostPerAnnum, this.precision.CURRENCY),
-      totalVariableCostPerAnnum: this.round(totalVariableCostPerAnnum, this.precision.CURRENCY),
+      totalVariableCostPerAnnum: this.round(
+        totalVariableCostPerAnnum,
+        this.precision.CURRENCY,
+      ),
       totalAnnualCost: this.round(totalAnnualCost, this.precision.CURRENCY),
 
       accessoriesCost: capital.accessoriesCost,

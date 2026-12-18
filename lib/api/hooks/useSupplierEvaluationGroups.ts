@@ -22,7 +22,8 @@ export function useAllSupplierEvaluationGroups() {
 export function useSupplierEvaluationGroups(projectId: string | undefined) {
   return useQuery({
     queryKey: ['supplier-evaluation-groups', 'project', projectId],
-    queryFn: () => projectId ? getSupplierEvaluationGroupsByProject(projectId) : Promise.resolve([]),
+    queryFn: () =>
+      projectId ? getSupplierEvaluationGroupsByProject(projectId) : Promise.resolve([]),
     enabled: !!projectId,
     staleTime: 5 * 60 * 1000,
   });
@@ -31,7 +32,8 @@ export function useSupplierEvaluationGroups(projectId: string | undefined) {
 export function useSupplierEvaluationGroup(groupId: string | undefined) {
   return useQuery({
     queryKey: ['supplier-evaluation-groups', groupId],
-    queryFn: () => groupId ? getSupplierEvaluationGroup(groupId) : Promise.resolve(null),
+    queryFn: () =>
+      groupId ? getSupplierEvaluationGroup(groupId) : Promise.resolve(null),
     enabled: !!groupId,
     staleTime: 5 * 60 * 1000,
   });
@@ -41,21 +43,18 @@ export function useCreateSupplierEvaluationGroup() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: (data: CreateSupplierEvaluationGroupData) => 
+    mutationFn: (data: CreateSupplierEvaluationGroupData) =>
       createSupplierEvaluationGroup(data),
     onSuccess: (newGroup) => {
       queryClient.invalidateQueries({
         queryKey: ['supplier-evaluation-groups', 'project', newGroup.projectId],
       });
 
-      queryClient.setQueryData(
-        ['supplier-evaluation-groups', newGroup.id],
-        newGroup
-      );
+      queryClient.setQueryData(['supplier-evaluation-groups', newGroup.id], newGroup);
 
       queryClient.setQueryData(
         ['supplier-evaluation-groups', 'project', newGroup.projectId, 'latest'],
-        newGroup
+        newGroup,
       );
     },
   });
@@ -65,12 +64,17 @@ export function useUpdateSupplierEvaluationGroup() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: ({ groupId, data }: { groupId: string; data: UpdateSupplierEvaluationGroupData }) =>
-      updateSupplierEvaluationGroup(groupId, data),
+    mutationFn: ({
+      groupId,
+      data,
+    }: {
+      groupId: string;
+      data: UpdateSupplierEvaluationGroupData;
+    }) => updateSupplierEvaluationGroup(groupId, data),
     onSuccess: (updatedGroup) => {
       queryClient.setQueryData(
         ['supplier-evaluation-groups', updatedGroup.id],
-        updatedGroup
+        updatedGroup,
       );
 
       queryClient.invalidateQueries({

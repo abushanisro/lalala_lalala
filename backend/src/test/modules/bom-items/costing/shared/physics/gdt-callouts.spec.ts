@@ -10,13 +10,18 @@ const pmiRead = {
     unresolved: [],
   },
 };
-const drawing = { gdt_callouts: [{ type: 'Perpendicularity', tolerance: 0.02, datum: 'A', confidence: 0.8 }] };
+const drawing = {
+  gdt_callouts: [
+    { type: 'Perpendicularity', tolerance: 0.02, datum: 'A', confidence: 0.8 },
+  ],
+};
 
 describe('resolveGdtCallouts', () => {
   it('uses the STEP model PMI when it carries callouts, never adding the drawing on top', () => {
     const c = resolveGdtCallouts(pmiRead, drawing);
     expect(c.map((x) => [x.type, x.toleranceMm, x.source])).toEqual([
-      ['flatness', 0.05, 'step_pmi'], ['position', 0.1016, 'step_pmi'],
+      ['flatness', 0.05, 'step_pmi'],
+      ['position', 0.1016, 'step_pmi'],
     ]);
   });
 
@@ -26,20 +31,37 @@ describe('resolveGdtCallouts', () => {
   });
 
   it('a drawing callout never carries a face id — no 3D correspondence to offer', () => {
-    const noPmi = { pmi: { status: 'no_tolerance_entities', gdt_callouts: [], unresolved: [] } };
+    const noPmi = {
+      pmi: { status: 'no_tolerance_entities', gdt_callouts: [], unresolved: [] },
+    };
     expect(resolveGdtCallouts(noPmi, drawing)[0]?.faceIds).toEqual([]);
   });
 
   it('ignores a face_ids-shaped field on a drawing callout — that source can never provide one', () => {
-    const drawingWithFaceIds = { gdt_callouts: [{ type: 'flatness', tolerance: 0.1, face_ids: ['should-be-ignored'] }] };
-    const noPmi = { pmi: { status: 'no_tolerance_entities', gdt_callouts: [], unresolved: [] } };
+    const drawingWithFaceIds = {
+      gdt_callouts: [
+        { type: 'flatness', tolerance: 0.1, face_ids: ['should-be-ignored'] },
+      ],
+    };
+    const noPmi = {
+      pmi: { status: 'no_tolerance_entities', gdt_callouts: [], unresolved: [] },
+    };
     expect(resolveGdtCallouts(noPmi, drawingWithFaceIds)[0]?.faceIds).toEqual([]);
   });
 
   it('falls to drawing callouts when the model carries none', () => {
-    const noPmi = { pmi: { status: 'no_tolerance_entities', gdt_callouts: [], unresolved: [] } };
+    const noPmi = {
+      pmi: { status: 'no_tolerance_entities', gdt_callouts: [], unresolved: [] },
+    };
     expect(resolveGdtCallouts(noPmi, drawing)).toEqual([
-      { type: 'perpendicularity', toleranceMm: 0.02, datum: 'A', confidence: 0.8, source: 'drawing', faceIds: [] },
+      {
+        type: 'perpendicularity',
+        toleranceMm: 0.02,
+        datum: 'A',
+        confidence: 0.8,
+        source: 'drawing',
+        faceIds: [],
+      },
     ]);
   });
 
@@ -49,6 +71,13 @@ describe('resolveGdtCallouts', () => {
   });
 
   it('drops callouts without a real positive tolerance', () => {
-    expect(resolveGdtCallouts(null, { gdt_callouts: [{ type: 'flatness', tolerance: 0 }, { type: '', tolerance: 0.1 }] })).toEqual([]);
+    expect(
+      resolveGdtCallouts(null, {
+        gdt_callouts: [
+          { type: 'flatness', tolerance: 0 },
+          { type: '', tolerance: 0.1 },
+        ],
+      }),
+    ).toEqual([]);
   });
 });

@@ -33,9 +33,13 @@ const num = (v: number | string | null | undefined): number => {
 };
 
 const isStored = (v: number | string | null | undefined): boolean =>
-  v !== null && v !== undefined && Number.isFinite(typeof v === 'number' ? v : parseFloat(String(v)));
+  v !== null &&
+  v !== undefined &&
+  Number.isFinite(typeof v === 'number' ? v : parseFloat(String(v)));
 
-export function resolvePersistedProcessCost(row: PersistedProcessCostRow): ResolvedProcessCost {
+export function resolvePersistedProcessCost(
+  row: PersistedProcessCostRow,
+): ResolvedProcessCost {
   if (isStored(row.total_cost_per_part)) {
     return {
       totalCostPerPart: num(row.total_cost_per_part),
@@ -55,8 +59,8 @@ export function resolvePersistedProcessCost(row: PersistedProcessCostRow): Resol
   const ppc = num(row.parts_per_cycle) || 1;
   const sc = num(row.scrap);
 
-  const setupRaw = bs > 0 ? (st / 60) * (mr + lr * sm) / bs : 0;
-  const cycleRaw = ppc > 0 ? (ct / 3600) * (mr + lr * hd) / ppc : 0;
+  const setupRaw = bs > 0 ? ((st / 60) * (mr + lr * sm)) / bs : 0;
+  const cycleRaw = ppc > 0 ? ((ct / 3600) * (mr + lr * hd)) / ppc : 0;
   const scrapFactor = 1 + sc / 100;
 
   return {
@@ -72,7 +76,9 @@ export function sumPersistedProcessCost(rows: readonly PersistedProcessCostRow[]
   storedCount: number;
   fallbackCount: number;
 } {
-  let total = 0, storedCount = 0, fallbackCount = 0;
+  let total = 0,
+    storedCount = 0,
+    fallbackCount = 0;
   for (const row of rows) {
     const r = resolvePersistedProcessCost(row);
     total += r.totalCostPerPart;
@@ -85,12 +91,32 @@ export function sumPersistedProcessCost(rows: readonly PersistedProcessCostRow[]
 export const COST_ENGINE_CONTRACT_VERSION = 'emithran-cost-1';
 
 export const PROCESS_COST_MONEY_COLUMNS = [
-  'direct_rate', 'indirect_rate', 'fringe_rate', 'machine_rate', 'labor_rate', 'machine_value', 'labour_value', 'overhead_value', 'total_cost',
-  'total_cost_per_part', 'setup_cost_per_part', 'total_cycle_cost_per_part', 'total_cost_before_scrap', 'scrap_adjustment', 'total_batch_cost',
-  'line_hourly_rate', 'line_labour_rate', 'machine_cost_per_part', 'labor_cost_per_part', 'other_cost_per_part',
+  'direct_rate',
+  'indirect_rate',
+  'fringe_rate',
+  'machine_rate',
+  'labor_rate',
+  'machine_value',
+  'labour_value',
+  'overhead_value',
+  'total_cost',
+  'total_cost_per_part',
+  'setup_cost_per_part',
+  'total_cycle_cost_per_part',
+  'total_cost_before_scrap',
+  'scrap_adjustment',
+  'total_batch_cost',
+  'line_hourly_rate',
+  'line_labour_rate',
+  'machine_cost_per_part',
+  'labor_cost_per_part',
+  'other_cost_per_part',
 ] as const;
 
-export function processCostRowInUsd<T extends { currency?: string | null }>(row: T, toUsd: (amount: number, currency: string) => number): T {
+export function processCostRowInUsd<T extends { currency?: string | null }>(
+  row: T,
+  toUsd: (amount: number, currency: string) => number,
+): T {
   const currency = row.currency?.trim().toUpperCase();
   if (!currency || currency === 'USD') return row;
   const rate = toUsd(1, currency);
@@ -106,17 +132,24 @@ export function processCostRowInUsd<T extends { currency?: string | null }>(row:
 
 export async function processCostRowsInUsd<T extends { currency?: string | null }>(
   rows: T[],
-  snapshotOf: (organizationId: string | null) => Promise<{ toUsd: (amount: number, currency: string) => number }>,
+  snapshotOf: (
+    organizationId: string | null,
+  ) => Promise<{ toUsd: (amount: number, currency: string) => number }>,
 ): Promise<T[]> {
   const isUsd = (r: T) => !r.currency || r.currency.trim().toUpperCase() === 'USD';
   if (rows.every(isUsd)) return rows;
-  const snapshots = new Map<string | null, Promise<{ toUsd: (amount: number, currency: string) => number }>>();
-  return Promise.all(rows.map(async (r) => {
-    if (isUsd(r)) return r;
-    const id = (r as { organization_id?: unknown }).organization_id;
-    const org = typeof id === 'string' && id !== '' ? id : null;
-    if (!snapshots.has(org)) snapshots.set(org, snapshotOf(org));
-    const rates = await snapshots.get(org)!;
-    return processCostRowInUsd(r, rates.toUsd);
-  }));
+  const snapshots = new Map<
+    string | null,
+    Promise<{ toUsd: (amount: number, currency: string) => number }>
+  >();
+  return Promise.all(
+    rows.map(async (r) => {
+      if (isUsd(r)) return r;
+      const id = (r as { organization_id?: unknown }).organization_id;
+      const org = typeof id === 'string' && id !== '' ? id : null;
+      if (!snapshots.has(org)) snapshots.set(org, snapshotOf(org));
+      const rates = await snapshots.get(org)!;
+      return processCostRowInUsd(r, rates.toUsd);
+    }),
+  );
 }

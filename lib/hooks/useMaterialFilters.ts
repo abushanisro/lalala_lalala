@@ -21,7 +21,6 @@ export interface MaterialFilterState {
   limit?: number;
 }
 
-
 export interface UseMaterialFiltersProps {
   initialFilters?: Partial<MaterialFilterState>;
   onFiltersChange?: (filters: MaterialFilterState) => void;
@@ -33,7 +32,7 @@ export const useMaterialFilters = ({
   initialFilters = {},
   onFiltersChange,
   autoSyncCurrency = true,
-  debounceMs = 300
+  debounceMs = 300,
 }: UseMaterialFiltersProps = {}) => {
   const defaultFilters: MaterialFilterState = {
     search: '',
@@ -42,7 +41,7 @@ export const useMaterialFilters = ({
     sortOrder: 'asc',
     page: 1,
     limit: 50,
-    ...initialFilters
+    ...initialFilters,
   };
 
   const [filters, setFilters] = useState<MaterialFilterState>(defaultFilters);
@@ -52,7 +51,7 @@ export const useMaterialFilters = ({
     if (autoSyncCurrency && filters.country && !filters.currency) {
       const defaultCurrency = COUNTRY_DEFAULT_CURRENCY[filters.country];
       if (defaultCurrency) {
-        setFilters(prev => ({ ...prev, currency: defaultCurrency }));
+        setFilters((prev) => ({ ...prev, currency: defaultCurrency }));
       }
     }
   }, [filters.country, autoSyncCurrency]);
@@ -66,26 +65,26 @@ export const useMaterialFilters = ({
     return () => clearTimeout(timer);
   }, [filters, onFiltersChange, debounceMs]);
 
-  const updateFilter = useCallback(<K extends keyof MaterialFilterState>(
-    key: K,
-    value: MaterialFilterState[K]
-  ) => {
-    setFilters(prev => {
-      const newFilters = { ...prev, [key]: value };
-      
-      if (key !== 'page' && key !== 'limit') {
-        newFilters.page = 1;
-      }
-      
-      return newFilters;
-    });
-  }, []);
+  const updateFilter = useCallback(
+    <K extends keyof MaterialFilterState>(key: K, value: MaterialFilterState[K]) => {
+      setFilters((prev) => {
+        const newFilters = { ...prev, [key]: value };
+
+        if (key !== 'page' && key !== 'limit') {
+          newFilters.page = 1;
+        }
+
+        return newFilters;
+      });
+    },
+    [],
+  );
 
   const updateFilters = useCallback((newFilters: Partial<MaterialFilterState>) => {
-    setFilters(prev => ({
+    setFilters((prev) => ({
       ...prev,
       ...newFilters,
-      page: newFilters.page ?? 1
+      page: newFilters.page ?? 1,
     }));
   }, []);
 
@@ -100,75 +99,105 @@ export const useMaterialFilters = ({
   }, [defaultFilters, filters.sortBy, filters.sortOrder]);
 
   const clearFilter = useCallback(<K extends keyof MaterialFilterState>(key: K) => {
-    setFilters(prev => {
+    setFilters((prev) => {
       const newFilters = { ...prev };
       delete newFilters[key];
       return { ...newFilters, page: 1 };
     });
   }, []);
 
-  const setSearch = useCallback((search: string) => {
-    updateFilter('search', search);
-  }, [updateFilter]);
+  const setSearch = useCallback(
+    (search: string) => {
+      updateFilter('search', search);
+    },
+    [updateFilter],
+  );
 
-  const setMaterialGroup = useCallback((materialGroup?: string) => {
-    updateFilter('materialGroup', materialGroup);
-  }, [updateFilter]);
+  const setMaterialGroup = useCallback(
+    (materialGroup?: string) => {
+      updateFilter('materialGroup', materialGroup);
+    },
+    [updateFilter],
+  );
 
-  const setMaterialClass = useCallback((materialClass?: string) => {
-    updateFilter('materialClass', materialClass);
-  }, [updateFilter]);
+  const setMaterialClass = useCallback(
+    (materialClass?: string) => {
+      updateFilter('materialClass', materialClass);
+    },
+    [updateFilter],
+  );
 
-  const setCountry = useCallback((country?: Country) => {
-    setFilters(prev => {
-      const newFilters: MaterialFilterState = { ...prev, ...(country !== undefined ? { country } : {}), page: 1 };
-      
-      if (autoSyncCurrency && country) {
-        newFilters.currency = COUNTRY_DEFAULT_CURRENCY[country];
-      }
-      
-      return newFilters;
-    });
-  }, [autoSyncCurrency]);
+  const setCountry = useCallback(
+    (country?: Country) => {
+      setFilters((prev) => {
+        const newFilters: MaterialFilterState = {
+          ...prev,
+          ...(country !== undefined ? { country } : {}),
+          page: 1,
+        };
 
-  const setCurrency = useCallback((currency?: Currency) => {
-    updateFilter('currency', currency);
-  }, [updateFilter]);
+        if (autoSyncCurrency && country) {
+          newFilters.currency = COUNTRY_DEFAULT_CURRENCY[country];
+        }
 
-  const setShape = useCallback((shape?: MaterialShape) => {
-    updateFilter('shape', shape);
-  }, [updateFilter]);
+        return newFilters;
+      });
+    },
+    [autoSyncCurrency],
+  );
+
+  const setCurrency = useCallback(
+    (currency?: Currency) => {
+      updateFilter('currency', currency);
+    },
+    [updateFilter],
+  );
+
+  const setShape = useCallback(
+    (shape?: MaterialShape) => {
+      updateFilter('shape', shape);
+    },
+    [updateFilter],
+  );
 
   const setCostRange = useCallback((minCost?: number, maxCost?: number) => {
-    setFilters(prev => ({
+    setFilters((prev) => ({
       ...prev,
       ...(minCost !== undefined && !isNaN(minCost) ? { minCost } : {}),
       ...(maxCost !== undefined && !isNaN(maxCost) ? { maxCost } : {}),
-      page: 1
+      page: 1,
     }));
   }, []);
 
-  const setYear = useCallback((year?: number) => {
-    updateFilter('year', year);
-  }, [updateFilter]);
+  const setYear = useCallback(
+    (year?: number) => {
+      updateFilter('year', year);
+    },
+    [updateFilter],
+  );
 
-  const setLocation = useCallback((location?: string) => {
-    updateFilter('location', location);
-  }, [updateFilter]);
+  const setLocation = useCallback(
+    (location?: string) => {
+      updateFilter('location', location);
+    },
+    [updateFilter],
+  );
 
   const setSorting = useCallback((sortBy: string, sortOrder?: 'asc' | 'desc') => {
-    setFilters(prev => ({
+    setFilters((prev) => ({
       ...prev,
       sortBy,
-      sortOrder: sortOrder || (prev.sortBy === sortBy && prev.sortOrder === 'asc' ? 'desc' : 'asc')
+      sortOrder:
+        sortOrder ||
+        (prev.sortBy === sortBy && prev.sortOrder === 'asc' ? 'desc' : 'asc'),
     }));
   }, []);
 
   const setPagination = useCallback((page: number, limit?: number) => {
-    setFilters(prev => ({
+    setFilters((prev) => ({
       ...prev,
       page,
-      ...(limit && { limit })
+      ...(limit && { limit }),
     }));
   }, []);
 
@@ -190,7 +219,7 @@ export const useMaterialFilters = ({
 
   const queryFilters = useMemo(() => {
     const query: Record<string, any> = {};
-    
+
     Object.entries(debouncedFilters).forEach(([key, value]) => {
       if (value !== undefined && value !== null && value !== '') {
         if (key === 'page' || key === 'limit' || key === 'year') {
@@ -198,7 +227,14 @@ export const useMaterialFilters = ({
           if (!isNaN(numValue) && numValue > 0) {
             query[key] = numValue;
           }
-        } else if (key === 'minCost' || key === 'maxCost' || key === 'minDensity' || key === 'maxDensity' || key === 'minMeltingTemp' || key === 'maxMeltingTemp') {
+        } else if (
+          key === 'minCost' ||
+          key === 'maxCost' ||
+          key === 'minDensity' ||
+          key === 'maxDensity' ||
+          key === 'minMeltingTemp' ||
+          key === 'maxMeltingTemp'
+        ) {
           const numValue = Number(value);
           if (!isNaN(numValue) && numValue >= 0) {
             query[key] = numValue;
@@ -208,16 +244,16 @@ export const useMaterialFilters = ({
         }
       }
     });
-    
+
     if (!query.page) query.page = 1;
     if (!query.limit) query.limit = 50;
-    
+
     return query;
   }, [debouncedFilters]);
 
   const filterSummary = useMemo(() => {
     const summary: string[] = [];
-    
+
     if (filters.search) {
       summary.push(`Search: "${filters.search}"`);
     }
@@ -230,21 +266,20 @@ export const useMaterialFilters = ({
       summary.push(`Class: ${filters.materialClass}`);
     }
 
-    
     if (filters.country) {
       summary.push(`Country: ${filters.country}`);
     }
-    
+
     if (filters.shape) {
       summary.push(`Shape: ${filters.shape}`);
     }
-    
+
     if (filters.minCost !== undefined || filters.maxCost !== undefined) {
       const min = filters.minCost ?? 0;
       const max = filters.maxCost ?? '∞';
       summary.push(`Cost: ${min} - ${max}`);
     }
-    
+
     return summary;
   }, [filters]);
 
@@ -252,36 +287,36 @@ export const useMaterialFilters = ({
     if (filters.minCost && filters.maxCost && filters.minCost > filters.maxCost) {
       return false;
     }
-    
+
     return true;
   }, [filters.minCost, filters.maxCost]);
 
   const validationErrors = useMemo(() => {
     const errors: string[] = [];
-    
+
     if (filters.minCost && filters.maxCost && filters.minCost > filters.maxCost) {
       errors.push('Minimum cost cannot be greater than maximum cost');
     }
-    
+
     return errors;
   }, [filters.minCost, filters.maxCost]);
 
   return {
     filters,
     debouncedFilters,
-    
+
     appliedFiltersCount,
     hasFilters,
     queryFilters,
     filterSummary,
     isValid,
     validationErrors,
-    
+
     updateFilter,
     updateFilters,
     clearFilters,
     clearFilter,
-    
+
     setSearch,
     setMaterialGroup,
     setMaterialClass,
@@ -292,6 +327,6 @@ export const useMaterialFilters = ({
     setYear,
     setLocation,
     setSorting,
-    setPagination
+    setPagination,
   };
 };

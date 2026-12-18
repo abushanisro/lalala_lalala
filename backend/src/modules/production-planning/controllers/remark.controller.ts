@@ -46,14 +46,14 @@ export class RemarkController {
   constructor(private readonly remarkService: RemarkService) {}
 
   @Post()
-  @ApiOperation({ 
+  @ApiOperation({
     summary: 'Create a new remark',
-    description: 'Creates a new remark or issue for a production lot'
+    description: 'Creates a new remark or issue for a production lot',
   })
-  @ApiResponse({ 
-    status: HttpStatus.CREATED, 
+  @ApiResponse({
+    status: HttpStatus.CREATED,
     description: 'Remark created successfully',
-    schema: { type: 'object' }
+    schema: { type: 'object' },
   })
   @ApiResponse({ status: HttpStatus.BAD_REQUEST, description: 'Invalid input data' })
   @ApiResponse({ status: HttpStatus.UNAUTHORIZED, description: 'Unauthorized access' })
@@ -68,14 +68,14 @@ export class RemarkController {
 
   @OrgRole('viewer')
   @Get('lot/:lotId')
-  @ApiOperation({ 
+  @ApiOperation({
     summary: 'Get remarks for a specific lot',
-    description: 'Retrieves all remarks associated with a production lot'
+    description: 'Retrieves all remarks associated with a production lot',
   })
-  @ApiResponse({ 
-    status: HttpStatus.OK, 
+  @ApiResponse({
+    status: HttpStatus.OK,
     description: 'Lot remarks retrieved successfully',
-    schema: { type: 'array' }
+    schema: { type: 'array' },
   })
   @ApiParam({ name: 'lotId', description: 'Production lot ID' })
   @ApiQuery({ name: 'status', required: false, description: 'Filter by status' })
@@ -88,19 +88,21 @@ export class RemarkController {
     return this.remarkService.getRemarksByLot(lotId, filterDto);
   }
 
-
   @Put(':id')
-  @ApiOperation({ 
+  @ApiOperation({
     summary: 'Update a remark',
-    description: 'Updates an existing remark. Only creator or assignee can update.'
+    description: 'Updates an existing remark. Only creator or assignee can update.',
   })
-  @ApiResponse({ 
-    status: HttpStatus.OK, 
+  @ApiResponse({
+    status: HttpStatus.OK,
     description: 'Remark updated successfully',
-    schema: { type: 'object' }
+    schema: { type: 'object' },
   })
   @ApiResponse({ status: HttpStatus.NOT_FOUND, description: 'Remark not found' })
-  @ApiResponse({ status: HttpStatus.FORBIDDEN, description: 'Not authorized to update this remark' })
+  @ApiResponse({
+    status: HttpStatus.FORBIDDEN,
+    description: 'Not authorized to update this remark',
+  })
   @ApiParam({ name: 'id', description: 'Remark ID' })
   @ApiBody({ type: UpdateRemarkDto })
   async updateRemark(
@@ -113,13 +115,19 @@ export class RemarkController {
   }
 
   @Delete(':id')
-  @ApiOperation({ 
+  @ApiOperation({
     summary: 'Delete a remark',
-    description: 'Deletes a remark. Only the creator can delete.'
+    description: 'Deletes a remark. Only the creator can delete.',
   })
-  @ApiResponse({ status: HttpStatus.NO_CONTENT, description: 'Remark deleted successfully' })
+  @ApiResponse({
+    status: HttpStatus.NO_CONTENT,
+    description: 'Remark deleted successfully',
+  })
   @ApiResponse({ status: HttpStatus.NOT_FOUND, description: 'Remark not found' })
-  @ApiResponse({ status: HttpStatus.FORBIDDEN, description: 'Not authorized to delete this remark' })
+  @ApiResponse({
+    status: HttpStatus.FORBIDDEN,
+    description: 'Not authorized to delete this remark',
+  })
   @ApiParam({ name: 'id', description: 'Remark ID' })
   @HttpCode(HttpStatus.NO_CONTENT)
   async deleteRemark(
@@ -131,14 +139,14 @@ export class RemarkController {
   }
 
   @Post(':remarkId/comments')
-  @ApiOperation({ 
+  @ApiOperation({
     summary: 'Add a comment to a remark',
-    description: 'Creates a new comment for a remark. Supports threaded discussions.'
+    description: 'Creates a new comment for a remark. Supports threaded discussions.',
   })
-  @ApiResponse({ 
-    status: HttpStatus.CREATED, 
+  @ApiResponse({
+    status: HttpStatus.CREATED,
     description: 'Comment created successfully',
-    schema: { type: 'object' }
+    schema: { type: 'object' },
   })
   @ApiParam({ name: 'remarkId', description: 'Remark ID' })
   @ApiBody({ type: CreateCommentDto })
@@ -149,22 +157,22 @@ export class RemarkController {
   ): Promise<CommentResponseDto> {
     const userId = req.user?.id;
     const userName = req.user?.name || req.user?.email;
-    
+
     createCommentDto.remarkId = remarkId;
-    
+
     return this.remarkService.createComment(createCommentDto, userId, userName);
   }
 
   @OrgRole('viewer')
   @Get(':remarkId/comments')
-  @ApiOperation({ 
+  @ApiOperation({
     summary: 'Get comments for a remark',
-    description: 'Retrieves all comments for a specific remark in threaded order'
+    description: 'Retrieves all comments for a specific remark in threaded order',
   })
-  @ApiResponse({ 
-    status: HttpStatus.OK, 
+  @ApiResponse({
+    status: HttpStatus.OK,
     description: 'Comments retrieved successfully',
-    schema: { type: 'array' }
+    schema: { type: 'array' },
   })
   @ApiParam({ name: 'remarkId', description: 'Remark ID' })
   async getCommentsByRemark(
@@ -174,13 +182,19 @@ export class RemarkController {
   }
 
   @Delete('comments/:commentId')
-  @ApiOperation({ 
+  @ApiOperation({
     summary: 'Delete a comment',
-    description: 'Deletes a comment. Only the author can delete their own comments.'
+    description: 'Deletes a comment. Only the author can delete their own comments.',
   })
-  @ApiResponse({ status: HttpStatus.NO_CONTENT, description: 'Comment deleted successfully' })
+  @ApiResponse({
+    status: HttpStatus.NO_CONTENT,
+    description: 'Comment deleted successfully',
+  })
   @ApiResponse({ status: HttpStatus.NOT_FOUND, description: 'Comment not found' })
-  @ApiResponse({ status: HttpStatus.FORBIDDEN, description: 'Not authorized to delete this comment' })
+  @ApiResponse({
+    status: HttpStatus.FORBIDDEN,
+    description: 'Not authorized to delete this comment',
+  })
   @ApiParam({ name: 'commentId', description: 'Comment ID' })
   @HttpCode(HttpStatus.NO_CONTENT)
   async deleteComment(

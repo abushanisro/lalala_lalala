@@ -23,7 +23,8 @@ export function summarizeDiagMessage(raw: string): string {
   let text = String(raw);
   try {
     const parsed = JSON.parse(text) as { name?: string; message?: string };
-    if (parsed && typeof parsed === 'object') text = [parsed.name, parsed.message].filter(Boolean).join(': ') || text;
+    if (parsed && typeof parsed === 'object')
+      text = [parsed.name, parsed.message].filter(Boolean).join(': ') || text;
   } catch {
     // not JSON: use as is
   }
@@ -34,7 +35,10 @@ class RateLimitedDiagLogger implements DiagLogger {
   private suppressed = 0;
   private lastPrintedAt = 0;
 
-  constructor(private readonly intervalMs = 60_000, private readonly now: () => number = Date.now) {}
+  constructor(
+    private readonly intervalMs = 60_000,
+    private readonly now: () => number = Date.now,
+  ) {}
 
   private report(raw: string): void {
     const message = summarizeDiagMessage(raw);
@@ -43,7 +47,8 @@ class RateLimitedDiagLogger implements DiagLogger {
       this.suppressed += 1;
       return;
     }
-    const more = this.suppressed > 0 ? ` (+${this.suppressed} similar in the last interval)` : '';
+    const more =
+      this.suppressed > 0 ? ` (+${this.suppressed} similar in the last interval)` : '';
     this.suppressed = 0;
     this.lastPrintedAt = at;
     console.warn(`[telemetry] ${message}${more}`);
@@ -66,7 +71,9 @@ export function startTelemetry(options: StartOptions = {}): TelemetryHandle | nu
   try {
     return startSdk(config, options);
   } catch (error) {
-    console.warn(`[telemetry] failed to start (${error instanceof Error ? error.name : 'error'}); running without telemetry.`);
+    console.warn(
+      `[telemetry] failed to start (${error instanceof Error ? error.name : 'error'}); running without telemetry.`,
+    );
     setTelemetryActive(false);
     return null;
   }
@@ -75,32 +82,53 @@ export function startTelemetry(options: StartOptions = {}): TelemetryHandle | nu
 function startSdk(config: TelemetryConfig, options: StartOptions): TelemetryHandle {
   /* eslint-disable @typescript-eslint/no-require-imports -- loaded here, not at module top, so a disabled
      telemetry never loads the SDK. */
-  const { NodeSDK } = require('@opentelemetry/sdk-node') as typeof import('@opentelemetry/sdk-node');
-  const { OTLPTraceExporter } = require('@opentelemetry/exporter-trace-otlp-http') as typeof import('@opentelemetry/exporter-trace-otlp-http');
-  const { OTLPMetricExporter } = require('@opentelemetry/exporter-metrics-otlp-http') as typeof import('@opentelemetry/exporter-metrics-otlp-http');
-  const { BatchSpanProcessor, ParentBasedSampler, TraceIdRatioBasedSampler } = require('@opentelemetry/sdk-trace') as typeof import('@opentelemetry/sdk-trace');
-  const { PeriodicExportingMetricReader, AggregationType, createAllowListAttributesProcessor } = require('@opentelemetry/sdk-metrics') as typeof import('@opentelemetry/sdk-metrics');
-  const { resourceFromAttributes, envDetector } = require('@opentelemetry/resources') as typeof import('@opentelemetry/resources');
-  const { W3CTraceContextPropagator } = require('@opentelemetry/core') as typeof import('@opentelemetry/core');
-  const { HttpInstrumentation } = require('@opentelemetry/instrumentation-http') as typeof import('@opentelemetry/instrumentation-http');
-  const { UndiciInstrumentation } = require('@opentelemetry/instrumentation-undici') as typeof import('@opentelemetry/instrumentation-undici');
-  const { NestInstrumentation } = require('@opentelemetry/instrumentation-nestjs-core') as typeof import('@opentelemetry/instrumentation-nestjs-core');
-  const { AllowListSpanProcessor } = require('./allow-list-span-processor') as typeof import('./allow-list-span-processor');
+  const { NodeSDK } =
+    require('@opentelemetry/sdk-node') as typeof import('@opentelemetry/sdk-node');
+  const { OTLPTraceExporter } =
+    require('@opentelemetry/exporter-trace-otlp-http') as typeof import('@opentelemetry/exporter-trace-otlp-http');
+  const { OTLPMetricExporter } =
+    require('@opentelemetry/exporter-metrics-otlp-http') as typeof import('@opentelemetry/exporter-metrics-otlp-http');
+  const { BatchSpanProcessor, ParentBasedSampler, TraceIdRatioBasedSampler } =
+    require('@opentelemetry/sdk-trace') as typeof import('@opentelemetry/sdk-trace');
+  const {
+    PeriodicExportingMetricReader,
+    AggregationType,
+    createAllowListAttributesProcessor,
+  } =
+    require('@opentelemetry/sdk-metrics') as typeof import('@opentelemetry/sdk-metrics');
+  const { resourceFromAttributes, envDetector } =
+    require('@opentelemetry/resources') as typeof import('@opentelemetry/resources');
+  const { W3CTraceContextPropagator } =
+    require('@opentelemetry/core') as typeof import('@opentelemetry/core');
+  const { HttpInstrumentation } =
+    require('@opentelemetry/instrumentation-http') as typeof import('@opentelemetry/instrumentation-http');
+  const { UndiciInstrumentation } =
+    require('@opentelemetry/instrumentation-undici') as typeof import('@opentelemetry/instrumentation-undici');
+  const { NestInstrumentation } =
+    require('@opentelemetry/instrumentation-nestjs-core') as typeof import('@opentelemetry/instrumentation-nestjs-core');
+  const { AllowListSpanProcessor } =
+    require('./allow-list-span-processor') as typeof import('./allow-list-span-processor');
   /* eslint-enable @typescript-eslint/no-require-imports */
 
   diag.setLogger(new RateLimitedDiagLogger(), DiagLogLevel.WARN);
 
   const exporterLimits = { timeoutMillis: config.exportTimeoutMs, concurrencyLimit: 4 };
-  const traceExporter = options.traceExporter ?? new OTLPTraceExporter({ url: `${config.endpoint}/v1/traces`, ...exporterLimits });
+  const traceExporter =
+    options.traceExporter ??
+    new OTLPTraceExporter({ url: `${config.endpoint}/v1/traces`, ...exporterLimits });
   const metricReader =
     options.metricReader ??
     new PeriodicExportingMetricReader({
-      exporter: new OTLPMetricExporter({ url: config.metricsEndpoint, ...exporterLimits }),
+      exporter: new OTLPMetricExporter({
+        url: config.metricsEndpoint,
+        ...exporterLimits,
+      }),
       exportIntervalMillis: config.metricIntervalMs,
       exportTimeoutMillis: config.exportTimeoutMs,
     });
 
-  const isProbe = (url: string | undefined): boolean => /^\/(ping|api\/health)(\/|\?|$)/.test(url ?? '') || url === '/';
+  const isProbe = (url: string | undefined): boolean =>
+    /^\/(ping|api\/health)(\/|\?|$)/.test(url ?? '') || url === '/';
 
   const batchProcessor = new BatchSpanProcessor({
     exporter: traceExporter,
@@ -118,13 +146,24 @@ function startSdk(config: TelemetryConfig, options: StartOptions): TelemetryHand
     resourceDetectors: [envDetector],
     sampler: (() => {
       const local = new TraceIdRatioBasedSampler(config.samplerRatio);
-      return new RemoteParentRatioSampler(config.samplerRatio, new ParentBasedSampler({ root: local }));
+      return new RemoteParentRatioSampler(
+        config.samplerRatio,
+        new ParentBasedSampler({ root: local }),
+      );
     })(),
     spanProcessors: [new AllowListSpanProcessor(batchProcessor)],
     metricReaders: [metricReader],
     views: [
-      { instrumentName: 'http.server.request.duration', aggregation: { type: AggregationType.DROP } },
-      { instrumentName: 'http.client.request.duration', attributesProcessors: [createAllowListAttributesProcessor([...METRIC_LABEL_KEYS])] },
+      {
+        instrumentName: 'http.server.request.duration',
+        aggregation: { type: AggregationType.DROP },
+      },
+      {
+        instrumentName: 'http.client.request.duration',
+        attributesProcessors: [
+          createAllowListAttributesProcessor([...METRIC_LABEL_KEYS]),
+        ],
+      },
     ],
     textMapPropagator: new W3CTraceContextPropagator(),
     instrumentations: [
@@ -135,7 +174,9 @@ function startSdk(config: TelemetryConfig, options: StartOptions): TelemetryHand
           const route = routeTemplate(request as { route?: { path?: unknown } });
           if (route === 'unmatched') return;
           span.setAttribute('http.route', route);
-          span.updateName(`${(request as { method?: string }).method ?? 'HTTP'} ${route}`);
+          span.updateName(
+            `${(request as { method?: string }).method ?? 'HTTP'} ${route}`,
+          );
         },
       }),
       new UndiciInstrumentation({ requireParentforSpans: true }),
@@ -156,7 +197,11 @@ function startSdk(config: TelemetryConfig, options: StartOptions): TelemetryHand
         timer.unref();
         sdk
           .shutdown()
-          .catch(() => diag.warn('telemetry shutdown did not complete cleanly; buffered data was dropped'))
+          .catch(() =>
+            diag.warn(
+              'telemetry shutdown did not complete cleanly; buffered data was dropped',
+            ),
+          )
           .finally(() => {
             clearTimeout(timer);
             setTelemetryActive(false);

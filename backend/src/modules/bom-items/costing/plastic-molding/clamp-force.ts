@@ -41,20 +41,31 @@ export function requiredClampForce(input: {
   if (material.injectionPressureMaxMpa == null || material.flowLengthRatio == null) {
     return {
       derivable: false,
-      reason: `Clamp force not derivable: ${input.materialLabel} has no reference injection pressure / flow length ratio ` +
+      reason:
+        `Clamp force not derivable: ${input.materialLabel} has no reference injection pressure / flow length ratio ` +
         `(raw_materials im_* columns, migration 831).`,
     };
   }
   if (!(input.projectedAreaMm2 > 0)) {
-    return { derivable: false, reason: 'Clamp force not derivable: no projected area for this part.' };
+    return {
+      derivable: false,
+      reason: 'Clamp force not derivable: no projected area for this part.',
+    };
   }
   const flowClass = flowClassOf(model, material.flowLengthRatio);
   const reduction = model.runnerPressureReduction[input.runner];
-  const adjusted = Math.max(model.minInjectionPressureMpa, material.injectionPressureMaxMpa * (1 - reduction));
+  const adjusted = Math.max(
+    model.minInjectionPressureMpa,
+    material.injectionPressureMaxMpa * (1 - reduction),
+  );
   const pct = model.percentClampForce[flowClass];
-  const cavityPressureMpa = adjusted * pct / 100;
+  const cavityPressureMpa = (adjusted * pct) / 100;
   const requiredTonnes =
-    (input.projectedAreaMm2 * input.cavityCount * cavityPressureMpa * model.clampForceSafetyFactor) / NEWTONS_PER_TONNE_FORCE;
+    (input.projectedAreaMm2 *
+      input.cavityCount *
+      cavityPressureMpa *
+      model.clampForceSafetyFactor) /
+    NEWTONS_PER_TONNE_FORCE;
   return {
     derivable: true,
     requiredTonnes,

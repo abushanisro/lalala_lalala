@@ -5,5 +5,7 @@ export interface ModelNode {
 
 export function modelPartsOf<P extends ModelNode>(node: ModelNode): P[] {
   if (node.file3dPath) return [];
-  return (node.children ?? []).flatMap((child) => (child.file3dPath ? [child as P] : modelPartsOf<P>(child)));
+  return (node.children ?? []).flatMap((child) =>
+    child.file3dPath ? [child as P] : modelPartsOf<P>(child),
+  );
 }

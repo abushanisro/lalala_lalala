@@ -9,7 +9,9 @@ interface Step {
   run?: string;
   env?: Record<string, string>;
 }
-const workflow = loadYaml(fs.readFileSync(path.resolve(process.cwd(), '.github/workflows/ci.yml'), 'utf8')) as {
+const workflow = loadYaml(
+  fs.readFileSync(path.resolve(process.cwd(), '.github/workflows/ci.yml'), 'utf8'),
+) as {
   jobs: Record<string, { steps: Step[] }>;
 };
 
@@ -18,13 +20,17 @@ describe('.github/workflows/ci.yml', () => {
     const build = workflow.jobs.frontend?.steps.find((s) => s.run === 'npm run build');
     expect(build).toBeTruthy();
     const env = build?.env ?? {};
-    for (const name of ['ANTHROPIC_API_KEY', 'GEMINI_API_KEY', 'CAD_ENGINE_API_KEY']) expect(env[name], name).toBeUndefined();
-    const secretNames = Object.keys(env).filter((n) => !n.startsWith('NEXT_PUBLIC_') && /KEY|SECRET|TOKEN|PASSWORD/i.test(n));
+    for (const name of ['ANTHROPIC_API_KEY', 'GEMINI_API_KEY', 'CAD_ENGINE_API_KEY'])
+      expect(env[name], name).toBeUndefined();
+    const secretNames = Object.keys(env).filter(
+      (n) => !n.startsWith('NEXT_PUBLIC_') && /KEY|SECRET|TOKEN|PASSWORD/i.test(n),
+    );
     expect(secretNames).toEqual([]);
   });
 
   it('keeps the placeholder URLs for a build without secrets', () => {
-    const env = workflow.jobs.frontend?.steps.find((s) => s.run === 'npm run build')?.env ?? {};
+    const env =
+      workflow.jobs.frontend?.steps.find((s) => s.run === 'npm run build')?.env ?? {};
     expect(env.NEXT_PUBLIC_API_GATEWAY_URL).toMatch(/\.invalid'/);
     expect(env.API_URL).toMatch(/\.invalid\/api\/v1'/);
   });

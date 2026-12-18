@@ -5,18 +5,37 @@ import { requiredSetting, settingWithDevDefault } from '@/lib/utils/required-set
 
 describe('settingWithDevDefault', () => {
   it('uses the configured value in any environment', () => {
-    expect(settingWithDevDefault('https://api.example.com', 'API_URL', 'http://localhost:4000', 'production'))
-      .toBe('https://api.example.com');
+    expect(
+      settingWithDevDefault(
+        'https://api.example.com',
+        'API_URL',
+        'http://localhost:4000',
+        'production',
+      ),
+    ).toBe('https://api.example.com');
   });
 
   it('falls back to localhost only outside production', () => {
-    expect(settingWithDevDefault(undefined, 'API_URL', 'http://localhost:4000', 'development')).toBe('http://localhost:4000');
-    expect(settingWithDevDefault('', 'API_URL', 'http://localhost:4000', 'test')).toBe('http://localhost:4000');
+    expect(
+      settingWithDevDefault(undefined, 'API_URL', 'http://localhost:4000', 'development'),
+    ).toBe('http://localhost:4000');
+    expect(settingWithDevDefault('', 'API_URL', 'http://localhost:4000', 'test')).toBe(
+      'http://localhost:4000',
+    );
   });
 
   it('throws naming the variable when it is missing in production', () => {
-    expect(() => settingWithDevDefault(undefined, 'API_URL', 'http://localhost:4000', 'production')).toThrow(/API_URL/);
-    expect(() => settingWithDevDefault('  ', 'CAD_ENGINE_URL', 'http://localhost:5055', 'production')).toThrow(/CAD_ENGINE_URL/);
+    expect(() =>
+      settingWithDevDefault(undefined, 'API_URL', 'http://localhost:4000', 'production'),
+    ).toThrow(/API_URL/);
+    expect(() =>
+      settingWithDevDefault(
+        '  ',
+        'CAD_ENGINE_URL',
+        'http://localhost:5055',
+        'production',
+      ),
+    ).toThrow(/CAD_ENGINE_URL/);
   });
 
   it('requiredSetting throws in every environment', () => {

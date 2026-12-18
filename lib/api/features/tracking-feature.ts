@@ -2,7 +2,7 @@ export enum TrackingFeatureState {
   AVAILABLE = 'available',
   MIGRATION_REQUIRED = 'migration_required',
   UNAVAILABLE = 'unavailable',
-  ERROR = 'error'
+  ERROR = 'error',
 }
 
 export interface TrackingFeatureStatus {
@@ -15,14 +15,14 @@ export interface TrackingFeatureStatus {
 export function analyzeTrackingFeature(
   trackingError: Error | null,
   statsError: Error | null,
-  hasData: boolean
+  hasData: boolean,
 ): TrackingFeatureStatus {
   if (!trackingError && !statsError && hasData) {
     return {
       state: TrackingFeatureState.AVAILABLE,
       message: 'RFQ tracking is fully operational',
       isEnabled: true,
-      canRetry: false
+      canRetry: false,
     };
   }
 
@@ -31,7 +31,7 @@ export function analyzeTrackingFeature(
       state: TrackingFeatureState.AVAILABLE,
       message: 'RFQ tracking is ready - send your first RFQ to see data',
       isEnabled: true,
-      canRetry: false
+      canRetry: false,
     };
   }
 
@@ -40,7 +40,7 @@ export function analyzeTrackingFeature(
       state: TrackingFeatureState.MIGRATION_REQUIRED,
       message: 'Database migration required for RFQ tracking features',
       isEnabled: false,
-      canRetry: true
+      canRetry: true,
     };
   }
 
@@ -49,7 +49,7 @@ export function analyzeTrackingFeature(
       state: TrackingFeatureState.ERROR,
       message: 'RFQ tracking temporarily unavailable',
       isEnabled: false,
-      canRetry: true
+      canRetry: true,
     };
   }
 
@@ -57,13 +57,13 @@ export function analyzeTrackingFeature(
     state: TrackingFeatureState.UNAVAILABLE,
     message: 'RFQ tracking feature is not available',
     isEnabled: false,
-    canRetry: false
+    canRetry: false,
   };
 }
 
 function isDatabaseSchemaError(error: Error | null): boolean {
   if (!error) return false;
-  
+
   const errorMessage = String(error.message || '').toLowerCase();
   const errorPatterns = [
     'not found',
@@ -72,10 +72,10 @@ function isDatabaseSchemaError(error: Error | null): boolean {
     'table does not exist',
     'view does not exist',
     'permission denied',
-    'pgrst116'
+    'pgrst116',
   ];
 
-  return errorPatterns.some(pattern => errorMessage.includes(pattern));
+  return errorPatterns.some((pattern) => errorMessage.includes(pattern));
 }
 
 export function getFeatureStatusMessage(status: TrackingFeatureStatus): {
@@ -87,27 +87,29 @@ export function getFeatureStatusMessage(status: TrackingFeatureStatus): {
     case TrackingFeatureState.AVAILABLE:
       return {
         title: 'RFQ Tracking Active',
-        description: status.message
+        description: status.message,
       };
-      
+
     case TrackingFeatureState.MIGRATION_REQUIRED:
       return {
         title: 'Database Setup Required',
-        description: 'RFQ tracking requires database migration. Your RFQs are sending successfully!',
-        actionText: 'Run Migration'
+        description:
+          'RFQ tracking requires database migration. Your RFQs are sending successfully!',
+        actionText: 'Run Migration',
       };
-      
+
     case TrackingFeatureState.ERROR:
       return {
         title: 'Tracking Temporarily Unavailable',
-        description: 'RFQ tracking service is experiencing issues. RFQ sending continues to work normally.',
-        actionText: 'Retry'
+        description:
+          'RFQ tracking service is experiencing issues. RFQ sending continues to work normally.',
+        actionText: 'Retry',
       };
-      
+
     default:
       return {
         title: 'Tracking Unavailable',
-        description: 'RFQ tracking feature is not available in this environment.'
+        description: 'RFQ tracking feature is not available in this environment.',
       };
   }
 }

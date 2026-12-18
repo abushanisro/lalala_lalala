@@ -7,22 +7,68 @@ const OUT = join(__dirname, '../migrations/1136_machining_spindle_limits.sql');
 
 const SOURCES = [
   {
-    file: 'machining/machine/machiningusa.csv', name: 'name', spindle: 'limits.spindleSpeedRpm', live: 'rates.liveToolingSpindleSpeedRpm',
-    classOf: (r) => ({
-      '2 Axis Lathe': '2_axis_lathe', '3 Axis Lathe': '3_axis_lathe',
-      '2 Axis Bar Feed Lathe with Sub Spindle': '2_axis_bar_feed_lathe_with_sub_spindle',
-      '3 Axis Bar Feed Lathe with Sub Spindle': '3_axis_bar_feed_lathe_with_sub_spindle',
-      '3 Axis Mill': '3_axis_mill', '4 Axis Mill': '4_axis_mill', '5 Axis Mill': '5_axis_mill',
-      '3 Axis Router': '3_axis_router', '5 Axis Router': '5_axis_router',
-    })[String(r.primaryId).trim()] ?? null,
+    file: 'machining/machine/machiningusa.csv',
+    name: 'name',
+    spindle: 'limits.spindleSpeedRpm',
+    live: 'rates.liveToolingSpindleSpeedRpm',
+    classOf: (r) =>
+      ({
+        '2 Axis Lathe': '2_axis_lathe',
+        '3 Axis Lathe': '3_axis_lathe',
+        '2 Axis Bar Feed Lathe with Sub Spindle':
+          '2_axis_bar_feed_lathe_with_sub_spindle',
+        '3 Axis Bar Feed Lathe with Sub Spindle':
+          '3_axis_bar_feed_lathe_with_sub_spindle',
+        '3 Axis Mill': '3_axis_mill',
+        '4 Axis Mill': '4_axis_mill',
+        '5 Axis Mill': '5_axis_mill',
+        '3 Axis Router': '3_axis_router',
+        '5 Axis Router': '5_axis_router',
+      })[String(r.primaryId).trim()] ?? null,
   },
-  { file: 'machining/machine/millturn_usa.csv', name: 'name', spindle: 'limits.spindle_speed_rpm', live: 'rates.live_tooling_spindle_speed_rpm', classOf: () => 'machining_millturn' },
-  { file: 'machining/machine/stock_prep_lathe_usa.csv', name: 'name', spindle: 'limits.spindle_speed_rpm', classOf: () => 'stock_prep_lathe' },
-  { file: 'machining/machine/stock_prep_mill_work_center_data.csv', name: 'primary_id.name', spindle: 'spindle_speed_rpm', classOf: () => 'stock_prep_mill' },
-  { file: 'machining/machine/drill_press_usa.csv', name: 'name', spindle: 'limits.spindle_speed_rpm', classOf: () => 'drill_press' },
-  { file: 'machining/machine/jig_bore_usa.csv', name: 'name', spindle: 'limits.spindle_speed_rpm', classOf: () => 'jig_bore' },
-  { file: 'machining/machine/deep_bore_machine_usa.csv', name: 'name', spindle: 'limits.spindle_speed_rpm', classOf: () => 'deep_bore_machine' },
-  { file: 'machining/machine/gun_drill_usa.csv', name: 'name', spindle: 'limits.spindle_speed_rpm', classOf: () => 'gun_drill' },
+  {
+    file: 'machining/machine/millturn_usa.csv',
+    name: 'name',
+    spindle: 'limits.spindle_speed_rpm',
+    live: 'rates.live_tooling_spindle_speed_rpm',
+    classOf: () => 'machining_millturn',
+  },
+  {
+    file: 'machining/machine/stock_prep_lathe_usa.csv',
+    name: 'name',
+    spindle: 'limits.spindle_speed_rpm',
+    classOf: () => 'stock_prep_lathe',
+  },
+  {
+    file: 'machining/machine/stock_prep_mill_work_center_data.csv',
+    name: 'primary_id.name',
+    spindle: 'spindle_speed_rpm',
+    classOf: () => 'stock_prep_mill',
+  },
+  {
+    file: 'machining/machine/drill_press_usa.csv',
+    name: 'name',
+    spindle: 'limits.spindle_speed_rpm',
+    classOf: () => 'drill_press',
+  },
+  {
+    file: 'machining/machine/jig_bore_usa.csv',
+    name: 'name',
+    spindle: 'limits.spindle_speed_rpm',
+    classOf: () => 'jig_bore',
+  },
+  {
+    file: 'machining/machine/deep_bore_machine_usa.csv',
+    name: 'name',
+    spindle: 'limits.spindle_speed_rpm',
+    classOf: () => 'deep_bore_machine',
+  },
+  {
+    file: 'machining/machine/gun_drill_usa.csv',
+    name: 'name',
+    spindle: 'limits.spindle_speed_rpm',
+    classOf: () => 'gun_drill',
+  },
 ];
 
 const q = (s) => `$str$${s}$str$`;
@@ -41,17 +87,23 @@ for (const src of SOURCES) {
     if (!machineClass) continue;
     const name = String(r[src.name]).trim();
     const spindleSpeedRpm = rpm(r[src.spindle], `${src.file} ${name}`);
-    if (spindleSpeedRpm == null) throw new Error(`${src.file}: ${name} has no spindle speed`);
-    const liveToolingSpeedRpm = src.live ? rpm(r[src.live], `${src.file} ${name} live tooling`) : null;
+    if (spindleSpeedRpm == null)
+      throw new Error(`${src.file}: ${name} has no spindle speed`);
+    const liveToolingSpeedRpm = src.live
+      ? rpm(r[src.live], `${src.file} ${name} live tooling`)
+      : null;
     const key = `${machineClass}\u0000${name}`;
     if (machines.has(key)) throw new Error(`${machineClass} ${name} listed twice`);
     machines.set(key, { machineClass, name, spindleSpeedRpm, liveToolingSpeedRpm });
   }
 }
-const rows = [...machines.values()].sort((a, b) => a.machineClass.localeCompare(b.machineClass) || a.name.localeCompare(b.name));
+const rows = [...machines.values()].sort(
+  (a, b) => a.machineClass.localeCompare(b.machineClass) || a.name.localeCompare(b.name),
+);
 const classes = [...new Set(rows.map((m) => m.machineClass))].sort();
 
-const row = (m) => `  (${[q(m.machineClass), q(m.name), m.spindleSpeedRpm, m.liveToolingSpeedRpm ?? 'NULL::numeric'].join(', ')})`;
+const row = (m) =>
+  `  (${[q(m.machineClass), q(m.name), m.spindleSpeedRpm, m.liveToolingSpeedRpm ?? 'NULL::numeric'].join(', ')})`;
 const classList = classes.map((c) => `'${c}'`).join(', ');
 
 const sql = `-- ============================================================================

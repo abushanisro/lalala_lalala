@@ -1,15 +1,35 @@
 'use client';
 
-export interface FittedItems { model: string; part: string; items: { name: string; quantity: number }[] }
+export interface FittedItems {
+  model: string;
+  part: string;
+  items: { name: string; quantity: number }[];
+}
 
 export function fittedItemsOf(featureGraph: unknown): FittedItems | null {
-  const kept = (featureGraph as { summary?: { fittedItems?: { model?: unknown; part?: unknown; items?: unknown } | null } } | null | undefined)?.summary?.fittedItems;
+  const kept = (
+    featureGraph as
+      | {
+          summary?: {
+            fittedItems?: { model?: unknown; part?: unknown; items?: unknown } | null;
+          };
+        }
+      | null
+      | undefined
+  )?.summary?.fittedItems;
   if (!kept || !Array.isArray(kept.items)) return null;
-  const items = (kept.items as { name?: unknown; quantity?: unknown }[]).flatMap((item) => (
-    typeof item.name === 'string' && typeof item.quantity === 'number' && item.quantity > 0 ? [{ name: item.name, quantity: item.quantity }] : []
-  ));
+  const items = (kept.items as { name?: unknown; quantity?: unknown }[]).flatMap(
+    (item) =>
+      typeof item.name === 'string' &&
+      typeof item.quantity === 'number' &&
+      item.quantity > 0
+        ? [{ name: item.name, quantity: item.quantity }]
+        : [],
+  );
   const text = (value: unknown): string => (typeof value === 'string' ? value : '');
-  return items.length > 0 ? { model: text(kept.model), part: text(kept.part), items } : null;
+  return items.length > 0
+    ? { model: text(kept.model), part: text(kept.part), items }
+    : null;
 }
 
 export function FittedItemsNote({ featureGraph }: { featureGraph: unknown }) {
@@ -19,13 +39,18 @@ export function FittedItemsNote({ featureGraph }: { featureGraph: unknown }) {
   return (
     <details className="border-b border-border/40 px-3 py-1.5 text-xs">
       <summary className="cursor-pointer py-1 text-muted-foreground">
-        <span className="font-medium text-foreground">Assembly file: costed as its own part.</span> {count} fitted {count === 1 ? 'item is' : 'items are'} not in this cost
+        <span className="font-medium text-foreground">
+          Assembly file: costed as its own part.
+        </span>{' '}
+        {count} fitted {count === 1 ? 'item is' : 'items are'} not in this cost
       </summary>
       <ul className="mt-1 max-h-40 space-y-0.5 overflow-y-auto pb-1">
         {fitted.items.map((item) => (
           <li key={item.name} className="flex justify-between gap-3">
             <span className="min-w-0 break-words">{item.name}</span>
-            <span className="shrink-0 tabular-nums text-muted-foreground">× {item.quantity}</span>
+            <span className="shrink-0 tabular-nums text-muted-foreground">
+              × {item.quantity}
+            </span>
           </li>
         ))}
       </ul>

@@ -12,7 +12,11 @@ type SessionResponse = {
 
 const NOTICE_KEY = 'emithran.sessionIdle.signedOutNotice';
 
-async function call(method: 'GET' | 'POST', path: string, body?: unknown): Promise<ServerResult> {
+async function call(
+  method: 'GET' | 'POST',
+  path: string,
+  body?: unknown,
+): Promise<ServerResult> {
   try {
     const res = await fetch(`${apiConfig.endpoints.api.v1}/auth/session${path}`, {
       method,
@@ -30,12 +34,14 @@ async function call(method: 'GET' | 'POST', path: string, body?: unknown): Promi
 }
 
 export const fetchSessionStatus = () => call('GET', '');
-export const sendSessionHeartbeat = (kind: 'user' | 'job') => call('POST', '/activity', { kind });
+export const sendSessionHeartbeat = (kind: 'user' | 'job') =>
+  call('POST', '/activity', { kind });
 
 export async function signOutForInactivity(): Promise<void> {
   try {
     const here = window.location.pathname + window.location.search;
-    if (here !== '/' && !here.startsWith('/auth')) sessionStorage.setItem('redirectAfterAuth', here);
+    if (here !== '/' && !here.startsWith('/auth'))
+      sessionStorage.setItem('redirectAfterAuth', here);
     sessionStorage.setItem(NOTICE_KEY, '1');
   } catch {
     // storage blocked: still sign out

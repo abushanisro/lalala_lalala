@@ -1,4 +1,13 @@
-import { Body, Controller, Get, Param, ParseUUIDPipe, Put, Query, UseGuards } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  Param,
+  ParseUUIDPipe,
+  Put,
+  Query,
+  UseGuards,
+} from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 
 import { AiUsageService } from './ai-usage.service';
@@ -23,7 +32,10 @@ export class AiUsageController {
 
   @Get()
   @UseGuards(OrganizationContextGuard)
-  @ApiOperation({ summary: "The organization's AI tokens today against the daily allowances, by feature, and for each of the last 30 days." })
+  @ApiOperation({
+    summary:
+      "The organization's AI tokens today against the daily allowances, by feature, and for each of the last 30 days.",
+  })
   async summary(
     @CurrentUser() user: { id: string },
     @CurrentOrganization() organizationId: string,
@@ -42,7 +54,10 @@ export class AiUsageProjectsController {
   constructor(private readonly usage: AiUsageService) {}
 
   @Get(':projectId')
-  @ApiOperation({ summary: "A project's AI calls, tokens and dollars: in all, and for each BOM AI was spent on." })
+  @ApiOperation({
+    summary:
+      "A project's AI calls, tokens and dollars: in all, and for each BOM AI was spent on.",
+  })
   @ApiResponse({ status: 404, description: 'project_not_found' })
   project(
     @Param('projectId', ParseUUIDPipe) projectId: string,
@@ -50,7 +65,11 @@ export class AiUsageProjectsController {
     @CurrentOrganization() organizationId: string,
     @AccessToken() token: string,
   ): Promise<ProjectAiSpend> {
-    return this.usage.project(projectId, { userId: user.id, organizationId, accessToken: token });
+    return this.usage.project(projectId, {
+      userId: user.id,
+      organizationId,
+      accessToken: token,
+    });
   }
 }
 
@@ -66,7 +85,10 @@ export class AiUsageCallsController {
   constructor(private readonly usage: AiUsageService) {}
 
   @Get()
-  @ApiOperation({ summary: "The caller's own latest AI calls in this organization, the newest first: tokens of each kind and dollars, per call." })
+  @ApiOperation({
+    summary:
+      "The caller's own latest AI calls in this organization, the newest first: tokens of each kind and dollars, per call.",
+  })
   calls(
     @CurrentUser() user: { id: string },
     @CurrentOrganization() organizationId: string,
@@ -74,7 +96,10 @@ export class AiUsageCallsController {
     @Query('limit') limit?: string,
   ): Promise<AiCall[]> {
     const asked = Number.parseInt(limit ?? '', 10);
-    return this.usage.calls({ userId: user.id, organizationId, accessToken: token }, Number.isFinite(asked) && asked > 0 ? Math.min(asked, MAX_CALLS) : CALLS_SHOWN);
+    return this.usage.calls(
+      { userId: user.id, organizationId, accessToken: token },
+      Number.isFinite(asked) && asked > 0 ? Math.min(asked, MAX_CALLS) : CALLS_SHOWN,
+    );
   }
 }
 
@@ -87,7 +112,10 @@ export class AiUsageChatsController {
   constructor(private readonly usage: AiUsageService) {}
 
   @Put(':chatId')
-  @ApiOperation({ summary: "The chat has made this BOM: the caller's AI calls of the chat that belong to nothing yet belong to it and to its project." })
+  @ApiOperation({
+    summary:
+      "The chat has made this BOM: the caller's AI calls of the chat that belong to nothing yet belong to it and to its project.",
+  })
   @ApiResponse({ status: 404, description: 'bom_not_found' })
   link(
     @Param('chatId', ParseUUIDPipe) chatId: string,
@@ -96,7 +124,11 @@ export class AiUsageChatsController {
     @CurrentOrganization() organizationId: string,
     @AccessToken() token: string,
   ): Promise<{ linkedCalls: number }> {
-    return this.usage.linkChat(chatId, dto.bomId, { userId: user.id, organizationId, accessToken: token });
+    return this.usage.linkChat(chatId, dto.bomId, {
+      userId: user.id,
+      organizationId,
+      accessToken: token,
+    });
   }
 }
 
@@ -108,7 +140,10 @@ export class AiAccountController {
 
   @Authenticated()
   @Get()
-  @ApiOperation({ summary: "The Anthropic account's spend this month against its limit, and the last seven days' tokens by model, from Anthropic's own reports." })
+  @ApiOperation({
+    summary:
+      "The Anthropic account's spend this month against its limit, and the last seven days' tokens by model, from Anthropic's own reports.",
+  })
   totals(): Promise<AiAccount> {
     return this.account.read();
   }

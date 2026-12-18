@@ -1,11 +1,25 @@
-import {
-  resolveYieldPct,
-} from '../../shared/core/default-rates.constants';
+import { resolveYieldPct } from '../../shared/core/default-rates.constants';
 import type { MHRRateInput } from '../../shared/core/cost-engine';
-import type { ConfidenceLevel, PhysicsGap, ProcessLineCost } from '../../../dto/cost-breakdown.dto';
-import type { CuttingProcessContext, CuttingProcessResult, TurretPunchMachineParams } from '../../shared/core/manufacturing-process.types';
-import { r2, noRateFallback, eMithranTerms, resolveSetupMinutes } from '../../shared/core/engine-kernel';
-import { BaseCuttingEngine, buildCuttingProcessLine } from '../../shared/core/engine-orchestrator';
+import type {
+  ConfidenceLevel,
+  PhysicsGap,
+  ProcessLineCost,
+} from '../../../dto/cost-breakdown.dto';
+import type {
+  CuttingProcessContext,
+  CuttingProcessResult,
+  TurretPunchMachineParams,
+} from '../../shared/core/manufacturing-process.types';
+import {
+  r2,
+  noRateFallback,
+  eMithranTerms,
+  resolveSetupMinutes,
+} from '../../shared/core/engine-kernel';
+import {
+  BaseCuttingEngine,
+  buildCuttingProcessLine,
+} from '../../shared/core/engine-orchestrator';
 
 export interface TurretPunchInput {
   sheetThicknessMm: number;
@@ -38,12 +52,17 @@ interface TurretPunchResult {
   warnings: string[];
 }
 
-export function distinctHoleDiameterCount(diametersMm: readonly number[] | null | undefined): number | null {
+export function distinctHoleDiameterCount(
+  diametersMm: readonly number[] | null | undefined,
+): number | null {
   const valid = (diametersMm ?? []).filter((d) => Number.isFinite(d) && d > 0);
   return valid.length === 0 ? null : new Set(valid.map((d) => d.toFixed(2))).size;
 }
 
-export function turretMissingInputs(machineName: string | null | undefined, mp: TurretPunchMachineParams | null | undefined): string | null {
+export function turretMissingInputs(
+  machineName: string | null | undefined,
+  mp: TurretPunchMachineParams | null | undefined,
+): string | null {
   if (!machineName) {
     return 'no turret machine could be selected for this part, so there is no machine rate to read; see the capability warning for the force and size that ruled every machine out';
   }
@@ -59,27 +78,40 @@ export function turretMissingInputs(machineName: string | null | undefined, mp: 
 export function computeTurretPunchCost(input: TurretPunchInput): TurretPunchResult {
   const warnings: string[] = [];
   const thk = input.sheetThicknessMm;
-  if (thk > 6) warnings.push(`Turret: ${thk}mm exceeds typical turret punch range (≤6 mm)`);
+  if (thk > 6)
+    warnings.push(`Turret: ${thk}mm exceeds typical turret punch range (≤6 mm)`);
 
-  const rate = input.turretRate ?? noRateFallback("turret_punch");
+  const rate = input.turretRate ?? noRateFallback('turret_punch');
   const hasWork = input.pierceCount > 0 || input.cutLengthMm > 0;
 
   let cuttingSec = 0;
   let physicsGap: PhysicsGap | undefined;
-  if (typeof input.cuttingSecFromCalculator === 'number' && Number.isFinite(input.cuttingSecFromCalculator)) {
+  if (
+    typeof input.cuttingSecFromCalculator === 'number' &&
+    Number.isFinite(input.cuttingSecFromCalculator)
+  ) {
     cuttingSec = input.cuttingSecFromCalculator;
-    if (input.pierceCount > 0) warnings.push("Turret: one hit per punched hole; a hole larger than the largest tool would need nibbling or a special tool, not modelled");
-    if (input.cutLengthMm > 0) warnings.push("Turret: contour assumed nibbled — actual method depends on tooling setup");
+    if (input.pierceCount > 0)
+      warnings.push(
+        'Turret: one hit per punched hole; a hole larger than the largest tool would need nibbling or a special tool, not modelled',
+      );
+    if (input.cutLengthMm > 0)
+      warnings.push(
+        'Turret: contour assumed nibbled — actual method depends on tooling setup',
+      );
   } else if (hasWork) {
     physicsGap = input.physicsGap ?? {
-      gapType: 'unsupported_operation', process: 'Turret Punching', machineClass: 'turret_punch',
-      reason: 'Not priced: the Sheet Metal - TPP Manufacturing calculator returned no cycle time and reported no gap (unexpected; check resolvePhysicsQuantity).',
+      gapType: 'unsupported_operation',
+      process: 'Turret Punching',
+      machineClass: 'turret_punch',
+      reason:
+        'Not priced: the Sheet Metal - TPP Manufacturing calculator returned no cycle time and reported no gap (unexpected; check resolvePhysicsQuantity).',
     };
   }
 
   const cuttingMin = cuttingSec / 60;
   const setup = resolveSetupMinutes({
-    process: "Turret Punching",
+    process: 'Turret Punching',
     machineSetupTimeHr: rate.setupTimeHr,
     operationSetupMin: input.setupMin,
     machineName: rate.machineName,
@@ -105,7 +137,7 @@ export function computeTurretPunchCost(input: TurretPunchInput): TurretPunchResu
 
   const processLines: ProcessLineCost[] = [
     buildCuttingProcessLine({
-      process: "Turret Punching",
+      process: 'Turret Punching',
       processIdentity: input.processIdentity,
       setupTimeMin: setup.setupMin,
       setupTimeSource: setup.source,
@@ -117,29 +149,39 @@ export function computeTurretPunchCost(input: TurretPunchInput): TurretPunchResu
       extra: {
         labourRate: rate.labourRate ?? null,
         ...(input.calculatorId ? { calculatorId: input.calculatorId } : {}),
-        ...(input.calculatorVersion != null ? { calculatorVersion: input.calculatorVersion } : {}),
+        ...(input.calculatorVersion != null
+          ? { calculatorVersion: input.calculatorVersion }
+          : {}),
         ...(physicsGap ? { physicsGap } : {}),
         ...(input.confidence ? { confidence: input.confidence } : {}),
       },
     }),
   ];
 
-  if (input.handlingAllowance?.dataFound && input.partWeightKg != null && input.partWeightKg >= 0) {
-    const handlingCost = r2(input.handlingAllowance.allowanceUsd * (input.handlingAllowance.usdToLocal ?? 1));
+  if (
+    input.handlingAllowance?.dataFound &&
+    input.partWeightKg != null &&
+    input.partWeightKg >= 0
+  ) {
+    const handlingCost = r2(
+      input.handlingAllowance.allowanceUsd * (input.handlingAllowance.usdToLocal ?? 1),
+    );
     processLines.push({
-      process: "Material Handling",
+      process: 'Material Handling',
       setupCost: 0,
       runCost: handlingCost,
       totalCost: handlingCost,
       cycleTimeMin: 0,
       hourlyRate: 0,
-      rateSource: "consumable_allowance",
+      rateSource: 'consumable_allowance',
       machineClass: rate.machineClass,
       machineName: null,
       commodityCode: null,
     });
   } else if (input.partWeightKg != null) {
-    warnings.push("Turret: no material-handling-allowance rate seeded for this machine class — handling cost excluded from quote");
+    warnings.push(
+      'Turret: no material-handling-allowance rate seeded for this machine class — handling cost excluded from quote',
+    );
   }
 
   return {

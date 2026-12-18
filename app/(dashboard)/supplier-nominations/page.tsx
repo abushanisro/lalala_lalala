@@ -19,7 +19,7 @@ import {
   Layers,
   CheckCircle2,
   ArrowUpRight,
-  Loader2
+  Loader2,
 } from '@/components/ui/icons';
 import { Input } from '@/components/ui/input';
 import { useProjects } from '@/lib/api/hooks/useProjects';
@@ -29,7 +29,7 @@ import {
   getStatusColor,
   getStatusText,
   getNominationTypeLabel,
-  type SupplierNominationSummary
+  type SupplierNominationSummary,
 } from '@/lib/api/supplier-nominations';
 
 export default function SupplierNominationsPage() {
@@ -88,25 +88,46 @@ function SupplierNominationsGlobalContent({
 
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
         <div className="relative w-full sm:max-w-sm">
-          <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+          <Search
+            className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
+            aria-hidden="true"
+          />
           <Input
             aria-label="Search nominations"
             placeholder="Search nominations by name or project..."
             value={searchTerm}
-            onChange={(e) => { setSearchTerm(e.target.value); }}
+            onChange={(e) => {
+              setSearchTerm(e.target.value);
+            }}
             className="h-9 pl-9"
           />
         </div>
 
-        <div role="group" aria-label="Filter by category" className="flex items-center gap-1 overflow-x-auto rounded-md border bg-muted/40 p-0.5">
-          {(['all', NominationType.OEM, NominationType.MANUFACTURER, NominationType.HYBRID] as const).map((type) => {
+        <div
+          role="group"
+          aria-label="Filter by category"
+          className="flex items-center gap-1 overflow-x-auto rounded-md border bg-muted/40 p-0.5"
+        >
+          {(
+            [
+              'all',
+              NominationType.OEM,
+              NominationType.MANUFACTURER,
+              NominationType.HYBRID,
+            ] as const
+          ).map((type) => {
             const isActive = selectedType === type;
-            const label = type === 'all' ? 'All Groups' : getNominationTypeLabel(type as NominationType);
+            const label =
+              type === 'all'
+                ? 'All Groups'
+                : getNominationTypeLabel(type as NominationType);
             return (
               <button
                 key={type}
                 type="button"
-                onClick={() => { setSelectedType(type); }}
+                onClick={() => {
+                  setSelectedType(type);
+                }}
                 aria-pressed={isActive}
                 className={`whitespace-nowrap rounded px-3 py-1 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
                   isActive
@@ -162,9 +183,19 @@ function SupplierNominationsGlobalContent({
 
 function GlobalNominationsSummary({ projects }: { projects: any[] }) {
   const tiles = [
-    { label: 'Active Projects', icon: Layers, value: String(projects.length), hint: 'groups' },
+    {
+      label: 'Active Projects',
+      icon: Layers,
+      value: String(projects.length),
+      hint: 'groups',
+    },
     { label: 'Vendor Allocation', icon: Users, value: 'Multi-OEM', hint: 'network' },
-    { label: 'Allocation Method', icon: CheckCircle2, value: 'BOM Part & Process', hint: undefined },
+    {
+      label: 'Allocation Method',
+      icon: CheckCircle2,
+      value: 'BOM Part & Process',
+      hint: undefined,
+    },
     { label: 'Nomination Engine', icon: Package, value: 'Active', hint: undefined },
   ];
   return (
@@ -175,7 +206,9 @@ function GlobalNominationsSummary({ projects }: { projects: any[] }) {
             <div className="min-w-0">
               <p className="text-xs font-medium text-muted-foreground">{label}</p>
               <p className="mt-1 flex items-baseline gap-2">
-                <span className="truncate text-xl font-semibold tracking-tight">{value}</span>
+                <span className="truncate text-xl font-semibold tracking-tight">
+                  {value}
+                </span>
                 {hint && <span className="text-xs text-muted-foreground">{hint}</span>}
               </p>
             </div>
@@ -226,7 +259,10 @@ function ProjectNominationsSection({
   selectedType: NominationType | 'all';
   router: any;
 }) {
-  const { data: rawNominations = [], isLoading } = useSupplierNominations(project.id) as { data: SupplierNominationSummary[], isLoading: boolean };
+  const { data: rawNominations = [], isLoading } = useSupplierNominations(project.id) as {
+    data: SupplierNominationSummary[];
+    isLoading: boolean;
+  };
 
   const nominations = useMemo(() => {
     const seen = new Set();
@@ -242,7 +278,8 @@ function ProjectNominationsSection({
       const matchesSearch =
         nomination.nominationName?.toLowerCase().includes(searchTerm.toLowerCase()) ||
         project.name?.toLowerCase().includes(searchTerm.toLowerCase());
-      const matchesType = selectedType === 'all' || nomination.nominationType === selectedType;
+      const matchesType =
+        selectedType === 'all' || nomination.nominationType === selectedType;
       return matchesSearch && matchesType;
     });
   }, [nominations, searchTerm, selectedType, project.name]);
@@ -345,7 +382,10 @@ function GlobalOEMNominationCard({
                 {typeLabel}
               </Badge>
               {nomination.bomPartsCount && nomination.bomPartsCount > 0 && (
-                <Badge variant="outline" className="border-primary/40 bg-primary/5 text-[11px] text-primary">
+                <Badge
+                  variant="outline"
+                  className="border-primary/40 bg-primary/5 text-[11px] text-primary"
+                >
                   BOM-Based
                 </Badge>
               )}
@@ -357,14 +397,18 @@ function GlobalOEMNominationCard({
           <div className="flex items-center gap-3 p-3">
             <Users className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
             <div>
-              <dd className="text-lg font-semibold leading-none tabular-nums text-foreground">{nomination.vendorCount || 0}</dd>
+              <dd className="text-lg font-semibold leading-none tabular-nums text-foreground">
+                {nomination.vendorCount || 0}
+              </dd>
               <dt className="mt-1 text-[11px] text-muted-foreground">Vendors</dt>
             </div>
           </div>
           <div className="flex items-center gap-3 p-3">
             <Package className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
             <div>
-              <dd className="text-lg font-semibold leading-none tabular-nums text-foreground">{nomination.bomPartsCount || 0}</dd>
+              <dd className="text-lg font-semibold leading-none tabular-nums text-foreground">
+                {nomination.bomPartsCount || 0}
+              </dd>
               <dt className="mt-1 text-[11px] text-muted-foreground">BOM Parts</dt>
             </div>
           </div>
@@ -373,16 +417,32 @@ function GlobalOEMNominationCard({
         <div className="space-y-1.5">
           <div className="flex justify-between text-[11px]">
             <span className="font-medium text-muted-foreground">Allocation Progress</span>
-            <span className="font-semibold tabular-nums text-foreground">{nomination.completionPercentage || 0}%</span>
+            <span className="font-semibold tabular-nums text-foreground">
+              {nomination.completionPercentage || 0}%
+            </span>
           </div>
-          <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted" role="progressbar" aria-valuenow={completion} aria-valuemin={0} aria-valuemax={100}>
-            <div className="h-1.5 rounded-full bg-primary transition-all duration-500" style={{ width: `${completion}%` }} />
+          <div
+            className="h-1.5 w-full overflow-hidden rounded-full bg-muted"
+            role="progressbar"
+            aria-valuenow={completion}
+            aria-valuemin={0}
+            aria-valuemax={100}
+          >
+            <div
+              className="h-1.5 rounded-full bg-primary transition-all duration-500"
+              style={{ width: `${completion}%` }}
+            />
           </div>
         </div>
 
         <div className="mt-auto flex items-center justify-between gap-2 border-t pt-3">
           <span className="text-[11px] text-muted-foreground">
-            Created {new Date(nomination.createdAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}
+            Created{' '}
+            {new Date(nomination.createdAt).toLocaleDateString(undefined, {
+              month: 'short',
+              day: 'numeric',
+              year: 'numeric',
+            })}
           </span>
 
           <Button

@@ -4,10 +4,15 @@ import { type Logger } from '../../../common/logger/logger.service';
 import { type DatabaseService } from '../../../common/database/database.service';
 import { type ExchangeRateService } from '../../../common/exchange-rate/exchange-rate.service';
 
-function serviceWith(result: { count: number | null; error: { message: string } | null }) {
+function serviceWith(result: {
+  count: number | null;
+  error: { message: string } | null;
+}) {
   const select = jest.fn().mockResolvedValue(result);
   const client = { from: jest.fn().mockReturnValue({ select }) };
-  const database = { getUserClient: jest.fn().mockReturnValue(client) } as unknown as DatabaseService;
+  const database = {
+    getUserClient: jest.fn().mockReturnValue(client),
+  } as unknown as DatabaseService;
   const service = new LHRService(
     database,
     { log: jest.fn(), error: jest.fn() } as unknown as Logger,

@@ -12,20 +12,40 @@ import {
   type CellCalibration,
 } from '../../../modules/should-cost/calibration';
 
-const pair = (id: string, actual: number, predicted = 10, changes: Partial<CalibrationPair> = {}): CalibrationPair => ({
-  actualId: id, actualTotalCostUsd: actual, predictedTotalCostUsd: predicted, processFamily: 'milled', location: 'India',
-  organizationId: 'org-a', consumed: false, ...changes,
+const pair = (
+  id: string,
+  actual: number,
+  predicted = 10,
+  changes: Partial<CalibrationPair> = {},
+): CalibrationPair => ({
+  actualId: id,
+  actualTotalCostUsd: actual,
+  predictedTotalCostUsd: predicted,
+  processFamily: 'milled',
+  location: 'India',
+  organizationId: 'org-a',
+  consumed: false,
+  ...changes,
 });
 const five = (actual: number, prefix = 'a') =>
-  Array.from({ length: MIN_SAMPLES }, (_, i) => pair(`${prefix}${i}`, actual, 10, { organizationId: i % 2 ? 'org-b' : 'org-a' }));
-const ridge = (ratio: number, n = MIN_SAMPLES) => Math.exp((n * Math.log(ratio)) / (n + 1));
+  Array.from({ length: MIN_SAMPLES }, (_, i) =>
+    pair(`${prefix}${i}`, actual, 10, { organizationId: i % 2 ? 'org-b' : 'org-a' }),
+  );
+const ridge = (ratio: number, n = MIN_SAMPLES) =>
+  Math.exp((n * Math.log(ratio)) / (n + 1));
 
-function applyRun(pairs: CalibrationPair[], previous: Map<string, number>, baseline: number, rate: number): number {
+function applyRun(
+  pairs: CalibrationPair[],
+  previous: Map<string, number>,
+  baseline: number,
+  rate: number,
+): number {
   for (const cell of planCalibration(pairs, DEFAULT_POLICY, previous)) {
     if (cell.baselineMultiplier == null) continue;
     rate = calibratedRate(baseline, cell.baselineMultiplier);
     previous.set(cellKey(cell.processFamily, cell.location), cell.baselineMultiplier);
-    for (const id of cell.consumedActualIds) pairs.find((p) => p.actualId === id)!.consumed = true;
+    for (const id of cell.consumedActualIds)
+      pairs.find((p) => p.actualId === id)!.consumed = true;
   }
   return rate;
 }
@@ -49,7 +69,9 @@ describe('should-cost calibration (pure)', () => {
   it('never counts a consumed pair again: a re-run over the same pairs applies nothing', () => {
     const first = planCalibration(five(12));
     const consumed = new Set(first.flatMap((c) => c.consumedActualIds));
-    const rerun = planCalibration(five(12).map((p) => ({ ...p, consumed: consumed.has(p.actualId) })));
+    const rerun = planCalibration(
+      five(12).map((p) => ({ ...p, consumed: consumed.has(p.actualId) })),
+    );
     expect(rerun).toEqual([]);
   });
 
@@ -74,14 +96,20 @@ describe('should-cost calibration (pure)', () => {
   it('cannot drift past the bounds however many runs push the same way', () => {
     const previous = new Map<string, number>();
     let rate = 100;
-    for (let run = 0; run < 10; run++) rate = applyRun(five(19, `r${run}-`), previous, 100, rate);
+    for (let run = 0; run < 10; run++)
+      rate = applyRun(five(19, `r${run}-`), previous, 100, rate);
     expect(rate).toBe(calibratedRate(100, MAX_MULTIPLIER));
-    for (let run = 0; run < 20; run++) rate = applyRun(five(4, `s${run}-`), previous, 100, rate);
+    for (let run = 0; run < 20; run++)
+      rate = applyRun(five(4, `s${run}-`), previous, 100, rate);
     expect(rate).toBe(calibratedRate(100, MIN_MULTIPLIER));
   });
 
   it('skips a cell with too few unconsumed pairs and leaves them unconsumed', () => {
-    const [cell] = planCalibration([...five(12).slice(0, 3), pair('old', 12, 10, { consumed: true }), pair('old2', 12, 10, { consumed: true })]);
+    const [cell] = planCalibration([
+      ...five(12).slice(0, 3),
+      pair('old', 12, 10, { consumed: true }),
+      pair('old2', 12, 10, { consumed: true }),
+    ]);
     expect(cell.multiplier).toBeNull();
     expect(cell.baselineMultiplier).toBeNull();
     expect(cell.consumedActualIds).toEqual([]);
@@ -89,7 +117,9 @@ describe('should-cost calibration (pure)', () => {
   });
 
   it('skips a cell whose pairs all come from one organization, however many there are', () => {
-    const oneTenant = Array.from({ length: 50 }, (_, i) => pair(`t${i}`, 20, 10, { organizationId: 'org-a' }));
+    const oneTenant = Array.from({ length: 50 }, (_, i) =>
+      pair(`t${i}`, 20, 10, { organizationId: 'org-a' }),
+    );
     const [cell] = planCalibration(oneTenant);
     expect(MIN_ORGANIZATIONS).toBe(2);
     expect(cell.multiplier).toBeNull();
@@ -98,16 +128,23 @@ describe('should-cost calibration (pure)', () => {
   });
 
   it('does not count pairs with no organization, and honours a stricter policy', () => {
-    const anonymous = five(12).map((p, i) => (i < 4 ? { ...p, organizationId: null } : p));
+    const anonymous = five(12).map((p, i) =>
+      i < 4 ? { ...p, organizationId: null } : p,
+    );
     expect(planCalibration(anonymous)[0].sampleCount).toBe(1);
-    const [strict] = planCalibration(five(12), { minSamples: MIN_SAMPLES, minOrganizations: 3 });
+    const [strict] = planCalibration(five(12), {
+      minSamples: MIN_SAMPLES,
+      minOrganizations: 3,
+    });
     expect(strict.skippedReason).toMatch(/only 2 organization\(s\) \(need 3\)/);
   });
 
   it('ignores invalid pairs and groups locations case-insensitively', () => {
     const cells: CellCalibration[] = planCalibration([
       ...five(12).map((p, i) => ({ ...p, location: i % 2 ? 'india' : 'India' })),
-      pair('zero', 0), pair('noFamily', 12, 10, { processFamily: null }), pair('noPrediction', 12, 0),
+      pair('zero', 0),
+      pair('noFamily', 12, 10, { processFamily: null }),
+      pair('noPrediction', 12, 0),
     ]);
     expect(cells).toHaveLength(1);
     expect(cells[0].consumedActualIds).toHaveLength(5);

@@ -8,7 +8,13 @@ import {
 describe('MACHINING_MATERIAL — every MaterialClass has a real or disclosed-fallback value', () => {
   it('covers all 7 MaterialClass values', () => {
     const classes: Array<keyof typeof MACHINING_MATERIAL> = [
-      'aluminum', 'mild_steel', 'stainless', 'titanium', 'copper_alloy', 'tool_steel', 'plastic',
+      'aluminum',
+      'mild_steel',
+      'stainless',
+      'titanium',
+      'copper_alloy',
+      'tool_steel',
+      'plastic',
     ];
     for (const c of classes) {
       expect(typeof MACHINING_MATERIAL[c].hb).toBe('number');
@@ -16,9 +22,15 @@ describe('MACHINING_MATERIAL — every MaterialClass has a real or disclosed-fal
   });
 
   it('orders real classes by real relative hardness (aluminum softest, stainless hardest of the real 4)', () => {
-    expect(MACHINING_MATERIAL.aluminum.hb).toBeLessThan(MACHINING_MATERIAL.copper_alloy.hb);
-    expect(MACHINING_MATERIAL.copper_alloy.hb).toBeLessThan(MACHINING_MATERIAL.mild_steel.hb);
-    expect(MACHINING_MATERIAL.mild_steel.hb).toBeLessThan(MACHINING_MATERIAL.stainless.hb);
+    expect(MACHINING_MATERIAL.aluminum.hb).toBeLessThan(
+      MACHINING_MATERIAL.copper_alloy.hb,
+    );
+    expect(MACHINING_MATERIAL.copper_alloy.hb).toBeLessThan(
+      MACHINING_MATERIAL.mild_steel.hb,
+    );
+    expect(MACHINING_MATERIAL.mild_steel.hb).toBeLessThan(
+      MACHINING_MATERIAL.stainless.hb,
+    );
   });
 
   it('titanium, tool steel and plastic carry no hardness (no reference data) rather than a stand-in', () => {
@@ -28,14 +40,31 @@ describe('MACHINING_MATERIAL — every MaterialClass has a real or disclosed-fal
   });
 
   it('titanium is matched on tensile strength where the rows state that system, so its 950 MPa row is found', () => {
-    const row = (code: string, hardness: number, system = 'Tensile Strength') => ({ material_cut_code_name: code, hardness, hardness_system: system, linear_speed_mm_s: hardness / 100 });
-    const rows = [row('23.1', 400), row('23.21', 950), row('23.22', 1050), row('1.0', 125, 'Brinell')];
-    expect(nearestByHardness(rows, MACHINING_MATERIAL.titanium)).toMatchObject({ material_cut_code_name: '23.21' });
-    expect(nearestByHardness([row('23.21', 950, 'Brinell')], MACHINING_MATERIAL.titanium)).toBeNull();
+    const row = (code: string, hardness: number, system = 'Tensile Strength') => ({
+      material_cut_code_name: code,
+      hardness,
+      hardness_system: system,
+      linear_speed_mm_s: hardness / 100,
+    });
+    const rows = [
+      row('23.1', 400),
+      row('23.21', 950),
+      row('23.22', 1050),
+      row('1.0', 125, 'Brinell'),
+    ];
+    expect(nearestByHardness(rows, MACHINING_MATERIAL.titanium)).toMatchObject({
+      material_cut_code_name: '23.21',
+    });
+    expect(
+      nearestByHardness([row('23.21', 950, 'Brinell')], MACHINING_MATERIAL.titanium),
+    ).toBeNull();
   });
 
   it('so every matcher reports them missing instead of borrowing the hardest/softest row', () => {
-    const rows = [{ hardness: 30, diameter_mm: 6 }, { hardness: 1050, diameter_mm: 6 }];
+    const rows = [
+      { hardness: 30, diameter_mm: 6 },
+      { hardness: 1050, diameter_mm: 6 },
+    ];
     expect(nearestByHardness(rows, MACHINING_MATERIAL.titanium)).toBeNull();
     expect(nearestByDiameterThenHardness(rows, 6, MACHINING_MATERIAL.plastic)).toBeNull();
   });
@@ -58,7 +87,11 @@ describe('nearestByHardness', () => {
   });
 
   it('skips rows with no real hardness field rather than treating them as a match', () => {
-    const withGap = [{ id: 'no-hardness', foo: 1 }, { hardness: 150, id: 'real-low' }, { hardness: 200, id: 'real' }];
+    const withGap = [
+      { id: 'no-hardness', foo: 1 },
+      { hardness: 150, id: 'real-low' },
+      { hardness: 200, id: 'real' },
+    ];
     expect(nearestByHardness(withGap, 190)?.id).toBe('real');
   });
 
@@ -130,17 +163,23 @@ describe('nearestByDiameterKey', () => {
   });
 });
 
-describe('rows are matched inside the material\'s own cut-code family', () => {
+describe("rows are matched inside the material's own cut-code family", () => {
   const rows = [
-    { MaterialCutCodeName: '5.21', Hardness: 200 }, { MaterialCutCodeName: '5.12', Hardness: 330 },
+    { MaterialCutCodeName: '5.21', Hardness: 200 },
+    { MaterialCutCodeName: '5.12', Hardness: 330 },
     { MaterialCutCodeName: '20.23', Hardness: 275 },
-    { MaterialCutCodeName: '30.12', Hardness: 100 }, { MaterialCutCodeName: '33.3', Hardness: 100 },
+    { MaterialCutCodeName: '30.12', Hardness: 100 },
+    { MaterialCutCodeName: '33.3', Hardness: 100 },
   ];
   it('stainless at HB275 takes a stainless row, not the Hastelloy row of the same hardness', () => {
-    expect(nearestByHardness(rows, MACHINING_MATERIAL.stainless)?.MaterialCutCodeName).toBe('5.12');
+    expect(
+      nearestByHardness(rows, MACHINING_MATERIAL.stainless)?.MaterialCutCodeName,
+    ).toBe('5.12');
   });
   it('copper at HB100 takes the copper row, not the aluminum row listed before it', () => {
-    expect(nearestByHardness(rows, MACHINING_MATERIAL.copper_alloy)?.MaterialCutCodeName).toBe('33.3');
+    expect(
+      nearestByHardness(rows, MACHINING_MATERIAL.copper_alloy)?.MaterialCutCodeName,
+    ).toBe('33.3');
   });
   it('a material whose family the table does not hold is missing', () => {
     expect(nearestByHardness(rows, MACHINING_MATERIAL.mild_steel)).toBeNull();

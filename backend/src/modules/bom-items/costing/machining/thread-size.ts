@@ -13,7 +13,8 @@ export function nominalThreadDiameterMm(size: string): number | null {
   const metric = /^M\s*(\d+(?:\.\d+)?)/.exec(s);
   if (metric) return Number(metric[1]);
   const fraction = FRACTION.exec(s);
-  if (fraction && Number(fraction[2]) > 0 && Number(fraction[1]) > 0) return r3((Number(fraction[1]) / Number(fraction[2])) * INCH_MM);
+  if (fraction && Number(fraction[2]) > 0 && Number(fraction[1]) > 0)
+    return r3((Number(fraction[1]) / Number(fraction[2])) * INCH_MM);
   const numbered = numberSize(s);
   if (numbered) return r3((0.06 + 0.013 * Number(numbered[1])) * INCH_MM);
   return null;
@@ -36,7 +37,9 @@ export function unifiedThreadSize(size: string): UnifiedThreadSize | null {
   const diameterMm = nominalThreadDiameterMm(s);
   if (diameterMm == null || !(tpi > 0)) return null;
   return {
-    diameterText: fraction ? `${fraction[1]}/${fraction[2]} in` : `#${read[1]} (${r3(diameterMm / INCH_MM)} in)`,
+    diameterText: fraction
+      ? `${fraction[1]}/${fraction[2]} in`
+      : `#${read[1]} (${r3(diameterMm / INCH_MM)} in)`,
     diameterMm,
     threadsPerInch: tpi,
     pitchMm: r3(INCH_MM / tpi),

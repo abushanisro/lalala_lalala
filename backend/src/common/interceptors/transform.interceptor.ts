@@ -20,13 +20,8 @@ export interface Response<T> {
 }
 
 @Injectable()
-export class TransformInterceptor<T>
-  implements NestInterceptor<T, Response<T>>
-{
-  intercept(
-    context: ExecutionContext,
-    next: CallHandler,
-  ): Observable<Response<T>> {
+export class TransformInterceptor<T> implements NestInterceptor<T, Response<T>> {
+  intercept(context: ExecutionContext, next: CallHandler): Observable<Response<T>> {
     const http = context.switchToHttp();
     const request = http.getRequest();
     const requestId = request.headers['x-request-id'];
@@ -34,7 +29,11 @@ export class TransformInterceptor<T>
     return next.handle().pipe(
       map((data) => {
         const body = this.transformKeys(data);
-        const location = createdLocation(context.getHandler(), String(request.originalUrl ?? request.url ?? ''), body);
+        const location = createdLocation(
+          context.getHandler(),
+          String(request.originalUrl ?? request.url ?? ''),
+          body,
+        );
         if (location) http.getResponse().setHeader('Location', location);
         applyCacheHeaders(request.method, http.getResponse(), body);
         return {

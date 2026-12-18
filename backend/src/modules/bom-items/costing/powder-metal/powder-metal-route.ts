@@ -1,12 +1,33 @@
 import type { ProcessLineCost } from '../../dto/cost-breakdown.dto';
 import type { DomainCalculatorSpec } from '../shared/calculators/domain-calculator-spec';
-import { runReferenceCalculator, type CalcSeed, type ReferenceCalcRun, type ReferenceCalculatorDef } from '../shared/calculators/reference-calculator';
-import { calculationRef, inputStep, resultStep, runRef, withSeedRef } from '../shared/calculators/seed-refs';
+import {
+  runReferenceCalculator,
+  type CalcSeed,
+  type ReferenceCalcRun,
+  type ReferenceCalculatorDef,
+} from '../shared/calculators/reference-calculator';
+import {
+  calculationRef,
+  inputStep,
+  resultStep,
+  runRef,
+  withSeedRef,
+} from '../shared/calculators/seed-refs';
 import type { CostContext } from '../casting/casting-finishing';
 import { machineValue, type SandMachine } from '../casting/sand/sand-machines';
 import type { SandReference } from '../casting/sand/sand-reference';
-import { seedsFor, valuesProvider, type SeedProvider, type SeedProviders } from '../casting/sand/sand-seeds';
-import { selectAndCost, type CostedStep, type SandMaterial, type StepOutcome } from '../casting/sand/sand-steps';
+import {
+  seedsFor,
+  valuesProvider,
+  type SeedProvider,
+  type SeedProviders,
+} from '../casting/sand/sand-seeds';
+import {
+  selectAndCost,
+  type CostedStep,
+  type SandMaterial,
+  type StepOutcome,
+} from '../casting/sand/sand-steps';
 import type { ForgingHole } from '../forging/forging-route';
 
 export const POWDER_METAL_DOMAIN = 'powder_metal';
@@ -16,7 +37,8 @@ export const POWDER_METAL_CLASS = {
   press: 'powder_metal_compaction_pressing',
   furnace: 'powder_metal_furnace_sintering',
 } as const;
-export const POWDER_METAL_ROUTE_CLASSES: readonly string[] = Object.values(POWDER_METAL_CLASS);
+export const POWDER_METAL_ROUTE_CLASSES: readonly string[] =
+  Object.values(POWDER_METAL_CLASS);
 
 export const POWDER_METAL_ROUTE_LABEL = 'Press and sinter';
 
@@ -63,7 +85,14 @@ export interface PowderMetalRoute {
   compressionRatio: number;
   belt: { speedMmPerMin: number; partsAcross: number; partsPerMetre: number } | null;
   lines: ProcessLineCost[];
-  material: { partKg: number; powderKg: number; utilizationPct: number; costUsd: number; costPerKgUsd: number; runs: Record<string, ReferenceCalcRun> };
+  material: {
+    partKg: number;
+    powderKg: number;
+    utilizationPct: number;
+    costUsd: number;
+    costPerKgUsd: number;
+    runs: Record<string, ReferenceCalcRun>;
+  };
   totalUsd: number | null;
   complete: boolean;
   warnings: string[];
@@ -73,57 +102,159 @@ const r2 = (n: number) => Math.round(n * 100) / 100;
 const r4 = (n: number) => Math.round(n * 10000) / 10000;
 const fail = (...reasons: string[]): StepOutcome => ({ ok: false, reasons });
 
-export function buildPowderMetalRoute(input: PowderMetalRouteInput): { route: PowderMetalRoute | null; missing: string[] } {
+export function buildPowderMetalRoute(input: PowderMetalRouteInput): {
+  route: PowderMetalRoute | null;
+  missing: string[];
+} {
   const { ref, part, scenario, material } = input;
   const none = (...missing: string[]) => ({ route: null, missing });
   const num = (name: string) => ref.number(name);
 
-  const [own, min, max] = ['green_density', 'min_green_density', 'max_green_density'].map((k) => material.columns[k] ?? null);
+  const [own, min, max] = ['green_density', 'min_green_density', 'max_green_density'].map(
+    (k) => material.columns[k] ?? null,
+  );
   if (own == null || !(own > 0)) return none(`${material.name}: green_density`);
   const asked = scenario.greenDensityKgM3;
   if (asked != null && ((min != null && asked < min) || (max != null && asked > max))) {
-    return none(`a green density of ${asked} kg/m³ is outside ${material.name}'s range (${min ?? '?'} to ${max ?? '?'} kg/m³)`);
+    return none(
+      `a green density of ${asked} kg/m³ is outside ${material.name}'s range (${min ?? '?'} to ${max ?? '?'} kg/m³)`,
+    );
   }
   const greenDensity = asked ?? own;
-  const materialRef = (column: string) => ({ kind: 'material' as const, materialId: material.id, materialName: material.name, column });
-  const greenSeed: CalcSeed = asked != null
-    ? {
-      value: greenDensity, source: 'green density, set in the Cost Guide',
-      ref: calculationRef('Green density: set in the Cost Guide', [
-        inputStep('Green density (Cost Guide)', 'kg/m³', asked, "The part's Cost Guide: the green density set by the engineer over the powder's own"),
-        inputStep("The powder's green density", 'kg/m³', own, `${material.name}: green_density`, materialRef('green_density')),
-        ...(min != null ? [inputStep('Least green density', 'kg/m³', min, `${material.name}: min_green_density`, materialRef('min_green_density'))] : []),
-        ...(max != null ? [inputStep('Greatest green density', 'kg/m³', max, `${material.name}: max_green_density`, materialRef('max_green_density'))] : []),
-        resultStep('Green Density', 'kg/m³', asked, '{Green density (Cost Guide)}, within the powder\'s range'),
-      ]),
-    }
-    : { value: greenDensity, source: `${material.name}: green_density`, ref: materialRef('green_density') };
+  const materialRef = (column: string) => ({
+    kind: 'material' as const,
+    materialId: material.id,
+    materialName: material.name,
+    column,
+  });
+  const greenSeed: CalcSeed =
+    asked != null
+      ? {
+          value: greenDensity,
+          source: 'green density, set in the Cost Guide',
+          ref: calculationRef('Green density: set in the Cost Guide', [
+            inputStep(
+              'Green density (Cost Guide)',
+              'kg/m³',
+              asked,
+              "The part's Cost Guide: the green density set by the engineer over the powder's own",
+            ),
+            inputStep(
+              "The powder's green density",
+              'kg/m³',
+              own,
+              `${material.name}: green_density`,
+              materialRef('green_density'),
+            ),
+            ...(min != null
+              ? [
+                  inputStep(
+                    'Least green density',
+                    'kg/m³',
+                    min,
+                    `${material.name}: min_green_density`,
+                    materialRef('min_green_density'),
+                  ),
+                ]
+              : []),
+            ...(max != null
+              ? [
+                  inputStep(
+                    'Greatest green density',
+                    'kg/m³',
+                    max,
+                    `${material.name}: max_green_density`,
+                    materialRef('max_green_density'),
+                  ),
+                ]
+              : []),
+            resultStep(
+              'Green Density',
+              'kg/m³',
+              asked,
+              "{Green density (Cost Guide)}, within the powder's range",
+            ),
+          ]),
+        }
+      : {
+          value: greenDensity,
+          source: `${material.name}: green_density`,
+          ref: materialRef('green_density'),
+        };
 
   const variable: SeedProvider = (name) => {
     const value = num(name);
-    return value == null ? null : { value, source: `Powder metal variable ${name}${ref.unit(name) ? ` (${ref.unit(name)})` : ''}`, ref: { kind: 'variable', domain: POWDER_METAL_DOMAIN, name } };
+    return value == null
+      ? null
+      : {
+          value,
+          source: `Powder metal variable ${name}${ref.unit(name) ? ` (${ref.unit(name)})` : ''}`,
+          ref: { kind: 'variable', domain: POWDER_METAL_DOMAIN, name },
+        };
   };
   const cad: Record<string, CalcSeed | undefined> = {
-    volume_mm3: { value: part.volumeMm3, source: 'part volume (mm³)', ref: { kind: 'cad', evidence: 'part_volume' } },
-    projected_area_mm2: { value: part.projectedAreaMm2, source: 'outline along the press direction (mm²)', ref: { kind: 'cad', evidence: 'projected_area' } },
-    die_depth_mm: { value: part.heightMm, source: "the part's height along the press direction (mm)", ref: { kind: 'cad', evidence: 'die_depth' } },
+    volume_mm3: {
+      value: part.volumeMm3,
+      source: 'part volume (mm³)',
+      ref: { kind: 'cad', evidence: 'part_volume' },
+    },
+    projected_area_mm2: {
+      value: part.projectedAreaMm2,
+      source: 'outline along the press direction (mm²)',
+      ref: { kind: 'cad', evidence: 'projected_area' },
+    },
+    die_depth_mm: {
+      value: part.heightMm,
+      source: "the part's height along the press direction (mm)",
+      ref: { kind: 'cad', evidence: 'die_depth' },
+    },
   };
   type Run = { run: ReferenceCalcRun } | { reasons: string[] };
-  const run = (calculator: string, machine: SandMachine | null, engine: Record<string, CalcSeed | undefined>, output = 'Cycle Time'): Run => {
+  const run = (
+    calculator: string,
+    machine: SandMachine | null,
+    engine: Record<string, CalcSeed | undefined>,
+    output = 'Cycle Time',
+  ): Run => {
     const calc = input.spec.calculators.find((c) => c.name === calculator);
     if (!calc) return { reasons: [`${calculator} is not in the calculator spec`] };
     const providers: SeedProviders = {
-      variable, cad: valuesProvider(cad), engine: valuesProvider({ green_density_kg_m3: greenSeed, ...engine }), lookup: valuesProvider({}), scenario: valuesProvider({}),
+      variable,
+      cad: valuesProvider(cad),
+      engine: valuesProvider({ green_density_kg_m3: greenSeed, ...engine }),
+      lookup: valuesProvider({}),
+      scenario: valuesProvider({}),
       material: (key) => {
         const value = material.columns[key];
-        return value == null ? null : { value, source: `${material.name}: ${key}`, ref: { kind: 'material', materialId: material.id, materialName: material.name, column: key } };
+        return value == null
+          ? null
+          : {
+              value,
+              source: `${material.name}: ${key}`,
+              ref: {
+                kind: 'material',
+                materialId: material.id,
+                materialName: material.name,
+                column: key,
+              },
+            };
       },
       machine: (key) => {
         const value = machine ? machineValue(machine, key) : null;
-        return value == null || !machine ? null : {
-          value, source: `machine ${machine.name}: ${key}`,
-          ref: { kind: 'machine', machineId: machine.id, machineName: machine.name, machineClass: machine.machineClass, location: machine.location, column: key },
-        };
+        return value == null || !machine
+          ? null
+          : {
+              value,
+              source: `machine ${machine.name}: ${key}`,
+              ref: {
+                kind: 'machine',
+                machineId: machine.id,
+                machineName: machine.name,
+                machineClass: machine.machineClass,
+                location: machine.location,
+                column: key,
+              },
+            };
       },
     };
     const { seeds, missing } = seedsFor(calc, providers);
@@ -131,14 +262,32 @@ export function buildPowderMetalRoute(input: PowderMetalRouteInput): { route: Po
     const result = runReferenceCalculator(input.calculators, calculator, seeds, output);
     return result.value == null ? { reasons: result.missing } : { run: result };
   };
-  const step = (process: string, machineClass: string, evaluate: (m: SandMachine) => StepOutcome, criteria: string[]): CostedStep =>
+  const step = (
+    process: string,
+    machineClass: string,
+    evaluate: (m: SandMachine) => StepOutcome,
+    criteria: string[],
+  ): CostedStep =>
     selectAndCost({
-      process, machineClass, machines: input.machinesByClass[machineClass] ?? [], evaluate, criteria,
-      batchSize: scenario.batchSize, costContext: input.costContext, ref, processGroup: POWDER_METAL_PROCESS_GROUP,
+      process,
+      machineClass,
+      machines: input.machinesByClass[machineClass] ?? [],
+      evaluate,
+      criteria,
+      batchSize: scenario.batchSize,
+      costContext: input.costContext,
+      ref,
+      processGroup: POWDER_METAL_PROCESS_GROUP,
     });
-  const timed = (calculator: string, m: SandMachine, engine: Record<string, CalcSeed | undefined> = {}): StepOutcome => {
+  const timed = (
+    calculator: string,
+    m: SandMachine,
+    engine: Record<string, CalcSeed | undefined> = {},
+  ): StepOutcome => {
     const r = run(calculator, m, engine);
-    return 'run' in r ? { ok: true, sec: r.run.value!, run: r.run, energyCostUsd: 0, notes: [] } : fail(...r.reasons);
+    return 'run' in r
+      ? { ok: true, sec: r.run.value!, run: r.run, energyCostUsd: 0, notes: [] }
+      : fail(...r.reasons);
   };
 
   const powder = run(POWDER, null, {}, 'Material Cost');
@@ -146,9 +295,23 @@ export function buildPowderMetalRoute(input: PowderMetalRouteInput): { route: Po
   const pressure = run(COMPACTION_PRESSURE, null, {}, 'Compaction Pressure');
   if ('reasons' in pressure) return none(...pressure.reasons);
   const mpa = pressure.run.value!;
-  if (!(mpa > 0)) return none(`${material.name}'s compaction curve gives no positive pressure at ${greenDensity} kg/m³`);
-  const pressureSeed: CalcSeed = withSeedRef({ value: mpa, source: `compaction pressure at ${greenDensity} kg/m³ (Compaction pressure)` }, runRef(COMPACTION_PRESSURE, pressure.run));
-  const force = run(PRESS_FORCE, null, { compaction_pressure_mpa: pressureSeed }, 'Required Force');
+  if (!(mpa > 0))
+    return none(
+      `${material.name}'s compaction curve gives no positive pressure at ${greenDensity} kg/m³`,
+    );
+  const pressureSeed: CalcSeed = withSeedRef(
+    {
+      value: mpa,
+      source: `compaction pressure at ${greenDensity} kg/m³ (Compaction pressure)`,
+    },
+    runRef(COMPACTION_PRESSURE, pressure.run),
+  );
+  const force = run(
+    PRESS_FORCE,
+    null,
+    { compaction_pressure_mpa: pressureSeed },
+    'Required Force',
+  );
   if ('reasons' in force) return none(...force.reasons);
   const fill = run(FILL_HEIGHT, null, {}, 'Fill Height');
   if ('reasons' in fill) return none(...fill.reasons);
@@ -157,55 +320,131 @@ export function buildPowderMetalRoute(input: PowderMetalRouteInput): { route: Po
   const partKg = powder.run.outputs['Part Mass']!;
   const diagonal = Math.hypot(part.planLengthMm, part.planWidthMm);
 
-  const press = step('Compaction Pressing', POWDER_METAL_CLASS.press, (m) => {
-    const [rated, safety, maxFill, punch] = ['press_force_kn', 'press_force_safety_factor', 'max_fill_height_mm', 'upper_punch_diameter_mm'].map((k) => machineValue(m, k));
-    if (rated == null || maxFill == null) return fail(`machine ${m.name}: press force and fill height`);
-    const usable = rated * (safety ?? num('pressForceSaftyFactor') ?? 1);
-    if (usable < forceKn) return fail(`delivers ${Math.round(usable)} kN within its safety factor, compaction needs ${Math.round(forceKn)} kN`);
-    if (maxFill < fillMm) return fail(`fills ${maxFill} mm deep, the part needs ${r2(fillMm)} mm of powder`);
-    if (punch != null && punch < diagonal) return fail(`its upper punch is ${punch} mm across, the part ${Math.round(diagonal)} mm`);
-    return timed(CALC('Compaction'), m);
-  }, ['It delivers the compaction force within its safety factor', 'It fills the powder depth', 'The part fits under its upper punch']);
+  const press = step(
+    'Compaction Pressing',
+    POWDER_METAL_CLASS.press,
+    (m) => {
+      const [rated, safety, maxFill, punch] = [
+        'press_force_kn',
+        'press_force_safety_factor',
+        'max_fill_height_mm',
+        'upper_punch_diameter_mm',
+      ].map((k) => machineValue(m, k));
+      if (rated == null || maxFill == null)
+        return fail(`machine ${m.name}: press force and fill height`);
+      const usable = rated * (safety ?? num('pressForceSaftyFactor') ?? 1);
+      if (usable < forceKn)
+        return fail(
+          `delivers ${Math.round(usable)} kN within its safety factor, compaction needs ${Math.round(forceKn)} kN`,
+        );
+      if (maxFill < fillMm)
+        return fail(
+          `fills ${maxFill} mm deep, the part needs ${r2(fillMm)} mm of powder`,
+        );
+      if (punch != null && punch < diagonal)
+        return fail(
+          `its upper punch is ${punch} mm across, the part ${Math.round(diagonal)} mm`,
+        );
+      return timed(CALC('Compaction'), m);
+    },
+    [
+      'It delivers the compaction force within its safety factor',
+      'It fills the powder depth',
+      'The part fits under its upper punch',
+    ],
+  );
 
-  const sinter = step('Furnace Sintering', POWDER_METAL_CLASS.furnace, (m) => {
-    const muffle = machineValue(m, 'max_muffle');
-    if (muffle != null && muffle < part.heightMm) return fail(`its muffle is ${muffle} mm high, the part ${r2(part.heightMm)} mm`);
-    const outcome = timed(CALC('Sintering'), m, {
-      part_length_mm: { value: part.planLengthMm, source: "the part's long side across the press direction, along the belt (mm)", ref: { kind: 'cad', evidence: 'plan_length' } },
-      part_width_mm: { value: part.planWidthMm, source: "the part's short side across the press direction, across the belt (mm)", ref: { kind: 'cad', evidence: 'plan_width' } },
-      part_kg: withSeedRef({ value: partKg, source: 'part mass: volume x green density (Powder)' }, runRef(POWDER, powder.run)),
-    });
-    if (outcome.ok && !(outcome.run!.outputs['Parts Across']! >= 1)) return fail(`its belt is ${machineValue(m, 'belt_width_mm')} mm wide: no part fits between the edge offsets`);
-    return outcome;
-  }, ['The part passes under its muffle', 'The part fits across its belt']);
+  const sinter = step(
+    'Furnace Sintering',
+    POWDER_METAL_CLASS.furnace,
+    (m) => {
+      const muffle = machineValue(m, 'max_muffle');
+      if (muffle != null && muffle < part.heightMm)
+        return fail(`its muffle is ${muffle} mm high, the part ${r2(part.heightMm)} mm`);
+      const outcome = timed(CALC('Sintering'), m, {
+        part_length_mm: {
+          value: part.planLengthMm,
+          source: "the part's long side across the press direction, along the belt (mm)",
+          ref: { kind: 'cad', evidence: 'plan_length' },
+        },
+        part_width_mm: {
+          value: part.planWidthMm,
+          source:
+            "the part's short side across the press direction, across the belt (mm)",
+          ref: { kind: 'cad', evidence: 'plan_width' },
+        },
+        part_kg: withSeedRef(
+          { value: partKg, source: 'part mass: volume x green density (Powder)' },
+          runRef(POWDER, powder.run),
+        ),
+      });
+      if (outcome.ok && !(outcome.run!.outputs['Parts Across']! >= 1))
+        return fail(
+          `its belt is ${machineValue(m, 'belt_width_mm')} mm wide: no part fits between the edge offsets`,
+        );
+      return outcome;
+    },
+    ['The part passes under its muffle', 'The part fits across its belt'],
+  );
   const beltRun = sinter.outcome?.run?.outputs;
   const belt: PowderMetalRoute['belt'] = beltRun
-    ? { speedMmPerMin: r2(beltRun['Belt Speed']!), partsAcross: beltRun['Parts Across']!, partsPerMetre: r2(beltRun['Parts per Metre']!) }
+    ? {
+        speedMmPerMin: r2(beltRun['Belt Speed']!),
+        partsAcross: beltRun['Parts Across']!,
+        partsPerMetre: r2(beltRun['Parts per Metre']!),
+      }
     : null;
 
-  const lines = [{ ...press.line, formsPartFeatures: true }, { ...sinter.line, actsOnWholePart: true }];
+  const lines = [
+    { ...press.line, formsPartFeatures: true },
+    { ...sinter.line, actsOnWholePart: true },
+  ];
   const complete = lines.every((l) => l.physicsGap == null);
   const materialCost = powder.run.value!;
   const utilization = num('defaultUtilization');
   const warnings = [
-    ...press.warnings, ...sinter.warnings,
+    ...press.warnings,
+    ...sinter.warnings,
     `Compaction to ${greenDensity} kg/m³ takes ${r2(mpa)} MPa (${material.name}'s compaction curve): ${r2(forceKn)} kN over the part's ${r2(part.projectedAreaMm2)} mm² outline, from ${r2(fillMm)} mm of powder (compression ratio ${r2(fill.run.outputs['Compression Ratio']!)}).`,
     'The press runs at its rated stroke rate: the data gives no slower stroke for a deep fill.',
-    ...(belt ? [`Sintering: the belt runs at ${belt.speedMmPerMin} mm/min (the heat zone over the soak time, within the belt's speed range read as inches per minute), carrying ${belt.partsAcross} across and ${belt.partsPerMetre} per metre.`] : []),
+    ...(belt
+      ? [
+          `Sintering: the belt runs at ${belt.speedMmPerMin} mm/min (the heat zone over the soak time, within the belt's speed range read as inches per minute), carrying ${belt.partsAcross} across and ${belt.partsPerMetre} per metre.`,
+        ]
+      : []),
     `The powder is bought at the material utilization ${utilization ?? '?'} (defaultUtilization).`,
     'The compaction tooling (die, punches, core rods) is not costed: the data gives its life (toolLifeNumberOfParts) and the tool shop rate, but no tooling cost or hours.',
     'Whether the part can be pressed (no undercut across the press direction, walls and height a die can fill) is not checked: the data has no pressability rules.',
   ];
   return {
     route: {
-      label: POWDER_METAL_ROUTE_LABEL, greenDensityKgM3: greenDensity, greenDensitySource: asked != null ? 'scenario' : 'material',
-      compactionPressureMpa: r2(mpa), pressForceKn: r2(forceKn), fillHeightMm: r2(fillMm), compressionRatio: r2(fill.run.outputs['Compression Ratio']!),
-      belt, lines,
+      label: POWDER_METAL_ROUTE_LABEL,
+      greenDensityKgM3: greenDensity,
+      greenDensitySource: asked != null ? 'scenario' : 'material',
+      compactionPressureMpa: r2(mpa),
+      pressForceKn: r2(forceKn),
+      fillHeightMm: r2(fillMm),
+      compressionRatio: r2(fill.run.outputs['Compression Ratio']!),
+      belt,
+      lines,
       material: {
-        partKg: r4(partKg), powderKg: r4(powder.run.outputs['Powder Mass']!), utilizationPct: r2(100 * (utilization ?? 1)), costUsd: materialCost, costPerKgUsd: materialCost / powder.run.outputs['Powder Mass']!,
-        runs: { powder: powder.run, compactionPressure: pressure.run, pressForce: force.run, fillHeight: fill.run },
+        partKg: r4(partKg),
+        powderKg: r4(powder.run.outputs['Powder Mass']!),
+        utilizationPct: r2(100 * (utilization ?? 1)),
+        costUsd: materialCost,
+        costPerKgUsd: materialCost / powder.run.outputs['Powder Mass']!,
+        runs: {
+          powder: powder.run,
+          compactionPressure: pressure.run,
+          pressForce: force.run,
+          fillHeight: fill.run,
+        },
       },
-      totalUsd: complete ? r2(materialCost + lines.reduce((s, l) => s + l.totalCost, 0)) : null, complete, warnings,
+      totalUsd: complete
+        ? r2(materialCost + lines.reduce((s, l) => s + l.totalCost, 0))
+        : null,
+      complete,
+      warnings,
     },
     missing: [],
   };

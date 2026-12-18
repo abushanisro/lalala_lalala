@@ -1,4 +1,13 @@
-import { Body, Controller, Delete, HttpCode, HttpStatus, type INestApplication, Param, Post } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Delete,
+  HttpCode,
+  HttpStatus,
+  type INestApplication,
+  Param,
+  Post,
+} from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
 
@@ -43,22 +52,30 @@ class ThingsController {
 describe('response shapes', () => {
   let app: INestApplication;
   beforeAll(async () => {
-    const moduleRef = await Test.createTestingModule({ controllers: [ThingsController] }).compile();
+    const moduleRef = await Test.createTestingModule({
+      controllers: [ThingsController],
+    }).compile();
     app = moduleRef.createNestApplication();
     app.useGlobalInterceptors(new TransformInterceptor());
     await app.init();
   });
-  afterAll(async () => { await app.close(); });
+  afterAll(async () => {
+    await app.close();
+  });
 
-  it('a create answers 201 with the new item\'s URL in Location', async () => {
-    const res = await request(app.getHttpServer()).post('/api/things').send({ name: 'x' });
+  it("a create answers 201 with the new item's URL in Location", async () => {
+    const res = await request(app.getHttpServer())
+      .post('/api/things')
+      .send({ name: 'x' });
     expect(res.status).toBe(201);
     expect(res.headers.location).toBe('/api/things/abc%201');
     expect(res.body.data).toEqual({ id: 'abc 1', name: 'x' });
   });
 
   it('keeps the query string out of Location', async () => {
-    const res = await request(app.getHttpServer()).post('/api/things?token=SECRET').send({ name: 'x' });
+    const res = await request(app.getHttpServer())
+      .post('/api/things?token=SECRET')
+      .send({ name: 'x' });
     expect(res.headers.location).toBe('/api/things/abc%201');
   });
 

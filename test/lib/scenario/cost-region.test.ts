@@ -1,9 +1,24 @@
 import { describe, expect, it } from 'vitest';
 
 import type { CostRegion } from '@/lib/mhr/hr-rates-display';
-import { costRegionPatch, regionInScenario, savedCostRegion } from '@/lib/scenario/cost-region';
+import {
+  costRegionPatch,
+  regionInScenario,
+  savedCostRegion,
+} from '@/lib/scenario/cost-region';
 
-const region = (name: string, isDefault = false): CostRegion => ({ location: 'Testland', region: name, name: `${name} city`, state: name, cluster: name, isDefault, currency: 'INR', electricityPerKwh: 10, rentPerM2Month: 200, asOf: null });
+const region = (name: string, isDefault = false): CostRegion => ({
+  location: 'Testland',
+  region: name,
+  name: `${name} city`,
+  state: name,
+  cluster: name,
+  isDefault,
+  currency: 'INR',
+  electricityPerKwh: 10,
+  rentPerM2Month: 200,
+  asOf: null,
+});
 const north = region('North');
 const east = region('East', true);
 const south = region('South');
@@ -14,7 +29,9 @@ describe('the region a part page shows', () => {
     expect(regionInScenario(regions, 'South', 'North')?.region).toBe('South');
     expect(regionInScenario(regions, null, 'North')?.region).toBe('North');
     expect(regionInScenario(regions, null, null)?.region).toBe('East');
-    expect(regionInScenario([region('North'), region('South')], null, null)?.region).toBe('North');
+    expect(regionInScenario([region('North'), region('South')], null, null)?.region).toBe(
+      'North',
+    );
   });
 
   it('falls through a name that is not a region of the factory, and is none for a factory with no regions', () => {
@@ -26,7 +43,13 @@ describe('the region a part page shows', () => {
 describe('the region a saved scenario names', () => {
   it('is its costRegion as text, or none', () => {
     expect(savedCostRegion({ costRegion: ' North ' })).toBe('North');
-    expect([savedCostRegion({ costRegion: '' }), savedCostRegion({ costRegion: 3 }), savedCostRegion({}), savedCostRegion(null), savedCostRegion(undefined)]).toEqual([null, null, null, null, null]);
+    expect([
+      savedCostRegion({ costRegion: '' }),
+      savedCostRegion({ costRegion: 3 }),
+      savedCostRegion({}),
+      savedCostRegion(null),
+      savedCostRegion(undefined),
+    ]).toEqual([null, null, null, null, null]);
   });
 });
 

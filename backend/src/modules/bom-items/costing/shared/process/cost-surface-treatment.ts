@@ -39,9 +39,11 @@ export function computeSurfaceTreatmentLine(
   const totalCost = dbRate.totalCostFromCalculatorLocal;
   if (typeof totalCost !== 'number' || !Number.isFinite(totalCost)) {
     const gap = dbRate.gap;
-    warnings.push(gap
-      ? `Surface treatment "${trimmed}" (${dbRate.label}) cost unavailable — ${gap.gapType === 'missing_lookup' ? gap.requiredAction : gap.reason}`
-      : `Surface treatment "${trimmed}" (${dbRate.label}) cost unavailable.`);
+    warnings.push(
+      gap
+        ? `Surface treatment "${trimmed}" (${dbRate.label}) cost unavailable — ${gap.gapType === 'missing_lookup' ? gap.requiredAction : gap.reason}`
+        : `Surface treatment "${trimmed}" (${dbRate.label}) cost unavailable.`,
+    );
     return {
       ...base,
       runCost: 0,

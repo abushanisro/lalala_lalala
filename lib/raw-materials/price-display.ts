@@ -1,4 +1,5 @@
-export type CostRegion = 'india' | 'usa' | 'china' | 'mexico' | 'france' | 'germany' | 'w_europe' | 'e_europe';
+export type CostRegion =
+  'india' | 'usa' | 'china' | 'mexico' | 'france' | 'germany' | 'w_europe' | 'e_europe';
 
 export const COST_REGION_LABELS: Record<CostRegion, string> = {
   india: 'India',
@@ -18,20 +19,40 @@ export function stockLocationOf(region: CostRegion): StockLocation | null {
 }
 
 const usd = (value: number, digits: number) => `$${value.toFixed(digits)}`;
-const inr = (value: number) => `₹${value.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const inr = (value: number) =>
+  `₹${value.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 export interface ShownPrice {
   primary: string;
   secondary: string | null;
 }
 
-export function shownPrice(usdPerKg: number | null | undefined, region: CostRegion, inrPerUsd: number | null | undefined, usdDigits = 2): ShownPrice | null {
+export function shownPrice(
+  usdPerKg: number | null | undefined,
+  region: CostRegion,
+  inrPerUsd: number | null | undefined,
+  usdDigits = 2,
+): ShownPrice | null {
   if (usdPerKg == null || !(usdPerKg > 0)) return null;
-  if (region === 'india' && inrPerUsd != null && inrPerUsd > 0) return { primary: inr(usdPerKg * inrPerUsd), secondary: usd(usdPerKg, usdDigits) };
+  if (region === 'india' && inrPerUsd != null && inrPerUsd > 0)
+    return { primary: inr(usdPerKg * inrPerUsd), secondary: usd(usdPerKg, usdDigits) };
   return { primary: usd(usdPerKg, usdDigits), secondary: null };
 }
 
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const MONTHS = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
+];
 
 export function monthOf(date: string | null | undefined): string | null {
   const [, year, monthNumber] = /^(\d{4})-(\d{2})-\d{2}/.exec(date ?? '') ?? [];
@@ -74,11 +95,18 @@ export function indiaPriceProvenance(material: {
   const kind = material.costIndiaKind ? KIND_LABELS[material.costIndiaKind] : undefined;
   if (!kind) return null;
   const asOf = monthOf(material.costIndiaAsOf);
-  const confidence = material.costIndiaConfidence ? CONFIDENCE_LABELS[material.costIndiaConfidence] : undefined;
+  const confidence = material.costIndiaConfidence
+    ? CONFIDENCE_LABELS[material.costIndiaConfidence]
+    : undefined;
   const stale = dayOf(material.costIndiaStaleSince);
   return {
     line: asOf ? `${kind} · ${asOf}` : kind,
-    detail: [kind + (confidence ? ` (${confidence})` : ''), material.costIndiaSource ?? null].filter(Boolean).join('. '),
+    detail: [
+      kind + (confidence ? ` (${confidence})` : ''),
+      material.costIndiaSource ?? null,
+    ]
+      .filter(Boolean)
+      .join('. '),
     stale: stale ? `Stale since ${stale}` : null,
   };
 }

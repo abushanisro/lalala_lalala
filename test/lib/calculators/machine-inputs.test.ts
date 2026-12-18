@@ -1,24 +1,47 @@
 import { describe, expect, it } from 'vitest';
 
 import type { SourceRef } from '@/lib/calculators/input-source';
-import { allReadFrom, isCleared, isEntry, machineFieldsOf, readFromAnotherMachine, runsOnLiveTool } from '@/lib/calculators/machine-inputs';
+import {
+  allReadFrom,
+  isCleared,
+  isEntry,
+  machineFieldsOf,
+  readFromAnotherMachine,
+  runsOnLiveTool,
+} from '@/lib/calculators/machine-inputs';
 
-const spindle = (machineId: string, column = 'specs.spindle_speed_rpm'): SourceRef =>
-  ({ kind: 'machine', machineId, machineName: 'Virtual 3 Axis Mill w Rotary Table - Small', machineClass: '4_axis_mill', location: 'USA', column });
+const spindle = (machineId: string, column = 'specs.spindle_speed_rpm'): SourceRef => ({
+  kind: 'machine',
+  machineId,
+  machineName: 'Virtual 3 Axis Mill w Rotary Table - Small',
+  machineClass: '4_axis_mill',
+  location: 'USA',
+  column,
+});
 const refs: Record<string, SourceRef> = {
   'Max Spindle Speed': spindle('mhr-small'),
-  'Speed Min': { kind: 'lookup', domain: 'machining', table: 'tblHssHoleSpeeds', column: 'SpeedMinMPerMin', row: { WorkGroup: 'Mild steels' } },
+  'Speed Min': {
+    kind: 'lookup',
+    domain: 'machining',
+    table: 'tblHssHoleSpeeds',
+    column: 'SpeedMinMPerMin',
+    row: { WorkGroup: 'Mild steels' },
+  },
 };
 
-describe('a machining calculator\'s machine inputs (Max Spindle Speed)', () => {
+describe("a machining calculator's machine inputs (Max Spindle Speed)", () => {
   it('are the inputs the engine read from its machine record', () => {
     expect([...machineFieldsOf(refs)]).toEqual(['Max Spindle Speed']);
     expect(machineFieldsOf(undefined).size).toBe(0);
   });
 
-  it('read the live tool\'s top speed only where the engine ran on a lathe\'s live tool', () => {
+  it("read the live tool's top speed only where the engine ran on a lathe's live tool", () => {
     expect(runsOnLiveTool(refs)).toBe(false);
-    expect(runsOnLiveTool({ 'Max Spindle Speed': spindle('mhr-lathe', 'specs.live_tooling_speed_rpm') })).toBe(true);
+    expect(
+      runsOnLiveTool({
+        'Max Spindle Speed': spindle('mhr-lathe', 'specs.live_tooling_speed_rpm'),
+      }),
+    ).toBe(true);
     expect(runsOnLiveTool(null)).toBe(false);
   });
 

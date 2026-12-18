@@ -1,5 +1,13 @@
 import { BelongsToModule } from '../../../common/modules/optional-module';
-import { Body, Controller, HttpCode, Param, ParseUUIDPipe, Post, UseGuards } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  HttpCode,
+  Param,
+  ParseUUIDPipe,
+  Post,
+  UseGuards,
+} from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 
 import { AccessToken } from '../../../common/decorators/access-token.decorator';
@@ -25,7 +33,10 @@ export class VaveAiController {
   @Post('vave-projects/:id/ai/cost-analysis')
   @HttpCode(200)
   @SpendsAi()
-  @ApiOperation({ summary: 'AI cost analysis (affinity groups, focus areas, QFD) of a VAVE project BOM, with its Pareto' })
+  @ApiOperation({
+    summary:
+      'AI cost analysis (affinity groups, focus areas, QFD) of a VAVE project BOM, with its Pareto',
+  })
   costAnalysis(
     @Param('id', new ParseUUIDPipe()) projectId: string,
     @CurrentUser() user: { id: string },
@@ -38,7 +49,9 @@ export class VaveAiController {
   @Post('vave-projects/:id/ai/ideation')
   @HttpCode(200)
   @SpendsAi()
-  @ApiOperation({ summary: 'AI VAVE ideas for a project, from its BOM and should-cost gaps (not saved)' })
+  @ApiOperation({
+    summary: 'AI VAVE ideas for a project, from its BOM and should-cost gaps (not saved)',
+  })
   ideation(
     @Param('id', new ParseUUIDPipe()) projectId: string,
     @CurrentUser() user: { id: string },
@@ -65,7 +78,9 @@ export class VaveAiController {
   @Post('vave-bom-analyses')
   @HttpCode(200)
   @SpendsAi()
-  @ApiOperation({ summary: 'AI VAVE insights for one benchmark BOM, from its structured metrics' })
+  @ApiOperation({
+    summary: 'AI VAVE insights for one benchmark BOM, from its structured metrics',
+  })
   bomAnalysis(
     @Body() dto: VaveBomAnalysisDto,
     @CurrentUser() user: { id: string },
@@ -76,4 +91,8 @@ export class VaveAiController {
   }
 }
 
-const caller = (user: { id: string }, organizationId: string, accessToken: string): AiCaller => ({ userId: user.id, organizationId, accessToken });
+const caller = (
+  user: { id: string },
+  organizationId: string,
+  accessToken: string,
+): AiCaller => ({ userId: user.id, organizationId, accessToken });

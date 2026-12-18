@@ -22,7 +22,11 @@ function isEmpty(box: Box3Like): boolean {
   return box.max[0] < box.min[0] || box.max[1] < box.min[1] || box.max[2] < box.min[2];
 }
 
-export function fitCameraToBox(box: Box3Like, fovDegrees: number, direction: readonly [number, number, number] = DEFAULT_FIT_DIRECTION): FitCameraResult | null {
+export function fitCameraToBox(
+  box: Box3Like,
+  fovDegrees: number,
+  direction: readonly [number, number, number] = DEFAULT_FIT_DIRECTION,
+): FitCameraResult | null {
   if (isEmpty(box)) return null;
 
   const center: [number, number, number] = [
@@ -35,7 +39,10 @@ export function fitCameraToBox(box: Box3Like, fovDegrees: number, direction: rea
     box.max[1] - box.min[1],
     box.max[2] - box.min[2],
   ];
-  const radius = Math.max(Math.sqrt(size[0] ** 2 + size[1] ** 2 + size[2] ** 2) / 2, 0.01);
+  const radius = Math.max(
+    Math.sqrt(size[0] ** 2 + size[1] ** 2 + size[2] ** 2) / 2,
+    0.01,
+  );
 
   const fovRad = fovDegrees * (Math.PI / 180);
   const distance = (radius / Math.tan(fovRad / 2)) * 1.9;

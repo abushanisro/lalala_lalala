@@ -1,9 +1,14 @@
 import { describe, it, expect } from 'vitest';
 
-import { fitCameraToBox, DEFAULT_FIT_DIRECTION, type FitCameraResult } from '@/lib/geometry/camera-fit';
+import {
+  fitCameraToBox,
+  DEFAULT_FIT_DIRECTION,
+  type FitCameraResult,
+} from '@/lib/geometry/camera-fit';
 
 function expectFit(fit: FitCameraResult | null): FitCameraResult {
-  if (fit === null) throw new Error('expected fitCameraToBox to resolve to a fit, got null');
+  if (fit === null)
+    throw new Error('expected fitCameraToBox to resolve to a fit, got null');
   return fit;
 }
 
@@ -18,7 +23,9 @@ describe('fitCameraToBox', () => {
   });
 
   it('fits a box far smaller than the old 5-unit skip threshold', () => {
-    const fit = expectFit(fitCameraToBox({ min: [-0.05, -0.05, -0.05], max: [0.05, 0.05, 0.05] }, 50));
+    const fit = expectFit(
+      fitCameraToBox({ min: [-0.05, -0.05, -0.05], max: [0.05, 0.05, 0.05] }, 50),
+    );
     expect(fit.radius).toBeGreaterThan(0);
     expect(fit.distance).toBeGreaterThan(0);
     expect(Number.isFinite(fit.distance)).toBe(true);
@@ -26,7 +33,9 @@ describe('fitCameraToBox', () => {
 
   it('fits a large box the same way, only scaled', () => {
     const small = expectFit(fitCameraToBox({ min: [-1, -1, -1], max: [1, 1, 1] }, 50));
-    const large = expectFit(fitCameraToBox({ min: [-100, -100, -100], max: [100, 100, 100] }, 50));
+    const large = expectFit(
+      fitCameraToBox({ min: [-100, -100, -100], max: [100, 100, 100] }, 50),
+    );
     expect(large.radius / small.radius).toBeCloseTo(100, 5);
     expect(large.distance / small.distance).toBeCloseTo(100, 5);
   });
@@ -38,14 +47,22 @@ describe('fitCameraToBox', () => {
   });
 
   it('widens near/far clipping planes proportionally to distance, so a huge or tiny model never clips', () => {
-    const fit = expectFit(fitCameraToBox({ min: [0, 0, 0], max: [1000, 1000, 1000] }, 50));
+    const fit = expectFit(
+      fitCameraToBox({ min: [0, 0, 0], max: [1000, 1000, 1000] }, 50),
+    );
     expect(fit.near).toBeLessThan(fit.distance);
     expect(fit.far).toBeGreaterThan(fit.distance);
   });
 
   it('positions the camera along the given direction, at the computed distance from center', () => {
-    const fit = expectFit(fitCameraToBox({ min: [-1, -1, -1], max: [1, 1, 1] }, 50, [1, 0, 0]));
-    expect(fit.position).toEqual([fit.center[0] + fit.distance, fit.center[1], fit.center[2]]);
+    const fit = expectFit(
+      fitCameraToBox({ min: [-1, -1, -1], max: [1, 1, 1] }, 50, [1, 0, 0]),
+    );
+    expect(fit.position).toEqual([
+      fit.center[0] + fit.distance,
+      fit.center[1],
+      fit.center[2],
+    ]);
   });
 
   it('defaults to the isometric-ish (1, 0.7, 1) direction, normalised', () => {

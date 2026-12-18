@@ -14,11 +14,18 @@ export function thicknessColor(t: number, range: { min: number; max: number }): 
   return `hsl(${Math.round(240 * x)}, 80%, 50%)`;
 }
 
-export const THICKNESS_RAMP_CSS = "linear-gradient(to right, hsl(0,80%,50%), hsl(60,80%,50%), hsl(120,80%,50%), hsl(180,80%,50%), hsl(240,80%,50%))";
+export const THICKNESS_RAMP_CSS =
+  'linear-gradient(to right, hsl(0,80%,50%), hsl(60,80%,50%), hsl(120,80%,50%), hsl(180,80%,50%), hsl(240,80%,50%))';
 
 export function thicknessMap(faces: readonly FaceThickness[]): ThicknessMap | null {
   const usable = faces.filter((f) => Number.isFinite(f.min) && f.min > 0);
   if (usable.length === 0) return null;
-  const range = { min: Math.min(...usable.map((f) => f.min)), max: Math.max(...usable.map((f) => f.min)) };
-  return { colors: new Map(usable.map((f) => [f.face, thicknessColor(f.min, range)])), range };
+  const range = {
+    min: Math.min(...usable.map((f) => f.min)),
+    max: Math.max(...usable.map((f) => f.min)),
+  };
+  return {
+    colors: new Map(usable.map((f) => [f.face, thicknessColor(f.min, range)])),
+    range,
+  };
 }

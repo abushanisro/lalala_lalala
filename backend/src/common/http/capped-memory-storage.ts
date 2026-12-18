@@ -8,9 +8,13 @@ import type { StorageEngine } from 'multer';
 const ENVELOPE_SLACK_BYTES = 1024 * 1024;
 
 const tooLarge = (maxTotalBytes: number) =>
-  new PayloadTooLargeException(`The files together are larger than the ${Math.floor(maxTotalBytes / (1024 * 1024))} MB one request may carry. Send fewer files at a time, or put them in a .zip.`);
+  new PayloadTooLargeException(
+    `The files together are larger than the ${Math.floor(maxTotalBytes / (1024 * 1024))} MB one request may carry. Send fewer files at a time, or put them in a .zip.`,
+  );
 
-export function cappedMemoryStorage(maxTotalBytes: number = RESOURCE_LIMITS.multipartTotalBytes): StorageEngine {
+export function cappedMemoryStorage(
+  maxTotalBytes: number = RESOURCE_LIMITS.multipartTotalBytes,
+): StorageEngine {
   const received = new WeakMap<object, number>();
   return {
     _handleFile(req: Request, file, callback) {
@@ -42,8 +46,12 @@ export function cappedMemoryStorage(maxTotalBytes: number = RESOURCE_LIMITS.mult
         if (total > maxTotalBytes) finish(tooLarge(maxTotalBytes));
         else chunks.push(chunk);
       });
-      file.stream.once('end', () => { finish(null); });
-      file.stream.once('error', (error: Error) => { finish(error); });
+      file.stream.once('end', () => {
+        finish(null);
+      });
+      file.stream.once('error', (error: Error) => {
+        finish(error);
+      });
     },
     _removeFile(_req, file, callback) {
       delete (file as { buffer?: Buffer }).buffer;

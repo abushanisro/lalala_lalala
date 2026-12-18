@@ -6,9 +6,11 @@ export const HEAT_TREATMENT_CALCULATORS_MIGRATION = 907;
 export function buildHeatTreatmentCalculatorsMigrationSql(): string {
   return buildDomainCalculatorsMigrationSql(loadHeatTreatmentCalculatorSpec(), {
     number: HEAT_TREATMENT_CALCULATORS_MIGRATION,
-    title: 'Heat treatment calculators -- every heat-treatment time and service price as a real database calculator.',
+    title:
+      'Heat treatment calculators -- every heat-treatment time and service price as a real database calculator.',
     generator: 'scripts/generate-heat-treatment-calculators-migration.ts',
-    specPath: 'src/modules/bom-items/costing/heat/calculators/heat-treatment-calculators.json',
+    specPath:
+      'src/modules/bom-items/costing/heat/calculators/heat-treatment-calculators.json',
     rootCause: [
       'The heat-treatment formulas (straightening rate, oven loads, HIP load time, the',
       'weight-priced service) were held in TypeScript, and the Heat Treatment rows of',

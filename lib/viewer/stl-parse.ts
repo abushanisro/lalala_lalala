@@ -28,7 +28,11 @@ function parseAscii(buffer: ArrayBuffer): Float32Array {
   for (const m of text.matchAll(/vertex\s+(\S+)\s+(\S+)\s+(\S+)/g)) {
     values.push(Number(m[1]), Number(m[2]), Number(m[3]));
   }
-  if (values.length === 0 || values.length % 9 !== 0 || values.some((v) => !Number.isFinite(v))) {
+  if (
+    values.length === 0 ||
+    values.length % 9 !== 0 ||
+    values.some((v) => !Number.isFinite(v))
+  ) {
     throw new Error('Not a valid STL file');
   }
   return Float32Array.from(values);

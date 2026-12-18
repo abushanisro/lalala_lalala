@@ -1,4 +1,7 @@
-import { computePlasmaPunchCost, type PlasmaPunchInput } from '../../../../../../modules/bom-items/costing/sheet-metal/process/plasma-punch-engine';
+import {
+  computePlasmaPunchCost,
+  type PlasmaPunchInput,
+} from '../../../../../../modules/bom-items/costing/sheet-metal/process/plasma-punch-engine';
 
 function baseInput(overrides: Partial<PlasmaPunchInput> = {}): PlasmaPunchInput {
   return {
@@ -17,7 +20,8 @@ describe('computePlasmaPunchCost — cutting/pierce time', () => {
     const input = baseInput();
     const result = computePlasmaPunchCost(input);
 
-    const expectedCuttingSec = (input.cutLengthMm / input.feedRateLargeFeaturesMmPerMin!) * 60;
+    const expectedCuttingSec =
+      (input.cutLengthMm / input.feedRateLargeFeaturesMmPerMin!) * 60;
     expect(result.cuttingMin).toBeCloseTo(expectedCuttingSec / 60, 5);
   });
 
@@ -25,17 +29,26 @@ describe('computePlasmaPunchCost — cutting/pierce time', () => {
     const input = baseInput({ pierceTimeSec: 3 });
     const result = computePlasmaPunchCost(input);
 
-    const expectedCuttingSec = (input.cutLengthMm / input.feedRateLargeFeaturesMmPerMin!) * 60;
+    const expectedCuttingSec =
+      (input.cutLengthMm / input.feedRateLargeFeaturesMmPerMin!) * 60;
     const expectedPierceSec = input.pierceCount * 3;
-    expect(result.cuttingMin).toBeCloseTo((expectedCuttingSec + expectedPierceSec) / 60, 5);
+    expect(result.cuttingMin).toBeCloseTo(
+      (expectedCuttingSec + expectedPierceSec) / 60,
+      5,
+    );
   });
 
   it('stays honestly $0/0-min (no guess) when no real feed-rate/pierce-time data was resolved', () => {
-    const input = baseInput({ feedRateLargeFeaturesMmPerMin: undefined, pierceTimeSec: undefined });
+    const input = baseInput({
+      feedRateLargeFeaturesMmPerMin: undefined,
+      pierceTimeSec: undefined,
+    });
     const result = computePlasmaPunchCost(input);
 
     expect(result.cuttingMin).toBe(0);
-    expect(result.warnings.some((w) => w.includes("nestingCutRate:*:PlasmaPunch:*"))).toBe(true);
+    expect(
+      result.warnings.some((w) => w.includes('nestingCutRate:*:PlasmaPunch:*')),
+    ).toBe(true);
   });
 
   it('does not warn about missing cutting data when there is nothing to cut or pierce', () => {
@@ -74,7 +87,14 @@ describe('computePlasmaPunchCost — setup time', () => {
 describe('computePlasmaPunchCost — direct labour cost', () => {
   it('charges labour cost for both setup and run time when a differentiated labour rate is resolved', () => {
     const input = baseInput({
-      plasmaPunchRate: { rate: 40, source: 'mhr_database', machineClass: 'plasma_punch', machineName: 'Test Plasma Punch', commodityCode: null, labourRate: 36.3 },
+      plasmaPunchRate: {
+        rate: 40,
+        source: 'mhr_database',
+        machineClass: 'plasma_punch',
+        machineName: 'Test Plasma Punch',
+        commodityCode: null,
+        labourRate: 36.3,
+      },
       setupMin: 30,
     });
     const result = computePlasmaPunchCost(input);
@@ -85,9 +105,18 @@ describe('computePlasmaPunchCost — direct labour cost', () => {
   });
 
   it('charges $0 labour (not a guess) when no differentiated rate was resolved', () => {
-    const result = computePlasmaPunchCost(baseInput({
-      plasmaPunchRate: { rate: 40, source: 'mhr_database', machineClass: 'plasma_punch', machineName: 'Test Plasma Punch', commodityCode: null, labourRate: null },
-    }));
+    const result = computePlasmaPunchCost(
+      baseInput({
+        plasmaPunchRate: {
+          rate: 40,
+          source: 'mhr_database',
+          machineClass: 'plasma_punch',
+          machineName: 'Test Plasma Punch',
+          commodityCode: null,
+          labourRate: null,
+        },
+      }),
+    );
     expect(result.processLines[0]!.labourRate).toBeNull();
   });
 });

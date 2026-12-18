@@ -1,7 +1,13 @@
 import { writeFileSync } from 'fs';
 import { join } from 'path';
-import { buildPowderMetalCalculatorsMigrationSql, POWDER_METAL_CALCULATORS_MIGRATION } from '../src/modules/bom-items/costing/powder-metal/calculators/powder-metal-calculators-migration';
+import {
+  buildPowderMetalCalculatorsMigrationSql,
+  POWDER_METAL_CALCULATORS_MIGRATION,
+} from '../src/modules/bom-items/costing/powder-metal/calculators/powder-metal-calculators-migration';
 
-const OUT = join(__dirname, `../migrations/${POWDER_METAL_CALCULATORS_MIGRATION}_powder_metal_calculators.sql`);
+const OUT = join(
+  __dirname,
+  `../migrations/${POWDER_METAL_CALCULATORS_MIGRATION}_powder_metal_calculators.sql`,
+);
 writeFileSync(OUT, buildPowderMetalCalculatorsMigrationSql());
 console.log(`wrote ${OUT}`);

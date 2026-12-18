@@ -7,14 +7,25 @@ const INCOMING_FLAGS = process.argv[3] ?? '01';
 import { startTelemetry } from '../../src/telemetry/start';
 import { finish } from './exit';
 import { InMemorySpanExporter } from '@opentelemetry/sdk-trace';
-import { InMemoryMetricExporter, PeriodicExportingMetricReader, AggregationTemporality } from '@opentelemetry/sdk-metrics';
+import {
+  InMemoryMetricExporter,
+  PeriodicExportingMetricReader,
+  AggregationTemporality,
+} from '@opentelemetry/sdk-metrics';
 
 const spanExporter = new InMemorySpanExporter();
 const metricExporter = new InMemoryMetricExporter(AggregationTemporality.CUMULATIVE);
-const metricReader = new PeriodicExportingMetricReader({ exporter: metricExporter, exportIntervalMillis: 3_600_000 });
+const metricReader = new PeriodicExportingMetricReader({
+  exporter: metricExporter,
+  exportIntervalMillis: 3_600_000,
+});
 
 const handle = startTelemetry({
-  env: { ...process.env, OTEL_EXPORTER_OTLP_ENDPOINT: 'http://127.0.0.1:9', OTEL_TRACES_SAMPLER_ARG: RATIO },
+  env: {
+    ...process.env,
+    OTEL_EXPORTER_OTLP_ENDPOINT: 'http://127.0.0.1:9',
+    OTEL_TRACES_SAMPLER_ARG: RATIO,
+  },
   traceExporter: spanExporter,
   metricReader,
 });
@@ -22,18 +33,38 @@ if (!handle) throw new Error('telemetry did not start');
 
 const http = require('http') as typeof import('http');
 const axios = require('axios').default as typeof import('axios').default;
-const { Controller, Get, Module, Param, UseGuards, ForbiddenException, Logger: NestLogger } = require('@nestjs/common') as typeof import('@nestjs/common');
+const {
+  Controller,
+  Get,
+  Module,
+  Param,
+  UseGuards,
+  ForbiddenException,
+  Logger: NestLogger,
+} = require('@nestjs/common') as typeof import('@nestjs/common');
 const { NestFactory } = require('@nestjs/core') as typeof import('@nestjs/core');
-const { CorrelatedConsoleLogger } = require('../../src/telemetry/correlated-console-logger') as typeof import('../../src/telemetry/correlated-console-logger');
-const { httpMetricsMiddleware } = require('../../src/telemetry/http-metrics.middleware') as typeof import('../../src/telemetry/http-metrics.middleware');
-const { Traced } = require('../../src/telemetry/traced') as typeof import('../../src/telemetry/traced');
-const { Logger: WinstonLogger } = require('../../src/common/logger/logger.service') as typeof import('../../src/common/logger/logger.service');
+const { CorrelatedConsoleLogger } =
+  require('../../src/telemetry/correlated-console-logger') as typeof import('../../src/telemetry/correlated-console-logger');
+const { httpMetricsMiddleware } =
+  require('../../src/telemetry/http-metrics.middleware') as typeof import('../../src/telemetry/http-metrics.middleware');
+const { Traced } =
+  require('../../src/telemetry/traced') as typeof import('../../src/telemetry/traced');
+const { Logger: WinstonLogger } =
+  require('../../src/common/logger/logger.service') as typeof import('../../src/common/logger/logger.service');
 
-interface Seen { path: string; traceparent: string | null; authorization: string | null }
+interface Seen {
+  path: string;
+  traceparent: string | null;
+  authorization: string | null;
+}
 const seen: Seen[] = [];
 
 const echo = http.createServer((req, res) => {
-  seen.push({ path: req.url ?? '', traceparent: (req.headers.traceparent as string) ?? null, authorization: (req.headers.authorization as string) ?? null });
+  seen.push({
+    path: req.url ?? '',
+    traceparent: (req.headers.traceparent as string) ?? null,
+    authorization: (req.headers.authorization as string) ?? null,
+  });
   res.end('ok');
 });
 
@@ -70,8 +101,12 @@ class FixtureController {
   async handle(@Param('id') id: string) {
     nestLogger.log(`nest-path line for ${id}`);
     winstonLogger.log(`winston-path line for ${id}`, 'FixtureController');
-    await axios.get(`${echoBase}/via-axios?customer=ACME&file=bracket.step`, { headers: { authorization: 'Bearer SECRET-TOKEN' } });
-    await fetch(`${echoBase}/via-fetch?file=bracket.step`, { headers: { authorization: 'Bearer SECRET-TOKEN' } });
+    await axios.get(`${echoBase}/via-axios?customer=ACME&file=bracket.step`, {
+      headers: { authorization: 'Bearer SECRET-TOKEN' },
+    });
+    await fetch(`${echoBase}/via-fetch?file=bracket.step`, {
+      headers: { authorization: 'Bearer SECRET-TOKEN' },
+    });
     await costing.compare();
     return { ok: true };
   }
@@ -84,13 +119,17 @@ async function main() {
   await new Promise<void>((resolve) => echo.listen(0, '127.0.0.1', resolve));
   echoBase = `http://127.0.0.1:${(echo.address() as import('net').AddressInfo).port}`;
 
-  const app = await NestFactory.create(FixtureModule, { logger: new CorrelatedConsoleLogger({ logLevels: ['log', 'warn', 'error'] }) });
+  const app = await NestFactory.create(FixtureModule, {
+    logger: new CorrelatedConsoleLogger({ logLevels: ['log', 'warn', 'error'] }),
+  });
   app.use(httpMetricsMiddleware);
   await app.listen(0, '127.0.0.1');
   const base = `http://127.0.0.1:${(app.getHttpServer().address() as import('net').AddressInfo).port}`;
 
   const upstreamTrace = '0af7651916cd43dd8448eb211c80319c';
-  await fetch(`${base}/parts/item-aaa-111?token=QUERY-SECRET`, { headers: { traceparent: `00-${upstreamTrace}-b7ad6b7169203331-${INCOMING_FLAGS}` } });
+  await fetch(`${base}/parts/item-aaa-111?token=QUERY-SECRET`, {
+    headers: { traceparent: `00-${upstreamTrace}-b7ad6b7169203331-${INCOMING_FLAGS}` },
+  });
   const afterFirst = seen.length;
   await fetch(`${base}/parts/item-bbb-222`);
   const blocked = await fetch(`${base}/blocked`);
@@ -117,7 +156,9 @@ async function main() {
   );
 
   // eslint-disable-next-line no-console
-  console.log(`RESULT:${JSON.stringify({ upstreamTrace, seen, firstRequestCalls: afterFirst, blockedStatus, spans, metrics })}`);
+  console.log(
+    `RESULT:${JSON.stringify({ upstreamTrace, seen, firstRequestCalls: afterFirst, blockedStatus, spans, metrics })}`,
+  );
   await app.close();
   echo.close();
   await handle!.shutdown();

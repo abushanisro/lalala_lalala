@@ -17,7 +17,8 @@ const vaveKeys = {
   project: (id: string) => [...vaveKeys.all, 'project', id] as const,
   bom: (projectId: string) => [...vaveKeys.project(projectId), 'bom'] as const,
   ideas: (projectId: string) => [...vaveKeys.project(projectId), 'ideas'] as const,
-  shouldCosts: (projectId: string) => [...vaveKeys.project(projectId), 'should-costs'] as const,
+  shouldCosts: (projectId: string) =>
+    [...vaveKeys.project(projectId), 'should-costs'] as const,
 };
 
 export function useVaveProjects() {
@@ -169,7 +170,9 @@ export function useBulkCreateVaveIdeas(projectId: string) {
     mutationFn: (ideas: CreateVaveIdea[]) => vaveApi.bulkCreateIdeas(projectId, ideas),
     onSuccess: (data) => {
       queryClient.invalidateQueries({ queryKey: vaveKeys.ideas(projectId) });
-      toast.success(`${Array.isArray(data) ? data.length : 0} VAVE ideas generated and saved`);
+      toast.success(
+        `${Array.isArray(data) ? data.length : 0} VAVE ideas generated and saved`,
+      );
     },
     onError: () => {
       toast.error('Failed to save generated ideas');

@@ -1,22 +1,38 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { RequestMethod } from '@nestjs/common';
-import { METHOD_METADATA, PATH_METADATA, VERSION_METADATA } from '@nestjs/common/constants';
+import {
+  METHOD_METADATA,
+  PATH_METADATA,
+  VERSION_METADATA,
+} from '@nestjs/common/constants';
 
 const SRC = path.resolve(__dirname, '../../..');
 
 function sourceFiles(dir: string): string[] {
   return fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
     const full = path.join(dir, entry.name);
-    if (entry.isDirectory()) return entry.name === 'test' || entry.name === 'node_modules' ? [] : sourceFiles(full);
+    if (entry.isDirectory())
+      return entry.name === 'test' || entry.name === 'node_modules'
+        ? []
+        : sourceFiles(full);
     return entry.name.endsWith('.controller.ts') ? [full] : [];
   });
 }
 
-type Ctor = (abstract new (...args: never[]) => unknown) & { prototype: Record<string, unknown> };
-interface Route { method: string; segments: string[]; label: string; order: number; controller: string }
+type Ctor = (abstract new (...args: never[]) => unknown) & {
+  prototype: Record<string, unknown>;
+};
+interface Route {
+  method: string;
+  segments: string[];
+  label: string;
+  order: number;
+  controller: string;
+}
 
-const split = (...parts: Array<string | undefined>) => parts.flatMap((p) => (p ?? '').split('/')).filter(Boolean);
+const split = (...parts: Array<string | undefined>) =>
+  parts.flatMap((p) => (p ?? '').split('/')).filter(Boolean);
 
 function routesOf(controller: Ctor): Route[] {
   const base: string[] = [Reflect.getMetadata(PATH_METADATA, controller)].flat();
@@ -26,15 +42,27 @@ function routesOf(controller: Ctor): Route[] {
   for (const name of Object.getOwnPropertyNames(controller.prototype)) {
     const handler = Object.getOwnPropertyDescriptor(controller.prototype, name)?.value;
     if (typeof handler !== 'function' || name === 'constructor') continue;
-    const method: RequestMethod | undefined = Reflect.getMetadata(METHOD_METADATA, handler);
+    const method: RequestMethod | undefined = Reflect.getMetadata(
+      METHOD_METADATA,
+      handler,
+    );
     const raw = Reflect.getMetadata(PATH_METADATA, handler);
     if (method === undefined || raw === undefined) continue;
-    const version = [Reflect.getMetadata(VERSION_METADATA, handler) ?? classVersion ?? '1'].flat()
+    const version = [
+      Reflect.getMetadata(VERSION_METADATA, handler) ?? classVersion ?? '1',
+    ]
+      .flat()
       .map((v: unknown) => (typeof v === 'string' ? `v${v}` : ''))[0];
     for (const b of base) {
       for (const p of [raw].flat()) {
         const segments = split(version, b, p);
-        out.push({ method: RequestMethod[method], segments, label: `${RequestMethod[method]} /${segments.join('/')} (${controller.name}.${name})`, order: order++, controller: controller.name });
+        out.push({
+          method: RequestMethod[method],
+          segments,
+          label: `${RequestMethod[method]} /${segments.join('/')} (${controller.name}.${name})`,
+          order: order++,
+          controller: controller.name,
+        });
       }
     }
   }
@@ -44,16 +72,17 @@ function routesOf(controller: Ctor): Route[] {
 const controllers: Ctor[] = sourceFiles(SRC).flatMap((file) =>
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   Object.values(require(file) as Record<string, unknown>).filter(
-    (v): v is Ctor => typeof v === 'function' && Reflect.getMetadata(PATH_METADATA, v) !== undefined,
+    (v): v is Ctor =>
+      typeof v === 'function' && Reflect.getMetadata(PATH_METADATA, v) !== undefined,
   ),
 );
 
 const isParam = (s: string) => s.startsWith(':') || s.includes('*');
 const shadows = (p: Route, s: Route) =>
-  p.method === s.method
-  && p.segments.length === s.segments.length
-  && p.segments.every((seg, i) => isParam(seg) || seg === s.segments[i])
-  && p.segments.some((seg, i) => isParam(seg) && !isParam(s.segments[i]));
+  p.method === s.method &&
+  p.segments.length === s.segments.length &&
+  p.segments.every((seg, i) => isParam(seg) || seg === s.segments[i]) &&
+  p.segments.some((seg, i) => isParam(seg) && !isParam(s.segments[i]));
 
 describe('route order', () => {
   const byController = controllers.map((c) => routesOf(c));
@@ -63,7 +92,8 @@ describe('route order', () => {
     for (const routes of byController) {
       for (const p of routes) {
         for (const s of routes.filter((r) => r.order > p.order)) {
-          if (shadows(p, s)) problems.push(`${p.label} is declared before ${s.label} and swallows it`);
+          if (shadows(p, s))
+            problems.push(`${p.label} is declared before ${s.label} and swallows it`);
         }
       }
     }

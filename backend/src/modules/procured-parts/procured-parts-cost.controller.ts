@@ -33,9 +33,7 @@ import { OrgRole } from '../../common/authz/authz-policy';
 @Controller('procured-parts-costs')
 @UseGuards(RequestAuthGuard)
 export class ProcuredPartsCostController {
-  constructor(
-    private readonly procuredPartsCostService: ProcuredPartsCostService,
-  ) {}
+  constructor(private readonly procuredPartsCostService: ProcuredPartsCostService) {}
 
   @OrgRole('viewer')
   @Get()
@@ -45,7 +43,7 @@ export class ProcuredPartsCostController {
     description: 'Returns paginated list of procured parts costs',
     type: ProcuredPartsCostListResponseDto,
   })
-async findAll(
+  async findAll(
     @Query() query: QueryProcuredPartsCostsDto,
     @CurrentUser('id') userId: string,
     @AccessToken() accessToken: string,
@@ -100,5 +98,4 @@ async findAll(
   ): Promise<{ message: string }> {
     return this.procuredPartsCostService.delete(id, userId, accessToken);
   }
-
 }

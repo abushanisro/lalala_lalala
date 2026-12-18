@@ -66,7 +66,7 @@ export interface CreateLHRDto {
   currencySymbol?: string;
 }
 
-export interface UpdateLHRDto extends Partial<CreateLHRDto> { }
+export interface UpdateLHRDto extends Partial<CreateLHRDto> {}
 
 export type LHRListResponse = { records: LHREntry[]; total: number };
 
@@ -108,7 +108,10 @@ export const lhrApi = {
   },
 
   getCount: async (): Promise<number> => {
-    const response = await apiClient.get<{ total: number }>('/labour-rates/count', { silent: true, retry: false });
+    const response = await apiClient.get<{ total: number }>('/labour-rates/count', {
+      silent: true,
+      retry: false,
+    });
     return response?.total ?? 0;
   },
 
@@ -135,7 +138,9 @@ export const lhrApi = {
   },
 
   deleteAll: async (): Promise<{ deleted: number }> => {
-    const response = await apiClient.delete<{ deleted: number }>('/labour-rates?confirm=delete-all');
+    const response = await apiClient.delete<{ deleted: number }>(
+      '/labour-rates?confirm=delete-all',
+    );
     return response ?? { deleted: 0 };
   },
 
@@ -154,21 +159,32 @@ export const lhrApi = {
     return response ?? [];
   },
 
-  getEffectiveRate: async (location: string, processGroup: string): Promise<EffectiveLHRRate> => {
-    const response = await apiClient.get<EffectiveLHRRate>('/labour-rates/effective-rate', {
-      params: { location, processGroup },
-      silent: true,
-      retry: false,
-    });
+  getEffectiveRate: async (
+    location: string,
+    processGroup: string,
+  ): Promise<EffectiveLHRRate> => {
+    const response = await apiClient.get<EffectiveLHRRate>(
+      '/labour-rates/effective-rate',
+      {
+        params: { location, processGroup },
+        silent: true,
+        retry: false,
+      },
+    );
     return response ?? { rateUsdPerHr: null, source: 'none', sampleSize: 0 };
   },
 
-  importFromExcel: async (file: File): Promise<{ imported: number; skipped: number; errors: string[] }> => {
+  importFromExcel: async (
+    file: File,
+  ): Promise<{ imported: number; skipped: number; errors: string[] }> => {
     const formData = new FormData();
     formData.append('file', file);
-    return (await apiClient.uploadFiles<{ imported: number; skipped: number; errors: string[] }>(
-      '/labour-rates/imports',
-      formData,
-    )) ?? { imported: 0, skipped: 0, errors: [] };
+    return (
+      (await apiClient.uploadFiles<{
+        imported: number;
+        skipped: number;
+        errors: string[];
+      }>('/labour-rates/imports', formData)) ?? { imported: 0, skipped: 0, errors: [] }
+    );
   },
 };

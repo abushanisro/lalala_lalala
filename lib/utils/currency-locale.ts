@@ -1,30 +1,73 @@
-export function getCurrencyForLocation(location: string): { currency: string; symbol: string } {
+export function getCurrencyForLocation(location: string): {
+  currency: string;
+  symbol: string;
+} {
   const loc = (location || '').toLowerCase();
-  if (loc.includes('india') || loc.includes('bangalore') || loc.includes('chennai')
-    || loc.includes('pune') || loc.includes('mumbai') || loc.includes('delhi')
-    || loc.includes('hyderabad') || loc.includes('ahmedabad') || loc.includes('kolkata')) {
+  if (
+    loc.includes('india') ||
+    loc.includes('bangalore') ||
+    loc.includes('chennai') ||
+    loc.includes('pune') ||
+    loc.includes('mumbai') ||
+    loc.includes('delhi') ||
+    loc.includes('hyderabad') ||
+    loc.includes('ahmedabad') ||
+    loc.includes('kolkata')
+  ) {
     return { currency: 'INR', symbol: '₹' };
   }
-  if (loc.includes('china') || loc.includes('shanghai') || loc.includes('beijing')
-    || loc.includes('shenzhen') || loc.includes('guangzhou') || loc.includes('chengdu')) {
+  if (
+    loc.includes('china') ||
+    loc.includes('shanghai') ||
+    loc.includes('beijing') ||
+    loc.includes('shenzhen') ||
+    loc.includes('guangzhou') ||
+    loc.includes('chengdu')
+  ) {
     return { currency: 'CNY', symbol: '¥' };
   }
-  if (loc.includes('germany') || loc.includes('france') || loc.includes('spain')
-    || loc.includes('italy') || loc.includes('netherlands') || loc.includes('europe')
-    || loc.includes('austria') || loc.includes('belgium') || loc.includes('portugal')
-    || loc.includes('finland') || loc.includes('denmark') || loc.includes('sweden')
-    || loc.includes('norway') || loc.includes('poland') || loc.includes('czech')
-    || loc.includes('romania') || loc.includes('hungary') || loc.includes('slovakia')
-    || loc.includes('w. europe') || loc.includes('e. europe') || loc.includes('eastern europe')
-    || loc.includes('western europe')) {
+  if (
+    loc.includes('germany') ||
+    loc.includes('france') ||
+    loc.includes('spain') ||
+    loc.includes('italy') ||
+    loc.includes('netherlands') ||
+    loc.includes('europe') ||
+    loc.includes('austria') ||
+    loc.includes('belgium') ||
+    loc.includes('portugal') ||
+    loc.includes('finland') ||
+    loc.includes('denmark') ||
+    loc.includes('sweden') ||
+    loc.includes('norway') ||
+    loc.includes('poland') ||
+    loc.includes('czech') ||
+    loc.includes('romania') ||
+    loc.includes('hungary') ||
+    loc.includes('slovakia') ||
+    loc.includes('w. europe') ||
+    loc.includes('e. europe') ||
+    loc.includes('eastern europe') ||
+    loc.includes('western europe')
+  ) {
     return { currency: 'EUR', symbol: '€' };
   }
-  if (loc.includes('usa') || loc.includes('united states') || loc.includes('us -')
-    || loc.includes('u.s.') || loc.includes('america')) {
+  if (
+    loc.includes('usa') ||
+    loc.includes('united states') ||
+    loc.includes('us -') ||
+    loc.includes('u.s.') ||
+    loc.includes('america')
+  ) {
     return { currency: 'USD', symbol: '$' };
   }
-  if (loc.includes('uk') || loc.includes('united kingdom') || loc.includes('britain')
-    || loc.includes('england') || loc.includes('scotland')) {
+  if (
+    loc.includes('uk') ||
+    loc.includes('united kingdom') ||
+    loc.includes('britain') ||
+    loc.includes('england') ||
+    loc.includes('scotland')
+  ) {
     return { currency: 'GBP', symbol: '£' };
   }
   if (loc.includes('japan')) return { currency: 'JPY', symbol: '¥' };
@@ -42,7 +85,9 @@ export function getCurrencyForLocation(location: string): { currency: string; sy
   if (loc.includes('malaysia')) return { currency: 'MYR', symbol: 'RM' };
   if (loc.includes('singapore')) return { currency: 'SGD', symbol: 'S$' };
   if (loc.includes('south africa')) return { currency: 'ZAR', symbol: 'R' };
-  if (loc.includes('saudi') || loc.includes('riyadh')) return { currency: 'SAR', symbol: 'SR' };
-  if (loc.includes('uae') || loc.includes('dubai') || loc.includes('abu dhabi')) return { currency: 'AED', symbol: 'AED' };
+  if (loc.includes('saudi') || loc.includes('riyadh'))
+    return { currency: 'SAR', symbol: 'SR' };
+  if (loc.includes('uae') || loc.includes('dubai') || loc.includes('abu dhabi'))
+    return { currency: 'AED', symbol: 'AED' };
   return { currency: 'USD', symbol: '$' };
 }

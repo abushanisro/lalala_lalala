@@ -1,8 +1,9 @@
-export const MATERIAL_SEARCH_SPELLING_VARIANTS: ReadonlyArray<readonly [string, string]> = [
-  ['aluminum', 'aluminium'],
-  ['fiber', 'fibre'],
-  ['sulfur', 'sulphur'],
-];
+export const MATERIAL_SEARCH_SPELLING_VARIANTS: ReadonlyArray<readonly [string, string]> =
+  [
+    ['aluminum', 'aluminium'],
+    ['fiber', 'fibre'],
+    ['sulfur', 'sulphur'],
+  ];
 
 export function expandSearchTermSpellingVariants(term: string): string[] {
   const lower = term.toLowerCase();

@@ -18,7 +18,11 @@ export function errorLogDir(): string {
   return process.env.ERROR_LOG_DIR || 'logs';
 }
 
-export function pruneOldLogFiles(dir: string, days = ERROR_LOG_RETENTION_DAYS, now = Date.now()): string[] {
+export function pruneOldLogFiles(
+  dir: string,
+  days = ERROR_LOG_RETENTION_DAYS,
+  now = Date.now(),
+): string[] {
   const removed: string[] = [];
   let names: string[];
   try {
@@ -72,11 +76,20 @@ function errorSink(): winston.Logger | null {
   return sink;
 }
 
-export function writeErrorToFile(message: unknown, context?: string, stack?: string): void {
+export function writeErrorToFile(
+  message: unknown,
+  context?: string,
+  stack?: string,
+): void {
   try {
     const target = errorSink();
     if (!target) return;
-    const text = message instanceof Error ? message.message : typeof message === 'string' ? message : JSON.stringify(message);
+    const text =
+      message instanceof Error
+        ? message.message
+        : typeof message === 'string'
+          ? message
+          : JSON.stringify(message);
     const trace = stack ?? (message instanceof Error ? message.stack : undefined);
     target.error(text, { ...(context && { context }), ...(trace && { stack: trace }) });
   } catch {

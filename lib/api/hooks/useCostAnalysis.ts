@@ -81,7 +81,9 @@ export function useBomItemCostAnalysis(bomItemId?: string) {
   return useQuery<BomItemCostAnalysis>({
     queryKey: ['cost-analysis', 'bom-item', bomItemId],
     queryFn: async () => {
-      const result = await apiClient.get<BomItemCostAnalysis>(`/cost-analysis/bom-item/${bomItemId}`);
+      const result = await apiClient.get<BomItemCostAnalysis>(
+        `/cost-analysis/bom-item/${bomItemId}`,
+      );
       return result;
     },
     enabled: !!bomItemId,

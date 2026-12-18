@@ -1,4 +1,14 @@
-import { BadRequestException, Body, Controller, Get, Param, Post, Put, Query, UseGuards } from '@nestjs/common';
+import {
+  BadRequestException,
+  Body,
+  Controller,
+  Get,
+  Param,
+  Post,
+  Put,
+  Query,
+  UseGuards,
+} from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { OrgRole, PlatformAdmin } from '../authz/authz-policy';
 import { AccessToken } from '../decorators/access-token.decorator';
@@ -20,7 +30,10 @@ export class FxController {
 
   @Get('exchange-rates')
   @UseGuards(OrganizationContextGuard)
-  listExchangeRates(@AccessToken() accessToken: string | null, @CurrentOrganization() organizationId: string) {
+  listExchangeRates(
+    @AccessToken() accessToken: string | null,
+    @CurrentOrganization() organizationId: string,
+  ) {
     return this.exchangeRateService.listRates(accessToken, organizationId);
   }
 
@@ -33,7 +46,14 @@ export class FxController {
     @AccessToken() accessToken: string | null,
     @CurrentOrganization() organizationId: string,
   ) {
-    await this.exchangeRateService.setRate(accessToken, organizationId, currency, body.rate, body.reason.trim(), body.confirm === true);
+    await this.exchangeRateService.setRate(
+      accessToken,
+      organizationId,
+      currency,
+      body.rate,
+      body.reason.trim(),
+      body.confirm === true,
+    );
     return this.exchangeRateService.listRates(accessToken, organizationId);
   }
 
@@ -64,7 +84,8 @@ export class FxController {
     @AccessToken() accessToken: string | null,
     @CurrentOrganization() organizationId: string,
   ) {
-    if (!base || !quote) throw new BadRequestException('base and quote query parameters are required');
+    if (!base || !quote)
+      throw new BadRequestException('base and quote query parameters are required');
     return this.fxService.getRate({
       base,
       quote,
@@ -79,7 +100,8 @@ export class FxController {
   @Post('exchange-rates/refresh')
   @PlatformAdmin()
   async refresh(@Body() body: { base?: string; quote?: string }) {
-    if (!body?.base || !body?.quote) throw new BadRequestException('base and quote are required');
+    if (!body?.base || !body?.quote)
+      throw new BadRequestException('base and quote are required');
     return this.fxService.refresh(body.base, body.quote);
   }
 }

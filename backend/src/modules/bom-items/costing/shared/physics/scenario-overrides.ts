@@ -14,8 +14,13 @@ export function resolveEffectiveSheetThicknessMm(
   fallbackSheetThicknessMm: number,
 ): number {
   const raw = scenarioOverrides?.['sheetThicknessMm'];
-  const overrideValue = typeof raw === 'number' && Number.isFinite(raw) && raw > 0 ? raw : null;
-  return resolveEffective(overrideValue, detectedSheetThicknessMm, fallbackSheetThicknessMm);
+  const overrideValue =
+    typeof raw === 'number' && Number.isFinite(raw) && raw > 0 ? raw : null;
+  return resolveEffective(
+    overrideValue,
+    detectedSheetThicknessMm,
+    fallbackSheetThicknessMm,
+  );
 }
 
 type ScenarioFxRateType = 'reference' | 'budget' | 'custom';
@@ -59,7 +64,9 @@ export function resolveScenarioFxSnapshot(
     return null;
   }
   const rateType: ScenarioFxRateType =
-    s.rateType === 'reference' || s.rateType === 'budget' || s.rateType === 'custom' ? s.rateType : 'reference';
+    s.rateType === 'reference' || s.rateType === 'budget' || s.rateType === 'custom'
+      ? s.rateType
+      : 'reference';
   return {
     factoryCurrency: s.factoryCurrency,
     scenarioCurrency: s.scenarioCurrency,
@@ -68,7 +75,8 @@ export function resolveScenarioFxSnapshot(
     rate: s.rate,
     rateDate: typeof s.rateDate === 'string' ? s.rateDate : null,
     rateType,
-    retrievedAt: typeof s.retrievedAt === 'string' ? s.retrievedAt : new Date(0).toISOString(),
+    retrievedAt:
+      typeof s.retrievedAt === 'string' ? s.retrievedAt : new Date(0).toISOString(),
     customReason: typeof s.customReason === 'string' ? s.customReason : undefined,
   };
 }
@@ -79,7 +87,8 @@ export function resolveScenarioAskPrice(
   const raw = scenarioOverrides?.['askPrice'];
   if (!raw || typeof raw !== 'object') return null;
   const s = raw as Record<string, unknown>;
-  if (typeof s.amount !== 'number' || !(s.amount >= 0) || typeof s.currency !== 'string') return null;
+  if (typeof s.amount !== 'number' || !(s.amount >= 0) || typeof s.currency !== 'string')
+    return null;
   return { amount: s.amount, currency: s.currency };
 }
 
@@ -87,7 +96,9 @@ export function resolveScenarioBatchSize(
   scenarioOverrides: Record<string, unknown> | null | undefined,
 ): number | null {
   const raw = scenarioOverrides?.['batchSize'];
-  return typeof raw === 'number' && Number.isFinite(raw) && raw >= 1 ? Math.floor(raw) : null;
+  return typeof raw === 'number' && Number.isFinite(raw) && raw >= 1
+    ? Math.floor(raw)
+    : null;
 }
 
 export function resolveScenarioLocation(
@@ -112,7 +123,9 @@ export function resolveScenarioCavityCount(
 }
 
 export const MOLDING_ROUTE_KEY = 'moldingRoute';
-export function resolveScenarioMoldingRoute(scenarioOverrides: Record<string, unknown> | null | undefined): string | null {
+export function resolveScenarioMoldingRoute(
+  scenarioOverrides: Record<string, unknown> | null | undefined,
+): string | null {
   const raw = scenarioOverrides?.[MOLDING_ROUTE_KEY];
   return typeof raw === 'string' && raw.trim() !== '' ? raw.trim() : null;
 }
@@ -126,39 +139,74 @@ export function resolveMoldingSecondaryChecks(
   };
 }
 
-type ScenarioStockForm = 'round_bar' | 'hex_bar' | 'rectangular_bar' | 'square_bar' | 'plate' | 'round_tube' | 'billet';
-const VALID_SCENARIO_STOCK_FORMS: ReadonlySet<string> = new Set(['round_bar', 'hex_bar', 'rectangular_bar', 'square_bar', 'plate', 'round_tube', 'billet']);
+type ScenarioStockForm =
+  | 'round_bar'
+  | 'hex_bar'
+  | 'rectangular_bar'
+  | 'square_bar'
+  | 'plate'
+  | 'round_tube'
+  | 'billet';
+const VALID_SCENARIO_STOCK_FORMS: ReadonlySet<string> = new Set([
+  'round_bar',
+  'hex_bar',
+  'rectangular_bar',
+  'square_bar',
+  'plate',
+  'round_tube',
+  'billet',
+]);
 
 export function resolveScenarioStockForm(
   scenarioOverrides: Record<string, unknown> | null | undefined,
 ): ScenarioStockForm | null {
   const raw = scenarioOverrides?.['stockForm'];
-  return typeof raw === 'string' && VALID_SCENARIO_STOCK_FORMS.has(raw) ? (raw as ScenarioStockForm) : null;
+  return typeof raw === 'string' && VALID_SCENARIO_STOCK_FORMS.has(raw)
+    ? (raw as ScenarioStockForm)
+    : null;
 }
 
-const nonNegative = (raw: unknown): number | null => (typeof raw === 'number' && Number.isFinite(raw) && raw >= 0 ? raw : null);
+const nonNegative = (raw: unknown): number | null =>
+  typeof raw === 'number' && Number.isFinite(raw) && raw >= 0 ? raw : null;
 const flag = (raw: unknown): boolean | null => (typeof raw === 'boolean' ? raw : null);
 
-export function resolveScenarioStockAllowanceMm(scenarioOverrides: Record<string, unknown> | null | undefined): number | null {
+export function resolveScenarioStockAllowanceMm(
+  scenarioOverrides: Record<string, unknown> | null | undefined,
+): number | null {
   return nonNegative(scenarioOverrides?.['stockAllowanceMm']);
 }
 
-export function resolveScenarioStockSnap(scenarioOverrides: Record<string, unknown> | null | undefined): boolean | null {
+export function resolveScenarioStockSnap(
+  scenarioOverrides: Record<string, unknown> | null | undefined,
+): boolean | null {
   return flag(scenarioOverrides?.['stockSnap']);
 }
 
-export function resolveScenarioStockRemnantMm(scenarioOverrides: Record<string, unknown> | null | undefined): number | null {
+export function resolveScenarioStockRemnantMm(
+  scenarioOverrides: Record<string, unknown> | null | undefined,
+): number | null {
   return nonNegative(scenarioOverrides?.['stockRemnantMm']);
 }
 
-export function resolveScenarioStockScrapCredit(scenarioOverrides: Record<string, unknown> | null | undefined): boolean | null {
+export function resolveScenarioStockScrapCredit(
+  scenarioOverrides: Record<string, unknown> | null | undefined,
+): boolean | null {
   return flag(scenarioOverrides?.['stockScrapCredit']);
 }
 
-type ScenarioStockRoughingTechnique = 'all_bulk_milling' | 'perimeter_milling_dropoff' | 'plate_cutting_dropoff';
-const VALID_SCENARIO_ROUGHING_TECHNIQUES: ReadonlySet<string> = new Set(['all_bulk_milling', 'perimeter_milling_dropoff', 'plate_cutting_dropoff']);
+type ScenarioStockRoughingTechnique =
+  'all_bulk_milling' | 'perimeter_milling_dropoff' | 'plate_cutting_dropoff';
+const VALID_SCENARIO_ROUGHING_TECHNIQUES: ReadonlySet<string> = new Set([
+  'all_bulk_milling',
+  'perimeter_milling_dropoff',
+  'plate_cutting_dropoff',
+]);
 
-export function resolveScenarioStockRoughingTechnique(scenarioOverrides: Record<string, unknown> | null | undefined): ScenarioStockRoughingTechnique | null {
+export function resolveScenarioStockRoughingTechnique(
+  scenarioOverrides: Record<string, unknown> | null | undefined,
+): ScenarioStockRoughingTechnique | null {
   const raw = scenarioOverrides?.['stockRoughingTechnique'];
-  return typeof raw === 'string' && VALID_SCENARIO_ROUGHING_TECHNIQUES.has(raw) ? (raw as ScenarioStockRoughingTechnique) : null;
+  return typeof raw === 'string' && VALID_SCENARIO_ROUGHING_TECHNIQUES.has(raw)
+    ? (raw as ScenarioStockRoughingTechnique)
+    : null;
 }

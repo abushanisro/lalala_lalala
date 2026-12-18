@@ -1,5 +1,8 @@
 import { Injectable } from '@nestjs/common';
-import { resolveBendRadiusMinFactor, resolveMinHoleDiameterRatio } from '../costing/shared/core/default-rates.constants';
+import {
+  resolveBendRadiusMinFactor,
+  resolveMinHoleDiameterRatio,
+} from '../costing/shared/core/default-rates.constants';
 
 const HOLE_TO_BEND_MIN_FACTOR = 1.5;
 
@@ -72,12 +75,20 @@ export class DFMScoringService {
           const result = this.scoreBend(occ, i, radius, t, materialGrade);
           return missing.length ? this.flagIncompleteGeometry(result, missing) : result;
         }
-        return { occurrenceIndex: i, riskScore: 0, riskLevel: 'low' as RiskLevel, riskFactors: [] };
+        return {
+          occurrenceIndex: i,
+          riskScore: 0,
+          riskLevel: 'low' as RiskLevel,
+          riskFactors: [],
+        };
       }),
     }));
   }
 
-  private flagIncompleteGeometry(result: OccurrenceScore, missing: string[]): OccurrenceScore {
+  private flagIncompleteGeometry(
+    result: OccurrenceScore,
+    missing: string[],
+  ): OccurrenceScore {
     return {
       ...result,
       riskFactors: [
@@ -90,7 +101,11 @@ export class DFMScoringService {
     };
   }
 
-  private scoreCNCHole(occ: FeatureOccurrence, i: number, diameter: number): OccurrenceScore {
+  private scoreCNCHole(
+    occ: FeatureOccurrence,
+    i: number,
+    diameter: number,
+  ): OccurrenceScore {
     let score = 0;
     const factors: RiskFactor[] = [];
 
@@ -98,13 +113,22 @@ export class DFMScoringService {
     if (ldRatio != null) {
       if (ldRatio > 8) {
         score += 75;
-        factors.push({ code: 'LD_CRITICAL', label: `L/D ${ldRatio.toFixed(1)} > 8 — very deep, chip evacuation critical` });
+        factors.push({
+          code: 'LD_CRITICAL',
+          label: `L/D ${ldRatio.toFixed(1)} > 8 — very deep, chip evacuation critical`,
+        });
       } else if (ldRatio > 5) {
         score += 55;
-        factors.push({ code: 'LD_HIGH', label: `L/D ${ldRatio.toFixed(1)} > 5 — deep hole, peck drilling required` });
+        factors.push({
+          code: 'LD_HIGH',
+          label: `L/D ${ldRatio.toFixed(1)} > 5 — deep hole, peck drilling required`,
+        });
       } else if (ldRatio > 3) {
         score += 35;
-        factors.push({ code: 'LD_MEDIUM', label: `L/D ${ldRatio.toFixed(1)} > 3 — moderate depth` });
+        factors.push({
+          code: 'LD_MEDIUM',
+          label: `L/D ${ldRatio.toFixed(1)} > 3 — moderate depth`,
+        });
       } else {
         score += 10;
       }
@@ -113,91 +137,166 @@ export class DFMScoringService {
     if (occ.tapped) {
       score += 20;
       const spec = occ.spec ? ` (${occ.spec})` : '';
-      factors.push({ code: 'TAPPED', label: `Tapped hole${spec} — tap breakage risk increases with L/D` });
+      factors.push({
+        code: 'TAPPED',
+        label: `Tapped hole${spec} — tap breakage risk increases with L/D`,
+      });
     }
 
     if (diameter < 3) {
       score += 15;
-      factors.push({ code: 'SMALL_BORE', label: `Ø${diameter.toFixed(1)} mm — fragile drill, slow feed required` });
+      factors.push({
+        code: 'SMALL_BORE',
+        label: `Ø${diameter.toFixed(1)} mm — fragile drill, slow feed required`,
+      });
     }
 
     score = Math.min(100, score);
-    return { occurrenceIndex: i, riskScore: score, riskLevel: this.toLevel(score), riskFactors: factors };
+    return {
+      occurrenceIndex: i,
+      riskScore: score,
+      riskLevel: this.toLevel(score),
+      riskFactors: factors,
+    };
   }
 
-  private scoreSheetMetalHole(occ: FeatureOccurrence, i: number, diameter: number, t: number, utsMpa?: number | null): OccurrenceScore {
+  private scoreSheetMetalHole(
+    occ: FeatureOccurrence,
+    i: number,
+    diameter: number,
+    t: number,
+    utsMpa?: number | null,
+  ): OccurrenceScore {
     let score = 0;
     const factors: RiskFactor[] = [];
 
     if (occ.edge_clearance_mm != null) {
       if (occ.edge_clearance_mm < 0.5 * t) {
         score += 60;
-        factors.push({ code: 'EDGE_TEAR_CRITICAL', label: `Edge clearance ${occ.edge_clearance_mm.toFixed(2)} mm (< 0.5t = ${(0.5 * t).toFixed(2)} mm)` });
+        factors.push({
+          code: 'EDGE_TEAR_CRITICAL',
+          label: `Edge clearance ${occ.edge_clearance_mm.toFixed(2)} mm (< 0.5t = ${(0.5 * t).toFixed(2)} mm)`,
+        });
       } else if (occ.edge_clearance_mm < t) {
         score += 40;
-        factors.push({ code: 'EDGE_TEAR_HIGH', label: `Edge clearance ${occ.edge_clearance_mm.toFixed(2)} mm (< 1.0t = ${t.toFixed(2)} mm)` });
+        factors.push({
+          code: 'EDGE_TEAR_HIGH',
+          label: `Edge clearance ${occ.edge_clearance_mm.toFixed(2)} mm (< 1.0t = ${t.toFixed(2)} mm)`,
+        });
       }
     }
 
-    if (occ.nearest_bend_distance_mm != null && occ.nearest_bend_distance_mm < HOLE_TO_BEND_MIN_FACTOR * t) {
+    if (
+      occ.nearest_bend_distance_mm != null &&
+      occ.nearest_bend_distance_mm < HOLE_TO_BEND_MIN_FACTOR * t
+    ) {
       score += 30;
-      factors.push({ code: 'BEND_PROXIMITY_WARNING', label: `Nearest bend ${occ.nearest_bend_distance_mm.toFixed(2)} mm (< ${HOLE_TO_BEND_MIN_FACTOR}t = ${(HOLE_TO_BEND_MIN_FACTOR * t).toFixed(2)} mm)` });
+      factors.push({
+        code: 'BEND_PROXIMITY_WARNING',
+        label: `Nearest bend ${occ.nearest_bend_distance_mm.toFixed(2)} mm (< ${HOLE_TO_BEND_MIN_FACTOR}t = ${(HOLE_TO_BEND_MIN_FACTOR * t).toFixed(2)} mm)`,
+      });
     }
 
     if (occ.local_feature_density != null && occ.local_feature_density > 8) {
       score += 20;
-      factors.push({ code: 'CLUSTER_DENSE', label: `Dense cluster: ${occ.local_feature_density} holes within 30 mm` });
+      factors.push({
+        code: 'CLUSTER_DENSE',
+        label: `Dense cluster: ${occ.local_feature_density} holes within 30 mm`,
+      });
     }
 
-    if (occ.nearest_hole_distance_mm != null && occ.nearest_hole_distance_mm < 2 * diameter) {
+    if (
+      occ.nearest_hole_distance_mm != null &&
+      occ.nearest_hole_distance_mm < 2 * diameter
+    ) {
       score += 15;
-      factors.push({ code: 'PUNCH_INTERFERENCE', label: `Holes close: ${occ.nearest_hole_distance_mm.toFixed(2)} mm (< 2× diameter)` });
+      factors.push({
+        code: 'PUNCH_INTERFERENCE',
+        label: `Holes close: ${occ.nearest_hole_distance_mm.toFixed(2)} mm (< 2× diameter)`,
+      });
     }
 
     if (utsMpa != null && utsMpa > 0) {
       const minRatio = resolveMinHoleDiameterRatio(utsMpa);
       if (diameter < minRatio * t) {
         score += 25;
-        factors.push({ code: 'UNDERSIZED_HOLE', label: `Hole Ø${diameter.toFixed(2)} mm (< ${minRatio}t = ${(minRatio * t).toFixed(2)} mm) — punch may fail on this material` });
+        factors.push({
+          code: 'UNDERSIZED_HOLE',
+          label: `Hole Ø${diameter.toFixed(2)} mm (< ${minRatio}t = ${(minRatio * t).toFixed(2)} mm) — punch may fail on this material`,
+        });
       }
     }
 
     score = Math.min(100, score);
-    return { occurrenceIndex: i, riskScore: score, riskLevel: this.toLevel(score), riskFactors: factors };
+    return {
+      occurrenceIndex: i,
+      riskScore: score,
+      riskLevel: this.toLevel(score),
+      riskFactors: factors,
+    };
   }
 
-  private scoreBend(occ: FeatureOccurrence, i: number, radius: number, t: number, materialGrade?: string | null): OccurrenceScore {
+  private scoreBend(
+    occ: FeatureOccurrence,
+    i: number,
+    radius: number,
+    t: number,
+    materialGrade?: string | null,
+  ): OccurrenceScore {
     let score = 0;
     const factors: RiskFactor[] = [];
 
     const minFactor = resolveBendRadiusMinFactor(materialGrade, t);
     if (radius < minFactor * t) {
       score += 60;
-      factors.push({ code: 'CRACK_RISK', label: `Bend radius ${radius.toFixed(2)} mm (< ${minFactor}t = ${(minFactor * t).toFixed(2)} mm)` });
+      factors.push({
+        code: 'CRACK_RISK',
+        label: `Bend radius ${radius.toFixed(2)} mm (< ${minFactor}t = ${(minFactor * t).toFixed(2)} mm)`,
+      });
     }
 
     if (occ.edge_to_bend_distance_mm != null && occ.edge_to_bend_distance_mm < t) {
       score += 30;
-      factors.push({ code: 'FLANGE_TEAR', label: `Flange-edge clearance ${occ.edge_to_bend_distance_mm.toFixed(2)} mm (< 1.0t)` });
+      factors.push({
+        code: 'FLANGE_TEAR',
+        label: `Flange-edge clearance ${occ.edge_to_bend_distance_mm.toFixed(2)} mm (< 1.0t)`,
+      });
     }
 
     if (occ.bend_angle_deg != null && occ.bend_angle_deg > 135) {
       score += 25;
-      factors.push({ code: 'SPRINGBACK_COMPOUND', label: `Bend angle ${occ.bend_angle_deg.toFixed(1)}° > 135°` });
+      factors.push({
+        code: 'SPRINGBACK_COMPOUND',
+        label: `Bend angle ${occ.bend_angle_deg.toFixed(1)}° > 135°`,
+      });
     }
 
-    if (occ.nearest_hole_distance_mm != null && occ.nearest_hole_distance_mm < HOLE_TO_BEND_MIN_FACTOR * t) {
+    if (
+      occ.nearest_hole_distance_mm != null &&
+      occ.nearest_hole_distance_mm < HOLE_TO_BEND_MIN_FACTOR * t
+    ) {
       score += 20;
-      factors.push({ code: 'BEND_HOLE_PROXIMITY', label: `Hole near bend: ${occ.nearest_hole_distance_mm.toFixed(2)} mm (< ${HOLE_TO_BEND_MIN_FACTOR}t)` });
+      factors.push({
+        code: 'BEND_HOLE_PROXIMITY',
+        label: `Hole near bend: ${occ.nearest_hole_distance_mm.toFixed(2)} mm (< ${HOLE_TO_BEND_MIN_FACTOR}t)`,
+      });
     }
 
     if (occ.bend_length_mm != null && occ.bend_length_mm < MIN_BEND_LENGTH_MM) {
       score += 25;
-      factors.push({ code: 'INSUFFICIENT_BEND_LENGTH', label: `Bend length ${occ.bend_length_mm.toFixed(2)} mm (< ${MIN_BEND_LENGTH_MM} mm minimum for press-brake forming)` });
+      factors.push({
+        code: 'INSUFFICIENT_BEND_LENGTH',
+        label: `Bend length ${occ.bend_length_mm.toFixed(2)} mm (< ${MIN_BEND_LENGTH_MM} mm minimum for press-brake forming)`,
+      });
     }
 
     score = Math.min(100, score);
-    return { occurrenceIndex: i, riskScore: score, riskLevel: this.toLevel(score), riskFactors: factors };
+    return {
+      occurrenceIndex: i,
+      riskScore: score,
+      riskLevel: this.toLevel(score),
+      riskFactors: factors,
+    };
   }
 
   private toLevel(score: number): RiskLevel {

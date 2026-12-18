@@ -16,15 +16,21 @@ export interface GearRoute {
 }
 
 const callout = (v: unknown): string | null =>
-  typeof v === 'string' && v.trim() !== '' && v.trim().toLowerCase() !== 'none' ? v.trim() : null;
+  typeof v === 'string' && v.trim() !== '' && v.trim().toLowerCase() !== 'none'
+    ? v.trim()
+    : null;
 
 function findGearQuality(rows: GearQualityRow[], quality: string): GearQualityRow | null {
   const q = quality.trim().toUpperCase();
   const din = /^DIN\s*(\d+)$/.exec(q);
-  return rows.find((r) =>
-    (din && Number(r.din_quality_number) === Number(din[1]))
-    || String(r.new_agma_quality_number).toUpperCase() === q
-    || String(r.old_agma_quality_number).toUpperCase() === q) ?? null;
+  return (
+    rows.find(
+      (r) =>
+        (din && Number(r.din_quality_number) === Number(din[1])) ||
+        String(r.new_agma_quality_number).toUpperCase() === q ||
+        String(r.old_agma_quality_number).toUpperCase() === q,
+    ) ?? null
+  );
 }
 
 export function resolveGearRoute(
@@ -37,7 +43,9 @@ export function resolveGearRoute(
   const row = quality ? findGearQuality(rows, quality) : null;
   const qualitySource = called
     ? `drawing gear quality ${called}`
-    : defaultQuality ? `reference default quality ${defaultQuality} (variables gearQualityDefaultAgmaNewStd; no quality on the drawing)` : 'no gear quality';
+    : defaultQuality
+      ? `reference default quality ${defaultQuality} (variables gearQualityDefaultAgmaNewStd; no quality on the drawing)`
+      : 'no gear quality';
   const shavingCallout = callout(drawingIntelligence?.gear_shaving);
   const shave = shavingCallout != null || row?.must_shave === true;
   return {
@@ -45,7 +53,11 @@ export function resolveGearRoute(
     qualitySource,
     cut: callout(drawingIntelligence?.gear_shaping) ? 'shaping' : 'hobbing',
     shave,
-    shaveSource: shavingCallout ? `drawing callout "${shavingCallout}"` : row?.must_shave ? `tblGearQuality ${row.new_agma_quality_number}: must shave` : null,
+    shaveSource: shavingCallout
+      ? `drawing callout "${shavingCallout}"`
+      : row?.must_shave
+        ? `tblGearQuality ${row.new_agma_quality_number}: must shave`
+        : null,
     grind: row?.must_grind === true,
   };
 }

@@ -57,9 +57,20 @@ const count = (value: number | string | null | undefined): number => {
   return Number.isFinite(n) && n > 0 ? n : 0;
 };
 const usd = (value: number): number => Math.round(value * 1e8) / 1e8;
-const none = (): AiSpend => ({ calls: 0, tokens: 0, uncachedInputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, outputTokens: 0, costUsd: 0 });
+const none = (): AiSpend => ({
+  calls: 0,
+  tokens: 0,
+  uncachedInputTokens: 0,
+  cacheReadTokens: 0,
+  cacheWriteTokens: 0,
+  outputTokens: 0,
+  costUsd: 0,
+});
 function add(to: AiSpend, row: AiSpendRow): void {
-  const uncached = count(row.uncached_input_tokens), read = count(row.cache_read_tokens), written = count(row.cache_write_tokens), output = count(row.output_tokens);
+  const uncached = count(row.uncached_input_tokens),
+    read = count(row.cache_read_tokens),
+    written = count(row.cache_write_tokens),
+    output = count(row.output_tokens);
   to.calls += count(row.calls);
   to.uncachedInputTokens += uncached;
   to.cacheReadTokens += read;
@@ -69,31 +80,57 @@ function add(to: AiSpend, row: AiSpendRow): void {
   to.costUsd = usd(to.costUsd + count(row.cost_usd));
 }
 
-export function projectAiSpend(projectId: string, rows: readonly AiSpendRow[], countedSince: string | null = null): ProjectAiSpend {
+export function projectAiSpend(
+  projectId: string,
+  rows: readonly AiSpendRow[],
+  countedSince: string | null = null,
+): ProjectAiSpend {
   const project = none();
   const boms = new Map<string, AiSpend>();
   for (const row of rows) {
     add(project, row);
     if (row.bom_id === null) continue;
     let bom = boms.get(row.bom_id);
-    if (!bom) { bom = none(); boms.set(row.bom_id, bom); }
+    if (!bom) {
+      bom = none();
+      boms.set(row.bom_id, bom);
+    }
     add(bom, row);
   }
   return {
     projectId,
-    countedSince: countedSince !== null && Number.isFinite(Date.parse(countedSince)) ? new Date(countedSince).toISOString() : null,
+    countedSince:
+      countedSince !== null && Number.isFinite(Date.parse(countedSince))
+        ? new Date(countedSince).toISOString()
+        : null,
     project,
-    boms: [...boms].map(([bomId, spend]) => ({ bomId, ...spend })).sort((a, b) => b.costUsd - a.costUsd || b.tokens - a.tokens || a.bomId.localeCompare(b.bomId)),
+    boms: [...boms]
+      .map(([bomId, spend]) => ({ bomId, ...spend }))
+      .sort(
+        (a, b) =>
+          b.costUsd - a.costUsd || b.tokens - a.tokens || a.bomId.localeCompare(b.bomId),
+      ),
   };
 }
 
 export function aiCalls(rows: readonly AiCallRow[]): AiCall[] {
   return rows.map((row) => {
-    const uncached = count(row.uncached_input_tokens), read = count(row.cache_read_tokens), written = count(row.cache_write_tokens), output = count(row.output_tokens);
+    const uncached = count(row.uncached_input_tokens),
+      read = count(row.cache_read_tokens),
+      written = count(row.cache_write_tokens),
+      output = count(row.output_tokens);
     return {
-      id: row.id, calledAt: new Date(row.called_at).toISOString(), feature: row.feature ?? 'other', useCase: row.use_case, model: row.model,
+      id: row.id,
+      calledAt: new Date(row.called_at).toISOString(),
+      feature: row.feature ?? 'other',
+      useCase: row.use_case,
+      model: row.model,
       tokens: uncached + read + written + output,
-      uncachedInputTokens: uncached, cacheReadTokens: read, cacheWriteTokens: written, outputTokens: output, costUsd: usd(count(row.cost_usd)),
+      uncachedInputTokens: uncached,
+      cacheReadTokens: read,
+      cacheWriteTokens: written,
+      outputTokens: output,
+      costUsd: usd(count(row.cost_usd)),
     };
   });
 }

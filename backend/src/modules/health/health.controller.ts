@@ -19,7 +19,7 @@ export class HealthController {
     private readonly castingWorkerIndicator: CastingWorkerHealthIndicator,
     private readonly fileStoreIndicator: FileStoreHealthIndicator,
     private readonly config: ConfigService,
-  ) { }
+  ) {}
 
   @Public()
   @Get('live')
@@ -51,9 +51,7 @@ export class HealthController {
   @ApiResponse({ status: 503, description: 'Service is unhealthy' })
   @HealthCheck()
   check(): Promise<HealthCheckResult> {
-    return this.health.check([
-      () => this.databaseIndicator.isHealthy('database'),
-    ]);
+    return this.health.check([() => this.databaseIndicator.isHealthy('database')]);
   }
 
   @PlatformAdmin()
@@ -63,8 +61,6 @@ export class HealthController {
   @ApiResponse({ status: 503, description: 'Database is unhealthy' })
   @HealthCheck()
   checkDatabase(): Promise<HealthCheckResult> {
-    return this.health.check([
-      () => this.databaseIndicator.checkDatabase('database'),
-    ]);
+    return this.health.check([() => this.databaseIndicator.checkDatabase('database')]);
   }
 }

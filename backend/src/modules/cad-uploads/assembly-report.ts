@@ -19,7 +19,12 @@ export interface AssemblyPart {
   quantity_total: number;
   volume_mm3: number | null;
   surface_area_mm2: number | null;
-  bounding_box: { length: number; width: number; height: number; diagonal: number } | null;
+  bounding_box: {
+    length: number;
+    width: number;
+    height: number;
+    diagonal: number;
+  } | null;
 }
 
 export interface AssemblyReport {
@@ -36,8 +41,12 @@ const validate = new Ajv2020({ allErrors: true, strict: false }).compile(ASSEMBL
 
 export function parseAssemblyReport(raw: unknown): AssemblyReport {
   if (!validate(raw)) {
-    const first = (validate.errors ?? []).slice(0, 3).map((e) => `${e.instancePath || '/'} ${e.message}`);
-    throw new Error(`cad-engine answered outside its assembly contract: ${first.join('; ')}`);
+    const first = (validate.errors ?? [])
+      .slice(0, 3)
+      .map((e) => `${e.instancePath || '/'} ${e.message}`);
+    throw new Error(
+      `cad-engine answered outside its assembly contract: ${first.join('; ')}`,
+    );
   }
   return raw as unknown as AssemblyReport;
 }

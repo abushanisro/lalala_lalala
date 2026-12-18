@@ -24,8 +24,7 @@ export type UpdateProfileData = {
 };
 
 export const profileApi = {
-  getProfile: (): Promise<UserProfile> =>
-    apiClient.get<UserProfile>('/profile'),
+  getProfile: (): Promise<UserProfile> => apiClient.get<UserProfile>('/profile'),
 
   updateProfile: (data: UpdateProfileData): Promise<UserProfile> =>
     apiClient.patch<UserProfile>('/profile', data),

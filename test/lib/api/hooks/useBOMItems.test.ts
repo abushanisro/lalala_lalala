@@ -1,7 +1,11 @@
 import { QueryClient } from '@tanstack/react-query';
 import { describe, it, expect, vi } from 'vitest';
 
-import { invalidateBOMItemReanalysisQueries, invalidateBOMItemUpdateQueries, type BOMItem } from '@/lib/api/hooks/useBOMItems';
+import {
+  invalidateBOMItemReanalysisQueries,
+  invalidateBOMItemUpdateQueries,
+  type BOMItem,
+} from '@/lib/api/hooks/useBOMItems';
 
 function updatedItem(overrides: Partial<BOMItem> = {}): BOMItem {
   return {
@@ -25,7 +29,9 @@ describe('invalidateBOMItemUpdateQueries — P0.5 material-grade DFM staleness f
 
     invalidateBOMItemUpdateQueries(queryClient, updatedItem());
 
-    const invalidatedKeys = spy.mock.calls.map((call) => (call[0] as { queryKey: unknown[] }).queryKey);
+    const invalidatedKeys = spy.mock.calls.map(
+      (call) => (call[0] as { queryKey: unknown[] }).queryKey,
+    );
     expect(invalidatedKeys).toContainEqual(['bom-items', 'item-1', 'dfm-scores']);
     expect(invalidatedKeys).toContainEqual(['bom-items', 'item-1', 'cost-summary']);
     expect(invalidatedKeys).toContainEqual(['bom-items', 'item-1', 'route-comparison']);
@@ -46,7 +52,9 @@ describe('invalidateBOMItemUpdateQueries — P0.5 material-grade DFM staleness f
 
     invalidateBOMItemUpdateQueries(queryClient, updatedItem());
 
-    const invalidatedKeys = spy.mock.calls.map((call) => (call[0] as { queryKey: unknown[] }).queryKey);
+    const invalidatedKeys = spy.mock.calls.map(
+      (call) => (call[0] as { queryKey: unknown[] }).queryKey,
+    );
     expect(invalidatedKeys).toContainEqual(['bom-items', 'detail', 'item-1']);
   });
 
@@ -54,11 +62,18 @@ describe('invalidateBOMItemUpdateQueries — P0.5 material-grade DFM staleness f
     const queryClient = new QueryClient();
     const spy = vi.spyOn(queryClient, 'invalidateQueries');
 
-    invalidateBOMItemUpdateQueries(queryClient, updatedItem({ id: 'item-42', bomId: 'bom-7' }));
+    invalidateBOMItemUpdateQueries(
+      queryClient,
+      updatedItem({ id: 'item-42', bomId: 'bom-7' }),
+    );
 
-    const invalidatedKeys = spy.mock.calls.map((call) => (call[0] as { queryKey: unknown[] }).queryKey);
+    const invalidatedKeys = spy.mock.calls.map(
+      (call) => (call[0] as { queryKey: unknown[] }).queryKey,
+    );
     expect(invalidatedKeys).toContainEqual(['bom-items', 'item-42', 'dfm-scores']);
-    expect(invalidatedKeys.some((k) => k[0] === 'bom-items' && k[1] === 'item-1')).toBe(false);
+    expect(invalidatedKeys.some((k) => k[0] === 'bom-items' && k[1] === 'item-1')).toBe(
+      false,
+    );
   });
 });
 
@@ -69,7 +84,9 @@ describe('invalidateBOMItemReanalysisQueries', () => {
 
     invalidateBOMItemReanalysisQueries(queryClient, updatedItem());
 
-    const invalidatedKeys = spy.mock.calls.map((call) => (call[0] as { queryKey: unknown[] }).queryKey);
+    const invalidatedKeys = spy.mock.calls.map(
+      (call) => (call[0] as { queryKey: unknown[] }).queryKey,
+    );
     expect(invalidatedKeys).toContainEqual(['bom-items', 'item-1', 'true-nest']);
     expect(invalidatedKeys).toContainEqual(['bom-items', 'item-1', 'machining-need']);
     expect(invalidatedKeys).toContainEqual(['bom-items', 'item-1', 'cost-summary']);

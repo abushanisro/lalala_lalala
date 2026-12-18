@@ -5,12 +5,25 @@ import {
   validateDomainCalculatorSpec,
   type DomainCalculatorSpec,
 } from '../../../shared/calculators/domain-calculator-spec';
-import type { ReferenceCalculatorDef, ReferenceCalculators } from '../../../shared/calculators/reference-calculator';
+import type {
+  ReferenceCalculatorDef,
+  ReferenceCalculators,
+} from '../../../shared/calculators/reference-calculator';
 
-export function loadSandCastingCalculatorSpec(opts: { includeSuperseded?: boolean } = {}): DomainCalculatorSpec {
+export function loadSandCastingCalculatorSpec(
+  opts: { includeSuperseded?: boolean } = {},
+): DomainCalculatorSpec {
   const raw = spec as DomainCalculatorSpec;
-  validateDomainCalculatorSpec({ ...raw, calculators: raw.calculators.filter((c) => c.supersededBy == null) });
-  return { ...raw, calculators: raw.calculators.filter((c) => opts.includeSuperseded === true || c.supersededBy == null) };
+  validateDomainCalculatorSpec({
+    ...raw,
+    calculators: raw.calculators.filter((c) => c.supersededBy == null),
+  });
+  return {
+    ...raw,
+    calculators: raw.calculators.filter(
+      (c) => opts.includeSuperseded === true || c.supersededBy == null,
+    ),
+  };
 }
 
 export function sandCastingCalculatorsFromSpec(): ReferenceCalculators {

@@ -1,4 +1,9 @@
-import { Injectable, NestInterceptor, ExecutionContext, CallHandler } from '@nestjs/common';
+import {
+  Injectable,
+  NestInterceptor,
+  ExecutionContext,
+  CallHandler,
+} from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { Observable } from 'rxjs';
 import { clientIp } from '../client-ip';
@@ -22,9 +27,14 @@ export class RequestAuthInterceptor implements NestInterceptor {
       userId,
       ...(typeof organizationId === 'string' && organizationId ? { organizationId } : {}),
       ip: clientIp(request),
-      requestId: typeof incomingId === 'string' && incomingId ? incomingId.slice(0, 64) : randomUUID(),
+      requestId:
+        typeof incomingId === 'string' && incomingId
+          ? incomingId.slice(0, 64)
+          : randomUUID(),
     };
 
-    return new Observable((subscriber) => runWithRequestAuth(auth, () => next.handle().subscribe(subscriber)));
+    return new Observable((subscriber) =>
+      runWithRequestAuth(auth, () => next.handle().subscribe(subscriber)),
+    );
   }
 }

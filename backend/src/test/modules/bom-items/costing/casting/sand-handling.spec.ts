@@ -1,4 +1,7 @@
-import { handlingBands, handlingTime } from '../../../../../modules/bom-items/costing/casting/sand/sand-handling';
+import {
+  handlingBands,
+  handlingTime,
+} from '../../../../../modules/bom-items/costing/casting/sand/sand-handling';
 import { realSandReference } from './sand-test-data';
 
 const ref = realSandReference();
@@ -24,7 +27,9 @@ describe('handlingTime: the band of tblHandlingTimes that takes the weight', () 
 
   it('reads the bands lightest first, and a weight beyond every band has none', () => {
     const bands = handlingBands(ref);
-    expect(bands.map((b) => b.maxKg)).toEqual([...bands.map((b) => b.maxKg)].sort((a, b) => a - b));
+    expect(bands.map((b) => b.maxKg)).toEqual(
+      [...bands.map((b) => b.maxKg)].sort((a, b) => a - b),
+    );
     expect(handlingTime(ref, 1e9)).toBeNull();
   });
 });

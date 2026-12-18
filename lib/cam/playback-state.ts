@@ -1,6 +1,10 @@
 import { toolAt, type Toolpath } from './nc-programs';
 
-export interface CutBlock { op: number; start: number; end: number }
+export interface CutBlock {
+  op: number;
+  start: number;
+  end: number;
+}
 
 export function cutBlocks(ops: readonly number[]): CutBlock[] {
   const blocks: CutBlock[] = [];
@@ -13,18 +17,30 @@ export function cutBlocks(ops: readonly number[]): CutBlock[] {
 }
 
 export function segmentsDone(ends: readonly number[], t: number): number {
-  let lo = 0, hi = ends.length;
+  let lo = 0,
+    hi = ends.length;
   while (lo < hi) {
     const m = (lo + hi) >> 1;
-    if ((ends[m] ?? 0) <= t) lo = m + 1; else hi = m;
+    if ((ends[m] ?? 0) <= t) lo = m + 1;
+    else hi = m;
   }
   return lo;
 }
 
-export interface ActiveCut { op: number; block: CutBlock | null; done: number }
+export interface ActiveCut {
+  op: number;
+  block: CutBlock | null;
+  done: number;
+}
 
-export function activeAt(tp: Pick<Toolpath, 'runs'>, blocks: readonly CutBlock[], cutEnds: readonly number[], t: number): ActiveCut | null {
-  const first = tp.runs[0], last = tp.runs[tp.runs.length - 1];
+export function activeAt(
+  tp: Pick<Toolpath, 'runs'>,
+  blocks: readonly CutBlock[],
+  cutEnds: readonly number[],
+  t: number,
+): ActiveCut | null {
+  const first = tp.runs[0],
+    last = tp.runs[tp.runs.length - 1];
   if (!first || !last || t < first.tStart || t >= last.tEnd) return null;
   const at = toolAt(tp, t);
   const op = at ? tp.runs[at.run]?.op : undefined;
@@ -35,5 +51,9 @@ export function activeAt(tp: Pick<Toolpath, 'runs'>, blocks: readonly CutBlock[]
     if (b.start > done) break;
     if (b.op === op) block = b;
   }
-  return { op, block, done: block ? Math.min(Math.max(done - block.start, 0), block.end - block.start) : 0 };
+  return {
+    op,
+    block,
+    done: block ? Math.min(Math.max(done - block.start, 0), block.end - block.start) : 0,
+  };
 }

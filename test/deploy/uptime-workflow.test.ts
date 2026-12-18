@@ -6,8 +6,15 @@ import { describe, expect, it } from 'vitest';
 
 import { loadYaml } from './load-yaml';
 
-const text = fs.readFileSync(path.resolve(process.cwd(), '.github/workflows/uptime.yml'), 'utf8');
-const wf = loadYaml(text) as { on: { schedule: { cron: string }[] }; permissions: unknown; jobs: { check: { steps: { run?: string; env?: Record<string, string> }[] } } };
+const text = fs.readFileSync(
+  path.resolve(process.cwd(), '.github/workflows/uptime.yml'),
+  'utf8',
+);
+const wf = loadYaml(text) as {
+  on: { schedule: { cron: string }[] };
+  permissions: unknown;
+  jobs: { check: { steps: { run?: string; env?: Record<string, string> }[] } };
+};
 
 describe('.github/workflows/uptime.yml', () => {
   it('runs every 5 minutes with no permissions and no secrets', () => {
@@ -25,8 +32,17 @@ describe('.github/workflows/uptime.yml', () => {
 
   const run = (statuses: Record<string, string>) => {
     const step = wf.jobs.check.steps[0]?.run ?? '';
-    const script = `curl() { for a in "$@"; do case "$a" in http*) u="$a";; esac; done; case "$u" in ${Object.entries(statuses).map(([k, v]) => `*${k}) printf '${v}';;`).join(' ')} esac; }\nexport SITE=https://app.emithran.com\n${step}`;
-    try { execFileSync('bash', ['-c', script], { stdio: 'pipe' }); return 0; } catch (e) { return (e as { status: number }).status; }
+    const script = `curl() { for a in "$@"; do case "$a" in http*) u="$a";; esac; done; case "$u" in ${Object.entries(
+      statuses,
+    )
+      .map(([k, v]) => `*${k}) printf '${v}';;`)
+      .join(' ')} esac; }\nexport SITE=https://app.emithran.com\n${step}`;
+    try {
+      execFileSync('bash', ['-c', script], { stdio: 'pipe' });
+      return 0;
+    } catch (e) {
+      return (e as { status: number }).status;
+    }
   };
 
   it('passes when everything answers as expected', () => {
@@ -34,11 +50,23 @@ describe('.github/workflows/uptime.yml', () => {
   });
 
   it.each([
-    ['the readiness address is missing (404)', { '/api/health/ready': '404', '/auth/login': '307' }],
-    ['the database or an engine is down (503)', { '/api/health/ready': '503', '/auth/login': '307' }],
-    ['the site does not answer at all', { '/api/health/ready': '000', '/auth/login': '000' }],
+    [
+      'the readiness address is missing (404)',
+      { '/api/health/ready': '404', '/auth/login': '307' },
+    ],
+    [
+      'the database or an engine is down (503)',
+      { '/api/health/ready': '503', '/auth/login': '307' },
+    ],
+    [
+      'the site does not answer at all',
+      { '/api/health/ready': '000', '/auth/login': '000' },
+    ],
     ['the sign-in redirect breaks', { '/api/health/ready': '200', '/auth/login': '502' }],
-    ['the sign-in answers 200 instead of redirecting', { '/api/health/ready': '200', '/auth/login': '200' }],
+    [
+      'the sign-in answers 200 instead of redirecting',
+      { '/api/health/ready': '200', '/auth/login': '200' },
+    ],
   ])('fails when %s', (_label, statuses) => {
     expect(run(statuses)).toBe(1);
   });

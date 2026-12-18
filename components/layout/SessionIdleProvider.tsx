@@ -12,16 +12,34 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
-import { fetchSessionStatus, sendSessionHeartbeat, signOutForInactivity } from '@/lib/auth/session-idle/browser';
-import { SessionIdleController, type IdleSnapshot, type ServerResult } from '@/lib/auth/session-idle/controller';
+import {
+  fetchSessionStatus,
+  sendSessionHeartbeat,
+  signOutForInactivity,
+} from '@/lib/auth/session-idle/browser';
+import {
+  SessionIdleController,
+  type IdleSnapshot,
+  type ServerResult,
+} from '@/lib/auth/session-idle/controller';
 import { SESSION_IDLE_TIMEOUT_EVENT } from '@/lib/auth/session-idle/policy';
-import { protectedJobCount, subscribeProtectedJobs } from '@/lib/auth/session-idle/protected-jobs';
+import {
+  protectedJobCount,
+  subscribeProtectedJobs,
+} from '@/lib/auth/session-idle/protected-jobs';
 import { browserIdleStorage } from '@/lib/auth/session-idle/shared-state';
 import { sessionSource } from '@/lib/auth/session-source';
 
 import type { ReactNode } from 'react';
 
-const ACTIVITY_EVENTS = ['pointerdown', 'pointermove', 'keydown', 'wheel', 'touchstart', 'scroll'] as const;
+const ACTIVITY_EVENTS = [
+  'pointerdown',
+  'pointermove',
+  'keydown',
+  'wheel',
+  'touchstart',
+  'scroll',
+] as const;
 
 interface SessionIdleValue {
   snapshot: IdleSnapshot | null;
@@ -72,23 +90,31 @@ export function SessionIdleProvider({ children }: { children: ReactNode }) {
           setSnapshot(next);
         }
       };
-      const tick = () => { publish(controller.tick()); };
+      const tick = () => {
+        publish(controller.tick());
+      };
 
       publish(controller.start());
       const interval = window.setInterval(tick, 1_000);
-      const onActivity = () => { controller.recordActivity(); };
-      for (const e of ACTIVITY_EVENTS) window.addEventListener(e, onActivity, { passive: true, capture: true });
+      const onActivity = () => {
+        controller.recordActivity();
+      };
+      for (const e of ACTIVITY_EVENTS)
+        window.addEventListener(e, onActivity, { passive: true, capture: true });
       const onVisible = () => {
         if (document.visibilityState === 'visible') tick();
       };
       document.addEventListener('visibilitychange', onVisible);
-      const onServerIdle = () => { controller.serverReportedIdle(); };
+      const onServerIdle = () => {
+        controller.serverReportedIdle();
+      };
       window.addEventListener(SESSION_IDLE_TIMEOUT_EVENT, onServerIdle);
       const unsubscribeJobs = subscribeProtectedJobs(tick);
 
       return () => {
         window.clearInterval(interval);
-        for (const e of ACTIVITY_EVENTS) window.removeEventListener(e, onActivity, { capture: true });
+        for (const e of ACTIVITY_EVENTS)
+          window.removeEventListener(e, onActivity, { capture: true });
         document.removeEventListener('visibilitychange', onVisible);
         window.removeEventListener(SESSION_IDLE_TIMEOUT_EVENT, onServerIdle);
         unsubscribeJobs();
@@ -120,18 +146,23 @@ export function SessionIdleProvider({ children }: { children: ReactNode }) {
             <AlertDialogTitle>Are you still there?</AlertDialogTitle>
             <AlertDialogDescription>
               For your security, you will be signed out in{' '}
-              <span className="font-medium tabular-nums text-foreground">{formatRemaining(snapshot?.remainingMs ?? 0)}</span>{' '}
+              <span className="font-medium tabular-nums text-foreground">
+                {formatRemaining(snapshot?.remainingMs ?? 0)}
+              </span>{' '}
               because of inactivity.
               {snapshot?.jobRunning && (
                 <>
-                  {' '}A CAD or BOM task is still running, so sign-out waits for it to finish, for up to 15 extra
-                  minutes.
+                  {' '}
+                  A CAD or BOM task is still running, so sign-out waits for it to finish,
+                  for up to 15 extra minutes.
                 </>
               )}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel onClick={() => controllerRef.current?.signOutNow()}>Sign out now</AlertDialogCancel>
+            <AlertDialogCancel onClick={() => controllerRef.current?.signOutNow()}>
+              Sign out now
+            </AlertDialogCancel>
             <AlertDialogAction onClick={stay}>Stay signed in</AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

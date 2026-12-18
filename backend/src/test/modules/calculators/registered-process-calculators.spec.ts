@@ -10,7 +10,13 @@ function field(
   display_order: number,
   default_value: string | null = null,
 ): CalculatorFieldRow {
-  return { id: `f${String(display_order)}`, field_name, field_type, display_order, default_value };
+  return {
+    id: `f${String(display_order)}`,
+    field_name,
+    field_type,
+    display_order,
+    default_value,
+  };
 }
 
 const INSPECTION_FIELDS: CalculatorFieldRow[] = [
@@ -49,13 +55,21 @@ const PEM_FIELDS: CalculatorFieldRow[] = [
   field('No Of Insertions', 'number', 6, '1'),
   field('Total Time', 'calculated', 7, '{No Of Insertions} * {Insertion Cycle Time}'),
   field('Machine Cost', 'calculated', 8, '{MHR per Hour} * {Total Time} / 3600'),
-  field('Labour Cost', 'calculated', 9, '{LHR per Hour} * {Total Time} / (3600 * ({OLE} / 100))'),
+  field(
+    'Labour Cost',
+    'calculated',
+    9,
+    '{LHR per Hour} * {Total Time} / (3600 * ({OLE} / 100))',
+  ),
   field('Process Cost', 'calculated', 10, '{Machine Cost} + {Labour Cost}'),
   field('Setup Cost', 'calculated', 11, '{Process Cost} * ({Setup Percentage} / 100)'),
   field('Total Process Cost', 'calculated', 12, '{Process Cost} + {Setup Cost}'),
 ];
 
-function totalTimeSec(fields: CalculatorFieldRow[], seed: Record<string, number | string>): number {
+function totalTimeSec(
+  fields: CalculatorFieldRow[],
+  seed: Record<string, number | string>,
+): number {
   const { scope } = evaluateCalculatorFormulas(fields, [], seed);
   return scope[normalizeFieldName('Total Time')] as number;
 }
@@ -90,26 +104,39 @@ describe('Sheet Metal - Inspection calculator (machine_class cmm)', () => {
 
   it('still totals a real visual pass when the part has no countable features', () => {
     const baseOnly = {
-      'Visual Pass Base': 30, 'Holes to Inspect': 0, 'Hole Check Time': 0,
-      'Bends to Inspect': 0, 'Bend Check Time': 0, 'Threads to Inspect': 0,
-      'Thread Gauge Time': 0, 'Has Thickness Check': 0, 'Thickness Check Time': 0,
-      'Has Dimension Check': 0, 'Dimension Check Time': 0,
+      'Visual Pass Base': 30,
+      'Holes to Inspect': 0,
+      'Hole Check Time': 0,
+      'Bends to Inspect': 0,
+      'Bend Check Time': 0,
+      'Threads to Inspect': 0,
+      'Thread Gauge Time': 0,
+      'Has Thickness Check': 0,
+      'Thickness Check Time': 0,
+      'Has Dimension Check': 0,
+      'Dimension Check Time': 0,
     };
     expect(totalTimeSec(INSPECTION_FIELDS, baseOnly)).toBe(30);
   });
 
   it('reports no machine/labour cost rather than a zero one when no rate is seeded', () => {
-    const { scope } = evaluateCalculatorFormulas(INSPECTION_FIELDS, [], REPORTED_PART_SEED);
+    const { scope } = evaluateCalculatorFormulas(
+      INSPECTION_FIELDS,
+      [],
+      REPORTED_PART_SEED,
+    );
     expect(scope[normalizeFieldName('Machine Cost')]).toBeUndefined();
     expect(scope[normalizeFieldName('Labour Cost')]).toBeUndefined();
   });
 
   it('prices machine and labour from a seeded real rate when one is supplied', () => {
-    const { scope } = evaluateCalculatorFormulas(
-      INSPECTION_FIELDS, [], { ...REPORTED_PART_SEED, 'MHR per Hour': 36, 'LHR per Hour': 18 },
-    );
-    expect(scope[normalizeFieldName('Machine Cost')]).toBeCloseTo(36 * 98 / 3600, 6);
-    expect(scope[normalizeFieldName('Labour Cost')]).toBeCloseTo(18 * 98 / 3600, 6);
+    const { scope } = evaluateCalculatorFormulas(INSPECTION_FIELDS, [], {
+      ...REPORTED_PART_SEED,
+      'MHR per Hour': 36,
+      'LHR per Hour': 18,
+    });
+    expect(scope[normalizeFieldName('Machine Cost')]).toBeCloseTo((36 * 98) / 3600, 6);
+    expect(scope[normalizeFieldName('Labour Cost')]).toBeCloseTo((18 * 98) / 3600, 6);
   });
 });
 
@@ -121,11 +148,15 @@ describe('Sheet Metal - PEM Insertion calculator (machine_class pem_press)', () 
   });
 
   it('clears the >= 1 second persistence floor for a single insertion', () => {
-    expect(totalTimeSec(PEM_FIELDS, { 'Insertion Cycle Time': 4, 'No Of Insertions': 1 })).toBe(4);
+    expect(
+      totalTimeSec(PEM_FIELDS, { 'Insertion Cycle Time': 4, 'No Of Insertions': 1 }),
+    ).toBe(4);
   });
 
   it('yields no total time when the hardware lookup found no insertion time', () => {
-    const { scope } = evaluateCalculatorFormulas(PEM_FIELDS, [], { 'No Of Insertions': 3 });
+    const { scope } = evaluateCalculatorFormulas(PEM_FIELDS, [], {
+      'No Of Insertions': 3,
+    });
     expect(scope[normalizeFieldName('Total Time')]).toBeUndefined();
   });
 
@@ -137,13 +168,18 @@ describe('Sheet Metal - PEM Insertion calculator (machine_class pem_press)', () 
   });
 
   it('prices from a seeded real rate, applying the stored OLE and setup percentages', () => {
-    const { scope } = evaluateCalculatorFormulas(
-      PEM_FIELDS, [], { ...PEM_GROUP_SEED, 'MHR per Hour': 60, 'LHR per Hour': 24 },
-    );
-    const machine = 60 * 12 / 3600;
-    const labour = 24 * 12 / (3600 * 0.8);
+    const { scope } = evaluateCalculatorFormulas(PEM_FIELDS, [], {
+      ...PEM_GROUP_SEED,
+      'MHR per Hour': 60,
+      'LHR per Hour': 24,
+    });
+    const machine = (60 * 12) / 3600;
+    const labour = (24 * 12) / (3600 * 0.8);
     expect(scope[normalizeFieldName('Machine Cost')]).toBeCloseTo(machine, 6);
     expect(scope[normalizeFieldName('Labour Cost')]).toBeCloseTo(labour, 6);
-    expect(scope[normalizeFieldName('Total Process Cost')]).toBeCloseTo((machine + labour) * 1.3, 6);
+    expect(scope[normalizeFieldName('Total Process Cost')]).toBeCloseTo(
+      (machine + labour) * 1.3,
+      6,
+    );
   });
 });

@@ -1,7 +1,19 @@
 import { DEFAULT_CAD_ENGINE_URL } from '../common/engine-urls';
 import { trustProxySetting } from '../common/client-ip';
 import { plainToClass } from 'class-transformer';
-import { IsString, IsNumber, IsInt, IsOptional, validateSync, IsEnum, MinLength, IsIn, Min, Max, Matches } from 'class-validator';
+import {
+  IsString,
+  IsNumber,
+  IsInt,
+  IsOptional,
+  validateSync,
+  IsEnum,
+  MinLength,
+  IsIn,
+  Min,
+  Max,
+  Matches,
+} from 'class-validator';
 
 enum Environment {
   Development = 'development',
@@ -77,7 +89,9 @@ class EnvironmentVariables {
   @IsString()
   AUTH0_CLAIM_NAMESPACE!: string;
 
-  @Matches(/^[A-Za-z0-9-]+(,[A-Za-z0-9-]+)*$/, { message: 'AUTH0_TRUSTED_CONNECTIONS must be comma-separated Auth0 connection names' })
+  @Matches(/^[A-Za-z0-9-]+(,[A-Za-z0-9-]+)*$/, {
+    message: 'AUTH0_TRUSTED_CONNECTIONS must be comma-separated Auth0 connection names',
+  })
   AUTH0_TRUSTED_CONNECTIONS!: string;
 
   @IsInt()
@@ -281,34 +295,34 @@ export function validate(config: Record<string, unknown>) {
     if (!validatedConfig.BFF_FORWARD_SECRET) {
       throw new Error(
         'CONFIGURATION ERROR: BFF_FORWARD_SECRET must be set in production (at least 32 characters, the same value as the ' +
-        'frontend\'s), so the API can trust the client address the BFF forwards.'
+          "frontend's), so the API can trust the client address the BFF forwards.",
       );
     }
 
     if (validatedConfig.APP_ENV === 'local') {
       throw new Error(
         'CONFIGURATION ERROR: APP_ENV must be set to "stage" or "prd" when NODE_ENV=production, so the deployment ' +
-        'knows which environment it is (and the e2e suites can refuse to run against prd).'
+          'knows which environment it is (and the e2e suites can refuse to run against prd).',
       );
     }
 
     if (config.CORS_ORIGIN === 'http://localhost:3000' || config.CORS_ORIGIN === '*') {
       throw new Error(
-        'SECURITY ERROR: CORS_ORIGIN must be set to your production domain, not localhost or *'
+        'SECURITY ERROR: CORS_ORIGIN must be set to your production domain, not localhost or *',
       );
     }
 
     if (validatedConfig.ALLOW_DEV_AUTH_BYPASS === 'true') {
       throw new Error(
         'SECURITY ERROR: ALLOW_DEV_AUTH_BYPASS must not be true in production — it turns a missing or ' +
-        'invalid token into a signed-in admin. Remove it from the production environment configuration.'
+          'invalid token into a signed-in admin. Remove it from the production environment configuration.',
       );
     }
 
     if (validatedConfig.ADMIN_FALLBACK_EMAIL) {
       throw new Error(
         'SECURITY ERROR: ADMIN_FALLBACK_EMAIL must not be set in production — it is a ' +
-        'development-only auth bypass. Remove it from the production environment configuration.'
+          'development-only auth bypass. Remove it from the production environment configuration.',
       );
     }
   }

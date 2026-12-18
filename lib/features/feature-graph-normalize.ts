@@ -7,7 +7,10 @@ export function normalizeFeatureGraph(raw: FeatureGraph | null): FeatureGraph | 
 
   const validGroups = (summary.holeGroups ?? []).filter(
     (g): g is { diameter_mm: number; count: number } =>
-      typeof g.diameter_mm === 'number' && isFinite(g.diameter_mm) && g.diameter_mm > 0 && g.count > 0,
+      typeof g.diameter_mm === 'number' &&
+      isFinite(g.diameter_mm) &&
+      g.diameter_mm > 0 &&
+      g.count > 0,
   );
   let holeGroups = validGroups;
 
@@ -20,7 +23,12 @@ export function normalizeFeatureGraph(raw: FeatureGraph | null): FeatureGraph | 
       }
     }
     holeGroups = Object.entries(acc)
-      .map(([k, count]) => ({ id: `hole_d${k}_c${count}`, diameter_mm: parseFloat(k), count, geometry_refs: { faces: [], edges: [] } }))
+      .map(([k, count]) => ({
+        id: `hole_d${k}_c${count}`,
+        diameter_mm: parseFloat(k),
+        count,
+        geometry_refs: { faces: [], edges: [] },
+      }))
       .sort((a, b) => a.diameter_mm - b.diameter_mm);
   }
 
@@ -28,7 +36,10 @@ export function normalizeFeatureGraph(raw: FeatureGraph | null): FeatureGraph | 
   return { ...raw, summary: { ...summary, holeGroups } };
 }
 
-export function buildSummary(item: BOMItem, fg: import('@/lib/types/manufacturing').FeatureGraph | null): FeatureGraphSummary {
+export function buildSummary(
+  item: BOMItem,
+  fg: import('@/lib/types/manufacturing').FeatureGraph | null,
+): FeatureGraphSummary {
   return {
     bendCount: item.bendCount ?? 0,
     cutLengthMm: item.cutLengthMm ?? 0,

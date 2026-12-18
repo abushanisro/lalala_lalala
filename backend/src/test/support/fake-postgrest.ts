@@ -43,15 +43,31 @@ export class FakePostgrest {
     let raw = '';
     for await (const chunk of req) raw += String(chunk);
     const method = req.method ?? 'GET';
-    this.seen.push({ method, path: url.pathname, query: url.searchParams, auth: req.headers.authorization, body: raw ? JSON.parse(raw) : undefined });
+    this.seen.push({
+      method,
+      path: url.pathname,
+      query: url.searchParams,
+      auth: req.headers.authorization,
+      body: raw ? JSON.parse(raw) : undefined,
+    });
 
     const queue = this.replies.get(`${method} ${url.pathname}`) ?? [];
     const next = queue.shift() ?? { status: 200, rows: [] };
-    if (next.status && next.status >= 400) return { status: next.status, body: next.rows };
-    if ((req.headers.accept ?? '').includes('vnd.pgrst.object') && Array.isArray(next.rows)) {
+    if (next.status && next.status >= 400)
+      return { status: next.status, body: next.rows };
+    if (
+      (req.headers.accept ?? '').includes('vnd.pgrst.object') &&
+      Array.isArray(next.rows)
+    ) {
       return next.rows.length === 1
         ? { status: 200, body: next.rows[0] }
-        : { status: 406, body: { code: 'PGRST116', message: 'JSON object requested, multiple (or no) rows returned' } };
+        : {
+            status: 406,
+            body: {
+              code: 'PGRST116',
+              message: 'JSON object requested, multiple (or no) rows returned',
+            },
+          };
     }
     return { status: next.status ?? 200, body: next.rows };
   }

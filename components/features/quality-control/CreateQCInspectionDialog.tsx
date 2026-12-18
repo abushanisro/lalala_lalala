@@ -8,7 +8,14 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Checkbox } from '@/components/ui/checkbox';
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from '@/components/ui/dialog';
 import {
   Shield,
   Eye,
@@ -17,17 +24,22 @@ import {
   CheckCircle,
   Clock,
   Package,
-  ArrowLeft
+  ArrowLeft,
 } from '@/components/ui/icons';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
 import { bomApi, type BOM, type BOMItem } from '@/lib/api/bom';
 import { apiClient } from '@/lib/api/client';
 import { useProductionLots } from '@/lib/api/hooks/useProductionPlanning';
 import { useCreateQualityInspection } from '@/lib/api/hooks/useQualityControl';
-
 
 interface CreateQCInspectionDialogProps {
   projectId: string;
@@ -36,7 +48,8 @@ interface CreateQCInspectionDialogProps {
 
 interface InspectionChecklistItem {
   id: string;
-  category: 'dimensional' | 'visual' | 'functional' | 'material' | 'surface' | 'performance';
+  category:
+    'dimensional' | 'visual' | 'functional' | 'material' | 'surface' | 'performance';
   requirement: string;
   specification: string;
   measurementType: 'pass_fail' | 'measurement' | 'visual' | 'document';
@@ -47,9 +60,10 @@ interface InspectionChecklistItem {
   standardReference?: string;
 }
 
-
-
-export default function CreateQCInspectionDialog({ projectId, onInspectionCreated }: CreateQCInspectionDialogProps) {
+export default function CreateQCInspectionDialog({
+  projectId,
+  onInspectionCreated,
+}: CreateQCInspectionDialogProps) {
   const [open, setOpen] = useState(false);
   const [inspectionName, setInspectionName] = useState('');
   const [inspectionDescription, setInspectionDescription] = useState('');
@@ -62,12 +76,14 @@ export default function CreateQCInspectionDialog({ projectId, onInspectionCreate
   const [selectedItems, setSelectedItems] = useState<string[]>([]);
   const [selectedStandards, setSelectedStandards] = useState<string[]>([]);
   const [customChecklists, setCustomChecklists] = useState<InspectionChecklistItem[]>([]);
-  const { data: productionLots = [], isLoading: loadingLots, error: lotsError } = useProductionLots({ projectId });
+  const {
+    data: productionLots = [],
+    isLoading: loadingLots,
+    error: lotsError,
+  } = useProductionLots({ projectId });
   const createInspectionMutation = useCreateQualityInspection();
 
   const filteredProductionLots = productionLots || [];
-
-
 
   useEffect(() => {
     const loadBOMs = async () => {
@@ -75,7 +91,9 @@ export default function CreateQCInspectionDialog({ projectId, onInspectionCreate
       try {
         await bomApi.getAll({ projectId });
       } catch (error: any) {
-        toast.error('Failed to load available BOMs. Please refresh the page and try again.');
+        toast.error(
+          'Failed to load available BOMs. Please refresh the page and try again.',
+        );
       }
     };
     loadBOMs();
@@ -86,7 +104,7 @@ export default function CreateQCInspectionDialog({ projectId, onInspectionCreate
       const items = await apiClient.get<any[]>(`/production-lots/${lotId}/bom-items`);
       const loadedItems = items || [];
       setBomItems(loadedItems);
-      const allIds = loadedItems.map(item => item.id);
+      const allIds = loadedItems.map((item) => item.id);
       setSelectedItems(allIds);
       if (loadedItems.length > 0) {
         setCustomChecklists(generateStandardChecklist(loadedItems, selectedStandards));
@@ -106,36 +124,45 @@ export default function CreateQCInspectionDialog({ projectId, onInspectionCreate
 
       try {
         const lotDetails = await apiClient.get<any>(`/production-lots/${lotId}`);
-        const resolvedBomId = lotDetails?.bom?.id || lotDetails?.bomId || lotDetails?.bom_id || bomIdFromLot || lotId;
+        const resolvedBomId =
+          lotDetails?.bom?.id ||
+          lotDetails?.bomId ||
+          lotDetails?.bom_id ||
+          bomIdFromLot ||
+          lotId;
         if (lotDetails?.bom) {
           setSelectedBOM({
             id: resolvedBomId,
-            name: lotDetails.bom.name || 'Assigned BOM'
+            name: lotDetails.bom.name || 'Assigned BOM',
           } as BOM);
         } else if (lotDetails?.bomName || lotDetails?.bom_name) {
           setSelectedBOM({
             id: resolvedBomId,
-            name: lotDetails.bomName || lotDetails.bom_name
+            name: lotDetails.bomName || lotDetails.bom_name,
           } as BOM);
         } else {
           setSelectedBOM({
             id: resolvedBomId,
-            name: `Production Lot BOM (${lotDetails?.lotNumber || 'Lot'})`
+            name: `Production Lot BOM (${lotDetails?.lotNumber || 'Lot'})`,
           } as BOM);
         }
       } catch (err) {
         setSelectedBOM({
           id: bomIdFromLot || lotId,
-          name: 'Production Lot BOM'
+          name: 'Production Lot BOM',
         } as BOM);
       }
     } catch (error: any) {
-      toast.error('Failed to load BOM items for the selected lot. Please try selecting a different lot.');
+      toast.error(
+        'Failed to load BOM items for the selected lot. Please try selecting a different lot.',
+      );
     }
   };
 
-
-  const generateStandardChecklist = (items: BOMItem[], standards: string[]): InspectionChecklistItem[] => {
+  const generateStandardChecklist = (
+    items: BOMItem[],
+    standards: string[],
+  ): InspectionChecklistItem[] => {
     const checklist: InspectionChecklistItem[] = [];
 
     items.forEach((item, index) => {
@@ -149,7 +176,7 @@ export default function CreateQCInspectionDialog({ projectId, onInspectionCreate
         inspectionMethod: 'As Required',
         acceptanceCriteria: 'Per Drawing Specification',
         tools: ['As Required'],
-        standardReference: standards.join(', ') || 'Per Engineering Drawing'
+        standardReference: standards.join(', ') || 'Per Engineering Drawing',
       });
     });
 
@@ -159,13 +186,18 @@ export default function CreateQCInspectionDialog({ projectId, onInspectionCreate
   const handleItemSelection = (itemId: string, checked: boolean) => {
     const newSelectedItems = checked
       ? [...selectedItems, itemId]
-      : selectedItems.filter(id => id !== itemId);
+      : selectedItems.filter((id) => id !== itemId);
 
     setSelectedItems(newSelectedItems);
 
     if (newSelectedItems.length > 0) {
-      const selectedBOMItems = bomItems.filter(item => newSelectedItems.includes(item.id));
-      const generatedChecklist = generateStandardChecklist(selectedBOMItems, selectedStandards);
+      const selectedBOMItems = bomItems.filter((item) =>
+        newSelectedItems.includes(item.id),
+      );
+      const generatedChecklist = generateStandardChecklist(
+        selectedBOMItems,
+        selectedStandards,
+      );
       setCustomChecklists(generatedChecklist);
     } else {
       setCustomChecklists([]);
@@ -174,20 +206,26 @@ export default function CreateQCInspectionDialog({ projectId, onInspectionCreate
 
   const handleCreateInspection = async () => {
     if (!inspectionName.trim()) {
-      toast.error('Inspection name is required. Please enter a descriptive name for your quality inspection.');
+      toast.error(
+        'Inspection name is required. Please enter a descriptive name for your quality inspection.',
+      );
       return;
     }
 
     if (!selectedLot) {
-      toast.error('Please select a production lot for inspection. Choose from the available production lots.');
+      toast.error(
+        'Please select a production lot for inspection. Choose from the available production lots.',
+      );
       return;
     }
 
-    const activeBom = selectedBOM || { id: selectedLot || 'general-bom', name: 'Production Lot BOM' } as BOM;
+    const activeBom =
+      selectedBOM ||
+      ({ id: selectedLot || 'general-bom', name: 'Production Lot BOM' } as BOM);
 
     let activeItems = selectedItems;
     if (activeItems.length === 0 && bomItems.length > 0) {
-      activeItems = bomItems.map(i => i.id);
+      activeItems = bomItems.map((i) => i.id);
     } else if (activeItems.length === 0) {
       activeItems = [activeBom.id || selectedLot];
     }
@@ -197,18 +235,22 @@ export default function CreateQCInspectionDialog({ projectId, onInspectionCreate
       if (bomItems.length > 0) {
         activeChecklists = generateStandardChecklist(bomItems, selectedStandards);
       } else {
-        activeChecklists = [{
-          id: `checklist-item-gen-${Date.now()}`,
-          category: 'visual',
-          requirement: `Quality Inspection - ${inspectionName}`,
-          specification: 'General review of production lot against drawing specifications and quality standards',
-          measurementType: 'visual',
-          criticalLevel: 'major',
-          inspectionMethod: 'Visual Inspection',
-          acceptanceCriteria: 'No visible defects or non-conformities',
-          tools: ['Visual Check'],
-          standardReference: selectedStandards.join(', ') || 'Standard Quality Protocol'
-        }];
+        activeChecklists = [
+          {
+            id: `checklist-item-gen-${Date.now()}`,
+            category: 'visual',
+            requirement: `Quality Inspection - ${inspectionName}`,
+            specification:
+              'General review of production lot against drawing specifications and quality standards',
+            measurementType: 'visual',
+            criticalLevel: 'major',
+            inspectionMethod: 'Visual Inspection',
+            acceptanceCriteria: 'No visible defects or non-conformities',
+            tools: ['Visual Check'],
+            standardReference:
+              selectedStandards.join(', ') || 'Standard Quality Protocol',
+          },
+        ];
       }
     }
 
@@ -228,10 +270,9 @@ export default function CreateQCInspectionDialog({ projectId, onInspectionCreate
         qualityStandards: selectedStandards,
         checklist: activeChecklists.map((item, idx) => ({
           ...item,
-          id: item.id || `checklist-item-${idx + 1}-${Date.now()}`
+          id: item.id || `checklist-item-${idx + 1}-${Date.now()}`,
         })),
       };
-
 
       const newInspection = await createInspectionMutation.mutateAsync(apiPayload);
 
@@ -257,13 +298,17 @@ export default function CreateQCInspectionDialog({ projectId, onInspectionCreate
       let errorMessage = 'Failed to create quality inspection. Please try again.';
       if (error?.message) {
         if (error.message.includes('permission')) {
-          errorMessage = 'You do not have permission to create quality inspections. Please contact your administrator.';
+          errorMessage =
+            'You do not have permission to create quality inspections. Please contact your administrator.';
         } else if (error.message.includes('network')) {
-          errorMessage = 'Network error occurred while creating inspection. Please check your connection and try again.';
+          errorMessage =
+            'Network error occurred while creating inspection. Please check your connection and try again.';
         } else if (error.message.includes('validation')) {
-          errorMessage = 'Invalid inspection data. Please check all required fields and try again.';
+          errorMessage =
+            'Invalid inspection data. Please check all required fields and try again.';
         } else if (error.message.includes('duplicate')) {
-          errorMessage = 'An inspection with this name already exists. Please use a different name.';
+          errorMessage =
+            'An inspection with this name already exists. Please use a different name.';
         } else {
           errorMessage = `Failed to create inspection: ${error.message}`;
         }
@@ -298,7 +343,8 @@ export default function CreateQCInspectionDialog({ projectId, onInspectionCreate
             </DialogTitle>
           </div>
           <DialogDescription className="ml-28">
-            Create a comprehensive quality control inspection report for production lots and BOM items
+            Create a comprehensive quality control inspection report for production lots
+            and BOM items
           </DialogDescription>
         </DialogHeader>
 
@@ -339,7 +385,9 @@ export default function CreateQCInspectionDialog({ projectId, onInspectionCreate
                       <SelectValue placeholder="Select inspection type" />
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="first-article">First Article Inspection</SelectItem>
+                      <SelectItem value="first-article">
+                        First Article Inspection
+                      </SelectItem>
                       <SelectItem value="in-process">In-Process Inspection</SelectItem>
                       <SelectItem value="final">Final Inspection</SelectItem>
                       <SelectItem value="receiving">Receiving Inspection</SelectItem>
@@ -393,23 +441,34 @@ export default function CreateQCInspectionDialog({ projectId, onInspectionCreate
                     </SelectTrigger>
                     <SelectContent>
                       {loadingLots ? (
-                        <div className="p-2 text-center text-muted-foreground">Loading lots...</div>
+                        <div className="p-2 text-center text-muted-foreground">
+                          Loading lots...
+                        </div>
                       ) : lotsError ? (
-                        <div className="p-2 text-center text-muted-foreground text-destructive">Error: {lotsError.message}</div>
-                      ) : !filteredProductionLots || filteredProductionLots.length === 0 ? (
+                        <div className="p-2 text-center text-muted-foreground text-destructive">
+                          Error: {lotsError.message}
+                        </div>
+                      ) : !filteredProductionLots ||
+                        filteredProductionLots.length === 0 ? (
                         <div className="p-4 text-center space-y-3">
                           <div className="space-y-1">
-                            <p className="text-muted-foreground">No production lots found for this project</p>
+                            <p className="text-muted-foreground">
+                              No production lots found for this project
+                            </p>
                             <p className="text-xs text-muted-foreground">
-                              Create production lots in the Production Planning module first to enable quality inspections.
+                              Create production lots in the Production Planning module
+                              first to enable quality inspections.
                             </p>
                           </div>
-                          <Link 
+                          <Link
                             href={`/projects/${projectId}/production-planning`}
                             className="inline-flex items-center gap-2 text-xs text-primary hover:text-primary underline"
                             onClick={(e) => {
                               e.stopPropagation();
-                              window.open(`/projects/${projectId}/production-planning`, '_blank');
+                              window.open(
+                                `/projects/${projectId}/production-planning`,
+                                '_blank',
+                              );
                             }}
                           >
                             <Package className="h-3 w-3" />
@@ -442,24 +501,30 @@ export default function CreateQCInspectionDialog({ projectId, onInspectionCreate
                 </div>
               </div>
 
-
               {selectedLot && bomItems.length === 0 && (
                 <div className="p-4 border rounded-lg text-center text-sm text-muted-foreground">
-                  No BOM items found for this production lot. Add items to the lot first in Production Planning.
+                  No BOM items found for this production lot. Add items to the lot first
+                  in Production Planning.
                 </div>
               )}
               {selectedLot && bomItems.length > 0 && (
                 <div className="space-y-4">
                   <div className="flex items-center justify-between">
-                    <Label className="text-base font-semibold">BOM Parts for Quality Inspection ({selectedItems.length} of {bomItems.length} selected)</Label>
+                    <Label className="text-base font-semibold">
+                      BOM Parts for Quality Inspection ({selectedItems.length} of{' '}
+                      {bomItems.length} selected)
+                    </Label>
                     <div className="flex items-center gap-2">
                       <Button
                         variant="outline"
                         size="sm"
                         onClick={() => {
-                          const allIds = bomItems.map(item => item.id);
+                          const allIds = bomItems.map((item) => item.id);
                           setSelectedItems(allIds);
-                          const generatedChecklist = generateStandardChecklist(bomItems, selectedStandards);
+                          const generatedChecklist = generateStandardChecklist(
+                            bomItems,
+                            selectedStandards,
+                          );
                           setCustomChecklists(generatedChecklist);
                         }}
                       >
@@ -480,11 +545,16 @@ export default function CreateQCInspectionDialog({ projectId, onInspectionCreate
 
                   <div className="grid grid-cols-1 gap-3 max-h-80 overflow-y-auto">
                     {bomItems.map((item, index) => (
-                      <Card key={item.id} className={`p-4 transition-all ${selectedItems.includes(item.id) ? 'ring-2 ring-primary bg-primary/5' : 'hover:bg-muted/50'}`}>
+                      <Card
+                        key={item.id}
+                        className={`p-4 transition-all ${selectedItems.includes(item.id) ? 'ring-2 ring-primary bg-primary/5' : 'hover:bg-muted/50'}`}
+                      >
                         <div className="flex items-start space-x-3">
                           <Checkbox
                             checked={selectedItems.includes(item.id)}
-                            onCheckedChange={(checked) => handleItemSelection(item.id, !!checked)}
+                            onCheckedChange={(checked) =>
+                              handleItemSelection(item.id, !!checked)
+                            }
                             className="mt-1"
                           />
                           <div className="flex-1 space-y-2">
@@ -493,20 +563,32 @@ export default function CreateQCInspectionDialog({ projectId, onInspectionCreate
                                 <Badge variant="secondary" className="text-xs font-mono">
                                   #{index + 1}
                                 </Badge>
-                                <span className="font-semibold text-sm">{item.partNumber || (item as any).name}</span>
+                                <span className="font-semibold text-sm">
+                                  {item.partNumber || (item as any).name}
+                                </span>
                                 <Badge variant="outline" className="text-xs">
                                   {(item as any).itemType}
                                 </Badge>
                               </div>
                               <div className="flex gap-1">
-                                {((item as any).file2dPath || (item as any).drawingFile || (item as any).cadFile2D || (item as any).drawing2DFile) && (
+                                {((item as any).file2dPath ||
+                                  (item as any).drawingFile ||
+                                  (item as any).cadFile2D ||
+                                  (item as any).drawing2DFile) && (
                                   <Button
                                     variant="outline"
                                     size="sm"
                                     onClick={() => {
-                                      const filePath = (item as any).file2dPath || (item as any).drawingFile || (item as any).cadFile2D || (item as any).drawing2DFile;
+                                      const filePath =
+                                        (item as any).file2dPath ||
+                                        (item as any).drawingFile ||
+                                        (item as any).cadFile2D ||
+                                        (item as any).drawing2DFile;
                                       if (filePath) {
-                                        window.open(`${process.env.NEXT_PUBLIC_API_URL}/files/download?path=${encodeURIComponent(filePath)}`, '_blank');
+                                        window.open(
+                                          `${process.env.NEXT_PUBLIC_API_URL}/files/download?path=${encodeURIComponent(filePath)}`,
+                                          '_blank',
+                                        );
                                       }
                                     }}
                                     className="h-7 px-2"
@@ -515,14 +597,26 @@ export default function CreateQCInspectionDialog({ projectId, onInspectionCreate
                                     2D Drawing
                                   </Button>
                                 )}
-                                {((item as any).file3dPath || (item as any).cadFile || (item as any).cadFile3D || (item as any).model3DFile || (item as any).stepFile) && (
+                                {((item as any).file3dPath ||
+                                  (item as any).cadFile ||
+                                  (item as any).cadFile3D ||
+                                  (item as any).model3DFile ||
+                                  (item as any).stepFile) && (
                                   <Button
                                     variant="outline"
                                     size="sm"
                                     onClick={() => {
-                                      const filePath = (item as any).file3dPath || (item as any).cadFile || (item as any).cadFile3D || (item as any).model3DFile || (item as any).stepFile;
+                                      const filePath =
+                                        (item as any).file3dPath ||
+                                        (item as any).cadFile ||
+                                        (item as any).cadFile3D ||
+                                        (item as any).model3DFile ||
+                                        (item as any).stepFile;
                                       if (filePath) {
-                                        window.open(`${process.env.NEXT_PUBLIC_API_URL}/files/download?path=${encodeURIComponent(filePath)}`, '_blank');
+                                        window.open(
+                                          `${process.env.NEXT_PUBLIC_API_URL}/files/download?path=${encodeURIComponent(filePath)}`,
+                                          '_blank',
+                                        );
                                       }
                                     }}
                                     className="h-7 px-2"
@@ -535,18 +629,26 @@ export default function CreateQCInspectionDialog({ projectId, onInspectionCreate
                             </div>
 
                             {item.description && (
-                              <div className="text-sm text-muted-foreground">{item.description}</div>
+                              <div className="text-sm text-muted-foreground">
+                                {item.description}
+                              </div>
                             )}
 
                             <div className="grid grid-cols-2 lg:grid-cols-4 gap-2 text-xs">
                               <div className="flex items-center gap-1">
                                 <span className="font-medium">Qty:</span>
-                                <span>{item.quantity} {item.unitOfMeasure || 'pcs'}</span>
+                                <span>
+                                  {item.quantity} {item.unitOfMeasure || 'pcs'}
+                                </span>
                               </div>
-                              {((item as any).materialGrade || (item as any).material) && (
+                              {((item as any).materialGrade ||
+                                (item as any).material) && (
                                 <div className="flex items-center gap-1">
                                   <span className="font-medium">Material:</span>
-                                  <span className="truncate">{(item as any).materialGrade || (item as any).material}</span>
+                                  <span className="truncate">
+                                    {(item as any).materialGrade ||
+                                      (item as any).material}
+                                  </span>
                                 </div>
                               )}
                               {item.unitCost && (
@@ -560,13 +662,11 @@ export default function CreateQCInspectionDialog({ projectId, onInspectionCreate
                                 <span>{item.level || 0}</span>
                               </div>
                             </div>
-
                           </div>
                         </div>
                       </Card>
                     ))}
                   </div>
-
                 </div>
               )}
             </CardContent>
@@ -575,7 +675,9 @@ export default function CreateQCInspectionDialog({ projectId, onInspectionCreate
           <div className="flex justify-end">
             <Button
               onClick={handleCreateInspection}
-              disabled={createInspectionMutation.isPending || !inspectionName || !selectedLot}
+              disabled={
+                createInspectionMutation.isPending || !inspectionName || !selectedLot
+              }
               className="flex items-center gap-2"
             >
               {createInspectionMutation.isPending ? (

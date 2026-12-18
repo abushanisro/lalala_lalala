@@ -10,7 +10,10 @@ describe('PMI graphics buffers', () => {
   const b = buildPmiGraphicsBuffers(graphics, origin)!;
 
   it('turns every polyline into segments and every triangle into three vertices', () => {
-    const segments = graphics.reduce((n, g) => n + g.curves.reduce((m, c) => m + Math.max(0, c.length - 1), 0), 0);
+    const segments = graphics.reduce(
+      (n, g) => n + g.curves.reduce((m, c) => m + Math.max(0, c.length - 1), 0),
+      0,
+    );
     expect(b.lines.length).toBe(segments * 6);
     expect(b.triangles.length).toBe(graphics.reduce((n, g) => n + g.triangles.length, 0));
     expect(b.triangles.length % 9).toBe(0);
@@ -39,7 +42,11 @@ describe('PMI graphics buffers', () => {
   });
 
   it('ignores an incomplete trailing triangle instead of drawing a broken one', () => {
-    const partial: PmiGraphic = { callout: 'x', curves: [], triangles: [0, 0, 0, 1, 0, 0, 1, 1, 0, 5, 5, 5] };
+    const partial: PmiGraphic = {
+      callout: 'x',
+      curves: [],
+      triangles: [0, 0, 0, 1, 0, 0, 1, 1, 0, 5, 5, 5],
+    };
     expect(buildPmiGraphicsBuffers([partial], [0, 0, 0])!.triangles.length).toBe(9);
   });
 });

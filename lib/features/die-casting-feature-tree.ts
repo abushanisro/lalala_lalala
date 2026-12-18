@@ -2,8 +2,16 @@ import type { FeatureNodeV2, FeatureOccurrence } from '@/lib/types/manufacturing
 
 export const DIE_CAST_CATEGORIES = [
   { key: 'volume', label: 'Volume', types: ['ComboVoid', 'Void', 'SlideBundle'] },
-  { key: 'holes', label: 'Holes', types: ['SimpleHole', 'MultiStepHole', 'Ring', 'RingedHole'] },
-  { key: 'surfaces', label: 'Surfaces', types: ['PlanarFace', 'CurvedWall', 'CurvedSurface', 'SharpEdge', 'Edge'] },
+  {
+    key: 'holes',
+    label: 'Holes',
+    types: ['SimpleHole', 'MultiStepHole', 'Ring', 'RingedHole'],
+  },
+  {
+    key: 'surfaces',
+    label: 'Surfaces',
+    types: ['PlanarFace', 'CurvedWall', 'CurvedSurface', 'SharpEdge', 'Edge'],
+  },
   { key: 'not_supported', label: 'Not Supported', types: ['NotSupported'] },
 ] as const;
 
@@ -26,7 +34,9 @@ export interface DieCastCategoryGroup {
   count: number;
 }
 
-export function groupDieCastFeatures(features: readonly FeatureNodeV2[]): DieCastCategoryGroup[] {
+export function groupDieCastFeatures(
+  features: readonly FeatureNodeV2[],
+): DieCastCategoryGroup[] {
   const rowsByType = new Map<string, DieCastOccurrenceRow[]>();
   for (const f of features) {
     const type = String(f.feature_type);
@@ -40,22 +50,31 @@ export function groupDieCastFeatures(features: readonly FeatureNodeV2[]): DieCas
     const types = c.types
       .map((type) => ({ type: type as string, rows: rowsByType.get(type) ?? [] }))
       .filter((t) => t.rows.length > 0);
-    return { key: c.key, label: c.label, types, count: types.reduce((s, t) => s + t.rows.length, 0) };
+    return {
+      key: c.key,
+      label: c.label,
+      types,
+      count: types.reduce((s, t) => s + t.rows.length, 0),
+    };
   });
 }
 
-export function occurrenceProperties(row: DieCastOccurrenceRow): { name: string; value: string }[] {
+export function occurrenceProperties(
+  row: DieCastOccurrenceRow,
+): { name: string; value: string }[] {
   const skip = new Set(['face_ids', 'source_face_stable_ids']);
   const fmt = (v: unknown): string | null => {
     if (v == null) return null;
     if (typeof v === 'number') return Number.isInteger(v) ? String(v) : v.toFixed(2);
     if (typeof v === 'boolean') return v ? 'true' : 'false';
     if (typeof v === 'string') return v;
-    if (Array.isArray(v) && v.every((x) => typeof x === 'number')) return `(${v.map((x) => (x as number).toFixed(2)).join(', ')})`;
+    if (Array.isArray(v) && v.every((x) => typeof x === 'number'))
+      return `(${v.map((x) => (x as number).toFixed(2)).join(', ')})`;
     return null;
   };
   const out: { name: string; value: string }[] = [{ name: 'Name', value: row.label }];
-  if (row.feature.variant && row.feature.variant !== 'default') out.push({ name: 'Variant', value: row.feature.variant });
+  if (row.feature.variant && row.feature.variant !== 'default')
+    out.push({ name: 'Variant', value: row.feature.variant });
   for (const [k, v] of Object.entries(row.occurrence)) {
     if (skip.has(k)) continue;
     const value = fmt(v);

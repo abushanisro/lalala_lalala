@@ -1,6 +1,10 @@
 import { z } from 'zod';
 
-import type { RouteResultDto, ProcessLineCost, ProcessIncompatibility } from '@/lib/api/hooks/useBOMItems';
+import type {
+  RouteResultDto,
+  ProcessLineCost,
+  ProcessIncompatibility,
+} from '@/lib/api/hooks/useBOMItems';
 
 export interface RouteNode {
   id: string;
@@ -44,19 +48,41 @@ const routeResultSchema = z.object({
   totalCost: z.number().nullable(),
   isFeasible: z.boolean(),
   cycleTimes: z.object({ totalMin: z.number() }),
-  badges: z.object({ lowestCost: z.boolean(), fastest: z.boolean(), bestQuality: z.boolean() }),
+  badges: z.object({
+    lowestCost: z.boolean(),
+    fastest: z.boolean(),
+    bestQuality: z.boolean(),
+  }),
   capability: z.object({ warnings: z.array(z.string()) }).passthrough(),
-  compatibility: z.object({ status: z.enum(['compatible', 'incompatible']), warnings: z.array(z.string()) }).nullable().optional(),
-  featureRecognition: z.object({
-    incompatibilities: z.array(z.object({
-      featureType: z.string(), variant: z.string(), count: z.number(), featureIds: z.array(z.string()),
-      kind: z.enum(['not_in_process_vocabulary', 'no_operation_can_make']), reason: z.string(),
-    })),
-  }).nullable().optional(),
+  compatibility: z
+    .object({
+      status: z.enum(['compatible', 'incompatible']),
+      warnings: z.array(z.string()),
+    })
+    .nullable()
+    .optional(),
+  featureRecognition: z
+    .object({
+      incompatibilities: z.array(
+        z.object({
+          featureType: z.string(),
+          variant: z.string(),
+          count: z.number(),
+          featureIds: z.array(z.string()),
+          kind: z.enum(['not_in_process_vocabulary', 'no_operation_can_make']),
+          reason: z.string(),
+        }),
+      ),
+    })
+    .nullable()
+    .optional(),
 });
 
 export class RouteTreeValidationError extends Error {
-  constructor(message: string, public readonly issues: z.ZodIssue[]) {
+  constructor(
+    message: string,
+    public readonly issues: z.ZodIssue[],
+  ) {
     super(message);
     this.name = 'RouteTreeValidationError';
   }
@@ -104,14 +130,19 @@ export function adaptRoutesToTree(routes: RouteResultDto[]): RouteNode[] {
     selectionNote: null,
     toolingVolumeNote: route.toolingVolumeNote,
     feasible: route.isFeasible,
-    infeasibleReason: route.isFeasible ? null : (route.capability.warnings.join('; ') || 'Not capable for this part'),
+    infeasibleReason: route.isFeasible
+      ? null
+      : route.capability.warnings.join('; ') || 'Not capable for this part',
     processIncompatibilities: route.featureRecognition?.incompatibilities ?? [],
     incompatible: route.compatibility?.status === 'incompatible',
     compatibilityWarnings: route.compatibility?.warnings ?? [],
     cost: route.totalCost,
     cycleTimeMin: route.processLines.length > 0 ? route.cycleTimes.totalMin : null,
     setupCount: route.setupCount ?? null,
-    machines: (route.setupsByMachine ?? []).map(({ label, setups }) => ({ label, setups })),
+    machines: (route.setupsByMachine ?? []).map(({ label, setups }) => ({
+      label,
+      setups,
+    })),
     machineName: route.processLines[0]?.machineName ?? null,
     hourlyRate: route.processLines[0]?.hourlyRate ?? null,
     machineClass: route.processLines[0]?.machineClass ?? null,

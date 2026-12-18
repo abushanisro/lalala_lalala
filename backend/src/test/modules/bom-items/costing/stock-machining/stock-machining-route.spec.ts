@@ -1,108 +1,296 @@
 import { readFileSync } from 'fs';
 import { join } from 'path';
 
-import { bandSaws, realStockMachiningReference, stockMaterial } from '../stock/stock-test-data';
-import { sawBundle, sawFit, sawHandlingRow, sawRateRow } from '../../../../../modules/bom-items/costing/stock/band-saw';
-import { stockReference } from '../../../../../modules/bom-items/costing/stock/stock-reference';
-import { selectStock, type StockForm, type StockPart, type StockSettings } from '../../../../../modules/bom-items/costing/stock/stock-selection';
-import { loadStockMachiningCalculatorSpec, stockMachiningCalculatorsByName } from '../../../../../modules/bom-items/costing/stock-machining/calculators/stock-machining-calculator-spec';
 import {
-  buildStockMachiningCalculatorsMigrationSql, buildStockMachiningPerimeterCutMigrationSql, buildStockMachiningScrapRecoveryMigrationSql,
+  bandSaws,
+  realStockMachiningReference,
+  stockMaterial,
+} from '../stock/stock-test-data';
+import {
+  sawBundle,
+  sawFit,
+  sawHandlingRow,
+  sawRateRow,
+} from '../../../../../modules/bom-items/costing/stock/band-saw';
+import { stockReference } from '../../../../../modules/bom-items/costing/stock/stock-reference';
+import {
+  selectStock,
+  type StockForm,
+  type StockPart,
+  type StockSettings,
+} from '../../../../../modules/bom-items/costing/stock/stock-selection';
+import {
+  loadStockMachiningCalculatorSpec,
+  stockMachiningCalculatorsByName,
+} from '../../../../../modules/bom-items/costing/stock-machining/calculators/stock-machining-calculator-spec';
+import {
+  buildStockMachiningCalculatorsMigrationSql,
+  buildStockMachiningPerimeterCutMigrationSql,
+  buildStockMachiningScrapRecoveryMigrationSql,
 } from '../../../../../modules/bom-items/costing/stock-machining/calculators/stock-machining-calculators-migration';
 import {
-  buildStockMachiningQuote, STOCK_MACHINING_PROCESS_GROUP, type StockMachiningInput, type StockMachiningMaterial,
+  buildStockMachiningQuote,
+  STOCK_MACHINING_PROCESS_GROUP,
+  type StockMachiningInput,
+  type StockMachiningMaterial,
 } from '../../../../../modules/bom-items/costing/stock-machining/stock-machining-route';
 
 const REF = realStockMachiningReference();
 const STOCK = stockReference(REF).reference!;
-const ZERO = { qairPerHr: 0, inspTimeMin: 0, samplingRate: 0, yieldPct: 1, netMatCost: 0, netWeightKg: 0, scrapPricePerKg: 0 };
-const USA: StockSettings = { unitSystem: 'US', cutOff: 'saw', remnantMm: 152.4, allowanceMm: null, snap: null };
-const SHAFT: StockPart = { source: 'measured', family: 'mill_turn', lengthMm: 32, roundOdMm: 14, widthMm: 14, heightMm: 14, hexAcrossFlatsMm: null, boreMm: null, volumeMm3: 2646 };
-const WIDE: StockPart = { source: 'measured', family: 'milled', lengthMm: 300, roundOdMm: Math.hypot(200, 20), widthMm: 200, heightMm: 20, hexAcrossFlatsMm: null, boreMm: null, volumeMm3: 900000 };
+const ZERO = {
+  qairPerHr: 0,
+  inspTimeMin: 0,
+  samplingRate: 0,
+  yieldPct: 1,
+  netMatCost: 0,
+  netWeightKg: 0,
+  scrapPricePerKg: 0,
+};
+const USA: StockSettings = {
+  unitSystem: 'US',
+  cutOff: 'saw',
+  remnantMm: 152.4,
+  allowanceMm: null,
+  snap: null,
+};
+const SHAFT: StockPart = {
+  source: 'measured',
+  family: 'mill_turn',
+  lengthMm: 32,
+  roundOdMm: 14,
+  widthMm: 14,
+  heightMm: 14,
+  hexAcrossFlatsMm: null,
+  boreMm: null,
+  volumeMm3: 2646,
+};
+const WIDE: StockPart = {
+  source: 'measured',
+  family: 'milled',
+  lengthMm: 300,
+  roundOdMm: Math.hypot(200, 20),
+  widthMm: 200,
+  heightMm: 20,
+  hexAcrossFlatsMm: null,
+  boreMm: null,
+  volumeMm3: 900000,
+};
 const AL = stockMaterial('Aluminum, ANSI 6061', 'Round Bar Unit Cost (USD / kg)');
-const STEEL = stockMaterial('Steel, Cold Worked, AISI 1018', 'Round Bar Unit Cost (USD / kg)');
-const STEEL_PLATE = stockMaterial('Steel, Cold Worked, AISI 1018', 'Plate Cost Per KG (USD / kg)');
+const STEEL = stockMaterial(
+  'Steel, Cold Worked, AISI 1018',
+  'Round Bar Unit Cost (USD / kg)',
+);
+const STEEL_PLATE = stockMaterial(
+  'Steel, Cold Worked, AISI 1018',
+  'Plate Cost Per KG (USD / kg)',
+);
 
-function quote(part: StockPart, material: StockMachiningMaterial, over: Partial<StockMachiningInput> & { form?: StockForm; settings?: Partial<StockSettings> } = {}) {
-  const settings = { ...USA, ...(over.settings ?? {}), ...(over.cutOff ? { cutOff: over.cutOff } : {}) };
+function quote(
+  part: StockPart,
+  material: StockMachiningMaterial,
+  over: Partial<StockMachiningInput> & {
+    form?: StockForm;
+    settings?: Partial<StockSettings>;
+  } = {},
+) {
+  const settings = {
+    ...USA,
+    ...(over.settings ?? {}),
+    ...(over.cutOff ? { cutOff: over.cutOff } : {}),
+  };
   const option = selectStock(part, STOCK, settings, over.form ?? null).chosen!;
   const { form: _form, settings: _settings, ...rest } = over;
   return {
     option,
     q: buildStockMachiningQuote({
-      ref: REF, stock: STOCK, calculators: stockMachiningCalculatorsByName(), saws: bandSaws('USA'), part, option, material, cutOff: settings.cutOff, sawCosted: true,
-      remnant: { mm: settings.remnantMm, source: 'the end of a bar that makes no part' }, scrapCredit: false,
-      scrapRecovery: { percent: 100, source: 'No scrap recovery staged for USA: the whole scrap weight is credited' }, batchSize: 25, costContext: ZERO, endFaceIds: [3, 9], ...rest,
+      ref: REF,
+      stock: STOCK,
+      calculators: stockMachiningCalculatorsByName(),
+      saws: bandSaws('USA'),
+      part,
+      option,
+      material,
+      cutOff: settings.cutOff,
+      sawCosted: true,
+      remnant: { mm: settings.remnantMm, source: 'the end of a bar that makes no part' },
+      scrapCredit: false,
+      scrapRecovery: {
+        percent: 100,
+        source: 'No scrap recovery staged for USA: the whole scrap weight is credited',
+      },
+      batchSize: 25,
+      costContext: ZERO,
+      endFaceIds: [3, 9],
+      ...rest,
     }),
   };
 }
 const AREA = (Math.PI / 4) * 15.875 ** 2;
-const gapReason = (line: { physicsGap?: unknown }) => (line.physicsGap as { reason?: string } | undefined)?.reason;
+const gapReason = (line: { physicsGap?: unknown }) =>
+  (line.physicsGap as { reason?: string } | undefined)?.reason;
 
 describe('the Stock Machining calculators', () => {
-  it('are the six of migration 1116 (the stock as supplied, its size, bar and plate yield, the band saw, the scrap credit), the perimeter cut of 1119 and the scrap credit\'s version 2 of 1144', () => {
+  it("are the six of migration 1116 (the stock as supplied, its size, bar and plate yield, the band saw, the scrap credit), the perimeter cut of 1119 and the scrap credit's version 2 of 1144", () => {
     const spec = loadStockMachiningCalculatorSpec();
     expect(spec.processGroup).toBe(STOCK_MACHINING_PROCESS_GROUP);
-    expect(spec.calculators.map((c) => c.name)).toEqual(['Stock Machining - Material Stock', 'Stock Machining - Stock Size', 'Stock Machining - Bar Stock',
-      'Stock Machining - Plate Stock', 'Stock Machining - Band Saw', 'Stock Machining - Scrap Credit', 'Stock Machining - Perimeter Cut']);
-    expect(spec.calculators.map((c) => c.migration ?? null)).toEqual([null, null, null, null, null, 1144, 1119]);
-    expect(loadStockMachiningCalculatorSpec({ includeSuperseded: true }).calculators.filter((c) => c.name === 'Stock Machining - Scrap Credit').map((c) => c.version ?? 1)).toEqual([1, 2]);
-    expect(spec.calculators.flatMap((c) => c.operations)).toEqual(['Material Stock', 'Band Saw']);
+    expect(spec.calculators.map((c) => c.name)).toEqual([
+      'Stock Machining - Material Stock',
+      'Stock Machining - Stock Size',
+      'Stock Machining - Bar Stock',
+      'Stock Machining - Plate Stock',
+      'Stock Machining - Band Saw',
+      'Stock Machining - Scrap Credit',
+      'Stock Machining - Perimeter Cut',
+    ]);
+    expect(spec.calculators.map((c) => c.migration ?? null)).toEqual([
+      null,
+      null,
+      null,
+      null,
+      null,
+      1144,
+      1119,
+    ]);
+    expect(
+      loadStockMachiningCalculatorSpec({ includeSuperseded: true })
+        .calculators.filter((c) => c.name === 'Stock Machining - Scrap Credit')
+        .map((c) => c.version ?? 1),
+    ).toEqual([1, 2]);
+    expect(spec.calculators.flatMap((c) => c.operations)).toEqual([
+      'Material Stock',
+      'Band Saw',
+    ]);
   });
 
   it('are what migration 1116 creates (regenerate it after editing the spec)', () => {
     const sql = buildStockMachiningCalculatorsMigrationSql();
-    expect(readFileSync(join(__dirname, '../../../../../../migrations/1116_stock_machining_calculators.sql'), 'utf8')).toBe(sql);
+    expect(
+      readFileSync(
+        join(
+          __dirname,
+          '../../../../../../migrations/1116_stock_machining_calculators.sql',
+        ),
+        'utf8',
+      ),
+    ).toBe(sql);
     expect(sql).not.toContain('Stock Machining - Perimeter Cut');
   });
 
-  it('the scrap credit\'s version 2 is what migration 1144 creates, and nothing else is', () => {
+  it("the scrap credit's version 2 is what migration 1144 creates, and nothing else is", () => {
     const sql = buildStockMachiningScrapRecoveryMigrationSql();
-    expect(readFileSync(join(__dirname, '../../../../../../migrations/1144_stock_machining_scrap_recovery.sql'), 'utf8')).toBe(sql);
-    expect(sql.match(/^-- Stock Machining - .*$/gm)).toEqual(['-- Stock Machining - Scrap Credit']);
+    expect(
+      readFileSync(
+        join(
+          __dirname,
+          '../../../../../../migrations/1144_stock_machining_scrap_recovery.sql',
+        ),
+        'utf8',
+      ),
+    ).toBe(sql);
+    expect(sql.match(/^-- Stock Machining - .*$/gm)).toEqual([
+      '-- Stock Machining - Scrap Credit',
+    ]);
     expect(sql).toContain('{Scrap Cost Percent} / 100 * {Scrap Recovery} / 100');
   });
 
   it('the perimeter cut is what migration 1119 creates, and nothing else is', () => {
     const sql = buildStockMachiningPerimeterCutMigrationSql();
-    expect(readFileSync(join(__dirname, '../../../../../../migrations/1119_stock_machining_perimeter_cut.sql'), 'utf8')).toBe(sql);
-    expect(sql.match(/^-- Stock Machining - .*$/gm)).toEqual(['-- Stock Machining - Perimeter Cut']);
+    expect(
+      readFileSync(
+        join(
+          __dirname,
+          '../../../../../../migrations/1119_stock_machining_perimeter_cut.sql',
+        ),
+        'utf8',
+      ),
+    ).toBe(sql);
+    expect(sql.match(/^-- Stock Machining - .*$/gm)).toEqual([
+      '-- Stock Machining - Perimeter Cut',
+    ]);
     expect(sql).toContain('($q$Stock Machining - Perimeter Cut$q$, 13, 0)');
     expect(sql).not.toContain('UPDATE public.process_calculator_mappings');
   });
 
   it('read only variables the staged data holds', () => {
-    const variables = loadStockMachiningCalculatorSpec().calculators.flatMap((c) => c.fields.flatMap((f) => (f.source && 'variable' in f.source ? [f.source.variable] : [])));
-    expect([...new Set(variables)].sort()).toEqual(['cycleTimeAdjustmentFactor', 'standardStockLength']);
+    const variables = loadStockMachiningCalculatorSpec().calculators.flatMap((c) =>
+      c.fields.flatMap((f) =>
+        f.source && 'variable' in f.source ? [f.source.variable] : [],
+      ),
+    );
+    expect([...new Set(variables)].sort()).toEqual([
+      'cycleTimeAdjustmentFactor',
+      'standardStockLength',
+    ]);
     for (const v of variables) expect(REF.number(v)).not.toBeNull();
   });
 });
 
-describe('the band saw\'s tables', () => {
-  it('the cutting rate is the cut-code family\'s row at the width in the cut, the widest row for a wider cut', () => {
+describe("the band saw's tables", () => {
+  it("the cutting rate is the cut-code family's row at the width in the cut, the widest row for a wider cut", () => {
     const rows = REF.table('bandSawCutting');
-    const rate = (code: number, width: number) => { const r = sawRateRow(rows, code, width); return 'row' in r ? [r.family, Number(r.row['Cutting Rate (mm^2 / min)'])] : r.why; };
+    const rate = (code: number, width: number) => {
+      const r = sawRateRow(rows, code, width);
+      return 'row' in r ? [r.family, Number(r.row['Cutting Rate (mm^2 / min)'])] : r.why;
+    };
     expect(rate(1.2, 15.875)).toEqual(['1', 6451.6]);
     expect(rate(1.2, 285.75)).toEqual(['1', 4516.12]);
     expect(rate(1.2, 800)).toEqual(['1', 3548.38]);
     expect(rate(30.11, 285.75)).toEqual(['30', 8064.5]);
     expect(rate(5.21, 40)).toEqual(['5', 2903.22]);
-    expect(rate(99, 40)).toBe('bandSawCutting lists no cut-code family for the material (cut code 99)');
+    expect(rate(99, 40)).toBe(
+      'bandSawCutting lists no cut-code family for the material (cut code 99)',
+    );
   });
 
-  it('the handling row is the first at or above the weight; a bundle is what the vise holds, within the data\'s limit and the bars the batch needs', () => {
+  it("the handling row is the first at or above the weight; a bundle is what the vise holds, within the data's limit and the bars the batch needs", () => {
     const rows = REF.table('bandSawHandling');
-    expect(sawHandlingRow(rows, 0.02)).toMatchObject({ 'Load Time (s)': 15, 'Unload Time (s)': 5 });
-    expect(sawHandlingRow(rows, 3.26)).toMatchObject({ 'Weight (kg)': 5, 'Load Time (s)': 20 });
-    expect(sawHandlingRow(rows, 500)).toMatchObject({ 'Load Time (s)': 60, 'Unload Time (s)': 30 });
+    expect(sawHandlingRow(rows, 0.02)).toMatchObject({
+      'Load Time (s)': 15,
+      'Unload Time (s)': 5,
+    });
+    expect(sawHandlingRow(rows, 3.26)).toMatchObject({
+      'Weight (kg)': 5,
+      'Load Time (s)': 20,
+    });
+    expect(sawHandlingRow(rows, 500)).toMatchObject({
+      'Load Time (s)': 60,
+      'Unload Time (s)': 30,
+    });
     const bar = { widthMm: 15.875, heightMm: 15.875, diameterMm: 15.875, plate: false };
     const vise = { maxWidthMm: 900, maxHeightMm: 330, maxDiameterMm: 330 };
-    expect(sawBundle(bar, vise, 18, 25, 172)).toMatchObject({ bars: 1, fits: 1120, barsForBatch: 1, widthMm: 15.875 });
-    expect(sawBundle(bar, vise, 18, 100000, 172)).toMatchObject({ bars: 18, barsForBatch: 582, widthMm: 18 * 15.875 });
-    expect(sawBundle({ ...bar, widthMm: 200, heightMm: 200, diameterMm: 200 }, vise, 18, 100000, 10)).toMatchObject({ bars: 4, fits: 4, widthMm: 800 });
-    expect(sawBundle({ widthMm: 306.35, heightMm: 31.75, diameterMm: null, plate: true }, vise, 18, 100000, 4)).toMatchObject({ bars: 1 });
+    expect(sawBundle(bar, vise, 18, 25, 172)).toMatchObject({
+      bars: 1,
+      fits: 1120,
+      barsForBatch: 1,
+      widthMm: 15.875,
+    });
+    expect(sawBundle(bar, vise, 18, 100000, 172)).toMatchObject({
+      bars: 18,
+      barsForBatch: 582,
+      widthMm: 18 * 15.875,
+    });
+    expect(
+      sawBundle(
+        { ...bar, widthMm: 200, heightMm: 200, diameterMm: 200 },
+        vise,
+        18,
+        100000,
+        10,
+      ),
+    ).toMatchObject({ bars: 4, fits: 4, widthMm: 800 });
+    expect(
+      sawBundle(
+        { widthMm: 306.35, heightMm: 31.75, diameterMm: null, plate: true },
+        vise,
+        18,
+        100000,
+        4,
+      ),
+    ).toMatchObject({ bars: 1 });
     expect(sawFit(bar, vise)).toBeNull();
-    expect(sawFit({ ...bar, diameterMm: 400, widthMm: 400, heightMm: 400 }, vise)).toBe('cuts round stock up to 330 mm, the bar is Ø400');
+    expect(sawFit({ ...bar, diameterMm: 400, widthMm: 400, heightMm: 400 }, vise)).toBe(
+      'cuts round stock up to 330 mm, the bar is Ø400',
+    );
   });
 });
 
@@ -122,14 +310,18 @@ describe('the shaft on 5/8 in aluminium bar, a batch of 25', () => {
     expect(q.missing).toEqual([]);
   });
 
-  it('the band saw: the section at aluminium\'s rate, the feed, the bar\'s load shared by its pieces, the piece unloaded', () => {
+  it("the band saw: the section at aluminium's rate, the feed, the bar's load shared by its pieces, the piece unloaded", () => {
     expect(q.lines).toHaveLength(1);
     const line = q.lines[0];
     expect(line).toMatchObject({ process: 'Band Saw', processGroup: 'Stock Machining' });
     expect(line.physicsGap).toBeUndefined();
     const cut = (AREA / 8064.5) * 60;
     const feed = (33.5875 + 0.889) / 75;
-    expect(q.saw).toMatchObject({ cuttingRateMm2Min: 8064.5, cutCodeFamily: '30', unloadS: 5 });
+    expect(q.saw).toMatchObject({
+      cuttingRateMm2Min: 8064.5,
+      cutCodeFamily: '30',
+      unloadS: 5,
+    });
     expect(q.saw!.bundle).toMatchObject({ bars: 1, barsForBatch: 1 });
     expect(q.saw!.cutS).toBeCloseTo(cut, 9);
     expect(q.saw!.feedS).toBeCloseTo(feed, 9);
@@ -140,8 +332,16 @@ describe('the shaft on 5/8 in aluminium bar, a batch of 25', () => {
     expect(line.calculationTrace?.length).toBeGreaterThan(0);
   });
 
-  it('the line names memory\'s catalog row and carries the part\'s end faces for the highlight', () => {
-    expect(q.lines[0].featureBreakdown).toEqual([{ name: 'Band Saw // StockTrim', timeSec: Math.round(q.saw!.cycleS * 100) / 100, featureType: 'StockTrim', count: 1, faceIds: [3, 9] }]);
+  it("the line names memory's catalog row and carries the part's end faces for the highlight", () => {
+    expect(q.lines[0].featureBreakdown).toEqual([
+      {
+        name: 'Band Saw // StockTrim',
+        timeSec: Math.round(q.saw!.cycleS * 100) / 100,
+        featureType: 'StockTrim',
+        count: 1,
+        faceIds: [3, 9],
+      },
+    ]);
   });
 });
 
@@ -159,7 +359,7 @@ describe('bundles', () => {
 });
 
 describe('a bar-fed lathe parts the piece off', () => {
-  it('no Band Saw line; the bar is yielded with the parting ring\'s width', () => {
+  it("no Band Saw line; the bar is yielded with the parting ring's width", () => {
     const { q, option } = quote(SHAFT, AL, { cutOff: 'parting' });
     expect(q.lines).toEqual([]);
     expect(q.saw).toBeNull();
@@ -183,7 +383,11 @@ describe('a part whose Process does not cost the saw (any but Stock Machining)',
   });
 
   it('a stock no saw could cut is no gap of its quote: nothing of the saw is read', () => {
-    const { q } = quote({ ...SHAFT, roundOdMm: 2400, widthMm: 2400, heightMm: 2400, lengthMm: 100 }, STEEL, { sawCosted: false, saws: [] });
+    const { q } = quote(
+      { ...SHAFT, roundOdMm: 2400, widthMm: 2400, heightMm: 2400, lengthMm: 100 },
+      STEEL,
+      { sawCosted: false, saws: [] },
+    );
     expect(q.lines).toEqual([]);
     expect(q.missing).toEqual([]);
   });
@@ -214,21 +418,29 @@ describe('a plate part', () => {
 describe('what cannot be priced is named', () => {
   it('a material with no density or no price for the stock form', () => {
     const { q } = quote(SHAFT, { ...AL, densityKgM3: null, pricePerKgUsd: null });
-    expect(q.missing).toEqual(['Aluminum, ANSI 6061: its density', 'Aluminum, ANSI 6061: a price per kg for round bar stock']);
+    expect(q.missing).toEqual([
+      'Aluminum, ANSI 6061: its density',
+      'Aluminum, ANSI 6061: a price per kg for round bar stock',
+    ]);
     expect(q.material.costUsd).toBeNull();
     expect(gapReason(q.lines[0])).toContain('its density');
   });
 
   it('a material whose cut code the saw table does not list, and stock no saw holds', () => {
-    expect(gapReason(quote(SHAFT, { ...AL, cutCode: 99 }).q.lines[0])).toContain('bandSawCutting lists no cut-code family for the material (cut code 99)');
-    const huge = quote({ ...SHAFT, roundOdMm: 2400, widthMm: 2400, heightMm: 2400, lengthMm: 100 }, STEEL).q.lines[0];
+    expect(gapReason(quote(SHAFT, { ...AL, cutCode: 99 }).q.lines[0])).toContain(
+      'bandSawCutting lists no cut-code family for the material (cut code 99)',
+    );
+    const huge = quote(
+      { ...SHAFT, roundOdMm: 2400, widthMm: 2400, heightMm: 2400, lengthMm: 100 },
+      STEEL,
+    ).q.lines[0];
     expect(gapReason(huge)).toContain('no Band Saw machine fits');
     expect(huge.totalCost).toBe(0);
   });
 });
 
 describe('the scrap credit', () => {
-  it('is off as the data has it; on, the chips sell at the material\'s Scrap Cost Percent of the stock\'s price', () => {
+  it("is off as the data has it; on, the chips sell at the material's Scrap Cost Percent of the stock's price", () => {
     const off = quote(SHAFT, AL).q;
     expect(off.material.creditUsd).toBe(0);
     const on = quote(SHAFT, AL, { scrapCredit: true }).q;
@@ -240,9 +452,15 @@ describe('the scrap credit', () => {
     expect(none.warnings.join(' ')).toContain('memory lists no Scrap Cost Percent');
   });
 
-  it('only the recovered share is sold where the location stages one (India: the workbook\'s 95 %), and the step says where it came from', () => {
+  it("only the recovered share is sold where the location stages one (India: the workbook's 95 %), and the step says where it came from", () => {
     const full = quote(SHAFT, AL, { scrapCredit: true }).q;
-    const india = quote(SHAFT, AL, { scrapCredit: true, scrapRecovery: { percent: 95, source: 'Stock Machining variable scrapRecoveryPercent for India (%)' } }).q;
+    const india = quote(SHAFT, AL, {
+      scrapCredit: true,
+      scrapRecovery: {
+        percent: 95,
+        source: 'Stock Machining variable scrapRecoveryPercent for India (%)',
+      },
+    }).q;
     expect(india.material.creditUsd).toBeCloseTo(full.material.creditUsd * 0.95, 9);
     const step = JSON.stringify(india);
     expect(step).toContain('Stock Machining variable scrapRecoveryPercent for India (%)');

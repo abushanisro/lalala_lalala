@@ -1,6 +1,12 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
-  IsString, IsOptional, IsNumber, IsArray, IsIn, Min, ValidateNested,
+  IsString,
+  IsOptional,
+  IsNumber,
+  IsArray,
+  IsIn,
+  Min,
+  ValidateNested,
 } from 'class-validator';
 import { Type } from 'class-transformer';
 
@@ -110,17 +116,17 @@ export class BenchmarkSessionResponseDto {
 
   static fromDatabase(row: any): BenchmarkSessionResponseDto {
     const dto = new BenchmarkSessionResponseDto();
-    dto.id              = row.id;
-    dto.name            = row.name;
-    dto.description     = row.description ?? null;
-    dto.status          = row.status;
-    dto.ownerId         = row.owner_id;
+    dto.id = row.id;
+    dto.name = row.name;
+    dto.description = row.description ?? null;
+    dto.status = row.status;
+    dto.ownerId = row.owner_id;
     dto.selectedProjects = row.selected_projects ?? [];
-    dto.selectedBoms     = row.selected_boms ?? [];
-    dto.bomCount         = row.bom_count ?? 0;
-    dto.savedInsights    = row.saved_insights ?? null;
-    dto.createdAt        = row.created_at;
-    dto.updatedAt        = row.updated_at;
+    dto.selectedBoms = row.selected_boms ?? [];
+    dto.bomCount = row.bom_count ?? 0;
+    dto.savedInsights = row.saved_insights ?? null;
+    dto.createdAt = row.created_at;
+    dto.updatedAt = row.updated_at;
     return dto;
   }
 }

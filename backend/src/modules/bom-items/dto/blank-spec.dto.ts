@@ -1,7 +1,19 @@
 import type { CalculationTraceStep, ConfidenceLevel } from './cost-breakdown.dto';
 
 export interface BlankSpecDto {
-  form: 'sheet' | 'round_bar' | 'hex_bar' | 'rectangular_bar' | 'square_bar' | 'plate' | 'round_tube' | 'billet' | 'extrusion' | 'casting' | 'granules' | 'forging';
+  form:
+    | 'sheet'
+    | 'round_bar'
+    | 'hex_bar'
+    | 'rectangular_bar'
+    | 'square_bar'
+    | 'plate'
+    | 'round_tube'
+    | 'billet'
+    | 'extrusion'
+    | 'casting'
+    | 'granules'
+    | 'forging';
   sizeLabel: string;
   forgedWeightKg?: number;
   grossWeightKg: number;

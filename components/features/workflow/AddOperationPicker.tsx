@@ -2,7 +2,14 @@
 
 import { useMemo, useState } from 'react';
 
-import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from '@/components/ui/command';
+import {
+  Command,
+  CommandEmpty,
+  CommandGroup,
+  CommandInput,
+  CommandItem,
+  CommandList,
+} from '@/components/ui/command';
 import { Plus } from '@/components/ui/icons';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { cn } from '@/lib/utils';
@@ -21,7 +28,12 @@ export interface AddOperationPickerProps {
   emptyLabel?: string;
 }
 
-export function AddOperationPicker({ options, onAdd, disabled, emptyLabel }: AddOperationPickerProps) {
+export function AddOperationPicker({
+  options,
+  onAdd,
+  disabled,
+  emptyLabel,
+}: AddOperationPickerProps) {
   const [open, setOpen] = useState(false);
 
   const sections = useMemo(() => {

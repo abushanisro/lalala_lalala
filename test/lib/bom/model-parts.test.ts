@@ -2,8 +2,15 @@ import { describe, expect, it } from 'vitest';
 
 import { modelPartsOf, type ModelNode } from '@/lib/bom/model-parts';
 
-interface Node extends ModelNode { id: string; children: Node[] }
-const node = (id: string, file3dPath?: string, children: Node[] = []): Node => ({ id, file3dPath, children });
+interface Node extends ModelNode {
+  id: string;
+  children: Node[];
+}
+const node = (id: string, file3dPath?: string, children: Node[] = []): Node => ({
+  id,
+  file3dPath,
+  children,
+});
 
 describe('modelPartsOf', () => {
   it('is every model below an assembly, through its sub-assemblies, in order', () => {
@@ -21,10 +28,16 @@ describe('modelPartsOf', () => {
 
   it('is nothing for a part with no model or an assembly with no models below it', () => {
     expect(modelPartsOf<Node>(node('p'))).toEqual([]);
-    expect(modelPartsOf<Node>(node('asm', undefined, [node('sub', undefined, [node('x')])]))).toEqual([]);
+    expect(
+      modelPartsOf<Node>(node('asm', undefined, [node('sub', undefined, [node('x')])])),
+    ).toEqual([]);
   });
 
   it('does not go below a part that has a model: that model is the part', () => {
-    expect(modelPartsOf<Node>(node('asm', undefined, [node('p', 'p.stl', [node('inner', 'inner.stl')])])).map((n) => n.id)).toEqual(['p']);
+    expect(
+      modelPartsOf<Node>(
+        node('asm', undefined, [node('p', 'p.stl', [node('inner', 'inner.stl')])]),
+      ).map((n) => n.id),
+    ).toEqual(['p']);
   });
 });

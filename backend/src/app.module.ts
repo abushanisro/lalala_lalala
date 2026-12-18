@@ -74,7 +74,8 @@ import { OptionalModuleGuard } from './common/modules/optional-module';
     ThrottlerModule.forRootAsync({
       imports: [ConfigModule],
       inject: [ConfigService],
-      useFactory: (config: ConfigService) => throttlerOptions((name, fallback) => config.get<number>(name, fallback)),
+      useFactory: (config: ConfigService) =>
+        throttlerOptions((name, fallback) => config.get<number>(name, fallback)),
     }),
 
     HttpModule.register({
@@ -159,6 +160,8 @@ import { OptionalModuleGuard } from './common/modules/optional-module';
 })
 export class AppModule implements BeforeApplicationShutdown {
   beforeApplicationShutdown(signal?: string): void {
-    new Logger('Shutdown').log(`${signal ?? 'Stop'} received: finishing requests in flight, then stopping`);
+    new Logger('Shutdown').log(
+      `${signal ?? 'Stop'} received: finishing requests in flight, then stopping`,
+    );
   }
 }

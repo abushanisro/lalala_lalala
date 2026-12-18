@@ -1,9 +1,9 @@
-import { readAllRows, type RowPage } from '../../../../../../common/database/read-all-rows';
-import type { DbClient } from '../../../../../../common/db/postgrest-client';
 import {
-  MACHINE_REGISTRY,
-  type MachineClass,
-} from '../../core/default-rates.constants';
+  readAllRows,
+  type RowPage,
+} from '../../../../../../common/database/read-all-rows';
+import type { DbClient } from '../../../../../../common/db/postgrest-client';
+import { MACHINE_REGISTRY, type MachineClass } from '../../core/default-rates.constants';
 import {
   BED_MARGIN,
   ENVELOPE_MARGIN,
@@ -35,7 +35,12 @@ import {
 } from '../../../../dto/machine-selection.dto';
 import { getCachedMachinePool, setCachedMachinePool } from './pool-cache';
 import { regionRateOverlay, type RegionRate } from '../../region/cost-region';
-import { NO_SELECTION_POLICY, narrowByPolicy, type SelectionPolicyOf, type SelectionStep } from './selection-policy';
+import {
+  NO_SELECTION_POLICY,
+  narrowByPolicy,
+  type SelectionPolicyOf,
+  type SelectionStep,
+} from './selection-policy';
 import { wireEdmTechOf } from '../../../machining/operation/wire-edm-time';
 
 const FIT_FLOOR = 0.3;
@@ -69,7 +74,8 @@ const ALL_CLASSES = Object.keys(MACHINE_REGISTRY) as MachineClass[];
 
 const COMMODITY_TO_CLASS = new Map<string, MachineClass>();
 for (const cls of ALL_CLASSES) {
-  for (const code of MACHINE_REGISTRY[cls].commodityCodes) COMMODITY_TO_CLASS.set(code, cls);
+  for (const code of MACHINE_REGISTRY[cls].commodityCodes)
+    COMMODITY_TO_CLASS.set(code, cls);
 }
 
 interface RawMachineRow {
@@ -178,17 +184,22 @@ export function classifyMachineRecord(row: RawMachineRow): MachineClass | null {
   const isLatheRecord = /lathe|turning|sliding.head|sub.?spindle/i.test(allText);
   const isRouterRecord = /\brouter\b/i.test(allText);
 
-  const isMillingClass = (cls: string) => cls === '3_axis_mill' || cls === '4_axis_mill' || cls === '5_axis_mill';
+  const isMillingClass = (cls: string) =>
+    cls === '3_axis_mill' || cls === '4_axis_mill' || cls === '5_axis_mill';
   const isTurningClass = (cls: string) =>
-    cls === '2_axis_lathe' || cls === '3_axis_lathe' ||
-    cls === '2_axis_bar_feed_lathe_with_sub_spindle' || cls === '3_axis_bar_feed_lathe_with_sub_spindle';
+    cls === '2_axis_lathe' ||
+    cls === '3_axis_lathe' ||
+    cls === '2_axis_bar_feed_lathe_with_sub_spindle' ||
+    cls === '3_axis_bar_feed_lathe_with_sub_spindle';
 
   for (const cls of ALL_CLASSES) {
     const isMachiningClass = isMillingClass(cls) || isTurningClass(cls);
     const isVMCClass = isMillingClass(cls);
     if (isVMCClass && isLatheRecord) continue;
     if (isMachiningClass && isRouterRecord) continue;
-    if (MACHINE_REGISTRY[cls].machineClassKeywords.some((kw) => hasKeyword(mcLower, kw))) {
+    if (
+      MACHINE_REGISTRY[cls].machineClassKeywords.some((kw) => hasKeyword(mcLower, kw))
+    ) {
       return cls;
     }
   }
@@ -208,18 +219,34 @@ export function classifyMachineRecord(row: RawMachineRow): MachineClass | null {
 }
 
 const MOLDING_PRESS_CLASSES: ReadonlySet<string> = new Set([
-  'injection_molding', 'structural_foam_molding', 'reaction_injection_molding', 'compression_molding', 'assembly_molding_insert_injection_molding',
+  'injection_molding',
+  'structural_foam_molding',
+  'reaction_injection_molding',
+  'compression_molding',
+  'assembly_molding_insert_injection_molding',
 ]);
 
-function hydrateCapability(row: RawMachineRow, cls: MachineClass): {
+function hydrateCapability(
+  row: RawMachineRow,
+  cls: MachineClass,
+): {
   capability: MachineCapability;
   source: 'imported' | 'seed' | 'default_class';
 } {
   const limits = hydrateCapabilityLimits(row, cls);
-  return { ...limits, capability: { ...limits.capability, liveToolingPowerKw: num(row.live_tooling_power_kw) } };
+  return {
+    ...limits,
+    capability: {
+      ...limits.capability,
+      liveToolingPowerKw: num(row.live_tooling_power_kw),
+    },
+  };
 }
 
-function hydrateCapabilityLimits(row: RawMachineRow, cls: MachineClass): {
+function hydrateCapabilityLimits(
+  row: RawMachineRow,
+  cls: MachineClass,
+): {
   capability: MachineCapability;
   source: 'imported' | 'seed' | 'default_class';
 } {
@@ -246,9 +273,14 @@ function hydrateCapabilityLimits(row: RawMachineRow, cls: MachineClass): {
     liveToolingPowerKw: null,
   };
 
-  const hasDbCapability = Object.entries(db).some(([k, v]) => k !== 'cuttableMaterials' && v != null);
+  const hasDbCapability = Object.entries(db).some(
+    ([k, v]) => k !== 'cuttableMaterials' && v != null,
+  );
   if (hasDbCapability) {
-    return { capability: db, source: (row.capability_source as 'imported' | 'seed') ?? 'imported' };
+    return {
+      capability: db,
+      source: (row.capability_source as 'imported' | 'seed') ?? 'imported',
+    };
   }
 
   if (MOLDING_PRESS_CLASSES.has(cls)) return { capability: db, source: 'default_class' };
@@ -260,7 +292,11 @@ function hydrateCapabilityLimits(row: RawMachineRow, cls: MachineClass): {
     const tonnage = parseTonnageFromName(row.machine_name);
     if (tonnage != null) {
       return {
-        capability: { ...EMPTY_CAPABILITY, ...MACHINE_CLASS_DEFAULTS[cls], maxTonnage: tonnage },
+        capability: {
+          ...EMPTY_CAPABILITY,
+          ...MACHINE_CLASS_DEFAULTS[cls],
+          maxTonnage: tonnage,
+        },
         source: 'seed',
       };
     }
@@ -295,22 +331,48 @@ export async function fetchMachinePool(
   return [...own, ...candidatesAtRegionRates(reference, overlay)];
 }
 
-export function candidatesAtRegionRates(candidates: MachineCandidate[], overlay: Map<string, RegionRate> | null): MachineCandidate[] {
+export function candidatesAtRegionRates(
+  candidates: MachineCandidate[],
+  overlay: Map<string, RegionRate> | null,
+): MachineCandidate[] {
   if (!overlay) return candidates;
   return candidates.map((c) => {
     const rate = c.machineId == null ? undefined : overlay.get(c.machineId);
-    return rate ? { ...c, hourlyRate: rate.machineRateUsd, laborRateUsdHr: rate.labourRateUsd ?? c.laborRateUsdHr } : c;
+    return rate
+      ? {
+          ...c,
+          hourlyRate: rate.machineRateUsd,
+          laborRateUsdHr: rate.labourRateUsd ?? c.laborRateUsdHr,
+        }
+      : c;
   });
 }
 
-async function readMachines(client: DbClient, location: string, kind: 'own'): Promise<MachineCandidate[]>;
-async function readMachines(client: DbClient, location: string, kind: 'reference'): Promise<MachineCandidate[] | null>;
-async function readMachines(client: DbClient, location: string, kind: 'own' | 'reference'): Promise<MachineCandidate[] | null> {
+async function readMachines(
+  client: DbClient,
+  location: string,
+  kind: 'own',
+): Promise<MachineCandidate[]>;
+async function readMachines(
+  client: DbClient,
+  location: string,
+  kind: 'reference',
+): Promise<MachineCandidate[] | null>;
+async function readMachines(
+  client: DbClient,
+  location: string,
+  kind: 'own' | 'reference',
+): Promise<MachineCandidate[] | null> {
   const query = (columns: string) =>
     readAllRows<Record<string, unknown>>((from, to) => {
       const rows = client.from('mhr_records').select(columns).eq('location', location);
-      const ofKind = kind === 'own' ? rows.not('organization_id', 'is', null) : rows.is('organization_id', null);
-      return ofKind.order('id').range(from, to) as unknown as PromiseLike<RowPage<Record<string, unknown>>>;
+      const ofKind =
+        kind === 'own'
+          ? rows.not('organization_id', 'is', null)
+          : rows.is('organization_id', null);
+      return ofKind.order('id').range(from, to) as unknown as PromiseLike<
+        RowPage<Record<string, unknown>>
+      >;
     });
 
   let { data, error } = await query(`${BASE_COLUMNS}, ${CAPABILITY_COLUMNS}`);
@@ -376,17 +438,28 @@ async function readMachines(client: DbClient, location: string, kind: 'own' | 'r
   return candidates;
 }
 
-export function materialThicknessLimit(cap: MachineCapability, materialFamily: LaserMaterialFamily): number | null {
+export function materialThicknessLimit(
+  cap: MachineCapability,
+  materialFamily: LaserMaterialFamily,
+): number | null {
   switch (materialFamily) {
-    case 'MS': return cap.maxThicknessMsMm ?? cap.maxThicknessMm;
-    case 'SS': return cap.maxThicknessSsMm ?? cap.maxThicknessMm;
-    case 'AL': return cap.maxThicknessAlMm ?? cap.maxThicknessMm;
-    case 'CU': return cap.maxThicknessCuMm ?? cap.maxThicknessMm;
-    default:   return cap.maxThicknessMm ?? cap.maxThicknessMsMm;
+    case 'MS':
+      return cap.maxThicknessMsMm ?? cap.maxThicknessMm;
+    case 'SS':
+      return cap.maxThicknessSsMm ?? cap.maxThicknessMm;
+    case 'AL':
+      return cap.maxThicknessAlMm ?? cap.maxThicknessMm;
+    case 'CU':
+      return cap.maxThicknessCuMm ?? cap.maxThicknessMm;
+    default:
+      return cap.maxThicknessMm ?? cap.maxThicknessMsMm;
   }
 }
 
-export function laserThicknessLimit(cap: MachineCapability, req: LaserRequirement): number | null {
+export function laserThicknessLimit(
+  cap: MachineCapability,
+  req: LaserRequirement,
+): number | null {
   return materialThicknessLimit(cap, req.materialFamily);
 }
 
@@ -399,7 +472,10 @@ function fitsBed(cap: MachineCapability, lengthMm: number, widthMm: number): boo
   return (x >= l && y >= w) || (x >= w && y >= l);
 }
 
-function classHasRealLaserThicknessData(classPool: MachineCandidate[], req: LaserRequirement): boolean {
+function classHasRealLaserThicknessData(
+  classPool: MachineCandidate[],
+  req: LaserRequirement,
+): boolean {
   return classPool.some((c) => laserThicknessLimit(c.capability, req) != null);
 }
 
@@ -408,19 +484,31 @@ interface LaserClassOpts {
   allowUnknownLaserBed?: boolean;
 }
 
-function laserClassOpts(classPool: MachineCandidate[], req: LaserRequirement): LaserClassOpts {
+function laserClassOpts(
+  classPool: MachineCandidate[],
+  req: LaserRequirement,
+): LaserClassOpts {
   return {
     allowUnknownLaserThickness: !classHasRealLaserThicknessData(classPool, req),
-    allowUnknownLaserBed: !classPool.some((c) => c.capability.maxXMm != null && c.capability.maxYMm != null),
+    allowUnknownLaserBed: !classPool.some(
+      (c) => c.capability.maxXMm != null && c.capability.maxYMm != null,
+    ),
   };
 }
 
-function fitsLaserBed(cap: MachineCapability, req: LaserRequirement, opts?: LaserClassOpts): boolean {
+function fitsLaserBed(
+  cap: MachineCapability,
+  req: LaserRequirement,
+  opts?: LaserClassOpts,
+): boolean {
   if (cap.maxXMm == null || cap.maxYMm == null) return !!opts?.allowUnknownLaserBed;
   return fitsBed(cap, req.bedLengthMm, req.bedWidthMm);
 }
 
-function laserPowerOk(cap: MachineCapability, req: LaserRequirement): boolean | undefined {
+function laserPowerOk(
+  cap: MachineCapability,
+  req: LaserRequirement,
+): boolean | undefined {
   if (!req.power) return undefined;
   if (req.power.requiredW == null) return false;
   return cap.powerKw != null && cap.powerKw * 1000 >= req.power.requiredW;
@@ -433,19 +521,25 @@ export function isCapable(
 ): boolean {
   const cap = candidate.capability;
 
-  if (candidate.availabilityStatus === 'down' || candidate.availabilityStatus === 'retired') {
+  if (
+    candidate.availabilityStatus === 'down' ||
+    candidate.availabilityStatus === 'retired'
+  ) {
     return false;
   }
 
   switch (req.kind) {
     case 'press_brake': {
       if (cap.maxTonnage != null && cap.maxTonnage < req.tonnage) return false;
-      if (cap.maxLengthMm != null && cap.maxLengthMm < req.bendLengthMm * BED_MARGIN) return false;
-      if (cap.maxThicknessMm != null && cap.maxThicknessMm < req.thicknessMm) return false;
+      if (cap.maxLengthMm != null && cap.maxLengthMm < req.bendLengthMm * BED_MARGIN)
+        return false;
+      if (cap.maxThicknessMm != null && cap.maxThicknessMm < req.thicknessMm)
+        return false;
       return true;
     }
     case 'hole_forming': {
-      if (cap.maxTonnage != null && cap.maxTonnage < req.tonnage * TONNAGE_MARGIN) return false;
+      if (cap.maxTonnage != null && cap.maxTonnage < req.tonnage * TONNAGE_MARGIN)
+        return false;
       return true;
     }
     case 'laser': {
@@ -460,57 +554,74 @@ export function isCapable(
       if (
         cap.cuttableMaterials?.length &&
         req.materialGrade &&
-        !cap.cuttableMaterials.some((m) => m.toLowerCase() === req.materialGrade!.toLowerCase())
+        !cap.cuttableMaterials.some(
+          (m) => m.toLowerCase() === req.materialGrade!.toLowerCase(),
+        )
       ) {
         return false;
       }
       return fitsLaserBed(cap, req, opts);
     }
     case 'turret_punch': {
-      if (cap.maxTonnage != null && cap.maxTonnage < req.tonnage * TONNAGE_MARGIN) return false;
-      if (cap.maxThicknessMm != null && cap.maxThicknessMm < req.thicknessMm) return false;
+      if (cap.maxTonnage != null && cap.maxTonnage < req.tonnage * TONNAGE_MARGIN)
+        return false;
+      if (cap.maxThicknessMm != null && cap.maxThicknessMm < req.thicknessMm)
+        return false;
       return fitsBed(cap, req.bedLengthMm, req.bedWidthMm);
     }
     case 'waterjet': {
-      if (cap.maxThicknessMm != null && cap.maxThicknessMm < req.thicknessMm) return false;
+      if (cap.maxThicknessMm != null && cap.maxThicknessMm < req.thicknessMm)
+        return false;
       return fitsBed(cap, req.bedLengthMm, req.bedWidthMm);
     }
     case 'shear': {
       const limit = materialThicknessLimit(cap, req.materialFamily);
       if (limit != null && limit < req.thicknessMm) return false;
-      if (cap.maxLengthMm != null && cap.maxLengthMm < req.cutLengthMm * BED_MARGIN) return false;
+      if (cap.maxLengthMm != null && cap.maxLengthMm < req.cutLengthMm * BED_MARGIN)
+        return false;
       return true;
     }
     case 'plasma_cut':
       return fitsBed(cap, req.bedLengthMm, req.bedWidthMm);
     case 'laser_punch': {
-      if (cap.maxTonnage != null && cap.maxTonnage < req.tonnage * TONNAGE_MARGIN) return false;
+      if (cap.maxTonnage != null && cap.maxTonnage < req.tonnage * TONNAGE_MARGIN)
+        return false;
       const limit = materialThicknessLimit(cap, req.materialFamily);
       if (limit != null && limit < req.thicknessMm) return false;
       return fitsBed(cap, req.bedLengthMm, req.bedWidthMm);
     }
     case 'press_forming': {
-      if (cap.maxTonnage != null && cap.maxTonnage < req.tonnage * TONNAGE_MARGIN) return false;
+      if (cap.maxTonnage != null && cap.maxTonnage < req.tonnage * TONNAGE_MARGIN)
+        return false;
       const limit = materialThicknessLimit(cap, req.materialFamily);
       if (limit != null && limit < req.thicknessMm) return false;
       return fitsBed(cap, req.bedLengthMm, req.bedWidthMm);
     }
     case 'roll_bending': {
-      if (cap.maxThicknessMsMm != null && cap.maxThicknessMsMm < req.thicknessMm) return false;
-      if (cap.maxLengthMm != null && cap.maxLengthMm < req.rollLengthMm * BED_MARGIN) return false;
+      if (cap.maxThicknessMsMm != null && cap.maxThicknessMsMm < req.thicknessMm)
+        return false;
+      if (cap.maxLengthMm != null && cap.maxLengthMm < req.rollLengthMm * BED_MARGIN)
+        return false;
       return true;
     }
     case 'vmc': {
       if (cap.maxXMm != null && cap.maxXMm < req.xMm * ENVELOPE_MARGIN) return false;
       if (cap.maxYMm != null && cap.maxYMm < req.yMm * ENVELOPE_MARGIN) return false;
       if (cap.maxZMm != null && cap.maxZMm < req.zMm * ENVELOPE_MARGIN) return false;
-      if (cap.maxWorkpieceWeightKg != null && cap.maxWorkpieceWeightKg < req.weightKg) return false;
-      if (cap.powerKw != null && cap.powerKw * MRR_CM3_MIN_PER_KW < req.mrrCm3PerMin) return false;
+      if (cap.maxWorkpieceWeightKg != null && cap.maxWorkpieceWeightKg < req.weightKg)
+        return false;
+      if (cap.powerKw != null && cap.powerKw * MRR_CM3_MIN_PER_KW < req.mrrCm3PerMin)
+        return false;
       return true;
     }
     case 'lathe': {
-      if (cap.maxDiameterMm != null && cap.maxDiameterMm < req.diameterMm * ENVELOPE_MARGIN) return false;
-      if (cap.maxLengthMm != null && cap.maxLengthMm < req.lengthMm * ENVELOPE_MARGIN) return false;
+      if (
+        cap.maxDiameterMm != null &&
+        cap.maxDiameterMm < req.diameterMm * ENVELOPE_MARGIN
+      )
+        return false;
+      if (cap.maxLengthMm != null && cap.maxLengthMm < req.lengthMm * ENVELOPE_MARGIN)
+        return false;
       return true;
     }
     case 'injection_molding':
@@ -529,7 +640,9 @@ export function isCapable(
   }
 }
 
-function clamp01(n: number): number { return Math.min(1, Math.max(0, n)); }
+function clamp01(n: number): number {
+  return Math.min(1, Math.max(0, n));
+}
 
 function ratio(need: number, have: number | null): number | null {
   if (have == null || have <= 0) return null;
@@ -557,7 +670,10 @@ export function fitScore(candidate: MachineCandidate, req: MachineRequirement): 
       const x = ratio(req.bedLengthMm * BED_MARGIN, cap.maxXMm);
       const y = ratio(req.bedWidthMm * BED_MARGIN, cap.maxYMm);
       const thk = ratio(req.thicknessMm, laserThicknessLimit(cap, req));
-      const pwr = req.power?.requiredW != null ? ratio(req.power.requiredW, cap.powerKw != null ? cap.powerKw * 1000 : null) : null;
+      const pwr =
+        req.power?.requiredW != null
+          ? ratio(req.power.requiredW, cap.powerKw != null ? cap.powerKw * 1000 : null)
+          : null;
       if (x != null) parts.push(x);
       if (y != null) parts.push(y);
       if (thk != null) parts.push(thk);
@@ -644,7 +760,10 @@ export function fitScore(candidate: MachineCandidate, req: MachineRequirement): 
       break;
     }
     case 'injection_molding': {
-      const t = req.clampTonnageRequired == null ? null : ratio(req.clampTonnageRequired, cap.maxTonnage);
+      const t =
+        req.clampTonnageRequired == null
+          ? null
+          : ratio(req.clampTonnageRequired, cap.maxTonnage);
       if (t != null) parts.push(t);
       break;
     }
@@ -681,102 +800,181 @@ function buildReasons(
 
   switch (req.kind) {
     case 'press_brake':
-      reasons.push(`Requires ${r0(req.tonnage)} t (recommended force = theoretical × 1.25)` +
-        (cap.maxTonnage != null ? ` ≤ ${r0(cap.maxTonnage)} t machine capacity` : ''));
-      if (cap.maxLengthMm != null) reasons.push(`Bend ${r0(req.bendLengthMm)} mm ≤ ${r0(cap.maxLengthMm)} mm bend length`);
+      reasons.push(
+        `Requires ${r0(req.tonnage)} t (recommended force = theoretical × 1.25)` +
+          (cap.maxTonnage != null ? ` ≤ ${r0(cap.maxTonnage)} t machine capacity` : ''),
+      );
+      if (cap.maxLengthMm != null)
+        reasons.push(
+          `Bend ${r0(req.bendLengthMm)} mm ≤ ${r0(cap.maxLengthMm)} mm bend length`,
+        );
       break;
     case 'hole_forming':
-      reasons.push(`Requires ${r0(req.tonnage * TONNAGE_MARGIN)} t (incl. 15% margin) for Ø${r0(req.holeDiameterMm)} mm hole extrusion` +
-        (cap.maxTonnage != null ? ` ≤ ${r0(cap.maxTonnage)} t machine capacity` : ''));
+      reasons.push(
+        `Requires ${r0(req.tonnage * TONNAGE_MARGIN)} t (incl. 15% margin) for Ø${r0(req.holeDiameterMm)} mm hole extrusion` +
+          (cap.maxTonnage != null ? ` ≤ ${r0(cap.maxTonnage)} t machine capacity` : ''),
+      );
       break;
     case 'laser': {
       if (req.power?.requiredW != null) {
-        reasons.push(`${req.power.material} ${r0(req.thicknessMm)} mm needs ≥ ${r0(req.power.requiredW / 1000)} kW (laser cut table, ${r0(req.power.tableThicknessMm!)} mm row)` +
-          (cap.powerKw != null ? ` ≤ ${r0(cap.powerKw)} kW machine` : ' — machine power not on file'));
+        reasons.push(
+          `${req.power.material} ${r0(req.thicknessMm)} mm needs ≥ ${r0(req.power.requiredW / 1000)} kW (laser cut table, ${r0(req.power.tableThicknessMm!)} mm row)` +
+            (cap.powerKw != null
+              ? ` ≤ ${r0(cap.powerKw)} kW machine`
+              : ' — machine power not on file'),
+        );
       }
       if (cap.maxXMm != null && cap.maxYMm != null) {
-        reasons.push(`Part ${r0(req.bedLengthMm)}×${r0(req.bedWidthMm)} mm fits ${r0(cap.maxXMm)}×${r0(cap.maxYMm)} mm bed`);
+        reasons.push(
+          `Part ${r0(req.bedLengthMm)}×${r0(req.bedWidthMm)} mm fits ${r0(cap.maxXMm)}×${r0(cap.maxYMm)} mm bed`,
+        );
       } else if (opts?.allowUnknownLaserBed) {
-        reasons.push('No bed size on file for any machine in this class — part fit assumed, not verified');
+        reasons.push(
+          'No bed size on file for any machine in this class — part fit assumed, not verified',
+        );
       }
-      if (!req.power && opts?.allowUnknownLaserThickness && laserThicknessLimit(cap, req) == null) {
-        reasons.push('No real thickness data on file for any machine in this class — capability assumed, not verified');
+      if (
+        !req.power &&
+        opts?.allowUnknownLaserThickness &&
+        laserThicknessLimit(cap, req) == null
+      ) {
+        reasons.push(
+          'No real thickness data on file for any machine in this class — capability assumed, not verified',
+        );
       }
       break;
     }
     case 'turret_punch':
-      reasons.push(`Requires ${r0(req.tonnage * TONNAGE_MARGIN)} t (incl. 15% margin)` +
-        (cap.maxTonnage != null ? ` ≤ ${r0(cap.maxTonnage)} t machine capacity` : ''));
+      reasons.push(
+        `Requires ${r0(req.tonnage * TONNAGE_MARGIN)} t (incl. 15% margin)` +
+          (cap.maxTonnage != null ? ` ≤ ${r0(cap.maxTonnage)} t machine capacity` : ''),
+      );
       if (cap.maxXMm != null && cap.maxYMm != null) {
-        reasons.push(`Part ${r0(req.bedLengthMm)}×${r0(req.bedWidthMm)} mm fits ${r0(cap.maxXMm)}×${r0(cap.maxYMm)} mm bed`);
+        reasons.push(
+          `Part ${r0(req.bedLengthMm)}×${r0(req.bedWidthMm)} mm fits ${r0(cap.maxXMm)}×${r0(cap.maxYMm)} mm bed`,
+        );
       }
       break;
     case 'waterjet':
-      if (cap.maxThicknessMm != null) reasons.push(`Thickness ${r0(req.thicknessMm)} mm ≤ ${r0(cap.maxThicknessMm)} mm machine limit`);
+      if (cap.maxThicknessMm != null)
+        reasons.push(
+          `Thickness ${r0(req.thicknessMm)} mm ≤ ${r0(cap.maxThicknessMm)} mm machine limit`,
+        );
       if (cap.maxXMm != null && cap.maxYMm != null) {
-        reasons.push(`Part ${r0(req.bedLengthMm)}×${r0(req.bedWidthMm)} mm fits ${r0(cap.maxXMm)}×${r0(cap.maxYMm)} mm bed`);
+        reasons.push(
+          `Part ${r0(req.bedLengthMm)}×${r0(req.bedWidthMm)} mm fits ${r0(cap.maxXMm)}×${r0(cap.maxYMm)} mm bed`,
+        );
       }
       break;
     case 'shear': {
       const limit = materialThicknessLimit(cap, req.materialFamily);
-      if (limit != null) reasons.push(`Thickness ${r0(req.thicknessMm)} mm (${req.materialFamily}) ≤ ${r0(limit)} mm machine limit`);
-      if (cap.maxLengthMm != null) reasons.push(`Cut length ${r0(req.cutLengthMm)} mm ≤ ${r0(cap.maxLengthMm)} mm shear bed`);
+      if (limit != null)
+        reasons.push(
+          `Thickness ${r0(req.thicknessMm)} mm (${req.materialFamily}) ≤ ${r0(limit)} mm machine limit`,
+        );
+      if (cap.maxLengthMm != null)
+        reasons.push(
+          `Cut length ${r0(req.cutLengthMm)} mm ≤ ${r0(cap.maxLengthMm)} mm shear bed`,
+        );
       break;
     }
     case 'plasma_cut':
       if (cap.maxXMm != null && cap.maxYMm != null) {
-        reasons.push(`Part ${r0(req.bedLengthMm)}×${r0(req.bedWidthMm)} mm fits ${r0(cap.maxXMm)}×${r0(cap.maxYMm)} mm bed`);
+        reasons.push(
+          `Part ${r0(req.bedLengthMm)}×${r0(req.bedWidthMm)} mm fits ${r0(cap.maxXMm)}×${r0(cap.maxYMm)} mm bed`,
+        );
       }
-      reasons.push('Thickness feasibility not gated here — see the real per-part cutting-rate table used at costing time');
+      reasons.push(
+        'Thickness feasibility not gated here — see the real per-part cutting-rate table used at costing time',
+      );
       break;
     case 'laser_punch': {
-      reasons.push(`Requires ${r0(req.tonnage * TONNAGE_MARGIN)} t (incl. 15% margin)` +
-        (cap.maxTonnage != null ? ` ≤ ${r0(cap.maxTonnage)} t machine capacity` : ''));
+      reasons.push(
+        `Requires ${r0(req.tonnage * TONNAGE_MARGIN)} t (incl. 15% margin)` +
+          (cap.maxTonnage != null ? ` ≤ ${r0(cap.maxTonnage)} t machine capacity` : ''),
+      );
       const limit = materialThicknessLimit(cap, req.materialFamily);
-      if (limit != null) reasons.push(`Thickness ${r0(req.thicknessMm)} mm (${req.materialFamily}) ≤ ${r0(limit)} mm machine limit`);
+      if (limit != null)
+        reasons.push(
+          `Thickness ${r0(req.thicknessMm)} mm (${req.materialFamily}) ≤ ${r0(limit)} mm machine limit`,
+        );
       if (cap.maxXMm != null && cap.maxYMm != null) {
-        reasons.push(`Part ${r0(req.bedLengthMm)}×${r0(req.bedWidthMm)} mm fits ${r0(cap.maxXMm)}×${r0(cap.maxYMm)} mm bed`);
+        reasons.push(
+          `Part ${r0(req.bedLengthMm)}×${r0(req.bedWidthMm)} mm fits ${r0(cap.maxXMm)}×${r0(cap.maxYMm)} mm bed`,
+        );
       }
       break;
     }
     case 'press_forming': {
-      reasons.push(`Requires ${r0(req.tonnage * TONNAGE_MARGIN)} t (incl. 15% margin, blanking-force estimate)` +
-        (cap.maxTonnage != null ? ` ≤ ${r0(cap.maxTonnage)} t machine capacity` : ''));
+      reasons.push(
+        `Requires ${r0(req.tonnage * TONNAGE_MARGIN)} t (incl. 15% margin, blanking-force estimate)` +
+          (cap.maxTonnage != null ? ` ≤ ${r0(cap.maxTonnage)} t machine capacity` : ''),
+      );
       const limit = materialThicknessLimit(cap, req.materialFamily);
-      if (limit != null) reasons.push(`Thickness ${r0(req.thicknessMm)} mm (${req.materialFamily}) ≤ ${r0(limit)} mm machine limit`);
+      if (limit != null)
+        reasons.push(
+          `Thickness ${r0(req.thicknessMm)} mm (${req.materialFamily}) ≤ ${r0(limit)} mm machine limit`,
+        );
       if (cap.maxXMm != null && cap.maxYMm != null) {
-        reasons.push(`Part ${r0(req.bedLengthMm)}×${r0(req.bedWidthMm)} mm fits ${r0(cap.maxXMm)}×${r0(cap.maxYMm)} mm bed`);
+        reasons.push(
+          `Part ${r0(req.bedLengthMm)}×${r0(req.bedWidthMm)} mm fits ${r0(cap.maxXMm)}×${r0(cap.maxYMm)} mm bed`,
+        );
       }
       break;
     }
     case 'roll_bending': {
-      if (cap.maxThicknessMsMm != null) reasons.push(`Thickness ${r0(req.thicknessMm)} mm (mild steel) ≤ ${r0(cap.maxThicknessMsMm)} mm machine limit`);
-      if (cap.maxLengthMm != null) reasons.push(`Roll length ${r0(req.rollLengthMm)} mm ≤ ${r0(cap.maxLengthMm)} mm roll capacity`);
+      if (cap.maxThicknessMsMm != null)
+        reasons.push(
+          `Thickness ${r0(req.thicknessMm)} mm (mild steel) ≤ ${r0(cap.maxThicknessMsMm)} mm machine limit`,
+        );
+      if (cap.maxLengthMm != null)
+        reasons.push(
+          `Roll length ${r0(req.rollLengthMm)} mm ≤ ${r0(cap.maxLengthMm)} mm roll capacity`,
+        );
       break;
     }
     case 'vmc':
       if (cap.maxXMm != null && cap.maxYMm != null && cap.maxZMm != null) {
-        reasons.push(`Part ${r0(req.xMm)}×${r0(req.yMm)}×${r0(req.zMm)} mm fits ` +
-          `${r0(cap.maxXMm)}×${r0(cap.maxYMm)}×${r0(cap.maxZMm)} mm envelope (×1.2 margin)`);
+        reasons.push(
+          `Part ${r0(req.xMm)}×${r0(req.yMm)}×${r0(req.zMm)} mm fits ` +
+            `${r0(cap.maxXMm)}×${r0(cap.maxYMm)}×${r0(cap.maxZMm)} mm envelope (×1.2 margin)`,
+        );
       }
-      if (cap.maxWorkpieceWeightKg != null) reasons.push(`${r0(req.weightKg)} kg ≤ ${r0(cap.maxWorkpieceWeightKg)} kg table load`);
+      if (cap.maxWorkpieceWeightKg != null)
+        reasons.push(
+          `${r0(req.weightKg)} kg ≤ ${r0(cap.maxWorkpieceWeightKg)} kg table load`,
+        );
       break;
     case 'lathe':
-      if (cap.maxDiameterMm != null) reasons.push(`Ø${r0(req.diameterMm)} mm ≤ Ø${r0(cap.maxDiameterMm)} mm swing (×1.2 margin)`);
-      if (cap.maxLengthMm != null) reasons.push(`Length ${r0(req.lengthMm)} mm ≤ ${r0(cap.maxLengthMm)} mm between centres`);
+      if (cap.maxDiameterMm != null)
+        reasons.push(
+          `Ø${r0(req.diameterMm)} mm ≤ Ø${r0(cap.maxDiameterMm)} mm swing (×1.2 margin)`,
+        );
+      if (cap.maxLengthMm != null)
+        reasons.push(
+          `Length ${r0(req.lengthMm)} mm ≤ ${r0(cap.maxLengthMm)} mm between centres`,
+        );
       break;
     case 'injection_molding':
-      reasons.push(req.clampTonnageRequired == null
-        ? (req.clampNotDerivableReason ?? 'Clamp force not derivable.')
-        : `Requires ${r0(req.clampTonnageRequired)} t clamp force (reference model, incl. clampForceSafetyFactor)` +
-          (cap.maxTonnage != null ? ` ≤ ${r0(cap.maxTonnage)} t machine capacity` : ''));
+      reasons.push(
+        req.clampTonnageRequired == null
+          ? (req.clampNotDerivableReason ?? 'Clamp force not derivable.')
+          : `Requires ${r0(req.clampTonnageRequired)} t clamp force (reference model, incl. clampForceSafetyFactor)` +
+              (cap.maxTonnage != null
+                ? ` ≤ ${r0(cap.maxTonnage)} t machine capacity`
+                : ''),
+      );
       if (req.shotGppsG != null && req.shotGppsG > 0) {
-        reasons.push(`Shot ${r0(req.shotGppsG)} g GPPS-equivalent incl. runner` +
-          (cap.shotCapacityGrams != null ? ` ≤ ${r0(cap.shotCapacityGrams)} g machine shot size` : ' — machine shot size not on file'));
+        reasons.push(
+          `Shot ${r0(req.shotGppsG)} g GPPS-equivalent incl. runner` +
+            (cap.shotCapacityGrams != null
+              ? ` ≤ ${r0(cap.shotCapacityGrams)} g machine shot size`
+              : ' — machine shot size not on file'),
+        );
       }
       if (req.partLengthMm > 0 && req.partWidthMm > 0) {
         const reqL = req.partLengthMm + IM_TIEBAR_ADDEND_MM;
-        const reqW = req.partWidthMm  + IM_TIEBAR_ADDEND_MM;
+        const reqW = req.partWidthMm + IM_TIEBAR_ADDEND_MM;
         reasons.push(
           cap.tieBarXMm != null && cap.tieBarYMm != null
             ? `Tie-bar: requires ${reqL.toFixed(0)}×${reqW.toFixed(0)} mm (incl. +45mm allowance), machine has ${cap.tieBarXMm}×${cap.tieBarYMm} mm`
@@ -788,8 +986,12 @@ function buildReasons(
       const rate = deburrSecPerMm(candidate, req);
       const sec = deburrCycleSec(candidate, req);
       if (rate && sec != null) {
-        reasons.push(`${r0(req.burrEdgeLengthMm)} mm burr edge × ${rate.secPerMm.toPrecision(3)} s/mm (${rate.source}) = ${r0(sec)} s`);
-        reasons.push(`$${(candidate.hourlyRate * sec / 3600).toFixed(3)} per part at $${candidate.hourlyRate.toFixed(2)}/hr`);
+        reasons.push(
+          `${r0(req.burrEdgeLengthMm)} mm burr edge × ${rate.secPerMm.toPrecision(3)} s/mm (${rate.source}) = ${r0(sec)} s`,
+        );
+        reasons.push(
+          `$${((candidate.hourlyRate * sec) / 3600).toFixed(3)} per part at $${candidate.hourlyRate.toFixed(2)}/hr`,
+        );
       } else {
         reasons.push('No deburr time rate on file for this machine');
       }
@@ -805,8 +1007,10 @@ function buildReasons(
       ? `Utilization ${r0(candidate.utilizationPct)}%`
       : 'Utilization not on file — ranked at a neutral default',
   );
-  if (candidate.capabilitySource === 'seed') reasons.push('Capability from model seed data — verify against machine plate');
-  if (candidate.capabilitySource === 'default_class') reasons.push('No capability on file — conservative class defaults applied');
+  if (candidate.capabilitySource === 'seed')
+    reasons.push('Capability from model seed data — verify against machine plate');
+  if (candidate.capabilitySource === 'default_class')
+    reasons.push('No capability on file — conservative class defaults applied');
   return reasons;
 }
 
@@ -845,7 +1049,8 @@ function buildCapabilityCheck(
     value: req.thicknessMm,
     limit,
     unit: 'mm',
-    supported: limit != null ? limit >= req.thicknessMm : !!opts?.allowUnknownLaserThickness,
+    supported:
+      limit != null ? limit >= req.thicknessMm : !!opts?.allowUnknownLaserThickness,
   };
 }
 
@@ -854,17 +1059,31 @@ export function explainCandidate(
   machineClass: MachineClass,
   requirement: MachineRequirement,
   machineId: string,
-): { candidate: MachineCandidate; reasons: string[]; capabilityCheck: CapabilityCheck | null } | null {
-  const candidate = pool.find((c) => c.machineClass === machineClass && c.machineId === machineId);
+): {
+  candidate: MachineCandidate;
+  reasons: string[];
+  capabilityCheck: CapabilityCheck | null;
+} | null {
+  const candidate = pool.find(
+    (c) => c.machineClass === machineClass && c.machineId === machineId,
+  );
   if (!candidate) return null;
-  const opts = requirement.kind === 'laser'
-    ? laserClassOpts(pool.filter((c) => c.machineClass === machineClass), requirement)
-    : undefined;
+  const opts =
+    requirement.kind === 'laser'
+      ? laserClassOpts(
+          pool.filter((c) => c.machineClass === machineClass),
+          requirement,
+        )
+      : undefined;
   const reasons = buildReasons(candidate, requirement, opts);
   if (!isCapable(candidate, requirement, opts)) {
     reasons.unshift('⚠ Outside computed capability for this part — verify feasibility');
   }
-  return { candidate, reasons, capabilityCheck: buildCapabilityCheck(candidate, requirement, opts) };
+  return {
+    candidate,
+    reasons,
+    capabilityCheck: buildCapabilityCheck(candidate, requirement, opts),
+  };
 }
 
 function makeNoMachineCandidate(cls: MachineClass): MachineCandidate {
@@ -928,30 +1147,36 @@ export function selectMachine(input: SelectMachineInput): MachineSelectionResult
   const now = input.now ?? new Date();
   const policyOf = input.policyOf ?? (() => NO_SELECTION_POLICY);
 
-  const lineClasses: readonly string[] = requirement.kind === 'deburr' ? DEBURR_MACHINE_CLASSES : [machineClass];
+  const lineClasses: readonly string[] =
+    requirement.kind === 'deburr' ? DEBURR_MACHINE_CLASSES : [machineClass];
   const classPool = pool.filter((c) => lineClasses.includes(c.machineClass));
-  const laserOpts = requirement.kind === 'laser'
-    ? laserClassOpts(classPool, requirement)
-    : undefined;
+  const laserOpts =
+    requirement.kind === 'laser' ? laserClassOpts(classPool, requirement) : undefined;
   const eligible = classPool.filter((c) => isCapable(c, requirement, laserOpts));
 
   if (eligible.length === 0 && !input.overrideMachineId) {
-    const unsized = requirement.kind !== 'injection_molding' ? undefined
-      : requirement.clampTonnageRequired == null ? requirement.clampNotDerivableReason
-      : requirement.shotGppsG == null ? SHOT_NOT_DERIVABLE_REASON
-      : undefined;
-    const reason = classPool.length === 0
-      ? `No machine of this class in HR Rates for ${location} — not costed; add it to memory/ and seed it`
-      : unsized
-        ? `${classPool.length} machine${classPool.length === 1 ? "" : "s"} of this class ${classPool.length === 1 ? "is" : "are"} in HR Rates for ${location}, but the part cannot be sized for ${classPool.length === 1 ? "it" : "them"} — not costed. ${unsized}`
-        : `No machine of this class in HR Rates for ${location} can do this part — not costed`;
+    const unsized =
+      requirement.kind !== 'injection_molding'
+        ? undefined
+        : requirement.clampTonnageRequired == null
+          ? requirement.clampNotDerivableReason
+          : requirement.shotGppsG == null
+            ? SHOT_NOT_DERIVABLE_REASON
+            : undefined;
+    const reason =
+      classPool.length === 0
+        ? `No machine of this class in HR Rates for ${location} — not costed; add it to memory/ and seed it`
+        : unsized
+          ? `${classPool.length} machine${classPool.length === 1 ? '' : 's'} of this class ${classPool.length === 1 ? 'is' : 'are'} in HR Rates for ${location}, but the part cannot be sized for ${classPool.length === 1 ? 'it' : 'them'} — not costed. ${unsized}`
+          : `No machine of this class in HR Rates for ${location} can do this part — not costed`;
     const rec: MachineRecommendation = {
       candidate: makeNoMachineCandidate(machineClass),
       score: 0,
       reasons: [reason],
     };
     return {
-      balanced: rec, cheapest: rec,
+      balanced: rec,
+      cheapest: rec,
       alternatives: [],
       confidence: 0,
       requirement,
@@ -965,7 +1190,9 @@ export function selectMachine(input: SelectMachineInput): MachineSelectionResult
     perPart ? c.hourlyRate * (deburrCycleSec(c, requirement) ?? Infinity) : c.hourlyRate;
   const fitOf = new Map(eligible.map((c) => [c, fitScore(c, requirement)] as const));
   const byCost = (a: MachineCandidate, b: MachineCandidate) =>
-    costBasis(a) - costBasis(b) || fitOf.get(b)! - fitOf.get(a)! || String(a.machineName ?? '').localeCompare(String(b.machineName ?? ''));
+    costBasis(a) - costBasis(b) ||
+    fitOf.get(b)! - fitOf.get(a)! ||
+    String(a.machineName ?? '').localeCompare(String(b.machineName ?? ''));
 
   const { pool: choicePool, steps: narrowing } = narrowByPolicy(eligible, policyOf);
   const inPool = new Set(choicePool);
@@ -983,57 +1210,86 @@ export function selectMachine(input: SelectMachineInput): MachineSelectionResult
   let overridden = false;
   let chosenRec: MachineRecommendation | null = null;
   if (input.overrideMachineId) {
-    const forced = classPool.find((c) => c.machineId === input.overrideMachineId)
-      ?? pool.find((c) => c.machineId === input.overrideMachineId);
+    const forced =
+      classPool.find((c) => c.machineId === input.overrideMachineId) ??
+      pool.find((c) => c.machineId === input.overrideMachineId);
     if (forced) {
       overridden = true;
       const fit = fitScore(forced, requirement);
       chosenRec = {
         candidate: forced,
         score: Math.round(fit * 1000) / 1000,
-        reasons: ['Manually selected by cost engineer', ...buildReasons(forced, requirement, laserOpts)],
+        reasons: [
+          'Manually selected by cost engineer',
+          ...buildReasons(forced, requirement, laserOpts),
+        ],
         capabilityCheck: buildCapabilityCheck(forced, requirement, laserOpts),
       };
       if (forced.machineClass !== machineClass) {
         chosenRec.reasons.unshift(
           `⚠ Manually overridden with a machine from a different class ('${forced.machineClass}', ` +
-          `not '${machineClass}') — verify this is intentional before quoting`,
+            `not '${machineClass}') — verify this is intentional before quoting`,
         );
       }
       if (!isCapable(forced, requirement, laserOpts)) {
-        chosenRec.reasons.unshift('⚠ Outside computed capability for this part — verify feasibility');
+        chosenRec.reasons.unshift(
+          '⚠ Outside computed capability for this part — verify feasibility',
+        );
       }
     }
   }
   if (!chosenRec && !ranked[0]) {
     const rec: MachineRecommendation = {
-      candidate: makeNoMachineCandidate(machineClass), score: 0,
-      reasons: [`No machine of this class in HR Rates for ${location} can do this part — not costed`],
+      candidate: makeNoMachineCandidate(machineClass),
+      score: 0,
+      reasons: [
+        `No machine of this class in HR Rates for ${location} can do this part — not costed`,
+      ],
     };
-    return { balanced: rec, cheapest: rec, alternatives: [], confidence: 0, requirement, allowOverride: true, overridden: false };
+    return {
+      balanced: rec,
+      cheapest: rec,
+      alternatives: [],
+      confidence: 0,
+      requirement,
+      allowOverride: true,
+      overridden: false,
+    };
   }
   chosenRec ??= toRecommendation(ranked[0]!);
   const cheapestRec = cheapestOfAll ? toRecommendation(cheapestOfAll) : chosenRec;
 
   const alternatives: MachineCandidate[] = [];
   const offer = (c: MachineCandidate | undefined) => {
-    if (c && c.machineId !== chosenRec.candidate.machineId && !alternatives.some((a) => a.machineId === c.machineId)) alternatives.push(c);
+    if (
+      c &&
+      c.machineId !== chosenRec.candidate.machineId &&
+      !alternatives.some((a) => a.machineId === c.machineId)
+    )
+      alternatives.push(c);
   };
-  for (const c of ranked) { if (alternatives.length < 2) offer(c); }
+  for (const c of ranked) {
+    if (alternatives.length < 2) offer(c);
+  }
   if (alternatives.length < 2) offer(cheapestOfAll);
-  for (const c of outside) { if (alternatives.length < 2) offer(c); }
+  for (const c of outside) {
+    if (alternatives.length < 2) offer(c);
+  }
   if (lineClasses.length > 1) {
     for (const cls of lineClasses) {
-      const shown = [chosenRec.candidate, ...alternatives].some((c) => c.machineClass === cls);
+      const shown = [chosenRec.candidate, ...alternatives].some(
+        (c) => c.machineClass === cls,
+      );
       const best = [...eligible].sort(byCost).find((c) => c.machineClass === cls);
       if (!shown && best) alternatives.push(best);
     }
   }
 
   const chosenFit = fitScore(chosenRec.candidate, requirement);
-  const confidence = chosenRec.candidate.capabilitySource === 'default_class'
-    ? 40
-    : Math.round(chosenFit * 100);
+  const confidence =
+    chosenRec.candidate.capabilitySource === 'default_class'
+      ? 40
+      : Math.round(chosenFit * 100);
 
   let availabilityWarning: string | undefined;
   const picked = chosenRec.candidate;
@@ -1047,37 +1303,70 @@ export function selectMachine(input: SelectMachineInput): MachineSelectionResult
 
   const r3 = (v: number) => Math.round(v * 1000) / 1000;
   const entry = (c: MachineCandidate, chosenFrom: boolean): MachineRankEntry => ({
-    machineId: c.machineId, machineName: c.machineName, hourlyRate: c.hourlyRate,
-    preferred: c.preferred, virtual: c.virtual, own: c.own, inPool: chosenFrom, fit: r3(fitOf.get(c)!),
+    machineId: c.machineId,
+    machineName: c.machineName,
+    hourlyRate: c.hourlyRate,
+    preferred: c.preferred,
+    virtual: c.virtual,
+    own: c.own,
+    inPool: chosenFrom,
+    fit: r3(fitOf.get(c)!),
     ...(perPart ? { costPerPart: costBasis(c) / 3600 } : {}),
   });
-  const ranking: MachineRankEntry[] = [...ranked.map((c) => entry(c, true)), ...outside.map((c) => entry(c, false))];
+  const ranking: MachineRankEntry[] = [
+    ...ranked.map((c) => entry(c, true)),
+    ...outside.map((c) => entry(c, false)),
+  ];
   const rejected = classPool
     .filter((c) => !eligible.includes(c))
-    .map((c) => ({ machineId: c.machineId, machineName: c.machineName, reasons: buildReasons(c, requirement, laserOpts) }));
+    .map((c) => ({
+      machineId: c.machineId,
+      machineName: c.machineName,
+      reasons: buildReasons(c, requirement, laserOpts),
+    }));
 
   const many = (n: number, one: string, more: string) => `${n} ${n === 1 ? one : more}`;
   const steps: SelectionStep[] = [
-    { rule: 'capable', count: eligible.length, text: `${many(eligible.length, 'machine', 'machines')} of ${classPool.length} can do the part` },
+    {
+      rule: 'capable',
+      count: eligible.length,
+      text: `${many(eligible.length, 'machine', 'machines')} of ${classPool.length} can do the part`,
+    },
     ...narrowing,
     {
-      rule: 'cheapest', count: 1,
-      text: ranked.length > 1
-        ? `the lowest ${perPart ? 'cost per part (machine hour rate x its time)' : 'machine hour rate'} of those ${ranked.length}`
-        : 'the one machine left',
+      rule: 'cheapest',
+      count: 1,
+      text:
+        ranked.length > 1
+          ? `the lowest ${perPart ? 'cost per part (machine hour rate x its time)' : 'machine hour rate'} of those ${ranked.length}`
+          : 'the one machine left',
     },
   ];
 
   let decision: MachineSelectionDecision;
   if (overridden) {
-    decision = { winnerId: chosenRec.candidate.machineId, runnerUpId: null, decidingFactor: 'override' };
+    decision = {
+      winnerId: chosenRec.candidate.machineId,
+      runnerUpId: null,
+      decidingFactor: 'override',
+    };
   } else if (ranked.length < 2) {
-    decision = { winnerId: chosenRec.candidate.machineId, runnerUpId: null, decidingFactor: eligible.length < 2 ? 'only_capable' : 'only_in_pool' };
+    decision = {
+      winnerId: chosenRec.candidate.machineId,
+      runnerUpId: null,
+      decidingFactor: eligible.length < 2 ? 'only_capable' : 'only_in_pool',
+    };
   } else {
     const [a, b] = ranked as [MachineCandidate, MachineCandidate];
     decision = {
-      winnerId: a.machineId, runnerUpId: b.machineId,
-      decidingFactor: costBasis(a) !== costBasis(b) ? 'cost' : fitOf.get(a) !== fitOf.get(b) ? 'fit' : 'name',
+      winnerId: a.machineId,
+      runnerUpId: b.machineId,
+      decidingFactor:
+        costBasis(a) !== costBasis(b)
+          ? 'cost'
+          : fitOf.get(a) !== fitOf.get(b)
+            ? 'fit'
+            : 'name',
     };
   }
 

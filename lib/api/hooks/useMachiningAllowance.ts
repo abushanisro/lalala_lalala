@@ -3,8 +3,17 @@ import { toast } from 'sonner';
 
 import { apiClient } from '../client';
 
-export type AllowanceStatus = 'specified' | 'standard_derived' | 'foundry_profile_derived' | 'estimated' | 'requires_review';
-export type AllowanceBasis = 'engineering_drawing' | 'cad_model_pmi' | 'customer_specification' | 'engineering_estimate';
+export type AllowanceStatus =
+  | 'specified'
+  | 'standard_derived'
+  | 'foundry_profile_derived'
+  | 'estimated'
+  | 'requires_review';
+export type AllowanceBasis =
+  | 'engineering_drawing'
+  | 'cad_model_pmi'
+  | 'customer_specification'
+  | 'engineering_estimate';
 
 export interface FeatureAllowance {
   featureKey: string;
@@ -27,13 +36,23 @@ export interface FeatureAllowance {
     setBy?: string | null;
     setAt?: string;
   };
-  asCast: { rule: 'internal' | 'planar' | 'external'; finishedMm: number | null; asCastMm: number | null; detail: string } | null;
+  asCast: {
+    rule: 'internal' | 'planar' | 'external';
+    finishedMm: number | null;
+    asCastMm: number | null;
+    detail: string;
+  } | null;
   notes: string[];
 }
 
 export interface MachiningAllowanceSummary {
   features: FeatureAllowance[];
-  notMachined: { featureKey: string; label: string; reason: string; setBy: string | null }[];
+  notMachined: {
+    featureKey: string;
+    label: string;
+    reason: string;
+    setBy: string | null;
+  }[];
   costed: false;
 }
 
@@ -49,10 +68,17 @@ export interface AllowanceDecisionRequest {
 export function useDecideMachiningAllowance(itemId: string) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (request: AllowanceDecisionRequest) => apiClient.post<{ ok: true }>(`/bom-items/${itemId}/machining-allowances`, request),
+    mutationFn: (request: AllowanceDecisionRequest) =>
+      apiClient.post<{ ok: true }>(`/bom-items/${itemId}/machining-allowances`, request),
     onSuccess: (_r, request) => {
-      void queryClient.invalidateQueries({ queryKey: ['bom-items', itemId, 'cost-summary'] });
-      toast.success(request.machined ? 'Allowance recorded with your name and its source' : 'Marked not machined');
+      void queryClient.invalidateQueries({
+        queryKey: ['bom-items', itemId, 'cost-summary'],
+      });
+      toast.success(
+        request.machined
+          ? 'Allowance recorded with your name and its source'
+          : 'Marked not machined',
+      );
     },
     onError: (error: unknown) => {
       toast.error(error instanceof Error ? error.message : 'The allowance was not saved');

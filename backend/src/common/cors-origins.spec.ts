@@ -19,7 +19,9 @@ describe('isAllowedCorsOrigin', () => {
 
   it('allows the configured origin and the hosted frontends in production', () => {
     expect(isAllowedCorsOrigin('https://app.example.com', production)).toBe(true);
-    expect(isAllowedCorsOrigin('https://mithran-abc123.vercel.app', production)).toBe(true);
+    expect(isAllowedCorsOrigin('https://mithran-abc123.vercel.app', production)).toBe(
+      true,
+    );
     expect(isAllowedCorsOrigin('https://app.emithran.com', production)).toBe(true);
   });
 
@@ -28,9 +30,17 @@ describe('isAllowedCorsOrigin', () => {
   });
 
   it('matches exactly, never by prefix', () => {
-    expect(isAllowedCorsOrigin('http://localhost:3000.attacker.example', { nodeEnv: 'development' })).toBe(false);
-    expect(isAllowedCorsOrigin('https://app.example.com.attacker.example', production)).toBe(false);
-    expect(isAllowedCorsOrigin('https://emithran.com.attacker.example', production)).toBe(false);
+    expect(
+      isAllowedCorsOrigin('http://localhost:3000.attacker.example', {
+        nodeEnv: 'development',
+      }),
+    ).toBe(false);
+    expect(
+      isAllowedCorsOrigin('https://app.example.com.attacker.example', production),
+    ).toBe(false);
+    expect(isAllowedCorsOrigin('https://emithran.com.attacker.example', production)).toBe(
+      false,
+    );
     expect(isAllowedCorsOrigin('https://other.example', production)).toBe(false);
   });
 

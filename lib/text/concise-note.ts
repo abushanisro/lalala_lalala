@@ -9,7 +9,10 @@ function firstSentence(t: string): string {
   return t;
 }
 
-export function splitNote(text: string, max = NOTE_LEAD_MAX): { lead: string; rest: string | null } {
+export function splitNote(
+  text: string,
+  max = NOTE_LEAD_MAX,
+): { lead: string; rest: string | null } {
   const t = text.trim();
   const sentence = firstSentence(t);
   if (sentence.length <= max) {
@@ -18,5 +21,8 @@ export function splitNote(text: string, max = NOTE_LEAD_MAX): { lead: string; re
   }
   const cut = sentence.lastIndexOf(' ', max);
   const at = cut > max / 2 ? cut : max;
-  return { lead: `${sentence.slice(0, at).replace(/[,;:\s]+$/, '')}…`, rest: t.slice(at).trim() };
+  return {
+    lead: `${sentence.slice(0, at).replace(/[,;:\s]+$/, '')}…`,
+    rest: t.slice(at).trim(),
+  };
 }

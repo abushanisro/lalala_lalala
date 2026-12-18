@@ -31,14 +31,22 @@ const labelOf = (key: string) => {
   return t.charAt(0).toUpperCase() + t.slice(1);
 };
 const valueOf = (v: unknown) =>
-  typeof v === 'boolean' ? (v ? 'Yes' : 'No')
-    : typeof v === 'number' ? v.toLocaleString(undefined, { maximumFractionDigits: 4 })
+  typeof v === 'boolean'
+    ? v
+      ? 'Yes'
+      : 'No'
+    : typeof v === 'number'
+      ? v.toLocaleString(undefined, { maximumFractionDigits: 4 })
       : String(v);
 
 export function MachineCapabilityCard({ record }: { record: MHRRecord }) {
   const typed = TYPED.filter((f) => record[f.key] != null && record[f.key] !== '');
-  const specs = Object.entries(record.specs ?? {}).filter(([k, v]) => v != null && v !== '' && !/(^|_)source$/.test(k));
-  const sources = Object.entries(record.specs ?? {}).filter(([k, v]) => /(^|_)source$/.test(k) && v).map(([, v]) => String(v));
+  const specs = Object.entries(record.specs ?? {}).filter(
+    ([k, v]) => v != null && v !== '' && !/(^|_)source$/.test(k),
+  );
+  const sources = Object.entries(record.specs ?? {})
+    .filter(([k, v]) => /(^|_)source$/.test(k) && v)
+    .map(([, v]) => String(v));
   if (typed.length === 0 && specs.length === 0) return null;
 
   return (
@@ -53,7 +61,10 @@ export function MachineCapabilityCard({ record }: { record: MHRRecord }) {
           {typed.map((f) => (
             <div key={String(f.key)} className="flex justify-between gap-2 min-w-0">
               <span className="text-muted-foreground truncate">{f.label}</span>
-              <span className="font-medium tabular-nums shrink-0">{valueOf(record[f.key])}{f.unit ? ` ${f.unit}` : ''}</span>
+              <span className="font-medium tabular-nums shrink-0">
+                {valueOf(record[f.key])}
+                {f.unit ? ` ${f.unit}` : ''}
+              </span>
             </div>
           ))}
           {specs.map(([k, v]) => (

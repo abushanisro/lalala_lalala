@@ -1,15 +1,31 @@
 import { loadLocationElectricity } from '../../shared/location-electricity';
-import { castingFeatureFaces, sandFeaturesFromCastingResult, type SandFeature } from './sand-catalog-operations';
+import {
+  castingFeatureFaces,
+  sandFeaturesFromCastingResult,
+  type SandFeature,
+} from './sand-catalog-operations';
 import { Injectable } from '@nestjs/common';
 import type { DbClient } from '../../../../../common/db/postgrest-client';
-import { escapeLikePattern, quoteFilterValue } from '../../../../../common/db/postgrest-filter';
+import {
+  escapeLikePattern,
+  quoteFilterValue,
+} from '../../../../../common/db/postgrest-filter';
 import { CalculatorCatalogService } from '../../../services/calculator-catalog.service';
 import type { CostContext } from '../casting-finishing';
 import { loadSandCastingCalculatorSpec } from './calculators/sand-casting-calculator-spec';
 import { measurementsFromCastingResult } from '../../../../sand-casting/casting-measurements';
 import { evaluateSandDfm, type DfmResult } from '../../../../sand-casting/sand-dfm';
 import { SandCastingService } from '../../../../sand-casting/sand-casting.service';
-import { SAND_MATERIAL_COLUMNS, sandLocationPriceColumn, sandMaterialFromRow, sandPart, sandRouteToLocal, sandScenario, type LocationElectricity, type SandMeasurements } from './sand-cost';
+import {
+  SAND_MATERIAL_COLUMNS,
+  sandLocationPriceColumn,
+  sandMaterialFromRow,
+  sandPart,
+  sandRouteToLocal,
+  sandScenario,
+  type LocationElectricity,
+  type SandMeasurements,
+} from './sand-cost';
 import { SandMachineService } from './sand-machine.service';
 import { SandReferenceService } from './sand-reference.service';
 import { SAND_CASTING_SOURCE_VERSION } from './sand-reference';
@@ -25,8 +41,14 @@ const ROUTE_CLASSES = [
   ...REFRACTORY_CLASSES,
   ...MOULDING_PROCESSES.map((p) => p.machineClass),
   ...CORE_PROCESSES.map((p) => p.machineClass),
-  'sand_casting_melting', 'sand_casting_pour', 'sand_casting_cooling', 'sand_casting_shakeout', 'sand_casting_degating',
-  'sand_casting_cleaning', 'sand_casting_finishing', 'sand_casting_visual_inspection',
+  'sand_casting_melting',
+  'sand_casting_pour',
+  'sand_casting_cooling',
+  'sand_casting_shakeout',
+  'sand_casting_degating',
+  'sand_casting_cleaning',
+  'sand_casting_finishing',
+  'sand_casting_visual_inspection',
 ];
 
 export interface SandDfmView {
@@ -70,27 +92,60 @@ export class SandCostService {
     private readonly analyses: SandCastingService,
   ) {}
 
-  async electricityOf(client: DbClient, location: string): Promise<LocationElectricity | null> {
+  async electricityOf(
+    client: DbClient,
+    location: string,
+  ): Promise<LocationElectricity | null> {
     return loadLocationElectricity(client, location);
   }
 
-  async getMaterial(client: DbClient, grade: string | null, location?: string | null): Promise<SandMaterial | null> {
+  async getMaterial(
+    client: DbClient,
+    grade: string | null,
+    location?: string | null,
+  ): Promise<SandMaterial | null> {
     const g = (grade ?? '').trim();
     if (!g) return null;
     const localPrice = sandLocationPriceColumn(location);
     const { data, error } = await client
       .from('raw_materials')
-      .select(['id', 'name', 'grade', 'material_type', ...SAND_MATERIAL_COLUMNS, ...(localPrice ? [localPrice] : [])].join(', '))
+      .select(
+        [
+          'id',
+          'name',
+          'grade',
+          'material_type',
+          ...SAND_MATERIAL_COLUMNS,
+          ...(localPrice ? [localPrice] : []),
+        ].join(', '),
+      )
       .eq('material_group', SAND_MATERIAL_GROUP)
-      .or(`name.ilike.${quoteFilterValue(escapeLikePattern(g))},grade.ilike.${quoteFilterValue(escapeLikePattern(g))}`)
+      .or(
+        `name.ilike.${quoteFilterValue(escapeLikePattern(g))},grade.ilike.${quoteFilterValue(escapeLikePattern(g))}`,
+      )
       .limit(2);
     if (error || !data || data.length !== 1) return null;
     return sandMaterialFromRow(data[0] as Record<string, any>, localPrice);
   }
 
-  async dfm(req: { bomItemId: string; sourcePath: string | null; grade: string | null; client: DbClient; accessToken: string }): Promise<SandDfmView> {
-    const analysis = await this.analyses.latestResult(req.bomItemId, req.sourcePath, req.accessToken);
-    if (!analysis) return { status: 'no_analysis', result: null, reasons: ['There is no casting analysis of the current file: request one.'] };
+  async dfm(req: {
+    bomItemId: string;
+    sourcePath: string | null;
+    grade: string | null;
+    client: DbClient;
+    accessToken: string;
+  }): Promise<SandDfmView> {
+    const analysis = await this.analyses.latestResult(
+      req.bomItemId,
+      req.sourcePath,
+      req.accessToken,
+    );
+    if (!analysis)
+      return {
+        status: 'no_analysis',
+        result: null,
+        reasons: ['There is no casting analysis of the current file: request one.'],
+      };
     const { reference, missing } = await this.reference.get();
     if (!reference) return { status: 'unavailable', result: null, reasons: missing };
     const material = await this.getMaterial(req.client, req.grade);
@@ -99,8 +154,13 @@ export class SandCostService {
       adviceRules: reference.table('adviceRules'),
       version: SAND_CASTING_SOURCE_VERSION,
     });
-    if ('reason' in out) return { status: 'unavailable', result: null, reasons: [out.reason] };
-    const reasons = material ? [] : [`"${req.grade ?? '(no material)'}" is not a sand-casting material in Raw Materials: rules that depend on the material are not evaluated`];
+    if ('reason' in out)
+      return { status: 'unavailable', result: null, reasons: [out.reason] };
+    const reasons = material
+      ? []
+      : [
+          `"${req.grade ?? '(no material)'}" is not a sand-casting material in Raw Materials: rules that depend on the material are not evaluated`,
+        ];
     return { status: 'ok', result: out, reasons };
   }
 
@@ -108,54 +168,109 @@ export class SandCostService {
     const warnings: string[] = [];
     let measuredBy: SandCostResult['measuredBy'] = 'cad-engine';
     let analysisFeatures: SandFeature[] | undefined;
-    const none = (...missing: string[]): SandCostResult => ({ measuredBy, route: null, missing, warnings, ...(analysisFeatures ? { analysisFeatures } : {}) });
+    const none = (...missing: string[]): SandCostResult => ({
+      measuredBy,
+      route: null,
+      missing,
+      warnings,
+      ...(analysisFeatures ? { analysisFeatures } : {}),
+    });
     let measurements = req.measurements;
-    const analysis = await this.analyses.latestResult(req.bomItemId, req.sourcePath, req.accessToken);
+    const analysis = await this.analyses.latestResult(
+      req.bomItemId,
+      req.sourcePath,
+      req.accessToken,
+    );
     if (analysis) {
       const fromAnalysis = measurementsFromCastingResult(analysis.result);
       if (fromAnalysis.measurements) {
         measurements = fromAnalysis.measurements;
         measuredBy = 'casting analysis';
-        analysisFeatures = sandFeaturesFromCastingResult(analysis.result, req.stableFaceIds) ?? undefined;
+        analysisFeatures =
+          sandFeaturesFromCastingResult(analysis.result, req.stableFaceIds) ?? undefined;
         const onMesh = castingFeatureFaces(analysis.result, req.stableFaceIds);
         if (onMesh && onMesh.matched < onMesh.used) {
-          warnings.push(`${onMesh.used - onMesh.matched} of ${onMesh.used} faces of the casting analysis could not be matched to the 3D model: those are not highlighted.`);
+          warnings.push(
+            `${onMesh.used - onMesh.matched} of ${onMesh.used} faces of the casting analysis could not be matched to the 3D model: those are not highlighted.`,
+          );
         }
-        warnings.push(`Measured by the casting analysis (worker ${analysis.workerVersion}) on the exact solid.`);
+        warnings.push(
+          `Measured by the casting analysis (worker ${analysis.workerVersion}) on the exact solid.`,
+        );
       } else {
-        warnings.push(`The casting analysis could not be used (${fromAnalysis.missing.join('; ')}): the cad-engine's measurements are used.`);
+        warnings.push(
+          `The casting analysis could not be used (${fromAnalysis.missing.join('; ')}): the cad-engine's measurements are used.`,
+        );
       }
     }
-    if (measuredBy === 'cad-engine') warnings.push('Measured by the cad-engine; request a casting analysis for the exact cores, parting line and wall.');
+    if (measuredBy === 'cad-engine')
+      warnings.push(
+        'Measured by the cad-engine; request a casting analysis for the exact cores, parting line and wall.',
+      );
     const { part, warnings: partWarnings, missing: partMissing } = sandPart(measurements);
     warnings.push(...partWarnings);
     if (!part) return none(...partMissing);
-    const [{ reference, missing: refMissing }, calculators, machines, material] = await Promise.all([
-      this.reference.get(),
-      this.catalog.loadSandCastingCalculators(req.accessToken),
-      this.machines.getMachinesByClass(req.client, ROUTE_CLASSES, req.location),
-      this.getMaterial(req.client, req.grade, req.location),
-    ]);
+    const [{ reference, missing: refMissing }, calculators, machines, material] =
+      await Promise.all([
+        this.reference.get(),
+        this.catalog.loadSandCastingCalculators(req.accessToken),
+        this.machines.getMachinesByClass(req.client, ROUTE_CLASSES, req.location),
+        this.getMaterial(req.client, req.grade, req.location),
+      ]);
     if (!reference) return none(...refMissing);
-    const partOverrides = overridesMap(await SandVariableOverridesService.rows(req.client, req.bomItemId));
+    const partOverrides = overridesMap(
+      await SandVariableOverridesService.rows(req.client, req.bomItemId),
+    );
     const ref = reference.withOverrides(partOverrides);
     if (partOverrides.size > 0) {
-      warnings.push(`Calculated with ${partOverrides.size} plant variable${partOverrides.size === 1 ? '' : 's'} set for this part: ${[...partOverrides.keys()].join(', ')}.`);
+      warnings.push(
+        `Calculated with ${partOverrides.size} plant variable${partOverrides.size === 1 ? '' : 's'} set for this part: ${[...partOverrides.keys()].join(', ')}.`,
+      );
     }
-    if (!material) return none(`"${req.grade ?? '(no material)'}" is not a sand-casting material in Raw Materials (material group ${SAND_MATERIAL_GROUP})`);
+    if (!material)
+      return none(
+        `"${req.grade ?? '(no material)'}" is not a sand-casting material in Raw Materials (material group ${SAND_MATERIAL_GROUP})`,
+      );
     if (sandLocationPriceColumn(req.location) && !material.priceColumn) {
-      warnings.push(`${material.name} has no ${req.location} price in Raw Materials: the metal is priced at its USA price.`);
+      warnings.push(
+        `${material.name} has no ${req.location} price in Raw Materials: the metal is priced at its USA price.`,
+      );
     }
     const spec = loadSandCastingCalculatorSpec();
-    const absent = spec.calculators.filter((c) => !calculators[c.name]).map((c) => c.name);
-    if (absent.length) return none(`the sand calculators are not in the database (run migration 956): ${absent.slice(0, 3).join(', ')}${absent.length > 3 ? ', ...' : ''}`);
+    const absent = spec.calculators
+      .filter((c) => !calculators[c.name])
+      .map((c) => c.name);
+    if (absent.length)
+      return none(
+        `the sand calculators are not in the database (run migration 956): ${absent.slice(0, 3).join(', ')}${absent.length > 3 ? ', ...' : ''}`,
+      );
     const { scenario, warnings: scenarioWarnings } = sandScenario({
-      overrides: req.overrides, batchSize: req.batchSize, annualVolume: req.annualVolume, productionLifeYears: req.productionLifeYears,
-      location: req.location, locationElectricity: await this.electricityOf(req.client, req.location), toUsd: req.toUsd,
+      overrides: req.overrides,
+      batchSize: req.batchSize,
+      annualVolume: req.annualVolume,
+      productionLifeYears: req.productionLifeYears,
+      location: req.location,
+      locationElectricity: await this.electricityOf(req.client, req.location),
+      toUsd: req.toUsd,
     });
     warnings.push(...scenarioWarnings);
-    const { route, missing } = buildSandRoute({ ref, spec, calculators, material, part, machinesByClass: machines, scenario, costContext: req.costContext });
+    const { route, missing } = buildSandRoute({
+      ref,
+      spec,
+      calculators,
+      material,
+      part,
+      machinesByClass: machines,
+      scenario,
+      costContext: req.costContext,
+    });
     if (!route) return none(...missing);
-    return { measuredBy, route: sandRouteToLocal(route, req.usdToLocal), missing: [], warnings: [...warnings, ...route.warnings], ...(analysisFeatures ? { analysisFeatures } : {}) };
+    return {
+      measuredBy,
+      route: sandRouteToLocal(route, req.usdToLocal),
+      missing: [],
+      warnings: [...warnings, ...route.warnings],
+      ...(analysisFeatures ? { analysisFeatures } : {}),
+    };
   }
 }

@@ -19,7 +19,12 @@ export function modelData(value: unknown, maxString = MODEL_DATA_MAX_STRING): un
   if (value instanceof Date) return value.toISOString();
   if (Array.isArray(value)) return value.map((v) => modelData(v, maxString));
   if (value && typeof value === 'object') {
-    return Object.fromEntries(Object.entries(value as Record<string, unknown>).map(([k, v]) => [k, modelData(v, maxString)]));
+    return Object.fromEntries(
+      Object.entries(value as Record<string, unknown>).map(([k, v]) => [
+        k,
+        modelData(v, maxString),
+      ]),
+    );
   }
   return value;
 }

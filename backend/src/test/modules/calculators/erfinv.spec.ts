@@ -2,7 +2,11 @@ import { erf } from 'mathjs';
 import { erfInverse } from '../../../modules/calculators/calculator-formula-evaluator';
 
 describe('erfInverse (ERFINV in calculator formulas)', () => {
-  it.each([[0.5204998778, 0.5], [0.8427007929, 1], [0.3286267595, 0.3]])('erfinv(%f) = %f', (y, x) => {
+  it.each([
+    [0.5204998778, 0.5],
+    [0.8427007929, 1],
+    [0.3286267595, 0.3],
+  ])('erfinv(%f) = %f', (y, x) => {
     expect(erfInverse(y)).toBeCloseTo(x, 8);
   });
 
@@ -15,6 +19,7 @@ describe('erfInverse (ERFINV in calculator formulas)', () => {
   });
 
   it('refuses a value outside (-1, 1) rather than returning a number', () => {
-    for (const y of [1, -1, 1.5, NaN, Infinity]) expect(() => erfInverse(y)).toThrow(/strictly between/);
+    for (const y of [1, -1, 1.5, NaN, Infinity])
+      expect(() => erfInverse(y)).toThrow(/strictly between/);
   });
 });

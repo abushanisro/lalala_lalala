@@ -147,8 +147,16 @@ export function studioSelection(words: string): string {
   return `Selected in the 3D model (the person's message is about it unless they say otherwise):\n${words}`;
 }
 
-export function studioPartCard(item: { name?: string | null; partNumber?: string | null; materialGrade?: string | null; scenarioOverrides?: Record<string, unknown> | null }): string {
-  const text = (value: unknown): string => (typeof value === 'string' && value.trim() !== '' ? value.trim().slice(0, 200) : 'not set');
+export function studioPartCard(item: {
+  name?: string | null;
+  partNumber?: string | null;
+  materialGrade?: string | null;
+  scenarioOverrides?: Record<string, unknown> | null;
+}): string {
+  const text = (value: unknown): string =>
+    typeof value === 'string' && value.trim() !== ''
+      ? value.trim().slice(0, 200)
+      : 'not set';
   const region = item.scenarioOverrides?.['costRegion'];
   return `The part: ${text(item.name)} (part number ${text(item.partNumber)}). Process: ${text(item.scenarioOverrides?.['processGroup'])}. Material grade: ${text(item.materialGrade)}. Made in: ${text(item.scenarioOverrides?.['location'])}${typeof region === 'string' && region.trim() !== '' ? `, region ${region.trim().slice(0, 80)}` : ''}.`;
 }

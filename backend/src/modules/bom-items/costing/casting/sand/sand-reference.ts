@@ -1,6 +1,8 @@
 import MANIFEST from '../../../../processes/memory-reference-domains.json';
 
-export const SAND_CASTING_SOURCE_VERSION: string = MANIFEST.domains.find((d) => d.key === 'sand_casting')!.sourceVersion;
+export const SAND_CASTING_SOURCE_VERSION: string = MANIFEST.domains.find(
+  (d) => d.key === 'sand_casting',
+)!.sourceVersion;
 
 const LOOKUP_KEY_PREFIX = 'lookupTables_Component_';
 
@@ -21,7 +23,10 @@ export interface SandVariable {
   unit: string | null;
 }
 
-export const lookupName = (stagedKey: string): string => (stagedKey.startsWith(LOOKUP_KEY_PREFIX) ? stagedKey.slice(LOOKUP_KEY_PREFIX.length) : stagedKey);
+export const lookupName = (stagedKey: string): string =>
+  stagedKey.startsWith(LOOKUP_KEY_PREFIX)
+    ? stagedKey.slice(LOOKUP_KEY_PREFIX.length)
+    : stagedKey;
 
 export const stagedLookupKey = (name: string): string => `${LOOKUP_KEY_PREFIX}${name}`;
 
@@ -83,11 +88,21 @@ export class SandReference {
     return this.tables.get(name) ?? [];
   }
 
-  absent(needs: { numbers?: readonly string[]; texts?: readonly string[]; tables?: readonly string[] }): string[] {
+  absent(needs: {
+    numbers?: readonly string[];
+    texts?: readonly string[];
+    tables?: readonly string[];
+  }): string[] {
     return [
-      ...(needs.numbers ?? []).filter((n) => this.number(n) == null).map((n) => `sand variable ${n}`),
-      ...(needs.texts ?? []).filter((n) => this.text(n) == null).map((n) => `sand variable ${n}`),
-      ...(needs.tables ?? []).filter((n) => this.table(n).length === 0).map((n) => `sand lookup ${n} (not staged, migration 853)`),
+      ...(needs.numbers ?? [])
+        .filter((n) => this.number(n) == null)
+        .map((n) => `sand variable ${n}`),
+      ...(needs.texts ?? [])
+        .filter((n) => this.text(n) == null)
+        .map((n) => `sand variable ${n}`),
+      ...(needs.tables ?? [])
+        .filter((n) => this.table(n).length === 0)
+        .map((n) => `sand lookup ${n} (not staged, migration 853)`),
     ];
   }
 
@@ -101,17 +116,33 @@ export class SandReference {
 
 const THOUSANDS = /^\s*-?\d{1,3}(,\d{3})+(\.\d+)?\s*$/;
 
-export const plainCell = (v: unknown): unknown => (typeof v === 'string' && THOUSANDS.test(v) ? v.replace(/[\s,]/g, '') : v);
+export const plainCell = (v: unknown): unknown =>
+  typeof v === 'string' && THOUSANDS.test(v) ? v.replace(/[\s,]/g, '') : v;
 
-export function resolveSandReference(rows: { variables: readonly StagedVariable[]; lookups: readonly StagedLookup[] }): SandReference {
-  const variables = new Map(rows.variables.map((v) => [v.key, { value: v.value ?? null, unit: v.unit_type ?? null }] as const));
+export function resolveSandReference(rows: {
+  variables: readonly StagedVariable[];
+  lookups: readonly StagedLookup[];
+}): SandReference {
+  const variables = new Map(
+    rows.variables.map(
+      (v) => [v.key, { value: v.value ?? null, unit: v.unit_type ?? null }] as const,
+    ),
+  );
   const tables = new Map<string, readonly Row[]>();
   for (const l of rows.lookups) {
-    const staged = Array.isArray(l.raw) ? l.raw : (l.raw as { rows?: unknown } | null | undefined)?.rows;
+    const staged = Array.isArray(l.raw)
+      ? l.raw
+      : (l.raw as { rows?: unknown } | null | undefined)?.rows;
     if (!Array.isArray(staged)) continue;
-    tables.set(lookupName(l.key), (staged as unknown[]).map((row) => (row != null && typeof row === 'object' && !Array.isArray(row)
-      ? Object.fromEntries(Object.entries(row).map(([k, v]) => [k, plainCell(v)]))
-      : row) as Row));
+    tables.set(
+      lookupName(l.key),
+      (staged as unknown[]).map(
+        (row) =>
+          (row != null && typeof row === 'object' && !Array.isArray(row)
+            ? Object.fromEntries(Object.entries(row).map(([k, v]) => [k, plainCell(v)]))
+            : row) as Row,
+      ),
+    );
   }
   return new SandReference(variables, tables);
 }

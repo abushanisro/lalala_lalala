@@ -42,7 +42,6 @@ export type CreateBOMData = {
 
 export type UpdateBOMData = Partial<Omit<CreateBOMData, 'projectId'>>;
 
-
 export type BOMQuery = {
   projectId?: string;
   status?: BOM['status'];
@@ -68,15 +67,11 @@ export const bomApi = {
     if (query?.limit) params.append('limit', query.limit.toString());
 
     const queryString = params.toString();
-    return apiClient.get<BOMsResponse>(
-      `/boms${queryString ? `?${queryString}` : ''}`,
-    );
+    return apiClient.get<BOMsResponse>(`/boms${queryString ? `?${queryString}` : ''}`);
   },
 
   getById: async (id: string, includeItems = true): Promise<BOM> => {
-    return apiClient.get<BOM>(
-      `/boms/${id}${includeItems ? '?includeItems=true' : ''}`,
-    );
+    return apiClient.get<BOM>(`/boms/${id}${includeItems ? '?includeItems=true' : ''}`);
   },
 
   create: async (data: CreateBOMData): Promise<BOM> => {

@@ -1,4 +1,10 @@
-import { Injectable, NotFoundException, InternalServerErrorException, BadRequestException, HttpException } from '@nestjs/common';
+import {
+  Injectable,
+  NotFoundException,
+  InternalServerErrorException,
+  BadRequestException,
+  HttpException,
+} from '@nestjs/common';
 import { Logger } from '../../common/logger/logger.service';
 import { DatabaseService } from '../../common/database/database.service';
 import { readWorkbook } from '../../common/heavy-work/heavy-work';
@@ -9,7 +15,11 @@ import {
   CreateVendorEquipmentDto,
   UpdateVendorEquipmentDto,
 } from './dto/vendor.dto';
-import { MatchVendorsDto, RankedVendor, RankedProcessGroup } from './dto/match-vendors.dto';
+import {
+  MatchVendorsDto,
+  RankedVendor,
+  RankedProcessGroup,
+} from './dto/match-vendors.dto';
 import { validate as isValidUUID } from 'uuid';
 import { orIlikeContains } from '../../common/db/postgrest-filter';
 
@@ -25,7 +35,7 @@ export class VendorsService {
   ) {}
 
   async findAll(query: QueryVendorsDto, userId: string, accessToken: string) {
-    this.logger.log('Fetching vendors for the caller\'s organization', 'VendorsService');
+    this.logger.log("Fetching vendors for the caller's organization", 'VendorsService');
 
     const page = query.page || 1;
     const limit = Math.min(query.limit || 20, 100);
@@ -40,7 +50,7 @@ export class VendorsService {
 
     if (query.search) {
       queryBuilder = queryBuilder.or(
-        orIlikeContains(['name', 'city', 'state', 'supplier_code'], query.search)
+        orIlikeContains(['name', 'city', 'state', 'supplier_code'], query.search),
       );
     }
 
@@ -80,12 +90,21 @@ export class VendorsService {
 
     if (error) {
       this.logger.error(`Error fetching vendors: ${error.message}`, 'VendorsService');
-      throw new InternalServerErrorException('Unable to retrieve vendors. Please try again later.');
+      throw new InternalServerErrorException(
+        'Unable to retrieve vendors. Please try again later.',
+      );
     }
 
     let filteredData = data || [];
-    if (query.equipmentType || query.minTonnage || query.maxTonnage || query.minBedLength || query.minBedWidth || query.minBedHeight) {
-      const vendorIds = filteredData.map(v => v.id);
+    if (
+      query.equipmentType ||
+      query.minTonnage ||
+      query.maxTonnage ||
+      query.minBedLength ||
+      query.minBedWidth ||
+      query.minBedHeight
+    ) {
+      const vendorIds = filteredData.map((v) => v.id);
       if (vendorIds.length > 0) {
         const matchingVendorIds = await this.findVendorsWithMatchingEquipment(
           vendorIds,
@@ -97,9 +116,9 @@ export class VendorsService {
             minBedWidth: query.minBedWidth,
             minBedHeight: query.minBedHeight,
           },
-          accessToken
+          accessToken,
         );
-        filteredData = filteredData.filter(v => matchingVendorIds.includes(v.id));
+        filteredData = filteredData.filter((v) => matchingVendorIds.includes(v.id));
       }
     }
 
@@ -121,7 +140,7 @@ export class VendorsService {
       minBedWidth?: number;
       minBedHeight?: number;
     },
-    accessToken: string
+    accessToken: string,
   ): Promise<string[]> {
     let equipmentQuery = this.databaseService
       .getClient(accessToken)
@@ -156,11 +175,14 @@ export class VendorsService {
     const { data, error } = await equipmentQuery;
 
     if (error) {
-      this.logger.error(`Error filtering by equipment: ${error.message}`, 'VendorsService');
+      this.logger.error(
+        `Error filtering by equipment: ${error.message}`,
+        'VendorsService',
+      );
       return vendorIds;
     }
 
-    return [...new Set(data?.map(e => e.vendor_id) || [])];
+    return [...new Set(data?.map((e) => e.vendor_id) || [])];
   }
 
   async findOne(id: string, userId: string, accessToken: string) {
@@ -194,7 +216,12 @@ export class VendorsService {
     }
   }
 
-  async create(createVendorDto: CreateVendorDto, userId: string, accessToken: string, organizationId: string) {
+  async create(
+    createVendorDto: CreateVendorDto,
+    userId: string,
+    accessToken: string,
+    organizationId: string,
+  ) {
     this.logger.log('Creating vendor', 'VendorsService');
 
     const vendorData = this.convertToSnakeCase(createVendorDto);
@@ -212,19 +239,36 @@ export class VendorsService {
 
     if (error) {
       this.logger.error(`Error creating vendor: ${error.message}`, 'VendorsService');
-      if (error.message.includes('duplicate key') && error.message.includes('vendors_supplier_code')) {
-        throw new BadRequestException('This supplier code is already in use. Please use a different code.');
+      if (
+        error.message.includes('duplicate key') &&
+        error.message.includes('vendors_supplier_code')
+      ) {
+        throw new BadRequestException(
+          'This supplier code is already in use. Please use a different code.',
+        );
       }
-      if (error.message.includes('duplicate key') && error.message.includes('vendors_name')) {
-        throw new BadRequestException('A vendor with this name already exists. Please choose a different name.');
+      if (
+        error.message.includes('duplicate key') &&
+        error.message.includes('vendors_name')
+      ) {
+        throw new BadRequestException(
+          'A vendor with this name already exists. Please choose a different name.',
+        );
       }
-      throw new InternalServerErrorException('Unable to create the vendor. Please try again later.');
+      throw new InternalServerErrorException(
+        'Unable to create the vendor. Please try again later.',
+      );
     }
 
     return data;
   }
 
-  async update(id: string, updateVendorDto: UpdateVendorDto, userId: string, accessToken: string) {
+  async update(
+    id: string,
+    updateVendorDto: UpdateVendorDto,
+    userId: string,
+    accessToken: string,
+  ) {
     this.logger.log(`Updating vendor: ${id}`, 'VendorsService');
 
     await this.findOne(id, userId, accessToken);
@@ -241,13 +285,25 @@ export class VendorsService {
 
     if (error) {
       this.logger.error(`Error updating vendor: ${error.message}`, 'VendorsService');
-      if (error.message.includes('duplicate key') && error.message.includes('vendors_supplier_code')) {
-        throw new BadRequestException('This supplier code is already in use. Please use a different code.');
+      if (
+        error.message.includes('duplicate key') &&
+        error.message.includes('vendors_supplier_code')
+      ) {
+        throw new BadRequestException(
+          'This supplier code is already in use. Please use a different code.',
+        );
       }
-      if (error.message.includes('duplicate key') && error.message.includes('vendors_name')) {
-        throw new BadRequestException('A vendor with this name already exists. Please choose a different name.');
+      if (
+        error.message.includes('duplicate key') &&
+        error.message.includes('vendors_name')
+      ) {
+        throw new BadRequestException(
+          'A vendor with this name already exists. Please choose a different name.',
+        );
       }
-      throw new InternalServerErrorException('Unable to update the vendor. Please try again later.');
+      throw new InternalServerErrorException(
+        'Unable to update the vendor. Please try again later.',
+      );
     }
 
     return data;
@@ -267,16 +323,23 @@ export class VendorsService {
     if (error) {
       this.logger.error(`Error deleting vendor: ${error.message}`, 'VendorsService');
       if (error.message.includes('foreign key') || error.message.includes('violates')) {
-        throw new BadRequestException('Cannot delete this vendor because it is referenced by other data (equipment, services, contacts, etc.). Please remove all related data first.');
+        throw new BadRequestException(
+          'Cannot delete this vendor because it is referenced by other data (equipment, services, contacts, etc.). Please remove all related data first.',
+        );
       }
-      throw new InternalServerErrorException('Unable to delete the vendor. Please try again later.');
+      throw new InternalServerErrorException(
+        'Unable to delete the vendor. Please try again later.',
+      );
     }
 
     return { message: 'Vendor deleted successfully' };
   }
 
   async removeAll(userId: string, accessToken: string, organizationId: string) {
-    this.logger.log(`Deleting all vendors in organization ${organizationId}`, 'VendorsService');
+    this.logger.log(
+      `Deleting all vendors in organization ${organizationId}`,
+      'VendorsService',
+    );
 
     const { count } = await this.databaseService
       .getClient(accessToken)
@@ -292,12 +355,14 @@ export class VendorsService {
 
     if (error) {
       this.logger.error(`Error deleting vendors: ${error.message}`, 'VendorsService');
-      throw new InternalServerErrorException(`Failed to delete vendors: ${error.message}`);
+      throw new InternalServerErrorException(
+        `Failed to delete vendors: ${error.message}`,
+      );
     }
 
     return {
       message: 'Vendors deleted successfully',
-      deleted: count || 0
+      deleted: count || 0,
     };
   }
 
@@ -315,14 +380,23 @@ export class VendorsService {
 
     if (error) {
       this.logger.error(`Error fetching equipment: ${error.message}`, 'VendorsService');
-      throw new InternalServerErrorException(`Failed to fetch equipment: ${error.message}`);
+      throw new InternalServerErrorException(
+        `Failed to fetch equipment: ${error.message}`,
+      );
     }
 
     return this.convertToCamelCase(data || []);
   }
 
-  async createEquipment(createEquipmentDto: CreateVendorEquipmentDto, userId: string, accessToken: string) {
-    this.logger.log(`Creating equipment for vendor: ${createEquipmentDto.vendorId}`, 'VendorsService');
+  async createEquipment(
+    createEquipmentDto: CreateVendorEquipmentDto,
+    userId: string,
+    accessToken: string,
+  ) {
+    this.logger.log(
+      `Creating equipment for vendor: ${createEquipmentDto.vendorId}`,
+      'VendorsService',
+    );
 
     const vendor = await this.findOne(createEquipmentDto.vendorId, userId, accessToken);
 
@@ -337,13 +411,20 @@ export class VendorsService {
 
     if (error) {
       this.logger.error(`Error creating equipment: ${error.message}`, 'VendorsService');
-      throw new InternalServerErrorException(`Failed to create equipment: ${error.message}`);
+      throw new InternalServerErrorException(
+        `Failed to create equipment: ${error.message}`,
+      );
     }
 
     return this.convertToCamelCase(data);
   }
 
-  async updateEquipment(id: string, updateEquipmentDto: UpdateVendorEquipmentDto, userId: string, accessToken: string) {
+  async updateEquipment(
+    id: string,
+    updateEquipmentDto: UpdateVendorEquipmentDto,
+    userId: string,
+    accessToken: string,
+  ) {
     this.logger.log(`Updating equipment: ${id}`, 'VendorsService');
 
     const { data: equipment, error: getError } = await this.databaseService
@@ -369,7 +450,9 @@ export class VendorsService {
 
     if (error) {
       this.logger.error(`Error updating equipment: ${error.message}`, 'VendorsService');
-      throw new InternalServerErrorException(`Failed to update equipment: ${error.message}`);
+      throw new InternalServerErrorException(
+        `Failed to update equipment: ${error.message}`,
+      );
     }
 
     return this.convertToCamelCase(data);
@@ -397,7 +480,9 @@ export class VendorsService {
 
     if (error) {
       this.logger.error(`Error deleting equipment: ${error.message}`, 'VendorsService');
-      throw new InternalServerErrorException(`Failed to delete equipment: ${error.message}`);
+      throw new InternalServerErrorException(
+        `Failed to delete equipment: ${error.message}`,
+      );
     }
 
     return { message: 'Equipment deleted successfully' };
@@ -418,20 +503,29 @@ export class VendorsService {
 
     if (error) {
       this.logger.error(`Error fetching contacts: ${error.message}`, 'VendorsService');
-      throw new InternalServerErrorException(`Failed to fetch contacts: ${error.message}`);
+      throw new InternalServerErrorException(
+        `Failed to fetch contacts: ${error.message}`,
+      );
     }
 
     return data || [];
   }
 
-  async importFromCsv(file: Express.Multer.File, userId: string, accessToken: string, organizationId: string) {
+  async importFromCsv(
+    file: Express.Multer.File,
+    userId: string,
+    accessToken: string,
+    organizationId: string,
+  ) {
     this.logger.log('Importing vendors from file', 'VendorsService');
 
     if (!file) {
       throw new InternalServerErrorException('No file provided');
     }
     if (!Buffer.isBuffer(file.buffer) || file.buffer.length > VENDOR_IMPORT_MAX_BYTES) {
-      throw new BadRequestException(`The vendor file must be at most ${VENDOR_IMPORT_MAX_BYTES / (1024 * 1024)} MB`);
+      throw new BadRequestException(
+        `The vendor file must be at most ${VENDOR_IMPORT_MAX_BYTES / (1024 * 1024)} MB`,
+      );
     }
 
     try {
@@ -449,7 +543,7 @@ export class VendorsService {
         rows = this.parseCsvRows(file.buffer.toString('utf-8'));
       }
 
-      const dataRows = rows.slice(1).filter(row => row[1]?.trim());
+      const dataRows = rows.slice(1).filter((row) => row[1]?.trim());
 
       const results = {
         total: dataRows.length,
@@ -475,8 +569,15 @@ export class VendorsService {
 
           if (checkError && checkError.code !== 'PGRST116') {
             results.failed++;
-            this.logger.warn(`Vendor import row ${i + 2}: duplicate check failed: ${checkError.message}`, 'VendorsService');
-            results.errors.push({ row: i + 2, name, error: 'Could not check for an existing vendor just now.' });
+            this.logger.warn(
+              `Vendor import row ${i + 2}: duplicate check failed: ${checkError.message}`,
+              'VendorsService',
+            );
+            results.errors.push({
+              row: i + 2,
+              name,
+              error: 'Could not check for an existing vendor just now.',
+            });
             continue;
           }
 
@@ -485,7 +586,10 @@ export class VendorsService {
             continue;
           }
 
-          const codeBase = name.replace(/[^a-zA-Z0-9]/g, '').substring(0, 8).toUpperCase();
+          const codeBase = name
+            .replace(/[^a-zA-Z0-9]/g, '')
+            .substring(0, 8)
+            .toUpperCase();
           const supplierCode = `VND-${codeBase}-${Date.now().toString(36).slice(-4).toUpperCase()}`;
 
           const address = row[2]?.trim() || null;
@@ -539,39 +643,78 @@ export class VendorsService {
           if (vendorError) {
             results.failed++;
             let errorMsg = `Could not save "${name}" just now.`;
-            if (vendorError.message.includes('duplicate key')) errorMsg = `Vendor "${name}" already exists.`;
-            else if (vendorError.message.includes('violates row-level security')) errorMsg = `Access denied for "${name}".`;
-            else this.logger.warn(`Vendor import row ${i + 2}: insert failed: ${vendorError.message}`, 'VendorsService');
+            if (vendorError.message.includes('duplicate key'))
+              errorMsg = `Vendor "${name}" already exists.`;
+            else if (vendorError.message.includes('violates row-level security'))
+              errorMsg = `Access denied for "${name}".`;
+            else
+              this.logger.warn(
+                `Vendor import row ${i + 2}: insert failed: ${vendorError.message}`,
+                'VendorsService',
+              );
             results.errors.push({ row: i + 2, name, error: errorMsg });
             continue;
           }
 
           const contacts = [
-            { name: row[27], designation: row[28], email: row[29], phone: row[30], is_primary: true },
-            { name: row[31], designation: row[32], email: row[33], phone: row[34], is_primary: false },
-          ].filter((c) => c.name?.trim()).map((c) => ({
-            vendor_id: vendor.id,
-            organization_id: organizationId,
-            name: c.name.trim(),
-            designation: c.designation?.trim() || null,
-            email: c.email?.trim() || null,
-            phone: c.phone?.trim() || null,
-            is_primary: c.is_primary,
-          }));
+            {
+              name: row[27],
+              designation: row[28],
+              email: row[29],
+              phone: row[30],
+              is_primary: true,
+            },
+            {
+              name: row[31],
+              designation: row[32],
+              email: row[33],
+              phone: row[34],
+              is_primary: false,
+            },
+          ]
+            .filter((c) => c.name?.trim())
+            .map((c) => ({
+              vendor_id: vendor.id,
+              organization_id: organizationId,
+              name: c.name.trim(),
+              designation: c.designation?.trim() || null,
+              email: c.email?.trim() || null,
+              phone: c.phone?.trim() || null,
+              is_primary: c.is_primary,
+            }));
           if (contacts.length > 0) {
             const client = this.databaseService.getClient(accessToken);
-            const { error: contactError } = await client.from('vendor_contacts').insert(contacts);
+            const { error: contactError } = await client
+              .from('vendor_contacts')
+              .insert(contacts);
             if (contactError) {
-              this.logger.warn(`Vendor import row ${i + 2}: contacts not saved: ${contactError.message}`, 'VendorsService');
-              const { error: undoError } = await client.from('vendors').delete().eq('id', vendor.id);
+              this.logger.warn(
+                `Vendor import row ${i + 2}: contacts not saved: ${contactError.message}`,
+                'VendorsService',
+              );
+              const { error: undoError } = await client
+                .from('vendors')
+                .delete()
+                .eq('id', vendor.id);
               if (undoError) {
-                this.logger.warn(`Vendor import row ${i + 2}: vendor ${vendor.id} not taken out again: ${undoError.message}`, 'VendorsService');
+                this.logger.warn(
+                  `Vendor import row ${i + 2}: vendor ${vendor.id} not taken out again: ${undoError.message}`,
+                  'VendorsService',
+                );
                 results.created++;
-                results.errors.push({ row: i + 2, name, error: `"${name}" was added, but its contacts could not be saved: add them on the vendor's page.` });
+                results.errors.push({
+                  row: i + 2,
+                  name,
+                  error: `"${name}" was added, but its contacts could not be saved: add them on the vendor's page.`,
+                });
                 continue;
               }
               results.failed++;
-              results.errors.push({ row: i + 2, name, error: `The contacts of "${name}" could not be saved just now, so the vendor was not added.` });
+              results.errors.push({
+                row: i + 2,
+                name,
+                error: `The contacts of "${name}" could not be saved just now, so the vendor was not added.`,
+              });
               continue;
             }
           }
@@ -579,8 +722,15 @@ export class VendorsService {
           results.created++;
         } catch (error: any) {
           results.failed++;
-          this.logger.warn(`Vendor import row ${i + 2} failed: ${error?.message ?? String(error)}`, 'VendorsService');
-          results.errors.push({ row: i + 2, name: dataRows[i]?.[1] || 'Unknown', error: 'This row could not be imported just now.' });
+          this.logger.warn(
+            `Vendor import row ${i + 2} failed: ${error?.message ?? String(error)}`,
+            'VendorsService',
+          );
+          results.errors.push({
+            row: i + 2,
+            name: dataRows[i]?.[1] || 'Unknown',
+            error: 'This row could not be imported just now.',
+          });
         }
       }
 
@@ -628,16 +778,20 @@ export class VendorsService {
   }
 
   private parseCsvRows(csvContent: string): string[][] {
-    const lines = csvContent.split('\n').filter(line => line.trim());
+    const lines = csvContent.split('\n').filter((line) => line.trim());
     if (lines.length > VENDOR_IMPORT_MAX_ROWS) {
-      throw new BadRequestException(`The vendor file has ${lines.length} rows; at most ${VENDOR_IMPORT_MAX_ROWS} are accepted`);
+      throw new BadRequestException(
+        `The vendor file has ${lines.length} rows; at most ${VENDOR_IMPORT_MAX_ROWS} are accepted`,
+      );
     }
-    return lines.map(line => this.parseCSVLine(line));
+    return lines.map((line) => this.parseCSVLine(line));
   }
 
   private parseCSVLine(line: string): string[] {
     if (typeof line !== 'string' || line.length > VENDOR_CSV_MAX_LINE_LENGTH) {
-      throw new BadRequestException(`A vendor file line exceeds ${VENDOR_CSV_MAX_LINE_LENGTH} characters`);
+      throw new BadRequestException(
+        `A vendor file line exceeds ${VENDOR_CSV_MAX_LINE_LENGTH} characters`,
+      );
     }
     const result: string[] = [];
     let current = '';
@@ -687,8 +841,8 @@ export class VendorsService {
     }
     return value
       .split(',')
-      .map(s => s.trim())
-      .filter(s => s && s !== 'NA' && s !== '');
+      .map((s) => s.trim())
+      .filter((s) => s && s !== 'NA' && s !== '');
   }
 
   private extractCity(address: string): string | null {
@@ -726,7 +880,7 @@ export class VendorsService {
   private convertToSnakeCase(obj: any): any {
     const snakeObj: any = {};
     for (const [key, value] of Object.entries(obj)) {
-      const snakeKey = key.replace(/[A-Z]/g, letter => `_${letter.toLowerCase()}`);
+      const snakeKey = key.replace(/[A-Z]/g, (letter) => `_${letter.toLowerCase()}`);
       snakeObj[snakeKey] = value;
     }
     return snakeObj;
@@ -734,7 +888,7 @@ export class VendorsService {
 
   private convertToCamelCase(obj: any): any {
     if (!obj || typeof obj !== 'object') return obj;
-    if (Array.isArray(obj)) return obj.map(item => this.convertToCamelCase(item));
+    if (Array.isArray(obj)) return obj.map((item) => this.convertToCamelCase(item));
 
     const camelObj: any = {};
     for (const [key, value] of Object.entries(obj)) {
@@ -744,83 +898,239 @@ export class VendorsService {
     return camelObj;
   }
 
-  private static readonly PROCESS_VENDOR_MAP: Record<string, { terms: string[]; category: string }> = {
-    'Fiber Laser Cutting':  { terms: ['Fiber Laser', 'Laser Cutting', 'Sheet Metal Fabrication', 'Sheet Metal'], category: 'Sheet Metal Fabrication' },
-    'CO2 Laser Cutting':    { terms: ['Laser Cutting', 'CO2 Laser', 'Sheet Metal Fabrication', 'Sheet Metal'], category: 'Sheet Metal Fabrication' },
-    'CNC Press Brake':      { terms: ['Press Brake', 'CNC Bending', 'Bending', 'Sheet Metal Fabrication'], category: 'Sheet Metal Fabrication' },
-    'Bend Brake':           { terms: ['Bending', 'Press Brake', 'Sheet Metal Fabrication'], category: 'Sheet Metal Fabrication' },
-    'Plasma Cutting':       { terms: ['Plasma Cutting', 'Sheet Metal Fabrication'], category: 'Sheet Metal Fabrication' },
-    'Water Jet Cutting':    { terms: ['Water Jet Cutting', 'Water Jet', 'Sheet Metal Fabrication'], category: 'Sheet Metal Fabrication' },
-    'Punching':             { terms: ['Punching', 'Turret Punch', 'Sheet Metal Fabrication'], category: 'Sheet Metal Fabrication' },
-    'Riveting':             { terms: ['Riveting', 'Sheet Metal Fabrication', 'Assembly'], category: 'Sheet Metal Fabrication' },
-    'Countersinking':       { terms: ['Countersinking', 'Sheet Metal Fabrication', 'CNC Machining'], category: 'Sheet Metal Fabrication' },
-    'Deburring':            { terms: ['Deburring', 'CNC Machining', 'Sheet Metal Fabrication'], category: 'CNC Machining' },
-    'Cleaning':             { terms: ['Cleaning', 'Passivation', 'Surface Treatment'], category: 'Surface Treatment' },
-    'CNC Machining':        { terms: ['CNC Machining', 'Machining', 'CNC'], category: 'CNC Machining' },
-    'CNC Milling':          { terms: ['CNC Milling', 'Milling', 'CNC Machining', 'Machining'], category: 'CNC Machining' },
-    'CNC Turning':          { terms: ['CNC Turning', 'Turning', 'CNC Machining', 'Machining'], category: 'CNC Machining' },
-    'Boring':               { terms: ['Boring', 'CNC Machining', 'Machining'], category: 'CNC Machining' },
-    'Tapping':              { terms: ['Tapping', 'Threading', 'CNC Machining', 'Machining'], category: 'CNC Machining' },
-    'Drilling':             { terms: ['Drilling', 'CNC Machining', 'Machining', 'Sheet Metal Fabrication'], category: 'CNC Machining' },
-    'Grinding':             { terms: ['Grinding', 'Surface Grinding', 'CNC Machining', 'Machining'], category: 'CNC Machining' },
-    'EDM':                  { terms: ['EDM', 'Electrical Discharge Machining', 'CNC Machining'], category: 'CNC Machining' },
-    'Powder Coating':       { terms: ['Powder Coating', 'Surface Treatment', 'Finishing'], category: 'Surface Treatment' },
-    'Anodizing':            { terms: ['Anodizing', 'Anodising', 'Surface Treatment'], category: 'Surface Treatment' },
-    'Zinc Plating':         { terms: ['Zinc Plating', 'Zinc Nickel', 'Plating', 'Surface Treatment'], category: 'Surface Treatment' },
-    'Chrome Plating':       { terms: ['Hard Chrome', 'Chrome Plating', 'Plating', 'Surface Treatment'], category: 'Surface Treatment' },
-    'Painting':             { terms: ['Painting', 'Liquid Painting', 'Wet Paint', 'Surface Treatment', 'Finishing'], category: 'Surface Treatment' },
-    'MIG Welding':          { terms: ['MIG Welding', 'GMAW', 'Welding', 'Assembly'], category: 'Welding & Assembly' },
-    'TIG Welding':          { terms: ['TIG Welding', 'GTAW', 'Welding', 'Assembly'], category: 'Welding & Assembly' },
-    'Spot Welding':         { terms: ['Spot Welding', 'Resistance Welding', 'Welding', 'Assembly'], category: 'Welding & Assembly' },
-    'Welding':              { terms: ['Welding', 'MIG Welding', 'TIG Welding', 'Assembly'], category: 'Welding & Assembly' },
-    'Manual Assembly':      { terms: ['Manual Assembly', 'Assembly', 'Sub Assembly'], category: 'Assembly' },
-    'Assembly':             { terms: ['Assembly', 'Manual Assembly', 'Sub Assembly'], category: 'Assembly' },
-    'CMM Inspection':       { terms: ['CMM', 'CMM Inspection', 'Quality Inspection', 'Inspection'], category: 'Quality' },
-    'Inspection':           { terms: ['Quality Inspection', 'Inspection', 'CMM', 'QC Inspection'], category: 'Quality' },
-    'Quality Inspection':   { terms: ['Quality Inspection', 'CMM', 'Inspection'], category: 'Quality' },
-    'Heat Treatment':       { terms: ['Heat Treatment', 'Hardening', 'Annealing', 'Stress Relieving'], category: 'Heat Treatment' },
-    'Hardening':            { terms: ['Hardening', 'Case Hardening', 'Heat Treatment'], category: 'Heat Treatment' },
-    'Injection Molding':    { terms: ['Injection Molding', 'Injection Moulding', 'Plastic Moulding', 'Plastic'], category: 'Injection Moulding' },
-    'Injection Moulding':   { terms: ['Injection Moulding', 'Injection Molding', 'Plastic Moulding', 'Plastic'], category: 'Injection Moulding' },
-    'Sand Casting':         { terms: ['Sand Casting', 'Casting'], category: 'Casting' },
-    'Investment Casting':   { terms: ['Investment Casting', 'Casting'], category: 'Casting' },
-    'Die Casting':          { terms: ['Die Casting', 'Pressure Die Casting', 'Casting'], category: 'Casting' },
-    'Forging':              { terms: ['Forging', 'Drop Forging', 'Open Die Forging'], category: 'Forging' },
+  private static readonly PROCESS_VENDOR_MAP: Record<
+    string,
+    { terms: string[]; category: string }
+  > = {
+    'Fiber Laser Cutting': {
+      terms: ['Fiber Laser', 'Laser Cutting', 'Sheet Metal Fabrication', 'Sheet Metal'],
+      category: 'Sheet Metal Fabrication',
+    },
+    'CO2 Laser Cutting': {
+      terms: ['Laser Cutting', 'CO2 Laser', 'Sheet Metal Fabrication', 'Sheet Metal'],
+      category: 'Sheet Metal Fabrication',
+    },
+    'CNC Press Brake': {
+      terms: ['Press Brake', 'CNC Bending', 'Bending', 'Sheet Metal Fabrication'],
+      category: 'Sheet Metal Fabrication',
+    },
+    'Bend Brake': {
+      terms: ['Bending', 'Press Brake', 'Sheet Metal Fabrication'],
+      category: 'Sheet Metal Fabrication',
+    },
+    'Plasma Cutting': {
+      terms: ['Plasma Cutting', 'Sheet Metal Fabrication'],
+      category: 'Sheet Metal Fabrication',
+    },
+    'Water Jet Cutting': {
+      terms: ['Water Jet Cutting', 'Water Jet', 'Sheet Metal Fabrication'],
+      category: 'Sheet Metal Fabrication',
+    },
+    Punching: {
+      terms: ['Punching', 'Turret Punch', 'Sheet Metal Fabrication'],
+      category: 'Sheet Metal Fabrication',
+    },
+    Riveting: {
+      terms: ['Riveting', 'Sheet Metal Fabrication', 'Assembly'],
+      category: 'Sheet Metal Fabrication',
+    },
+    Countersinking: {
+      terms: ['Countersinking', 'Sheet Metal Fabrication', 'CNC Machining'],
+      category: 'Sheet Metal Fabrication',
+    },
+    Deburring: {
+      terms: ['Deburring', 'CNC Machining', 'Sheet Metal Fabrication'],
+      category: 'CNC Machining',
+    },
+    Cleaning: {
+      terms: ['Cleaning', 'Passivation', 'Surface Treatment'],
+      category: 'Surface Treatment',
+    },
+    'CNC Machining': {
+      terms: ['CNC Machining', 'Machining', 'CNC'],
+      category: 'CNC Machining',
+    },
+    'CNC Milling': {
+      terms: ['CNC Milling', 'Milling', 'CNC Machining', 'Machining'],
+      category: 'CNC Machining',
+    },
+    'CNC Turning': {
+      terms: ['CNC Turning', 'Turning', 'CNC Machining', 'Machining'],
+      category: 'CNC Machining',
+    },
+    Boring: {
+      terms: ['Boring', 'CNC Machining', 'Machining'],
+      category: 'CNC Machining',
+    },
+    Tapping: {
+      terms: ['Tapping', 'Threading', 'CNC Machining', 'Machining'],
+      category: 'CNC Machining',
+    },
+    Drilling: {
+      terms: ['Drilling', 'CNC Machining', 'Machining', 'Sheet Metal Fabrication'],
+      category: 'CNC Machining',
+    },
+    Grinding: {
+      terms: ['Grinding', 'Surface Grinding', 'CNC Machining', 'Machining'],
+      category: 'CNC Machining',
+    },
+    EDM: {
+      terms: ['EDM', 'Electrical Discharge Machining', 'CNC Machining'],
+      category: 'CNC Machining',
+    },
+    'Powder Coating': {
+      terms: ['Powder Coating', 'Surface Treatment', 'Finishing'],
+      category: 'Surface Treatment',
+    },
+    Anodizing: {
+      terms: ['Anodizing', 'Anodising', 'Surface Treatment'],
+      category: 'Surface Treatment',
+    },
+    'Zinc Plating': {
+      terms: ['Zinc Plating', 'Zinc Nickel', 'Plating', 'Surface Treatment'],
+      category: 'Surface Treatment',
+    },
+    'Chrome Plating': {
+      terms: ['Hard Chrome', 'Chrome Plating', 'Plating', 'Surface Treatment'],
+      category: 'Surface Treatment',
+    },
+    Painting: {
+      terms: [
+        'Painting',
+        'Liquid Painting',
+        'Wet Paint',
+        'Surface Treatment',
+        'Finishing',
+      ],
+      category: 'Surface Treatment',
+    },
+    'MIG Welding': {
+      terms: ['MIG Welding', 'GMAW', 'Welding', 'Assembly'],
+      category: 'Welding & Assembly',
+    },
+    'TIG Welding': {
+      terms: ['TIG Welding', 'GTAW', 'Welding', 'Assembly'],
+      category: 'Welding & Assembly',
+    },
+    'Spot Welding': {
+      terms: ['Spot Welding', 'Resistance Welding', 'Welding', 'Assembly'],
+      category: 'Welding & Assembly',
+    },
+    Welding: {
+      terms: ['Welding', 'MIG Welding', 'TIG Welding', 'Assembly'],
+      category: 'Welding & Assembly',
+    },
+    'Manual Assembly': {
+      terms: ['Manual Assembly', 'Assembly', 'Sub Assembly'],
+      category: 'Assembly',
+    },
+    Assembly: {
+      terms: ['Assembly', 'Manual Assembly', 'Sub Assembly'],
+      category: 'Assembly',
+    },
+    'CMM Inspection': {
+      terms: ['CMM', 'CMM Inspection', 'Quality Inspection', 'Inspection'],
+      category: 'Quality',
+    },
+    Inspection: {
+      terms: ['Quality Inspection', 'Inspection', 'CMM', 'QC Inspection'],
+      category: 'Quality',
+    },
+    'Quality Inspection': {
+      terms: ['Quality Inspection', 'CMM', 'Inspection'],
+      category: 'Quality',
+    },
+    'Heat Treatment': {
+      terms: ['Heat Treatment', 'Hardening', 'Annealing', 'Stress Relieving'],
+      category: 'Heat Treatment',
+    },
+    Hardening: {
+      terms: ['Hardening', 'Case Hardening', 'Heat Treatment'],
+      category: 'Heat Treatment',
+    },
+    'Injection Molding': {
+      terms: ['Injection Molding', 'Injection Moulding', 'Plastic Moulding', 'Plastic'],
+      category: 'Injection Moulding',
+    },
+    'Injection Moulding': {
+      terms: ['Injection Moulding', 'Injection Molding', 'Plastic Moulding', 'Plastic'],
+      category: 'Injection Moulding',
+    },
+    'Sand Casting': { terms: ['Sand Casting', 'Casting'], category: 'Casting' },
+    'Investment Casting': {
+      terms: ['Investment Casting', 'Casting'],
+      category: 'Casting',
+    },
+    'Die Casting': {
+      terms: ['Die Casting', 'Pressure Die Casting', 'Casting'],
+      category: 'Casting',
+    },
+    Forging: {
+      terms: ['Forging', 'Drop Forging', 'Open Die Forging'],
+      category: 'Forging',
+    },
   };
 
   private static readonly SECONDARY_OPS = new Set([
-    'Deburring', 'Cleaning', 'Passivation', 'Degreasing',
-    'As Machined', 'As Finished', 'Visual Inspection', 'In-Process Inspection',
-    'Milling', 'Boring', 'Finishing',
+    'Deburring',
+    'Cleaning',
+    'Passivation',
+    'Degreasing',
+    'As Machined',
+    'As Finished',
+    'Visual Inspection',
+    'In-Process Inspection',
+    'Milling',
+    'Boring',
+    'Finishing',
   ]);
 
   private static readonly SHEET_METAL_PRIMARY_OPS = new Set([
-    'Fiber Laser Cutting', 'CO2 Laser Cutting', 'Plasma Cutting',
-    'Water Jet Cutting', 'Punching', 'CNC Press Brake', 'Bend Brake',
+    'Fiber Laser Cutting',
+    'CO2 Laser Cutting',
+    'Plasma Cutting',
+    'Water Jet Cutting',
+    'Punching',
+    'CNC Press Brake',
+    'Bend Brake',
   ]);
 
   private static readonly SHEET_METAL_SECONDARY_OPS = new Set([
-    'Tapping', 'Deburring', 'Riveting', 'Countersinking', 'Drilling',
+    'Tapping',
+    'Deburring',
+    'Riveting',
+    'Countersinking',
+    'Drilling',
   ]);
 
   private static readonly SHEET_METAL_SECONDARY_TERMS: Record<string, string[]> = {
-    'Tapping':       ['Tapping', 'Threading', 'Sheet Metal Fabrication', 'Sheet Metal'],
-    'Deburring':     ['Deburring', 'Sheet Metal Fabrication', 'Sheet Metal'],
-    'Drilling':      ['Drilling', 'Sheet Metal Fabrication', 'Sheet Metal'],
-    'Riveting':      ['Riveting', 'Sheet Metal Fabrication', 'Sheet Metal'],
-    'Countersinking':['Countersinking', 'Sheet Metal Fabrication', 'Sheet Metal'],
+    Tapping: ['Tapping', 'Threading', 'Sheet Metal Fabrication', 'Sheet Metal'],
+    Deburring: ['Deburring', 'Sheet Metal Fabrication', 'Sheet Metal'],
+    Drilling: ['Drilling', 'Sheet Metal Fabrication', 'Sheet Metal'],
+    Riveting: ['Riveting', 'Sheet Metal Fabrication', 'Sheet Metal'],
+    Countersinking: ['Countersinking', 'Sheet Metal Fabrication', 'Sheet Metal'],
   };
 
-  async matchForPart(dto: MatchVendorsDto, userId: string, accessToken: string): Promise<RankedProcessGroup[]> {
-    this.logger.log(`Matching vendors for processes: [${dto.processes.join(', ')}]`, 'VendorsService');
+  async matchForPart(
+    dto: MatchVendorsDto,
+    userId: string,
+    accessToken: string,
+  ): Promise<RankedProcessGroup[]> {
+    this.logger.log(
+      `Matching vendors for processes: [${dto.processes.join(', ')}]`,
+      'VendorsService',
+    );
 
-    const groupMap = new Map<string, {
-      processName: string;
-      mergedProcessNames: string[];
-      terms: string[];
-      perOpTerms: Array<{ opName: string; terms: string[] }>;
-      category: string;
-    }>();
+    const groupMap = new Map<
+      string,
+      {
+        processName: string;
+        mergedProcessNames: string[];
+        terms: string[];
+        perOpTerms: Array<{ opName: string; terms: string[] }>;
+        category: string;
+      }
+    >();
 
     const isPrimarilySheetMetal = dto.processes.some((p) =>
       VendorsService.SHEET_METAL_PRIMARY_OPS.has(p),
@@ -829,16 +1139,24 @@ export class VendorsService {
     for (const proc of dto.processes) {
       const mapping = VendorsService.PROCESS_VENDOR_MAP[proc];
       if (!mapping) {
-        this.logger.warn(`No vendor map entry for process "${proc}" — using raw name`, 'VendorsService');
+        this.logger.warn(
+          `No vendor map entry for process "${proc}" — using raw name`,
+          'VendorsService',
+        );
       }
 
       const isSheetMetalContext =
         isPrimarilySheetMetal && VendorsService.SHEET_METAL_SECONDARY_OPS.has(proc);
 
       const terms = isSheetMetalContext
-        ? (VendorsService.SHEET_METAL_SECONDARY_TERMS[proc] ?? ['Sheet Metal Fabrication', 'Sheet Metal'])
+        ? (VendorsService.SHEET_METAL_SECONDARY_TERMS[proc] ?? [
+            'Sheet Metal Fabrication',
+            'Sheet Metal',
+          ])
         : (mapping?.terms ?? [proc]);
-      const category = isSheetMetalContext ? 'Sheet Metal Fabrication' : (mapping?.category ?? proc);
+      const category = isSheetMetalContext
+        ? 'Sheet Metal Fabrication'
+        : (mapping?.category ?? proc);
       const isSecondary = VendorsService.SECONDARY_OPS.has(proc) || isSheetMetalContext;
 
       if (groupMap.has(category)) {
@@ -849,8 +1167,8 @@ export class VendorsService {
           if (!existing.terms.includes(t)) existing.terms.push(t);
         }
       } else if (isSecondary) {
-        const existingGroup = [...groupMap.values()].find((g) =>
-          terms.some((t) => g.terms.includes(t)) || g.category === category,
+        const existingGroup = [...groupMap.values()].find(
+          (g) => terms.some((t) => g.terms.includes(t)) || g.category === category,
         );
         if (existingGroup) {
           existingGroup.mergedProcessNames.push(proc);
@@ -880,13 +1198,18 @@ export class VendorsService {
       const { data: vendorRows, error } = await this.databaseService
         .getClient(accessToken)
         .from('vendor_summary')
-        .select('id, name, supplier_code, city, state, country, certifications, process, materials, company_email, status')
+        .select(
+          'id, name, supplier_code, city, state, country, certifications, process, materials, company_email, status',
+        )
         .overlaps('process', group.terms)
         .eq('status', 'active')
         .limit(50);
 
       if (error) {
-        this.logger.warn(`Vendor query error for "${group.category}": ${error.message}`, 'VendorsService');
+        this.logger.warn(
+          `Vendor query error for "${group.category}": ${error.message}`,
+          'VendorsService',
+        );
         continue;
       }
 
@@ -905,7 +1228,9 @@ export class VendorsService {
       const { data: ratingRows } = await this.databaseService
         .getClient(accessToken)
         .from('vendor_rating_aggregates')
-        .select('vendor_id, quality_rating, delivery_rating, cost_rating, overall_rating, vendor_classification')
+        .select(
+          'vendor_id, quality_rating, delivery_rating, cost_rating, overall_rating, vendor_classification',
+        )
         .in('vendor_id', vendorIds);
 
       const ratingMap = new Map<string, any>();
@@ -929,11 +1254,13 @@ export class VendorsService {
             if (vendorProcsLower.includes(opTerms[i].toLowerCase())) {
               const tier = i === 0 ? 3 : i === 1 ? 2 : 1;
               if (tier > bestTier) bestTier = tier;
-              if (!matchedTermLabels.includes(opTerms[i])) matchedTermLabels.push(opTerms[i]);
+              if (!matchedTermLabels.includes(opTerms[i]))
+                matchedTermLabels.push(opTerms[i]);
             }
           }
         }
-        const capabilityScore = bestTier === 3 ? 35 : bestTier === 2 ? 27 : bestTier === 1 ? 18 : 0;
+        const capabilityScore =
+          bestTier === 3 ? 35 : bestTier === 2 ? 27 : bestTier === 1 ? 18 : 0;
 
         const qualityScore = r ? (r.quality_rating / 5) * 20 : 0;
         const deliveryScore = r ? (r.delivery_rating / 5) * 15 : 0;
@@ -947,11 +1274,28 @@ export class VendorsService {
 
         const city = (v.city ?? '').toLowerCase();
         const country = (v.country ?? 'India').toLowerCase();
-        const proximityScore =
-          ['chennai', 'pune', 'bangalore', 'bengaluru', 'mumbai', 'delhi', 'coimbatore', 'hyderabad'].includes(city) ? 5
-          : country === 'india' ? 3 : 2;
+        const proximityScore = [
+          'chennai',
+          'pune',
+          'bangalore',
+          'bengaluru',
+          'mumbai',
+          'delhi',
+          'coimbatore',
+          'hyderabad',
+        ].includes(city)
+          ? 5
+          : country === 'india'
+            ? 3
+            : 2;
 
-        const base = capabilityScore + qualityScore + deliveryScore + costScore + certScore + proximityScore;
+        const base =
+          capabilityScore +
+          qualityScore +
+          deliveryScore +
+          costScore +
+          certScore +
+          proximityScore;
 
         const exactTermMatch = bestTier === 3;
         const materialMatch = dto.material
@@ -972,10 +1316,10 @@ export class VendorsService {
 
         const bonus = Math.min(
           (exactTermMatch ? 10 : 0) +
-          (materialMatch ? 8 : 0) +
-          (isPreferred ? 5 : 0) +
-          (hasRatings ? 5 : 0) +
-          coverageBonus,
+            (materialMatch ? 8 : 0) +
+            (isPreferred ? 5 : 0) +
+            (hasRatings ? 5 : 0) +
+            coverageBonus,
           28,
         );
 
@@ -986,9 +1330,13 @@ export class VendorsService {
         );
         const confidenceScore = Math.min(
           (hasRatings ? 40 : 0) +
-          (processTermsMatched.length >= 2 ? 30 : processTermsMatched.length >= 1 ? 15 : 0) +
-          (materialMatch ? 20 : 0) +
-          (certs.length > 0 ? 10 : 0),
+            (processTermsMatched.length >= 2
+              ? 30
+              : processTermsMatched.length >= 1
+                ? 15
+                : 0) +
+            (materialMatch ? 20 : 0) +
+            (certs.length > 0 ? 10 : 0),
           100,
         );
 
@@ -997,14 +1345,25 @@ export class VendorsService {
           whyBest.push(`Handles ${matchedTermLabels.slice(0, 2).join(' & ')}`);
         }
         if (coveredCategoriesCount > 1) {
-          whyBest.push(`Covers ${coveredCategoriesCount} of ${allPartCategories.length} required operation types`);
+          whyBest.push(
+            `Covers ${coveredCategoriesCount} of ${allPartCategories.length} required operation types`,
+          );
         }
-        if (materialMatch && dto.material && dto.material.toLowerCase() !== "not specified") {
+        if (
+          materialMatch &&
+          dto.material &&
+          dto.material.toLowerCase() !== 'not specified'
+        ) {
           whyBest.push(`Works with ${dto.material}`);
         }
-        if (r?.quality_rating >= 4.5) whyBest.push(`Outstanding quality (${Number(r.quality_rating).toFixed(1)}/5)`);
-        else if (r?.quality_rating >= 4.0) whyBest.push(`Strong quality record (${Number(r.quality_rating).toFixed(1)}/5)`);
-        if (r?.delivery_rating >= 4.0) whyBest.push(`Reliable delivery (${Number(r.delivery_rating).toFixed(1)}/5)`);
+        if (r?.quality_rating >= 4.5)
+          whyBest.push(`Outstanding quality (${Number(r.quality_rating).toFixed(1)}/5)`);
+        else if (r?.quality_rating >= 4.0)
+          whyBest.push(
+            `Strong quality record (${Number(r.quality_rating).toFixed(1)}/5)`,
+          );
+        if (r?.delivery_rating >= 4.0)
+          whyBest.push(`Reliable delivery (${Number(r.delivery_rating).toFixed(1)}/5)`);
         if (hasCert('ISO 9001') || hasCert('ISO9001')) whyBest.push('ISO 9001 certified');
         if (hasCert('IATF')) whyBest.push('IATF 16949 certified');
         if (isPreferred) whyBest.push('Preferred supplier');

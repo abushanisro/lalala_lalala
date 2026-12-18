@@ -15,13 +15,24 @@ export function machineRuns(keys: readonly (string | null | undefined)[]): Machi
   return runs;
 }
 
-export function isMachineOwnLine(row: { operation?: string | null; category?: string | null; processRoute?: string | null }): boolean {
+export function isMachineOwnLine(row: {
+  operation?: string | null;
+  category?: string | null;
+  processRoute?: string | null;
+}): boolean {
   const operation = (row.operation ?? '').trim().toLowerCase();
-  const category = ([row.category, row.processRoute].find((name) => (name ?? '').trim() !== '') ?? '').trim().toLowerCase();
+  const category = (
+    [row.category, row.processRoute].find((name) => (name ?? '').trim() !== '') ?? ''
+  )
+    .trim()
+    .toLowerCase();
   return category !== '' && (operation === '' || operation === category);
 }
 
-export function ownLineOfRuns(runs: readonly MachineRun[], isOwn: (rowAt: number) => boolean): Map<number, number> {
+export function ownLineOfRuns(
+  runs: readonly MachineRun[],
+  isOwn: (rowAt: number) => boolean,
+): Map<number, number> {
   const tops = new Map<number, number>();
   runs.forEach((run, rowAt) => {
     if (run.size > 1 && !tops.has(run.start) && isOwn(rowAt)) tops.set(run.start, rowAt);

@@ -23,7 +23,7 @@ export class ProductionEntryService {
 
   async getProductionEntryById(id: string): Promise<ProductionEntryResponseDto> {
     const database = this.databaseService.getUserClient();
-    
+
     const { data, error } = await database
       .from('production_entries')
       .select(`*`)
@@ -45,10 +45,7 @@ export class ProductionEntryService {
 
     await this.getProductionEntryById(id);
 
-    const { error } = await database
-      .from('production_entries')
-      .delete()
-      .eq('id', id);
+    const { error } = await database.from('production_entries').delete().eq('id', id);
 
     if (error) {
       throw new Error(`Failed to delete production entry: ${error.message}`);
@@ -70,17 +67,17 @@ export class ProductionEntryService {
     }
 
     const weeklyData = new Map<string, any>();
-    
+
     for (const entry of data || []) {
       const entryDate = new Date(entry.entry_date);
       const weekStart = new Date(entryDate);
       weekStart.setDate(entryDate.getDate() - entryDate.getDay());
-      
+
       const weekEnd = new Date(weekStart);
       weekEnd.setDate(weekStart.getDate() + 6);
-      
+
       const weekKey = `${weekStart.getFullYear()}-W${Math.ceil(weekStart.getDate() / 7)}`;
-      
+
       if (!weeklyData.has(weekKey)) {
         weeklyData.set(weekKey, {
           weekStart: weekStart.toISOString().split('T')[0],
@@ -89,10 +86,10 @@ export class ProductionEntryService {
           producedQuantity: 0,
           rejectedQuantity: 0,
           reworkQuantity: 0,
-          totalDowntimeMinutes: 0
+          totalDowntimeMinutes: 0,
         });
       }
-      
+
       const weekData = weeklyData.get(weekKey);
       weekData.targetQuantity += entry.target_quantity || 0;
       weekData.producedQuantity += entry.produced_quantity || 0;
@@ -110,7 +107,10 @@ export class ProductionEntryService {
       rejectedQuantity: weekData.rejectedQuantity,
       reworkQuantity: weekData.reworkQuantity,
       totalDowntimeMinutes: weekData.totalDowntimeMinutes,
-      efficiency: weekData.targetQuantity > 0 ? Math.round((weekData.producedQuantity / weekData.targetQuantity) * 100) : 0
+      efficiency:
+        weekData.targetQuantity > 0
+          ? Math.round((weekData.producedQuantity / weekData.targetQuantity) * 100)
+          : 0,
     }));
   }
 
@@ -132,7 +132,7 @@ export class ProductionEntryService {
       operatorNotes: data.operator_notes,
       enteredBy: 'Unknown',
       createdAt: data.created_at,
-      updatedAt: data.updated_at
+      updatedAt: data.updated_at,
     };
   }
 }

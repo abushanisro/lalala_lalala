@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
-import { estimateRectPartsPerSheet, recommendSheets } from '@/lib/costing/sheet-recommendation';
+import {
+  estimateRectPartsPerSheet,
+  recommendSheets,
+} from '@/lib/costing/sheet-recommendation';
 
 const candidates = [
   { widthMm: 1219.2, lengthMm: 2438.4, source: 'Standard sheet' },
@@ -43,7 +46,14 @@ describe('recommendSheets', () => {
   });
 
   it('recommends nothing when the part fits no candidate', () => {
-    expect(recommendSheets(candidates, { widthMm: 5000, lengthMm: 5000, areaMm2: 1 }, 2, 2).some((s) => s.recommended)).toBe(false);
+    expect(
+      recommendSheets(
+        candidates,
+        { widthMm: 5000, lengthMm: 5000, areaMm2: 1 },
+        2,
+        2,
+      ).some((s) => s.recommended),
+    ).toBe(false);
   });
 
   it('no candidates -> nothing to show', () => {

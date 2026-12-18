@@ -20,8 +20,14 @@ describe('recommendMoldClass — real SPI lifeShotRating values (migration 682)'
   });
 
   it('Class102/103/104 tier boundaries are unchanged from before this fix', () => {
-    expect(recommendMoldClass(100_000, REF.spiClasses, null, null).moldClass).toBe('Class104');
-    expect(recommendMoldClass(500_000, REF.spiClasses, null, null).moldClass).toBe('Class103');
-    expect(recommendMoldClass(1_000_000, REF.spiClasses, null, null).moldClass).toBe('Class102');
+    expect(recommendMoldClass(100_000, REF.spiClasses, null, null).moldClass).toBe(
+      'Class104',
+    );
+    expect(recommendMoldClass(500_000, REF.spiClasses, null, null).moldClass).toBe(
+      'Class103',
+    );
+    expect(recommendMoldClass(1_000_000, REF.spiClasses, null, null).moldClass).toBe(
+      'Class102',
+    );
   });
 });

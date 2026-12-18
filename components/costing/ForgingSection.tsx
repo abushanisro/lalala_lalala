@@ -3,7 +3,13 @@
 import { useState } from 'react';
 
 import { NumberField } from '@/components/costing/NumberField';
-import { FORGING_SCENARIO_KEYS, forgingOverrideCount, formatForming, parseBlows, type ForgingSummary } from '@/lib/costing/forging-view';
+import {
+  FORGING_SCENARIO_KEYS,
+  forgingOverrideCount,
+  formatForming,
+  parseBlows,
+  type ForgingSummary,
+} from '@/lib/costing/forging-view';
 import { parsePositive } from '@/lib/costing/sand-scenario';
 
 interface Props {
@@ -14,12 +20,17 @@ interface Props {
 
 const rowClass = 'flex items-center gap-2 py-0.5';
 const labelClass = 'text-xs text-muted-foreground w-24 shrink-0';
-const controlClass = 'flex-1 min-w-0 text-xs border border-border rounded px-2 py-1 bg-background focus:outline-hidden focus:ring-1 focus:ring-primary/40';
+const controlClass =
+  'flex-1 min-w-0 text-xs border border-border rounded px-2 py-1 bg-background focus:outline-hidden focus:ring-1 focus:ring-primary/40';
 
 export function ForgingSection({ forging, overrides, onChange }: Props) {
-  const number = (key: string) => (typeof overrides?.[key] === 'number' ? overrides[key] : null);
-  const text = (key: string) => (typeof overrides?.[key] === 'string' ? overrides[key] : '');
-  const set = (key: string) => (v: string | number | null) => { onChange({ [key]: v }); };
+  const number = (key: string) =>
+    typeof overrides?.[key] === 'number' ? overrides[key] : null;
+  const text = (key: string) =>
+    typeof overrides?.[key] === 'string' ? overrides[key] : '';
+  const set = (key: string) => (v: string | number | null) => {
+    onChange({ [key]: v });
+  };
   const overridden = forgingOverrideCount(overrides);
   const [open, setOpen] = useState(overridden > 0);
   const complexity = number(FORGING_SCENARIO_KEYS.complexity);
@@ -30,11 +41,19 @@ export function ForgingSection({ forging, overrides, onChange }: Props) {
         <select
           className={`${controlClass} cursor-pointer`}
           value={complexity != null ? String(complexity) : ''}
-          onChange={(e) => { set(FORGING_SCENARIO_KEYS.complexity)(e.target.value ? Number(e.target.value) : null); }}
+          onChange={(e) => {
+            set(FORGING_SCENARIO_KEYS.complexity)(
+              e.target.value ? Number(e.target.value) : null,
+            );
+          }}
           title="1 simple to 12 complex: the flash the forging carries and the pressure of its finishing blow (partComplexityBasedData)."
         >
           <option value="">{`Default (${forging?.complexity ?? 7})`}</option>
-          {Array.from({ length: 12 }, (_, i) => i + 1).map((n) => <option key={n} value={n}>{n}</option>)}
+          {Array.from({ length: 12 }, (_, i) => i + 1).map((n) => (
+            <option key={n} value={n}>
+              {n}
+            </option>
+          ))}
         </select>
       </div>
 
@@ -44,9 +63,21 @@ export function ForgingSection({ forging, overrides, onChange }: Props) {
             <span className={labelClass}>Quoted</span>
             <span className="flex-1 min-w-0 text-foreground">{forging.routeLabel}</span>
           </div>
-          <details open={open} onToggle={(e) => { setOpen(e.currentTarget.open); }}>
-            <summary className="cursor-pointer select-none text-[11px] text-muted-foreground" title="Each setting is the engine's until you set it; empty a field to give it back to the engine.">
-              Forging settings: {overridden > 0 ? `${overridden} overridden` : 'automatic'} · <span className="font-medium text-primary hover:text-primary">Override</span>
+          <details
+            open={open}
+            onToggle={(e) => {
+              setOpen(e.currentTarget.open);
+            }}
+          >
+            <summary
+              className="cursor-pointer select-none text-[11px] text-muted-foreground"
+              title="Each setting is the engine's until you set it; empty a field to give it back to the engine."
+            >
+              Forging settings:{' '}
+              {overridden > 0 ? `${overridden} overridden` : 'automatic'} ·{' '}
+              <span className="font-medium text-primary hover:text-primary">
+                Override
+              </span>
             </summary>
             <div className="space-y-1 pt-1">
               <NumberField
@@ -57,7 +88,10 @@ export function ForgingSection({ forging, overrides, onChange }: Props) {
                 onCommit={set(FORGING_SCENARIO_KEYS.barDiameterMm)}
                 title="The round bar the mults are sawn from. Empty: the thinnest bar that keeps the mult within the billet ratio range (roundBarSizes)."
               />
-              <div className={rowClass} title="The mult's length follows from the bar and the metal it carries.">
+              <div
+                className={rowClass}
+                title="The mult's length follows from the bar and the metal it carries."
+              >
                 <span className={labelClass}>Mult length</span>
                 <span className="flex-1 tabular-nums">{forging.multLengthMm} mm</span>
               </div>
@@ -66,7 +100,9 @@ export function ForgingSection({ forging, overrides, onChange }: Props) {
                 <select
                   className={`${controlClass} cursor-pointer`}
                   value={text(FORGING_SCENARIO_KEYS.heating)}
-                  onChange={(e) => { set(FORGING_SCENARIO_KEYS.heating)(e.target.value || null); }}
+                  onChange={(e) => {
+                    set(FORGING_SCENARIO_KEYS.heating)(e.target.value || null);
+                  }}
                   title="Empty: induction when the bar and mult suit a coil, else a gas furnace."
                 >
                   <option value="">{`Auto (${forging.heating === 'induction' ? 'induction' : 'gas furnace'})`}</option>
@@ -82,9 +118,14 @@ export function ForgingSection({ forging, overrides, onChange }: Props) {
                 onCommit={set(FORGING_SCENARIO_KEYS.hits)}
                 title="Strokes of the hydraulic press and blows of the hammer. Empty: the data's (baseNumberOfHits, less the stages the plant disables). A mechanical press strikes once per station."
               />
-              <div className={rowClass} title="The force (or, on a hammer, the blow energy) the forming step needs, from the settings above.">
+              <div
+                className={rowClass}
+                title="The force (or, on a hammer, the blow energy) the forming step needs, from the settings above."
+              >
                 <span className={labelClass}>Forming</span>
-                <span className="flex-1 tabular-nums">{formatForming(forging.forming)}</span>
+                <span className="flex-1 tabular-nums">
+                  {formatForming(forging.forming)}
+                </span>
               </div>
               {forging.flash && (
                 <>

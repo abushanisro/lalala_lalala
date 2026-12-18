@@ -1,36 +1,105 @@
 import { readFileSync } from 'fs';
 import { join } from 'path';
 
-import { planInspection, finalizeInspectionLine, inspectionSeedProvenance, type InspectionInput, type InspectionOperationDefaultRow, type InspectionResult } from '../../../../../../modules/bom-items/costing/shared/process/inspection-engine';
+import {
+  planInspection,
+  finalizeInspectionLine,
+  inspectionSeedProvenance,
+  type InspectionInput,
+  type InspectionOperationDefaultRow,
+  type InspectionResult,
+} from '../../../../../../modules/bom-items/costing/shared/process/inspection-engine';
 import type { MHRRateInput } from '../../../../../../modules/bom-items/costing/shared/core/cost-engine';
 import type { InspectionRuleRow } from '../../../../../../modules/bom-items/costing/shared/physics/gdt-severity';
 import type { UnsupportedOperationGap } from '../../../../../../modules/bom-items/dto/cost-breakdown.dto';
 
 function rate(value: number, overrides: Partial<MHRRateInput> = {}): MHRRateInput {
-  return { rate: value, source: 'mhr_database', machineClass: 'cmm', machineName: 'Test CMM', commodityCode: null, ...overrides };
+  return {
+    rate: value,
+    source: 'mhr_database',
+    machineClass: 'cmm',
+    machineName: 'Test CMM',
+    commodityCode: null,
+    ...overrides,
+  };
 }
 
 function computeInspectionLine(input: InspectionInput): InspectionResult {
   const plan = planInspection(input);
-  const cycleTimeSec = plan.visualPassBaseSec
-    + plan.holesToInspect * plan.holeCheckSec
-    + plan.bendsToInspect * plan.bendCheckSec
-    + plan.threadsToInspect * plan.threadGaugeSec
-    + (plan.hasThicknessCheck ? 1 : 0) * plan.thicknessCheckSec
-    + (plan.hasDimensionCheck ? 1 : 0) * plan.dimensionCheckSec;
+  const cycleTimeSec =
+    plan.visualPassBaseSec +
+    plan.holesToInspect * plan.holeCheckSec +
+    plan.bendsToInspect * plan.bendCheckSec +
+    plan.threadsToInspect * plan.threadGaugeSec +
+    (plan.hasThicknessCheck ? 1 : 0) * plan.thicknessCheckSec +
+    (plan.hasDimensionCheck ? 1 : 0) * plan.dimensionCheckSec;
   return finalizeInspectionLine(input, plan, { cycleTimeSec });
 }
 
 const OPERATION_DEFAULTS: InspectionOperationDefaultRow[] = [
-  { feature: 'visual_base', method: 'visual', cycle_time_sec: 5, sampling_default: 'sampling', equipment: null },
-  { feature: 'hole', method: 'visual', cycle_time_sec: 1.2, sampling_default: 'sampling', equipment: null },
-  { feature: 'hole', method: 'caliper', cycle_time_sec: 2.5, sampling_default: 'sampling', equipment: null },
-  { feature: 'hole', method: 'cmm', cycle_time_sec: 10, sampling_default: '100pct', equipment: null },
-  { feature: 'bend', method: 'visual', cycle_time_sec: 2, sampling_default: 'sampling', equipment: null },
-  { feature: 'thickness', method: 'visual', cycle_time_sec: 3, sampling_default: '100pct', equipment: null },
-  { feature: 'dimension', method: 'visual', cycle_time_sec: 5, sampling_default: '100pct', equipment: null },
-  { feature: 'thread', method: 'visual', cycle_time_sec: 4, sampling_default: 'sampling', equipment: null },
-  { feature: 'thread', method: 'caliper', cycle_time_sec: 4, sampling_default: 'sampling', equipment: null },
+  {
+    feature: 'visual_base',
+    method: 'visual',
+    cycle_time_sec: 5,
+    sampling_default: 'sampling',
+    equipment: null,
+  },
+  {
+    feature: 'hole',
+    method: 'visual',
+    cycle_time_sec: 1.2,
+    sampling_default: 'sampling',
+    equipment: null,
+  },
+  {
+    feature: 'hole',
+    method: 'caliper',
+    cycle_time_sec: 2.5,
+    sampling_default: 'sampling',
+    equipment: null,
+  },
+  {
+    feature: 'hole',
+    method: 'cmm',
+    cycle_time_sec: 10,
+    sampling_default: '100pct',
+    equipment: null,
+  },
+  {
+    feature: 'bend',
+    method: 'visual',
+    cycle_time_sec: 2,
+    sampling_default: 'sampling',
+    equipment: null,
+  },
+  {
+    feature: 'thickness',
+    method: 'visual',
+    cycle_time_sec: 3,
+    sampling_default: '100pct',
+    equipment: null,
+  },
+  {
+    feature: 'dimension',
+    method: 'visual',
+    cycle_time_sec: 5,
+    sampling_default: '100pct',
+    equipment: null,
+  },
+  {
+    feature: 'thread',
+    method: 'visual',
+    cycle_time_sec: 4,
+    sampling_default: 'sampling',
+    equipment: null,
+  },
+  {
+    feature: 'thread',
+    method: 'caliper',
+    cycle_time_sec: 4,
+    sampling_default: 'sampling',
+    equipment: null,
+  },
 ];
 
 function baseInput(overrides: Partial<InspectionInput> = {}): InspectionInput {
@@ -63,12 +132,16 @@ describe('computeInspectionLine — Level 1 (CAD only)', () => {
   });
 
   it('scales cycle time with real hole/bend counts under a 100pct strategy', () => {
-    const withFeatures = computeInspectionLine(baseInput({
-      holes: [{ diameterMm: 3 }, { diameterMm: 5 }, { diameterMm: 5 }],
-      bends: [{ lengthMm: 50 }, { lengthMm: 60 }],
-    }));
+    const withFeatures = computeInspectionLine(
+      baseInput({
+        holes: [{ diameterMm: 3 }, { diameterMm: 5 }, { diameterMm: 5 }],
+        bends: [{ lengthMm: 50 }, { lengthMm: 60 }],
+      }),
+    );
     const bare = computeInspectionLine(baseInput());
-    expect(withFeatures.processLines[0]!.cycleTimeMin).toBeGreaterThan(bare.processLines[0]!.cycleTimeMin);
+    expect(withFeatures.processLines[0]!.cycleTimeMin).toBeGreaterThan(
+      bare.processLines[0]!.cycleTimeMin,
+    );
     expect(withFeatures.featuresInspected.holes).toBe(3);
     expect(withFeatures.featuresInspected.bends).toBe(2);
   });
@@ -83,35 +156,57 @@ describe('computeInspectionLine — sampling strategy (not raw feature count)', 
   const manyHoles = Array.from({ length: 100 }, () => ({ diameterMm: 4 }));
 
   it('100pct inspects every candidate', () => {
-    const result = computeInspectionLine(baseInput({ holes: manyHoles, inspectionStrategy: '100pct', samplingRate: 1 }));
+    const result = computeInspectionLine(
+      baseInput({ holes: manyHoles, inspectionStrategy: '100pct', samplingRate: 1 }),
+    );
     expect(result.featuresInspected.holes).toBe(100);
   });
 
   it('sampling uses the real AQL fraction, not the raw count', () => {
-    const result = computeInspectionLine(baseInput({ holes: manyHoles, inspectionStrategy: 'sampling', samplingRate: 0.08 }));
+    const result = computeInspectionLine(
+      baseInput({ holes: manyHoles, inspectionStrategy: 'sampling', samplingRate: 0.08 }),
+    );
     expect(result.featuresInspected.holes).toBe(8);
     expect(result.featuresInspected.holes).toBeLessThan(100);
   });
 
   it('first_article inspects exactly one unit and amortizes cost across the batch', () => {
-    const fullBatch = computeInspectionLine(baseInput({ holes: manyHoles, inspectionStrategy: '100pct', batchSize: 500 }));
-    const firstArticle = computeInspectionLine(baseInput({ holes: manyHoles, inspectionStrategy: 'first_article', batchSize: 500 }));
+    const fullBatch = computeInspectionLine(
+      baseInput({ holes: manyHoles, inspectionStrategy: '100pct', batchSize: 500 }),
+    );
+    const firstArticle = computeInspectionLine(
+      baseInput({
+        holes: manyHoles,
+        inspectionStrategy: 'first_article',
+        batchSize: 500,
+      }),
+    );
     expect(firstArticle.featuresInspected.holes).toBe(100);
-    expect(firstArticle.processLines[0]!.totalCost).toBeLessThan(fullBatch.processLines[0]!.totalCost);
+    expect(firstArticle.processLines[0]!.totalCost).toBeLessThan(
+      fullBatch.processLines[0]!.totalCost,
+    );
   });
 
   it('skip produces no line at all, with a disclosed warning', () => {
-    const result = computeInspectionLine(baseInput({ holes: manyHoles, inspectionStrategy: 'skip' }));
+    const result = computeInspectionLine(
+      baseInput({ holes: manyHoles, inspectionStrategy: 'skip' }),
+    );
     expect(result.processLines).toHaveLength(0);
-    expect(result.warnings.some((w: string) => w.toLowerCase().includes('skip'))).toBe(true);
+    expect(result.warnings.some((w: string) => w.toLowerCase().includes('skip'))).toBe(
+      true,
+    );
   });
 });
 
 describe('computeInspectionLine — Level 2 (drawing intelligence)', () => {
   it('adds thread-gauge time for real drawing-extracted thread callouts', () => {
-    const withThreads = computeInspectionLine(baseInput({ threads: [{ size: 'M3', count: 2 }] }));
+    const withThreads = computeInspectionLine(
+      baseInput({ threads: [{ size: 'M3', count: 2 }] }),
+    );
     const without = computeInspectionLine(baseInput({ threads: [] }));
-    expect(withThreads.processLines[0]!.cycleTimeMin).toBeGreaterThan(without.processLines[0]!.cycleTimeMin);
+    expect(withThreads.processLines[0]!.cycleTimeMin).toBeGreaterThan(
+      without.processLines[0]!.cycleTimeMin,
+    );
     expect(withThreads.featuresInspected.threads).toBeGreaterThan(0);
   });
 
@@ -127,61 +222,97 @@ describe('computeInspectionLine — Level 2 (drawing intelligence)', () => {
 describe('computeInspectionLine — Level 3 (GD&T, dormant until real extraction exists)', () => {
   const rules: InspectionRuleRow[] = [
     {
-      gdt_symbol: 'position', tol_max_mm: 0.05, severity: 'high', inspection_method: 'cmm',
-      inspection_time_min: 8, cost_impact_percent: 15, cost_impact_range: '10-20%',
-      reason_codes: ['CMM_REQUIRED'], manufacturing_actions: [],
+      gdt_symbol: 'position',
+      tol_max_mm: 0.05,
+      severity: 'high',
+      inspection_method: 'cmm',
+      inspection_time_min: 8,
+      cost_impact_percent: 15,
+      cost_impact_range: '10-20%',
+      reason_codes: ['CMM_REQUIRED'],
+      manufacturing_actions: [],
     },
   ];
 
   it('never escalates when gdtCallouts is empty (real parser behavior today)', () => {
-    const result = computeInspectionLine(baseInput({ gdtCallouts: [], inspectionRules: rules }));
+    const result = computeInspectionLine(
+      baseInput({ gdtCallouts: [], inspectionRules: rules }),
+    );
     expect(result.inspectionMethod).toBe('visual');
   });
 
   it('escalates to cmm via resolveInspectionRule when a real GD&T callout exists', () => {
-    const result = computeInspectionLine(baseInput({
-      gdtCallouts: [{ type: 'position', toleranceMm: 0.03, datum: '', confidence: null, source: 'drawing', faceIds: [] }],
-      inspectionRules: rules,
-    }));
+    const result = computeInspectionLine(
+      baseInput({
+        gdtCallouts: [
+          {
+            type: 'position',
+            toleranceMm: 0.03,
+            datum: '',
+            confidence: null,
+            source: 'drawing',
+            faceIds: [],
+          },
+        ],
+        inspectionRules: rules,
+      }),
+    );
     expect(result.inspectionMethod).toBe('cmm');
   });
 
   it('attaches the real gdtCallouts to the emitted line, faceIds and all, for the Manufacturing Process tree', () => {
-    const callout = { type: 'flatness', toleranceMm: 0.05, datum: 'A', confidence: null, source: 'step_pmi' as const, faceIds: ['a1b2c3d4e5f6a7b8'] };
-    const result = computeInspectionLine(baseInput({ gdtCallouts: [callout], inspectionRules: rules }));
+    const callout = {
+      type: 'flatness',
+      toleranceMm: 0.05,
+      datum: 'A',
+      confidence: null,
+      source: 'step_pmi' as const,
+      faceIds: ['a1b2c3d4e5f6a7b8'],
+    };
+    const result = computeInspectionLine(
+      baseInput({ gdtCallouts: [callout], inspectionRules: rules }),
+    );
     expect(result.processLines[0]!.gdtCallouts).toEqual([callout]);
   });
 
   it('omits gdtCallouts entirely when there are none — never an empty array pretending to be real data', () => {
-    const result = computeInspectionLine(baseInput({ gdtCallouts: [], inspectionRules: rules }));
+    const result = computeInspectionLine(
+      baseInput({ gdtCallouts: [], inspectionRules: rules }),
+    );
     expect(result.processLines[0]!.gdtCallouts).toBeUndefined();
   });
 
   it('folds a tight per-hole tolerance into the same escalation (replaces the old standalone CMM block)', () => {
-    const result = computeInspectionLine(baseInput({
-      holes: [{ diameterMm: 5, toleranceMm: 0.02 }],
-    }));
+    const result = computeInspectionLine(
+      baseInput({
+        holes: [{ diameterMm: 5, toleranceMm: 0.02 }],
+      }),
+    );
     expect(result.inspectionMethod).toBe('cmm');
     expect(result.processLines).toHaveLength(1);
   });
 
   it('charges the dedicated cmmRate (not the generic bench rate) once escalated to cmm', () => {
     const dedicatedCmmRate = rate(1200, { machineName: 'Real CMM Machine' });
-    const result = computeInspectionLine(baseInput({
-      holes: [{ diameterMm: 5, toleranceMm: 0.02 }],
-      rate: rate(450, { machineName: 'Manual Inspection Bench' }),
-      cmmRate: dedicatedCmmRate,
-    }));
+    const result = computeInspectionLine(
+      baseInput({
+        holes: [{ diameterMm: 5, toleranceMm: 0.02 }],
+        rate: rate(450, { machineName: 'Manual Inspection Bench' }),
+        cmmRate: dedicatedCmmRate,
+      }),
+    );
     expect(result.inspectionMethod).toBe('cmm');
     expect(result.processLines[0]!.hourlyRate).toBe(1200);
     expect(result.processLines[0]!.machineName).toBe('Real CMM Machine');
   });
 
   it('reports a genuine gap (never the bench rate) when escalated to cmm but no dedicated cmmRate is on file', () => {
-    const result = computeInspectionLine(baseInput({
-      holes: [{ diameterMm: 5, toleranceMm: 0.02 }],
-      rate: rate(450, { machineName: 'Manual Inspection Bench' }),
-    }));
+    const result = computeInspectionLine(
+      baseInput({
+        holes: [{ diameterMm: 5, toleranceMm: 0.02 }],
+        rate: rate(450, { machineName: 'Manual Inspection Bench' }),
+      }),
+    );
     expect(result.inspectionMethod).toBe('cmm');
     expect(result.processLines[0]!.hourlyRate).toBe(0);
     expect(result.processLines[0]!.rateSource).toBe('no_db_rate');
@@ -189,9 +320,11 @@ describe('computeInspectionLine — Level 3 (GD&T, dormant until real extraction
   });
 
   it("surfaces the determined method in featureBreakdown's leading entry", () => {
-    const result = computeInspectionLine(baseInput({
-      generalTolerances: 'ISO 2768-fH',
-    }));
+    const result = computeInspectionLine(
+      baseInput({
+        generalTolerances: 'ISO 2768-fH',
+      }),
+    );
     const methodEntry = result.processLines[0]!.featureBreakdown?.[0];
     expect(methodEntry?.name).toBe('Method: caliper');
   });
@@ -206,38 +339,51 @@ describe('finalizeInspectionLine — CMM setup cost (method-aware, not a blanket
   });
 
   it('charges a real per-machine CMM setup cost, sourced from mhr_records.setup_time_hr, once escalated to cmm', () => {
-    const dedicatedCmmRate = rate(1200, { machineName: 'Real CMM Machine', setupTimeHr: 0.4 });
-    const result = computeInspectionLine(baseInput({
-      holes: [{ diameterMm: 5, toleranceMm: 0.02 }],
-      cmmRate: dedicatedCmmRate,
-      batchSize: 48,
-    }));
+    const dedicatedCmmRate = rate(1200, {
+      machineName: 'Real CMM Machine',
+      setupTimeHr: 0.4,
+    });
+    const result = computeInspectionLine(
+      baseInput({
+        holes: [{ diameterMm: 5, toleranceMm: 0.02 }],
+        cmmRate: dedicatedCmmRate,
+        batchSize: 48,
+      }),
+    );
     expect(result.inspectionMethod).toBe('cmm');
     const line = result.processLines[0]!;
     expect(line.setupTimeMin).toBe(24);
     expect(line.setupTimeSource).toBe('machine');
-    expect(line.setupCost).toBeCloseTo((24 / 60) * 1200 / 48, 5);
+    expect(line.setupCost).toBeCloseTo(((24 / 60) * 1200) / 48, 5);
     expect(line.totalCost).toBeCloseTo(line.setupCost! + line.runCost, 5);
   });
 
   it('does not cost CMM setup, and says so, when the real CMM has no setup_time_hr on file', () => {
     const dedicatedCmmRate = rate(1200, { machineName: 'Real CMM Machine' });
-    const result = computeInspectionLine(baseInput({
-      holes: [{ diameterMm: 5, toleranceMm: 0.02 }],
-      cmmRate: dedicatedCmmRate,
-      batchSize: 48,
-    }));
+    const result = computeInspectionLine(
+      baseInput({
+        holes: [{ diameterMm: 5, toleranceMm: 0.02 }],
+        cmmRate: dedicatedCmmRate,
+        batchSize: 48,
+      }),
+    );
     const line = result.processLines[0]!;
     expect(line.setupTimeMin).toBe(0);
     expect(line.setupTimeSource).toBe('none');
     expect(line.setupCost).toBe(0);
-    expect(result.warnings.some((w) => w.includes('setup not costed') && w.includes('setup_time_hr'))).toBe(true);
+    expect(
+      result.warnings.some(
+        (w) => w.includes('setup not costed') && w.includes('setup_time_hr'),
+      ),
+    ).toBe(true);
   });
 
   it('charges no CMM setup at all when escalated to cmm but no dedicated cmmRate is on file (genuine $0, not a guess)', () => {
-    const result = computeInspectionLine(baseInput({
-      holes: [{ diameterMm: 5, toleranceMm: 0.02 }],
-    }));
+    const result = computeInspectionLine(
+      baseInput({
+        holes: [{ diameterMm: 5, toleranceMm: 0.02 }],
+      }),
+    );
     const line = result.processLines[0]!;
     expect(line.rateSource).toBe('no_db_rate');
     expect(line.setupCost).toBe(0);
@@ -246,16 +392,22 @@ describe('finalizeInspectionLine — CMM setup cost (method-aware, not a blanket
 
 describe('computeInspectionLine — disclosed fallback', () => {
   it('warns when a feature+method combo has no seeded row', () => {
-    const result = computeInspectionLine(baseInput({ operationDefaults: [], holes: [{ diameterMm: 4 }] }));
-    expect(result.warnings.some((w: string) => w.includes('inspection_operation_defaults'))).toBe(true);
+    const result = computeInspectionLine(
+      baseInput({ operationDefaults: [], holes: [{ diameterMm: 4 }] }),
+    );
+    expect(
+      result.warnings.some((w: string) => w.includes('inspection_operation_defaults')),
+    ).toBe(true);
     expect(result.processLines[0]!.cycleTimeMin).toBeGreaterThan(0);
   });
 
   it('visual inspection charges the caller-resolved generic bench resource, never the dedicated cmmRate', () => {
-    const result = computeInspectionLine(baseInput({
-      rate: rate(5, { machineName: 'Manual Inspection Bench' }),
-      cmmRate: rate(1200, { machineName: 'Real CMM Machine' }),
-    }));
+    const result = computeInspectionLine(
+      baseInput({
+        rate: rate(5, { machineName: 'Manual Inspection Bench' }),
+        cmmRate: rate(1200, { machineName: 'Real CMM Machine' }),
+      }),
+    );
     expect(result.inspectionMethod).toBe('visual');
     expect(result.processLines[0]!.hourlyRate).toBe(5);
     expect(result.processLines[0]!.machineName).toBe('Manual Inspection Bench');
@@ -263,13 +415,25 @@ describe('computeInspectionLine — disclosed fallback', () => {
   });
 
   it('visual inspection reports a genuine gap when no generic inspection resource is on file for the location', () => {
-    const result = computeInspectionLine(baseInput({
-      rate: { rate: 0, source: 'no_db_rate', machineClass: 'visual', machineName: null, commodityCode: null },
-    }));
+    const result = computeInspectionLine(
+      baseInput({
+        rate: {
+          rate: 0,
+          source: 'no_db_rate',
+          machineClass: 'visual',
+          machineName: null,
+          commodityCode: null,
+        },
+      }),
+    );
     expect(result.inspectionMethod).toBe('visual');
     expect(result.processLines[0]!.hourlyRate).toBe(0);
     expect(result.processLines[0]!.rateSource).toBe('no_db_rate');
-    expect(result.warnings.some((w: string) => w.includes('visual inspection has no dedicated machine/resource rate'))).toBe(true);
+    expect(
+      result.warnings.some((w: string) =>
+        w.includes('visual inspection has no dedicated machine/resource rate'),
+      ),
+    ).toBe(true);
     expect(result.processLines[0]!.cycleTimeMin).toBeGreaterThan(0);
   });
 });
@@ -277,11 +441,15 @@ describe('computeInspectionLine — disclosed fallback', () => {
 describe('finalizeInspectionLine — Manufacturing Physics Calculator gap reporting', () => {
   it('uses the calculator-resolved cycle time and attaches calculator identity when resolved', () => {
     const plan = planInspection(baseInput({ holes: [{ diameterMm: 4 }] }));
-    const result = finalizeInspectionLine(baseInput({ holes: [{ diameterMm: 4 }] }), plan, {
-      cycleTimeSec: 30,
-      calculatorId: 'test-inspection-calculator-id',
-      calculatorVersion: 1,
-    });
+    const result = finalizeInspectionLine(
+      baseInput({ holes: [{ diameterMm: 4 }] }),
+      plan,
+      {
+        cycleTimeSec: 30,
+        calculatorId: 'test-inspection-calculator-id',
+        calculatorVersion: 1,
+      },
+    );
     expect(result.processLines[0]!.cycleTimeMin).toBeCloseTo(30 / 60, 3);
     expect(result.processLines[0]!.calculatorId).toBe('test-inspection-calculator-id');
     expect(result.processLines[0]!.physicsGap).toBeUndefined();
@@ -300,7 +468,9 @@ describe('finalizeInspectionLine — Manufacturing Physics Calculator gap report
 
     expect(result.processLines[0]!.cycleTimeMin).toBe(0);
     expect(result.processLines[0]!.physicsGap).toEqual(gap);
-    expect(result.warnings.some((w: string) => w.includes('No calculator registered'))).toBe(true);
+    expect(
+      result.warnings.some((w: string) => w.includes('No calculator registered')),
+    ).toBe(true);
   });
 
   it('produces no line at all for a skipped strategy, regardless of the resolved result', () => {
@@ -312,31 +482,72 @@ describe('finalizeInspectionLine — Manufacturing Physics Calculator gap report
 });
 
 describe('the visual check times and their sources (migration 1163)', () => {
-  const migration = readFileSync(join(__dirname, '../../../../../../../migrations/1163_inspection_check_times_sourced.sql'), 'utf8');
+  const migration = readFileSync(
+    join(
+      __dirname,
+      '../../../../../../../migrations/1163_inspection_check_times_sourced.sql',
+    ),
+    'utf8',
+  );
   const written = (feature: string): number => {
-    const m = new RegExp(`SET cycle_time_sec = ([0-9.]+)(?:(?!UPDATE).)*?WHERE feature = '${feature}' AND method = 'visual'`, 's').exec(migration);
+    const m = new RegExp(
+      `SET cycle_time_sec = ([0-9.]+)(?:(?!UPDATE).)*?WHERE feature = '${feature}' AND method = 'visual'`,
+      's',
+    ).exec(migration);
     return m ? Number(m[1]) : 5;
   };
 
   it('the fallback for a missing row is the visual time the migration writes: hole 5.76 (plug gauge), bend 3.60, thickness 15.12, dimension 5.76, thread 8.64 s', () => {
-    const plan = planInspection(baseInput({ operationDefaults: [], holes: [{ diameterMm: 4 }], bends: [{}], threads: [{ size: 'M4', count: 1 }] }));
+    const plan = planInspection(
+      baseInput({
+        operationDefaults: [],
+        holes: [{ diameterMm: 4 }],
+        bends: [{}],
+        threads: [{ size: 'M4', count: 1 }],
+      }),
+    );
     expect(plan.method).toBe('visual');
-    expect([plan.holeCheckSec, plan.bendCheckSec, plan.thicknessCheckSec, plan.dimensionCheckSec, plan.threadGaugeSec, plan.visualPassBaseSec])
-      .toEqual([5.76, 3.6, 15.12, 5.76, 8.64, 5]);
-    expect([written('hole'), written('bend'), written('thickness'), written('dimension'), written('thread'), written('visual_base')])
-      .toEqual([5.76, 3.6, 15.12, 5.76, 8.64, 5]);
+    expect([
+      plan.holeCheckSec,
+      plan.bendCheckSec,
+      plan.thicknessCheckSec,
+      plan.dimensionCheckSec,
+      plan.threadGaugeSec,
+      plan.visualPassBaseSec,
+    ]).toEqual([5.76, 3.6, 15.12, 5.76, 8.64, 5]);
+    expect([
+      written('hole'),
+      written('bend'),
+      written('thickness'),
+      written('dimension'),
+      written('thread'),
+      written('visual_base'),
+    ]).toEqual([5.76, 3.6, 15.12, 5.76, 8.64, 5]);
     const says = inspectionSeedProvenance(plan);
-    expect(says['Hole Check Time']).toMatch(/no row on file, the fallback 5\.76 s \(closest published basis: BasicMOST M16, plug gauge/);
+    expect(says['Hole Check Time']).toMatch(
+      /no row on file, the fallback 5\.76 s \(closest published basis: BasicMOST M16, plug gauge/,
+    );
     expect(says['Visual Pass Base']).toMatch(/no published source found/);
   });
 
   it('a row with a source: the trace names the row and where its time comes from', () => {
-    const rows: InspectionOperationDefaultRow[] = OPERATION_DEFAULTS.map((r) => (r.feature === 'thickness' && r.method === 'visual'
-      ? { ...r, cycle_time_sec: 15.12, source: 'BasicMOST measure M42, micrometer < 4 in, outside diameter, 420 TMU = 15.12 s' } : r));
+    const rows: InspectionOperationDefaultRow[] = OPERATION_DEFAULTS.map((r) =>
+      r.feature === 'thickness' && r.method === 'visual'
+        ? {
+            ...r,
+            cycle_time_sec: 15.12,
+            source:
+              'BasicMOST measure M42, micrometer < 4 in, outside diameter, 420 TMU = 15.12 s',
+          }
+        : r,
+    );
     const plan = planInspection(baseInput({ operationDefaults: rows }));
     expect(plan.thicknessCheckSec).toBe(15.12);
-    expect(inspectionSeedProvenance(plan)['Thickness Check Time'])
-      .toBe('inspection_operation_defaults — thickness check time for visual method: BasicMOST measure M42, micrometer < 4 in, outside diameter, 420 TMU = 15.12 s');
-    expect(inspectionSeedProvenance(plan)['Dimension Check Time']).toBe('inspection_operation_defaults — dimension check time for visual method');
+    expect(inspectionSeedProvenance(plan)['Thickness Check Time']).toBe(
+      'inspection_operation_defaults — thickness check time for visual method: BasicMOST measure M42, micrometer < 4 in, outside diameter, 420 TMU = 15.12 s',
+    );
+    expect(inspectionSeedProvenance(plan)['Dimension Check Time']).toBe(
+      'inspection_operation_defaults — dimension check time for visual method',
+    );
   });
 });

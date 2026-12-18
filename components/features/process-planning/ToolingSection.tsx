@@ -37,14 +37,23 @@ interface ToolingRowView {
   fromAppliedRoute?: boolean | null;
 }
 const row = (item: unknown): ToolingRowView => item as ToolingRowView;
-const toolName = (r: ToolingRowView): string => [r.description, r.toolingType?.replace(/_/g, ' ')].find((t) => t != null && t.trim() !== '') ?? 'Tooling';
+const toolName = (r: ToolingRowView): string =>
+  [r.description, r.toolingType?.replace(/_/g, ' ')].find(
+    (t) => t != null && t.trim() !== '',
+  ) ?? 'Tooling';
 
-export function ToolingSection({ bomItemId, bomItem, partProcessGroup = null, compact, currencySymbol = '$', conversionRate = 1 }: ToolingSectionProps) {
+export function ToolingSection({
+  bomItemId,
+  bomItem,
+  partProcessGroup = null,
+  compact,
+  currencySymbol = '$',
+  conversionRate = 1,
+}: ToolingSectionProps) {
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editTooling, setEditTooling] = useState<any | null>(null);
   const [selectedProcess, setSelectedProcess] = useState<string | null>(null);
   const [selectedSubProcess, setSelectedSubProcess] = useState<string | null>(null);
-
 
   const { data, isLoading, error } = useToolingCosts({
     bomItemId: bomItemId ?? '',
@@ -62,7 +71,9 @@ export function ToolingSection({ bomItemId, bomItem, partProcessGroup = null, co
     return (
       <div className="rounded-lg border bg-card shadow-xs mb-4 mt-4 overflow-hidden">
         <div className="border-b bg-muted/40 py-3 px-4">
-          <h6 className="m-0 text-sm font-semibold text-foreground">Tooling & Fixtures</h6>
+          <h6 className="m-0 text-sm font-semibold text-foreground">
+            Tooling & Fixtures
+          </h6>
         </div>
         <div className="bg-card p-8 text-center text-muted-foreground">
           <p className="text-sm">Please select a BOM item to manage tooling & fixtures</p>
@@ -70,7 +81,6 @@ export function ToolingSection({ bomItemId, bomItem, partProcessGroup = null, co
       </div>
     );
   }
-
 
   const handleAddTooling = (processKey?: string, subProcessKey?: string) => {
     setEditTooling(null);
@@ -129,7 +139,7 @@ export function ToolingSection({ bomItemId, bomItem, partProcessGroup = null, co
 
   const handleDeleteTooling = async (toolingId: string) => {
     if (!bomItemId) return;
-    
+
     if (confirm('Are you sure you want to delete this tooling item?')) {
       try {
         await deleteMutation.mutateAsync({ id: toolingId, bomItemId });
@@ -139,10 +149,9 @@ export function ToolingSection({ bomItemId, bomItem, partProcessGroup = null, co
     }
   };
 
-
   const computeToolCost = (item: any): number => {
-    const unit  = Number(item.unitCost || 0);
-    const qty   = Number(item.quantity || 1);
+    const unit = Number(item.unitCost || 0);
+    const qty = Number(item.quantity || 1);
     const usage = Number(item.usagePercentage || 100);
     const amort = Math.max(Number(item.amortizationParts || 1), 1);
     const computed = (unit * qty * (usage / 100)) / amort;
@@ -161,35 +170,70 @@ export function ToolingSection({ bomItemId, bomItem, partProcessGroup = null, co
       <div>
         <div className="divide-y divide-border">
           {isLoading ? (
-            <div className="px-3 py-3 text-center text-xs text-muted-foreground">Loading…</div>
+            <div className="px-3 py-3 text-center text-xs text-muted-foreground">
+              Loading…
+            </div>
           ) : tooling.length === 0 ? (
             <div className="px-3 py-3 text-center">
               <p className="text-xs text-muted-foreground">No tooling items</p>
-              <p className="text-[10px] text-muted-foreground/60 mt-0.5">Add jigs, fixtures, dies, and molds with amortization</p>
+              <p className="text-[10px] text-muted-foreground/60 mt-0.5">
+                Add jigs, fixtures, dies, and molds with amortization
+              </p>
             </div>
           ) : (
             <>
               {tooling.map((item: any) => {
-                const process = processLabel(row(item).manufacturingProcess, catalogDomains);
+                const process = processLabel(
+                  row(item).manufacturingProcess,
+                  catalogDomains,
+                );
                 return (
-                  <div key={item.id} className="flex items-center gap-2 px-3 py-2 hover:bg-muted/30 transition-colors">
+                  <div
+                    key={item.id}
+                    className="flex items-center gap-2 px-3 py-2 hover:bg-muted/30 transition-colors"
+                  >
                     <div className="flex-1 min-w-0">
-                      <p className="text-xs font-medium truncate">{toolName(row(item))}</p>
+                      <p className="text-xs font-medium truncate">
+                        {toolName(row(item))}
+                      </p>
                       <p className="text-[11px] text-muted-foreground">
                         {[
                           process,
                           catalogSourceLabel(row(item)),
-                          row(item).amortizationParts ? `spread over ${Number(row(item).amortizationParts).toLocaleString()} parts` : null,
-                          row(item).usagePercentage != null && Number(row(item).usagePercentage) !== 100 ? `${Number(row(item).usagePercentage)}% of the tool charged to this part` : null,
-                        ].filter(Boolean).join(' · ')}
+                          row(item).amortizationParts
+                            ? `spread over ${Number(row(item).amortizationParts).toLocaleString()} parts`
+                            : null,
+                          row(item).usagePercentage != null &&
+                          Number(row(item).usagePercentage) !== 100
+                            ? `${Number(row(item).usagePercentage)}% of the tool charged to this part`
+                            : null,
+                        ]
+                          .filter(Boolean)
+                          .join(' · ')}
                       </p>
                     </div>
-                    <span className="text-xs font-semibold tabular-nums shrink-0">{currencySymbol}{(computeToolCost(item) * conversionRate).toFixed(4)}</span>
+                    <span className="text-xs font-semibold tabular-nums shrink-0">
+                      {currencySymbol}
+                      {(computeToolCost(item) * conversionRate).toFixed(4)}
+                    </span>
                     <div className="flex items-center gap-0.5 shrink-0">
-                      <Button variant="ghost" size="sm" className="h-6 w-6 p-0" onClick={() => handleEditTooling(item)} title="Edit">
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        className="h-6 w-6 p-0"
+                        onClick={() => handleEditTooling(item)}
+                        title="Edit"
+                      >
                         <Edit className="h-3 w-3" />
                       </Button>
-                      <Button variant="ghost" size="sm" className="h-6 w-6 p-0 text-destructive hover:text-destructive" onClick={() => handleDeleteTooling(item.id)} title="Delete" disabled={deleteMutation.isPending}>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        className="h-6 w-6 p-0 text-destructive hover:text-destructive"
+                        onClick={() => handleDeleteTooling(item.id)}
+                        title="Delete"
+                        disabled={deleteMutation.isPending}
+                      >
                         <Trash2 className="h-3 w-3" />
                       </Button>
                     </div>
@@ -197,15 +241,30 @@ export function ToolingSection({ bomItemId, bomItem, partProcessGroup = null, co
                 );
               })}
               <div className="flex justify-between items-center px-3 py-1.5 bg-muted/20">
-                <span className="text-[11px] font-semibold text-muted-foreground">Total</span>
-                <span className="text-xs font-bold tabular-nums">{currencySymbol}{fmtCurrency(calculateTotal() * conversionRate)}</span>
+                <span className="text-[11px] font-semibold text-muted-foreground">
+                  Total
+                </span>
+                <span className="text-xs font-bold tabular-nums">
+                  {currencySymbol}
+                  {fmtCurrency(calculateTotal() * conversionRate)}
+                </span>
               </div>
             </>
           )}
         </div>
         <div className="px-3 pt-2 pb-1">
-          <Button variant="outline" size="sm" className="h-7 text-xs" onClick={() => handleAddTooling()} disabled={createMutation.isPending}>
-            {createMutation.isPending ? <Loader2 className="h-3 w-3 mr-1 animate-spin" /> : <Plus className="h-3 w-3 mr-1" />}
+          <Button
+            variant="outline"
+            size="sm"
+            className="h-7 text-xs"
+            onClick={() => handleAddTooling()}
+            disabled={createMutation.isPending}
+          >
+            {createMutation.isPending ? (
+              <Loader2 className="h-3 w-3 mr-1 animate-spin" />
+            ) : (
+              <Plus className="h-3 w-3 mr-1" />
+            )}
             Add Tooling
           </Button>
         </div>
@@ -232,7 +291,8 @@ export function ToolingSection({ bomItemId, bomItem, partProcessGroup = null, co
           </h6>
           <div className="flex items-center gap-3">
             <Badge variant="secondary" className="bg-primary/10 text-primary">
-              Total: {currencySymbol}{fmtCurrency(calculateTotal() * conversionRate)}
+              Total: {currencySymbol}
+              {fmtCurrency(calculateTotal() * conversionRate)}
             </Badge>
           </div>
         </div>
@@ -249,161 +309,177 @@ export function ToolingSection({ bomItemId, bomItem, partProcessGroup = null, co
           </div>
         ) : (
           <div className="space-y-4">
-                <div className="overflow-x-auto">
-                  <table className="w-full border-collapse">
-                    <thead>
-                      <tr className="bg-muted/40 text-muted-foreground">
-                        <th className="p-3 text-left text-xs font-semibold min-w-[150px]">
-                          Tooling
-                        </th>
-                        <th className="p-3 text-left text-xs font-semibold w-32">
-                          Process
-                        </th>
-                        <th className="p-3 text-left text-xs font-semibold w-28">
-                          Unit Cost ({currencySymbol})
-                        </th>
-                        <th className="p-3 text-left text-xs font-semibold w-28">
-                          Quantity
-                        </th>
-                        <th className="p-3 text-left text-xs font-semibold w-32">
-                          Amortization
-                        </th>
-                        <th className="p-3 text-left text-xs font-semibold w-24">
-                          Usage %
-                        </th>
-                        <th className="p-3 text-left text-xs font-semibold w-32">
-                          Total Cost ({currencySymbol})
-                        </th>
-                        <th className="p-3 text-center text-xs font-semibold w-24">
-                          Actions
-                        </th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-border">
-                      {tooling.length === 0 ? (
-                        <tr>
-                          <td colSpan={8} className="p-8 text-center text-muted-foreground">
-                            <p className="text-sm">No tooling items added yet</p>
-                            <p className="text-xs mt-1">Click "Add Tooling Item" to get started</p>
-                          </td>
-                        </tr>
-                      ) : (
-                        <>
-                          {tooling.map((item: any) => {
-                            const process = processLabel(row(item).manufacturingProcess, catalogDomains);
-                            const subProcessLabel = processLabel(row(item).subProcess, []);
-                            
-                            return (
-                              <tr key={item.id} className="hover:bg-muted/40">
-                                <td className="p-3 text-xs font-medium">
-                                  <div>
-                                    <div className="flex items-center gap-2">
-                                      <span className="font-medium">{item.toolingType?.replace('_', ' ') || 'Tooling'}</span>
-                                      {item.isCustom && !row(item).fromAppliedRoute && (
-                                        <Badge variant="secondary" className="text-xs">Custom</Badge>
-                                      )}
-                                    </div>
-                                    <p className="text-xs text-muted-foreground">{item.description}</p>
-                                    {item.specifications && (
-                                      <p className="text-xs text-muted-foreground">{item.specifications}</p>
-                                    )}
-                                  </div>
-                                </td>
-                                <td className="p-3 text-xs">
-                                  <div>
-                                    {process ? (
-                                      <div>
-                                        <div className="font-medium text-xs">{process}</div>
-                                        {subProcessLabel && (
-                                          <div className="text-xs text-muted-foreground">{subProcessLabel}</div>
-                                        )}
-                                      </div>
-                                    ) : (
-                                      <span className="text-muted-foreground">Unassigned</span>
-                                    )}
-                                  </div>
-                                </td>
-                                <td className="p-3 text-xs text-right">
-                                  {currencySymbol}{(item.unitCost * conversionRate).toFixed(2)}
-                                </td>
-                                <td className="p-3 text-xs text-right">
-                                  {item.quantity.toFixed(2)}
-                                </td>
-                                <td className="p-3 text-xs text-right">
-                                  {item.amortizationParts ? `${item.amortizationParts.toLocaleString()} pcs` : '—'}
-                                </td>
-                                <td className="p-3 text-xs text-right">
-                                  {item.usagePercentage}%
-                                </td>
-                                <td className="p-3 text-xs text-right font-semibold">
-                                  {currencySymbol}{(computeToolCost(item) * conversionRate).toFixed(2)}
-                                </td>
-                                <td className="p-3 text-center">
-                                  <div className="flex items-center justify-center gap-2">
-                                    <Button
-                                      variant="ghost"
-                                      size="sm"
-                                      className="h-7 w-7 p-0"
-                                      onClick={() => handleEditTooling(item)}
-                                      title="Edit"
-                                    >
-                                      <Edit className="h-3 w-3" />
-                                    </Button>
-                                    <Button
-                                      variant="ghost"
-                                      size="sm"
-                                      className="h-7 w-7 p-0 text-destructive hover:text-destructive"
-                                      onClick={() => handleDeleteTooling(item.id)}
-                                      title="Delete"
-                                      disabled={deleteMutation.isPending}
-                                    >
-                                      {deleteMutation.isPending ? (
-                                        <Loader2 className="h-3 w-3 animate-spin" />
-                                      ) : (
-                                        <Trash2 className="h-3 w-3" />
-                                      )}
-                                    </Button>
-                                  </div>
-                                </td>
-                              </tr>
-                            );
-                          })}
+            <div className="overflow-x-auto">
+              <table className="w-full border-collapse">
+                <thead>
+                  <tr className="bg-muted/40 text-muted-foreground">
+                    <th className="p-3 text-left text-xs font-semibold min-w-[150px]">
+                      Tooling
+                    </th>
+                    <th className="p-3 text-left text-xs font-semibold w-32">Process</th>
+                    <th className="p-3 text-left text-xs font-semibold w-28">
+                      Unit Cost ({currencySymbol})
+                    </th>
+                    <th className="p-3 text-left text-xs font-semibold w-28">Quantity</th>
+                    <th className="p-3 text-left text-xs font-semibold w-32">
+                      Amortization
+                    </th>
+                    <th className="p-3 text-left text-xs font-semibold w-24">Usage %</th>
+                    <th className="p-3 text-left text-xs font-semibold w-32">
+                      Total Cost ({currencySymbol})
+                    </th>
+                    <th className="p-3 text-center text-xs font-semibold w-24">
+                      Actions
+                    </th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border">
+                  {tooling.length === 0 ? (
+                    <tr>
+                      <td colSpan={8} className="p-8 text-center text-muted-foreground">
+                        <p className="text-sm">No tooling items added yet</p>
+                        <p className="text-xs mt-1">
+                          Click "Add Tooling Item" to get started
+                        </p>
+                      </td>
+                    </tr>
+                  ) : (
+                    <>
+                      {tooling.map((item: any) => {
+                        const process = processLabel(
+                          row(item).manufacturingProcess,
+                          catalogDomains,
+                        );
+                        const subProcessLabel = processLabel(row(item).subProcess, []);
 
-                          <tr className="bg-muted/40 font-semibold">
-                            <td colSpan={6} className="p-3 text-right text-xs">
-                              Total:
+                        return (
+                          <tr key={item.id} className="hover:bg-muted/40">
+                            <td className="p-3 text-xs font-medium">
+                              <div>
+                                <div className="flex items-center gap-2">
+                                  <span className="font-medium">
+                                    {item.toolingType?.replace('_', ' ') || 'Tooling'}
+                                  </span>
+                                  {item.isCustom && !row(item).fromAppliedRoute && (
+                                    <Badge variant="secondary" className="text-xs">
+                                      Custom
+                                    </Badge>
+                                  )}
+                                </div>
+                                <p className="text-xs text-muted-foreground">
+                                  {item.description}
+                                </p>
+                                {item.specifications && (
+                                  <p className="text-xs text-muted-foreground">
+                                    {item.specifications}
+                                  </p>
+                                )}
+                              </div>
+                            </td>
+                            <td className="p-3 text-xs">
+                              <div>
+                                {process ? (
+                                  <div>
+                                    <div className="font-medium text-xs">{process}</div>
+                                    {subProcessLabel && (
+                                      <div className="text-xs text-muted-foreground">
+                                        {subProcessLabel}
+                                      </div>
+                                    )}
+                                  </div>
+                                ) : (
+                                  <span className="text-muted-foreground">
+                                    Unassigned
+                                  </span>
+                                )}
+                              </div>
                             </td>
                             <td className="p-3 text-xs text-right">
-                              {currencySymbol}{fmtCurrency(calculateTotal() * conversionRate)}
+                              {currencySymbol}
+                              {(item.unitCost * conversionRate).toFixed(2)}
                             </td>
-                            <td className="p-3"></td>
+                            <td className="p-3 text-xs text-right">
+                              {item.quantity.toFixed(2)}
+                            </td>
+                            <td className="p-3 text-xs text-right">
+                              {item.amortizationParts
+                                ? `${item.amortizationParts.toLocaleString()} pcs`
+                                : '—'}
+                            </td>
+                            <td className="p-3 text-xs text-right">
+                              {item.usagePercentage}%
+                            </td>
+                            <td className="p-3 text-xs text-right font-semibold">
+                              {currencySymbol}
+                              {(computeToolCost(item) * conversionRate).toFixed(2)}
+                            </td>
+                            <td className="p-3 text-center">
+                              <div className="flex items-center justify-center gap-2">
+                                <Button
+                                  variant="ghost"
+                                  size="sm"
+                                  className="h-7 w-7 p-0"
+                                  onClick={() => handleEditTooling(item)}
+                                  title="Edit"
+                                >
+                                  <Edit className="h-3 w-3" />
+                                </Button>
+                                <Button
+                                  variant="ghost"
+                                  size="sm"
+                                  className="h-7 w-7 p-0 text-destructive hover:text-destructive"
+                                  onClick={() => handleDeleteTooling(item.id)}
+                                  title="Delete"
+                                  disabled={deleteMutation.isPending}
+                                >
+                                  {deleteMutation.isPending ? (
+                                    <Loader2 className="h-3 w-3 animate-spin" />
+                                  ) : (
+                                    <Trash2 className="h-3 w-3" />
+                                  )}
+                                </Button>
+                              </div>
+                            </td>
                           </tr>
-                        </>
-                      )}
-                    </tbody>
-                  </table>
-                </div>
+                        );
+                      })}
 
-                <div className="mt-4">
-                  <Button
-                    onClick={() => handleAddTooling()}
-                    variant="outline"
-                    size="sm"
-                    disabled={createMutation.isPending || updateMutation.isPending}
-                  >
-                    {createMutation.isPending || updateMutation.isPending ? (
-                      <>
-                        <Loader2 className="h-3 w-3 mr-1 animate-spin" />
-                        Saving...
-                      </>
-                    ) : (
-                      <>
-                        <Plus className="h-3 w-3 mr-1" />
-                        Add Tooling Item
-                      </>
-                    )}
-                  </Button>
-                </div>
+                      <tr className="bg-muted/40 font-semibold">
+                        <td colSpan={6} className="p-3 text-right text-xs">
+                          Total:
+                        </td>
+                        <td className="p-3 text-xs text-right">
+                          {currencySymbol}
+                          {fmtCurrency(calculateTotal() * conversionRate)}
+                        </td>
+                        <td className="p-3"></td>
+                      </tr>
+                    </>
+                  )}
+                </tbody>
+              </table>
+            </div>
+
+            <div className="mt-4">
+              <Button
+                onClick={() => handleAddTooling()}
+                variant="outline"
+                size="sm"
+                disabled={createMutation.isPending || updateMutation.isPending}
+              >
+                {createMutation.isPending || updateMutation.isPending ? (
+                  <>
+                    <Loader2 className="h-3 w-3 mr-1 animate-spin" />
+                    Saving...
+                  </>
+                ) : (
+                  <>
+                    <Plus className="h-3 w-3 mr-1" />
+                    Add Tooling Item
+                  </>
+                )}
+              </Button>
+            </div>
           </div>
         )}
       </div>

@@ -5,7 +5,10 @@ const MB = realPlasticReference().moldBase;
 
 describe('the cavity reference', () => {
   it('has the three complexity tables, the borrowed face-count thresholds and the default finish SPI B3 at 600 h/m2', () => {
-    expect(MB.cavityHoursPerSqInByComplexity.Average[0]).toEqual({ upToSqIn: 100, hoursPerSqIn: 0.18 });
+    expect(MB.cavityHoursPerSqInByComplexity.Average[0]).toEqual({
+      upToSqIn: 100,
+      hoursPerSqIn: 0.18,
+    });
     expect(MB.complexityFaceThresholds).toEqual({ simple: 500, average: 2500 });
     expect(MB.finish).toEqual({ name: 'SPI B3 - Normal Semi-Gloss', hoursPerSqM: 600 });
   });
@@ -21,8 +24,16 @@ describe('moldCavityLookup', () => {
   });
 
   it('the complexity follows the face count: up to 500 simple, up to 2,500 average, above complex', () => {
-    const c = (faces: number) => { const r = moldCavityLookup({ faceCount: faces, surfaceAreaMm2: 10_000, ref: MB }); return 'missing' in r ? null : r.complexity; };
-    expect([c(500), c(501), c(2500), c(2501)]).toEqual(['Simple', 'Average', 'Average', 'Complex']);
+    const c = (faces: number) => {
+      const r = moldCavityLookup({ faceCount: faces, surfaceAreaMm2: 10_000, ref: MB });
+      return 'missing' in r ? null : r.complexity;
+    };
+    expect([c(500), c(501), c(2500), c(2501)]).toEqual([
+      'Simple',
+      'Average',
+      'Average',
+      'Complex',
+    ]);
   });
 
   it('names a missing face count or surface area, never an assumed complexity', () => {

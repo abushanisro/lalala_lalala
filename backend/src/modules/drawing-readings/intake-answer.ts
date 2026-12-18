@@ -22,13 +22,24 @@ ${TIME_UNITS_RULE}
 export class IntakeQuestionError extends Error {}
 
 export function questionFrom(raw: unknown): string {
-  if (typeof raw !== 'string' || raw.trim() === '') throw new IntakeQuestionError('Type a question to ask.');
+  if (typeof raw !== 'string' || raw.trim() === '')
+    throw new IntakeQuestionError('Type a question to ask.');
   const question = raw.trim();
-  if (question.length > MAX_QUESTION_CHARS) throw new IntakeQuestionError(`A question can be at most ${MAX_QUESTION_CHARS} characters.`);
+  if (question.length > MAX_QUESTION_CHARS)
+    throw new IntakeQuestionError(
+      `A question can be at most ${MAX_QUESTION_CHARS} characters.`,
+    );
   return question;
 }
 
-export function answerFrom(content: readonly { type: string; text?: string }[]): string | null {
-  const text = content.flatMap(block => (block.type === 'text' && typeof block.text === 'string' ? [block.text] : [])).join('').trim();
+export function answerFrom(
+  content: readonly { type: string; text?: string }[],
+): string | null {
+  const text = content
+    .flatMap((block) =>
+      block.type === 'text' && typeof block.text === 'string' ? [block.text] : [],
+    )
+    .join('')
+    .trim();
   return text === '' ? null : text.slice(0, MAX_ANSWER_CHARS);
 }

@@ -24,19 +24,31 @@ export class ProjectResponseDto {
   @ApiProperty({ enum: ProjectStatus, example: ProjectStatus.ACTIVE })
   status: ProjectStatus;
 
-  @ApiProperty({ example: 3750000, required: false, description: 'Target price in rupees' })
+  @ApiProperty({
+    example: 3750000,
+    required: false,
+    description: 'Target price in rupees',
+  })
   targetPrice?: number;
 
   @ApiProperty({ example: 'Automotive', required: false })
   industry?: string;
 
-  @ApiProperty({ example: 50000, required: false, description: 'Estimated annual volume' })
+  @ApiProperty({
+    example: 50000,
+    required: false,
+    description: 'Estimated annual volume',
+  })
   estimatedAnnualVolume?: number;
 
-  @ApiProperty({ example: 2500.00, required: false, description: 'Target BOM cost' })
+  @ApiProperty({ example: 2500.0, required: false, description: 'Target BOM cost' })
   targetBomCost?: number;
 
-  @ApiProperty({ example: 'USD', required: false, description: 'Target BOM cost currency' })
+  @ApiProperty({
+    example: 'USD',
+    required: false,
+    description: 'Target BOM cost currency',
+  })
   targetBomCostCurrency?: string;
 
   @ApiProperty({ example: '2025-01-15T10:30:00Z' })
@@ -45,13 +57,26 @@ export class ProjectResponseDto {
   @ApiProperty({ example: '2025-01-20T14:45:00Z' })
   updatedAt: string;
 
-  @ApiProperty({ example: 2, required: false, description: 'Number of BOMs in this project' })
+  @ApiProperty({
+    example: 2,
+    required: false,
+    description: 'Number of BOMs in this project',
+  })
   bomCount?: number;
 
-  @ApiProperty({ example: 14, required: false, description: 'Total BOM line items across all BOMs' })
+  @ApiProperty({
+    example: 14,
+    required: false,
+    description: 'Total BOM line items across all BOMs',
+  })
   bomItemCount?: number;
 
-  @ApiProperty({ example: 4250.00, required: false, nullable: true, description: 'Actual cost from current BOM snapshots' })
+  @ApiProperty({
+    example: 4250.0,
+    required: false,
+    nullable: true,
+    description: 'Actual cost from current BOM snapshots',
+  })
   actualCost?: number | null;
 
   @ApiProperty({ example: 'USD', description: 'Denomination of actualCost' })
@@ -60,13 +85,25 @@ export class ProjectResponseDto {
   @ApiProperty({ required: false, description: 'Who created the project' })
   ownerId?: string;
 
-  @ApiProperty({ example: 'Asha Rao', required: false, description: "The owner's display name (their email when they have none)" })
+  @ApiProperty({
+    example: 'Asha Rao',
+    required: false,
+    description: "The owner's display name (their email when they have none)",
+  })
   ownerName?: string;
 
-  @ApiProperty({ required: false, description: 'The BOM to open for the project: the one that holds its main assembly, else the one with the most items. Absent when it has none.' })
+  @ApiProperty({
+    required: false,
+    description:
+      'The BOM to open for the project: the one that holds its main assembly, else the one with the most items. Absent when it has none.',
+  })
   mainBomId?: string;
 
-  @ApiProperty({ required: false, description: "A picture of the project: its main assembly's, else a sub-assembly's, else a part's, as the BOM page stored it (a data URL). Absent until one has been drawn." })
+  @ApiProperty({
+    required: false,
+    description:
+      "A picture of the project: its main assembly's, else a sub-assembly's, else a part's, as the BOM page stored it (a data URL). Absent until one has been drawn.",
+  })
   thumbnailUrl?: string;
 
   static fromDatabase(row: any): ProjectResponseDto {
@@ -84,7 +121,9 @@ export class ProjectResponseDto {
     dto.status = row.status;
     dto.targetPrice = row.target_price ? Number(row.target_price) : undefined;
     dto.industry = row.industry || undefined;
-    dto.estimatedAnnualVolume = row.estimated_annual_volume ? Number(row.estimated_annual_volume) : undefined;
+    dto.estimatedAnnualVolume = row.estimated_annual_volume
+      ? Number(row.estimated_annual_volume)
+      : undefined;
     dto.targetBomCost = row.target_bom_cost ? Number(row.target_bom_cost) : undefined;
     dto.targetBomCostCurrency = row.target_bom_cost_currency || undefined;
     dto.createdAt = row.created_at;

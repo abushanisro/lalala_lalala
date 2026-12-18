@@ -2,14 +2,25 @@ import type { MHRReferenceDetailDto } from './dto/mhr-response.dto';
 
 const SOURCE_KEYS = ['source', 'press_data_source'];
 
-const REGION_OF_LOCATION: Record<string, string> = { usa: 'USA', india: 'IND', china: 'CHN', mexico: 'MEX', france: 'FRA' };
+const REGION_OF_LOCATION: Record<string, string> = {
+  usa: 'USA',
+  india: 'IND',
+  china: 'CHN',
+  mexico: 'MEX',
+  france: 'FRA',
+};
 
 export function pickRegionalReferenceRow<T extends { source_region?: string | null }>(
   rows: T[],
   location: string | null | undefined,
 ): T | null {
   if (rows.length === 1) return rows[0]!;
-  const own = REGION_OF_LOCATION[String(location ?? '').trim().toLowerCase()];
+  const own =
+    REGION_OF_LOCATION[
+      String(location ?? '')
+        .trim()
+        .toLowerCase()
+    ];
   for (const region of ['USA', own]) {
     if (!region) continue;
     const hits = rows.filter((r) => r.source_region === region);

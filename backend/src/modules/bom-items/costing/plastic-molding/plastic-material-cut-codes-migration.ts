@@ -1,19 +1,38 @@
-export interface CutCodeRow { sourceName: string; cutCode: number }
+export interface CutCodeRow {
+  sourceName: string;
+  cutCode: number;
+}
 
 export function parseCsv(text: string): Array<Record<string, string>> {
   const rows: string[][] = [];
-  let field = ''; let row: string[] = []; let quoted = false;
+  let field = '';
+  let row: string[] = [];
+  let quoted = false;
   const src = text.replace(/^﻿/, '');
   for (let i = 0; i < src.length; i++) {
     const c = src[i]!;
     if (quoted) {
-      if (c === '"' && src[i + 1] === '"') { field += '"'; i++; } else if (c === '"') quoted = false; else field += c;
+      if (c === '"' && src[i + 1] === '"') {
+        field += '"';
+        i++;
+      } else if (c === '"') quoted = false;
+      else field += c;
     } else if (c === '"') quoted = true;
-    else if (c === ',') { row.push(field); field = ''; }
-    else if (c === '\n' || c === '\r') { if (c === '\r' && src[i + 1] === '\n') i++; row.push(field); field = ''; if (row.length > 1 || row[0] !== '') rows.push(row); row = []; }
-    else field += c;
+    else if (c === ',') {
+      row.push(field);
+      field = '';
+    } else if (c === '\n' || c === '\r') {
+      if (c === '\r' && src[i + 1] === '\n') i++;
+      row.push(field);
+      field = '';
+      if (row.length > 1 || row[0] !== '') rows.push(row);
+      row = [];
+    } else field += c;
   }
-  if (field !== '' || row.length > 0) { row.push(field); rows.push(row); }
+  if (field !== '' || row.length > 0) {
+    row.push(field);
+    rows.push(row);
+  }
   const [header, ...body] = rows;
   return body.map((r) => Object.fromEntries(header!.map((h, i) => [h, r[i] ?? ''])));
 }
@@ -26,7 +45,10 @@ export function cutCodeRows(csv: string): CutCodeRow[] {
     if (!name || (r['cutCode'] ?? '') === '' || !Number.isFinite(code)) continue;
     bySource.set(name.toLowerCase(), [...(bySource.get(name.toLowerCase()) ?? []), code]);
   }
-  return [...bySource.entries()].filter(([, codes]) => codes.length === 1).map(([sourceName, codes]) => ({ sourceName, cutCode: codes[0]! })).sort((a, b) => a.sourceName.localeCompare(b.sourceName));
+  return [...bySource.entries()]
+    .filter(([, codes]) => codes.length === 1)
+    .map(([sourceName, codes]) => ({ sourceName, cutCode: codes[0]! }))
+    .sort((a, b) => a.sourceName.localeCompare(b.sourceName));
 }
 
 const lit = (s: string) => `'${s.replace(/'/g, "''")}'`;

@@ -1,4 +1,8 @@
-export async function forEachPooled<T>(items: readonly T[], limit: number, fn: (item: T, index: number) => Promise<void>): Promise<void> {
+export async function forEachPooled<T>(
+  items: readonly T[],
+  limit: number,
+  fn: (item: T, index: number) => Promise<void>,
+): Promise<void> {
   let next = 0;
   let failure: { error: unknown } | null = null;
   const worker = async (): Promise<void> => {
@@ -11,7 +15,12 @@ export async function forEachPooled<T>(items: readonly T[], limit: number, fn: (
       }
     }
   };
-  await Promise.all(Array.from({ length: Math.max(1, Math.min(Math.floor(limit), items.length)) }, worker));
+  await Promise.all(
+    Array.from(
+      { length: Math.max(1, Math.min(Math.floor(limit), items.length)) },
+      worker,
+    ),
+  );
   if (failure) throw (failure as { error: unknown }).error;
 }
 

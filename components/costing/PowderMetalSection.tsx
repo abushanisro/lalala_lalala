@@ -6,10 +6,16 @@ import { parsePositive } from '@/lib/costing/sand-scenario';
 
 type PowderMetalSummary = NonNullable<CostSummaryDto['powderMetal']>;
 
-export function powderMetalUncostedReason(summary: Pick<CostSummaryDto, 'powderMetal' | 'processLines'>): string | null {
+export function powderMetalUncostedReason(
+  summary: Pick<CostSummaryDto, 'powderMetal' | 'processLines'>,
+): string | null {
   if (summary.powderMetal) return null;
   for (const l of summary.processLines) {
-    if (l.processGroup === 'Powder Metal' && l.physicsGap?.gapType === 'unsupported_operation') return l.physicsGap.reason;
+    if (
+      l.processGroup === 'Powder Metal' &&
+      l.physicsGap?.gapType === 'unsupported_operation'
+    )
+      return l.physicsGap.reason;
   }
   return null;
 }
@@ -24,7 +30,12 @@ interface Props {
 const rowClass = 'flex items-center gap-2 py-0.5';
 const labelClass = 'text-xs text-muted-foreground w-24 shrink-0';
 
-export function PowderMetalSection({ powderMetal, uncostedReason, greenDensity, onChange }: Props) {
+export function PowderMetalSection({
+  powderMetal,
+  uncostedReason,
+  greenDensity,
+  onChange,
+}: Props) {
   const pm = powderMetal;
   return (
     <div className="space-y-1 text-xs">
@@ -36,21 +47,39 @@ export function PowderMetalSection({ powderMetal, uncostedReason, greenDensity, 
         onCommit={onChange}
         title="The density the powder is compacted to (kg/m³), within the powder's minimum and maximum green density. Empty: the powder's own green density. A denser part takes more compaction pressure."
       />
-      {!pm && uncostedReason && <p className="text-amber-600 dark:text-amber-400">{uncostedReason}</p>}
+      {!pm && uncostedReason && (
+        <p className="text-amber-600 dark:text-amber-400">{uncostedReason}</p>
+      )}
       {pm && (
         <>
-          <div className={rowClass} title="The powder's compaction curve at the green density.">
+          <div
+            className={rowClass}
+            title="The powder's compaction curve at the green density."
+          >
             <span className={labelClass}>Compaction</span>
-            <span className="flex-1 tabular-nums">{pm.compactionPressureMpa} MPa · {Math.round(pm.pressForceKn).toLocaleString('en-US')} kN</span>
+            <span className="flex-1 tabular-nums">
+              {pm.compactionPressureMpa} MPa ·{' '}
+              {Math.round(pm.pressForceKn).toLocaleString('en-US')} kN
+            </span>
           </div>
-          <div className={rowClass} title="The depth of loose powder the die is filled to: the part's height times the compression ratio (green over apparent density).">
+          <div
+            className={rowClass}
+            title="The depth of loose powder the die is filled to: the part's height times the compression ratio (green over apparent density)."
+          >
             <span className={labelClass}>Powder fill</span>
-            <span className="flex-1 tabular-nums">{pm.fillHeightMm} mm (ratio {pm.compressionRatio})</span>
+            <span className="flex-1 tabular-nums">
+              {pm.fillHeightMm} mm (ratio {pm.compressionRatio})
+            </span>
           </div>
-          <div className={rowClass} title="The mesh belt of the sintering furnace chosen: its speed and the parts it carries.">
+          <div
+            className={rowClass}
+            title="The mesh belt of the sintering furnace chosen: its speed and the parts it carries."
+          >
             <span className={labelClass}>Sintering belt</span>
             <span className="flex-1 tabular-nums">
-              {pm.belt ? `${pm.belt.speedMmPerMin} mm/min · ${pm.belt.partsAcross} across · ${pm.belt.partsPerMetre} per m` : 'no furnace takes the part'}
+              {pm.belt
+                ? `${pm.belt.speedMmPerMin} mm/min · ${pm.belt.partsAcross} across · ${pm.belt.partsPerMetre} per m`
+                : 'no furnace takes the part'}
             </span>
           </div>
         </>

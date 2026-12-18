@@ -22,10 +22,7 @@ export abstract class BaseRepository<T> {
     protected readonly logger: Logger,
   ) {}
 
-  async findAll(
-    client: DbClient,
-    options: QueryOptions = {},
-  ): Promise<QueryResult<T>> {
+  async findAll(client: DbClient, options: QueryOptions = {}): Promise<QueryResult<T>> {
     const page = options.page || 1;
     const limit = Math.min(options.limit || 10, 100);
     const from = (page - 1) * limit;
@@ -49,8 +46,12 @@ export abstract class BaseRepository<T> {
       this.logQuery('findAll', { page, limit }, duration, data?.length || 0);
 
       if (error) {
-        this.logger.error(`Database error in ${this.tableName}.findAll: ${error.message}`);
-        throw new InternalServerErrorException(`Failed to fetch ${this.tableName} records`);
+        this.logger.error(
+          `Database error in ${this.tableName}.findAll: ${error.message}`,
+        );
+        throw new InternalServerErrorException(
+          `Failed to fetch ${this.tableName} records`,
+        );
       }
 
       return {
@@ -82,8 +83,12 @@ export abstract class BaseRepository<T> {
       this.logQuery('findById', { id }, duration, data ? 1 : 0);
 
       if (error) {
-        this.logger.error(`Database error in ${this.tableName}.findById: ${error.message}`);
-        throw new InternalServerErrorException(`Failed to fetch ${this.tableName} record`);
+        this.logger.error(
+          `Database error in ${this.tableName}.findById: ${error.message}`,
+        );
+        throw new InternalServerErrorException(
+          `Failed to fetch ${this.tableName} record`,
+        );
       }
 
       if (!data) {
@@ -92,7 +97,10 @@ export abstract class BaseRepository<T> {
 
       return data as T;
     } catch (error) {
-      if (error instanceof NotFoundException || error instanceof InternalServerErrorException) {
+      if (
+        error instanceof NotFoundException ||
+        error instanceof InternalServerErrorException
+      ) {
         throw error;
       }
       this.logger.error(`Unexpected error in ${this.tableName}.findById`, error);
@@ -124,7 +132,9 @@ export abstract class BaseRepository<T> {
 
       if (error) {
         this.logger.error(`Database error in ${this.tableName}.create: ${error.message}`);
-        throw new InternalServerErrorException(`Failed to create ${this.tableName} record`);
+        throw new InternalServerErrorException(
+          `Failed to create ${this.tableName} record`,
+        );
       }
 
       return created as T;
@@ -137,11 +147,7 @@ export abstract class BaseRepository<T> {
     }
   }
 
-  async update(
-    client: DbClient,
-    id: string,
-    data: Partial<T>,
-  ): Promise<T> {
+  async update(client: DbClient, id: string, data: Partial<T>): Promise<T> {
     const startTime = Date.now();
 
     try {
@@ -159,12 +165,17 @@ export abstract class BaseRepository<T> {
 
       if (error) {
         this.logger.error(`Database error in ${this.tableName}.update: ${error.message}`);
-        throw new InternalServerErrorException(`Failed to update ${this.tableName} record`);
+        throw new InternalServerErrorException(
+          `Failed to update ${this.tableName} record`,
+        );
       }
 
       return updated as T;
     } catch (error) {
-      if (error instanceof NotFoundException || error instanceof InternalServerErrorException) {
+      if (
+        error instanceof NotFoundException ||
+        error instanceof InternalServerErrorException
+      ) {
         throw error;
       }
       this.logger.error(`Unexpected error in ${this.tableName}.update`, error);
@@ -178,20 +189,22 @@ export abstract class BaseRepository<T> {
     try {
       await this.findById(client, id);
 
-      const { error } = await client
-        .from(this.tableName)
-        .delete()
-        .eq('id', id);
+      const { error } = await client.from(this.tableName).delete().eq('id', id);
 
       const duration = Date.now() - startTime;
       this.logQuery('delete', { id }, duration, 1);
 
       if (error) {
         this.logger.error(`Database error in ${this.tableName}.delete: ${error.message}`);
-        throw new InternalServerErrorException(`Failed to delete ${this.tableName} record`);
+        throw new InternalServerErrorException(
+          `Failed to delete ${this.tableName} record`,
+        );
       }
     } catch (error) {
-      if (error instanceof NotFoundException || error instanceof InternalServerErrorException) {
+      if (
+        error instanceof NotFoundException ||
+        error instanceof InternalServerErrorException
+      ) {
         throw error;
       }
       this.logger.error(`Unexpected error in ${this.tableName}.delete`, error);
@@ -199,7 +212,12 @@ export abstract class BaseRepository<T> {
     }
   }
 
-  private logQuery(operation: string, params: any, duration: number, rowCount: number): void {
+  private logQuery(
+    operation: string,
+    params: any,
+    duration: number,
+    rowCount: number,
+  ): void {
     this.logger.log(
       `${this.tableName}.${operation} - Duration: ${duration}ms, Rows: ${rowCount}, Params: ${JSON.stringify(params)}`,
     );

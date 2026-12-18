@@ -1,9 +1,26 @@
-import { DEFAULT_YIELD_PCT, resolveYieldPct } from '../../shared/core/default-rates.constants';
+import {
+  DEFAULT_YIELD_PCT,
+  resolveYieldPct,
+} from '../../shared/core/default-rates.constants';
 import type { MHRRateInput } from '../../shared/core/cost-engine';
-import type { ProcessLineCost, PhysicsGap, ConfidenceLevel } from '../../../dto/cost-breakdown.dto';
-import type { CuttingProcessContext, CuttingProcessResult } from '../../shared/core/manufacturing-process.types';
-import { noRateFallback, eMithranTerms, resolveSetupMinutes } from '../../shared/core/engine-kernel';
-import { BaseCuttingEngine, buildCuttingProcessLine } from '../../shared/core/engine-orchestrator';
+import type {
+  ProcessLineCost,
+  PhysicsGap,
+  ConfidenceLevel,
+} from '../../../dto/cost-breakdown.dto';
+import type {
+  CuttingProcessContext,
+  CuttingProcessResult,
+} from '../../shared/core/manufacturing-process.types';
+import {
+  noRateFallback,
+  eMithranTerms,
+  resolveSetupMinutes,
+} from '../../shared/core/engine-kernel';
+import {
+  BaseCuttingEngine,
+  buildCuttingProcessLine,
+} from '../../shared/core/engine-orchestrator';
 
 export interface LaserCuttingInput {
   cutLengthMm: number;
@@ -42,22 +59,29 @@ export function computeLaserCuttingCost(input: LaserCuttingInput): LaserCuttingR
   }
 
   let totalLaserSec: number;
-  if (typeof input.cuttingSecFromCalculator === 'number' && Number.isFinite(input.cuttingSecFromCalculator)) {
+  if (
+    typeof input.cuttingSecFromCalculator === 'number' &&
+    Number.isFinite(input.cuttingSecFromCalculator)
+  ) {
     totalLaserSec = input.cuttingSecFromCalculator;
   } else if (input.physicsGap) {
     const gap = input.physicsGap;
-    warnings.push(gap.gapType === 'missing_lookup'
-      ? `Laser cutting cycle time unavailable — ${gap.requiredAction}`
-      : `Laser cutting cycle time unavailable — ${gap.reason}`);
+    warnings.push(
+      gap.gapType === 'missing_lookup'
+        ? `Laser cutting cycle time unavailable — ${gap.requiredAction}`
+        : `Laser cutting cycle time unavailable — ${gap.reason}`,
+    );
     totalLaserSec = 0;
   } else {
-    warnings.push('Laser cutting cycle time unavailable — no calculator result and no reported gap (unexpected; check resolvePhysicsQuantity).');
+    warnings.push(
+      'Laser cutting cycle time unavailable — no calculator result and no reported gap (unexpected; check resolvePhysicsQuantity).',
+    );
     totalLaserSec = 0;
   }
   const cuttingMin = totalLaserSec / 60;
-  const rate = input.laserRate ?? noRateFallback("fiber_laser");
+  const rate = input.laserRate ?? noRateFallback('fiber_laser');
   const setup = resolveSetupMinutes({
-    process: "Laser Cutting",
+    process: 'Laser Cutting',
     machineSetupTimeHr: rate.setupTimeHr,
     operationSetupMin: input.setupMin,
     machineName: rate.machineName,
@@ -84,7 +108,7 @@ export function computeLaserCuttingCost(input: LaserCuttingInput): LaserCuttingR
   return {
     processLines: [
       buildCuttingProcessLine({
-        process: "Laser Cutting",
+        process: 'Laser Cutting',
         processIdentity: input.processIdentity,
         setupTimeMin: setup.setupMin,
         setupTimeSource: setup.source,
@@ -96,7 +120,9 @@ export function computeLaserCuttingCost(input: LaserCuttingInput): LaserCuttingR
         extra: {
           labourRate: rate.labourRate ?? null,
           ...(input.calculatorId ? { calculatorId: input.calculatorId } : {}),
-          ...(input.calculatorVersion != null ? { calculatorVersion: input.calculatorVersion } : {}),
+          ...(input.calculatorVersion != null
+            ? { calculatorVersion: input.calculatorVersion }
+            : {}),
           ...(input.physicsGap ? { physicsGap: input.physicsGap } : {}),
           ...(input.confidence ? { confidence: input.confidence } : {}),
         },
@@ -205,4 +231,3 @@ export class ThreeDLaserCuttingEngine extends BaseCuttingEngine {
     return { ...result, abrasiveCost: 0 };
   }
 }
-

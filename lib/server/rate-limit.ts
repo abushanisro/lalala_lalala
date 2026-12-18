@@ -16,7 +16,8 @@ export function checkRateLimit(
     windows.set(key, { count: 1, resetAt: now + windowMs });
     return { allowed: true, retryAfterSec: 0 };
   }
-  if (w.count >= limit) return { allowed: false, retryAfterSec: Math.ceil((w.resetAt - now) / 1000) };
+  if (w.count >= limit)
+    return { allowed: false, retryAfterSec: Math.ceil((w.resetAt - now) / 1000) };
   w.count += 1;
   return { allowed: true, retryAfterSec: 0 };
 }

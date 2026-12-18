@@ -3,7 +3,13 @@
 import React, { Component } from 'react';
 
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from '@/components/ui/card';
 import { AlertTriangle, RefreshCw } from '@/components/ui/icons';
 
 import type { ErrorInfo, ReactNode } from 'react';
@@ -55,7 +61,8 @@ export class ErrorBoundary extends Component<Props, State> {
                 <CardTitle className="text-destructive">Something went wrong</CardTitle>
               </div>
               <CardDescription>
-                An unexpected error occurred. You can try refreshing the component or reloading the page.
+                An unexpected error occurred. You can try refreshing the component or
+                reloading the page.
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
@@ -88,15 +95,18 @@ export class ErrorBoundary extends Component<Props, State> {
 export const withErrorBoundary = <P extends object>(
   Component: React.ComponentType<P>,
   fallbackComponent?: ReactNode,
-  onError?: (error: Error, errorInfo: ErrorInfo) => void
+  onError?: (error: Error, errorInfo: ErrorInfo) => void,
 ) => {
   const WrappedComponent = (props: P) => (
-    <ErrorBoundary fallback={fallbackComponent} {...(onError !== undefined ? { onError } : {})}>
+    <ErrorBoundary
+      fallback={fallbackComponent}
+      {...(onError !== undefined ? { onError } : {})}
+    >
       <Component {...props} />
     </ErrorBoundary>
   );
 
   WrappedComponent.displayName = `withErrorBoundary(${Component.displayName || Component.name})`;
-  
+
   return WrappedComponent;
 };

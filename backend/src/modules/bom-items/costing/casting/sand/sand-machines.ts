@@ -19,24 +19,41 @@ export interface SandMachine {
   location: string | null;
 }
 
-const num = (v: unknown): number | null => (v == null || v === '' || !Number.isFinite(Number(v)) ? null : Number(v));
-const specFlag = (v: unknown): boolean => v === true || v === 1 || ['true', '1'].includes(String(v ?? '').trim().toLowerCase());
+const num = (v: unknown): number | null =>
+  v == null || v === '' || !Number.isFinite(Number(v)) ? null : Number(v);
+const specFlag = (v: unknown): boolean =>
+  v === true ||
+  v === 1 ||
+  ['true', '1'].includes(
+    String(v ?? '')
+      .trim()
+      .toLowerCase(),
+  );
 
 export function sandMachineFromRow(
   row: Record<string, any>,
-  engineRate: (row: Record<string, any>) => { ratePerHr: number; assumedDefaults: string[] } | null,
+  engineRate: (
+    row: Record<string, any>,
+  ) => { ratePerHr: number; assumedDefaults: string[] } | null,
   typedColumns: readonly string[] = [],
 ): SandMachine {
   const stored = num(row.mhr_usd_per_hour);
   const engine = stored != null && stored > 0 ? null : engineRate(row);
   const derived = engine?.ratePerHr ?? null;
-  const typed = Object.fromEntries(typedColumns.flatMap((c) => (num(row[c]) == null ? [] : [[c, num(row[c])]])));
+  const typed = Object.fromEntries(
+    typedColumns.flatMap((c) => (num(row[c]) == null ? [] : [[c, num(row[c])]])),
+  );
   const specs = { ...((row.specs ?? {}) as Record<string, unknown>), ...typed };
   return {
     id: String(row.id),
     name: String(row.machine_name),
     machineClass: String(row.machine_class),
-    machineRatePerHr: stored != null && stored > 0 ? stored : derived != null && derived > 0 ? derived : null,
+    machineRatePerHr:
+      stored != null && stored > 0
+        ? stored
+        : derived != null && derived > 0
+          ? derived
+          : null,
     rateSource: stored != null && stored > 0 ? 'stored' : 'engine',
     assumedDefaults: engine?.assumedDefaults ?? [],
     labourRatePerHr: num(row.usd_labor_rate_per_hr),
@@ -51,8 +68,13 @@ export function sandMachineFromRow(
 }
 
 export const asFinishingMachine = (m: SandMachine): FinishingMachine => ({
-  id: m.id, name: m.name, machineRatePerHr: m.machineRatePerHr, labourRatePerHr: m.labourRatePerHr,
-  operators: m.operators, setupTimeHr: m.setupTimeHr, specs: { ...m.specs },
+  id: m.id,
+  name: m.name,
+  machineRatePerHr: m.machineRatePerHr,
+  labourRatePerHr: m.labourRatePerHr,
+  operators: m.operators,
+  setupTimeHr: m.setupTimeHr,
+  specs: { ...m.specs },
 });
 
 export function machineText(m: SandMachine, key: string): string | null {

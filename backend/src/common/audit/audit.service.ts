@@ -19,8 +19,12 @@ export class AuditService {
       .getPrivilegedClient('audit: write an audit event through record_audit_event')
       .rpc('record_audit_event', row);
     if (error) {
-      this.logger.error(`audit write failed for ${row.p_action} on ${row.p_target_type ?? '-'}/${row.p_target_id ?? '-'}: ${error.message}`);
-      throw new ServiceUnavailableException('The action could not be recorded in the audit trail.');
+      this.logger.error(
+        `audit write failed for ${row.p_action} on ${row.p_target_type ?? '-'}/${row.p_target_id ?? '-'}: ${error.message}`,
+      );
+      throw new ServiceUnavailableException(
+        'The action could not be recorded in the audit trail.',
+      );
     }
   }
 
@@ -28,19 +32,34 @@ export class AuditService {
     try {
       await this.record(event);
     } catch (error) {
-      if (!(error instanceof ServiceUnavailableException)) this.logger.warn(`audit event ${event.action} not recorded: ${error instanceof Error ? error.message : String(error)}`);
+      if (!(error instanceof ServiceUnavailableException))
+        this.logger.warn(
+          `audit event ${event.action} not recorded: ${error instanceof Error ? error.message : String(error)}`,
+        );
     }
   }
 
-  async recordDenied(reason: string, actorKey: string, event: Omit<AuditEventInput, 'action' | 'outcome'>): Promise<void> {
+  async recordDenied(
+    reason: string,
+    actorKey: string,
+    event: Omit<AuditEventInput, 'action' | 'outcome'>,
+  ): Promise<void> {
     const key = `${actorKey}:${reason}:${event.organizationId ?? '-'}`;
     if (this.recentDenials.has(key) || this.denialsInFlight.has(key)) return;
     this.denialsInFlight.add(key);
     try {
-      await this.record({ ...event, action: 'auth.forbidden', outcome: 'denied', meta: { ...event.meta, reason } });
+      await this.record({
+        ...event,
+        action: 'auth.forbidden',
+        outcome: 'denied',
+        meta: { ...event.meta, reason },
+      });
       this.recentDenials.mark(key);
     } catch (error) {
-      if (!(error instanceof ServiceUnavailableException)) this.logger.warn(`audit denial ${reason} not recorded: ${error instanceof Error ? error.message : String(error)}`);
+      if (!(error instanceof ServiceUnavailableException))
+        this.logger.warn(
+          `audit denial ${reason} not recorded: ${error instanceof Error ? error.message : String(error)}`,
+        );
     } finally {
       this.denialsInFlight.delete(key);
     }
@@ -58,22 +77,54 @@ export class AuditService {
     return result;
   }
 
-  async purged(dataset: string, run: () => Promise<{ deleted: number }>): Promise<{ deleted: number }> {
+  async purged(
+    dataset: string,
+    run: () => Promise<{ deleted: number }>,
+  ): Promise<{ deleted: number }> {
     const organizations = await this.administeredOrganizations();
     let result: { deleted: number };
     try {
       result = await run();
     } catch (error) {
-      await this.recordPurge(organizations, { action: 'reference_data.purged', targetType: dataset, outcome: 'error', meta: { dataset } }, false);
+      await this.recordPurge(
+        organizations,
+        {
+          action: 'reference_data.purged',
+          targetType: dataset,
+          outcome: 'error',
+          meta: { dataset },
+        },
+        false,
+      );
       throw error;
     }
-    await this.recordPurge(organizations, { action: 'reference_data.purged', targetType: dataset, outcome: 'ok', meta: { dataset, deleted: result.deleted } }, true);
+    await this.recordPurge(
+      organizations,
+      {
+        action: 'reference_data.purged',
+        targetType: dataset,
+        outcome: 'ok',
+        meta: { dataset, deleted: result.deleted },
+      },
+      true,
+    );
     return result;
   }
 
-  private async recordPurge(organizations: string[], event: AuditEventInput, awaited: boolean): Promise<void> {
-    const write = awaited ? (e: AuditEventInput) => this.record(e) : (e: AuditEventInput) => this.recordBestEffort(e);
-    if (event.organizationId || currentRequestAuth()?.organizationId || organizations.length === 0) return write(event);
+  private async recordPurge(
+    organizations: string[],
+    event: AuditEventInput,
+    awaited: boolean,
+  ): Promise<void> {
+    const write = awaited
+      ? (e: AuditEventInput) => this.record(e)
+      : (e: AuditEventInput) => this.recordBestEffort(e);
+    if (
+      event.organizationId ||
+      currentRequestAuth()?.organizationId ||
+      organizations.length === 0
+    )
+      return write(event);
     for (const organizationId of organizations) await write({ ...event, organizationId });
   }
 
@@ -89,7 +140,13 @@ export class AuditService {
       .eq('status', 'active')
       .in('role', ['admin', 'owner']);
     if (error) return [];
-    return [...new Set(((data ?? []) as Array<{ organization_id: string | null }>).flatMap((m) => (m.organization_id ? [m.organization_id] : [])))];
+    return [
+      ...new Set(
+        ((data ?? []) as Array<{ organization_id: string | null }>).flatMap((m) =>
+          m.organization_id ? [m.organization_id] : [],
+        ),
+      ),
+    ];
   }
 
   async auditedRowChange<T>(
@@ -112,15 +169,23 @@ export class AuditService {
     );
   }
 
-  async describe(table: 'bom_items' | 'boms', id: string): Promise<{ organizationId?: string; name?: string }> {
+  async describe(
+    table: 'bom_items' | 'boms',
+    id: string,
+  ): Promise<{ organizationId?: string; name?: string }> {
     const { data, error } = await this.database
-      .getPrivilegedClient('audit: find the organization and name of the row being changed')
+      .getPrivilegedClient(
+        'audit: find the organization and name of the row being changed',
+      )
       .from(table)
       .select('organization_id, name')
       .eq('id', id)
       .maybeSingle();
     if (error || !data) return {};
     const row = data as { organization_id?: string | null; name?: string | null };
-    return { ...(row.organization_id ? { organizationId: row.organization_id } : {}), ...(row.name ? { name: row.name } : {}) };
+    return {
+      ...(row.organization_id ? { organizationId: row.organization_id } : {}),
+      ...(row.name ? { name: row.name } : {}),
+    };
   }
 }

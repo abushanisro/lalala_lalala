@@ -47,7 +47,7 @@ export class RequestAuthGuard implements CanActivate {
     if (!id) {
       throw new UnauthorizedException(
         'No authenticated user, and the development auth bypass has no identity to act as. ' +
-        'Set ADMIN_FALLBACK_EMAIL to an existing account, or send a valid bearer token.',
+          'Set ADMIN_FALLBACK_EMAIL to an existing account, or send a valid bearer token.',
       );
     }
     return { id, email: this.adminUserEmail, role: 'admin' };
@@ -65,7 +65,10 @@ export class RequestAuthGuard implements CanActivate {
 
     const request = context.switchToHttp().getRequest();
     const authHeader: unknown = request.headers.authorization;
-    const token = typeof authHeader === 'string' && authHeader.startsWith('Bearer ') ? authHeader.substring(7) : null;
+    const token =
+      typeof authHeader === 'string' && authHeader.startsWith('Bearer ')
+        ? authHeader.substring(7)
+        : null;
 
     if (!token) {
       if (!this.bypassAllowed) {
@@ -73,23 +76,34 @@ export class RequestAuthGuard implements CanActivate {
       }
       const user = await this.getAdminFallbackUser();
       request.user = user;
-      request.accessToken = this.databaseService.mintDbUserToken(user.id, { email: user.email });
+      request.accessToken = this.databaseService.mintDbUserToken(user.id, {
+        email: user.email,
+      });
       return true;
     }
 
     const retryAfter = this.refused.retryAfterSeconds(token);
     if (retryAfter > 0) {
-      context.switchToHttp().getResponse<{ setHeader(name: string, value: string): void }>().setHeader('Retry-After', String(retryAfter));
-      throw new HttpException('This sign-in was refused too many times. Try again in a minute.', HttpStatus.TOO_MANY_REQUESTS);
+      context
+        .switchToHttp()
+        .getResponse<{ setHeader(name: string, value: string): void }>()
+        .setHeader('Retry-After', String(retryAfter));
+      throw new HttpException(
+        'This sign-in was refused too many times. Try again in a minute.',
+        HttpStatus.TOO_MANY_REQUESTS,
+      );
     }
     const who = await this.identity.authenticate(token).catch((error: unknown) => {
-      if (error instanceof UnauthorizedException || error instanceof ForbiddenException) this.refused.record(token);
+      if (error instanceof UnauthorizedException || error instanceof ForbiddenException)
+        this.refused.record(token);
       throw error;
     });
-    await this.sessionActivity.assertActive(who.sessionId, who.user.id).catch((error: unknown) => {
-      if (error instanceof UnauthorizedException) this.refused.record(token);
-      throw error;
-    });
+    await this.sessionActivity
+      .assertActive(who.sessionId, who.user.id)
+      .catch((error: unknown) => {
+        if (error instanceof UnauthorizedException) this.refused.record(token);
+        throw error;
+      });
     request.user = who.user;
     request.accessToken = who.dbToken;
     request.sessionId = who.sessionId;

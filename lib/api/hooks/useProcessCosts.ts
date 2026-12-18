@@ -136,11 +136,11 @@ export function useCreateProcessCost() {
     onSuccess: () => {
       queryClient.invalidateQueries({
         queryKey: ['process-costs'],
-        exact: false
+        exact: false,
       });
       queryClient.invalidateQueries({
         queryKey: ['bom-item-costs'],
-        exact: false
+        exact: false,
       });
       toast.success('Process cost added successfully');
     },
@@ -148,9 +148,11 @@ export function useCreateProcessCost() {
       const status = error?.statusCode || error?.status || error?.response?.status;
       if (status === 400) {
         const msg = error?.message;
-        toast.error(msg && msg !== `Request failed with status 400`
-          ? msg
-          : 'Please check all process cost details are filled out correctly.');
+        toast.error(
+          msg && msg !== `Request failed with status 400`
+            ? msg
+            : 'Please check all process cost details are filled out correctly.',
+        );
       } else if (status === 404) {
         toast.error('The selected BOM item or process no longer exists.');
       } else if (status === 409) {
@@ -160,7 +162,10 @@ export function useCreateProcessCost() {
       } else if (status === 422) {
         toast.error('Please ensure all rates and quantities are valid numbers.');
       } else {
-        toast.error(error?.message || 'Unable to add process cost. Please try again or contact support.');
+        toast.error(
+          error?.message ||
+            'Unable to add process cost. Please try again or contact support.',
+        );
       }
     },
   });
@@ -169,7 +174,11 @@ export function useCreateProcessCost() {
 export function useUpdateProcessCost() {
   const queryClient = useQueryClient();
 
-  return useMutation<ProcessCostRecord, Error, { id: string; data: Partial<CreateProcessCostDto> }>({
+  return useMutation<
+    ProcessCostRecord,
+    Error,
+    { id: string; data: Partial<CreateProcessCostDto> }
+  >({
     mutationFn: async ({ id, data }) => {
       const result = await apiClient.put<ProcessCostRecord>(`/process-costs/${id}`, data);
       return result;
@@ -177,11 +186,11 @@ export function useUpdateProcessCost() {
     onSuccess: () => {
       queryClient.invalidateQueries({
         queryKey: ['process-costs'],
-        exact: false
+        exact: false,
       });
       queryClient.invalidateQueries({
         queryKey: ['bom-item-costs'],
-        exact: false
+        exact: false,
       });
       toast.success('Process cost updated successfully');
     },
@@ -189,19 +198,27 @@ export function useUpdateProcessCost() {
       const status = error?.statusCode || error?.status || error?.response?.status;
       if (status === 400) {
         const msg = error?.message;
-        toast.error(msg && msg !== `Request failed with status 400`
-          ? msg
-          : 'Please check that all process cost information is valid.');
+        toast.error(
+          msg && msg !== `Request failed with status 400`
+            ? msg
+            : 'Please check that all process cost information is valid.',
+        );
       } else if (status === 404) {
-        toast.error('This process cost record no longer exists. It may have been deleted.');
+        toast.error(
+          'This process cost record no longer exists. It may have been deleted.',
+        );
       } else if (status === 409) {
-        toast.error('Another user is editing this process cost. Please refresh and try again.');
+        toast.error(
+          'Another user is editing this process cost. Please refresh and try again.',
+        );
       } else if (status === 403) {
         toast.error('You do not have permission to edit this process cost.');
       } else if (status === 422) {
         toast.error('Please ensure all rates and quantities are valid numbers.');
       } else {
-        toast.error('Unable to update process cost. Please try again or contact support.');
+        toast.error(
+          'Unable to update process cost. Please try again or contact support.',
+        );
       }
     },
   });
@@ -218,11 +235,11 @@ export function useDeleteProcessCost() {
     onSuccess: () => {
       queryClient.invalidateQueries({
         queryKey: ['process-costs'],
-        exact: false
+        exact: false,
       });
       queryClient.invalidateQueries({
         queryKey: ['bom-item-costs'],
-        exact: false
+        exact: false,
       });
       toast.success('Process cost deleted successfully');
     },
@@ -231,35 +248,53 @@ export function useDeleteProcessCost() {
       if (status === 404) {
         toast.error('This process cost record has already been deleted.');
       } else if (status === 409) {
-        toast.error('Cannot delete process cost because it is being used in calculations.');
+        toast.error(
+          'Cannot delete process cost because it is being used in calculations.',
+        );
       } else if (status === 403) {
         toast.error('You do not have permission to delete this process cost.');
       } else {
-        toast.error('Unable to delete process cost. Please try again or contact support.');
+        toast.error(
+          'Unable to delete process cost. Please try again or contact support.',
+        );
       }
     },
   });
 }
 
-export function useProcessCosts(options: {
-  bomItemId?: string;
-  bomItemIds?: string[];
-  processId?: string;
-  search?: string;
-  isActive?: boolean;
-  page?: number;
-  limit?: number;
-  enabled?: boolean;
-} = {}) {
-  const { bomItemId, bomItemIds, processId, search, isActive = true, page = 1, limit = 100, enabled = true } = options;
+export function useProcessCosts(
+  options: {
+    bomItemId?: string;
+    bomItemIds?: string[];
+    processId?: string;
+    search?: string;
+    isActive?: boolean;
+    page?: number;
+    limit?: number;
+    enabled?: boolean;
+  } = {},
+) {
+  const {
+    bomItemId,
+    bomItemIds,
+    processId,
+    search,
+    isActive = true,
+    page = 1,
+    limit = 100,
+    enabled = true,
+  } = options;
 
   return useQuery({
-    queryKey: ['process-costs', { bomItemId, bomItemIds, processId, search, isActive, page, limit }],
+    queryKey: [
+      'process-costs',
+      { bomItemId, bomItemIds, processId, search, isActive, page, limit },
+    ],
     queryFn: async () => {
       const params = new URLSearchParams();
       if (bomItemId) params.append('bomItemId', bomItemId);
       if (bomItemIds && bomItemIds.length > 0) {
-        bomItemIds.forEach(id => params.append('bomItemId', id));
+        bomItemIds.forEach((id) => params.append('bomItemId', id));
       }
       if (processId) params.append('processId', processId);
       if (search) params.append('search', search);
@@ -268,7 +303,7 @@ export function useProcessCosts(options: {
       params.append('limit', String(limit));
 
       const data = await apiClient.get<ProcessCostListResponse>(
-        `/process-costs?${params.toString()}`
+        `/process-costs?${params.toString()}`,
       );
       return data;
     },

@@ -1,4 +1,10 @@
-import { BadRequestException, Injectable, InternalServerErrorException, NotFoundException, ForbiddenException } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  InternalServerErrorException,
+  NotFoundException,
+  ForbiddenException,
+} from '@nestjs/common';
 import { DatabaseService } from '../../../common/database/database.service';
 import { Logger } from '../../../common/logger/logger.service';
 import { RawMaterialsService } from '../raw-materials.service';
@@ -20,10 +26,21 @@ export class RawMaterialEditorService {
       this.rawMaterials.getProperties(id, accessToken),
       this.stockPrices.listForMaterial(id, accessToken),
     ]);
-    return { material, properties, stockPrices, stockForms: this.stockPrices.stockForms() };
+    return {
+      material,
+      properties,
+      stockPrices,
+      stockForms: this.stockPrices.stockForms(),
+    };
   }
 
-  async save(id: string, dto: SaveRawMaterialEditorDto, userId: string, accessToken: string, organizationId: string | undefined) {
+  async save(
+    id: string,
+    dto: SaveRawMaterialEditorDto,
+    userId: string,
+    accessToken: string,
+    organizationId: string | undefined,
+  ) {
     await this.rawMaterials.findOne(id, userId, accessToken);
 
     const { data: owner, error: ownerError } = await this.database
@@ -32,21 +49,30 @@ export class RawMaterialEditorService {
       .select('organization_id')
       .eq('id', id)
       .single();
-    if (ownerError || !owner) throw new NotFoundException(`Raw material with ID ${id} not found`);
+    if (ownerError || !owner)
+      throw new NotFoundException(`Raw material with ID ${id} not found`);
     assertCanEditMaterial(owner.organization_id, organizationId);
 
-    const changedPrices = changedStockPrices(await this.stockPrices.listForMaterial(id, accessToken), dto.stockPrices);
+    const changedPrices = changedStockPrices(
+      await this.stockPrices.listForMaterial(id, accessToken),
+      dto.stockPrices,
+    );
     if (changedPrices.length > 0) {
       throw new ForbiddenException(
         `Stock prices are shared across organizations and cannot be changed here (${changedPrices.join(', ')}).`,
       );
     }
 
-    const known = new Set((await this.rawMaterials.getProperties(id, accessToken)).map((p) => p.propertyKey));
+    const known = new Set(
+      (await this.rawMaterials.getProperties(id, accessToken)).map((p) => p.propertyKey),
+    );
     const unknown = dto.properties.map((p) => p.propertyKey).filter((k) => !known.has(k));
-    if (unknown.length > 0) throw new BadRequestException(`Material has no property: ${unknown.join(', ')}`);
+    if (unknown.length > 0)
+      throw new BadRequestException(`Material has no property: ${unknown.join(', ')}`);
 
-    const db = this.database.getPrivilegedClient('raw-material-editor: transactional save after organization ownership check');
+    const db = this.database.getPrivilegedClient(
+      'raw-material-editor: transactional save after organization ownership check',
+    );
     const { error } = await db.rpc('save_raw_material_editor', {
       p_material_id: id,
       p_core: dto.core,
@@ -65,9 +91,14 @@ export class RawMaterialEditorService {
   }
 }
 
-export function assertCanEditMaterial(materialOrganizationId: string | null, callerOrganizationId: string | undefined): void {
+export function assertCanEditMaterial(
+  materialOrganizationId: string | null,
+  callerOrganizationId: string | undefined,
+): void {
   if (materialOrganizationId === null || materialOrganizationId === undefined) {
-    throw new ForbiddenException('Shared catalog materials cannot be edited. Create your own material from it instead.');
+    throw new ForbiddenException(
+      'Shared catalog materials cannot be edited. Create your own material from it instead.',
+    );
   }
   if (!callerOrganizationId || materialOrganizationId !== callerOrganizationId) {
     throw new ForbiddenException('This material belongs to another organization.');
@@ -78,11 +109,16 @@ export function changedStockPrices(
   current: readonly { stockForm: string; location: string; pricePerKg: number }[],
   submitted: readonly { stockForm: string; location: string; pricePerKg: number }[],
 ): string[] {
-  const stored = new Map(current.map((c) => [`${c.stockForm}|${c.location}`, c.pricePerKg]));
+  const stored = new Map(
+    current.map((c) => [`${c.stockForm}|${c.location}`, c.pricePerKg]),
+  );
   return submitted
     .filter((p) => {
       const was = stored.get(`${p.stockForm}|${p.location}`);
-      return was === undefined || Math.abs(was - p.pricePerKg) > 1e-9 * Math.max(1, Math.abs(was));
+      return (
+        was === undefined ||
+        Math.abs(was - p.pricePerKg) > 1e-9 * Math.max(1, Math.abs(was))
+      );
     })
     .map((p) => `${p.stockForm} @ ${p.location}`);
 }

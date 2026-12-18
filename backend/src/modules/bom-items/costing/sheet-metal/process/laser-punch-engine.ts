@@ -1,9 +1,19 @@
 import { resolveYieldPct } from '../../shared/core/default-rates.constants';
 import type { MHRRateInput } from '../../shared/core/cost-engine';
 import type { ProcessLineCost } from '../../../dto/cost-breakdown.dto';
-import type { CuttingProcessContext, CuttingProcessResult } from '../../shared/core/manufacturing-process.types';
-import { noRateFallback, eMithranTerms, resolveSetupMinutes } from '../../shared/core/engine-kernel';
-import { BaseCuttingEngine, buildCuttingProcessLine } from '../../shared/core/engine-orchestrator';
+import type {
+  CuttingProcessContext,
+  CuttingProcessResult,
+} from '../../shared/core/manufacturing-process.types';
+import {
+  noRateFallback,
+  eMithranTerms,
+  resolveSetupMinutes,
+} from '../../shared/core/engine-kernel';
+import {
+  BaseCuttingEngine,
+  buildCuttingProcessLine,
+} from '../../shared/core/engine-orchestrator';
 
 interface LaserPunchInput {
   pierceCount: number;
@@ -35,29 +45,34 @@ interface LaserPunchResult {
 
 export function computeLaserPunchCost(input: LaserPunchInput): LaserPunchResult {
   const warnings: string[] = [];
-  const rate = input.laserPunchRate ?? noRateFallback("laser_punch");
+  const rate = input.laserPunchRate ?? noRateFallback('laser_punch');
 
-  const hasRealParams = input.punchRateCyclesPerMin != null && input.nibbleMmPerMin != null && input.toolChangeSec != null;
+  const hasRealParams =
+    input.punchRateCyclesPerMin != null &&
+    input.nibbleMmPerMin != null &&
+    input.toolChangeSec != null;
   if (!hasRealParams && (input.pierceCount > 0 || input.cutLengthMm > 0)) {
     warnings.push(
-      `Laser Punch: no real punch/nibble-rate data on file for ${rate.machineName ?? "the selected machine"} (sm_reference_data 'laserPunchMachine:*') — punch/nibble time is $0 until real data is added for it, not an estimate`,
+      `Laser Punch: no real punch/nibble-rate data on file for ${rate.machineName ?? 'the selected machine'} (sm_reference_data 'laserPunchMachine:*') — punch/nibble time is $0 until real data is added for it, not an estimate`,
     );
   }
 
-  const punchingSec = hasRealParams && input.pierceCount > 0
-    ? (input.pierceCount / input.punchRateCyclesPerMin!) * 60
-    : 0;
+  const punchingSec =
+    hasRealParams && input.pierceCount > 0
+      ? (input.pierceCount / input.punchRateCyclesPerMin!) * 60
+      : 0;
   const toolChangeSec = hasRealParams
     ? (input.holeCount * input.toolChangeSec!) / Math.max(input.batchSize, 1)
     : 0;
-  const nibblingSec = hasRealParams && input.cutLengthMm > 0
-    ? (input.cutLengthMm / input.nibbleMmPerMin!) * 60
-    : 0;
+  const nibblingSec =
+    hasRealParams && input.cutLengthMm > 0
+      ? (input.cutLengthMm / input.nibbleMmPerMin!) * 60
+      : 0;
 
   const cuttingMin = (punchingSec + toolChangeSec + nibblingSec) / 60;
 
   const setup = resolveSetupMinutes({
-    process: "Laser Punch",
+    process: 'Laser Punch',
     machineSetupTimeHr: rate.setupTimeHr,
     operationSetupMin: input.setupMin,
     machineName: rate.machineName,
@@ -83,7 +98,7 @@ export function computeLaserPunchCost(input: LaserPunchInput): LaserPunchResult 
 
   const processLines: ProcessLineCost[] = [
     buildCuttingProcessLine({
-      process: "Laser Punch",
+      process: 'Laser Punch',
       processIdentity: input.processIdentity,
       setupTimeMin: setup.setupMin,
       setupTimeSource: setup.source,
@@ -121,11 +136,13 @@ export class LaserPunchEngine extends BaseCuttingEngine {
       netMatCost: context.netMatCost,
       netWeightKg: context.netWeightKg,
       scrapPricePerKg: context.scrapPricePerKg,
-      ...(context.laserPunchParams?.dataFound ? {
-        punchRateCyclesPerMin: context.laserPunchParams.punchRateCyclesPerMin,
-        nibbleMmPerMin: context.laserPunchParams.nibbleMmPerMin,
-        toolChangeSec: context.laserPunchParams.toolChangeSec,
-      } : {}),
+      ...(context.laserPunchParams?.dataFound
+        ? {
+            punchRateCyclesPerMin: context.laserPunchParams.punchRateCyclesPerMin,
+            nibbleMmPerMin: context.laserPunchParams.nibbleMmPerMin,
+            toolChangeSec: context.laserPunchParams.toolChangeSec,
+          }
+        : {}),
     });
   }
 }

@@ -1,6 +1,12 @@
 import { writeFileSync } from 'fs';
 import { join } from 'path';
-import { buildSandCastingCalculatorsMigrationSql, buildSandGatingVelocityMigrationSql, buildSandHotBoxPhysicsMigrationSql, buildSandRefractoryMigrationSql, buildSandRiserFeedEfficiencyMigrationSql } from '../src/modules/bom-items/costing/casting/sand/calculators/sand-casting-calculators-migration';
+import {
+  buildSandCastingCalculatorsMigrationSql,
+  buildSandGatingVelocityMigrationSql,
+  buildSandHotBoxPhysicsMigrationSql,
+  buildSandRefractoryMigrationSql,
+  buildSandRiserFeedEfficiencyMigrationSql,
+} from '../src/modules/bom-items/costing/casting/sand/calculators/sand-casting-calculators-migration';
 
 const OUT = join(__dirname, '../migrations/956_sand_casting_calculators.sql');
 writeFileSync(OUT, buildSandCastingCalculatorsMigrationSql());

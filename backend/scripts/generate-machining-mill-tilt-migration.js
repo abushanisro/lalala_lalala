@@ -15,13 +15,19 @@ for (const r of readCsv(join(MEMORY, SOURCE)).rows) {
   const name = String(r.name).trim();
   const stated = r['limits.maxTiltAngleDeg'];
   const tilt = Number(String(stated ?? '').trim());
-  if (!Number.isFinite(tilt) || tilt <= 0 || tilt > 180) throw new Error(`${SOURCE} ${name}: not a tilt angle "${stated}"`);
+  if (!Number.isFinite(tilt) || tilt <= 0 || tilt > 180)
+    throw new Error(`${SOURCE} ${name}: not a tilt angle "${stated}"`);
   const key = `${machineClass}\u0000${name}`;
   if (machines.has(key)) throw new Error(`${machineClass} ${name} listed twice`);
   machines.set(key, { machineClass, name, tilt });
 }
-const rows = [...machines.values()].sort((a, b) => a.machineClass.localeCompare(b.machineClass) || a.name.localeCompare(b.name));
-const classList = [...new Set(rows.map((m) => m.machineClass))].sort().map((c) => `'${c}'`).join(', ');
+const rows = [...machines.values()].sort(
+  (a, b) => a.machineClass.localeCompare(b.machineClass) || a.name.localeCompare(b.name),
+);
+const classList = [...new Set(rows.map((m) => m.machineClass))]
+  .sort()
+  .map((c) => `'${c}'`)
+  .join(', ');
 
 const sql = `-- ============================================================================
 -- Migration 1265: the 5 axis mills' tilt limit

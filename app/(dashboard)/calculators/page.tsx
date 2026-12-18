@@ -7,11 +7,29 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { EmptyState } from '@/components/ui/empty-state';
-import { Plus, Search, Trash2, Edit2, X, Check, ArrowLeft, Download, Sigma } from '@/components/ui/icons';
+import {
+  Plus,
+  Search,
+  Trash2,
+  Edit2,
+  X,
+  Check,
+  ArrowLeft,
+  Download,
+  Sigma,
+} from '@/components/ui/icons';
 import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
-import { useCalculators, useCreateCalculator, useDeleteCalculator, useUpdateCalculator } from '@/lib/api/hooks';
-import { calculatorProcessGroups, processGroupTabs } from '@/lib/calculators/process-group-tabs';
+import {
+  useCalculators,
+  useCreateCalculator,
+  useDeleteCalculator,
+  useUpdateCalculator,
+} from '@/lib/api/hooks';
+import {
+  calculatorProcessGroups,
+  processGroupTabs,
+} from '@/lib/calculators/process-group-tabs';
 
 export default function CalculatorsPage() {
   const router = useRouter();
@@ -77,7 +95,11 @@ export default function CalculatorsPage() {
     }
   };
 
-  const handleDeleteCalculator = async (id: string, name: string, e: React.MouseEvent) => {
+  const handleDeleteCalculator = async (
+    id: string,
+    name: string,
+    e: React.MouseEvent,
+  ) => {
     e.stopPropagation();
     if (window.confirm(`Delete "${name}"?`)) {
       try {
@@ -110,7 +132,10 @@ export default function CalculatorsPage() {
   };
 
   const allCalculators = useMemo(() => data?.calculators ?? [], [data]);
-  const groupsById = useMemo(() => calculatorProcessGroups(allCalculators), [allCalculators]);
+  const groupsById = useMemo(
+    () => calculatorProcessGroups(allCalculators),
+    [allCalculators],
+  );
   const groupTabs = useMemo(() => processGroupTabs(groupsById), [groupsById]);
 
   const handleDownloadJson = () => {
@@ -119,7 +144,9 @@ export default function CalculatorsPage() {
       totalCalculators: allCalculators.length,
       calculators: allCalculators,
     };
-    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+    const blob = new Blob([JSON.stringify(payload, null, 2)], {
+      type: 'application/json',
+    });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
@@ -130,7 +157,11 @@ export default function CalculatorsPage() {
 
   const filteredCalculators = allCalculators.filter((calc) => {
     if (activeGroup && !groupsById.get(calc.id)?.includes(activeGroup)) return false;
-    if (!processFilters.processGroup && !processFilters.processRoute && !processFilters.operation) {
+    if (
+      !processFilters.processGroup &&
+      !processFilters.processRoute &&
+      !processFilters.operation
+    ) {
       return true;
     }
     const nameDesc = `${calc.name} ${calc.description ?? ''}`.toLowerCase();
@@ -148,7 +179,8 @@ export default function CalculatorsPage() {
 
   const groupedCalculators: Record<string, typeof filteredCalculators> = {};
   for (const calc of filteredCalculators) {
-    for (const group of activeGroup ? [activeGroup] : groupsById.get(calc.id) ?? []) (groupedCalculators[group] ??= []).push(calc);
+    for (const group of activeGroup ? [activeGroup] : (groupsById.get(calc.id) ?? []))
+      (groupedCalculators[group] ??= []).push(calc);
   }
   const groupOrder = groupTabs.map((t) => t.group).filter((g) => groupedCalculators[g]);
 
@@ -183,7 +215,8 @@ export default function CalculatorsPage() {
               )}
             </h1>
             <p className="text-sm text-muted-foreground mt-1">
-              {calculators.length} {calculators.length === 1 ? 'calculator' : 'calculators'}
+              {calculators.length}{' '}
+              {calculators.length === 1 ? 'calculator' : 'calculators'}
               {processFilters.processGroup && (
                 <span className="ml-2">
                   for {processFilters.processGroup}
@@ -223,13 +256,18 @@ export default function CalculatorsPage() {
             size="sm"
           >
             <Plus className="h-4 w-4 mr-2" />
-            {processFilters.operation ? `New ${processFilters.operation} Calculator` : 'New'}
+            {processFilters.operation
+              ? `New ${processFilters.operation} Calculator`
+              : 'New'}
           </Button>
         </div>
       </div>
 
       <div className="flex gap-1 flex-wrap border-b border-border pb-2">
-        {[{ group: '', label: 'All', count: allCalculators.length }, ...groupTabs.map((t) => ({ ...t, label: t.group }))].map((tab) => (
+        {[
+          { group: '', label: 'All', count: allCalculators.length },
+          ...groupTabs.map((t) => ({ ...t, label: t.group })),
+        ].map((tab) => (
           <button
             key={tab.group || 'all'}
             onClick={() => setActiveGroup(tab.group)}
@@ -276,11 +314,7 @@ export default function CalculatorsPage() {
           description={searchQuery ? 'Try adjusting your search query' : undefined}
         >
           {!searchQuery && (
-            <Button
-              onClick={handleCreateCalculator}
-              variant="outline"
-              size="sm"
-            >
+            <Button onClick={handleCreateCalculator} variant="outline" size="sm">
               <Plus className="h-4 w-4 mr-2" />
               Create Calculator
             </Button>
@@ -288,177 +322,194 @@ export default function CalculatorsPage() {
         </EmptyState>
       ) : (
         <div className="space-y-8">
-          {groupOrder.map((groupName) => [groupName, groupedCalculators[groupName] ?? []] as const).map(([groupName, groupCalcs]) => (
-            <div key={groupName} className="space-y-4">
-              <div className="flex items-center gap-2">
-                <h2 className="text-lg font-semibold text-foreground">{groupName}</h2>
-                <Badge variant="secondary" className="text-xs">
-                  {groupCalcs.length} {groupCalcs.length === 1 ? 'calculator' : 'calculators'}
-                </Badge>
-              </div>
+          {groupOrder
+            .map((groupName) => [groupName, groupedCalculators[groupName] ?? []] as const)
+            .map(([groupName, groupCalcs]) => (
+              <div key={groupName} className="space-y-4">
+                <div className="flex items-center gap-2">
+                  <h2 className="text-lg font-semibold text-foreground">{groupName}</h2>
+                  <Badge variant="secondary" className="text-xs">
+                    {groupCalcs.length}{' '}
+                    {groupCalcs.length === 1 ? 'calculator' : 'calculators'}
+                  </Badge>
+                </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                {groupCalcs.map((calc) => {
-                  const isEditing = editingId === calc.id;
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                  {groupCalcs.map((calc) => {
+                    const isEditing = editingId === calc.id;
 
-                  return (
-                    <Card
-                      key={calc.id}
-                      className="border hover:shadow-md transition-shadow cursor-pointer flex flex-col"
-                      onClick={() => router.push(`/calculators/builder/${calc.id}`)}
-                    >
-                      <CardContent className="p-4 flex flex-col h-full">
-                        <div className="space-y-3 flex-1">
-                          <div className="flex items-start justify-between gap-2">
-                            <div className="flex-1 min-w-0">
-                              {isEditing ? (
-                                <div className="space-y-2">
-                                  <Input
-                                    value={editForm.name}
-                                    onChange={(e) =>
-                                      setEditForm({ ...editForm, name: e.target.value })
-                                    }
-                                    className="h-8 text-sm font-semibold"
-                                    placeholder="Calculator name"
-                                    onClick={(e) => e.stopPropagation()}
-                                  />
-                                </div>
-                              ) : (
-                                <h3 className="font-semibold text-base truncate">{calc.name}</h3>
-                              )}
-                            </div>
-                            <div className="flex gap-1 shrink-0">
-                              {isEditing ? (
-                                <>
+                    return (
+                      <Card
+                        key={calc.id}
+                        className="border hover:shadow-md transition-shadow cursor-pointer flex flex-col"
+                        onClick={() => router.push(`/calculators/builder/${calc.id}`)}
+                      >
+                        <CardContent className="p-4 flex flex-col h-full">
+                          <div className="space-y-3 flex-1">
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="flex-1 min-w-0">
+                                {isEditing ? (
+                                  <div className="space-y-2">
+                                    <Input
+                                      value={editForm.name}
+                                      onChange={(e) =>
+                                        setEditForm({ ...editForm, name: e.target.value })
+                                      }
+                                      className="h-8 text-sm font-semibold"
+                                      placeholder="Calculator name"
+                                      onClick={(e) => e.stopPropagation()}
+                                    />
+                                  </div>
+                                ) : (
+                                  <h3 className="font-semibold text-base truncate">
+                                    {calc.name}
+                                  </h3>
+                                )}
+                              </div>
+                              <div className="flex gap-1 shrink-0">
+                                {isEditing ? (
+                                  <>
+                                    <Button
+                                      size="sm"
+                                      variant="ghost"
+                                      className="h-7 w-7 p-0"
+                                      onClick={handleCancelEdit}
+                                    >
+                                      <X className="h-3.5 w-3.5" />
+                                    </Button>
+                                    <Button
+                                      size="sm"
+                                      variant="default"
+                                      className="h-7 px-2 text-xs"
+                                      onClick={(e) => handleSaveEdit(calc.id, e)}
+                                    >
+                                      <Check className="h-3 w-3 mr-1" />
+                                      Save
+                                    </Button>
+                                  </>
+                                ) : (
                                   <Button
                                     size="sm"
                                     variant="ghost"
-                                    className="h-7 w-7 p-0"
-                                    onClick={handleCancelEdit}
+                                    className="h-7 w-7 p-0 hover:bg-destructive/10 hover:text-destructive"
+                                    onClick={(e) =>
+                                      handleDeleteCalculator(calc.id, calc.name, e)
+                                    }
+                                    title="Delete"
                                   >
-                                    <X className="h-3.5 w-3.5" />
+                                    <Trash2 className="h-3.5 w-3.5" />
                                   </Button>
-                                  <Button
-                                    size="sm"
-                                    variant="default"
-                                    className="h-7 px-2 text-xs"
-                                    onClick={(e) => handleSaveEdit(calc.id, e)}
-                                  >
-                                    <Check className="h-3 w-3 mr-1" />
-                                    Save
-                                  </Button>
-                                </>
-                              ) : (
-                                <Button
-                                  size="sm"
-                                  variant="ghost"
-                                  className="h-7 w-7 p-0 hover:bg-destructive/10 hover:text-destructive"
-                                  onClick={(e) => handleDeleteCalculator(calc.id, calc.name, e)}
-                                  title="Delete"
-                                >
-                                  <Trash2 className="h-3.5 w-3.5" />
-                                </Button>
-                              )}
-                            </div>
-                          </div>
-
-                          <div className="flex items-center gap-2 flex-wrap">
-                            {calc.calcCategory && (
-                              <Badge variant="outline" className="text-xs capitalize">
-                                {calc.calcCategory}
-                              </Badge>
-                            )}
-                            {calc.isTemplate && (
-                              <Badge
-                                variant="outline"
-                                className="text-xs bg-amber-400/10 text-amber-400 border-amber-400/20"
-                              >
-                                Template
-                              </Badge>
-                            )}
-                            {calc.fields && calc.fields.length > 0 && (
-                              <Badge variant="secondary" className="text-xs">
-                                {calc.fields.length} Field{calc.fields.length !== 1 ? 's' : ''}
-                              </Badge>
-                            )}
-                          </div>
-
-                          {calc.fields && calc.fields.length > 0 && (
-                            <div className="border-t border-border pt-3 space-y-2 flex-1 overflow-hidden">
-                              <h4 className="text-xs font-semibold text-muted-foreground uppercase">
-                                Fields
-                              </h4>
-                              <div className="space-y-2 max-h-64 overflow-y-auto pr-1">
-                                {calc.fields.slice(0, 12).map((field: any, idx: number) => (
-                                  <div key={field.id ?? idx} className="space-y-1">
-                                    <div className="flex items-start gap-2">
-                                      <div className="w-1.5 h-1.5 rounded-full bg-primary/40 shrink-0 mt-1.5" />
-                                      <div className="flex-1 min-w-0">
-                                        <div className="flex items-center gap-2 flex-wrap">
-                                          <span className="font-semibold text-sm">
-                                            {field.displayLabel || field.fieldName}
-                                          </span>
-                                          {field.unit && (
-                                            <span className="text-xs text-muted-foreground">
-                                              ({field.unit})
-                                            </span>
-                                          )}
-                                        </div>
-                                        {field.fieldType === 'calculated' && field.defaultValue && (
-                                          <code className="text-xs bg-muted px-2 py-1 rounded text-primary block mt-1 break-all">
-                                            {field.defaultValue}
-                                          </code>
-                                        )}
-                                        {field.fieldType === 'database_lookup' && field.dataSource && (
-                                          <div className="text-xs text-muted-foreground mt-0.5">
-                                            <span className="font-medium">Source:</span>{' '}
-                                            {field.dataSource.replace('_', ' ')}
-                                            {field.sourceField && (
-                                              <span> → {field.sourceField}</span>
-                                            )}
-                                          </div>
-                                        )}
-                                        {field.fieldType === 'number' && field.defaultValue && (
-                                          <div className="text-xs text-muted-foreground mt-0.5">
-                                            <span className="font-medium">Default:</span>{' '}
-                                            {field.defaultValue}
-                                          </div>
-                                        )}
-                                      </div>
-                                    </div>
-                                  </div>
-                                ))}
-                                {calc.fields.length > 12 && (
-                                  <div className="text-xs text-muted-foreground italic pl-4">
-                                    +{calc.fields.length - 12} more fields...
-                                  </div>
                                 )}
                               </div>
                             </div>
-                          )}
 
-                          <div className="border-t border-border pt-3 mt-auto">
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              className="w-full text-sm"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                router.push(`/calculators/builder/${calc.id}`);
-                              }}
-                            >
-                              <Edit2 className="h-3.5 w-3.5 mr-2" />
-                              Edit Calculator
-                            </Button>
+                            <div className="flex items-center gap-2 flex-wrap">
+                              {calc.calcCategory && (
+                                <Badge variant="outline" className="text-xs capitalize">
+                                  {calc.calcCategory}
+                                </Badge>
+                              )}
+                              {calc.isTemplate && (
+                                <Badge
+                                  variant="outline"
+                                  className="text-xs bg-amber-400/10 text-amber-400 border-amber-400/20"
+                                >
+                                  Template
+                                </Badge>
+                              )}
+                              {calc.fields && calc.fields.length > 0 && (
+                                <Badge variant="secondary" className="text-xs">
+                                  {calc.fields.length} Field
+                                  {calc.fields.length !== 1 ? 's' : ''}
+                                </Badge>
+                              )}
+                            </div>
+
+                            {calc.fields && calc.fields.length > 0 && (
+                              <div className="border-t border-border pt-3 space-y-2 flex-1 overflow-hidden">
+                                <h4 className="text-xs font-semibold text-muted-foreground uppercase">
+                                  Fields
+                                </h4>
+                                <div className="space-y-2 max-h-64 overflow-y-auto pr-1">
+                                  {calc.fields
+                                    .slice(0, 12)
+                                    .map((field: any, idx: number) => (
+                                      <div key={field.id ?? idx} className="space-y-1">
+                                        <div className="flex items-start gap-2">
+                                          <div className="w-1.5 h-1.5 rounded-full bg-primary/40 shrink-0 mt-1.5" />
+                                          <div className="flex-1 min-w-0">
+                                            <div className="flex items-center gap-2 flex-wrap">
+                                              <span className="font-semibold text-sm">
+                                                {field.displayLabel || field.fieldName}
+                                              </span>
+                                              {field.unit && (
+                                                <span className="text-xs text-muted-foreground">
+                                                  ({field.unit})
+                                                </span>
+                                              )}
+                                            </div>
+                                            {field.fieldType === 'calculated' &&
+                                              field.defaultValue && (
+                                                <code className="text-xs bg-muted px-2 py-1 rounded text-primary block mt-1 break-all">
+                                                  {field.defaultValue}
+                                                </code>
+                                              )}
+                                            {field.fieldType === 'database_lookup' &&
+                                              field.dataSource && (
+                                                <div className="text-xs text-muted-foreground mt-0.5">
+                                                  <span className="font-medium">
+                                                    Source:
+                                                  </span>{' '}
+                                                  {field.dataSource.replace('_', ' ')}
+                                                  {field.sourceField && (
+                                                    <span> → {field.sourceField}</span>
+                                                  )}
+                                                </div>
+                                              )}
+                                            {field.fieldType === 'number' &&
+                                              field.defaultValue && (
+                                                <div className="text-xs text-muted-foreground mt-0.5">
+                                                  <span className="font-medium">
+                                                    Default:
+                                                  </span>{' '}
+                                                  {field.defaultValue}
+                                                </div>
+                                              )}
+                                          </div>
+                                        </div>
+                                      </div>
+                                    ))}
+                                  {calc.fields.length > 12 && (
+                                    <div className="text-xs text-muted-foreground italic pl-4">
+                                      +{calc.fields.length - 12} more fields...
+                                    </div>
+                                  )}
+                                </div>
+                              </div>
+                            )}
+
+                            <div className="border-t border-border pt-3 mt-auto">
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                className="w-full text-sm"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  router.push(`/calculators/builder/${calc.id}`);
+                                }}
+                              >
+                                <Edit2 className="h-3.5 w-3.5 mr-2" />
+                                Edit Calculator
+                              </Button>
+                            </div>
                           </div>
-                        </div>
-                      </CardContent>
-                    </Card>
-                  );
-                })}
+                        </CardContent>
+                      </Card>
+                    );
+                  })}
+                </div>
               </div>
-            </div>
-          ))}
+            ))}
         </div>
       )}
     </div>

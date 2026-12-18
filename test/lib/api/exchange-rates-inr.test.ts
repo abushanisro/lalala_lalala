@@ -17,7 +17,10 @@ const row = (currency: string, rate: number) => ({
 
 describe('inrRatesFromUsdTable', () => {
   it('gives INR per USD from the USD-quoted table, as the old direct read did', () => {
-    expect(inrRatesFromUsdTable([row('INR', 83.5), row('EUR', 0.92)])).toEqual({ INR: 1, USD: 83.5 });
+    expect(inrRatesFromUsdTable([row('INR', 83.5), row('EUR', 0.92)])).toEqual({
+      INR: 1,
+      USD: 83.5,
+    });
   });
 
   it('does not derive other currencies, which would change saved material costs (owner decision pending)', () => {

@@ -1,7 +1,14 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 
-import { DrawingReadingsService, type DrawingSizesResult } from './drawing-readings.service';
-import { geometryStateOf, modelAgainstDrawing, type PartGeometry } from './geometry-state';
+import {
+  DrawingReadingsService,
+  type DrawingSizesResult,
+} from './drawing-readings.service';
+import {
+  geometryStateOf,
+  modelAgainstDrawing,
+  type PartGeometry,
+} from './geometry-state';
 import { BOMItemsService } from '../bom-items/bom-items.service';
 import { FeatureToleranceService } from '../bom-items/services/feature-tolerance.service';
 import { FileStorageService } from '../bom-items/services/file-storage.service';
@@ -20,27 +27,50 @@ export class PartDrawingReadService {
     private readonly reanalysis: BomItemReanalysisService,
   ) {}
 
-  async geometryOf(id: string, caller: Pick<AiCaller, 'userId' | 'accessToken'>): Promise<PartGeometry> {
+  async geometryOf(
+    id: string,
+    caller: Pick<AiCaller, 'userId' | 'accessToken'>,
+  ): Promise<PartGeometry> {
     const part = await this.items.findOne(id, caller.userId, caller.accessToken);
     const state = geometryStateOf(part);
-    if (state.state !== 'native' || !part.file2dPath) return { ...state, modelAgainstDrawing: null };
+    if (state.state !== 'native' || !part.file2dPath)
+      return { ...state, modelAgainstDrawing: null };
     const reading = await this.tolerances.drawingReadingView(id, caller.accessToken);
     return { ...state, modelAgainstDrawing: modelAgainstDrawing(part, reading?.shape) };
   }
 
   async readAndMeasure(id: string, caller: AiCaller): Promise<BOMItemResponseDto> {
     const { buffer, name } = await this.drawingOf(id, caller);
-    const { reading, sheets } = await this.readings.read({ buffer, originalname: name }, caller);
+    const { reading, sheets } = await this.readings.read(
+      { buffer, originalname: name },
+      caller,
+    );
     await this.tolerances.keepDrawingReading(id, reading, caller.accessToken);
-    await this.tolerances.keepMachiningReading(id, await this.readings.readMachining({ buffer }, caller, reading, sheets), caller.accessToken);
+    await this.tolerances.keepMachiningReading(
+      id,
+      await this.readings.readMachining({ buffer }, caller, reading, sheets),
+      caller.accessToken,
+    );
     return this.reanalysis.reanalyze(id, caller.userId, caller.accessToken);
   }
 
-  async readMachiningAndMeasure(id: string, caller: AiCaller): Promise<{ features: number; questions: number; leftOut: number }> {
+  async readMachiningAndMeasure(
+    id: string,
+    caller: AiCaller,
+  ): Promise<{ features: number; questions: number; leftOut: number }> {
     const { buffer } = await this.drawingOf(id, caller);
     const view = await this.tolerances.drawingReadingView(id, caller.accessToken);
-    if (!view) throw new BadRequestException({ code: 'drawing_not_read', message: "The part's drawing has not been read: read it before its machined features." });
-    const kept = await this.tolerances.keepMachiningReading(id, await this.readings.readMachining({ buffer }, caller, view), caller.accessToken);
+    if (!view)
+      throw new BadRequestException({
+        code: 'drawing_not_read',
+        message:
+          "The part's drawing has not been read: read it before its machined features.",
+      });
+    const kept = await this.tolerances.keepMachiningReading(
+      id,
+      await this.readings.readMachining({ buffer }, caller, view),
+      caller.accessToken,
+    );
     await this.reanalysis.reanalyze(id, caller.userId, caller.accessToken);
     return kept;
   }
@@ -50,14 +80,23 @@ export class PartDrawingReadService {
     return this.readings.estimateSizes({ buffer }, caller);
   }
 
-  private async drawingOf(id: string, caller: AiCaller): Promise<{ buffer: Buffer; name: string }> {
+  private async drawingOf(
+    id: string,
+    caller: AiCaller,
+  ): Promise<{ buffer: Buffer; name: string }> {
     const item = await this.items.findOne(id, caller.userId, caller.accessToken);
     if (item.file3dPath || item.fileStepPath || item.fileBoardPath) {
-      throw new BadRequestException('The part has a 3D model or board files: it is measured from them, not from its drawing.');
+      throw new BadRequestException(
+        'The part has a 3D model or board files: it is measured from them, not from its drawing.',
+      );
     }
-    if (!item.file2dPath) throw new BadRequestException('The part has no drawing to read.');
+    if (!item.file2dPath)
+      throw new BadRequestException('The part has no drawing to read.');
     const buffer = await this.files.download(item.file2dPath);
-    if (!buffer) throw new NotFoundException("This part's drawing is not in file storage. Upload it again on the part.");
+    if (!buffer)
+      throw new NotFoundException(
+        "This part's drawing is not in file storage. Upload it again on the part.",
+      );
     return { buffer, name: item.file2dPath.split('/').pop() ?? 'drawing.pdf' };
   }
 }

@@ -2,11 +2,31 @@ import { detectMaterialClass } from '../../machining/process/cost-machining-engi
 import type { SustainabilityFactors } from './sustainability';
 
 const GRID: Record<string, { kgCo2ePerKwh: number; source: string }> = {
-  USA: { kgCo2ePerKwh: 0.365, source: 'US EPA eGRID2023 Summary Tables, rev. 2 (June 2025), 2023 US average 0.350 at generation, per kWh consumed with its 4.2 % grid loss' },
-  India: { kgCo2ePerKwh: 0.727, source: 'CEA CO2 Baseline Database v20.0 (Dec 2024), FY2023-24 grid weighted average, CO2 only, as cited' },
-  China: { kgCo2ePerKwh: 0.5306, source: 'MEE and NBS, 2023 national electricity CO2 emission factor (announced Jan 2026), CO2 only' },
-  Mexico: { kgCo2ePerKwh: 0.444, source: 'SEMARNAT/CRE, Aviso FESEN 2024 (Feb 2025), national grid emission factor for 2024' },
-  France: { kgCo2ePerKwh: 0.052, source: 'ADEME Base Empreinte, average consumption mix 2022 (upstream included), as cited' },
+  USA: {
+    kgCo2ePerKwh: 0.365,
+    source:
+      'US EPA eGRID2023 Summary Tables, rev. 2 (June 2025), 2023 US average 0.350 at generation, per kWh consumed with its 4.2 % grid loss',
+  },
+  India: {
+    kgCo2ePerKwh: 0.727,
+    source:
+      'CEA CO2 Baseline Database v20.0 (Dec 2024), FY2023-24 grid weighted average, CO2 only, as cited',
+  },
+  China: {
+    kgCo2ePerKwh: 0.5306,
+    source:
+      'MEE and NBS, 2023 national electricity CO2 emission factor (announced Jan 2026), CO2 only',
+  },
+  Mexico: {
+    kgCo2ePerKwh: 0.444,
+    source:
+      'SEMARNAT/CRE, Aviso FESEN 2024 (Feb 2025), national grid emission factor for 2024',
+  },
+  France: {
+    kgCo2ePerKwh: 0.052,
+    source:
+      'ADEME Base Empreinte, average consumption mix 2022 (upstream included), as cited',
+  },
 };
 
 export function gridCarbonFactor(location: string): SustainabilityFactors['grid'] {
@@ -16,30 +36,53 @@ export function gridCarbonFactor(location: string): SustainabilityFactors['grid'
 type Material = NonNullable<SustainabilityFactors['material']>;
 
 const ALUMINIUM: Material = {
-  label: 'Aluminium (primary)', kgCo2ePerKg: 14.8, recyclingPct: 90,
-  source: 'IAI, global primary aluminium 2023 (released 13 Dec 2024), as cited; end-of-life recycling over 90 % in transport and construction: European Aluminium',
-  lowerCarbonOption: { label: 'remelted recycled aluminium (gate-to-gate, European Aluminium Environmental Profile Report 2024)', kgCo2ePerKg: 0.26 },
+  label: 'Aluminium (primary)',
+  kgCo2ePerKg: 14.8,
+  recyclingPct: 90,
+  source:
+    'IAI, global primary aluminium 2023 (released 13 Dec 2024), as cited; end-of-life recycling over 90 % in transport and construction: European Aluminium',
+  lowerCarbonOption: {
+    label:
+      'remelted recycled aluminium (gate-to-gate, European Aluminium Environmental Profile Report 2024)',
+    kgCo2ePerKg: 0.26,
+  },
 };
 const CARBON_STEEL: Material = {
-  label: 'Carbon steel (global average)', kgCo2ePerKg: 2.18, recyclingPct: null,
-  source: 'worldsteel Sustainability Indicators 2025, 2024 global average, CO2e scopes 1, 2 and 3 cat. 1; no end-of-life recycling rate verified',
-  lowerCarbonOption: { label: 'scrap-based EAF steel (worldsteel 2024)', kgCo2ePerKg: 0.71 },
+  label: 'Carbon steel (global average)',
+  kgCo2ePerKg: 2.18,
+  recyclingPct: null,
+  source:
+    'worldsteel Sustainability Indicators 2025, 2024 global average, CO2e scopes 1, 2 and 3 cat. 1; no end-of-life recycling rate verified',
+  lowerCarbonOption: {
+    label: 'scrap-based EAF steel (worldsteel 2024)',
+    kgCo2ePerKg: 0.71,
+  },
 };
 const COPPER: Material = {
-  label: 'Copper cathode', kgCo2ePerKg: 3.965, recyclingPct: 40,
-  source: 'International Copper Association, Copper Environmental Profile Global 2023 (reference year 2019); end-of-life recycling 40 %: ICA Recycling Brief 2022',
+  label: 'Copper cathode',
+  kgCo2ePerKg: 3.965,
+  recyclingPct: 40,
+  source:
+    'International Copper Association, Copper Environmental Profile Global 2023 (reference year 2019); end-of-life recycling 40 %: ICA Recycling Brief 2022',
 };
 
-const IS_STEEL = /STEEL|\bAISI\b|\bSAE\b|\b10[1-9]\d\b|\bA36\b|\bEN\s?\d|IS\s?2062|\bCRCA\b|\bMS\b|\bS[23]\d5\b|\bCR\b|\bHR\b/;
+const IS_STEEL =
+  /STEEL|\bAISI\b|\bSAE\b|\b10[1-9]\d\b|\bA36\b|\bEN\s?\d|IS\s?2062|\bCRCA\b|\bMS\b|\bS[23]\d5\b|\bCR\b|\bHR\b/;
 
-export function materialCarbonFactor(grade: string | null | undefined): SustainabilityFactors['material'] {
+export function materialCarbonFactor(
+  grade: string | null | undefined,
+): SustainabilityFactors['material'] {
   if (!grade) return null;
   const g = grade.toUpperCase();
   switch (detectMaterialClass(grade)) {
-    case 'aluminum': return ALUMINIUM;
-    case 'copper_alloy': return /BRASS|BRONZE/.test(g) ? null : COPPER;
-    case 'mild_steel': return IS_STEEL.test(g) ? CARBON_STEEL : null;
-    default: return null;
+    case 'aluminum':
+      return ALUMINIUM;
+    case 'copper_alloy':
+      return /BRASS|BRONZE/.test(g) ? null : COPPER;
+    case 'mild_steel':
+      return IS_STEEL.test(g) ? CARBON_STEEL : null;
+    default:
+      return null;
   }
 }
 

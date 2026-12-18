@@ -1,9 +1,19 @@
 import {
-  resolveEffective, resolveEffectiveSheetThicknessMm,
-  resolveScenarioCurrency, resolveScenarioFxSnapshot, resolveScenarioAskPrice,
-  resolveScenarioBatchSize, resolveScenarioLocation, resolveScenarioProductionLifeYears,
-  resolveScenarioStockForm, resolveScenarioStockAllowanceMm, resolveScenarioStockSnap, resolveScenarioStockRemnantMm, resolveScenarioStockScrapCredit,
-  resolveScenarioMoldingRoute, MOLDING_ROUTE_KEY,
+  resolveEffective,
+  resolveEffectiveSheetThicknessMm,
+  resolveScenarioCurrency,
+  resolveScenarioFxSnapshot,
+  resolveScenarioAskPrice,
+  resolveScenarioBatchSize,
+  resolveScenarioLocation,
+  resolveScenarioProductionLifeYears,
+  resolveScenarioStockForm,
+  resolveScenarioStockAllowanceMm,
+  resolveScenarioStockSnap,
+  resolveScenarioStockRemnantMm,
+  resolveScenarioStockScrapCredit,
+  resolveScenarioMoldingRoute,
+  MOLDING_ROUTE_KEY,
 } from '../../../../../../modules/bom-items/costing/shared/physics/scenario-overrides';
 
 describe('resolveEffective', () => {
@@ -37,7 +47,9 @@ describe('resolveEffectiveSheetThicknessMm', () => {
     expect(resolveEffectiveSheetThicknessMm({}, 0, 3)).toBe(0);
   });
   it('ignores a non-numeric or non-positive override value rather than costing on garbage', () => {
-    expect(resolveEffectiveSheetThicknessMm({ sheetThicknessMm: 'thick' as any }, 1.5, 0)).toBe(1.5);
+    expect(
+      resolveEffectiveSheetThicknessMm({ sheetThicknessMm: 'thick' as any }, 1.5, 0),
+    ).toBe(1.5);
     expect(resolveEffectiveSheetThicknessMm({ sheetThicknessMm: -1 }, 1.5, 0)).toBe(1.5);
     expect(resolveEffectiveSheetThicknessMm({ sheetThicknessMm: 0 }, 1.5, 0)).toBe(1.5);
   });
@@ -58,9 +70,14 @@ describe('resolveScenarioCurrency', () => {
 
 describe('resolveScenarioFxSnapshot', () => {
   const WELL_FORMED = {
-    factoryCurrency: 'INR', scenarioCurrency: 'USD',
-    provider: 'frankfurter', source: 'ECB reference rates', rate: 0.012,
-    rateDate: '2026-08-17', rateType: 'reference', retrievedAt: '2026-08-17T10:00:00Z',
+    factoryCurrency: 'INR',
+    scenarioCurrency: 'USD',
+    provider: 'frankfurter',
+    source: 'ECB reference rates',
+    rate: 0.012,
+    rateDate: '2026-08-17',
+    rateType: 'reference',
+    retrievedAt: '2026-08-17T10:00:00Z',
   };
 
   it('parses a well-formed snapshot verbatim', () => {
@@ -70,17 +87,29 @@ describe('resolveScenarioFxSnapshot', () => {
     expect(resolveScenarioFxSnapshot(null)).toBeNull();
     expect(resolveScenarioFxSnapshot({})).toBeNull();
     expect(resolveScenarioFxSnapshot({ fxSnapshot: 'not-an-object' })).toBeNull();
-    expect(resolveScenarioFxSnapshot({ fxSnapshot: { ...WELL_FORMED, rate: -1 } })).toBeNull();
-    expect(resolveScenarioFxSnapshot({ fxSnapshot: { ...WELL_FORMED, rate: 'fast' } })).toBeNull();
-    expect(resolveScenarioFxSnapshot({ fxSnapshot: { scenarioCurrency: 'USD', rate: 1 } })).toBeNull();
+    expect(
+      resolveScenarioFxSnapshot({ fxSnapshot: { ...WELL_FORMED, rate: -1 } }),
+    ).toBeNull();
+    expect(
+      resolveScenarioFxSnapshot({ fxSnapshot: { ...WELL_FORMED, rate: 'fast' } }),
+    ).toBeNull();
+    expect(
+      resolveScenarioFxSnapshot({ fxSnapshot: { scenarioCurrency: 'USD', rate: 1 } }),
+    ).toBeNull();
   });
   it('defaults an unrecognized rateType to reference rather than throwing', () => {
-    const result = resolveScenarioFxSnapshot({ fxSnapshot: { ...WELL_FORMED, rateType: 'bogus' } });
+    const result = resolveScenarioFxSnapshot({
+      fxSnapshot: { ...WELL_FORMED, rateType: 'bogus' },
+    });
     expect(result?.rateType).toBe('reference');
   });
-  it('preserves a custom rate\'s reason', () => {
+  it("preserves a custom rate's reason", () => {
     const result = resolveScenarioFxSnapshot({
-      fxSnapshot: { ...WELL_FORMED, rateType: 'custom', customReason: 'Contract-locked Q3 rate' },
+      fxSnapshot: {
+        ...WELL_FORMED,
+        rateType: 'custom',
+        customReason: 'Contract-locked Q3 rate',
+      },
     });
     expect(result?.rateType).toBe('custom');
     expect(result?.customReason).toBe('Contract-locked Q3 rate');
@@ -89,19 +118,25 @@ describe('resolveScenarioFxSnapshot', () => {
 
 describe('resolveScenarioAskPrice', () => {
   it('parses a well-formed ask price', () => {
-    expect(resolveScenarioAskPrice({ askPrice: { amount: 12.5, currency: 'USD' } }))
-      .toEqual({ amount: 12.5, currency: 'USD' });
+    expect(
+      resolveScenarioAskPrice({ askPrice: { amount: 12.5, currency: 'USD' } }),
+    ).toEqual({ amount: 12.5, currency: 'USD' });
   });
   it('returns null rather than guessing when absent or malformed', () => {
     expect(resolveScenarioAskPrice(null)).toBeNull();
     expect(resolveScenarioAskPrice({})).toBeNull();
-    expect(resolveScenarioAskPrice({ askPrice: { amount: -1, currency: 'USD' } })).toBeNull();
-    expect(resolveScenarioAskPrice({ askPrice: { amount: 'lots', currency: 'USD' } })).toBeNull();
+    expect(
+      resolveScenarioAskPrice({ askPrice: { amount: -1, currency: 'USD' } }),
+    ).toBeNull();
+    expect(
+      resolveScenarioAskPrice({ askPrice: { amount: 'lots', currency: 'USD' } }),
+    ).toBeNull();
     expect(resolveScenarioAskPrice({ askPrice: { amount: 12.5 } })).toBeNull();
   });
   it('allows a zero ask price (not yet quoted) without treating it as absent', () => {
-    expect(resolveScenarioAskPrice({ askPrice: { amount: 0, currency: 'USD' } }))
-      .toEqual({ amount: 0, currency: 'USD' });
+    expect(resolveScenarioAskPrice({ askPrice: { amount: 0, currency: 'USD' } })).toEqual(
+      { amount: 0, currency: 'USD' },
+    );
   });
 });
 
@@ -146,16 +181,30 @@ describe('resolveScenarioProductionLifeYears', () => {
   it('ignores a non-positive or non-numeric value', () => {
     expect(resolveScenarioProductionLifeYears({ productionLifeYears: 0 })).toBeNull();
     expect(resolveScenarioProductionLifeYears({ productionLifeYears: -3 })).toBeNull();
-    expect(resolveScenarioProductionLifeYears({ productionLifeYears: 'five' as any })).toBeNull();
+    expect(
+      resolveScenarioProductionLifeYears({ productionLifeYears: 'five' as any }),
+    ).toBeNull();
   });
 });
 
 describe('resolveScenarioMoldingRoute', () => {
   it('is the route id kept under moldingRoute, and nothing when none is set', () => {
     expect(MOLDING_ROUTE_KEY).toBe('moldingRoute');
-    expect(resolveScenarioMoldingRoute({ moldingRoute: 'im-vacuum-casting' })).toBe('im-vacuum-casting');
-    expect(resolveScenarioMoldingRoute({ moldingRoute: '  im-standard-200t ' })).toBe('im-standard-200t');
-    for (const none of [null, undefined, {}, { moldingRoute: '' }, { moldingRoute: '  ' }, { moldingRoute: 3 }, { moldingRoute: null }]) {
+    expect(resolveScenarioMoldingRoute({ moldingRoute: 'im-vacuum-casting' })).toBe(
+      'im-vacuum-casting',
+    );
+    expect(resolveScenarioMoldingRoute({ moldingRoute: '  im-standard-200t ' })).toBe(
+      'im-standard-200t',
+    );
+    for (const none of [
+      null,
+      undefined,
+      {},
+      { moldingRoute: '' },
+      { moldingRoute: '  ' },
+      { moldingRoute: 3 },
+      { moldingRoute: null },
+    ]) {
       expect(resolveScenarioMoldingRoute(none as never)).toBeNull();
     }
   });
@@ -165,7 +214,9 @@ describe('resolveScenarioStockForm', () => {
   it('reads each real, sourced stock form the stock model can size', () => {
     expect(resolveScenarioStockForm({ stockForm: 'round_bar' })).toBe('round_bar');
     expect(resolveScenarioStockForm({ stockForm: 'hex_bar' })).toBe('hex_bar');
-    expect(resolveScenarioStockForm({ stockForm: 'rectangular_bar' })).toBe('rectangular_bar');
+    expect(resolveScenarioStockForm({ stockForm: 'rectangular_bar' })).toBe(
+      'rectangular_bar',
+    );
     expect(resolveScenarioStockForm({ stockForm: 'billet' })).toBe('billet');
   });
   it('returns null when unset — "Let eMithran Decide", the existing auto-select behavior', () => {
@@ -200,8 +251,13 @@ describe('the stock settings of a part machined from stock', () => {
     expect(resolveScenarioStockScrapCredit({ stockScrapCredit: false })).toBe(false);
   });
 
-  it('are null when unset, so the data\'s rule applies', () => {
-    for (const read of [resolveScenarioStockAllowanceMm, resolveScenarioStockSnap, resolveScenarioStockRemnantMm, resolveScenarioStockScrapCredit]) {
+  it("are null when unset, so the data's rule applies", () => {
+    for (const read of [
+      resolveScenarioStockAllowanceMm,
+      resolveScenarioStockSnap,
+      resolveScenarioStockRemnantMm,
+      resolveScenarioStockScrapCredit,
+    ]) {
       expect(read({})).toBeNull();
       expect(read(null)).toBeNull();
       expect(read(undefined)).toBeNull();
@@ -216,6 +272,8 @@ describe('the stock settings of a part machined from stock', () => {
     expect(resolveScenarioStockRemnantMm({ stockRemnantMm: Infinity })).toBeNull();
     expect(resolveScenarioStockSnap({ stockSnap: 'false' as any })).toBeNull();
     expect(resolveScenarioStockSnap({ stockSnap: 0 as any })).toBeNull();
-    expect(resolveScenarioStockScrapCredit({ stockScrapCredit: 'yes' as any })).toBeNull();
+    expect(
+      resolveScenarioStockScrapCredit({ stockScrapCredit: 'yes' as any }),
+    ).toBeNull();
   });
 });

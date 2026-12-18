@@ -1,8 +1,14 @@
 import { defineConfig, devices } from '@playwright/test';
 
-try { process.loadEnvFile('.env'); } catch { /* no .env */ }
+try {
+  process.loadEnvFile('.env');
+} catch {
+  /* no .env */
+}
 if (process.env.APP_ENV === 'prd') {
-  throw new Error('Refusing to run the data-creating e2e suites against production. Point them at local or stage (APP_ENV=local|stage).');
+  throw new Error(
+    'Refusing to run the data-creating e2e suites against production. Point them at local or stage (APP_ENV=local|stage).',
+  );
 }
 
 export default defineConfig({
@@ -23,6 +29,10 @@ export default defineConfig({
       ? [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }]
       : [
           { name: 'setup', testMatch: /auth\.setup\.ts/ },
-          { name: 'chromium', use: { ...devices['Desktop Chrome'], storageState: 'e2e/.auth/user.json' }, dependencies: ['setup'] },
+          {
+            name: 'chromium',
+            use: { ...devices['Desktop Chrome'], storageState: 'e2e/.auth/user.json' },
+            dependencies: ['setup'],
+          },
         ],
 });

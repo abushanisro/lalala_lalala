@@ -1,8 +1,19 @@
-import { CASTING_LOOKUP_DATA_SOURCE, dieCastingFieldToRow, loadDieCastingCalculatorSpec, type DieCastingCalculatorSpec } from './die-casting-calculator-spec';
+import {
+  CASTING_LOOKUP_DATA_SOURCE,
+  dieCastingFieldToRow,
+  loadDieCastingCalculatorSpec,
+  type DieCastingCalculatorSpec,
+} from './die-casting-calculator-spec';
 
-export function buildDieCastingCalculatorsMigrationSql(spec: DieCastingCalculatorSpec = loadDieCastingCalculatorSpec()): string {
+export function buildDieCastingCalculatorsMigrationSql(
+  spec: DieCastingCalculatorSpec = loadDieCastingCalculatorSpec(),
+): string {
   const q = (v: string | number | null | undefined) =>
-    v === null || v === undefined ? 'NULL' : typeof v === 'number' ? String(v) : `$q$${v}$q$`;
+    v === null || v === undefined
+      ? 'NULL'
+      : typeof v === 'number'
+        ? String(v)
+        : `$q$${v}$q$`;
   const out: string[] = [];
 
   out.push(`-- 893: Die casting calculators -- every value the die-casting costing computes
@@ -79,7 +90,9 @@ $calc$;
     if (c.category === 'process') mapped.push(c.key);
   }
 
-  const expected = spec.calculators.map((c) => `(${q(c.name)}, ${c.fields.length})`).join(',\n    ');
+  const expected = spec.calculators
+    .map((c) => `(${q(c.name)}, ${c.fields.length})`)
+    .join(',\n    ');
   out.push(`
 -- Post-check: every calculator exists once, with all its fields; every Die Casting
 -- catalog row named like a process calculator points at it.

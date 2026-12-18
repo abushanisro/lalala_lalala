@@ -1,5 +1,9 @@
 import 'reflect-metadata';
-import { MANUFACTURING_PROCESS_REGISTRY, getEnginesForFamily, getMachiningRouteIds } from '../../../../../../modules/bom-items/costing/shared/core/manufacturing-process-registry';
+import {
+  MANUFACTURING_PROCESS_REGISTRY,
+  getEnginesForFamily,
+  getMachiningRouteIds,
+} from '../../../../../../modules/bom-items/costing/shared/core/manufacturing-process-registry';
 import { VALID_ROUTE_IDS } from '../../../../../../modules/bom-items/dto/apply-route.dto';
 
 describe('MANUFACTURING_PROCESS_REGISTRY — registry completeness', () => {
@@ -42,8 +46,14 @@ describe('MANUFACTURING_PROCESS_REGISTRY — registry completeness', () => {
 describe('machining route ids', () => {
   it('are exactly the registered milling and turning machine classes', () => {
     expect(getMachiningRouteIds().sort()).toEqual([
-      '2_axis_bar_feed_lathe_with_sub_spindle', '2_axis_lathe', '3_axis_bar_feed_lathe_with_sub_spindle',
-      '3_axis_lathe', '3_axis_mill', '4_axis_mill', '5_axis_mill', 'simultaneous_turning',
+      '2_axis_bar_feed_lathe_with_sub_spindle',
+      '2_axis_lathe',
+      '3_axis_bar_feed_lathe_with_sub_spindle',
+      '3_axis_lathe',
+      '3_axis_mill',
+      '4_axis_mill',
+      '5_axis_mill',
+      'simultaneous_turning',
     ]);
   });
 

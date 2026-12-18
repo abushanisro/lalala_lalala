@@ -37,7 +37,10 @@ export interface FxRateResult {
 export function useFactoryCurrency(location: string | undefined) {
   return useQuery({
     queryKey: ['fx', 'factory-currency', location],
-    queryFn: () => apiClient.get<FactoryCurrencyInfo>(`/factory-currencies?location=${encodeURIComponent(location!)}`),
+    queryFn: () =>
+      apiClient.get<FactoryCurrencyInfo>(
+        `/factory-currencies?location=${encodeURIComponent(location!)}`,
+      ),
     enabled: useAuthEnabledWith(!!location),
     staleTime: Infinity,
   });
@@ -89,8 +92,21 @@ export const FX_RATE_CHANGE_NEEDS_CONFIRMATION = 'FX_RATE_CHANGE_NEEDS_CONFIRMAT
 export function useSetExchangeRate() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: ({ currency, rate, reason, confirm }: { currency: string; rate: number; reason: string; confirm?: boolean }) =>
-      apiClient.put<ExchangeRateRow[]>(`/exchange-rates/${encodeURIComponent(currency)}`, { rate, reason, ...(confirm ? { confirm: true } : {}) }),
+    mutationFn: ({
+      currency,
+      rate,
+      reason,
+      confirm,
+    }: {
+      currency: string;
+      rate: number;
+      reason: string;
+      confirm?: boolean;
+    }) =>
+      apiClient.put<ExchangeRateRow[]>(
+        `/exchange-rates/${encodeURIComponent(currency)}`,
+        { rate, reason, ...(confirm ? { confirm: true } : {}) },
+      ),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['fx'] });
     },
@@ -115,14 +131,19 @@ export function useFxRate(params: {
   });
 }
 
-export function useFxRatesForCurrencies(codes: string[]): Record<string, number | undefined> {
+export function useFxRatesForCurrencies(
+  codes: string[],
+): Record<string, number | undefined> {
   const authEnabled = useAuthEnabledWith(true);
   const distinctCodes = Array.from(new Set(codes.filter((c) => c && c !== 'USD')));
   const results = useQueries({
     queries: distinctCodes.map((quote) => ({
       queryKey: ['fx', 'rate', 'USD', quote, 'reference'] as const,
       queryFn: () =>
-        apiClient.get<FxRateResult>(`/exchange-rates/effective?base=USD&quote=${encodeURIComponent(quote)}&rateType=reference`, { silent: true }),
+        apiClient.get<FxRateResult>(
+          `/exchange-rates/effective?base=USD&quote=${encodeURIComponent(quote)}&rateType=reference`,
+          { silent: true },
+        ),
       enabled: authEnabled,
       retry: false,
       throwOnError: false,
@@ -142,7 +163,9 @@ export function useRefreshFxRate() {
     mutationFn: ({ base, quote }: { base: string; quote: string }) =>
       apiClient.post<FxRateResult>('/exchange-rates/refresh', { base, quote }),
     onSuccess: (_data, variables) => {
-      queryClient.invalidateQueries({ queryKey: ['fx', 'rate', variables.base, variables.quote] });
+      queryClient.invalidateQueries({
+        queryKey: ['fx', 'rate', variables.base, variables.quote],
+      });
     },
   });
 }

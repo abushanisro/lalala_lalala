@@ -11,9 +11,7 @@ import { RemarkController } from './controllers/remark.controller';
 import { RemarkService } from './services/remark.service';
 
 @Module({
-  imports: [
-    DatabaseModule,
-  ],
+  imports: [DatabaseModule],
   controllers: [
     ProductionPlanningController,
     ProductionProcessController,
@@ -35,4 +33,4 @@ import { RemarkService } from './services/remark.service';
     RemarkService,
   ],
 })
-export class ProductionPlanningModule { }
+export class ProductionPlanningModule {}

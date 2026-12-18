@@ -11,7 +11,8 @@ import {
   parseAllowlist,
 } from '../../scripts/check-frontend-boundary';
 
-const specifiers = (file: string, source: string) => findForbiddenImports(file, source).map((v) => v.specifier);
+const specifiers = (file: string, source: string) =>
+  findForbiddenImports(file, source).map((v) => v.specifier);
 
 describe('findForbiddenImports', () => {
   it('finds static, type-only, re-export, dynamic and require imports of database clients', () => {
@@ -36,25 +37,32 @@ describe('findForbiddenImports', () => {
 
   it('reports the line of each import', () => {
     const source = "const a = 1;\n\nimport { Pool } from 'pg';\n";
-    expect(findForbiddenImports('lib/x.ts', source)).toEqual([{ file: 'lib/x.ts', line: 3, specifier: 'pg' }]);
+    expect(findForbiddenImports('lib/x.ts', source)).toEqual([
+      { file: 'lib/x.ts', line: 3, specifier: 'pg' },
+    ]);
   });
 
   it('finds the Supabase wrapper through the @ alias and through relative paths', () => {
-    expect(specifiers('app/page.tsx', "import { supabase } from '@/lib/supabase/client';")).toEqual([
-      '@/lib/supabase/client',
-    ]);
-    expect(specifiers('lib/api/hooks/useX.ts', "import { supabase } from '../../supabase/client';")).toEqual([
-      '../../supabase/client',
-    ]);
+    expect(
+      specifiers('app/page.tsx', "import { supabase } from '@/lib/supabase/client';"),
+    ).toEqual(['@/lib/supabase/client']);
+    expect(
+      specifiers(
+        'lib/api/hooks/useX.ts',
+        "import { supabase } from '../../supabase/client';",
+      ),
+    ).toEqual(['../../supabase/client']);
   });
 
   it('ignores imports in comments and strings', () => {
-    const source = "// import { Pool } from 'pg';\nconst s = \"import x from '@supabase/ssr'\";\n";
+    const source =
+      "// import { Pool } from 'pg';\nconst s = \"import x from '@supabase/ssr'\";\n";
     expect(findForbiddenImports('lib/x.ts', source)).toEqual([]);
   });
 
   it('allows packages that only share a prefix with a forbidden one', () => {
-    const source = "import a from 'pgp-utils';\nimport b from '@supabase-like/x';\nimport c from '@/lib/supabase-docs';";
+    const source =
+      "import a from 'pgp-utils';\nimport b from '@supabase-like/x';\nimport c from '@/lib/supabase-docs';";
     expect(findForbiddenImports('lib/x.ts', source)).toEqual([]);
   });
 });
@@ -63,9 +71,12 @@ describe('compareToAllowlist', () => {
   const violation = (file: string) => ({ file, line: 1, specifier: 'pg' });
 
   it('reports files that import a forbidden module and are not listed', () => {
-    const result = compareToAllowlist([violation('lib/listed.ts'), violation('lib/new.ts')], {
-      'lib/listed.ts': 'reason',
-    });
+    const result = compareToAllowlist(
+      [violation('lib/listed.ts'), violation('lib/new.ts')],
+      {
+        'lib/listed.ts': 'reason',
+      },
+    );
     expect(result.unlisted.map((v) => v.file)).toEqual(['lib/new.ts']);
     expect(result.stale).toEqual([]);
   });
@@ -83,9 +94,12 @@ describe('parseAllowlist', () => {
     });
   });
 
-  it.each([['[]'], ['{"lib/a.ts": ""}'], ['{"lib/a.ts": 1}'], ['not json']])('rejects %s', (text) => {
-    expect(() => parseAllowlist(text)).toThrow();
-  });
+  it.each([['[]'], ['{"lib/a.ts": ""}'], ['{"lib/a.ts": 1}'], ['not json']])(
+    'rejects %s',
+    (text) => {
+      expect(() => parseAllowlist(text)).toThrow();
+    },
+  );
 });
 
 describe('listSourceFiles', () => {
@@ -101,8 +115,21 @@ describe('listSourceFiles', () => {
       mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
       writeFileSync(path.join(dir, rel), '');
     };
-    ['app/page.tsx', 'lib/a/b.ts', 'components/c.jsx', 'proxy.ts', 'lib/node_modules/x/index.js', 'lib/readme.md', 'backend/src/x.ts'].forEach(write);
+    [
+      'app/page.tsx',
+      'lib/a/b.ts',
+      'components/c.jsx',
+      'proxy.ts',
+      'lib/node_modules/x/index.js',
+      'lib/readme.md',
+      'backend/src/x.ts',
+    ].forEach(write);
 
-    expect(listSourceFiles(dir)).toEqual(['app/page.tsx', 'components/c.jsx', 'lib/a/b.ts', 'proxy.ts']);
+    expect(listSourceFiles(dir)).toEqual([
+      'app/page.tsx',
+      'components/c.jsx',
+      'lib/a/b.ts',
+      'proxy.ts',
+    ]);
   });
 });

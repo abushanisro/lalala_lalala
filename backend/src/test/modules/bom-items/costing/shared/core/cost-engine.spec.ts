@@ -1,21 +1,49 @@
-import { computeCostSummary, applyPersistedRouteToSummary, type CostEngineInput, type MHRRateInput, type AppliedProcessCostRecord } from '../../../../../../modules/bom-items/costing/shared/core/cost-engine';
-import { getEnginesForFamily, getProcessLabelForClass } from '../../../../../../modules/bom-items/costing/shared/core/manufacturing-process-registry';
-import type { LookupGap, UnsupportedOperationGap } from '../../../../../../modules/bom-items/dto/cost-breakdown.dto';
-import { planInspection, finalizeInspectionLine, type InspectionInput } from '../../../../../../modules/bom-items/costing/shared/process/inspection-engine';
+import {
+  computeCostSummary,
+  applyPersistedRouteToSummary,
+  type CostEngineInput,
+  type MHRRateInput,
+  type AppliedProcessCostRecord,
+} from '../../../../../../modules/bom-items/costing/shared/core/cost-engine';
+import {
+  getEnginesForFamily,
+  getProcessLabelForClass,
+} from '../../../../../../modules/bom-items/costing/shared/core/manufacturing-process-registry';
+import type {
+  LookupGap,
+  UnsupportedOperationGap,
+} from '../../../../../../modules/bom-items/dto/cost-breakdown.dto';
+import {
+  planInspection,
+  finalizeInspectionLine,
+  type InspectionInput,
+} from '../../../../../../modules/bom-items/costing/shared/process/inspection-engine';
 import type { NestingResult } from '../../../../../../modules/bom-items/costing/sheet-metal/machine/sheet-metal-nesting.engine';
 import { UTILIZATION_ADVISORY_THRESHOLD_PCT } from '../../../../../../modules/bom-items/costing/shared/core/default-rates.constants';
 
 function nesting(overrides: Partial<NestingResult> = {}): NestingResult {
   return {
-    sheetLengthMm: 3000, sheetWidthMm: 1500, partsPerSheet: 672, fitsSheet: true,
-    sheetWeightKg: 53, grossWeightPerPartKg: 0.079, scrapWeightPerPartKg: 0.041,
-    utilisationPct: 48.5, grossMaterialCost: 0.093, scrapRecoveryCost: 0,
-    netMaterialCost: 0.093, partAllowanceMm: 2,
+    sheetLengthMm: 3000,
+    sheetWidthMm: 1500,
+    partsPerSheet: 672,
+    fitsSheet: true,
+    sheetWeightKg: 53,
+    grossWeightPerPartKg: 0.079,
+    scrapWeightPerPartKg: 0.041,
+    utilisationPct: 48.5,
+    grossMaterialCost: 0.093,
+    scrapRecoveryCost: 0,
+    netMaterialCost: 0.093,
+    partAllowanceMm: 2,
     ...overrides,
   };
 }
 
-function rate(value: number, machineClass: string, overrides: Partial<MHRRateInput> = {}): MHRRateInput {
+function rate(
+  value: number,
+  machineClass: string,
+  overrides: Partial<MHRRateInput> = {},
+): MHRRateInput {
   return {
     rate: value,
     source: 'mhr_database',
@@ -85,7 +113,9 @@ describe('computeCostSummary — feature-driven secondary hole operations', () =
   });
 
   it('adds a Counterboring line only when counterboreCount > 0', () => {
-    const withCb = computeCostSummary(baseInput({ counterboreCount: 4, counterboreCycleTimeSecFromCalculator: 40 }));
+    const withCb = computeCostSummary(
+      baseInput({ counterboreCount: 4, counterboreCycleTimeSecFromCalculator: 40 }),
+    );
     expect(processNames(withCb)).toContain('Counterboring');
     const line = withCb.processLines.find((l) => l.process === 'Counterboring')!;
     expect(line.totalCost).toBeGreaterThan(0);
@@ -96,7 +126,9 @@ describe('computeCostSummary — feature-driven secondary hole operations', () =
   });
 
   it('adds a Countersinking line only when countersinkCount > 0', () => {
-    const withCs = computeCostSummary(baseInput({ countersinkCount: 6, countersinkCycleTimeSecFromCalculator: 42 }));
+    const withCs = computeCostSummary(
+      baseInput({ countersinkCount: 6, countersinkCycleTimeSecFromCalculator: 42 }),
+    );
     expect(processNames(withCs)).toContain('Countersinking');
     const line = withCs.processLines.find((l) => l.process === 'Countersinking')!;
     expect(line.totalCost).toBeGreaterThan(0);
@@ -106,9 +138,13 @@ describe('computeCostSummary — feature-driven secondary hole operations', () =
   });
 
   it('adds a PEM Insertion line only when pemCount > 0', () => {
-    const withPem = computeCostSummary(baseInput({
-      pemCount: 2, pemCycleTimeSecFromCalculator: 10, pemPartSpecs: ['PEM S-M4-1'],
-    }));
+    const withPem = computeCostSummary(
+      baseInput({
+        pemCount: 2,
+        pemCycleTimeSecFromCalculator: 10,
+        pemPartSpecs: ['PEM S-M4-1'],
+      }),
+    );
     expect(processNames(withPem)).toContain('PEM Insertion');
     const line = withPem.processLines.find((l) => l.process === 'PEM Insertion')!;
     expect(line.machineClass).toBe('pem_press');
@@ -128,7 +164,9 @@ describe('computeCostSummary — feature-driven secondary hole operations', () =
     const noTolerance = computeCostSummary(baseInput({ tightestToleranceMm: null }));
     expect(processNames(noTolerance)).not.toContain('Reaming');
 
-    const noHoles = computeCostSummary(baseInput({ tightestToleranceMm: 0.03, holeCount: 0 }));
+    const noHoles = computeCostSummary(
+      baseInput({ tightestToleranceMm: 0.03, holeCount: 0 }),
+    );
     expect(processNames(noHoles)).not.toContain('Reaming');
   });
 
@@ -151,13 +189,16 @@ describe('computeCostSummary — feature-driven secondary hole operations', () =
       qaInspectorRatePerHr: 350,
     };
     const plan = planInspection(inspectionInput);
-    const cycleTimeSec = plan.visualPassBaseSec
-      + plan.holesToInspect * plan.holeCheckSec
-      + plan.bendsToInspect * plan.bendCheckSec
-      + plan.threadsToInspect * plan.threadGaugeSec
-      + (plan.hasThicknessCheck ? 1 : 0) * plan.thicknessCheckSec
-      + (plan.hasDimensionCheck ? 1 : 0) * plan.dimensionCheckSec;
-    const inspectionResult = finalizeInspectionLine(inspectionInput, plan, { cycleTimeSec });
+    const cycleTimeSec =
+      plan.visualPassBaseSec +
+      plan.holesToInspect * plan.holeCheckSec +
+      plan.bendsToInspect * plan.bendCheckSec +
+      plan.threadsToInspect * plan.threadGaugeSec +
+      (plan.hasThicknessCheck ? 1 : 0) * plan.thicknessCheckSec +
+      (plan.hasDimensionCheck ? 1 : 0) * plan.dimensionCheckSec;
+    const inspectionResult = finalizeInspectionLine(inspectionInput, plan, {
+      cycleTimeSec,
+    });
 
     const result = computeCostSummary(baseInput({ inspectionResult }));
     const inspectionLines = result.processLines.filter((l) => l.process === 'Inspection');
@@ -167,18 +208,33 @@ describe('computeCostSummary — feature-driven secondary hole operations', () =
   });
 
   it('does not cost an operation whose machine has no HR Rates row, and names it in a warning', () => {
-    const result = computeCostSummary(baseInput({
-      counterboreCount: 2, counterboreCycleTimeSecFromCalculator: 20,
-      mhrRates: {
-        laser: rate(1200, 'fiber_laser'),
-        pressBrake: rate(800, 'press_brake'),
-        deburring: rate(300, 'deburring'),
-        tapping: rate(900, 'tapping'),
-        drillPress: { rate: 0, source: 'no_db_rate', machineClass: 'drill_press', machineName: null, commodityCode: null },
-      },
-    }));
-    expect(result.processLines.find((l) => l.process === 'Counterboring')).toBeUndefined();
-    expect(result.warnings.some((w) => w.startsWith('Counterboring not costed') && w.includes('drill_press'))).toBe(true);
+    const result = computeCostSummary(
+      baseInput({
+        counterboreCount: 2,
+        counterboreCycleTimeSecFromCalculator: 20,
+        mhrRates: {
+          laser: rate(1200, 'fiber_laser'),
+          pressBrake: rate(800, 'press_brake'),
+          deburring: rate(300, 'deburring'),
+          tapping: rate(900, 'tapping'),
+          drillPress: {
+            rate: 0,
+            source: 'no_db_rate',
+            machineClass: 'drill_press',
+            machineName: null,
+            commodityCode: null,
+          },
+        },
+      }),
+    );
+    expect(
+      result.processLines.find((l) => l.process === 'Counterboring'),
+    ).toBeUndefined();
+    expect(
+      result.warnings.some(
+        (w) => w.startsWith('Counterboring not costed') && w.includes('drill_press'),
+      ),
+    ).toBe(true);
   });
 });
 
@@ -208,18 +264,20 @@ describe('computeCostSummary — Manufacturing Physics Calculator pipeline (Lase
   it("uses each process's own differentiated labour rate instead of one flat rate for every process", () => {
     const flatRate = 300;
     const deburrLabourRate = 50;
-    const result = computeCostSummary(baseInput({
-      directLaborRatePerHr: flatRate,
-      mhrRates: {
-        laser: rate(1200, 'fiber_laser'),
-        pressBrake: rate(800, 'press_brake'),
-        deburring: rate(300, 'deburring', { labourRate: deburrLabourRate }),
-        tapping: rate(900, 'tapping'),
-        drillPress: rate(600, 'drill_press'),
-        pemPress: rate(500, 'pem_press'),
-        inspection: rate(450, 'cmm'),
-      },
-    }));
+    const result = computeCostSummary(
+      baseInput({
+        directLaborRatePerHr: flatRate,
+        mhrRates: {
+          laser: rate(1200, 'fiber_laser'),
+          pressBrake: rate(800, 'press_brake'),
+          deburring: rate(300, 'deburring', { labourRate: deburrLabourRate }),
+          tapping: rate(900, 'tapping'),
+          drillPress: rate(600, 'drill_press'),
+          pemPress: rate(500, 'pem_press'),
+          inspection: rate(450, 'cmm'),
+        },
+      }),
+    );
 
     const deburr = result.processLines.find((l) => l.process === 'Deburring')!;
     const laser = result.processLines.find((l) => l.process === 'Laser Cutting')!;
@@ -235,10 +293,14 @@ describe('computeCostSummary — Manufacturing Physics Calculator pipeline (Lase
 
   it('propagates confidence through to the process line for all three states', () => {
     const verified = computeCostSummary(baseInput({ laserConfidence: 'verified' }));
-    expect(verified.processLines.find((l) => l.process === 'Laser Cutting')!.confidence).toBe('verified');
+    expect(
+      verified.processLines.find((l) => l.process === 'Laser Cutting')!.confidence,
+    ).toBe('verified');
 
     const derived = computeCostSummary(baseInput({ pressBrakeConfidence: 'derived' }));
-    expect(derived.processLines.find((l) => l.process === 'Press Brake')!.confidence).toBe('derived');
+    expect(
+      derived.processLines.find((l) => l.process === 'Press Brake')!.confidence,
+    ).toBe('derived');
 
     const unsupportedGap: UnsupportedOperationGap = {
       gapType: 'unsupported_operation',
@@ -246,12 +308,16 @@ describe('computeCostSummary — Manufacturing Physics Calculator pipeline (Lase
       machineClass: 'deburring',
       reason: 'No calculator registered for machine class deburring',
     };
-    const unsupported = computeCostSummary(baseInput({
-      deburrCycleTimeSecFromCalculator: undefined,
-      deburrPhysicsGap: unsupportedGap,
-      deburrConfidence: 'unsupported',
-    }));
-    expect(unsupported.processLines.find((l) => l.process === 'Deburring')!.confidence).toBe('unsupported');
+    const unsupported = computeCostSummary(
+      baseInput({
+        deburrCycleTimeSecFromCalculator: undefined,
+        deburrPhysicsGap: unsupportedGap,
+        deburrConfidence: 'unsupported',
+      }),
+    );
+    expect(
+      unsupported.processLines.find((l) => l.process === 'Deburring')!.confidence,
+    ).toBe('unsupported');
   });
 
   it('reports a missing_lookup gap and zero cycle time — never a guessed number — when the calculator has no seeded row', () => {
@@ -267,13 +333,16 @@ describe('computeCostSummary — Manufacturing Physics Calculator pipeline (Lase
         matchedRow: null,
         nearestRows: [],
       },
-      requiredAction: 'Add a real, sourced row to sm_lookup_laser_cut for thickness_mm=2.',
+      requiredAction:
+        'Add a real, sourced row to sm_lookup_laser_cut for thickness_mm=2.',
       priority: 'medium',
     };
-    const result = computeCostSummary(baseInput({
-      laserCycleTimeSecFromCalculator: undefined,
-      laserPhysicsGap: laserGap,
-    }));
+    const result = computeCostSummary(
+      baseInput({
+        laserCycleTimeSecFromCalculator: undefined,
+        laserPhysicsGap: laserGap,
+      }),
+    );
 
     const laser = result.processLines.find((l) => l.process === 'Laser Cutting')!;
     expect(laser.cycleTimeMin).toBe(0);
@@ -288,18 +357,22 @@ describe('computeCostSummary — Manufacturing Physics Calculator pipeline (Lase
       machineClass: 'press_brake',
       reason: 'No calculator registered for machine class press_brake',
     };
-    const result = computeCostSummary(baseInput({
-      pressBrakeCycleTimeSecFromCalculator: undefined,
-      pressBrakeCalculatorId: null,
-      pressBrakeCalculatorVersion: null,
-      pressBrakePhysicsGap: pbGap,
-    }));
+    const result = computeCostSummary(
+      baseInput({
+        pressBrakeCycleTimeSecFromCalculator: undefined,
+        pressBrakeCalculatorId: null,
+        pressBrakeCalculatorVersion: null,
+        pressBrakePhysicsGap: pbGap,
+      }),
+    );
 
     const pressBrake = result.processLines.find((l) => l.process === 'Press Brake')!;
     expect(pressBrake.cycleTimeMin).toBe(0);
     expect(pressBrake.physicsGap).toEqual(pbGap);
     expect(pressBrake.calculatorId).toBeUndefined();
-    expect(result.warnings.some((w) => w.includes('No calculator registered'))).toBe(true);
+    expect(result.warnings.some((w) => w.includes('No calculator registered'))).toBe(
+      true,
+    );
   });
 
   it('reports a missing_lookup gap and zero cycle time for Deburring when the calculator has no seeded rate', () => {
@@ -315,13 +388,16 @@ describe('computeCostSummary — Manufacturing Physics Calculator pipeline (Lase
         matchedRow: null,
         nearestRows: [],
       },
-      requiredAction: 'Add a real, sourced row to sm_lookup_deburr_rate for cut_length_mm=400.',
+      requiredAction:
+        'Add a real, sourced row to sm_lookup_deburr_rate for cut_length_mm=400.',
       priority: 'medium',
     };
-    const result = computeCostSummary(baseInput({
-      deburrCycleTimeSecFromCalculator: undefined,
-      deburrPhysicsGap: deburrGap,
-    }));
+    const result = computeCostSummary(
+      baseInput({
+        deburrCycleTimeSecFromCalculator: undefined,
+        deburrPhysicsGap: deburrGap,
+      }),
+    );
 
     const deburr = result.processLines.find((l) => l.process === 'Deburring')!;
     expect(deburr.cycleTimeMin).toBe(0);
@@ -332,16 +408,18 @@ describe('computeCostSummary — Manufacturing Physics Calculator pipeline (Lase
 
 describe('computeCostSummary — Manufacturing Physics Calculator pipeline (Counterboring / Countersinking)', () => {
   it('uses the calculator-resolved cycle time and attaches calculator identity for both', () => {
-    const result = computeCostSummary(baseInput({
-      counterboreCount: 4,
-      counterboreCycleTimeSecFromCalculator: 40,
-      counterboreCalculatorId: 'test-counterbore-calculator-id',
-      counterboreCalculatorVersion: 1,
-      countersinkCount: 6,
-      countersinkCycleTimeSecFromCalculator: 42,
-      countersinkCalculatorId: 'test-countersink-calculator-id',
-      countersinkCalculatorVersion: 1,
-    }));
+    const result = computeCostSummary(
+      baseInput({
+        counterboreCount: 4,
+        counterboreCycleTimeSecFromCalculator: 40,
+        counterboreCalculatorId: 'test-counterbore-calculator-id',
+        counterboreCalculatorVersion: 1,
+        countersinkCount: 6,
+        countersinkCycleTimeSecFromCalculator: 42,
+        countersinkCalculatorId: 'test-countersink-calculator-id',
+        countersinkCalculatorVersion: 1,
+      }),
+    );
 
     const cb = result.processLines.find((l) => l.process === 'Counterboring')!;
     expect(cb.cycleTimeMin).toBeCloseTo(40 / 60, 3);
@@ -367,14 +445,16 @@ describe('computeCostSummary — Manufacturing Physics Calculator pipeline (Coun
       machineClass: 'drill_press',
       reason: 'No calculator registered for machine class drill_press',
     };
-    const result = computeCostSummary(baseInput({
-      counterboreCount: 4,
-      counterboreCycleTimeSecFromCalculator: undefined,
-      counterborePhysicsGap: cbGap,
-      countersinkCount: 6,
-      countersinkCycleTimeSecFromCalculator: undefined,
-      countersinkPhysicsGap: csGap,
-    }));
+    const result = computeCostSummary(
+      baseInput({
+        counterboreCount: 4,
+        counterboreCycleTimeSecFromCalculator: undefined,
+        counterborePhysicsGap: cbGap,
+        countersinkCount: 6,
+        countersinkCycleTimeSecFromCalculator: undefined,
+        countersinkPhysicsGap: csGap,
+      }),
+    );
 
     const cb = result.processLines.find((l) => l.process === 'Counterboring')!;
     expect(cb.cycleTimeMin).toBe(0);
@@ -388,19 +468,23 @@ describe('computeCostSummary — Manufacturing Physics Calculator pipeline (Coun
 
 describe('computeCostSummary — Manufacturing Physics Calculator pipeline (Hole Extrusion / PEM Insertion)', () => {
   it('uses the calculator-resolved cycle time and attaches calculator identity for both', () => {
-    const result = computeCostSummary(baseInput({
-      extrudedFlangeCount: 2,
-      burringCycleTimeSecFromCalculator: 12,
-      burringCalculatorId: 'test-burring-calculator-id',
-      burringCalculatorVersion: 1,
-      pemCount: 2,
-      pemCycleTimeSecFromCalculator: 10,
-      pemCalculatorId: 'test-pem-calculator-id',
-      pemCalculatorVersion: 1,
-      pemPartSpecs: ['PEM S-M4-1'],
-    }));
+    const result = computeCostSummary(
+      baseInput({
+        extrudedFlangeCount: 2,
+        burringCycleTimeSecFromCalculator: 12,
+        burringCalculatorId: 'test-burring-calculator-id',
+        burringCalculatorVersion: 1,
+        pemCount: 2,
+        pemCycleTimeSecFromCalculator: 10,
+        pemCalculatorId: 'test-pem-calculator-id',
+        pemCalculatorVersion: 1,
+        pemPartSpecs: ['PEM S-M4-1'],
+      }),
+    );
 
-    const burring = result.processLines.find((l) => l.process === 'Hole Extrusion (Burring)')!;
+    const burring = result.processLines.find(
+      (l) => l.process === 'Hole Extrusion (Burring)',
+    )!;
     expect(burring.cycleTimeMin).toBeCloseTo(12 / 60, 3);
     expect(burring.calculatorId).toBe('test-burring-calculator-id');
     expect(burring.physicsGap).toBeUndefined();
@@ -424,17 +508,21 @@ describe('computeCostSummary — Manufacturing Physics Calculator pipeline (Hole
       machineClass: 'pem_press',
       reason: 'No calculator registered for machine class pem_press',
     };
-    const result = computeCostSummary(baseInput({
-      extrudedFlangeCount: 2,
-      burringCycleTimeSecFromCalculator: undefined,
-      burringPhysicsGap: burlGap,
-      pemCount: 2,
-      pemCycleTimeSecFromCalculator: undefined,
-      pemPhysicsGap: pemGap,
-      pemPartSpecs: ['PEM S-M4-1'],
-    }));
+    const result = computeCostSummary(
+      baseInput({
+        extrudedFlangeCount: 2,
+        burringCycleTimeSecFromCalculator: undefined,
+        burringPhysicsGap: burlGap,
+        pemCount: 2,
+        pemCycleTimeSecFromCalculator: undefined,
+        pemPhysicsGap: pemGap,
+        pemPartSpecs: ['PEM S-M4-1'],
+      }),
+    );
 
-    const burring = result.processLines.find((l) => l.process === 'Hole Extrusion (Burring)')!;
+    const burring = result.processLines.find(
+      (l) => l.process === 'Hole Extrusion (Burring)',
+    )!;
     expect(burring.cycleTimeMin).toBe(0);
     expect(burring.physicsGap).toEqual(burlGap);
 
@@ -446,12 +534,14 @@ describe('computeCostSummary — Manufacturing Physics Calculator pipeline (Hole
 
 describe('computeCostSummary — Manufacturing Physics Calculator pipeline (Reaming)', () => {
   it('uses the calculator-resolved cycle time and attaches calculator identity when triggered', () => {
-    const result = computeCostSummary(baseInput({
-      tightestToleranceMm: 0.03,
-      reamCycleTimeSecFromCalculator: 25,
-      reamCalculatorId: 'test-reaming-calculator-id',
-      reamCalculatorVersion: 1,
-    }));
+    const result = computeCostSummary(
+      baseInput({
+        tightestToleranceMm: 0.03,
+        reamCycleTimeSecFromCalculator: 25,
+        reamCalculatorId: 'test-reaming-calculator-id',
+        reamCalculatorVersion: 1,
+      }),
+    );
     const ream = result.processLines.find((l) => l.process === 'Reaming')!;
     expect(ream.cycleTimeMin).toBeCloseTo(25 / 60, 3);
     expect(ream.calculatorId).toBe('test-reaming-calculator-id');
@@ -463,23 +553,30 @@ describe('computeCostSummary — Manufacturing Physics Calculator pipeline (Ream
       gapType: 'unsupported_operation',
       process: 'Reaming',
       machineClass: 'drill_press',
-      reason: 'No real hole-diameter data extracted for this part — cannot resolve real reaming physics without a diameter.',
+      reason:
+        'No real hole-diameter data extracted for this part — cannot resolve real reaming physics without a diameter.',
     };
-    const result = computeCostSummary(baseInput({
-      tightestToleranceMm: 0.03,
-      reamCycleTimeSecFromCalculator: undefined,
-      reamPhysicsGap: gap,
-    }));
+    const result = computeCostSummary(
+      baseInput({
+        tightestToleranceMm: 0.03,
+        reamCycleTimeSecFromCalculator: undefined,
+        reamPhysicsGap: gap,
+      }),
+    );
     const ream = result.processLines.find((l) => l.process === 'Reaming')!;
     expect(ream.cycleTimeMin).toBe(0);
     expect(ream.physicsGap).toEqual(gap);
-    expect(result.warnings.some((w) => w.includes('No real hole-diameter data'))).toBe(true);
+    expect(result.warnings.some((w) => w.includes('No real hole-diameter data'))).toBe(
+      true,
+    );
   });
 });
 
 describe('computeCostSummary — material utilisation advisory (RTP2 MAG2 FRONTFRAME-style irregular part)', () => {
   it('surfaces an informational advisory, not an error, below the configurable threshold', () => {
-    const result = computeCostSummary(baseInput({ nestingResult: nesting({ utilisationPct: 48.5 }) }));
+    const result = computeCostSummary(
+      baseInput({ nestingResult: nesting({ utilisationPct: 48.5 }) }),
+    );
     const advisory = result.warnings.find((w) => w.includes('Material utilisation'));
     expect(advisory).toBeDefined();
     expect(advisory).not.toContain('is low');
@@ -489,22 +586,30 @@ describe('computeCostSummary — material utilisation advisory (RTP2 MAG2 FRONTF
   });
 
   it('does not surface the advisory at or above the threshold', () => {
-    const result = computeCostSummary(baseInput({
-      nestingResult: nesting({ utilisationPct: UTILIZATION_ADVISORY_THRESHOLD_PCT }),
-    }));
+    const result = computeCostSummary(
+      baseInput({
+        nestingResult: nesting({ utilisationPct: UTILIZATION_ADVISORY_THRESHOLD_PCT }),
+      }),
+    );
     expect(result.warnings.some((w) => w.includes('Material utilisation'))).toBe(false);
   });
 
   it('threshold is a single named constant, not re-hardcoded inline', () => {
-    const justBelow = computeCostSummary(baseInput({
-      nestingResult: nesting({ utilisationPct: UTILIZATION_ADVISORY_THRESHOLD_PCT - 0.1 }),
-    }));
+    const justBelow = computeCostSummary(
+      baseInput({
+        nestingResult: nesting({
+          utilisationPct: UTILIZATION_ADVISORY_THRESHOLD_PCT - 0.1,
+        }),
+      }),
+    );
     expect(justBelow.warnings.some((w) => w.includes('Material utilisation'))).toBe(true);
   });
 });
 
 describe('applyPersistedRouteToSummary — P0.2 applied-route authority', () => {
-  function appliedRecord(overrides: Partial<AppliedProcessCostRecord> = {}): AppliedProcessCostRecord {
+  function appliedRecord(
+    overrides: Partial<AppliedProcessCostRecord> = {},
+  ): AppliedProcessCostRecord {
     return {
       machine_class: 'waterjet',
       machine_name: 'Test Waterjet Machine',
@@ -522,10 +627,14 @@ describe('applyPersistedRouteToSummary — P0.2 applied-route authority', () => 
     };
   }
 
-  const CORE_PROCESS_CLASSES = new Set<string>([
-    ...getEnginesForFamily('sheet_metal_cutting'),
-    ...getEnginesForFamily('sheet_metal_forming'),
-  ].map((e) => e.machineClass as string).concat('press_brake'));
+  const CORE_PROCESS_CLASSES = new Set<string>(
+    [
+      ...getEnginesForFamily('sheet_metal_cutting'),
+      ...getEnginesForFamily('sheet_metal_forming'),
+    ]
+      .map((e) => e.machineClass as string)
+      .concat('press_brake'),
+  );
   const FORMING_PROCESS_CLASSES = new Set<string>(
     getEnginesForFamily('sheet_metal_forming').map((e) => e.machineClass as string),
   );
@@ -540,9 +649,15 @@ describe('applyPersistedRouteToSummary — P0.2 applied-route authority', () => 
   it('applied Waterjet: Cost Summary agrees with the persisted record on the full costing identity, not just the process name', () => {
     const preApply = computeCostSummary(baseInput());
     const record = appliedRecord({ machine_class: 'waterjet' });
-    const result = applyPersistedRouteToSummary(preApply, [record], getProcessLabelForClass());
+    const result = applyPersistedRouteToSummary(
+      preApply,
+      [record],
+      getProcessLabelForClass(),
+    );
 
-    expect(result.processLines.find((l) => l.process === 'Laser Cutting')).toBeUndefined();
+    expect(
+      result.processLines.find((l) => l.process === 'Laser Cutting'),
+    ).toBeUndefined();
 
     const line = result.processLines.find((l) => l.process === 'Waterjet Cutting')!;
     expect(line).toBeDefined();
@@ -555,9 +670,13 @@ describe('applyPersistedRouteToSummary — P0.2 applied-route authority', () => 
     expect(line.totalCost).toBe(record.total_cost_per_part);
 
     expect(result.totalProcessCost).toBeCloseTo(
-      result.processLines.reduce((s, l) => s + l.totalCost, 0), 10,
+      result.processLines.reduce((s, l) => s + l.totalCost, 0),
+      10,
     );
-    expect(result.totalCost).toBeCloseTo(result.materialCost + result.totalProcessCost, 10);
+    expect(result.totalCost).toBeCloseTo(
+      result.materialCost + result.totalProcessCost,
+      10,
+    );
     expect(result.cycleTimes.laserMin).toBe(0);
   });
 
@@ -573,10 +692,18 @@ describe('applyPersistedRouteToSummary — P0.2 applied-route authority', () => 
       direct_rate: 620,
       total_cost_per_part: 18.9,
     });
-    const result = applyPersistedRouteToSummary(preApply, [record], getProcessLabelForClass());
+    const result = applyPersistedRouteToSummary(
+      preApply,
+      [record],
+      getProcessLabelForClass(),
+    );
 
-    expect(result.processLines.find((l) => l.process === 'Laser Cutting')).toBeUndefined();
-    expect(result.processLines.find((l) => l.process === 'Waterjet Cutting')).toBeUndefined();
+    expect(
+      result.processLines.find((l) => l.process === 'Laser Cutting'),
+    ).toBeUndefined();
+    expect(
+      result.processLines.find((l) => l.process === 'Waterjet Cutting'),
+    ).toBeUndefined();
 
     const line = result.processLines.find((l) => l.process === 'Turret Punching')!;
     expect(line).toBeDefined();
@@ -615,7 +742,11 @@ describe('applyPersistedRouteToSummary — P0.2 applied-route authority', () => 
       direct_rate: 410,
       total_cost_per_part: 9.4,
     });
-    const result = applyPersistedRouteToSummary(preApply, [laserRow, record], getProcessLabelForClass());
+    const result = applyPersistedRouteToSummary(
+      preApply,
+      [laserRow, record],
+      getProcessLabelForClass(),
+    );
 
     const cutting = result.processLines.find((l) => l.machineClass === 'fiber_laser')!;
     expect(cutting.totalCost).toBe(laserRow.total_cost_per_part);
@@ -624,7 +755,8 @@ describe('applyPersistedRouteToSummary — P0.2 applied-route authority', () => 
 
     expect(result.processLines).toHaveLength(2);
     expect(result.totalProcessCost).toBeCloseTo(
-      laserRow.total_cost_per_part + record.total_cost_per_part, 10,
+      laserRow.total_cost_per_part + record.total_cost_per_part,
+      10,
     );
 
     const line = result.processLines.find((l) => l.process === 'Press Brake')!;
@@ -642,7 +774,11 @@ describe('applyPersistedRouteToSummary — P0.2 applied-route authority', () => 
   it('a machine whose commodity code the static registry has never heard of is still judged on its real persisted numbers, not silently dropped', () => {
     const preApply = computeCostSummary(baseInput());
     const record = appliedRecord({ machine_class: 'waterjet', mhr_id: null });
-    const result = applyPersistedRouteToSummary(preApply, [record], getProcessLabelForClass());
+    const result = applyPersistedRouteToSummary(
+      preApply,
+      [record],
+      getProcessLabelForClass(),
+    );
     const line = result.processLines.find((l) => l.process === 'Waterjet Cutting')!;
     expect(line.rateSource).toBe('no_db_rate');
     expect(line.totalCost).toBe(record.total_cost_per_part);

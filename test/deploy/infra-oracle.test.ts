@@ -2,8 +2,13 @@ import { execFileSync } from 'node:child_process';
 import { describe, expect, it } from 'vitest';
 
 const ROOT = process.cwd();
-const recorded = execFileSync('git', ['ls-files', '-s', 'infra/oracle'], { cwd: ROOT, encoding: 'utf8' })
-  .trim().split('\n').map((l) => ({ mode: l.split(/\s+/)[0], file: l.split('\t')[1] }));
+const recorded = execFileSync('git', ['ls-files', '-s', 'infra/oracle'], {
+  cwd: ROOT,
+  encoding: 'utf8',
+})
+  .trim()
+  .split('\n')
+  .map((l) => ({ mode: l.split(/\s+/)[0], file: l.split('\t')[1] }));
 
 describe('infra/oracle is runnable from a fresh clone and from git archive', () => {
   it('records every shell script as executable', () => {

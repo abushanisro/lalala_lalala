@@ -6,7 +6,9 @@ import { type ExchangeRateService } from '../../../common/exchange-rate/exchange
 describe('LHRService.removeAll', () => {
   it('scopes the delete to the calling user_id, not every user', async () => {
     const eqMock = jest.fn().mockReturnThis();
-    const selectMock = jest.fn().mockResolvedValue({ data: [{ id: 'a' }, { id: 'b' }], error: null });
+    const selectMock = jest
+      .fn()
+      .mockResolvedValue({ data: [{ id: 'a' }, { id: 'b' }], error: null });
     const deleteMock = jest.fn().mockReturnValue({ eq: eqMock, select: selectMock });
     const fromMock = jest.fn().mockReturnValue({ delete: deleteMock });
     const adminClient = { from: fromMock };
@@ -50,8 +52,12 @@ describe('LHRService.getEffectiveRate', () => {
     const benchmarkQuery = makeBenchmarkQuery(benchmarkRows);
 
     const databaseService = {
-      getClient: jest.fn().mockReturnValue({ from: jest.fn().mockReturnValue(shopQuery) }),
-      getPrivilegedClient: jest.fn().mockReturnValue({ from: jest.fn().mockReturnValue(benchmarkQuery) }),
+      getClient: jest
+        .fn()
+        .mockReturnValue({ from: jest.fn().mockReturnValue(shopQuery) }),
+      getPrivilegedClient: jest
+        .fn()
+        .mockReturnValue({ from: jest.fn().mockReturnValue(benchmarkQuery) }),
     } as unknown as DatabaseService;
 
     return new LHRService(
@@ -69,9 +75,12 @@ describe('LHRService.getEffectiveRate', () => {
     expect(result).toEqual({ rateUsdPerHr: 42, source: 'benchmark', sampleSize: 0 });
   });
 
-  it('averages the shop\'s own lhr_records over the benchmark when both exist', async () => {
+  it("averages the shop's own lhr_records over the benchmark when both exist", async () => {
     const service = makeService(
-      [{ lhr: null, lhr_usd_effective: 30 }, { lhr: null, lhr_usd_effective: 50 }],
+      [
+        { lhr: null, lhr_usd_effective: 30 },
+        { lhr: null, lhr_usd_effective: 50 },
+      ],
       [{ lhr_usd_effective: 999 }],
     );
 

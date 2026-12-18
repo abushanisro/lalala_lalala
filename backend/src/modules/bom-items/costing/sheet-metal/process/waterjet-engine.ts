@@ -3,10 +3,25 @@ import {
   resolveYieldPct,
 } from '../../shared/core/default-rates.constants';
 import type { MHRRateInput } from '../../shared/core/cost-engine';
-import type { ConfidenceLevel, PhysicsGap, ProcessLineCost } from '../../../dto/cost-breakdown.dto';
-import type { CuttingProcessContext, CuttingProcessResult } from '../../shared/core/manufacturing-process.types';
-import { r2, noRateFallback, eMithranTerms, resolveSetupMinutes } from '../../shared/core/engine-kernel';
-import { BaseCuttingEngine, buildCuttingProcessLine } from '../../shared/core/engine-orchestrator';
+import type {
+  ConfidenceLevel,
+  PhysicsGap,
+  ProcessLineCost,
+} from '../../../dto/cost-breakdown.dto';
+import type {
+  CuttingProcessContext,
+  CuttingProcessResult,
+} from '../../shared/core/manufacturing-process.types';
+import {
+  r2,
+  noRateFallback,
+  eMithranTerms,
+  resolveSetupMinutes,
+} from '../../shared/core/engine-kernel';
+import {
+  BaseCuttingEngine,
+  buildCuttingProcessLine,
+} from '../../shared/core/engine-orchestrator';
 
 export interface WaterjetInput {
   sheetThicknessMm: number;
@@ -44,8 +59,17 @@ interface WaterjetResult {
 
 export const WATERJET_REFERENCE_MACHINE = 'Flow Mach 2 1313b';
 
-export function waterjetSpeedFactor(machineTubeMm: number | null, referenceTubeMm: number | null): number | null {
-  if (machineTubeMm == null || referenceTubeMm == null || machineTubeMm <= 0 || referenceTubeMm <= 0) return null;
+export function waterjetSpeedFactor(
+  machineTubeMm: number | null,
+  referenceTubeMm: number | null,
+): number | null {
+  if (
+    machineTubeMm == null ||
+    referenceTubeMm == null ||
+    machineTubeMm <= 0 ||
+    referenceTubeMm <= 0
+  )
+    return null;
   return machineTubeMm / referenceTubeMm;
 }
 
@@ -60,48 +84,64 @@ export function waterjetMissingInputs(input: {
   if (!input.machineName) {
     return 'no waterjet machine could be selected for this part, so there is no machine pierce time to read; see the capability warning for the thickness and bed size that ruled every machine out';
   }
-  if (input.nozzleDelaySec == null) return `${input.machineName} has no nozzle_delay_s on file (machine library)`;
-  if (!input.hasCuttingSpeed) return 'no sm_lookup_waterjet_cut cutting speed for this material and thickness';
-  if (input.speedFactor == null) return `${input.machineName} or the reference machine ${WATERJET_REFERENCE_MACHINE} has no mixing_tube_diameter_mm on file (machine library)`;
-  if (input.leadInMm == null) return 'variable standardWaterjetCutLeadInAmount is not staged';
-  if (input.adjustmentFactor == null) return 'variable waterjetCutTimeAdjustmentFactor is not staged';
+  if (input.nozzleDelaySec == null)
+    return `${input.machineName} has no nozzle_delay_s on file (machine library)`;
+  if (!input.hasCuttingSpeed)
+    return 'no sm_lookup_waterjet_cut cutting speed for this material and thickness';
+  if (input.speedFactor == null)
+    return `${input.machineName} or the reference machine ${WATERJET_REFERENCE_MACHINE} has no mixing_tube_diameter_mm on file (machine library)`;
+  if (input.leadInMm == null)
+    return 'variable standardWaterjetCutLeadInAmount is not staged';
+  if (input.adjustmentFactor == null)
+    return 'variable waterjetCutTimeAdjustmentFactor is not staged';
   return null;
 }
 
 export function computeWaterjetCost(input: WaterjetInput): WaterjetResult {
   const warnings: string[] = [];
-  if (input.sheetThicknessMm === 0) warnings.push("Waterjet: thickness 0 — cutting speed lookup cannot resolve without a real thickness");
+  if (input.sheetThicknessMm === 0)
+    warnings.push(
+      'Waterjet: thickness 0 — cutting speed lookup cannot resolve without a real thickness',
+    );
 
-  const rate = input.waterjetRate ?? noRateFallback("waterjet");
+  const rate = input.waterjetRate ?? noRateFallback('waterjet');
 
   let totalSec = 0;
   let cuttingSec = 0;
   let physicsGap: PhysicsGap | undefined;
-  if (typeof input.cuttingSecFromCalculator === 'number' && Number.isFinite(input.cuttingSecFromCalculator)) {
+  if (
+    typeof input.cuttingSecFromCalculator === 'number' &&
+    Number.isFinite(input.cuttingSecFromCalculator)
+  ) {
     totalSec = input.cuttingSecFromCalculator;
     cuttingSec = input.activeCuttingSecFromCalculator ?? input.cuttingSecFromCalculator;
   } else if (input.cutLengthMm > 0 || input.pierceCount > 0) {
     physicsGap = input.physicsGap ?? {
-      gapType: 'unsupported_operation', process: 'Waterjet Cutting', machineClass: 'waterjet',
-      reason: 'Not priced: the Sheet Metal - Waterjet Cutting Manufacturing calculator returned no cycle time and reported no gap (unexpected; check resolvePhysicsQuantity).',
+      gapType: 'unsupported_operation',
+      process: 'Waterjet Cutting',
+      machineClass: 'waterjet',
+      reason:
+        'Not priced: the Sheet Metal - Waterjet Cutting Manufacturing calculator returned no cycle time and reported no gap (unexpected; check resolvePhysicsQuantity).',
     };
   }
   const cuttingMin = totalSec / 60;
 
   if (input.abrasivePricePerKg == null && cuttingSec > 0) {
-    warnings.push("Waterjet: no garnet abrasive price in consumable_prices for this location — abrasive cost excluded from quote; add a consumable_prices row to price it");
+    warnings.push(
+      'Waterjet: no garnet abrasive price in consumable_prices for this location — abrasive cost excluded from quote; add a consumable_prices row to price it',
+    );
   }
   const abrasivePricePerKg = input.abrasivePricePerKg ?? 0;
   if (input.abrasiveKgPerMin == null && cuttingSec > 0) {
-    warnings.push("Waterjet: abrasive consumption rate from fallback — seed sm_lookup_waterjet_abrasive_rate for this pump tier");
+    warnings.push(
+      'Waterjet: abrasive consumption rate from fallback — seed sm_lookup_waterjet_abrasive_rate for this pump tier',
+    );
   }
   const abrasiveKgPerMin = input.abrasiveKgPerMin ?? WATERJET_ABRASIVE_KG_PER_MIN;
-  const abrasiveCost = r2(
-    (cuttingSec / 60) * abrasiveKgPerMin * abrasivePricePerKg,
-  );
+  const abrasiveCost = r2((cuttingSec / 60) * abrasiveKgPerMin * abrasivePricePerKg);
 
   const setup = resolveSetupMinutes({
-    process: "Waterjet Cutting",
+    process: 'Waterjet Cutting',
     machineSetupTimeHr: rate.setupTimeHr,
     operationSetupMin: input.setupMin,
     machineName: rate.machineName,
@@ -127,7 +167,7 @@ export function computeWaterjetCost(input: WaterjetInput): WaterjetResult {
 
   const processLines: ProcessLineCost[] = [
     buildCuttingProcessLine({
-      process: "Waterjet Cutting",
+      process: 'Waterjet Cutting',
       processIdentity: input.processIdentity,
       setupTimeMin: setup.setupMin,
       setupTimeSource: setup.source,
@@ -139,7 +179,9 @@ export function computeWaterjetCost(input: WaterjetInput): WaterjetResult {
       extra: {
         labourRate: rate.labourRate ?? null,
         ...(input.calculatorId ? { calculatorId: input.calculatorId } : {}),
-        ...(input.calculatorVersion != null ? { calculatorVersion: input.calculatorVersion } : {}),
+        ...(input.calculatorVersion != null
+          ? { calculatorVersion: input.calculatorVersion }
+          : {}),
         ...(physicsGap ? { physicsGap } : {}),
         ...(input.confidence ? { confidence: input.confidence } : {}),
       },
@@ -149,30 +191,32 @@ export function computeWaterjetCost(input: WaterjetInput): WaterjetResult {
   if (input.nozzleRate?.dataFound && cuttingSec > 0) {
     const nozzleCost = r2((cuttingSec / 3600) * input.nozzleRate.costPerHr);
     processLines.push({
-      process: "Nozzle Wear",
+      process: 'Nozzle Wear',
       setupCost: 0,
       runCost: nozzleCost,
       totalCost: nozzleCost,
       cycleTimeMin: 0,
       hourlyRate: 0,
-      rateSource: "consumable_allowance",
+      rateSource: 'consumable_allowance',
       machineClass: rate.machineClass,
       machineName: null,
       commodityCode: null,
     });
   } else if (cuttingSec > 0) {
-    warnings.push("Waterjet: no nozzle-wear rate seeded — nozzle cost excluded from quote");
+    warnings.push(
+      'Waterjet: no nozzle-wear rate seeded — nozzle cost excluded from quote',
+    );
   }
 
   if (abrasiveCost > 0) {
     processLines.push({
-      process: "Waterjet Abrasive",
+      process: 'Waterjet Abrasive',
       setupCost: 0,
       runCost: abrasiveCost,
       totalCost: abrasiveCost,
       cycleTimeMin: 0,
       hourlyRate: 0,
-      rateSource: "consumable_allowance",
+      rateSource: 'consumable_allowance',
       machineClass: rate.machineClass,
       machineName: null,
       commodityCode: null,

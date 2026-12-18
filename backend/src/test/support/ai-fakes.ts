@@ -14,10 +14,20 @@ export interface UsageToday {
   cost_since_usd?: number | null;
 }
 
-export function fakeAiDatabase(tables: Handler = () => ({ data: null, error: null }), today: UsageToday = { user_tokens: 0, organization_tokens: 0, global_tokens: 0 }) {
-  const rpc = (fn: string): Result => (fn === 'ai_budget_state' || fn === 'ai_usage_today' ? { data: [{ month_cost_usd: 0, cost_since_usd: null, ...today }], error: null } : { data: null, error: null });
+export function fakeAiDatabase(
+  tables: Handler = () => ({ data: null, error: null }),
+  today: UsageToday = { user_tokens: 0, organization_tokens: 0, global_tokens: 0 },
+) {
+  const rpc = (fn: string): Result =>
+    fn === 'ai_budget_state' || fn === 'ai_usage_today'
+      ? { data: [{ month_cost_usd: 0, cost_since_usd: null, ...today }], error: null }
+      : { data: null, error: null };
   const fake = fakeClient(tables, rpc);
-  const database = { getUserClient: () => fake.client, getClient: () => fake.client, getPrivilegedClient: () => fake.client } as unknown as DatabaseService;
+  const database = {
+    getUserClient: () => fake.client,
+    getClient: () => fake.client,
+    getPrivilegedClient: () => fake.client,
+  } as unknown as DatabaseService;
   return { database, today, ...fake };
 }
 
@@ -34,7 +44,11 @@ export function configOf(values: Record<string, unknown>): ConfigService {
   return { get: (key: string) => values[key] } as unknown as ConfigService;
 }
 
-export type ScriptedTurn = { stop_reason: string; content: unknown[]; usage?: Partial<Anthropic.Usage> };
+export type ScriptedTurn = {
+  stop_reason: string;
+  content: unknown[];
+  usage?: Partial<Anthropic.Usage>;
+};
 
 export function fakeAnthropic(turns: ScriptedTurn[]) {
   const requests: Array<Record<string, any>> = [];
@@ -42,14 +56,20 @@ export function fakeAnthropic(turns: ScriptedTurn[]) {
   const next = (params: Record<string, any>) => {
     requests.push(params);
     const turn = turns[Math.min(i++, turns.length - 1)];
-    return { role: 'assistant', ...turn, usage: { input_tokens: 10, output_tokens: 5, ...turn.usage } };
+    return {
+      role: 'assistant',
+      ...turn,
+      usage: { input_tokens: 10, output_tokens: 5, ...turn.usage },
+    };
   };
   const client = {
     messages: {
       create: async (params: Record<string, any>) => next(params),
       stream: (params: Record<string, any>) => {
         const message = next(params);
-        const texts = (message.content as Array<{ type: string; text?: string }>).filter((b) => b.type === 'text');
+        const texts = (message.content as Array<{ type: string; text?: string }>).filter(
+          (b) => b.type === 'text',
+        );
         return {
           currentMessage: undefined,
           on: (event: string, cb: (delta: string) => void) => {
@@ -63,7 +83,12 @@ export function fakeAnthropic(turns: ScriptedTurn[]) {
   return { client, requests };
 }
 
-export function aiBudget(database: DatabaseService, anthropic: unknown, limits: Record<string, unknown> = AI_TEST_LIMITS, account: AiAccountService = new AiAccountService(configOf(limits))): AiBudgetService {
+export function aiBudget(
+  database: DatabaseService,
+  anthropic: unknown,
+  limits: Record<string, unknown> = AI_TEST_LIMITS,
+  account: AiAccountService = new AiAccountService(configOf(limits)),
+): AiBudgetService {
   const service = new AiBudgetService(configOf(limits), database, account);
   (service as unknown as { client: unknown }).client = anthropic;
   return service;

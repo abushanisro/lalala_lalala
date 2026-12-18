@@ -1,22 +1,36 @@
-import { BadRequestException, ConflictException, ForbiddenException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+} from '@nestjs/common';
 import { QualityInspectionService } from '../../../modules/quality-control/services/quality-inspection.service';
 import { InspectionStatus } from '../../../modules/quality-control/dto/quality-inspection.dto';
 
-jest.mock('@/common/database/database.service', () => ({ DatabaseService: class {} }), { virtual: true });
+jest.mock('@/common/database/database.service', () => ({ DatabaseService: class {} }), {
+  virtual: true,
+});
 
 function harness(inspection: Record<string, unknown>, members: string[] = ['u1', 'u2']) {
-  const writes: Array<{ table: string; op: string; values: unknown; filters: Array<[string, unknown]> }> = [];
+  const writes: Array<{
+    table: string;
+    op: string;
+    values: unknown;
+    filters: Array<[string, unknown]>;
+  }> = [];
   const client = {
     from(table: string) {
       const filters: Array<[string, unknown]> = [];
       let op = 'select';
       let values: unknown = null;
       const result = async () => {
-        if (op === 'select' && table === 'organization_members') return { data: members.map((user_id) => ({ user_id })), error: null };
+        if (op === 'select' && table === 'organization_members')
+          return { data: members.map((user_id) => ({ user_id })), error: null };
         if (op === 'select') return { data: inspection, error: null };
         writes.push({ table, op, values, filters: [...filters] });
         if (table === 'quality_inspections' && op === 'update') {
-          const matches = filters.every(([col, v]) => (Array.isArray(v) ? v.includes(inspection[col]) : inspection[col] === v));
+          const matches = filters.every(([col, v]) =>
+            Array.isArray(v) ? v.includes(inspection[col]) : inspection[col] === v,
+          );
           if (!matches) return { data: [], error: null };
           Object.assign(inspection, values as object);
           return { data: [{ ...inspection }], error: null };
@@ -25,12 +39,27 @@ function harness(inspection: Record<string, unknown>, members: string[] = ['u1',
       };
       const q: any = {
         select: () => q,
-        update: (v: unknown) => { op = 'update'; values = v; return q; },
-        insert: (v: unknown) => { op = 'insert'; values = v; return q; },
-        eq: (col: string, v: unknown) => { filters.push([col, v]); return q; },
-        in: (col: string, v: unknown[]) => { filters.push([col, v]); return q; },
+        update: (v: unknown) => {
+          op = 'update';
+          values = v;
+          return q;
+        },
+        insert: (v: unknown) => {
+          op = 'insert';
+          values = v;
+          return q;
+        },
+        eq: (col: string, v: unknown) => {
+          filters.push([col, v]);
+          return q;
+        },
+        in: (col: string, v: unknown[]) => {
+          filters.push([col, v]);
+          return q;
+        },
         single: () => result(),
-        then: (resolve: (v: unknown) => unknown, reject: (e: unknown) => unknown) => result().then(resolve, reject),
+        then: (resolve: (v: unknown) => unknown, reject: (e: unknown) => unknown) =>
+          result().then(resolve, reject),
       };
       return q;
     },
@@ -40,23 +69,45 @@ function harness(inspection: Record<string, unknown>, members: string[] = ['u1',
 }
 
 const completed = () => ({
-  id: 'i1', organization_id: 'org-a', status: InspectionStatus.COMPLETED, selected_items: ['b1'],
-  name: 'n', project_id: 'p', inspection_type: 't', priority: 'p', created_at: 'c', updated_at: 'u',
+  id: 'i1',
+  organization_id: 'org-a',
+  status: InspectionStatus.COMPLETED,
+  selected_items: ['b1'],
+  name: 'n',
+  project_id: 'p',
+  inspection_type: 't',
+  priority: 'p',
+  created_at: 'c',
+  updated_at: 'u',
 });
 
 describe('quality inspection workflow', () => {
-  it.each([InspectionStatus.APPROVED, InspectionStatus.REJECTED])('an update cannot set the status to %s', async (status) => {
-    const { service, writes } = harness(completed());
-    await expect(service.updateInspection('i1', { status }, 'u1')).rejects.toThrow(BadRequestException);
-    expect(writes).toEqual([]);
-  });
+  it.each([InspectionStatus.APPROVED, InspectionStatus.REJECTED])(
+    'an update cannot set the status to %s',
+    async (status) => {
+      const { service, writes } = harness(completed());
+      await expect(service.updateInspection('i1', { status }, 'u1')).rejects.toThrow(
+        BadRequestException,
+      );
+      expect(writes).toEqual([]);
+    },
+  );
 
-  it.each([InspectionStatus.APPROVED, InspectionStatus.REJECTED])('an %s inspection cannot be edited or reopened by an update', async (status) => {
-    const { service, inspection } = harness({ ...completed(), status });
-    await expect(service.updateInspection('i1', { name: 'changed', status: InspectionStatus.COMPLETED }, 'u1')).rejects.toThrow(ConflictException);
-    expect(inspection.status).toBe(status);
-    expect(inspection.name).not.toBe('changed');
-  });
+  it.each([InspectionStatus.APPROVED, InspectionStatus.REJECTED])(
+    'an %s inspection cannot be edited or reopened by an update',
+    async (status) => {
+      const { service, inspection } = harness({ ...completed(), status });
+      await expect(
+        service.updateInspection(
+          'i1',
+          { name: 'changed', status: InspectionStatus.COMPLETED },
+          'u1',
+        ),
+      ).rejects.toThrow(ConflictException);
+      expect(inspection.status).toBe(status);
+      expect(inspection.name).not.toBe('changed');
+    },
+  );
 
   it('still edits a completed inspection', async () => {
     const { service, inspection } = harness(completed());
@@ -69,29 +120,44 @@ describe('quality inspection workflow', () => {
     await service.approveInspection('i1', {}, 'u1', 'u1@example.com');
     expect(inspection.status).toBe(InspectionStatus.APPROVED);
     expect(inspection.approved_by).toBe('u1');
-    expect(writes.map((w) => `${w.op} ${w.table}`)).toEqual(['update quality_inspections', 'insert quality_approved_items']);
+    expect(writes.map((w) => `${w.op} ${w.table}`)).toEqual([
+      'update quality_inspections',
+      'insert quality_approved_items',
+    ]);
     expect(writes[0].filters).toContainEqual(['status', InspectionStatus.COMPLETED]);
 
-    await expect(service.approveInspection('i1', {}, 'u1')).rejects.toThrow(ConflictException);
+    await expect(service.approveInspection('i1', {}, 'u1')).rejects.toThrow(
+      ConflictException,
+    );
     expect(writes).toHaveLength(2);
   });
 
-  it.each([InspectionStatus.PLANNED, InspectionStatus.IN_PROGRESS, InspectionStatus.REJECTED])('refuses to approve an inspection that is %s', async (status) => {
+  it.each([
+    InspectionStatus.PLANNED,
+    InspectionStatus.IN_PROGRESS,
+    InspectionStatus.REJECTED,
+  ])('refuses to approve an inspection that is %s', async (status) => {
     const { service, writes } = harness({ ...completed(), status });
-    await expect(service.approveInspection('i1', {}, 'u1')).rejects.toThrow(ConflictException);
+    await expect(service.approveInspection('i1', {}, 'u1')).rejects.toThrow(
+      ConflictException,
+    );
     expect(writes).toEqual([]);
   });
 
   describe('the person who created an inspection does not decide on it', () => {
     it('cannot approve it, and nothing is written', async () => {
       const { service, writes } = harness({ ...completed(), created_by: 'u1' });
-      await expect(service.approveInspection('i1', {}, 'u1')).rejects.toThrow(ForbiddenException);
+      await expect(service.approveInspection('i1', {}, 'u1')).rejects.toThrow(
+        ForbiddenException,
+      );
       expect(writes).toEqual([]);
     });
 
     it('cannot reject it either', async () => {
       const { service, writes } = harness({ ...completed(), created_by: 'u1' });
-      await expect(service.rejectInspection('i1', { rejectionReason: 'no' }, 'u1')).rejects.toThrow(ForbiddenException);
+      await expect(
+        service.rejectInspection('i1', { rejectionReason: 'no' }, 'u1'),
+      ).rejects.toThrow(ForbiddenException);
       expect(writes).toEqual([]);
     });
 
@@ -105,7 +171,9 @@ describe('quality inspection workflow', () => {
     });
 
     it('a one-person organization can approve its own inspection (nobody else could)', async () => {
-      const { service, inspection } = harness({ ...completed(), created_by: 'u1' }, ['u1']);
+      const { service, inspection } = harness({ ...completed(), created_by: 'u1' }, [
+        'u1',
+      ]);
       await service.approveInspection('i1', {}, 'u1');
       expect(inspection.status).toBe(InspectionStatus.APPROVED);
     });
@@ -116,8 +184,14 @@ describe('quality inspection workflow', () => {
         from: (table: string) => ({
           select: () => ({
             eq: () => ({
-              eq: async () => (table === 'organization_members' ? { data: null, error: { message: 'down', code: '503' } } : { data: null, error: null }),
-              single: async () => ({ data: { ...completed(), created_by: 'u1' }, error: null }),
+              eq: async () =>
+                table === 'organization_members'
+                  ? { data: null, error: { message: 'down', code: '503' } }
+                  : { data: null, error: null },
+              single: async () => ({
+                data: { ...completed(), created_by: 'u1' },
+                error: null,
+              }),
             }),
           }),
         }),

@@ -20,11 +20,14 @@ export const CommentsApi = {
     return apiClient.get(`/remarks/${remarkId}/comments`);
   },
 
-  createComment: async (remarkId: string, data: CreateCommentRequest): Promise<Comment> => {
+  createComment: async (
+    remarkId: string,
+    data: CreateCommentRequest,
+  ): Promise<Comment> => {
     return apiClient.post(`/remarks/${remarkId}/comments`, data);
   },
 
   deleteComment: async (commentId: string): Promise<void> => {
     return apiClient.delete(`/remarks/comments/${commentId}`);
-  }
+  },
 };

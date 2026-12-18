@@ -15,7 +15,11 @@ export class PageQueryDto {
   @Min(1)
   page: number = 1;
 
-  @ApiPropertyOptional({ minimum: 1, maximum: PAGE_LIMIT_MAX, default: PAGE_LIMIT_DEFAULT })
+  @ApiPropertyOptional({
+    minimum: 1,
+    maximum: PAGE_LIMIT_MAX,
+    default: PAGE_LIMIT_DEFAULT,
+  })
   @IsOptional()
   @Type(() => Number)
   @IsInt()
@@ -23,21 +27,38 @@ export class PageQueryDto {
   @Max(PAGE_LIMIT_MAX)
   limit: number = PAGE_LIMIT_DEFAULT;
 
-  @ApiPropertyOptional({ description: 'Fields to sort by, `+` ascending and `-` descending, e.g. +name,-createdAt', example: '+name,-createdAt' })
+  @ApiPropertyOptional({
+    description:
+      'Fields to sort by, `+` ascending and `-` descending, e.g. +name,-createdAt',
+    example: '+name,-createdAt',
+  })
   @IsOptional()
   @IsString()
   sort?: string;
 }
 
-export interface SortTerm { field: string; ascending: boolean }
+export interface SortTerm {
+  field: string;
+  ascending: boolean;
+}
 
-export function parseSort(sort: string | undefined, allowed: readonly string[], map: Readonly<Record<string, string>> = {}): SortTerm[] {
+export function parseSort(
+  sort: string | undefined,
+  allowed: readonly string[],
+  map: Readonly<Record<string, string>> = {},
+): SortTerm[] {
   if (!sort) return [];
   const terms: SortTerm[] = [];
-  for (const raw of sort.split(',').map((t) => t.trim()).filter(Boolean)) {
+  for (const raw of sort
+    .split(',')
+    .map((t) => t.trim())
+    .filter(Boolean)) {
     const ascending = !raw.startsWith('-');
     const field = raw.replace(/^[+-]/, '').trim();
-    if (!allowed.includes(field)) throw new BadRequestException(`Cannot sort by "${field}". Allowed: ${allowed.join(', ')}.`);
+    if (!allowed.includes(field))
+      throw new BadRequestException(
+        `Cannot sort by "${field}". Allowed: ${allowed.join(', ')}.`,
+      );
     terms.push({ field: map[field] ?? field, ascending });
   }
   return terms;

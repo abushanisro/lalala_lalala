@@ -13,7 +13,10 @@ export class InspectionPlanController {
   constructor(private readonly plans: InspectionPlanService) {}
 
   @Get(':id/inspection-plan')
-  @ApiOperation({ summary: "For every tolerance of the part's features, the measuring instrument that checks it, chosen from the instrument catalogue by the 10 to 1 rule, with the reason and the source" })
+  @ApiOperation({
+    summary:
+      "For every tolerance of the part's features, the measuring instrument that checks it, chosen from the instrument catalogue by the 10 to 1 rule, with the reason and the source",
+  })
   async plan(@Param('id', ParseUUIDPipe) id: string, @AccessToken() token: string) {
     return this.plans.plan(id, token);
   }

@@ -1,22 +1,22 @@
-export type GdtSeverity = "low" | "medium" | "high";
-export type InspectionMethod = "visual" | "caliper" | "height_gauge" | "cmm";
+export type GdtSeverity = 'low' | 'medium' | 'high';
+export type InspectionMethod = 'visual' | 'caliper' | 'height_gauge' | 'cmm';
 
 export type GdtReasonCode =
-  | "TIGHT_POSITION"
-  | "TIGHT_FLATNESS"
-  | "TIGHT_PARALLELISM"
-  | "TIGHT_PERPENDICULARITY"
-  | "TIGHT_PROFILE"
-  | "TIGHT_RUNOUT"
-  | "TIGHT_STRAIGHTNESS"
-  | "TIGHT_FORM"
-  | "TIGHT_ANGULARITY"
-  | "CMM_REQUIRED"
-  | "DATUM_DEPENDENT"
-  | "FIXTURE_RECOMMENDED"
-  | "PROCESS_CAPABILITY_REQUIRED"
-  | "SURFACE_VERIFICATION_REQUIRED"
-  | "UNKNOWN_TYPE";
+  | 'TIGHT_POSITION'
+  | 'TIGHT_FLATNESS'
+  | 'TIGHT_PARALLELISM'
+  | 'TIGHT_PERPENDICULARITY'
+  | 'TIGHT_PROFILE'
+  | 'TIGHT_RUNOUT'
+  | 'TIGHT_STRAIGHTNESS'
+  | 'TIGHT_FORM'
+  | 'TIGHT_ANGULARITY'
+  | 'CMM_REQUIRED'
+  | 'DATUM_DEPENDENT'
+  | 'FIXTURE_RECOMMENDED'
+  | 'PROCESS_CAPABILITY_REQUIRED'
+  | 'SURFACE_VERIFICATION_REQUIRED'
+  | 'UNKNOWN_TYPE';
 
 const INSPECTION_TIME_MIN: Record<InspectionMethod, number> = {
   visual: 1,
@@ -61,11 +61,11 @@ function build(
 }
 
 export function normalizeGdtSymbol(rawType: string): string {
-  const t = (rawType ?? "").trim().toLowerCase();
-  if (t.startsWith("profile")) return "profile";
-  if (t === "total_runout" || t === "total runout") return "runout";
-  if (t === "concentricity") return "runout";
-  if (t === "symmetry") return "position";
+  const t = (rawType ?? '').trim().toLowerCase();
+  if (t.startsWith('profile')) return 'profile';
+  if (t === 'total_runout' || t === 'total runout') return 'runout';
+  if (t === 'concentricity') return 'runout';
+  if (t === 'symmetry') return 'position';
   return t;
 }
 
@@ -88,7 +88,7 @@ export function resolveInspectionRule(
 ): GdtSeverityResult {
   const symbol = normalizeGdtSymbol(rawType);
   const pool = rules.filter((r) => r.gdt_symbol === symbol);
-  const candidates = pool.length > 0 ? pool : rules.filter((r) => r.gdt_symbol === "*");
+  const candidates = pool.length > 0 ? pool : rules.filter((r) => r.gdt_symbol === '*');
   const match = candidates
     .filter((r) => Number(r.tol_max_mm) >= toleranceMm)
     .sort((a, b) => Number(a.tol_max_mm) - Number(b.tol_max_mm))[0];
@@ -111,141 +111,258 @@ export function deriveGdtSeverity(
   const type = normalizeGdtSymbol(rawType);
 
   switch (type) {
-    case "position": {
+    case 'position': {
       if (toleranceMm <= 0.05)
-        return build("high", "cmm", 12, "+10–15%",
-          ["TIGHT_POSITION", "CMM_REQUIRED", "DATUM_DEPENDENT", "FIXTURE_RECOMMENDED"],
-          ["CMM inspection required", "Dedicated fixture recommended", "Process capability validation required"]);
+        return build(
+          'high',
+          'cmm',
+          12,
+          '+10–15%',
+          ['TIGHT_POSITION', 'CMM_REQUIRED', 'DATUM_DEPENDENT', 'FIXTURE_RECOMMENDED'],
+          [
+            'CMM inspection required',
+            'Dedicated fixture recommended',
+            'Process capability validation required',
+          ],
+        );
       if (toleranceMm <= 0.2)
-        return build("medium", "cmm", 6, "+4–8%",
-          ["TIGHT_POSITION", "CMM_REQUIRED", "DATUM_DEPENDENT"],
-          ["CMM inspection required", "First-article inspection recommended"]);
-      return build("low", "height_gauge", 2, "+1–3%",
+        return build(
+          'medium',
+          'cmm',
+          6,
+          '+4–8%',
+          ['TIGHT_POSITION', 'CMM_REQUIRED', 'DATUM_DEPENDENT'],
+          ['CMM inspection required', 'First-article inspection recommended'],
+        );
+      return build(
+        'low',
+        'height_gauge',
+        2,
+        '+1–3%',
         [],
-        ["Height gauge inspection sufficient"]);
+        ['Height gauge inspection sufficient'],
+      );
     }
 
-    case "flatness": {
+    case 'flatness': {
       if (toleranceMm <= 0.1)
-        return build("high", "cmm", 12, "+10–15%",
-          ["TIGHT_FLATNESS", "CMM_REQUIRED", "SURFACE_VERIFICATION_REQUIRED"],
-          ["Surface verification required", "Datum-controlled inspection required"]);
+        return build(
+          'high',
+          'cmm',
+          12,
+          '+10–15%',
+          ['TIGHT_FLATNESS', 'CMM_REQUIRED', 'SURFACE_VERIFICATION_REQUIRED'],
+          ['Surface verification required', 'Datum-controlled inspection required'],
+        );
       if (toleranceMm <= 0.5)
-        return build("medium", "height_gauge", 6, "+4–8%",
-          ["TIGHT_FLATNESS", "SURFACE_VERIFICATION_REQUIRED"],
-          ["Height gauge inspection required", "First-article inspection recommended"]);
-      return build("low", "caliper", 2, "+1–3%",
+        return build(
+          'medium',
+          'height_gauge',
+          6,
+          '+4–8%',
+          ['TIGHT_FLATNESS', 'SURFACE_VERIFICATION_REQUIRED'],
+          ['Height gauge inspection required', 'First-article inspection recommended'],
+        );
+      return build(
+        'low',
+        'caliper',
+        2,
+        '+1–3%',
         [],
-        ["Caliper or visual inspection sufficient"]);
+        ['Caliper or visual inspection sufficient'],
+      );
     }
 
-    case "parallelism": {
+    case 'parallelism': {
       if (toleranceMm <= 0.05)
-        return build("high", "cmm", 12, "+10–15%",
-          ["TIGHT_PARALLELISM", "CMM_REQUIRED", "DATUM_DEPENDENT"],
-          ["CMM inspection required", "Datum-controlled setup required"]);
+        return build(
+          'high',
+          'cmm',
+          12,
+          '+10–15%',
+          ['TIGHT_PARALLELISM', 'CMM_REQUIRED', 'DATUM_DEPENDENT'],
+          ['CMM inspection required', 'Datum-controlled setup required'],
+        );
       if (toleranceMm <= 0.3)
-        return build("medium", "height_gauge", 6, "+4–8%",
-          ["TIGHT_PARALLELISM", "DATUM_DEPENDENT"],
-          ["Height gauge inspection required", "First-article inspection recommended"]);
-      return build("low", "caliper", 2, "+1–3%",
-        [],
-        ["Caliper inspection sufficient"]);
+        return build(
+          'medium',
+          'height_gauge',
+          6,
+          '+4–8%',
+          ['TIGHT_PARALLELISM', 'DATUM_DEPENDENT'],
+          ['Height gauge inspection required', 'First-article inspection recommended'],
+        );
+      return build('low', 'caliper', 2, '+1–3%', [], ['Caliper inspection sufficient']);
     }
 
-    case "perpendicularity": {
+    case 'perpendicularity': {
       if (toleranceMm <= 0.05)
-        return build("high", "cmm", 12, "+10–15%",
-          ["TIGHT_PERPENDICULARITY", "CMM_REQUIRED", "DATUM_DEPENDENT"],
-          ["CMM inspection required", "Datum-controlled setup required"]);
+        return build(
+          'high',
+          'cmm',
+          12,
+          '+10–15%',
+          ['TIGHT_PERPENDICULARITY', 'CMM_REQUIRED', 'DATUM_DEPENDENT'],
+          ['CMM inspection required', 'Datum-controlled setup required'],
+        );
       if (toleranceMm <= 0.3)
-        return build("medium", "height_gauge", 6, "+4–8%",
-          ["TIGHT_PERPENDICULARITY", "DATUM_DEPENDENT"],
-          ["Height gauge inspection required", "First-article inspection recommended"]);
-      return build("low", "caliper", 2, "+1–3%",
-        [],
-        ["Caliper inspection sufficient"]);
+        return build(
+          'medium',
+          'height_gauge',
+          6,
+          '+4–8%',
+          ['TIGHT_PERPENDICULARITY', 'DATUM_DEPENDENT'],
+          ['Height gauge inspection required', 'First-article inspection recommended'],
+        );
+      return build('low', 'caliper', 2, '+1–3%', [], ['Caliper inspection sufficient']);
     }
 
-    case "profile": {
+    case 'profile': {
       if (toleranceMm <= 0.1)
-        return build("high", "cmm", 12, "+10–15%",
-          ["TIGHT_PROFILE", "CMM_REQUIRED", "DATUM_DEPENDENT"],
-          ["CMM inspection required", "Profile scanning fixture required"]);
+        return build(
+          'high',
+          'cmm',
+          12,
+          '+10–15%',
+          ['TIGHT_PROFILE', 'CMM_REQUIRED', 'DATUM_DEPENDENT'],
+          ['CMM inspection required', 'Profile scanning fixture required'],
+        );
       if (toleranceMm <= 0.5)
-        return build("medium", "cmm", 6, "+4–8%",
-          ["TIGHT_PROFILE", "CMM_REQUIRED"],
-          ["CMM inspection required", "First-article inspection recommended"]);
-      return build("low", "height_gauge", 2, "+1–3%",
+        return build(
+          'medium',
+          'cmm',
+          6,
+          '+4–8%',
+          ['TIGHT_PROFILE', 'CMM_REQUIRED'],
+          ['CMM inspection required', 'First-article inspection recommended'],
+        );
+      return build(
+        'low',
+        'height_gauge',
+        2,
+        '+1–3%',
         [],
-        ["Height gauge inspection sufficient"]);
+        ['Height gauge inspection sufficient'],
+      );
     }
 
-    case "runout": {
+    case 'runout': {
       if (toleranceMm <= 0.02)
-        return build("high", "cmm", 12, "+10–15%",
-          ["TIGHT_RUNOUT", "CMM_REQUIRED"],
-          ["CMM inspection required", "Dynamic balancing check recommended"]);
+        return build(
+          'high',
+          'cmm',
+          12,
+          '+10–15%',
+          ['TIGHT_RUNOUT', 'CMM_REQUIRED'],
+          ['CMM inspection required', 'Dynamic balancing check recommended'],
+        );
       if (toleranceMm <= 0.1)
-        return build("medium", "height_gauge", 6, "+4–8%",
-          ["TIGHT_RUNOUT"],
-          ["Height gauge / dial indicator required", "First-article inspection recommended"]);
-      return build("low", "caliper", 2, "+1–3%",
+        return build(
+          'medium',
+          'height_gauge',
+          6,
+          '+4–8%',
+          ['TIGHT_RUNOUT'],
+          [
+            'Height gauge / dial indicator required',
+            'First-article inspection recommended',
+          ],
+        );
+      return build(
+        'low',
+        'caliper',
+        2,
+        '+1–3%',
         [],
-        ["Caliper or dial indicator inspection sufficient"]);
+        ['Caliper or dial indicator inspection sufficient'],
+      );
     }
 
-    case "straightness": {
+    case 'straightness': {
       if (toleranceMm <= 0.1)
-        return build("high", "height_gauge", 12, "+10–15%",
-          ["TIGHT_STRAIGHTNESS", "SURFACE_VERIFICATION_REQUIRED"],
-          ["Height gauge inspection required", "Straightedge verification required"]);
+        return build(
+          'high',
+          'height_gauge',
+          12,
+          '+10–15%',
+          ['TIGHT_STRAIGHTNESS', 'SURFACE_VERIFICATION_REQUIRED'],
+          ['Height gauge inspection required', 'Straightedge verification required'],
+        );
       if (toleranceMm <= 0.5)
-        return build("medium", "caliper", 6, "+4–8%",
-          ["TIGHT_STRAIGHTNESS"],
-          ["Caliper inspection required", "First-article inspection recommended"]);
-      return build("low", "visual", 2, "+1–3%",
-        [],
-        ["Visual inspection sufficient"]);
+        return build(
+          'medium',
+          'caliper',
+          6,
+          '+4–8%',
+          ['TIGHT_STRAIGHTNESS'],
+          ['Caliper inspection required', 'First-article inspection recommended'],
+        );
+      return build('low', 'visual', 2, '+1–3%', [], ['Visual inspection sufficient']);
     }
 
-    case "circularity":
-    case "cylindricity": {
+    case 'circularity':
+    case 'cylindricity': {
       if (toleranceMm <= 0.02)
-        return build("high", "cmm", 12, "+10–15%",
-          ["TIGHT_FORM", "CMM_REQUIRED"],
-          ["CMM inspection required", "Roundness measurement required"]);
+        return build(
+          'high',
+          'cmm',
+          12,
+          '+10–15%',
+          ['TIGHT_FORM', 'CMM_REQUIRED'],
+          ['CMM inspection required', 'Roundness measurement required'],
+        );
       if (toleranceMm <= 0.1)
-        return build("medium", "caliper", 6, "+4–8%",
-          ["TIGHT_FORM"],
-          ["Caliper measurement required", "First-article inspection recommended"]);
-      return build("low", "visual", 2, "+1–3%",
-        [],
-        ["Visual inspection sufficient"]);
+        return build(
+          'medium',
+          'caliper',
+          6,
+          '+4–8%',
+          ['TIGHT_FORM'],
+          ['Caliper measurement required', 'First-article inspection recommended'],
+        );
+      return build('low', 'visual', 2, '+1–3%', [], ['Visual inspection sufficient']);
     }
 
-    case "angularity": {
+    case 'angularity': {
       if (toleranceMm <= 0.1)
-        return build("high", "cmm", 12, "+10–15%",
-          ["TIGHT_ANGULARITY", "CMM_REQUIRED", "DATUM_DEPENDENT"],
-          ["CMM inspection required", "Angle gauge or sine bar required"]);
+        return build(
+          'high',
+          'cmm',
+          12,
+          '+10–15%',
+          ['TIGHT_ANGULARITY', 'CMM_REQUIRED', 'DATUM_DEPENDENT'],
+          ['CMM inspection required', 'Angle gauge or sine bar required'],
+        );
       if (toleranceMm <= 0.5)
-        return build("medium", "height_gauge", 6, "+4–8%",
-          ["TIGHT_ANGULARITY", "DATUM_DEPENDENT"],
-          ["Height gauge inspection required", "First-article inspection recommended"]);
-      return build("low", "caliper", 2, "+1–3%",
-        [],
-        ["Caliper inspection sufficient"]);
+        return build(
+          'medium',
+          'height_gauge',
+          6,
+          '+4–8%',
+          ['TIGHT_ANGULARITY', 'DATUM_DEPENDENT'],
+          ['Height gauge inspection required', 'First-article inspection recommended'],
+        );
+      return build('low', 'caliper', 2, '+1–3%', [], ['Caliper inspection sufficient']);
     }
 
     default: {
       if (toleranceMm <= 0.1)
-        return build("medium", "caliper", 6, "+4–8%",
-          ["UNKNOWN_TYPE"],
-          ["Caliper inspection recommended", "Verify tolerance type with engineering"]);
-      return build("low", "visual", 2, "+1–3%",
-        ["UNKNOWN_TYPE"],
-        ["Visual inspection — verify tolerance type with engineering"]);
+        return build(
+          'medium',
+          'caliper',
+          6,
+          '+4–8%',
+          ['UNKNOWN_TYPE'],
+          ['Caliper inspection recommended', 'Verify tolerance type with engineering'],
+        );
+      return build(
+        'low',
+        'visual',
+        2,
+        '+1–3%',
+        ['UNKNOWN_TYPE'],
+        ['Visual inspection — verify tolerance type with engineering'],
+      );
     }
   }
 }

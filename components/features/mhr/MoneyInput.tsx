@@ -14,7 +14,14 @@ interface MoneyInputProps {
   placeholder?: string;
 }
 
-export function MoneyInput({ id, usd, perUsd, decimals, onUsdChange, placeholder }: MoneyInputProps) {
+export function MoneyInput({
+  id,
+  usd,
+  perUsd,
+  decimals,
+  onUsdChange,
+  placeholder,
+}: MoneyInputProps) {
   const [typing, setTyping] = useState<string | null>(null);
   return (
     <Input
@@ -24,8 +31,13 @@ export function MoneyInput({ id, usd, perUsd, decimals, onUsdChange, placeholder
       min="0"
       inputMode="decimal"
       value={typing ?? shownAmount(usd, perUsd, decimals)}
-      onChange={(e) => { setTyping(e.target.value); onUsdChange(usdFromAmount(e.target.value, perUsd)); }}
-      onBlur={() => { setTyping(null); }}
+      onChange={(e) => {
+        setTyping(e.target.value);
+        onUsdChange(usdFromAmount(e.target.value, perUsd));
+      }}
+      onBlur={() => {
+        setTyping(null);
+      }}
       placeholder={placeholder}
     />
   );

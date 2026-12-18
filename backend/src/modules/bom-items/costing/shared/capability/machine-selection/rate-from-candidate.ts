@@ -1,19 +1,46 @@
-import type { MachineCandidate, MachineRecommendation, MachineSelectionResult } from '../../../../dto/machine-selection.dto';
+import type {
+  MachineCandidate,
+  MachineRecommendation,
+  MachineSelectionResult,
+} from '../../../../dto/machine-selection.dto';
 import type { MHRRateInput } from '../../core/cost-engine';
 import type { MachineClass } from '../../core/default-rates.constants';
 
-export function convertSelectionRates(ms: MachineSelectionResult, conv: (v: number) => number): MachineSelectionResult;
-export function convertSelectionRates(ms: MachineSelectionResult | undefined, conv: (v: number) => number): MachineSelectionResult | undefined;
-export function convertSelectionRates(ms: MachineSelectionResult | undefined, conv: (v: number) => number): MachineSelectionResult | undefined {
+export function convertSelectionRates(
+  ms: MachineSelectionResult,
+  conv: (v: number) => number,
+): MachineSelectionResult;
+export function convertSelectionRates(
+  ms: MachineSelectionResult | undefined,
+  conv: (v: number) => number,
+): MachineSelectionResult | undefined;
+export function convertSelectionRates(
+  ms: MachineSelectionResult | undefined,
+  conv: (v: number) => number,
+): MachineSelectionResult | undefined {
   if (!ms) return ms;
-  const candidate = (c: MachineCandidate): MachineCandidate => ({ ...c, hourlyRate: conv(c.hourlyRate) });
-  const recommendation = (r: MachineRecommendation): MachineRecommendation => ({ ...r, candidate: candidate(r.candidate) });
+  const candidate = (c: MachineCandidate): MachineCandidate => ({
+    ...c,
+    hourlyRate: conv(c.hourlyRate),
+  });
+  const recommendation = (r: MachineRecommendation): MachineRecommendation => ({
+    ...r,
+    candidate: candidate(r.candidate),
+  });
   return {
     ...ms,
     balanced: recommendation(ms.balanced),
     cheapest: recommendation(ms.cheapest),
     alternatives: ms.alternatives.map(candidate),
-    ...(ms.ranking ? { ranking: ms.ranking.map((r) => ({ ...r, hourlyRate: conv(r.hourlyRate), ...(r.costPerPart != null ? { costPerPart: conv(r.costPerPart) } : {}) })) } : {}),
+    ...(ms.ranking
+      ? {
+          ranking: ms.ranking.map((r) => ({
+            ...r,
+            hourlyRate: conv(r.hourlyRate),
+            ...(r.costPerPart != null ? { costPerPart: conv(r.costPerPart) } : {}),
+          })),
+        }
+      : {}),
   };
 }
 
@@ -33,7 +60,12 @@ export function mhrRateFromCandidate(
     machineClass,
     machineName: cand.machineName,
     commodityCode: cand.commodityCode,
-    ...(selection ? { selection: usdToLocal === 1 ? selection : convertSelectionRates(selection, local) } : {}),
+    ...(selection
+      ? {
+          selection:
+            usdToLocal === 1 ? selection : convertSelectionRates(selection, local),
+        }
+      : {}),
     operators: cand.operators,
     machineLaborRateUsdHr: cand.laborRateUsdHr,
     labourRate,

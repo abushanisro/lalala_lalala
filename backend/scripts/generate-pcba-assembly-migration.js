@@ -1,49 +1,139 @@
 const { writeFileSync } = require('fs');
 const { join } = require('path');
-const { readCsv, buildMachineRows, insertSql, twinMachinesSql } = require('../migrations/scripts/lib/memory-machine-seed.js');
+const {
+  readCsv,
+  buildMachineRows,
+  insertSql,
+  twinMachinesSql,
+} = require('../migrations/scripts/lib/memory-machine-seed.js');
 const { pcbaAssemblyMachines, ASSEMBLY } = require('./lib/pcba-assembly-machines.js');
 
 const MEMORY = join(__dirname, '../../memory');
-const OUT = join(__dirname, '../migrations/1133_pcba_assembly_machines_and_reference.sql');
+const OUT = join(
+  __dirname,
+  '../migrations/1133_pcba_assembly_machines_and_reference.sql',
+);
 const SOURCE_VERSION = '2026-PCB';
 
-const { PROCESSES, BENCH, INDIA_LABOUR, ECONOMICS, RULE, machines, skipped, sayRule, r2 } = pcbaAssemblyMachines(MEMORY);
+const {
+  PROCESSES,
+  BENCH,
+  INDIA_LABOUR,
+  ECONOMICS,
+  RULE,
+  machines,
+  skipped,
+  sayRule,
+  r2,
+} = pcbaAssemblyMachines(MEMORY);
 const q = (s) => `$str$${s}$str$`;
-const num = (v) => { const n = Number(String(v ?? '').replace(/[$,\s]/g, '')); return String(v ?? '').trim() === '' || !Number.isFinite(n) ? null : n; };
+const num = (v) => {
+  const n = Number(String(v ?? '').replace(/[$,\s]/g, ''));
+  return String(v ?? '').trim() === '' || !Number.isFinite(n) ? null : n;
+};
 
 const table = (p) => {
-  const rows = machines.filter((m) => m.p === p).map((m) => ({
-    Name: m.name, Description: `${p.process}: ${m.name}`,
-    'Labor Rate (USD / hr)': p.usaLabour, 'Direct Overhead Rate (USD / hr)': m.usa.direct, 'Indirect Overhead Rate (USD / hr)': m.usa.indirect,
-    'Number of Operators': p.operators, 'Labor Time Standard': 1, 'Wage Grade Name': p.grade, 'Work Center Labor Rate Factor': 1,
-    'Setup Time (hr)': p.setup, 'Avg Utilization': 1, 'Good Part Yield': 1, 'Machine Price (USD)': m.price,
-    'Machine Length (mm)': m.length, 'Machine Width (mm)': m.width, 'Machine Power (kW)': m.kw, 'Salvage Value Factor (%)': 0, 'Supplies Cost (USD / yr)': 0,
-    ...ECONOMICS, ...Object.fromEntries(Object.entries(m.specs).map(([k, v]) => [k, v])),
-  }));
+  const rows = machines
+    .filter((m) => m.p === p)
+    .map((m) => ({
+      Name: m.name,
+      Description: `${p.process}: ${m.name}`,
+      'Labor Rate (USD / hr)': p.usaLabour,
+      'Direct Overhead Rate (USD / hr)': m.usa.direct,
+      'Indirect Overhead Rate (USD / hr)': m.usa.indirect,
+      'Number of Operators': p.operators,
+      'Labor Time Standard': 1,
+      'Wage Grade Name': p.grade,
+      'Work Center Labor Rate Factor': 1,
+      'Setup Time (hr)': p.setup,
+      'Avg Utilization': 1,
+      'Good Part Yield': 1,
+      'Machine Price (USD)': m.price,
+      'Machine Length (mm)': m.length,
+      'Machine Width (mm)': m.width,
+      'Machine Power (kW)': m.kw,
+      'Salvage Value Factor (%)': 0,
+      'Supplies Cost (USD / yr)': 0,
+      ...ECONOMICS,
+      ...Object.fromEntries(Object.entries(m.specs).map(([k, v]) => [k, v])),
+    }));
   const columns = [...new Set(rows.flatMap((r) => Object.keys(r)))];
-  return { columns, rows: rows.map((r) => Object.fromEntries(columns.map((c) => [c, r[c] ?? null]))) };
+  return {
+    columns,
+    rows: rows.map((r) => Object.fromEntries(columns.map((c) => [c, r[c] ?? null]))),
+  };
 };
-const built = buildMachineRows(PROCESSES.map((p) => ({
-  table: table(p), rel: `${ASSEMBLY}/smt_machines.csv`, category: p.process, machineClass: p.cls, grade: p.grade, envelope: [null, null, null, null],
-})), 'PCB');
+const built = buildMachineRows(
+  PROCESSES.map((p) => ({
+    table: table(p),
+    rel: `${ASSEMBLY}/smt_machines.csv`,
+    category: p.process,
+    machineClass: p.cls,
+    grade: p.grade,
+    envelope: [null, null, null, null],
+  })),
+  'PCB',
+);
 const twins = machines.map((m) => ({
-  machineClass: m.p.cls, machineName: m.name, location: 'India', countryCode: 'IN', labour: INDIA_LABOUR[m.p.grade],
-  direct: m.india.direct, indirect: m.india.indirect, sourceKey: `${m.p.process}:${m.name}:India`,
+  machineClass: m.p.cls,
+  machineName: m.name,
+  location: 'India',
+  countryCode: 'IN',
+  labour: INDIA_LABOUR[m.p.grade],
+  direct: m.india.direct,
+  indirect: m.india.indirect,
+  sourceKey: `${m.p.process}:${m.name}:India`,
 }));
 
 const TABLES = [
-  { name: 'assembly_rates', file: `${ASSEMBLY}/assembly_rates.csv`, what: 'print, SPI and AOI speeds, THT insertion and soldering, test times, depanel speed, line changeover, placement derating' },
-  { name: 'assembly_costs', file: `${ASSEMBLY}/assembly_costs.csv`, what: 'stencils, solder paste and its density, the stencil thickness, test fixtures and programs, by region and currency' },
+  {
+    name: 'assembly_rates',
+    file: `${ASSEMBLY}/assembly_rates.csv`,
+    what: 'print, SPI and AOI speeds, THT insertion and soldering, test times, depanel speed, line changeover, placement derating',
+  },
+  {
+    name: 'assembly_costs',
+    file: `${ASSEMBLY}/assembly_costs.csv`,
+    what: 'stencils, solder paste and its density, the stencil thickness, test fixtures and programs, by region and currency',
+  },
 ];
 const staged = TABLES.map((t) => {
   const { columns, rows } = readCsv(join(MEMORY, t.file));
-  for (const c of ['item_key', 'value_min', 'value_max', 'unit', 'source_url', 'source_date']) if (!columns.includes(c)) throw new Error(`${t.file}: no ${c} column`);
+  for (const c of [
+    'item_key',
+    'value_min',
+    'value_max',
+    'unit',
+    'source_url',
+    'source_date',
+  ])
+    if (!columns.includes(c)) throw new Error(`${t.file}: no ${c} column`);
   for (const r of rows) {
-    if (!/^https?:\/\//.test(String(r.source_url ?? ''))) throw new Error(`${t.file}: a row without a source_url`);
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(r.source_date ?? ''))) throw new Error(`${t.file}: a row without an ISO source_date`);
-    if (num(r.value_min) == null || num(r.value_max) == null || num(r.value_max) < num(r.value_min)) throw new Error(`${t.file}: ${r.item_key || r.item || r.operation}: value_min/value_max`);
+    if (!/^https?:\/\//.test(String(r.source_url ?? '')))
+      throw new Error(`${t.file}: a row without a source_url`);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(r.source_date ?? '')))
+      throw new Error(`${t.file}: a row without an ISO source_date`);
+    if (
+      num(r.value_min) == null ||
+      num(r.value_max) == null ||
+      num(r.value_max) < num(r.value_min)
+    )
+      throw new Error(
+        `${t.file}: ${r.item_key || r.item || r.operation}: value_min/value_max`,
+      );
   }
-  return { ...t, rows: rows.length, keyed: rows.filter((r) => r.item_key).length, raw: { table_name: t.name, source_files: [t.file], status: 'COMPLETE', columns, rows } };
+  return {
+    ...t,
+    rows: rows.length,
+    keyed: rows.filter((r) => r.item_key).length,
+    raw: {
+      table_name: t.name,
+      source_files: [t.file],
+      status: 'COMPLETE',
+      columns,
+      rows,
+    },
+  };
 });
 
 const CATALOG = [...PROCESSES, ...BENCH].map((p, i) => ({ ...p, order: 1133 + i }));
@@ -59,7 +149,14 @@ const sql = `-- ================================================================
 -- The assembly data was researched and sourced into memory/PCBA/Assembly (user decision 2026-11-23: every row carries its source).
 --
 -- 1. Machines (mhr_records, process group PCB). ${machines.length} machines, each at USA and India rates:
-${PROCESSES.map((p) => `--      ${p.process.padEnd(24)}${p.cls.padEnd(30)}${String(byClass(p.cls).length).padStart(2)}: ${byClass(p.cls).map((m) => m.name).join('; ')}`).join('\n')}
+${PROCESSES.map(
+  (p) =>
+    `--      ${p.process.padEnd(24)}${p.cls.padEnd(30)}${String(byClass(p.cls).length).padStart(2)}: ${byClass(
+      p.cls,
+    )
+      .map((m) => m.name)
+      .join('; ')}`,
+).join('\n')}
 --    Rates: the reference's own overhead rule per country, fitted on its PCB machines and reproducing each to the cent (${RULE.USA.n} USA rows,
 --    worst ${RULE.USA.worst.toFixed(4)}; ${RULE.India.n} India rows, worst ${RULE.India.worst.toFixed(4)} USD/hr), on the machine's price, power and floor area:
 --      USA    ${sayRule(RULE.USA)}
@@ -124,7 +221,16 @@ END $pcba_check$;
 NOTIFY pgrst, 'reload schema';
 `;
 writeFileSync(OUT, sql);
-console.log(`wrote ${OUT}: ${machines.length} machines x 2 locations, ${staged.map((t) => `${t.name} ${t.rows}`).join(', ')}, ${CATALOG.length} catalog processes`);
-console.log(`  ${RULE.USA.label}: ${sayRule(RULE.USA)} (n ${RULE.USA.n}, worst ${RULE.USA.worst.toFixed(4)})`);
-console.log(`  ${RULE.India.label}: ${sayRule(RULE.India)} (n ${RULE.India.n}, worst ${RULE.India.worst.toFixed(4)})`);
-for (const m of machines) console.log(`  ${m.p.cls.padEnd(30)} ${m.name.padEnd(44)} ${String(m.price).padStart(8)} USA ${r2(m.usa.direct + m.usa.indirect)} + ${m.p.usaLabour}x${m.p.operators}  India ${r2(m.india.direct + m.india.indirect)} + ${INDIA_LABOUR[m.p.grade]}x${m.p.operators}`);
+console.log(
+  `wrote ${OUT}: ${machines.length} machines x 2 locations, ${staged.map((t) => `${t.name} ${t.rows}`).join(', ')}, ${CATALOG.length} catalog processes`,
+);
+console.log(
+  `  ${RULE.USA.label}: ${sayRule(RULE.USA)} (n ${RULE.USA.n}, worst ${RULE.USA.worst.toFixed(4)})`,
+);
+console.log(
+  `  ${RULE.India.label}: ${sayRule(RULE.India)} (n ${RULE.India.n}, worst ${RULE.India.worst.toFixed(4)})`,
+);
+for (const m of machines)
+  console.log(
+    `  ${m.p.cls.padEnd(30)} ${m.name.padEnd(44)} ${String(m.price).padStart(8)} USA ${r2(m.usa.direct + m.usa.indirect)} + ${m.p.usaLabour}x${m.p.operators}  India ${r2(m.india.direct + m.india.indirect)} + ${INDIA_LABOUR[m.p.grade]}x${m.p.operators}`,
+  );

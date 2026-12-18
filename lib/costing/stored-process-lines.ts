@@ -7,12 +7,21 @@ export function findStaleInputKeys(
   const stale: StaleInputKey[] = [];
 
   const persistedBatch = Number(persisted.batchSize);
-  if (Number.isFinite(persistedBatch) && persistedBatch >= 1 && Math.floor(persistedBatch) !== effective.batchSize) {
+  if (
+    Number.isFinite(persistedBatch) &&
+    persistedBatch >= 1 &&
+    Math.floor(persistedBatch) !== effective.batchSize
+  ) {
     stale.push('batchSize');
   }
 
-  const persistedLocation = typeof persisted.location === 'string' ? persisted.location.trim() : '';
-  if (persistedLocation.length > 0 && effective.location !== null && persistedLocation !== effective.location) {
+  const persistedLocation =
+    typeof persisted.location === 'string' ? persisted.location.trim() : '';
+  if (
+    persistedLocation.length > 0 &&
+    effective.location !== null &&
+    persistedLocation !== effective.location
+  ) {
     stale.push('location');
   }
 
@@ -49,13 +58,15 @@ export interface EngineLineLite {
   otherCostPerPartUsd?: number;
   machineSelection?: {
     overridden?: boolean;
-    balanced?: { candidate?: { hourlyRate: number; machineName?: string | null } | null } | null;
+    balanced?: {
+      candidate?: { hourlyRate: number; machineName?: string | null } | null;
+    } | null;
   } | null;
 }
 
-export type LiveCandidateOf<L extends EngineLineLite> =
-  | NonNullable<NonNullable<NonNullable<L['machineSelection']>['balanced']>['candidate']>
-  | null;
+export type LiveCandidateOf<L extends EngineLineLite> = NonNullable<
+  NonNullable<NonNullable<L['machineSelection']>['balanced']>['candidate']
+> | null;
 
 export interface ResolvedStoredLine<
   L extends EngineLineLite = EngineLineLite,
@@ -106,8 +117,10 @@ export function resolveStoredProcessLines<
   effective: EffectiveCostingInputs,
 ): ResolvedStoredLine<L, R>[] {
   const batchSize = Math.max(num(effective.batchSize, 1), 1);
-  const opKey = (machineClass: string | null | undefined, operation: string | null | undefined) =>
-    `${machineClass ?? ''}|${(operation ?? '').trim().toLowerCase()}`;
+  const opKey = (
+    machineClass: string | null | undefined,
+    operation: string | null | undefined,
+  ) => `${machineClass ?? ''}|${(operation ?? '').trim().toLowerCase()}`;
   const seen = new Map<string, number>();
   const nthOfKey = rows.map((row) => {
     const key = opKey(row.machineClass, row.category || row.operation);
@@ -121,21 +134,30 @@ export function resolveStoredProcessLines<
       (l) => l.machineClass && row.machineClass && l.machineClass === row.machineClass,
     );
     const rowOperation = (row.category || row.operation || '').trim().toLowerCase();
-    const sameOperation = rowOperation ? classMatches.filter((l) => (l.process ?? '').trim().toLowerCase() === rowOperation) : [];
+    const sameOperation = rowOperation
+      ? classMatches.filter(
+          (l) => (l.process ?? '').trim().toLowerCase() === rowOperation,
+        )
+      : [];
     const matchedEngineLine =
-      (sameOperation.length > 0 ? sameOperation[nthOfKey[rowIndex] ?? 0] ?? sameOperation[0] : undefined)
-      ?? (classMatches.length === 1 ? classMatches[0] : undefined)
-      ?? null;
+      (sameOperation.length > 0
+        ? (sameOperation[nthOfKey[rowIndex] ?? 0] ?? sameOperation[0])
+        : undefined) ??
+      (classMatches.length === 1 ? classMatches[0] : undefined) ??
+      null;
 
     const liveCycleSec = matchedEngineLine ? matchedEngineLine.cycleTimeMin * 60 : null;
     const hasSavedMachine = Boolean(row.mhrId) || Boolean(row.machineName);
-    const liveCandidate = (!hasSavedMachine && !matchedEngineLine?.machineSelection?.overridden)
-      ? matchedEngineLine?.machineSelection?.balanced?.candidate ?? null
-      : null;
+    const liveCandidate =
+      !hasSavedMachine && !matchedEngineLine?.machineSelection?.overridden
+        ? (matchedEngineLine?.machineSelection?.balanced?.candidate ?? null)
+        : null;
 
     const machineRate = hasSavedMachine
       ? num(row.machineRate)
-      : (liveCandidate ? num(liveCandidate.hourlyRate) : num(row.machineRate));
+      : liveCandidate
+        ? num(liveCandidate.hourlyRate)
+        : num(row.machineRate);
     const laborRate = num(row.laborRate);
     const setupMin = num(row.setupTime);
     const crew = (v: unknown) => (v == null || v === '' ? 1 : Math.max(num(v, 1), 0));
@@ -146,16 +168,23 @@ export function resolveStoredProcessLines<
     const scrap = num(row.scrap);
 
     const perPartCharge = row.chargeBasis === 'per_part';
-    const setupPerPart = perPartCharge ? 0 : ((setupMin / 60) * (machineRate + laborRate * setupManning)) / batchSize;
+    const setupPerPart = perPartCharge
+      ? 0
+      : ((setupMin / 60) * (machineRate + laborRate * setupManning)) / batchSize;
     const cyclePerPart = perPartCharge
       ? num(row.totalCostPerPart)
       : ((cycleSec / 3600) * (machineRate + laborRate * heads)) / partsPerCycle;
 
-    const otherPerPart = perPartCharge ? 0 : (matchedEngineLine ? num(matchedEngineLine.otherCostPerPartUsd) : num(row.otherCostPerPart));
+    const otherPerPart = perPartCharge
+      ? 0
+      : matchedEngineLine
+        ? num(matchedEngineLine.otherCostPerPartUsd)
+        : num(row.otherCostPerPart);
 
-    const persistedBatchSize = Number.isFinite(Number(row.batchSize)) && Number(row.batchSize) >= 1
-      ? Math.floor(Number(row.batchSize))
-      : null;
+    const persistedBatchSize =
+      Number.isFinite(Number(row.batchSize)) && Number(row.batchSize) >= 1
+        ? Math.floor(Number(row.batchSize))
+        : null;
 
     return {
       row,
@@ -163,7 +192,14 @@ export function resolveStoredProcessLines<
       hasSavedMachine,
       liveMachineName: hasSavedMachine ? null : (liveCandidate?.machineName ?? null),
       liveCandidate: liveCandidate ?? null,
-      machineRate, laborRate, setupMin, setupManning, cycleSec, heads, partsPerCycle, scrap,
+      machineRate,
+      laborRate,
+      setupMin,
+      setupManning,
+      cycleSec,
+      heads,
+      partsPerCycle,
+      scrap,
       batchSize,
       persistedBatchSize,
       setupPerPart,
@@ -178,9 +214,7 @@ export function resolveStoredProcessLines<
   });
 }
 
-export function totalStoredProcessCost(
-  lines: readonly ResolvedStoredLine[],
-): number {
+export function totalStoredProcessCost(lines: readonly ResolvedStoredLine[]): number {
   return lines.reduce((sum, l) => sum + l.totalPerPart, 0);
 }
 
@@ -195,7 +229,10 @@ export interface ProcessTotalSelection {
   blockingInputKeys: StaleInputKey[];
 }
 
-export function isMaterialSettled(materialRecords: number, summary: { materialOfParts?: boolean } | null | undefined): boolean {
+export function isMaterialSettled(
+  materialRecords: number,
+  summary: { materialOfParts?: boolean } | null | undefined,
+): boolean {
   return materialRecords > 0 || summary?.materialOfParts === true;
 }
 
@@ -215,10 +252,17 @@ export function selectProcessTotal(args: {
   }
 
   const staleInputKeys = [...new Set(storedLines.flatMap((l) => l.staleInputKeys))];
-  const blockingInputKeys = staleInputKeys.filter((k) => UNREPAIRABLE_INPUT_KEYS.includes(k));
+  const blockingInputKeys = staleInputKeys.filter((k) =>
+    UNREPAIRABLE_INPUT_KEYS.includes(k),
+  );
 
   if (blockingInputKeys.length > 0) {
-    return { total: engineTotalProcess, source: 'engine', staleInputKeys, blockingInputKeys };
+    return {
+      total: engineTotalProcess,
+      source: 'engine',
+      staleInputKeys,
+      blockingInputKeys,
+    };
   }
 
   return {

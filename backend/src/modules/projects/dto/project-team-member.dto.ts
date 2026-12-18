@@ -3,12 +3,12 @@ import { IsEmail, IsEnum, IsOptional, IsUUID } from 'class-validator';
 
 export enum TeamMemberRole {
   OWNER = 'owner',
-  ADMIN = 'admin', 
+  ADMIN = 'admin',
   MEMBER = 'member',
   VIEWER = 'viewer',
-  
+
   PROJECT_MANAGER = 'project_manager',
-  DESIGN_ENGINEER = 'design_engineer', 
+  DESIGN_ENGINEER = 'design_engineer',
   MANUFACTURING_ENGINEER = 'manufacturing_engineer',
   PROCUREMENT_MANAGER = 'procurement_manager',
   QUALITY_ENGINEER = 'quality_engineer',
@@ -47,7 +47,7 @@ export class TeamMemberResponseDto {
     role: TeamMemberRole;
     addedAt: string;
   };
-  
+
   @ApiProperty({ example: 'Team member added successfully' })
   message?: string;
 

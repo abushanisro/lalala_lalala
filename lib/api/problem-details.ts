@@ -25,8 +25,11 @@ export function fromProblemDetails(problem: ProblemDetails): {
     success: false,
     error: {
       code: problem.code ?? 'HTTP_ERROR',
-      message: problem.detail ?? problem.title ?? `Request failed with status ${problem.status}`,
-      ...((problem.details ?? problem.errors) !== undefined && { details: problem.details ?? problem.errors }),
+      message:
+        problem.detail ?? problem.title ?? `Request failed with status ${problem.status}`,
+      ...((problem.details ?? problem.errors) !== undefined && {
+        details: problem.details ?? problem.errors,
+      }),
     },
     metadata: {
       timestamp: new Date().toISOString(),

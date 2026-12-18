@@ -5,14 +5,19 @@ import { migrationNumber } from './migration-plan';
 import { classifyStatement, splitStatements } from './sql-statements';
 
 const migrationsDir = path.join(__dirname, '../../../migrations');
-const manifest = JSON.parse(fs.readFileSync(path.join(migrationsDir, 'REFERENCE_DATA.json'), 'utf8')) as {
+const manifest = JSON.parse(
+  fs.readFileSync(path.join(migrationsDir, 'REFERENCE_DATA.json'), 'utf8'),
+) as {
   noNewRowsAfter: number;
   reference: string[];
   shared: Record<string, string>;
   exceptions: Record<string, string>;
 };
 const protectedTables = new Set([...manifest.reference, ...Object.keys(manifest.shared)]);
-const afterCutoff = (f: string) => f.endsWith('.sql') && (migrationNumber(f) ?? 0) > manifest.noNewRowsAfter && migrationNumber(f) !== 999;
+const afterCutoff = (f: string) =>
+  f.endsWith('.sql') &&
+  (migrationNumber(f) ?? 0) > manifest.noNewRowsAfter &&
+  migrationNumber(f) !== 999;
 const qualified = (t: string) => (t.includes('.') ? t : `public.${t}`);
 
 function referenceWrites(name: string, sql: string): string[] {
@@ -30,8 +35,12 @@ describe('reference data stays out of new migrations', () => {
   });
 
   it('no migration after the cut-off writes rows into a reference or shared table', () => {
-    const newer = fs.readdirSync(migrationsDir).filter((f) => afterCutoff(f) && !(f in manifest.exceptions));
-    const writes = newer.flatMap((f) => referenceWrites(f, fs.readFileSync(path.join(migrationsDir, f), 'utf8')));
+    const newer = fs
+      .readdirSync(migrationsDir)
+      .filter((f) => afterCutoff(f) && !(f in manifest.exceptions));
+    const writes = newer.flatMap((f) =>
+      referenceWrites(f, fs.readFileSync(path.join(migrationsDir, f), 'utf8')),
+    );
     expect(writes).toEqual([]);
   });
 
@@ -46,16 +55,28 @@ describe('reference data stays out of new migrations', () => {
   });
 
   it('an exception only covers the migration it names: the same write in another file is still caught', () => {
-    const writes = referenceWrites('978_plastic_material_cut_codes.sql', 'UPDATE raw_materials SET cut_code = 1;');
-    expect(writes).toEqual(['978_plastic_material_cut_codes.sql: UPDATE public.raw_materials']);
+    const writes = referenceWrites(
+      '978_plastic_material_cut_codes.sql',
+      'UPDATE raw_materials SET cut_code = 1;',
+    );
+    expect(writes).toEqual([
+      '978_plastic_material_cut_codes.sql: UPDATE public.raw_materials',
+    ]);
     expect('984_other.sql' in manifest.exceptions).toBe(false);
   });
 
   it('would catch one (the check is not vacuous)', () => {
-    expect(referenceWrites('936_x.sql', "INSERT INTO sm_lookup_laser_cut (a) VALUES (1); UPDATE public.mhr_records SET x = 1;")).toEqual([
+    expect(
+      referenceWrites(
+        '936_x.sql',
+        'INSERT INTO sm_lookup_laser_cut (a) VALUES (1); UPDATE public.mhr_records SET x = 1;',
+      ),
+    ).toEqual([
       '936_x.sql: INSERT public.sm_lookup_laser_cut',
       '936_x.sql: UPDATE public.mhr_records',
     ]);
-    expect(referenceWrites('936_x.sql', 'ALTER TABLE sm_lookup_laser_cut ADD COLUMN b int;')).toEqual([]);
+    expect(
+      referenceWrites('936_x.sql', 'ALTER TABLE sm_lookup_laser_cut ADD COLUMN b int;'),
+    ).toEqual([]);
   });
 });

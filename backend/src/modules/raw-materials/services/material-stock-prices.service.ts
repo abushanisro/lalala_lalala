@@ -1,4 +1,8 @@
-import { Injectable, InternalServerErrorException, NotFoundException } from '@nestjs/common';
+import {
+  Injectable,
+  InternalServerErrorException,
+  NotFoundException,
+} from '@nestjs/common';
 import { DatabaseService } from '../../../common/database/database.service';
 import { STOCK_FORMS } from '../dto/material-stock-price.dto';
 
@@ -27,21 +31,30 @@ export class MaterialStockPricesService {
       .select('grade, name')
       .eq('id', materialId)
       .maybeSingle();
-    if (error) throw new InternalServerErrorException(`Failed to read material: ${error.message}`);
+    if (error)
+      throw new InternalServerErrorException(`Failed to read material: ${error.message}`);
     if (!data) throw new NotFoundException(`Raw material ${materialId} not found`);
     return (data.name || data.grade) as string;
   }
 
-  async listForMaterial(materialId: string, accessToken: string): Promise<MaterialStockPrice[]> {
+  async listForMaterial(
+    materialId: string,
+    accessToken: string,
+  ): Promise<MaterialStockPrice[]> {
     const reference = await this.referenceOf(materialId, accessToken);
     const { data, error } = await this.database
       .getUserClient(accessToken)
       .from('material_stock_prices')
-      .select('stock_form, location, price_per_kg, currency_code, source, price_as_of, stale_since')
+      .select(
+        'stock_form, location, price_per_kg, currency_code, source, price_as_of, stale_since',
+      )
       .eq('reference_material', reference)
       .order('location', { ascending: true })
       .order('stock_form', { ascending: true });
-    if (error) throw new InternalServerErrorException(`Failed to read stock prices: ${error.message}`);
+    if (error)
+      throw new InternalServerErrorException(
+        `Failed to read stock prices: ${error.message}`,
+      );
     return (data ?? []).map((r: any) => ({
       stockForm: r.stock_form,
       location: r.location,
@@ -52,5 +65,4 @@ export class MaterialStockPricesService {
       staleSince: r.stale_since ?? null,
     }));
   }
-
 }

@@ -1,9 +1,9 @@
-import { connect } from "node:net";
+import { connect } from 'node:net';
 
 const MAX_HEADER_BYTES = 1 << 20;
 const MAX_NAME_BYTES = 255;
 
-export type Ended = { exited: number } | "signalled" | "overran" | { not_run: string };
+export type Ended = { exited: number } | 'signalled' | 'overran' | { not_run: string };
 export interface WorkerOutcome {
   ended: Ended;
   tail: string;
@@ -32,58 +32,58 @@ export interface HostLimits {
 }
 
 const isPlainName = (name: string): boolean =>
-  name !== "" &&
+  name !== '' &&
   Buffer.byteLength(name) <= MAX_NAME_BYTES &&
-  name !== "." &&
-  name !== ".." &&
+  name !== '.' &&
+  name !== '..' &&
   !/[/\0]/.test(name);
 
 export const isOutputName = (name: string): boolean =>
-  name === "result.json" ||
-  (name.startsWith("parts/") && isPlainName(name.slice("parts/".length)));
+  name === 'result.json' ||
+  (name.startsWith('parts/') && isPlainName(name.slice('parts/'.length)));
 
 export function classifyOutcome(outcome: WorkerOutcome): void {
-  const tail = outcome.tail.replace(/\s+/g, " ").trim().slice(0, 400);
+  const tail = outcome.tail.replace(/\s+/g, ' ').trim().slice(0, 400);
   const detail = (what: string) => (tail ? `${what}: ${tail}` : what);
   const ended = outcome.ended;
-  if (ended === "signalled")
+  if (ended === 'signalled')
     throw new WorkerRunError(
-      "worker_killed",
-      "the worker was killed by a signal (a crash or a resource limit)",
+      'worker_killed',
+      'the worker was killed by a signal (a crash or a resource limit)',
       false,
     );
-  if (ended === "overran")
+  if (ended === 'overran')
     throw new WorkerRunError(
-      "deadline_exceeded",
-      "the worker did not stop at its deadline and was killed",
+      'deadline_exceeded',
+      'the worker did not stop at its deadline and was killed',
       false,
     );
-  if ("not_run" in ended)
-    throw new WorkerRunError("worker_not_run", detail(ended.not_run), false);
+  if ('not_run' in ended)
+    throw new WorkerRunError('worker_not_run', detail(ended.not_run), false);
   switch (ended.exited) {
     case 0:
       return;
     case 2:
       throw new WorkerRunError(
-        "unreadable_step",
-        detail("The STEP file could not be read"),
+        'unreadable_step',
+        detail('The STEP file could not be read'),
         true,
       );
     case 3:
       throw new WorkerRunError(
-        "no_solids",
-        detail("The STEP file holds no solids"),
+        'no_solids',
+        detail('The STEP file holds no solids'),
         true,
       );
     case 4:
       throw new WorkerRunError(
-        "deadline_exceeded",
-        detail("the worker hit its deadline"),
+        'deadline_exceeded',
+        detail('the worker hit its deadline'),
         false,
       );
     default:
       throw new WorkerRunError(
-        "worker_failed",
+        'worker_failed',
         detail(`the worker exited with code ${ended.exited}`),
         false,
       );
@@ -97,17 +97,17 @@ class Reader {
   private failure: Error | null = null;
   private wake: (() => void) | null = null;
 
-  constructor(socket: import("node:net").Socket) {
-    socket.on("data", (chunk: Buffer) => {
+  constructor(socket: import('node:net').Socket) {
+    socket.on('data', (chunk: Buffer) => {
       this.chunks.push(chunk);
       this.length += chunk.length;
       this.notify();
     });
-    socket.on("end", () => {
+    socket.on('end', () => {
       this.ended = true;
       this.notify();
     });
-    socket.on("error", (error) => {
+    socket.on('error', (error) => {
       this.failure = error;
       this.notify();
     });
@@ -123,7 +123,7 @@ class Reader {
     while (this.length < bytes) {
       if (this.failure) throw this.failure;
       if (this.ended)
-        throw new Error("the connection closed before the whole answer arrived");
+        throw new Error('the connection closed before the whole answer arrived');
       await new Promise<void>((resolve) => (this.wake = resolve));
     }
     const all = Buffer.concat(this.chunks);
@@ -147,8 +147,8 @@ export class WorkerHostClient {
         () =>
           reject(
             new WorkerRunError(
-              "host_timeout",
-              "the geometry worker host did not answer in time",
+              'host_timeout',
+              'the geometry worker host did not answer in time',
               false,
             ),
           ),
@@ -170,11 +170,11 @@ export class WorkerHostClient {
     const socket = connect(this.socketPath);
     try {
       await new Promise<void>((resolve, reject) => {
-        socket.once("connect", resolve);
-        socket.once("error", reject);
+        socket.once('connect', resolve);
+        socket.once('error', reject);
       }).catch((error: Error) => {
         throw new WorkerRunError(
-          "host_unreachable",
+          'host_unreachable',
           `cannot reach the geometry worker host at ${this.socketPath}: ${error.message}`,
           false,
         );
@@ -188,8 +188,8 @@ export class WorkerHostClient {
       );
       if (header.length > MAX_HEADER_BYTES)
         throw new WorkerRunError(
-          "request_too_large",
-          "the request header is too large",
+          'request_too_large',
+          'the request header is too large',
           true,
         );
       const prefix = Buffer.alloc(4);
@@ -201,11 +201,11 @@ export class WorkerHostClient {
       const answerLength = (await reader.read(4)).readUInt32BE();
       if (answerLength > MAX_HEADER_BYTES)
         throw new WorkerRunError(
-          "host_protocol",
+          'host_protocol',
           `an answer header of ${answerLength} bytes is larger than allowed`,
           false,
         );
-      const answer = JSON.parse((await reader.read(answerLength)).toString("utf8")) as {
+      const answer = JSON.parse((await reader.read(answerLength)).toString('utf8')) as {
         outcome: WorkerOutcome;
         outputs: { name: string; len: number }[];
       };
@@ -213,14 +213,14 @@ export class WorkerHostClient {
       const output: HostOutput = { result: null, parts: new Map() };
       for (const entry of answer.outputs) {
         const bytes = await reader.read(entry.len);
-        if (entry.name === "result.json") output.result = Buffer.from(bytes);
-        else output.parts.set(entry.name.slice("parts/".length), Buffer.from(bytes));
+        if (entry.name === 'result.json') output.result = Buffer.from(bytes);
+        else output.parts.set(entry.name.slice('parts/'.length), Buffer.from(bytes));
       }
       return { outcome: answer.outcome, output };
     } catch (error) {
       if (error instanceof WorkerRunError) throw error;
       throw new WorkerRunError(
-        "host_protocol",
+        'host_protocol',
         `the geometry worker host's answer was unusable: ${error instanceof Error ? error.message : String(error)}`,
         false,
       );
@@ -232,17 +232,17 @@ export class WorkerHostClient {
   private checkOutputs(outputs: { name: string; len: number }[]): void {
     const bad = (why: string) =>
       new WorkerRunError(
-        "host_protocol",
+        'host_protocol',
         `the geometry worker host's answer is outside its contract: ${why}`,
         false,
       );
-    if (!Array.isArray(outputs)) throw bad("no output list");
+    if (!Array.isArray(outputs)) throw bad('no output list');
     if (outputs.length > this.limits.maxOutputs)
       throw bad(`${outputs.length} files, more than ${this.limits.maxOutputs}`);
     const seen = new Set<string>();
     let total = 0;
     for (const entry of outputs) {
-      if (typeof entry.name !== "string" || !isOutputName(entry.name))
+      if (typeof entry.name !== 'string' || !isOutputName(entry.name))
         throw bad(`${JSON.stringify(entry.name)} is not an allowed file name`);
       if (!Number.isSafeInteger(entry.len) || entry.len < 0)
         throw bad(`${entry.name} has an invalid length`);

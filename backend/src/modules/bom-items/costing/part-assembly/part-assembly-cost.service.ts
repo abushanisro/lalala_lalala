@@ -2,12 +2,26 @@ import { Injectable } from '@nestjs/common';
 
 import { loadPartAssemblyCalculatorSpec } from './calculators/part-assembly-calculator-spec';
 import {
-  PART_ASSEMBLY_PROCESS_GROUP, PART_ASSEMBLY_ROUTE_CLASSES, PART_ASSEMBLY_ROUTES, buildPartAssemblyRoutes, choosePartAssemblyRoute, laserFamilyOf,
-  type PartAssemblyRoute, type PartAssemblyRouteGap, type PartAssemblyRouteKey,
+  PART_ASSEMBLY_PROCESS_GROUP,
+  PART_ASSEMBLY_ROUTE_CLASSES,
+  PART_ASSEMBLY_ROUTES,
+  buildPartAssemblyRoutes,
+  choosePartAssemblyRoute,
+  laserFamilyOf,
+  type PartAssemblyRoute,
+  type PartAssemblyRouteGap,
+  type PartAssemblyRouteKey,
 } from './part-assembly-route';
-import { PART_ASSEMBLY_WELDS_KEY, weldTable, type PartAssemblyWeld } from './part-assembly-welds';
+import {
+  PART_ASSEMBLY_WELDS_KEY,
+  weldTable,
+  type PartAssemblyWeld,
+} from './part-assembly-welds';
 import { DatabaseService } from '../../../../common/database/database.service';
-import { escapeLikePattern, quoteFilterValue } from '../../../../common/db/postgrest-filter';
+import {
+  escapeLikePattern,
+  quoteFilterValue,
+} from '../../../../common/db/postgrest-filter';
 import { CalculatorCatalogService } from '../../services/calculator-catalog.service';
 import { componentsOf, finishedAssembly } from '../assembly/assembly-cost.service';
 import { lineToLocal } from '../casting/sand/sand-cost';
@@ -29,7 +43,19 @@ export interface PartAssemblyCostRequest {
   client: DbClient;
   accessToken: string;
   location: string;
-  item: Pick<BOMItemResponseDto, 'id' | 'name' | 'maxLength' | 'maxWidth' | 'maxHeight' | 'weight' | 'volume' | 'materialGrade' | 'featureGraph' | 'sheetThicknessMm'>;
+  item: Pick<
+    BOMItemResponseDto,
+    | 'id'
+    | 'name'
+    | 'maxLength'
+    | 'maxWidth'
+    | 'maxHeight'
+    | 'weight'
+    | 'volume'
+    | 'materialGrade'
+    | 'featureGraph'
+    | 'sheetThicknessMm'
+  >;
   children: readonly BOMItemResponseDto[];
   densityOf?: (grade: string) => Promise<number | null>;
   forceRoute?: string;
@@ -60,21 +86,48 @@ function routeToLocal(route: PartAssemblyRoute, usdToLocal: number): PartAssembl
     ...route,
     lines: route.lines.map((l) => lineToLocal(l, usdToLocal)),
     wireUsd: route.wireUsd * usdToLocal,
-    totalUsd: route.totalUsd != null ? Math.round(route.totalUsd * usdToLocal * 100) / 100 : null,
+    totalUsd:
+      route.totalUsd != null ? Math.round(route.totalUsd * usdToLocal * 100) / 100 : null,
   };
 }
 
-export function weldmentThickness(item: { sheetThicknessMm?: number | undefined }, children: readonly { name: string; sheetThicknessMm?: number | undefined }[]): { mm: number | null; source: string } {
-  const gauges = [...new Set(children.map((c) => c.sheetThicknessMm).filter((t): t is number => t != null && t > 0))];
-  if (gauges.length === 1) return { mm: gauges[0], source: `the components' sheet thickness, ${gauges[0]} mm` };
-  if (gauges.length > 1) return { mm: null, source: `the components are ${gauges.sort((a, b) => a - b).join(', ')} mm: set each weld's thickness` };
-  if (item.sheetThicknessMm != null && item.sheetThicknessMm > 0) return { mm: item.sheetThicknessMm, source: `the weldment's sheet thickness, ${item.sheetThicknessMm} mm` };
-  return { mm: null, source: 'no sheet thickness on the weldment or its parts: set each weld\'s thickness' };
+export function weldmentThickness(
+  item: { sheetThicknessMm?: number | undefined },
+  children: readonly { name: string; sheetThicknessMm?: number | undefined }[],
+): { mm: number | null; source: string } {
+  const gauges = [
+    ...new Set(
+      children
+        .map((c) => c.sheetThicknessMm)
+        .filter((t): t is number => t != null && t > 0),
+    ),
+  ];
+  if (gauges.length === 1)
+    return { mm: gauges[0], source: `the components' sheet thickness, ${gauges[0]} mm` };
+  if (gauges.length > 1)
+    return {
+      mm: null,
+      source: `the components are ${gauges.sort((a, b) => a - b).join(', ')} mm: set each weld's thickness`,
+    };
+  if (item.sheetThicknessMm != null && item.sheetThicknessMm > 0)
+    return {
+      mm: item.sheetThicknessMm,
+      source: `the weldment's sheet thickness, ${item.sheetThicknessMm} mm`,
+    };
+  return {
+    mm: null,
+    source: "no sheet thickness on the weldment or its parts: set each weld's thickness",
+  };
 }
 
-export function weldmentMaterial(item: { materialGrade?: string | undefined }, components: readonly AssemblyComponent[]): string | null {
+export function weldmentMaterial(
+  item: { materialGrade?: string | undefined },
+  components: readonly AssemblyComponent[],
+): string | null {
   if (item.materialGrade?.trim()) return item.materialGrade.trim();
-  const materials = [...new Set(components.map((c) => c.material?.trim()).filter((m): m is string => !!m))];
+  const materials = [
+    ...new Set(components.map((c) => c.material?.trim()).filter((m): m is string => !!m)),
+  ];
   return materials.length === 1 ? materials[0] : null;
 }
 
@@ -90,23 +143,37 @@ export class PartAssemblyCostService {
 
   async reference(): Promise<{ reference: SandReference | null; missing: string[] }> {
     if (this.cached) return { reference: this.cached, missing: [] };
-    const read = await readStagedReference(this.database, SOURCE_VERSION, PART_ASSEMBLY_PROCESS_GROUP, 823);
+    const read = await readStagedReference(
+      this.database,
+      SOURCE_VERSION,
+      PART_ASSEMBLY_PROCESS_GROUP,
+      823,
+    );
     if (read.reference) this.cached = read.reference;
     return read;
   }
 
-  private async cutCodeOf(client: DbClient, material: string | null): Promise<number | null> {
+  private async cutCodeOf(
+    client: DbClient,
+    material: string | null,
+  ): Promise<number | null> {
     const g = material?.trim();
     if (!g) return null;
-    const { data, error } = await client.from('raw_materials')
+    const { data, error } = await client
+      .from('raw_materials')
       .select('cut_code, material_group')
-      .or(`name.ilike.${quoteFilterValue(escapeLikePattern(g))},grade.ilike.${quoteFilterValue(escapeLikePattern(g))}`)
+      .or(
+        `name.ilike.${quoteFilterValue(escapeLikePattern(g))},grade.ilike.${quoteFilterValue(escapeLikePattern(g))}`,
+      )
       .not('cut_code', 'is', null)
       .limit(100);
     if (error) return null;
-    return preferredCutCode(data.map((r) => ({
-      cutCode: r.cut_code == null ? null : Number(r.cut_code), group: r.material_group == null ? null : String(r.material_group),
-    })));
+    return preferredCutCode(
+      data.map((r) => ({
+        cutCode: r.cut_code == null ? null : Number(r.cut_code),
+        group: r.material_group == null ? null : String(r.material_group),
+      })),
+    );
   }
 
   async price(req: PartAssemblyCostRequest): Promise<PartAssemblyCostResult> {
@@ -118,34 +185,88 @@ export class PartAssemblyCostService {
     const thickness = weldmentThickness(req.item, self ? [] : req.children);
     const materialName = weldmentMaterial(req.item, components);
     const weldment = { massKg: finishedAssembly(req.item, components).massKg };
-    const warnings = [...ignored, ...(self ? [`${req.item.name} has no parts under it in the BOM: it is costed as the one component, loaded and welded; its material is not priced here.`] : [])];
-    const [{ reference, missing: refMissing }, calculators, machines, cutCode] = await Promise.all([
-      this.reference(),
-      this.catalog.loadPartAssemblyCalculators(req.accessToken),
-      this.machines.getMachinesByClass(req.client, PART_ASSEMBLY_ROUTE_CLASSES, req.location),
-      this.cutCodeOf(req.client, materialName),
-    ]);
+    const warnings = [
+      ...ignored,
+      ...(self
+        ? [
+            `${req.item.name} has no parts under it in the BOM: it is costed as the one component, loaded and welded; its material is not priced here.`,
+          ]
+        : []),
+    ];
+    const [{ reference, missing: refMissing }, calculators, machines, cutCode] =
+      await Promise.all([
+        this.reference(),
+        this.catalog.loadPartAssemblyCalculators(req.accessToken),
+        this.machines.getMachinesByClass(
+          req.client,
+          PART_ASSEMBLY_ROUTE_CLASSES,
+          req.location,
+        ),
+        this.cutCodeOf(req.client, materialName),
+      ]);
     const material = {
       name: materialName,
       cutCodeFamily: reference ? laserFamilyOf(reference, cutCode) : null,
     };
-    const none = (...missing: string[]): PartAssemblyCostResult => ({ materialOfParts: !self, route: null, routes: [], gaps: [], components, welds, weldment, thickness, material, note: null, missing, warnings });
+    const none = (...missing: string[]): PartAssemblyCostResult => ({
+      materialOfParts: !self,
+      route: null,
+      routes: [],
+      gaps: [],
+      components,
+      welds,
+      weldment,
+      thickness,
+      material,
+      note: null,
+      missing,
+      warnings,
+    });
     if (!reference) return none(...refMissing);
     const spec = loadPartAssemblyCalculatorSpec();
-    const absent = spec.calculators.filter((c) => !Object.hasOwn(calculators, c.name)).map((c) => c.name);
-    if (absent.length) return none(`the Part Assembly calculators are not in the database (run migration 1100): ${absent.slice(0, 3).join(', ')}${absent.length > 3 ? ', ...' : ''}`);
-    if (!Object.values(machines).some((m) => m.length > 0)) return none(`HR Rates has no Part Assembly machines for ${req.location}`);
+    const absent = spec.calculators
+      .filter((c) => !Object.hasOwn(calculators, c.name))
+      .map((c) => c.name);
+    if (absent.length)
+      return none(
+        `the Part Assembly calculators are not in the database (run migration 1100): ${absent.slice(0, 3).join(', ')}${absent.length > 3 ? ', ...' : ''}`,
+      );
+    if (!Object.values(machines).some((m) => m.length > 0))
+      return none(`HR Rates has no Part Assembly machines for ${req.location}`);
 
-    const keyOf = (v: unknown): PartAssemblyRouteKey | null => PART_ASSEMBLY_ROUTES.find((r) => r.key === v)?.key ?? null;
+    const keyOf = (v: unknown): PartAssemblyRouteKey | null =>
+      PART_ASSEMBLY_ROUTES.find((r) => r.key === v)?.key ?? null;
     const chosen = keyOf(req.forceRoute) ?? keyOf(o[PART_ASSEMBLY_ROUTE_KEY]);
     const { routes, gaps, missing } = buildPartAssemblyRoutes({
-      ref: reference, spec, calculators, components, welds, weldment, thickness, material,
-      machinesByClass: machines, batchSize: req.batchSize, costContext: req.costContext,
+      ref: reference,
+      spec,
+      calculators,
+      components,
+      welds,
+      weldment,
+      thickness,
+      material,
+      machinesByClass: machines,
+      batchSize: req.batchSize,
+      costContext: req.costContext,
     });
     if (missing.length) return none(...missing);
     const { route, note } = choosePartAssemblyRoute(routes, gaps, chosen);
     if (!route) return { ...none(...gaps.map((g) => `${g.label}: ${g.reason}`)), gaps };
     const local = routes.map((r) => routeToLocal(r, req.usdToLocal));
-    return { materialOfParts: !self, route: local[routes.indexOf(route)], routes: local, gaps, components, welds, weldment, thickness, material, note, missing: [], warnings: [...warnings, ...route.warnings] };
+    return {
+      materialOfParts: !self,
+      route: local[routes.indexOf(route)],
+      routes: local,
+      gaps,
+      components,
+      welds,
+      weldment,
+      thickness,
+      material,
+      note,
+      missing: [],
+      warnings: [...warnings, ...route.warnings],
+    };
   }
 }

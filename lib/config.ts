@@ -14,8 +14,16 @@ export const config = {
   api: {
     get baseUrl(): string {
       return typeof window === 'undefined'
-        ? settingWithDevDefault(process.env.API_URL, 'API_URL', 'http://localhost:4000/api/v1')
-        : settingWithDevDefault(process.env.NEXT_PUBLIC_API_URL, 'NEXT_PUBLIC_API_URL', 'http://localhost:4000/api/v1');
+        ? settingWithDevDefault(
+            process.env.API_URL,
+            'API_URL',
+            'http://localhost:4000/api/v1',
+          )
+        : settingWithDevDefault(
+            process.env.NEXT_PUBLIC_API_URL,
+            'NEXT_PUBLIC_API_URL',
+            'http://localhost:4000/api/v1',
+          );
     },
 
     timeout: process.env.NODE_ENV === 'development' ? 15000 : 30000,
@@ -78,7 +86,11 @@ export const config = {
 
   cadEngine: {
     get baseUrl(): string {
-      return settingWithDevDefault(process.env.NEXT_PUBLIC_CAD_ENGINE_URL, 'NEXT_PUBLIC_CAD_ENGINE_URL', 'http://localhost:5055');
+      return settingWithDevDefault(
+        process.env.NEXT_PUBLIC_CAD_ENGINE_URL,
+        'NEXT_PUBLIC_CAD_ENGINE_URL',
+        'http://localhost:5055',
+      );
     },
     maxFileSize: 50 * 1024 * 1024,
     supportedFormats: ['.step', '.stp', '.iges', '.igs'],
@@ -100,15 +112,19 @@ export const config = {
   },
 
   logging: {
-    level: process.env.NODE_ENV === 'production' ? 'INFO' : 
-           process.env.NODE_ENV === 'test' ? 'NONE' : 'DEBUG',
-    
+    level:
+      process.env.NODE_ENV === 'production'
+        ? 'INFO'
+        : process.env.NODE_ENV === 'test'
+          ? 'NONE'
+          : 'DEBUG',
+
     enableApiLogging: process.env.NODE_ENV === 'development',
-    
+
     skipEndpoints: ['/health', '/status', '/tracking'],
-    
+
     trackPerformance: true,
-    
+
     external: {
       enabled: process.env.NODE_ENV === 'production',
       endpoint: process.env.NEXT_PUBLIC_LOGGING_ENDPOINT,

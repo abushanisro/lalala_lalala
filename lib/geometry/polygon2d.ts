@@ -3,13 +3,26 @@ export function shoelaceAreaMm2(pts: number[][]): number {
   for (let i = 0; i < pts.length; i++) {
     const a = pts[i];
     const b = pts[(i + 1) % pts.length];
-    if (!a || !b || typeof a[0] !== 'number' || typeof a[1] !== 'number' || typeof b[0] !== 'number' || typeof b[1] !== 'number') continue;
+    if (
+      !a ||
+      !b ||
+      typeof a[0] !== 'number' ||
+      typeof a[1] !== 'number' ||
+      typeof b[0] !== 'number' ||
+      typeof b[1] !== 'number'
+    )
+      continue;
     area += a[0] * b[1] - b[0] * a[1];
   }
   return Math.abs(area) / 2;
 }
 
-export function boundingBoxMm(pts: number[][]): { widthMm: number; lengthMm: number; minXMm: number; minYMm: number } {
+export function boundingBoxMm(pts: number[][]): {
+  widthMm: number;
+  lengthMm: number;
+  minXMm: number;
+  minYMm: number;
+} {
   const xs: number[] = [];
   const ys: number[] = [];
   for (const p of pts) {
@@ -20,5 +33,10 @@ export function boundingBoxMm(pts: number[][]): { widthMm: number; lengthMm: num
   }
   const minXMm = Math.min(...xs);
   const minYMm = Math.min(...ys);
-  return { widthMm: Math.max(...xs) - minXMm, lengthMm: Math.max(...ys) - minYMm, minXMm, minYMm };
+  return {
+    widthMm: Math.max(...xs) - minXMm,
+    lengthMm: Math.max(...ys) - minYMm,
+    minXMm,
+    minYMm,
+  };
 }

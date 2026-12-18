@@ -1,17 +1,40 @@
 import type { CostSummaryDto, ProcessLineCost } from '../../dto/cost-breakdown.dto';
 import { runView } from '../casting/casting-calculator-seeds';
 import { computeSustainability } from '../shared/core/cost-engine';
-import { COMPACTION_PRESSURE, FILL_HEIGHT, POWDER, POWDER_METAL_PROCESS_GROUP, PRESS_FORCE, type PowderMetalRoute } from './powder-metal-route';
+import {
+  COMPACTION_PRESSURE,
+  FILL_HEIGHT,
+  POWDER,
+  POWDER_METAL_PROCESS_GROUP,
+  PRESS_FORCE,
+  type PowderMetalRoute,
+} from './powder-metal-route';
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
 const r3 = (n: number) => Math.round(n * 1000) / 1000;
 
 function uncosted(reason: string): ProcessLineCost {
   return {
-    process: 'Powder Metal', processGroup: POWDER_METAL_PROCESS_GROUP, processRoute: 'Powder Metal', operation: 'Powder Metal',
-    setupCost: 0, runCost: 0, totalCost: 0, cycleTimeMin: 0, hourlyRate: 0, rateSource: 'no_db_rate',
-    machineClass: 'powder_metal', machineName: null, commodityCode: null, labourRate: null,
-    physicsGap: { gapType: 'unsupported_operation', process: 'Powder Metal', machineClass: 'powder_metal', reason },
+    process: 'Powder Metal',
+    processGroup: POWDER_METAL_PROCESS_GROUP,
+    processRoute: 'Powder Metal',
+    operation: 'Powder Metal',
+    setupCost: 0,
+    runCost: 0,
+    totalCost: 0,
+    cycleTimeMin: 0,
+    hourlyRate: 0,
+    rateSource: 'no_db_rate',
+    machineClass: 'powder_metal',
+    machineName: null,
+    commodityCode: null,
+    labourRate: null,
+    physicsGap: {
+      gapType: 'unsupported_operation',
+      process: 'Powder Metal',
+      machineClass: 'powder_metal',
+      reason,
+    },
   };
 }
 
@@ -34,18 +57,35 @@ export function buildPowderMetalCostSummary(input: {
 }): CostSummaryDto {
   const { route } = input.powderMetal;
   const why = `Powder metal cannot be costed: ${input.powderMetal.missing.join('; ') || 'the route could not be built'}`;
-  const warnings = [...input.warnings, ...input.powderMetal.warnings, ...(route ? [] : [why])];
+  const warnings = [
+    ...input.warnings,
+    ...input.powderMetal.warnings,
+    ...(route ? [] : [why]),
+  ];
   const machining = input.secondaryMachining ?? null;
   if (machining) warnings.push(...machining.warnings);
-  const processLines = [...(route ? route.lines : [uncosted(why)]), ...(machining?.lines ?? [])];
-  if (route && !route.complete) warnings.push('The powder metal route is incomplete: a step no machine can do is shown as a named gap, and the total excludes it.');
+  const processLines = [
+    ...(route ? route.lines : [uncosted(why)]),
+    ...(machining?.lines ?? []),
+  ];
+  if (route && !route.complete)
+    warnings.push(
+      'The powder metal route is incomplete: a step no machine can do is shown as a named gap, and the total excludes it.',
+    );
   const materialCost = route?.material.costUsd ?? 0;
   const totalProcessCost = processLines.reduce((s, l) => s + l.totalCost, 0);
   const netKg = route?.material.partKg ?? 0;
   const grossKg = route?.material.powderKg ?? 0;
-  const calculatorRuns = route ? Object.fromEntries(
-    Object.entries(route.material.runs).filter(([k]) => RUN_NAMES[k]).map(([k, r]) => [`Powder metal ${k}`, runView(RUN_NAMES[k]![0], RUN_NAMES[k]![1], r)]),
-  ) : {};
+  const calculatorRuns = route
+    ? Object.fromEntries(
+        Object.entries(route.material.runs)
+          .filter(([k]) => RUN_NAMES[k])
+          .map(([k, r]) => [
+            `Powder metal ${k}`,
+            runView(RUN_NAMES[k]![0], RUN_NAMES[k]![1], r),
+          ]),
+      )
+    : {};
   return {
     materialCost: r2(materialCost),
     materialGrade: input.materialGrade ?? 'Unknown',
@@ -55,20 +95,41 @@ export function buildPowderMetalCostSummary(input: {
     processLines,
     totalProcessCost: r2(totalProcessCost),
     totalCost: r2(materialCost + totalProcessCost),
-    cycleTimes: { laserMin: 0, pressBrakeMin: 0, tappingMin: 0, deburrMin: 0, totalMin: r3(processLines.reduce((s, l) => s + l.cycleTimeMin, 0)) },
+    cycleTimes: {
+      laserMin: 0,
+      pressBrakeMin: 0,
+      tappingMin: 0,
+      deburrMin: 0,
+      totalMin: r3(processLines.reduce((s, l) => s + l.cycleTimeMin, 0)),
+    },
     batchSize: input.batchSize,
     family: 'powder_metal',
-    sustainability: computeSustainability(input.materialGrade, route ? route.material.costPerKgUsd : input.materialCostPerKg, netKg, grossKg, input.batchSize, processLines),
+    sustainability: computeSustainability(
+      input.materialGrade,
+      route ? route.material.costPerKgUsd : input.materialCostPerKg,
+      netKg,
+      grossKg,
+      input.batchSize,
+      processLines,
+    ),
     warnings: warnings.filter(Boolean),
     ratesSource: input.ratesSource,
     ...(Object.keys(calculatorRuns).length ? { calculatorRuns } : {}),
     ...(route ? { castingMetal: { partKg: netKg, chargedKg: grossKg } } : {}),
-    ...(route ? {
-      powderMetal: {
-        routeLabel: route.label, greenDensityKgM3: route.greenDensityKgM3, greenDensitySource: route.greenDensitySource,
-        compactionPressureMpa: route.compactionPressureMpa, pressForceKn: route.pressForceKn, fillHeightMm: route.fillHeightMm,
-        compressionRatio: route.compressionRatio, belt: route.belt, complete: route.complete,
-      },
-    } : {}),
+    ...(route
+      ? {
+          powderMetal: {
+            routeLabel: route.label,
+            greenDensityKgM3: route.greenDensityKgM3,
+            greenDensitySource: route.greenDensitySource,
+            compactionPressureMpa: route.compactionPressureMpa,
+            pressForceKn: route.pressForceKn,
+            fillHeightMm: route.fillHeightMm,
+            compressionRatio: route.compressionRatio,
+            belt: route.belt,
+            complete: route.complete,
+          },
+        }
+      : {}),
   };
 }

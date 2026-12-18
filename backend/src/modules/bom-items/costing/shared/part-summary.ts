@@ -1,6 +1,7 @@
 import type { CostRow, CostTable, CostValue } from './cost-table';
 
-export type CostCategoryKey = 'material' | 'labor' | 'overhead' | 'setup' | 'investment' | 'other';
+export type CostCategoryKey =
+  'material' | 'labor' | 'overhead' | 'setup' | 'investment' | 'other';
 
 export interface PartSummary {
   currency: 'USD';
@@ -15,7 +16,11 @@ export interface PartSummary {
     volumeMm3: number | null;
   };
   production: {
-    digitalFactory: { primary: string | null; secondary: string | null; toolshop: string | null };
+    digitalFactory: {
+      primary: string | null;
+      secondary: string | null;
+      toolshop: string | null;
+    };
     annualVolume: number | null;
     batchSize: number | null;
     productionLifeYears: number | null;
@@ -29,7 +34,12 @@ export interface PartSummary {
     utilizationPct: number | null;
     unitCostUsdPerKg: number | null;
   };
-  costByCategory: Array<{ key: CostCategoryKey; label: string; usd: number; pct: number | null }>;
+  costByCategory: Array<{
+    key: CostCategoryKey;
+    label: string;
+    usd: number;
+    pct: number | null;
+  }>;
   costByProcess: Array<{ process: string; usd: number; pct: number | null }>;
   costs: {
     piecePartCostUsd: number | null;
@@ -40,7 +50,17 @@ export interface PartSummary {
     targetMassKg: number | null;
     varianceToTargetMassPct: number | null;
   };
-  notModelled: Partial<Record<'secondaryFactory' | 'toolshop' | 'stock' | 'fullyBurdenedCost' | 'targetCost' | 'targetMass', string>>;
+  notModelled: Partial<
+    Record<
+      | 'secondaryFactory'
+      | 'toolshop'
+      | 'stock'
+      | 'fullyBurdenedCost'
+      | 'targetCost'
+      | 'targetMass',
+      string
+    >
+  >;
   uncosted: string[];
 }
 
@@ -52,28 +72,49 @@ export interface PartSummaryInput {
     surfaceAreaMm2?: number | null;
     volumeMm3?: number | null;
   };
-  inputs: { batchSize: number | null; location: string | null; annualVolume: number | null; productionLifeYears: number | null };
+  inputs: {
+    batchSize: number | null;
+    location: string | null;
+    annualVolume: number | null;
+    productionLifeYears: number | null;
+  };
   table: CostTable | null;
-  material: { name: string | null; stockForm: string | null; priceSource: string | null; priceVersion: string | null } | null;
+  material: {
+    name: string | null;
+    stockForm: string | null;
+    priceSource: string | null;
+    priceVersion: string | null;
+  } | null;
 }
 
 const CATEGORY_LABELS: Record<CostCategoryKey, string> = {
-  material: 'Material', labor: 'Labor', overhead: 'Overhead', setup: 'Setup', investment: 'Investment', other: 'Other',
+  material: 'Material',
+  labor: 'Labor',
+  overhead: 'Overhead',
+  setup: 'Setup',
+  investment: 'Investment',
+  other: 'Other',
 };
 
 const NOT_MODELLED = {
-  secondaryFactory: 'The cost model records one Digital Factory per part: no secondary factory is on file.',
+  secondaryFactory:
+    'The cost model records one Digital Factory per part: no secondary factory is on file.',
   toolshop: 'The cost model does not record a toolshop for the part.',
-  stock: 'No stock was recorded when the cost was applied (apply the scenario again), and the material row in the library has no stock form.',
-  fullyBurdenedCost: 'Not modelled: the period costs (indirect overhead, SG&A, margin) have no authoritative formula in the reference data, so a fully burdened cost would be an estimate.',
+  stock:
+    'No stock was recorded when the cost was applied (apply the scenario again), and the material row in the library has no stock form.',
+  fullyBurdenedCost:
+    'Not modelled: the period costs (indirect overhead, SG&A, margin) have no authoritative formula in the reference data, so a fully burdened cost would be an estimate.',
   targetCost: 'Not modelled: no target cost is on file.',
   targetMass: 'Not modelled: no target mass is on file.',
 } as const;
 
-const num = (v: CostValue | undefined): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
-const positive = (v: number | null | undefined): number | null => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : null);
+const num = (v: CostValue | undefined): number | null =>
+  typeof v === 'number' && Number.isFinite(v) ? v : null;
+const positive = (v: number | null | undefined): number | null =>
+  typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : null;
 const r4 = (n: number) => Math.round(n * 1e4) / 1e4;
-const pct = (part: number, whole: number): number | null => (whole > 0 ? Math.round((part / whole) * 1000) / 10 : null);
+const pct = (part: number, whole: number): number | null =>
+  whole > 0 ? Math.round((part / whole) * 1000) / 10 : null;
 
 function processCostOf(row: CostRow): number {
   return (num(row.values.processCost) ?? 0) + (num(row.values.amortizedBatchSetup) ?? 0);
@@ -86,7 +127,10 @@ export function buildPartSummary(input: PartSummaryInput): PartSummary {
 
   const finishMassKg = num(v.finishMassKg);
   const utilizationPct = num(v.utilizationPct);
-  const roughMassKg = finishMassKg != null && utilizationPct != null && utilizationPct > 0 ? r4(finishMassKg / (utilizationPct / 100)) : null;
+  const roughMassKg =
+    finishMassKg != null && utilizationPct != null && utilizationPct > 0
+      ? r4(finishMassKg / (utilizationPct / 100))
+      : null;
 
   const labor = num(v.laborCost) ?? 0;
   const overhead = num(v.directOverhead) ?? 0;
@@ -97,18 +141,31 @@ export function buildPartSummary(input: PartSummaryInput): PartSummary {
     overhead,
     setup: num(v.amortizedBatchSetup) ?? 0,
     investment: num(v.tooling) ?? 0,
-    other: (num(v.logistics) ?? 0) + (num(v.otherDirect) ?? 0) + Math.max(0, processCost - labor - overhead),
+    other:
+      (num(v.logistics) ?? 0) +
+      (num(v.otherDirect) ?? 0) +
+      Math.max(0, processCost - labor - overhead),
   };
   const total = (Object.values(amounts) as number[]).reduce((s, x) => s + x, 0);
   const costByCategory = part
-    ? (Object.keys(CATEGORY_LABELS) as CostCategoryKey[]).map((key) => ({ key, label: CATEGORY_LABELS[key], usd: r4(amounts[key]), pct: pct(amounts[key], total) }))
+    ? (Object.keys(CATEGORY_LABELS) as CostCategoryKey[]).map((key) => ({
+        key,
+        label: CATEGORY_LABELS[key],
+        usd: r4(amounts[key]),
+        pct: pct(amounts[key], total),
+      }))
     : [];
 
   const processRows = (table?.rows ?? []).filter((r) => r.kind === 'process');
   const processTotal = processRows.reduce((s, r) => s + processCostOf(r), 0);
   const byProcess = new Map<string, number>();
-  for (const r of processRows) byProcess.set(r.name, (byProcess.get(r.name) ?? 0) + processCostOf(r));
-  const costByProcess = [...byProcess].map(([process, usd]) => ({ process, usd: r4(usd), pct: pct(usd, processTotal) }));
+  for (const r of processRows)
+    byProcess.set(r.name, (byProcess.get(r.name) ?? 0) + processCostOf(r));
+  const costByProcess = [...byProcess].map(([process, usd]) => ({
+    process,
+    usd: r4(usd),
+    pct: pct(usd, processTotal),
+  }));
 
   const annualVolume = positive(inputs.annualVolume);
   const life = positive(inputs.productionLifeYears);
@@ -135,10 +192,15 @@ export function buildPartSummary(input: PartSummaryInput): PartSummary {
       lifetimeVolume: annualVolume != null && life != null ? annualVolume * life : null,
     },
     material: {
-      catalog: material?.priceSource ? `${material.priceSource}${material.priceVersion ? ` ${material.priceVersion}` : ''}` : null,
-      name: material?.name ?? (typeof v.materialComposition === 'string' ? v.materialComposition : null),
+      catalog: material?.priceSource
+        ? `${material.priceSource}${material.priceVersion ? ` ${material.priceVersion}` : ''}`
+        : null,
+      name:
+        material?.name ??
+        (typeof v.materialComposition === 'string' ? v.materialComposition : null),
       stock: material?.stockForm || null,
-      composition: typeof v.materialComposition === 'string' ? v.materialComposition : null,
+      composition:
+        typeof v.materialComposition === 'string' ? v.materialComposition : null,
       utilizationPct,
       unitCostUsdPerKg: num(v.materialUnitCost),
     },
@@ -149,7 +211,10 @@ export function buildPartSummary(input: PartSummaryInput): PartSummary {
       fullyBurdenedCostUsd: null,
       totalCapitalInvestmentsUsd: part ? num(v.capitalInvestment) : null,
       targetCostUsd: target,
-      varianceToTargetCostPct: target != null && target > 0 && piece != null ? Math.round(((piece - target) / target) * 1000) / 10 : null,
+      varianceToTargetCostPct:
+        target != null && target > 0 && piece != null
+          ? Math.round(((piece - target) / target) * 1000) / 10
+          : null,
       targetMassKg: null,
       varianceToTargetMassPct: null,
     },
@@ -161,6 +226,8 @@ export function buildPartSummary(input: PartSummaryInput): PartSummary {
       ...(target == null ? { targetCost: NOT_MODELLED.targetCost } : {}),
       targetMass: NOT_MODELLED.targetMass,
     },
-    uncosted: (table?.rows ?? []).filter((r) => r.status === 'attention').map((r) => r.name),
+    uncosted: (table?.rows ?? [])
+      .filter((r) => r.status === 'attention')
+      .map((r) => r.name),
   };
 }

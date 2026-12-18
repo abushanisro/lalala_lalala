@@ -9,13 +9,18 @@ export function resolvePartSpacingMm(
   process: string,
   thicknessMm: number,
 ): number | null {
-  const own = (rows ?? []).filter((r) => r.process === process).sort((a, b) => a.thicknessMm - b.thicknessMm);
+  const own = (rows ?? [])
+    .filter((r) => r.process === process)
+    .sort((a, b) => a.thicknessMm - b.thicknessMm);
   if (own.length === 0) return null;
   const row = own.find((r) => r.thicknessMm >= thicknessMm) ?? own[own.length - 1]!;
   return row.spacingMm;
 }
 
-export interface NestingSheet { widthMm: number; lengthMm: number }
+export interface NestingSheet {
+  widthMm: number;
+  lengthMm: number;
+}
 
 export const EDGE_ALLOWANCE_MM = 2;
 
@@ -48,13 +53,16 @@ export function trueNestInputFingerprint(input: {
   densityKgM3: number;
   netWeightKg: number;
 }): string {
-  const r2 = (n: unknown) => (typeof n === 'number' && Number.isFinite(n) ? Math.round(n * 100) / 100 : null);
+  const r2 = (n: unknown) =>
+    typeof n === 'number' && Number.isFinite(n) ? Math.round(n * 100) / 100 : null;
   const norm = (v: unknown): unknown => {
     if (Array.isArray(v)) return v.map(norm);
     if (typeof v === 'number') return r2(v);
     if (v && typeof v === 'object') {
       const o = v as Record<string, unknown>;
-      return Object.keys(o).sort().map((k) => [k, norm(o[k])]);
+      return Object.keys(o)
+        .sort()
+        .map((k) => [k, norm(o[k])]);
     }
     return v ?? null;
   };
@@ -64,7 +72,9 @@ export function trueNestInputFingerprint(input: {
     norm(input.holesMm),
     r2(input.thicknessMm),
     r2(input.densityKgM3),
-    typeof input.netWeightKg === 'number' ? Math.round(input.netWeightKg * 1e6) / 1e6 : null,
+    typeof input.netWeightKg === 'number'
+      ? Math.round(input.netWeightKg * 1e6) / 1e6
+      : null,
   ]);
 
   let h = 0x811c9dc5;
@@ -84,18 +94,32 @@ export function isTrueNestCostingCacheValid(
 ): cache is TrueNestCostingCache {
   if (!cache || typeof cache !== 'object') return false;
   const c = cache as Record<string, unknown>;
-  const closeEnough = (a: unknown, b: number) => typeof a === 'number' && Math.abs(a - b) < 0.01;
-  if (inputFingerprint !== undefined && c.inputFingerprint !== inputFingerprint) return false;
-  if (sheet && !(closeEnough(c.sheetWidthMm, sheet.widthMm) && closeEnough(c.sheetLengthMm, sheet.lengthMm))) return false;
+  const closeEnough = (a: unknown, b: number) =>
+    typeof a === 'number' && Math.abs(a - b) < 0.01;
+  if (inputFingerprint !== undefined && c.inputFingerprint !== inputFingerprint)
+    return false;
+  if (
+    sheet &&
+    !(
+      closeEnough(c.sheetWidthMm, sheet.widthMm) &&
+      closeEnough(c.sheetLengthMm, sheet.lengthMm)
+    )
+  )
+    return false;
   return (
     closeEnough(c.kerfMm, kerfMm) &&
     closeEnough(c.edgeMarginMm, edgeMarginMm) &&
-    typeof c.sheetWidthMm === 'number' && c.sheetWidthMm > 0 &&
-    typeof c.sheetLengthMm === 'number' && c.sheetLengthMm > 0 &&
-    typeof c.partsPerSheet === 'number' && c.partsPerSheet > 0 &&
+    typeof c.sheetWidthMm === 'number' &&
+    c.sheetWidthMm > 0 &&
+    typeof c.sheetLengthMm === 'number' &&
+    c.sheetLengthMm > 0 &&
+    typeof c.partsPerSheet === 'number' &&
+    c.partsPerSheet > 0 &&
     typeof c.utilizationPct === 'number' &&
-    typeof c.sheetWeightKg === 'number' && c.sheetWeightKg > 0 &&
-    typeof c.grossWeightPerPartKg === 'number' && c.grossWeightPerPartKg > 0
+    typeof c.sheetWeightKg === 'number' &&
+    c.sheetWeightKg > 0 &&
+    typeof c.grossWeightPerPartKg === 'number' &&
+    c.grossWeightPerPartKg > 0
   );
 }
 
@@ -162,7 +186,10 @@ export function resolveNestingDimensions(
   };
 }
 
-export function computeMassBasedUtilizationPct(netWeightKg: number, grossWeightPerPartKg: number): number {
+export function computeMassBasedUtilizationPct(
+  netWeightKg: number,
+  grossWeightPerPartKg: number,
+): number {
   if (netWeightKg <= 0 || grossWeightPerPartKg <= 0) return 0;
   return Math.min(100, (netWeightKg / grossWeightPerPartKg) * 100);
 }
@@ -177,7 +204,7 @@ export function computeNesting(input: NestingInput): NestingResult {
     materialPricePerKg,
     scrapPricePerKg = 0,
     edgeAllowanceMm = EDGE_ALLOWANCE_MM,
-    scrapRecoveryPct = 0.90,
+    scrapRecoveryPct = 0.9,
     quantityRequired,
     partAllowanceMm,
     sheets,
@@ -191,8 +218,12 @@ export function computeNesting(input: NestingInput): NestingResult {
   let bestSheet: [number, number] = [last.widthMm, last.lengthMm];
 
   for (const { widthMm: w, lengthMm: l } of sheets) {
-    const fitsUpright = w >= flatPatternWidthMm + 2 * edgeAllowanceMm && l >= flatPatternLengthMm + 2 * edgeAllowanceMm;
-    const fitsRotated = w >= flatPatternLengthMm + 2 * edgeAllowanceMm && l >= flatPatternWidthMm + 2 * edgeAllowanceMm;
+    const fitsUpright =
+      w >= flatPatternWidthMm + 2 * edgeAllowanceMm &&
+      l >= flatPatternLengthMm + 2 * edgeAllowanceMm;
+    const fitsRotated =
+      w >= flatPatternLengthMm + 2 * edgeAllowanceMm &&
+      l >= flatPatternWidthMm + 2 * edgeAllowanceMm;
     if (!fitsUpright && !fitsRotated) continue;
 
     const usableW = w - 2 * edgeAllowanceMm;

@@ -12,7 +12,13 @@ export const PCB_MODEL_VERSION = 'pcb-step-1';
 
 export interface PcbModelGeometry {
   extractionVersion: string;
-  board: { thickness_mm: number; length_mm: number; width_mm: number; area_mm2: number; perimeter_mm: number } | null;
+  board: {
+    thickness_mm: number;
+    length_mm: number;
+    width_mm: number;
+    area_mm2: number;
+    perimeter_mm: number;
+  } | null;
   holes: { diameter_mm: number; count: number }[];
   cutouts: { perimeter_mm: number }[];
   components: { top: number; bottom: number } | null;

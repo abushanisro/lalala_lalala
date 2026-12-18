@@ -14,7 +14,12 @@ const TOKEN_PATTERNS = [
 ];
 
 const ROOTS = ['app', 'components', 'hooks', 'lib'];
-const NOT_BROWSER_CODE = [/^app\/api\//, /^lib\/server\//, /^lib\/auth0\.ts$/, /^lib\/supabase\/server\.ts$/];
+const NOT_BROWSER_CODE = [
+  /^app\/api\//,
+  /^lib\/server\//,
+  /^lib\/auth0\.ts$/,
+  /^lib\/supabase\/server\.ts$/,
+];
 
 function browserFiles(root: string): string[] {
   const out: string[] = [];
@@ -23,7 +28,10 @@ function browserFiles(root: string): string[] {
       const child = path.posix.join(rel, entry.name);
       if (entry.isDirectory()) {
         if (entry.name !== 'node_modules' && !entry.name.startsWith('.')) visit(child);
-      } else if (/\.(ts|tsx)$/.test(entry.name) && !NOT_BROWSER_CODE.some((re) => re.test(child))) {
+      } else if (
+        /\.(ts|tsx)$/.test(entry.name) &&
+        !NOT_BROWSER_CODE.some((re) => re.test(child))
+      ) {
         out.push(child);
       }
     }

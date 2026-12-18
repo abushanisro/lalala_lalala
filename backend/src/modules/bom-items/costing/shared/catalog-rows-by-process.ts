@@ -4,20 +4,36 @@ import { cachedBatch } from './core/request-cache';
 
 type Client = ReturnType<DatabaseService['getClient']>;
 
-export async function catalogRowsByProcess(client: Client, canonicalIds: readonly string[]): Promise<Map<string, string[]> | { error: string }> {
+export async function catalogRowsByProcess(
+  client: Client,
+  canonicalIds: readonly string[],
+): Promise<Map<string, string[]> | { error: string }> {
   try {
-    return await cachedBatch<string[]>('catalog-operations', canonicalIds, async (missing) => {
-      const res = await readAllRows<{ canonical_process_id: string; raw_compound_string: string }>((from, to) =>
-        client.from('process_taxonomy_operations')
-          .select('canonical_process_id, raw_compound_string')
-          .in('canonical_process_id', missing)
-          .order('id')
-          .range(from, to) as unknown as PromiseLike<RowPage<{ canonical_process_id: string; raw_compound_string: string }>>);
-      if (res.error) throw new Error(res.error.message);
-      const byProcess = new Map<string, string[]>(missing.map((id) => [id, []]));
-      for (const r of res.data) byProcess.get(r.canonical_process_id)?.push(r.raw_compound_string);
-      return byProcess;
-    });
+    return await cachedBatch<string[]>(
+      'catalog-operations',
+      canonicalIds,
+      async (missing) => {
+        const res = await readAllRows<{
+          canonical_process_id: string;
+          raw_compound_string: string;
+        }>(
+          (from, to) =>
+            client
+              .from('process_taxonomy_operations')
+              .select('canonical_process_id, raw_compound_string')
+              .in('canonical_process_id', missing)
+              .order('id')
+              .range(from, to) as unknown as PromiseLike<
+              RowPage<{ canonical_process_id: string; raw_compound_string: string }>
+            >,
+        );
+        if (res.error) throw new Error(res.error.message);
+        const byProcess = new Map<string, string[]>(missing.map((id) => [id, []]));
+        for (const r of res.data)
+          byProcess.get(r.canonical_process_id)?.push(r.raw_compound_string);
+        return byProcess;
+      },
+    );
   } catch (e) {
     return { error: e instanceof Error ? e.message : String(e) };
   }

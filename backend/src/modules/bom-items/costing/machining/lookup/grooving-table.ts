@@ -20,7 +20,8 @@ interface GroovingRow {
   'Material Cut Code Name'?: number | string;
 }
 
-const positive = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v > 0;
+const positive = (v: unknown): v is number =>
+  typeof v === 'number' && Number.isFinite(v) && v > 0;
 const r4 = (v: number) => Math.round(v * 1e4) / 1e4;
 
 export function resolveGroovingParams(
@@ -34,9 +35,20 @@ export function resolveGroovingParams(
   if (!nearest) return null;
   const code = Number(nearest['Material Cut Code Name']);
   const own = rows
-    .filter((r) => Number(r['Material Cut Code Name']) === code && r.Hardness === nearest.Hardness)
-    .filter((r) => positive(r['Length (mm)']) && positive(r['Feed (mm / rev)']) && positive(r['Cutting Speed (m / min)']))
-    .filter((r) => typeof r['Depth Max (mm)'] === 'number' && r['Depth Max (mm)'] >= grooveDepthMm)
+    .filter(
+      (r) =>
+        Number(r['Material Cut Code Name']) === code && r.Hardness === nearest.Hardness,
+    )
+    .filter(
+      (r) =>
+        positive(r['Length (mm)']) &&
+        positive(r['Feed (mm / rev)']) &&
+        positive(r['Cutting Speed (m / min)']),
+    )
+    .filter(
+      (r) =>
+        typeof r['Depth Max (mm)'] === 'number' && r['Depth Max (mm)'] >= grooveDepthMm,
+    )
     .sort((a, b) => a['Length (mm)']! - b['Length (mm)']!);
   if (own.length === 0) return null;
   const narrowest = own[0]!;
@@ -48,9 +60,10 @@ export function resolveGroovingParams(
       ...base,
       cuttingSpeedMPerMin: narrowest['Cutting Speed (m / min)']!,
       feedMmPerRev: narrowest['Feed (mm / rev)']!,
-      feedBasis: insertWidthMm < narrowest['Length (mm)']!
-        ? `the ${narrowest['Length (mm)']} mm insert's feed (the table's narrowest; the groove is ${r4(grooveWidthMm)} mm wide)`
-        : `the ${narrowest['Length (mm)']} mm insert's feed`,
+      feedBasis:
+        insertWidthMm < narrowest['Length (mm)']!
+          ? `the ${narrowest['Length (mm)']} mm insert's feed (the table's narrowest; the groove is ${r4(grooveWidthMm)} mm wide)`
+          : `the ${narrowest['Length (mm)']} mm insert's feed`,
       rowWidthsMm: [narrowest['Length (mm)']!],
     };
   }
@@ -58,18 +71,25 @@ export function resolveGroovingParams(
   const lower = [...own].reverse().find((r) => r['Length (mm)']! <= insertWidthMm)!;
   if (upper === lower) {
     return {
-      ...base, cuttingSpeedMPerMin: upper['Cutting Speed (m / min)']!, feedMmPerRev: upper['Feed (mm / rev)']!,
-      feedBasis: `the ${upper['Length (mm)']} mm insert's feed`, rowWidthsMm: [upper['Length (mm)']!],
+      ...base,
+      cuttingSpeedMPerMin: upper['Cutting Speed (m / min)']!,
+      feedMmPerRev: upper['Feed (mm / rev)']!,
+      feedBasis: `the ${upper['Length (mm)']} mm insert's feed`,
+      rowWidthsMm: [upper['Length (mm)']!],
     };
   }
-  const t = (insertWidthMm - lower['Length (mm)']!) / (upper['Length (mm)']! - lower['Length (mm)']!);
-  const between = (column: 'Feed (mm / rev)' | 'Cutting Speed (m / min)') => lower[column]! + t * (upper[column]! - lower[column]!);
+  const t =
+    (insertWidthMm - lower['Length (mm)']!) /
+    (upper['Length (mm)']! - lower['Length (mm)']!);
+  const between = (column: 'Feed (mm / rev)' | 'Cutting Speed (m / min)') =>
+    lower[column]! + t * (upper[column]! - lower[column]!);
   return {
     ...base,
     cuttingSpeedMPerMin: r4(between('Cutting Speed (m / min)')),
     feedMmPerRev: r4(between('Feed (mm / rev)')),
-    feedBasis: `between the ${lower['Length (mm)']} mm insert (${lower['Feed (mm / rev)']} mm/rev) and the ${upper['Length (mm)']} mm insert `
-      + `(${upper['Feed (mm / rev)']} mm/rev), in proportion to the ${r4(insertWidthMm)} mm insert's width`,
+    feedBasis:
+      `between the ${lower['Length (mm)']} mm insert (${lower['Feed (mm / rev)']} mm/rev) and the ${upper['Length (mm)']} mm insert ` +
+      `(${upper['Feed (mm / rev)']} mm/rev), in proportion to the ${r4(insertWidthMm)} mm insert's width`,
     rowWidthsMm: [lower['Length (mm)']!, upper['Length (mm)']!],
   };
 }

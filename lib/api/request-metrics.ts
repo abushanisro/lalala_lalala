@@ -106,7 +106,8 @@ export class RequestMetricsCollector {
 
     const sortedTimes = [...endpointMetric.responseTimes].sort((a, b) => a - b);
     endpointMetric.averageResponseTime =
-      endpointMetric.responseTimes.reduce((a, b) => a + b, 0) / endpointMetric.responseTimes.length;
+      endpointMetric.responseTimes.reduce((a, b) => a + b, 0) /
+      endpointMetric.responseTimes.length;
     endpointMetric.p50ResponseTime = this.getPercentile(sortedTimes, 0.5);
     endpointMetric.p95ResponseTime = this.getPercentile(sortedTimes, 0.95);
     endpointMetric.p99ResponseTime = this.getPercentile(sortedTimes, 0.99);
@@ -126,9 +127,13 @@ export class RequestMetricsCollector {
 
   getGlobalMetrics(): GlobalMetrics {
     const totalRequests = this.metrics.length;
-    const totalErrors = this.metrics.filter((m) => m.status === 'error' || m.status === 'timeout').length;
+    const totalErrors = this.metrics.filter(
+      (m) => m.status === 'error' || m.status === 'timeout',
+    ).length;
     const totalTimeouts = this.metrics.filter((m) => m.status === 'timeout').length;
-    const totalCancellations = this.metrics.filter((m) => m.status === 'cancelled').length;
+    const totalCancellations = this.metrics.filter(
+      (m) => m.status === 'cancelled',
+    ).length;
     const averageResponseTime =
       this.metrics.reduce((sum, m) => sum + m.duration, 0) / (totalRequests || 1);
 
@@ -147,7 +152,10 @@ export class RequestMetricsCollector {
     return this.metrics.slice(-count);
   }
 
-  getMetricsByStatus(status: RequestMetric['status'], count: number = 50): RequestMetric[] {
+  getMetricsByStatus(
+    status: RequestMetric['status'],
+    count: number = 50,
+  ): RequestMetric[] {
     return this.metrics.filter((m) => m.status === status).slice(-count);
   }
 
@@ -159,11 +167,18 @@ export class RequestMetricsCollector {
     return metrics.failureRate > 0.5 || timeoutRate > 0.3;
   }
 
-  getRecommendedTimeout(endpoint: string, method: string, defaultTimeout: number): number {
+  getRecommendedTimeout(
+    endpoint: string,
+    method: string,
+    defaultTimeout: number,
+  ): number {
     const metrics = this.getEndpointMetrics(endpoint, method);
     if (!metrics || metrics.totalRequests < 10) return defaultTimeout;
 
-    const recommendedTimeout = Math.min(metrics.p95ResponseTime * 1.5, defaultTimeout * 2);
+    const recommendedTimeout = Math.min(
+      metrics.p95ResponseTime * 1.5,
+      defaultTimeout * 2,
+    );
     return Math.max(recommendedTimeout, defaultTimeout);
   }
 

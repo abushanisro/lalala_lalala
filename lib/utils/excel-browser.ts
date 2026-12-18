@@ -30,7 +30,10 @@ export function addJsonSheet(
   const seen = new Set<string>();
   for (const row of rows) {
     for (const key of Object.keys(row)) {
-      if (!seen.has(key)) { seen.add(key); headers.push(key); }
+      if (!seen.has(key)) {
+        seen.add(key);
+        headers.push(key);
+      }
     }
   }
   const sheet = workbook.addWorksheet(sheetName);
@@ -39,9 +42,14 @@ export function addJsonSheet(
   return sheet;
 }
 
-export async function downloadWorkbook(workbook: ExcelJS.Workbook, filename: string): Promise<void> {
+export async function downloadWorkbook(
+  workbook: ExcelJS.Workbook,
+  filename: string,
+): Promise<void> {
   const buffer = await workbook.xlsx.writeBuffer();
-  const blob = new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+  const blob = new Blob([buffer], {
+    type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;

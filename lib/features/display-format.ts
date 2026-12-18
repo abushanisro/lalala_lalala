@@ -2,7 +2,10 @@ import { formatCycleSec } from '@/lib/costing/format-cycle';
 
 export function fmt(n: number | undefined | null, d = 1): string {
   if (n == null || isNaN(n)) return '—';
-  return n.toLocaleString('en-IN', { maximumFractionDigits: d, minimumFractionDigits: d });
+  return n.toLocaleString('en-IN', {
+    maximumFractionDigits: d,
+    minimumFractionDigits: d,
+  });
 }
 
 export function materialLabel(material: string, materialGrade?: string | null): string {
@@ -20,7 +23,10 @@ export function splitMaterialDisplay(
   if (materialGrade) return { material, grade: materialGrade };
   const commaIdx = material.indexOf(',');
   if (commaIdx > 0) {
-    return { material: material.slice(0, commaIdx).trim(), grade: material.slice(commaIdx + 1).trim() || null };
+    return {
+      material: material.slice(0, commaIdx).trim(),
+      grade: material.slice(commaIdx + 1).trim() || null,
+    };
   }
   const dashMatch = /^(.+?)\s+-\s+(.+)$/.exec(material);
   if (dashMatch) {
@@ -36,13 +42,18 @@ export function fmtInt(n: number | undefined | null): string {
 
 export function formatCell(v: unknown): string {
   if (v === null || v === undefined || v === '') return '—';
-  if (typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean') return String(v);
+  if (typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean')
+    return String(v);
   return JSON.stringify(v);
 }
 
 export const NO_COST_FEATURE = 'No Cost Feature';
 
-export function machineDisplayLabel(proc: { machineName?: string | null; mhrId?: string | null; processRoute?: string | null }): string {
+export function machineDisplayLabel(proc: {
+  machineName?: string | null;
+  mhrId?: string | null;
+  processRoute?: string | null;
+}): string {
   if (proc.processRoute === NO_COST_FEATURE) return 'Not costed — No Cost Feature';
   if (proc.machineName) return proc.machineName;
   if (proc.mhrId) return 'Machine name unavailable';
@@ -51,22 +62,42 @@ export function machineDisplayLabel(proc: { machineName?: string | null; mhrId?:
 
 export function familyLabel(f: string): string {
   const m: Record<string, string> = {
-    sheet_metal: 'Sheet Metal', milled: 'Milled', turned: 'Turned',
-    mill_turn: 'Mill-Turn', plastic_molded: 'Injection Moulded',
-    casting: 'Casting', forging: 'Forging',
-    extrusion: 'Extrusion', weldment: 'Weldment', additive: 'Additive',
+    sheet_metal: 'Sheet Metal',
+    milled: 'Milled',
+    turned: 'Turned',
+    mill_turn: 'Mill-Turn',
+    plastic_molded: 'Injection Moulded',
+    casting: 'Casting',
+    forging: 'Forging',
+    extrusion: 'Extrusion',
+    weldment: 'Weldment',
+    additive: 'Additive',
   };
   if (!f) return '—';
   return m[f] ?? f.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
 export function partProcessBadge(
-  cls: { family: string; confidence?: number | null } | null | undefined, processGroup: string | null | undefined,
+  cls: { family: string; confidence?: number | null } | null | undefined,
+  processGroup: string | null | undefined,
 ): { label: string; confidence: number | null; title: string } | null {
-  const cad = cls ? `${familyLabel(cls.family)}${cls.confidence != null ? ` (${String(Math.round(cls.confidence * 100))}%)` : ''}` : null;
-  if (processGroup) return { label: processGroup, confidence: null, title: cad ? `Chosen process. The CAD reads the geometry as ${cad}.` : 'Chosen process.' };
+  const cad = cls
+    ? `${familyLabel(cls.family)}${cls.confidence != null ? ` (${String(Math.round(cls.confidence * 100))}%)` : ''}`
+    : null;
+  if (processGroup)
+    return {
+      label: processGroup,
+      confidence: null,
+      title: cad
+        ? `Chosen process. The CAD reads the geometry as ${cad}.`
+        : 'Chosen process.',
+    };
   if (!cls) return null;
-  return { label: `${familyLabel(cls.family)}${cls.confidence != null ? ` · ${String(Math.round(cls.confidence * 100))}%` : ''}`, confidence: cls.confidence ?? null, title: 'CAD classification' };
+  return {
+    label: `${familyLabel(cls.family)}${cls.confidence != null ? ` · ${String(Math.round(cls.confidence * 100))}%` : ''}`,
+    confidence: cls.confidence ?? null,
+    title: 'CAD classification',
+  };
 }
 
 export function confidenceCls(c: number): string {
@@ -80,4 +111,5 @@ export function formatEstCycleTime(sec: number | null, allocated = false): strin
   return allocated ? `≈${formatCycleSec(sec)}` : formatCycleSec(sec);
 }
 
-export const money = (n: number, symbol: string) => `${n < 0 ? '-' : '+'}${symbol}${Math.abs(n).toFixed(Math.abs(n) < 0.1 ? 3 : 2)}`;
+export const money = (n: number, symbol: string) =>
+  `${n < 0 ? '-' : '+'}${symbol}${Math.abs(n).toFixed(Math.abs(n) < 0.1 ? 3 : 2)}`;

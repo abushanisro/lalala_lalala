@@ -1,8 +1,6 @@
 import type { CostEngineInput, MHRRateInput } from '../../shared/core/cost-engine';
 import type { ProcessLineCost } from '../../../dto/cost-breakdown.dto';
-import {
-  TIGHT_TOLERANCE_REAM_THRESHOLD_MM,
-  } from '../../shared/core/default-rates.constants';
+import { TIGHT_TOLERANCE_REAM_THRESHOLD_MM } from '../../shared/core/default-rates.constants';
 import { computeHoleExtrusionCost } from './hole-extrusion-engine';
 import { computeTappingCost } from './tapping-engine';
 import { computeDeburringCost } from './deburring-engine';
@@ -13,26 +11,60 @@ import { computeReamingCost } from './reaming-engine';
 import { computeSurfaceTreatmentLine } from '../../shared/process/cost-surface-treatment';
 import { preferRealRate } from '../../shared/core/engine-kernel';
 
-export type FeatureDrivenOperationInput = Pick<CostEngineInput,
-  | 'batchSize' | 'cutLengthMm' | 'threads' | 'location'
-  | 'extrudedFlangeCount' | 'counterboreCount' | 'countersinkCount' | 'pemCount'
-  | 'holeCount' | 'tightestToleranceMm'
-  | 'opSetupMinByOp' | 'mhrRates' | 'processIdentityByMachineClass'
-  | 'burringCycleTimeSecFromCalculator' | 'burringCalculatorId' | 'burringCalculatorVersion'
-  | 'burringPhysicsGap' | 'burringConfidence'
-  | 'tappingCycleTimeSecFromCalculator' | 'tappingCalculatorId' | 'tappingCalculatorVersion'
-  | 'tappingPhysicsGap' | 'tappingConfidence'
-  | 'deburrCycleTimeSecFromCalculator' | 'deburrCalculatorId' | 'deburrCalculatorVersion'
-  | 'deburrPhysicsGap' | 'deburrConfidence'
-  | 'counterboreCycleTimeSecFromCalculator' | 'counterboreCalculatorId' | 'counterboreCalculatorVersion'
-  | 'counterborePhysicsGap' | 'counterboreConfidence'
-  | 'countersinkCycleTimeSecFromCalculator' | 'countersinkCalculatorId' | 'countersinkCalculatorVersion'
-  | 'countersinkPhysicsGap' | 'countersinkConfidence'
-  | 'pemCycleTimeSecFromCalculator' | 'pemCalculatorId' | 'pemCalculatorVersion'
-  | 'pemPhysicsGap' | 'pemConfidence'
-  | 'reamCycleTimeSecFromCalculator' | 'reamCalculatorId' | 'reamCalculatorVersion'
-  | 'reamPhysicsGap' | 'reamConfidence'
-  | 'inspectionResult' | 'surfaceTreatment' | 'surfaceAreaMm2' | 'surfaceTreatmentDbRate'
+export type FeatureDrivenOperationInput = Pick<
+  CostEngineInput,
+  | 'batchSize'
+  | 'cutLengthMm'
+  | 'threads'
+  | 'location'
+  | 'extrudedFlangeCount'
+  | 'counterboreCount'
+  | 'countersinkCount'
+  | 'pemCount'
+  | 'holeCount'
+  | 'tightestToleranceMm'
+  | 'opSetupMinByOp'
+  | 'mhrRates'
+  | 'processIdentityByMachineClass'
+  | 'burringCycleTimeSecFromCalculator'
+  | 'burringCalculatorId'
+  | 'burringCalculatorVersion'
+  | 'burringPhysicsGap'
+  | 'burringConfidence'
+  | 'tappingCycleTimeSecFromCalculator'
+  | 'tappingCalculatorId'
+  | 'tappingCalculatorVersion'
+  | 'tappingPhysicsGap'
+  | 'tappingConfidence'
+  | 'deburrCycleTimeSecFromCalculator'
+  | 'deburrCalculatorId'
+  | 'deburrCalculatorVersion'
+  | 'deburrPhysicsGap'
+  | 'deburrConfidence'
+  | 'counterboreCycleTimeSecFromCalculator'
+  | 'counterboreCalculatorId'
+  | 'counterboreCalculatorVersion'
+  | 'counterborePhysicsGap'
+  | 'counterboreConfidence'
+  | 'countersinkCycleTimeSecFromCalculator'
+  | 'countersinkCalculatorId'
+  | 'countersinkCalculatorVersion'
+  | 'countersinkPhysicsGap'
+  | 'countersinkConfidence'
+  | 'pemCycleTimeSecFromCalculator'
+  | 'pemCalculatorId'
+  | 'pemCalculatorVersion'
+  | 'pemPhysicsGap'
+  | 'pemConfidence'
+  | 'reamCycleTimeSecFromCalculator'
+  | 'reamCalculatorId'
+  | 'reamCalculatorVersion'
+  | 'reamPhysicsGap'
+  | 'reamConfidence'
+  | 'inspectionResult'
+  | 'surfaceTreatment'
+  | 'surfaceAreaMm2'
+  | 'surfaceTreatmentDbRate'
 >;
 
 export interface EMithranSharedContext {
@@ -62,24 +94,38 @@ export function composeFeatureDrivenOperations(
   const postForm: ProcessLineCost[] = [];
 
   const batchSize = input.batchSize;
-  const noRate = (machineClass: string) =>
-    ({ rate: 0, source: 'no_db_rate' as const, machineClass, machineName: null, commodityCode: null });
+  const noRate = (machineClass: string) => ({
+    rate: 0,
+    source: 'no_db_rate' as const,
+    machineClass,
+    machineName: null,
+    commodityCode: null,
+  });
 
   const location = input.location ?? 'this location';
-  const costable = (operation: string, featureCount: number, rate: MHRRateInput): number => {
+  const costable = (
+    operation: string,
+    featureCount: number,
+    rate: MHRRateInput,
+  ): number => {
     if (featureCount <= 0) return featureCount;
     if (rate.source === 'mhr_database') return featureCount;
     warnings.push(
       `${operation} not costed — the part needs it (${featureCount} feature${featureCount === 1 ? '' : 's'}) ` +
-      `but HR Rates has no ${rate.machineClass} machine for ${location}. Add the machine to memory/ and seed it to cost this operation.`,
+        `but HR Rates has no ${rate.machineClass} machine for ${location}. Add the machine to memory/ and seed it to cost this operation.`,
     );
     return 0;
   };
 
   const holeFormingRate = input.mhrRates?.holeForming ?? noRate('hole_forming');
-  const extrudedFlangeCount = costable('Hole Extrusion (Burring)', input.extrudedFlangeCount ?? 0, holeFormingRate);
+  const extrudedFlangeCount = costable(
+    'Hole Extrusion (Burring)',
+    input.extrudedFlangeCount ?? 0,
+    holeFormingRate,
+  );
   const burringResult = computeHoleExtrusionCost({
-    extrudedFlangeCount, batchSize,
+    extrudedFlangeCount,
+    batchSize,
     rate: holeFormingRate,
     processIdentity: input.processIdentityByMachineClass?.[holeFormingRate.machineClass],
     cycleTimeSecFromCalculator: input.burringCycleTimeSecFromCalculator,
@@ -95,9 +141,13 @@ export function composeFeatureDrivenOperations(
 
   const drillPressRate = input.mhrRates?.drillPress ?? noRate('drill_press');
 
-  const tappingRate = preferRealRate(input.mhrRates?.tapping ?? noRate('tapping'), drillPressRate);
+  const tappingRate = preferRealRate(
+    input.mhrRates?.tapping ?? noRate('tapping'),
+    drillPressRate,
+  );
   const tappingResult = computeTappingCost({
-    threadCount: costable('Tapping', input.threads.length, tappingRate), batchSize,
+    threadCount: costable('Tapping', input.threads.length, tappingRate),
+    batchSize,
     rate: tappingRate,
     processIdentity: input.processIdentityByMachineClass?.[tappingRate.machineClass],
     cycleTimeSecFromCalculator: input.tappingCycleTimeSecFromCalculator,
@@ -126,9 +176,14 @@ export function composeFeatureDrivenOperations(
   warnings.push(...deburrResult.warnings);
   postForm.push(...deburrResult.processLines);
 
-  const counterboreCount = costable('Counterboring', input.counterboreCount ?? 0, drillPressRate);
+  const counterboreCount = costable(
+    'Counterboring',
+    input.counterboreCount ?? 0,
+    drillPressRate,
+  );
   const counterboreResult = computeCounterboringCost({
-    counterboreCount, batchSize,
+    counterboreCount,
+    batchSize,
     rate: drillPressRate,
     processIdentity: input.processIdentityByMachineClass?.[drillPressRate.machineClass],
     cycleTimeSecFromCalculator: input.counterboreCycleTimeSecFromCalculator,
@@ -142,9 +197,14 @@ export function composeFeatureDrivenOperations(
   warnings.push(...counterboreResult.warnings);
   postForm.push(...counterboreResult.processLines);
 
-  const countersinkCount = costable('Countersinking', input.countersinkCount ?? 0, drillPressRate);
+  const countersinkCount = costable(
+    'Countersinking',
+    input.countersinkCount ?? 0,
+    drillPressRate,
+  );
   const countersinkResult = computeCountersinkingCost({
-    countersinkCount, batchSize,
+    countersinkCount,
+    batchSize,
     rate: drillPressRate,
     processIdentity: input.processIdentityByMachineClass?.[drillPressRate.machineClass],
     cycleTimeSecFromCalculator: input.countersinkCycleTimeSecFromCalculator,
@@ -161,7 +221,8 @@ export function composeFeatureDrivenOperations(
   const pemRate = input.mhrRates?.pemPress ?? noRate('pem_press');
   const pemCount = costable('PEM Insertion', input.pemCount ?? 0, pemRate);
   const pemResult = computePemInsertionCost({
-    pemCount, batchSize,
+    pemCount,
+    batchSize,
     rate: pemRate,
     processIdentity: input.processIdentityByMachineClass?.[pemRate.machineClass],
     cycleTimeSecFromCalculator: input.pemCycleTimeSecFromCalculator,
@@ -176,9 +237,13 @@ export function composeFeatureDrivenOperations(
   postForm.push(...pemResult.processLines);
 
   const tightTolerance = input.tightestToleranceMm ?? null;
-  const tightToleranceHit = tightTolerance != null && tightTolerance > 0
-    && tightTolerance < TIGHT_TOLERANCE_REAM_THRESHOLD_MM;
-  const allHoleCount = tightToleranceHit ? costable('Reaming', input.holeCount ?? 0, drillPressRate) : 0;
+  const tightToleranceHit =
+    tightTolerance != null &&
+    tightTolerance > 0 &&
+    tightTolerance < TIGHT_TOLERANCE_REAM_THRESHOLD_MM;
+  const allHoleCount = tightToleranceHit
+    ? costable('Reaming', input.holeCount ?? 0, drillPressRate)
+    : 0;
   const reamTriggered = tightToleranceHit && allHoleCount > 0;
   const reamResult = computeReamingCost({
     reamHoleCount: reamTriggered ? allHoleCount : 0,

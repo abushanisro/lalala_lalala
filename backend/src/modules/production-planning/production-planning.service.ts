@@ -1,4 +1,12 @@
-import { Injectable, NotFoundException, BadRequestException, InternalServerErrorException, Logger, ConflictException, UnauthorizedException } from '@nestjs/common';
+import {
+  Injectable,
+  NotFoundException,
+  BadRequestException,
+  InternalServerErrorException,
+  Logger,
+  ConflictException,
+  UnauthorizedException,
+} from '@nestjs/common';
 import { UuidValidator } from '@/common/validators/uuid.validator';
 import { DatabaseService } from '@/common/database/database.service';
 import {
@@ -26,7 +34,7 @@ import {
 export class ProductionPlanningService {
   private readonly logger = new Logger(ProductionPlanningService.name);
 
-  constructor(private readonly databaseService: DatabaseService) { }
+  constructor(private readonly databaseService: DatabaseService) {}
 
   async createProductionLot(
     createDto: CreateProductionLotDto,
@@ -42,7 +50,9 @@ export class ProductionPlanningService {
       .single();
 
     if (!bomCheck) {
-      throw new NotFoundException('The specified BOM was not found or you do not have permission to access it. Please verify the BOM ID and try again.');
+      throw new NotFoundException(
+        'The specified BOM was not found or you do not have permission to access it. Please verify the BOM ID and try again.',
+      );
     }
 
     const { data: existingLot } = await database
@@ -53,7 +63,7 @@ export class ProductionPlanningService {
 
     if (existingLot) {
       throw new ConflictException(
-        `Production lot number '${createDto.lotNumber}' already exists. Please choose a different lot number.`
+        `Production lot number '${createDto.lotNumber}' already exists. Please choose a different lot number.`,
       );
     }
 
@@ -81,41 +91,56 @@ export class ProductionPlanningService {
 
     if (error) {
       this.logger.error(`Error creating production lot: ${error.message}`);
-      
+
       if (error.message.includes('violates foreign key constraint')) {
         if (error.message.includes('bom_id')) {
-          throw new BadRequestException('The specified BOM does not exist or has been deleted.');
+          throw new BadRequestException(
+            'The specified BOM does not exist or has been deleted.',
+          );
         }
         if (error.message.includes('created_by')) {
-          throw new BadRequestException('User account is not valid. Please log in again.');
+          throw new BadRequestException(
+            'User account is not valid. Please log in again.',
+          );
         }
       }
-      
+
       if (error.message.includes('violates check constraint')) {
         if (error.message.includes('production_quantity_positive')) {
           throw new BadRequestException('Production quantity must be greater than zero.');
         }
         if (error.message.includes('planned_dates_valid')) {
-          throw new BadRequestException('Planned end date must be after the planned start date.');
+          throw new BadRequestException(
+            'Planned end date must be after the planned start date.',
+          );
         }
         if (error.message.includes('lot_type_check')) {
-          throw new BadRequestException('Invalid lot type. Must be one of: standard, prototype, rework, urgent.');
+          throw new BadRequestException(
+            'Invalid lot type. Must be one of: standard, prototype, rework, urgent.',
+          );
         }
       }
-      
-      if (error.message.includes('duplicate key') && error.message.includes('lot_number')) {
+
+      if (
+        error.message.includes('duplicate key') &&
+        error.message.includes('lot_number')
+      ) {
         throw new ConflictException(
-          `Production lot number '${createDto.lotNumber}' already exists. Please choose a different lot number.`
+          `Production lot number '${createDto.lotNumber}' already exists. Please choose a different lot number.`,
         );
       }
-      
-      throw new InternalServerErrorException('Failed to create production lot. Please check your input and try again.');
+
+      throw new InternalServerErrorException(
+        'Failed to create production lot. Please check your input and try again.',
+      );
     }
 
     if (createDto.selectedBomItemIds && createDto.selectedBomItemIds.length > 0) {
-      this.logger.log(`Creating lot with ${createDto.selectedBomItemIds.length} selected BOM items: ${createDto.selectedBomItemIds.join(', ')}`);
-      
-      const lotBomItems = createDto.selectedBomItemIds.map(itemId => ({
+      this.logger.log(
+        `Creating lot with ${createDto.selectedBomItemIds.length} selected BOM items: ${createDto.selectedBomItemIds.join(', ')}`,
+      );
+
+      const lotBomItems = createDto.selectedBomItemIds.map((itemId) => ({
         production_lot_id: lotData.id,
         bom_item_id: itemId,
       }));
@@ -125,28 +150,45 @@ export class ProductionPlanningService {
         .insert(lotBomItems);
 
       if (itemsError) {
-        this.logger.error(`Failed to insert selected BOM items: ${itemsError.message}`, itemsError);
+        this.logger.error(
+          `Failed to insert selected BOM items: ${itemsError.message}`,
+          itemsError,
+        );
         await database.from('production_lots').delete().eq('id', lotData.id);
-        if (itemsError.message.includes('schema cache') || itemsError.message.includes('does not exist')) {
+        if (
+          itemsError.message.includes('schema cache') ||
+          itemsError.message.includes('does not exist')
+        ) {
           throw new InternalServerErrorException(
-            'Production lot BOM item selection is unavailable: the production_lot_bom_items table is missing. The lot was not created.'
+            'Production lot BOM item selection is unavailable: the production_lot_bom_items table is missing. The lot was not created.',
           );
         }
-        throw new BadRequestException(`Failed to associate BOM items: ${itemsError.message}`);
+        throw new BadRequestException(
+          `Failed to associate BOM items: ${itemsError.message}`,
+        );
       } else {
-        this.logger.log(`Successfully associated ${createDto.selectedBomItemIds.length} BOM items with lot ${lotData.id}`);
+        this.logger.log(
+          `Successfully associated ${createDto.selectedBomItemIds.length} BOM items with lot ${lotData.id}`,
+        );
       }
     } else {
-      this.logger.warn(`No BOM items selected for lot ${lotData.id} - will show all BOM items as fallback`);
+      this.logger.warn(
+        `No BOM items selected for lot ${lotData.id} - will show all BOM items as fallback`,
+      );
     }
 
-    await this.createDefaultProcessesForLot(lotData.id, createDto.plannedStartDate, createDto.plannedEndDate);
+    await this.createDefaultProcessesForLot(
+      lotData.id,
+      createDto.plannedStartDate,
+      createDto.plannedEndDate,
+    );
 
     let data, fetchError;
     try {
       const result = await database
         .from('production_lots')
-        .select(`
+        .select(
+          `
           *,
           bom:boms(
             id, 
@@ -166,34 +208,41 @@ export class ProductionPlanningService {
               make_buy
             )
           )
-        `)
+        `,
+        )
         .eq('id', lotData.id)
         .single();
-      
+
       data = result.data;
       fetchError = result.error;
     } catch (relationshipError) {
-      this.logger.warn('Failed to fetch with relationships, falling back to basic query', relationshipError);
-      
+      this.logger.warn(
+        'Failed to fetch with relationships, falling back to basic query',
+        relationshipError,
+      );
+
       const fallbackResult = await database
         .from('production_lots')
-        .select(`
+        .select(
+          `
           *,
           bom:boms(
             id, 
             name
           )
-        `)
+        `,
+        )
         .eq('id', lotData.id)
         .single();
-      
+
       data = fallbackResult.data;
       fetchError = fallbackResult.error;
 
       if (data && data.bom) {
         const { data: bomItems } = await database
           .from('bom_items')
-          .select(`
+          .select(
+            `
             id,
             name,
             part_number,
@@ -206,7 +255,8 @@ export class ProductionPlanningService {
             unit_cost,
             total_cost_inr,
             make_buy
-          `)
+          `,
+          )
           .eq('bom_id', data.bom.id)
           .order('level_in_bom', { ascending: true });
 
@@ -217,7 +267,9 @@ export class ProductionPlanningService {
     }
 
     if (fetchError) {
-      throw new BadRequestException(`Failed to fetch production lot: ${fetchError.message}`);
+      throw new BadRequestException(
+        `Failed to fetch production lot: ${fetchError.message}`,
+      );
     }
 
     return this.mapToProductionLotResponse(data);
@@ -233,7 +285,8 @@ export class ProductionPlanningService {
     try {
       let query = database
         .from('production_lots')
-        .select(`
+        .select(
+          `
           *,
           bom:boms(
             id, 
@@ -253,7 +306,8 @@ export class ProductionPlanningService {
               make_buy
             )
           )
-        `)
+        `,
+        )
         .eq('boms.user_id', userId)
         .order('created_at', { ascending: false });
 
@@ -274,17 +328,22 @@ export class ProductionPlanningService {
       data = result.data;
       error = result.error;
     } catch (relationshipError) {
-      this.logger.warn('Failed to fetch lots with relationships, using fallback', relationshipError);
+      this.logger.warn(
+        'Failed to fetch lots with relationships, using fallback',
+        relationshipError,
+      );
 
       let fallbackQuery = database
         .from('production_lots')
-        .select(`
+        .select(
+          `
           *,
           bom:boms(
             id,
             name
           )
-        `)
+        `,
+        )
         .eq('boms.user_id', userId)
         .order('created_at', { ascending: false });
 
@@ -310,7 +369,8 @@ export class ProductionPlanningService {
           if (lot.bom) {
             const { data: bomItems } = await database
               .from('bom_items')
-              .select(`
+              .select(
+                `
                 id,
                 name,
                 part_number,
@@ -323,7 +383,8 @@ export class ProductionPlanningService {
                 unit_cost,
                 total_cost_inr,
                 make_buy
-              `)
+              `,
+              )
               .eq('bom_id', lot.bom.id)
               .order('level_in_bom', { ascending: true });
 
@@ -342,7 +403,10 @@ export class ProductionPlanningService {
     return (data || []).map((lot) => this.mapToProductionLotResponse(lot));
   }
 
-  async getProductionLotById(id: string, userId: string): Promise<ProductionLotResponseDto> {
+  async getProductionLotById(
+    id: string,
+    userId: string,
+  ): Promise<ProductionLotResponseDto> {
     UuidValidator.validateUuid(id, 'Production lot ID');
     UuidValidator.validateUuid(userId, 'User ID');
 
@@ -359,22 +423,26 @@ export class ProductionPlanningService {
       this.logger.error('Database error fetching production lot', {
         error: lotError.message,
         lotId: id,
-        userId
+        userId,
       });
       throw new InternalServerErrorException('Failed to fetch production lot');
     }
 
     if (!lotData) {
       this.logger.warn('Production lot not found', { lotId: id, userId });
-      throw new NotFoundException(`Production lot with ID ${id} not found or access denied`);
+      throw new NotFoundException(
+        `Production lot with ID ${id} not found or access denied`,
+      );
     }
 
     const { data: bomData } = await database
       .from('boms')
-      .select(`
+      .select(
+        `
         id, 
         name
-      `)
+      `,
+      )
       .eq('id', lotData.bom_id)
       .single();
 
@@ -386,12 +454,15 @@ export class ProductionPlanningService {
         .eq('production_lot_id', id);
 
       if (bomItemsError) {
-        this.logger.warn(`production_lot_bom_items table issue: ${bomItemsError.message}`);
+        this.logger.warn(
+          `production_lot_bom_items table issue: ${bomItemsError.message}`,
+        );
       } else if (selectedBomItemsRaw && selectedBomItemsRaw.length > 0) {
-        const bomItemIds = selectedBomItemsRaw.map(item => item.bom_item_id);
+        const bomItemIds = selectedBomItemsRaw.map((item) => item.bom_item_id);
         const { data: bomItemDetails } = await database
           .from('bom_items')
-          .select(`
+          .select(
+            `
             id,
             name,
             part_number,
@@ -404,30 +475,36 @@ export class ProductionPlanningService {
             unit_cost,
             total_cost_inr,
             make_buy
-          `)
+          `,
+          )
           .in('id', bomItemIds);
 
-        selectedBomItems = bomItemDetails?.map((item: any) => ({
-          bom_item_id: item.id,
-          bom_item: item
-        })) || [];
+        selectedBomItems =
+          bomItemDetails?.map((item: any) => ({
+            bom_item_id: item.id,
+            bom_item: item,
+          })) || [];
       }
     } catch (error) {
-      this.logger.warn(`Failed to fetch selected BOM items: ${error instanceof Error ? error.message : String(error)}`);
+      this.logger.warn(
+        `Failed to fetch selected BOM items: ${error instanceof Error ? error.message : String(error)}`,
+      );
     }
 
     const data = {
       ...lotData,
       bom: bomData,
-      selected_bom_items: selectedBomItems
+      selected_bom_items: selectedBomItems,
     };
 
-    this.logger.log(`Successfully fetched lot ${id} with ${selectedBomItems.length} selected BOM items`);
+    this.logger.log(
+      `Successfully fetched lot ${id} with ${selectedBomItems.length} selected BOM items`,
+    );
 
     return this.mapToProductionLotResponse({
       ...data,
       processes: [],
-      vendor_assignments: []
+      vendor_assignments: [],
     });
   }
 
@@ -519,7 +596,7 @@ export class ProductionPlanningService {
             material: r.material || '',
             material_grade: r.material_grade || '',
             unit_cost: r.unit_cost || 0,
-            make_buy: r.make_buy || 'make'
+            make_buy: r.make_buy || 'make',
           }));
         }
       }
@@ -590,7 +667,8 @@ export class ProductionPlanningService {
 
     const { data, error } = await database
       .from('lot_vendor_assignments')
-      .select(`
+      .select(
+        `
         id,
         bom_item_id,
         vendor_id,
@@ -604,13 +682,14 @@ export class ProductionPlanningService {
         remarks,
         created_at,
         updated_at
-      `)
+      `,
+      )
       .eq('production_lot_id', lotId);
 
     if (error) {
       this.logger.error('Failed to fetch vendor assignments for production lot', {
         error: error.message,
-        lotId
+        lotId,
       });
       throw new InternalServerErrorException('Failed to fetch vendor assignments');
     }
@@ -633,22 +712,19 @@ export class ProductionPlanningService {
         enrichedAssignments.push({
           ...assignment,
           vendor,
-          bom_item: bomItem
+          bom_item: bomItem,
         });
       } catch (enrichError) {
         this.logger.warn('Failed to enrich vendor assignment', {
           assignmentId: assignment.id,
-          error: enrichError instanceof Error ? enrichError.message : String(enrichError)
+          error: enrichError instanceof Error ? enrichError.message : String(enrichError),
         });
         enrichedAssignments.push(assignment);
       }
     }
-    
 
     return enrichedAssignments;
   }
-
-
 
   async updateProductionLot(
     id: string,
@@ -675,21 +751,28 @@ export class ProductionPlanningService {
     const updateData: any = { updated_at: new Date().toISOString() };
 
     if (updateDto.lotNumber !== undefined) updateData.lot_number = updateDto.lotNumber;
-    if (updateDto.productionQuantity !== undefined) updateData.production_quantity = updateDto.productionQuantity;
+    if (updateDto.productionQuantity !== undefined)
+      updateData.production_quantity = updateDto.productionQuantity;
     if (updateDto.status !== undefined) updateData.status = updateDto.status;
-    if (updateDto.plannedStartDate !== undefined) updateData.planned_start_date = updateDto.plannedStartDate;
-    if (updateDto.plannedEndDate !== undefined) updateData.planned_end_date = updateDto.plannedEndDate;
-    if (updateDto.actualStartDate !== undefined) updateData.actual_start_date = updateDto.actualStartDate;
-    if (updateDto.actualEndDate !== undefined) updateData.actual_end_date = updateDto.actualEndDate;
+    if (updateDto.plannedStartDate !== undefined)
+      updateData.planned_start_date = updateDto.plannedStartDate;
+    if (updateDto.plannedEndDate !== undefined)
+      updateData.planned_end_date = updateDto.plannedEndDate;
+    if (updateDto.actualStartDate !== undefined)
+      updateData.actual_start_date = updateDto.actualStartDate;
+    if (updateDto.actualEndDate !== undefined)
+      updateData.actual_end_date = updateDto.actualEndDate;
 
     const { data, error } = await database
       .from('production_lots')
       .update(updateData)
       .eq('id', id)
-      .select(`
+      .select(
+        `
         *,
         bom:boms(id, name)
-      `)
+      `,
+      )
       .single();
 
     if (error) {
@@ -754,7 +837,7 @@ export class ProductionPlanningService {
               id: plb.id,
               name: plb.name || plb.description,
               part_number: plb.part_number,
-              description: plb.description
+              description: plb.description,
             };
           }
         }
@@ -769,9 +852,12 @@ export class ProductionPlanningService {
     };
   }
 
-  private async enrichVendorAssignmentsList(assignments: any[], database: any): Promise<any[]> {
+  private async enrichVendorAssignmentsList(
+    assignments: any[],
+    database: any,
+  ): Promise<any[]> {
     if (!assignments || !Array.isArray(assignments)) return [];
-    return Promise.all(assignments.map(a => this.enrichVendorAssignment(a, database)));
+    return Promise.all(assignments.map((a) => this.enrichVendorAssignment(a, database)));
   }
 
   async createVendorAssignment(
@@ -782,7 +868,9 @@ export class ProductionPlanningService {
 
     await this.verifyLotOwnership(createDto.productionLotId, userId);
 
-    const totalCost = createDto.unitCost ? createDto.requiredQuantity * createDto.unitCost : 0;
+    const totalCost = createDto.unitCost
+      ? createDto.requiredQuantity * createDto.unitCost
+      : 0;
 
     const { data: existingAssignment } = await database
       .from('lot_vendor_assignments')
@@ -793,7 +881,9 @@ export class ProductionPlanningService {
       .single();
 
     if (existingAssignment) {
-      throw new BadRequestException('Vendor assignment already exists for this BOM item and vendor. Please update the existing assignment instead.');
+      throw new BadRequestException(
+        'Vendor assignment already exists for this BOM item and vendor. Please update the existing assignment instead.',
+      );
     }
 
     const { data, error } = await database
@@ -812,7 +902,9 @@ export class ProductionPlanningService {
       .single();
 
     if (error) {
-      throw new BadRequestException(`Failed to create vendor assignment: ${error.message}`);
+      throw new BadRequestException(
+        `Failed to create vendor assignment: ${error.message}`,
+      );
     }
 
     return this.enrichVendorAssignment(data, database);
@@ -845,7 +937,9 @@ export class ProductionPlanningService {
       .select('*');
 
     if (error) {
-      throw new BadRequestException(`Failed to create vendor assignments: ${error.message}`);
+      throw new BadRequestException(
+        `Failed to create vendor assignments: ${error.message}`,
+      );
     }
 
     return this.enrichVendorAssignmentsList(data || [], database);
@@ -889,12 +983,17 @@ export class ProductionPlanningService {
     await this.verifyLotOwnership(assignment.production_lot_id, userId);
 
     let updateData: any = {};
-    if (updateDto.requiredQuantity !== undefined) updateData.required_quantity = updateDto.requiredQuantity;
+    if (updateDto.requiredQuantity !== undefined)
+      updateData.required_quantity = updateDto.requiredQuantity;
     if (updateDto.unitCost !== undefined) updateData.unit_cost = updateDto.unitCost;
-    if (updateDto.deliveryStatus !== undefined) updateData.delivery_status = updateDto.deliveryStatus;
-    if (updateDto.expectedDeliveryDate !== undefined) updateData.expected_delivery_date = updateDto.expectedDeliveryDate;
-    if (updateDto.actualDeliveryDate !== undefined) updateData.actual_delivery_date = updateDto.actualDeliveryDate;
-    if (updateDto.qualityStatus !== undefined) updateData.quality_status = updateDto.qualityStatus;
+    if (updateDto.deliveryStatus !== undefined)
+      updateData.delivery_status = updateDto.deliveryStatus;
+    if (updateDto.expectedDeliveryDate !== undefined)
+      updateData.expected_delivery_date = updateDto.expectedDeliveryDate;
+    if (updateDto.actualDeliveryDate !== undefined)
+      updateData.actual_delivery_date = updateDto.actualDeliveryDate;
+    if (updateDto.qualityStatus !== undefined)
+      updateData.quality_status = updateDto.qualityStatus;
     if (updateDto.remarks !== undefined) updateData.remarks = updateDto.remarks;
 
     if (updateDto.unitCost !== undefined || updateDto.requiredQuantity !== undefined) {
@@ -905,7 +1004,8 @@ export class ProductionPlanningService {
         .single();
 
       const unitCost = updateDto.unitCost ?? currentAssignment?.unit_cost ?? 0;
-      const quantity = updateDto.requiredQuantity ?? currentAssignment?.required_quantity ?? 0;
+      const quantity =
+        updateDto.requiredQuantity ?? currentAssignment?.required_quantity ?? 0;
       updateData.total_cost = unitCost * quantity;
     }
 
@@ -917,7 +1017,9 @@ export class ProductionPlanningService {
       .single();
 
     if (error) {
-      throw new BadRequestException(`Failed to update vendor assignment: ${error.message}`);
+      throw new BadRequestException(
+        `Failed to update vendor assignment: ${error.message}`,
+      );
     }
 
     return this.enrichVendorAssignment(data, database);
@@ -941,7 +1043,9 @@ export class ProductionPlanningService {
     const { error } = await database.from('lot_vendor_assignments').delete().eq('id', id);
 
     if (error) {
-      throw new BadRequestException(`Failed to delete vendor assignment: ${error.message}`);
+      throw new BadRequestException(
+        `Failed to delete vendor assignment: ${error.message}`,
+      );
     }
   }
 
@@ -960,9 +1064,10 @@ export class ProductionPlanningService {
       .order('process_sequence', { ascending: false })
       .limit(1);
 
-    const nextSequence = existingProcesses && existingProcesses.length > 0
-      ? (existingProcesses[0].process_sequence || 0) + 1
-      : 1;
+    const nextSequence =
+      existingProcesses && existingProcesses.length > 0
+        ? (existingProcesses[0].process_sequence || 0) + 1
+        : 1;
 
     const { data, error } = await database
       .from('production_processes')
@@ -974,7 +1079,9 @@ export class ProductionPlanningService {
         description: createDto.description,
         assigned_department: createDto.assigned_department,
         responsible_person: createDto.responsible_person,
-        machine_allocation: createDto.machineAllocation ? JSON.stringify(createDto.machineAllocation) : null,
+        machine_allocation: createDto.machineAllocation
+          ? JSON.stringify(createDto.machineAllocation)
+          : null,
         depends_on_process_id: createDto.dependsOnProcessId,
         quality_check_required: createDto.qualityCheckRequired,
         remarks: createDto.remarks,
@@ -983,7 +1090,9 @@ export class ProductionPlanningService {
       .single();
 
     if (error) {
-      throw new BadRequestException(`Failed to create production process: ${error.message}`);
+      throw new BadRequestException(
+        `Failed to create production process: ${error.message}`,
+      );
     }
 
     return data;
@@ -1000,7 +1109,8 @@ export class ProductionPlanningService {
 
     let query = database
       .from('production_processes')
-      .select(`
+      .select(
+        `
         *,
         subtasks:process_subtasks(
           *,
@@ -1018,7 +1128,8 @@ export class ProductionPlanningService {
             )
           )
         )
-      `)
+      `,
+      )
       .eq('production_lot_id', lotId)
       .order('process_sequence', { ascending: true });
 
@@ -1029,14 +1140,18 @@ export class ProductionPlanningService {
     const { data, error } = await query;
 
     if (error) {
-      throw new BadRequestException(`Failed to get production processes: ${error.message}`);
+      throw new BadRequestException(
+        `Failed to get production processes: ${error.message}`,
+      );
     }
-
 
     return data;
   }
 
-  async createProcessSubtask(createDto: CreateProcessSubtaskDto, userId: string): Promise<any> {
+  async createProcessSubtask(
+    createDto: CreateProcessSubtaskDto,
+    userId: string,
+  ): Promise<any> {
     const database = this.databaseService.getUserClient();
 
     await this.verifyProcessOwnership(createDto.productionProcessId, userId);
@@ -1075,27 +1190,34 @@ export class ProductionPlanningService {
     }
 
     const bomParts = (createDto.bomParts || []).filter(
-      part => part?.bom_item_id && typeof part.required_quantity === 'number' && part.required_quantity > 0 && part.unit,
+      (part) =>
+        part?.bom_item_id &&
+        typeof part.required_quantity === 'number' &&
+        part.required_quantity > 0 &&
+        part.unit,
     );
 
     if (bomParts.length > 0) {
-      const { error: bomError } = await database
-        .from('subtask_bom_requirements')
-        .insert(
-          bomParts.map(part => ({
-            subtask_id: subtask.id,
-            bom_item_id: part.bom_item_id,
-            required_quantity: part.required_quantity,
-            unit: part.unit,
-            requirement_status: 'PENDING',
-            created_by: userId,
-          })),
-        );
+      const { error: bomError } = await database.from('subtask_bom_requirements').insert(
+        bomParts.map((part) => ({
+          subtask_id: subtask.id,
+          bom_item_id: part.bom_item_id,
+          required_quantity: part.required_quantity,
+          unit: part.unit,
+          requirement_status: 'PENDING',
+          created_by: userId,
+        })),
+      );
 
       if (bomError) {
-        this.logger.error(`Failed to insert subtask BOM requirements: ${bomError.message}`, bomError);
+        this.logger.error(
+          `Failed to insert subtask BOM requirements: ${bomError.message}`,
+          bomError,
+        );
         await database.from('process_subtasks').delete().eq('id', subtask.id);
-        throw new BadRequestException(`Failed to save the subtask's BOM requirements: ${bomError.message}. The subtask was not created.`);
+        throw new BadRequestException(
+          `Failed to save the subtask's BOM requirements: ${bomError.message}. The subtask was not created.`,
+        );
       }
     }
 
@@ -1122,15 +1244,21 @@ export class ProductionPlanningService {
     await this.verifyProcessOwnership(subtask.production_process_id, userId);
 
     const updateData: Record<string, any> = {};
-    if (updateDto.taskName !== undefined)        updateData.task_name = updateDto.taskName;
-    if (updateDto.description !== undefined)     updateData.description = updateDto.description;
-    if (updateDto.taskSequence !== undefined)    updateData.task_sequence = updateDto.taskSequence;
-    if (updateDto.estimatedHours !== undefined)  updateData.estimated_duration_hours = updateDto.estimatedHours;
-    if (updateDto.actualHours !== undefined)     updateData.actual_duration_hours = updateDto.actualHours;
-    if (updateDto.assignedOperator !== undefined) updateData.assigned_operator = updateDto.assignedOperator;
-    if (updateDto.skillRequirement !== undefined) updateData.skill_requirement = updateDto.skillRequirement;
-    if (updateDto.status !== undefined)          updateData.status = updateDto.status;
-    if (updateDto.remarks !== undefined)         updateData.notes = updateDto.remarks;
+    if (updateDto.taskName !== undefined) updateData.task_name = updateDto.taskName;
+    if (updateDto.description !== undefined)
+      updateData.description = updateDto.description;
+    if (updateDto.taskSequence !== undefined)
+      updateData.task_sequence = updateDto.taskSequence;
+    if (updateDto.estimatedHours !== undefined)
+      updateData.estimated_duration_hours = updateDto.estimatedHours;
+    if (updateDto.actualHours !== undefined)
+      updateData.actual_duration_hours = updateDto.actualHours;
+    if (updateDto.assignedOperator !== undefined)
+      updateData.assigned_operator = updateDto.assignedOperator;
+    if (updateDto.skillRequirement !== undefined)
+      updateData.skill_requirement = updateDto.skillRequirement;
+    if (updateDto.status !== undefined) updateData.status = updateDto.status;
+    if (updateDto.remarks !== undefined) updateData.notes = updateDto.remarks;
 
     const { data, error } = await database
       .from('process_subtasks')
@@ -1161,10 +1289,7 @@ export class ProductionPlanningService {
 
     await this.verifyProcessOwnership(subtask.production_process_id, userId);
 
-    const { error } = await database
-      .from('process_subtasks')
-      .delete()
-      .eq('id', id);
+    const { error } = await database.from('process_subtasks').delete().eq('id', id);
 
     if (error) {
       throw new BadRequestException(`Failed to delete process subtask: ${error.message}`);
@@ -1204,15 +1329,19 @@ export class ProductionPlanningService {
         efficiency_percentage: efficiencyPercentage,
         entered_by: userId,
       })
-      .select(`
+      .select(
+        `
         *,
         production_lot:production_lots(id, lot_number, production_quantity),
         production_process:production_processes(id, process_name, status)
-      `)
+      `,
+      )
       .single();
 
     if (error) {
-      throw new BadRequestException(`Failed to create daily production entry: ${error.message}`);
+      throw new BadRequestException(
+        `Failed to create daily production entry: ${error.message}`,
+      );
     }
 
     return data;
@@ -1229,11 +1358,13 @@ export class ProductionPlanningService {
 
     let query = database
       .from('daily_production_entries')
-      .select(`
+      .select(
+        `
         *,
         production_lot:production_lots(id, lot_number, production_quantity),
         production_process:production_processes(id, process_name, status)
-      `)
+      `,
+      )
       .eq('production_lot_id', lotId)
       .order('entry_date', { ascending: false });
 
@@ -1250,7 +1381,9 @@ export class ProductionPlanningService {
     const { data, error } = await query;
 
     if (error) {
-      throw new BadRequestException(`Failed to get daily production entries: ${error.message}`);
+      throw new BadRequestException(
+        `Failed to get daily production entries: ${error.message}`,
+      );
     }
 
     return data;
@@ -1276,15 +1409,20 @@ export class ProductionPlanningService {
     await this.verifyLotOwnership(entry.production_lot_id, userId);
 
     let updateData: any = { ...updateDto };
-    if (updateDto.actualQuantity !== undefined || updateDto.plannedQuantity !== undefined) {
+    if (
+      updateDto.actualQuantity !== undefined ||
+      updateDto.plannedQuantity !== undefined
+    ) {
       const { data: currentEntry } = await database
         .from('daily_production_entries')
         .select('planned_quantity, actual_quantity')
         .eq('id', id)
         .single();
 
-      const plannedQuantity = updateDto.plannedQuantity ?? currentEntry?.planned_quantity ?? 0;
-      const actualQuantity = updateDto.actualQuantity ?? currentEntry?.actual_quantity ?? 0;
+      const plannedQuantity =
+        updateDto.plannedQuantity ?? currentEntry?.planned_quantity ?? 0;
+      const actualQuantity =
+        updateDto.actualQuantity ?? currentEntry?.actual_quantity ?? 0;
 
       updateData.efficiency_percentage = plannedQuantity
         ? Math.round((actualQuantity / plannedQuantity) * 100)
@@ -1295,15 +1433,19 @@ export class ProductionPlanningService {
       .from('daily_production_entries')
       .update(updateData)
       .eq('id', id)
-      .select(`
+      .select(
+        `
         *,
         production_lot:production_lots(id, lot_number, production_quantity),
         production_process:production_processes(id, process_name, status)
-      `)
+      `,
+      )
       .single();
 
     if (error) {
-      throw new BadRequestException(`Failed to update daily production entry: ${error.message}`);
+      throw new BadRequestException(
+        `Failed to update daily production entry: ${error.message}`,
+      );
     }
 
     return data;
@@ -1317,12 +1459,14 @@ export class ProductionPlanningService {
 
     let query = database
       .from('production_lots')
-      .select(`
+      .select(
+        `
         *,
         bom:boms!inner(user_id),
         processes:production_processes(status),
         entries:daily_production_entries(actual_quantity, rejected_quantity, efficiency_percentage)
-      `)
+      `,
+      )
       .eq('boms.user_id', userId);
 
     if (filters.startDate) {
@@ -1335,27 +1479,43 @@ export class ProductionPlanningService {
     const { data: lots } = await query;
 
     const totalLots = lots?.length || 0;
-    const activeLots = lots?.filter(lot => lot.status === 'in_production').length || 0;
-    const completedLots = lots?.filter(lot => lot.status === 'completed').length || 0;
-    const plannedLots = lots?.filter(lot => lot.status === 'planned').length || 0;
+    const activeLots = lots?.filter((lot) => lot.status === 'in_production').length || 0;
+    const completedLots = lots?.filter((lot) => lot.status === 'completed').length || 0;
+    const plannedLots = lots?.filter((lot) => lot.status === 'planned').length || 0;
 
-    const overallProduction = lots?.reduce((sum, lot) => {
-      const lotProduction = lot.entries?.reduce((entrySum: number, entry: any) => entrySum + entry.actual_quantity, 0) || 0;
-      return sum + lotProduction;
-    }, 0) || 0;
+    const overallProduction =
+      lots?.reduce((sum, lot) => {
+        const lotProduction =
+          lot.entries?.reduce(
+            (entrySum: number, entry: any) => entrySum + entry.actual_quantity,
+            0,
+          ) || 0;
+        return sum + lotProduction;
+      }, 0) || 0;
 
-    const overallRejected = lots?.reduce((sum, lot) => {
-      const lotRejected = lot.entries?.reduce((entrySum: number, entry: any) => entrySum + entry.rejected_quantity, 0) || 0;
-      return sum + lotRejected;
-    }, 0) || 0;
+    const overallRejected =
+      lots?.reduce((sum, lot) => {
+        const lotRejected =
+          lot.entries?.reduce(
+            (entrySum: number, entry: any) => entrySum + entry.rejected_quantity,
+            0,
+          ) || 0;
+        return sum + lotRejected;
+      }, 0) || 0;
 
     const averageEfficiency = lots?.length
-      ? Math.round(lots.reduce((sum, lot) => {
-        const lotEfficiency = lot.entries?.length
-          ? lot.entries.reduce((entrySum: number, entry: any) => entrySum + entry.efficiency_percentage, 0) / lot.entries.length
-          : 0;
-        return sum + lotEfficiency;
-      }, 0) / lots.length)
+      ? Math.round(
+          lots.reduce((sum, lot) => {
+            const lotEfficiency = lot.entries?.length
+              ? lot.entries.reduce(
+                  (entrySum: number, entry: any) =>
+                    entrySum + entry.efficiency_percentage,
+                  0,
+                ) / lot.entries.length
+              : 0;
+            return sum + lotEfficiency;
+          }, 0) / lots.length,
+        )
       : 0;
 
     return {
@@ -1372,7 +1532,6 @@ export class ProductionPlanningService {
     };
   }
 
-
   private async verifyLotOwnership(lotId: string, userId: string): Promise<void> {
     if (!userId) {
       throw new UnauthorizedException('User ID not found in authenticated request');
@@ -1388,10 +1547,14 @@ export class ProductionPlanningService {
       .maybeSingle();
 
     if (error) {
-      throw new InternalServerErrorException(`Failed to verify production lot access: ${error.message}`);
+      throw new InternalServerErrorException(
+        `Failed to verify production lot access: ${error.message}`,
+      );
     }
     if (!data) {
-      throw new NotFoundException('Production lot not found or you do not have permission to access it');
+      throw new NotFoundException(
+        'Production lot not found or you do not have permission to access it',
+      );
     }
   }
 
@@ -1405,7 +1568,9 @@ export class ProductionPlanningService {
       .maybeSingle();
 
     if (error) {
-      throw new InternalServerErrorException(`Failed to verify production process access: ${error.message}`);
+      throw new InternalServerErrorException(
+        `Failed to verify production process access: ${error.message}`,
+      );
     }
     if (!process) {
       throw new NotFoundException(`Production process with ID ${processId} not found`);
@@ -1414,7 +1579,10 @@ export class ProductionPlanningService {
     await this.verifyLotOwnership(process.production_lot_id, userId);
   }
 
-  private async calculateEstimatedLotCost(bomId: string, quantity: number): Promise<number> {
+  private async calculateEstimatedLotCost(
+    bomId: string,
+    quantity: number,
+  ): Promise<number> {
     const database = this.databaseService.getUserClient();
 
     const { data: bomCost } = await database
@@ -1426,31 +1594,35 @@ export class ProductionPlanningService {
   }
 
   private mapToProductionLotResponse(data: any): ProductionLotResponseDto {
-    const bom = data.bom ? {
-      id: data.bom.id,
-      name: data.bom.name,
-      items: data.bom.items?.map((item: any) => ({
-        id: item.id,
-        partNumber: item.part_number,
-        description: item.description,
-        quantity: item.quantity,
-        itemType: item.item_type,
-        unitCost: item.unit_cost,
-        materialGrade: item.material_grade,
-        makeBuy: item.make_buy,
-      })) || [],
-    } : undefined;
+    const bom = data.bom
+      ? {
+          id: data.bom.id,
+          name: data.bom.name,
+          items:
+            data.bom.items?.map((item: any) => ({
+              id: item.id,
+              partNumber: item.part_number,
+              description: item.description,
+              quantity: item.quantity,
+              itemType: item.item_type,
+              unitCost: item.unit_cost,
+              materialGrade: item.material_grade,
+              makeBuy: item.make_buy,
+            })) || [],
+        }
+      : undefined;
 
-    const selectedBomItems = data.selected_bom_items?.map((selectedItem: any) => ({
-      id: selectedItem.bom_item.id,
-      partNumber: selectedItem.bom_item.part_number,
-      description: selectedItem.bom_item.description,
-      quantity: selectedItem.bom_item.quantity,
-      itemType: selectedItem.bom_item.item_type,
-      unitCost: selectedItem.bom_item.unit_cost,
-      materialGrade: selectedItem.bom_item.material_grade,
-      makeBuy: selectedItem.bom_item.make_buy,
-    })) || [];
+    const selectedBomItems =
+      data.selected_bom_items?.map((selectedItem: any) => ({
+        id: selectedItem.bom_item.id,
+        partNumber: selectedItem.bom_item.part_number,
+        description: selectedItem.bom_item.description,
+        quantity: selectedItem.bom_item.quantity,
+        itemType: selectedItem.bom_item.item_type,
+        unitCost: selectedItem.bom_item.unit_cost,
+        materialGrade: selectedItem.bom_item.material_grade,
+        makeBuy: selectedItem.bom_item.make_buy,
+      })) || [];
 
     return {
       id: data.id,
@@ -1478,53 +1650,55 @@ export class ProductionPlanningService {
     };
   }
 
-
   private async createDefaultProcessesForLot(
-    lotId: string, 
-    plannedStartDate: string, 
-    plannedEndDate: string
+    lotId: string,
+    plannedStartDate: string,
+    plannedEndDate: string,
   ): Promise<void> {
     const database = this.databaseService.getUserClient();
 
     const standardProcesses = [
       {
         process_name: 'Raw Material',
-        description: 'Raw material procurement, inspection, and preparation for production',
+        description:
+          'Raw material procurement, inspection, and preparation for production',
         process_sequence: 1,
-        category: 'Material'
+        category: 'Material',
       },
       {
-        process_name: 'Process Conversion', 
+        process_name: 'Process Conversion',
         description: 'Core manufacturing and processing operations',
         process_sequence: 2,
-        category: 'Production'
+        category: 'Production',
       },
       {
         process_name: 'Inspection',
-        description: 'Quality inspection, testing, and validation processes', 
+        description: 'Quality inspection, testing, and validation processes',
         process_sequence: 3,
-        category: 'Quality'
+        category: 'Quality',
       },
       {
         process_name: 'Packing',
         description: 'Final packaging, labeling, and preparation for delivery',
         process_sequence: 4,
-        category: 'Finishing'
-      }
+        category: 'Finishing',
+      },
     ];
 
     const startDate = new Date(plannedStartDate);
     const endDate = new Date(plannedEndDate);
-    const totalDays = Math.ceil((endDate.getTime() - startDate.getTime()) / (1000 * 60 * 60 * 24));
+    const totalDays = Math.ceil(
+      (endDate.getTime() - startDate.getTime()) / (1000 * 60 * 60 * 24),
+    );
     const daysPerProcess = Math.max(1, Math.floor(totalDays / 4));
 
     const processesToCreate = standardProcesses.map((process, index) => {
       const processStart = new Date(startDate);
-      processStart.setDate(startDate.getDate() + (index * daysPerProcess));
-      
+      processStart.setDate(startDate.getDate() + index * daysPerProcess);
+
       const processEnd = new Date(processStart);
       processEnd.setDate(processStart.getDate() + daysPerProcess - 1);
-      
+
       if (index === standardProcesses.length - 1) {
         processEnd.setTime(endDate.getTime());
       }
@@ -1540,7 +1714,7 @@ export class ProductionPlanningService {
         status: 'pending',
         completion_percentage: 0,
         quality_check_required: true,
-        quality_status: 'pending'
+        quality_status: 'pending',
       };
     });
 
@@ -1550,30 +1724,33 @@ export class ProductionPlanningService {
 
     if (error) {
       this.logger.error('Failed to create default processes for lot', error);
-      throw new InternalServerErrorException(`Failed to create default processes: ${error.message}`);
+      throw new InternalServerErrorException(
+        `Failed to create default processes: ${error.message}`,
+      );
     }
 
-    this.logger.log(`Created ${standardProcesses.length} default processes for lot ${lotId}`);
+    this.logger.log(
+      `Created ${standardProcesses.length} default processes for lot ${lotId}`,
+    );
   }
 
   private validateStatusTransition(currentStatus: string, newStatus: string): void {
     const allowedTransitions: Record<string, string[]> = {
-      'PLANNED': ['MATERIALS_ORDERED', 'CANCELLED', 'IN_PRODUCTION'],
-      'MATERIALS_ORDERED': ['IN_PRODUCTION', 'ON_HOLD', 'CANCELLED'],
-      'IN_PRODUCTION': ['COMPLETED', 'ON_HOLD', 'CANCELLED'],
-      'ON_HOLD': ['IN_PRODUCTION', 'CANCELLED'],
-      'COMPLETED': ['ON_HOLD'],
-      'CANCELLED': ['PLANNED']
+      PLANNED: ['MATERIALS_ORDERED', 'CANCELLED', 'IN_PRODUCTION'],
+      MATERIALS_ORDERED: ['IN_PRODUCTION', 'ON_HOLD', 'CANCELLED'],
+      IN_PRODUCTION: ['COMPLETED', 'ON_HOLD', 'CANCELLED'],
+      ON_HOLD: ['IN_PRODUCTION', 'CANCELLED'],
+      COMPLETED: ['ON_HOLD'],
+      CANCELLED: ['PLANNED'],
     };
 
     const allowedNext = allowedTransitions[currentStatus] || [];
-    
+
     if (!allowedNext.includes(newStatus)) {
       throw new BadRequestException(
         `Invalid status transition from ${currentStatus} to ${newStatus}. ` +
-        `Allowed transitions: ${allowedNext.join(', ')}`
+          `Allowed transitions: ${allowedNext.join(', ')}`,
       );
     }
   }
-
 }

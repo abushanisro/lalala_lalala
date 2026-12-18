@@ -1,19 +1,54 @@
-import { routeCompatibility, noCompatibleProcess, NO_COMPATIBLE_PROCESS_MESSAGE } from '../../../../../modules/bom-items/costing/plastic-molding/operation/route-compatibility';
+import {
+  routeCompatibility,
+  noCompatibleProcess,
+  NO_COMPATIBLE_PROCESS_MESSAGE,
+} from '../../../../../modules/bom-items/costing/plastic-molding/operation/route-compatibility';
 import { resolveRouteFeatureRecognition } from '../../../../../modules/bom-items/costing/plastic-molding/operation/route-feature-recognition';
-import { resolvePlasticCatalogOperations, type PlasticFeature } from '../../../../../modules/bom-items/costing/plastic-molding/operation/plastic-catalog-operation-resolver';
+import {
+  resolvePlasticCatalogOperations,
+  type PlasticFeature,
+} from '../../../../../modules/bom-items/costing/plastic-molding/operation/plastic-catalog-operation-resolver';
 import { assignMoldingRouteBadges } from '../../../../../modules/bom-items/costing/plastic-molding/plastic-route-comparison.service';
 import { selectRecommendedRoute } from '../../../../../modules/bom-items/costing/shared/core/engine-kernel';
 import type { RouteResultDto } from '../../../../../modules/bom-items/dto/route-comparison.dto';
 import { realOperationCatalog } from './real-plastic-reference';
 
-const RULES = { maxNoCoreInsertDiameterMm: 3, slideEpsilonDeg: 30, lifterEpsilonDeg: 10, autoManualFlashTrimming: true };
-const feature = (feature_type: string, extra: Partial<PlasticFeature> = {}): PlasticFeature =>
-  ({ id: `${feature_type}-1`, feature_type, variant: null, occurrences: [{ face_ids: [1] }], ...extra });
+const RULES = {
+  maxNoCoreInsertDiameterMm: 3,
+  slideEpsilonDeg: 30,
+  lifterEpsilonDeg: 10,
+  autoManualFlashTrimming: true,
+};
+const feature = (
+  feature_type: string,
+  extra: Partial<PlasticFeature> = {},
+): PlasticFeature => ({
+  id: `${feature_type}-1`,
+  feature_type,
+  variant: null,
+  occurrences: [{ face_ids: [1] }],
+  ...extra,
+});
 
-function verdict(process: string, features: PlasticFeature[], notYetRecognized: string[] = []) {
+function verdict(
+  process: string,
+  features: PlasticFeature[],
+  notYetRecognized: string[] = [],
+) {
   const catalogRaw = realOperationCatalog()[process]!;
-  const operations = resolvePlasticCatalogOperations({ catalogRaw, features, rules: RULES });
-  return routeCompatibility(resolveRouteFeatureRecognition({ catalogRaw, features, notYetRecognized, operations }));
+  const operations = resolvePlasticCatalogOperations({
+    catalogRaw,
+    features,
+    rules: RULES,
+  });
+  return routeCompatibility(
+    resolveRouteFeatureRecognition({
+      catalogRaw,
+      features,
+      notYetRecognized,
+      operations,
+    }),
+  );
 }
 
 const SLIDE = feature('SlideBundle', { attributes: { count: 1 } });
@@ -25,18 +60,31 @@ describe('route compatibility', () => {
       const v = verdict('Compression Molding', [FACE, SLIDE])!;
       expect(v.status).toBe('incompatible');
       expect(v.incompatibilities).toHaveLength(1);
-      expect(v.incompatibilities[0]).toMatchObject({ featureType: 'SlideBundle', kind: 'not_in_process_vocabulary', count: 1 });
+      expect(v.incompatibilities[0]).toMatchObject({
+        featureType: 'SlideBundle',
+        kind: 'not_in_process_vocabulary',
+        count: 1,
+      });
       expect(v.incompatibilities[0]!.reason).toContain('Compression Molding');
     });
 
     it('a hole across the pull on a process with no core operation is incompatible too', () => {
-      const v = verdict('Compression Molding', [feature('SimpleHole', { diameter_mm: 6, attributes: { angle_to_pull_deg: 90 } })])!;
+      const v = verdict('Compression Molding', [
+        feature('SimpleHole', { diameter_mm: 6, attributes: { angle_to_pull_deg: 90 } }),
+      ])!;
       expect(v.status).toBe('incompatible');
-      expect(v.incompatibilities[0]).toMatchObject({ featureType: 'SimpleHole', kind: 'no_operation_can_make' });
+      expect(v.incompatibilities[0]).toMatchObject({
+        featureType: 'SimpleHole',
+        kind: 'no_operation_can_make',
+      });
     });
 
     it('the same part is compatible with the processes that have the tooling', () => {
-      for (const process of ['Injection Molding', 'Reaction Injection Molding', 'Structural Foam Molding']) {
+      for (const process of [
+        'Injection Molding',
+        'Reaction Injection Molding',
+        'Structural Foam Molding',
+      ]) {
         expect(verdict(process, [FACE, SLIDE])?.status).toBe('compatible');
       }
     });
@@ -59,7 +107,7 @@ describe('route compatibility', () => {
       expect(v.notAssessed).toEqual(['SharpEdge']);
     });
 
-    it('a type outside the process vocabulary is not the process\'s to warn about', () => {
+    it("a type outside the process vocabulary is not the process's to warn about", () => {
       expect(verdict('Injection Molding', [FACE], ['PartingLine'])?.warnings).toEqual([]);
     });
   });
@@ -82,54 +130,141 @@ describe('route compatibility', () => {
       expect(noCompatibleProcess([inc, {}, { compatibility: null }])).toBe(false);
     });
     it('the message is the one the product states', () => {
-      expect(NO_COMPATIBLE_PROCESS_MESSAGE).toBe('No compatible manufacturing process found.');
+      expect(NO_COMPATIBLE_PROCESS_MESSAGE).toBe(
+        'No compatible manufacturing process found.',
+      );
     });
   });
 });
 
-function route(routeId: string, totalCost: number, compat?: 'compatible' | 'incompatible' | null, over: Partial<RouteResultDto> = {}): RouteResultDto {
+function route(
+  routeId: string,
+  totalCost: number,
+  compat?: 'compatible' | 'incompatible' | null,
+  over: Partial<RouteResultDto> = {},
+): RouteResultDto {
   return {
-    routeId, routeLabel: routeId, processFamily: 'cutting', toolingVolumeNote: null, autoRoutable: true, processLines: [], materialCost: 0, abrasiveCost: 0,
-    totalProcessCost: totalCost, totalCost, isFeasible: true, dataComplete: true, dataGaps: [],
-    cycleTimes: { cuttingMin: 1, pressBrakeMin: 0, tappingMin: 0, deburrMin: 0, totalMin: 1 },
+    routeId,
+    routeLabel: routeId,
+    processFamily: 'cutting',
+    toolingVolumeNote: null,
+    autoRoutable: true,
+    processLines: [],
+    materialCost: 0,
+    abrasiveCost: 0,
+    totalProcessCost: totalCost,
+    totalCost,
+    isFeasible: true,
+    dataComplete: true,
+    dataGaps: [],
+    cycleTimes: {
+      cuttingMin: 1,
+      pressBrakeMin: 0,
+      tappingMin: 0,
+      deburrMin: 0,
+      totalMin: 1,
+    },
     badges: { lowestCost: false, fastest: false, bestQuality: false },
-    capability: { cuttingCapable: true, pressBrakeCapable: true, overallCapable: true, confidence: 'high', estimatedTonnage: null, reasonCodes: [], warnings: [] },
-    warnings: [], ratesSource: 'x',
-    ...(compat === undefined ? {} : { compatibility: compat === null ? null : { status: compat, incompatibilities: [], notAssessed: [], warnings: [] } }),
+    capability: {
+      cuttingCapable: true,
+      pressBrakeCapable: true,
+      overallCapable: true,
+      confidence: 'high',
+      estimatedTonnage: null,
+      reasonCodes: [],
+      warnings: [],
+    },
+    warnings: [],
+    ratesSource: 'x',
+    ...(compat === undefined
+      ? {}
+      : {
+          compatibility:
+            compat === null
+              ? null
+              : { status: compat, incompatibilities: [], notAssessed: [], warnings: [] },
+        }),
     ...over,
   } as RouteResultDto;
 }
 
 describe('recommendation with compatibility', () => {
   it('an incompatible route is never recommended, even when it is the cheapest', () => {
-    const routes = [route('cheap-but-incompatible', 1, 'incompatible'), route('next', 2, 'compatible'), route('dear', 3, 'compatible')];
+    const routes = [
+      route('cheap-but-incompatible', 1, 'incompatible'),
+      route('next', 2, 'compatible'),
+      route('dear', 3, 'compatible'),
+    ];
     expect(selectRecommendedRoute(routes)?.routeId).toBe('next');
   });
 
   it('compatible routes go through the existing logic unchanged: cheapest wins, ties break on cycle time then id', () => {
-    expect(selectRecommendedRoute([route('b', 5, 'compatible'), route('a', 5, 'compatible')])?.routeId).toBe('a');
-    expect(selectRecommendedRoute([route('x', 5, 'compatible', { cycleTimes: { cuttingMin: 2, pressBrakeMin: 0, tappingMin: 0, deburrMin: 0, totalMin: 2 } }), route('y', 5, 'compatible')])?.routeId).toBe('y');
+    expect(
+      selectRecommendedRoute([route('b', 5, 'compatible'), route('a', 5, 'compatible')])
+        ?.routeId,
+    ).toBe('a');
+    expect(
+      selectRecommendedRoute([
+        route('x', 5, 'compatible', {
+          cycleTimes: {
+            cuttingMin: 2,
+            pressBrakeMin: 0,
+            tappingMin: 0,
+            deburrMin: 0,
+            totalMin: 2,
+          },
+        }),
+        route('y', 5, 'compatible'),
+      ])?.routeId,
+    ).toBe('y');
   });
 
   it('a route with no verdict is judged exactly as before', () => {
-    expect(selectRecommendedRoute([route('a', 2, undefined), route('b', 1, null)])?.routeId).toBe('b');
-    expect(selectRecommendedRoute([route('a', 2, undefined), route('b', 1, 'incompatible')])?.routeId).toBe('a');
+    expect(
+      selectRecommendedRoute([route('a', 2, undefined), route('b', 1, null)])?.routeId,
+    ).toBe('b');
+    expect(
+      selectRecommendedRoute([route('a', 2, undefined), route('b', 1, 'incompatible')])
+        ?.routeId,
+    ).toBe('a');
   });
 
   it('every route incompatible: nothing is recommended, no fallback', () => {
-    expect(selectRecommendedRoute([route('a', 1, 'incompatible'), route('b', 2, 'incompatible')])).toBeNull();
+    expect(
+      selectRecommendedRoute([
+        route('a', 1, 'incompatible'),
+        route('b', 2, 'incompatible'),
+      ]),
+    ).toBeNull();
   });
 
   it('the other gates still apply to compatible routes', () => {
-    expect(selectRecommendedRoute([route('data-gap', 1, 'compatible', { dataComplete: false }), route('ok', 2, 'compatible')])?.routeId).toBe('ok');
-    expect(selectRecommendedRoute([route('infeasible', 1, 'compatible', { isFeasible: false })])).toBeNull();
+    expect(
+      selectRecommendedRoute([
+        route('data-gap', 1, 'compatible', { dataComplete: false }),
+        route('ok', 2, 'compatible'),
+      ])?.routeId,
+    ).toBe('ok');
+    expect(
+      selectRecommendedRoute([
+        route('infeasible', 1, 'compatible', { isFeasible: false }),
+      ]),
+    ).toBeNull();
   });
 });
 
 describe('molding badges follow the same gate', () => {
   it('an incompatible route holds neither Lowest cost nor Fastest', () => {
     const routes = [
-      route('incompat', 1, 'incompatible', { cycleTimes: { cuttingMin: 0.5, pressBrakeMin: 0, tappingMin: 0, deburrMin: 0, totalMin: 0.5 } }),
+      route('incompat', 1, 'incompatible', {
+        cycleTimes: {
+          cuttingMin: 0.5,
+          pressBrakeMin: 0,
+          tappingMin: 0,
+          deburrMin: 0,
+          totalMin: 0.5,
+        },
+      }),
       route('ok', 2, 'compatible'),
     ];
     assignMoldingRouteBadges(routes);
@@ -141,17 +276,28 @@ describe('molding badges follow the same gate', () => {
     const routes = [route('a', 1, undefined), route('b', 2, 'compatible')];
     assignMoldingRouteBadges(routes);
     expect(routes[0]!.badges.lowestCost).toBe(true);
-    routes[0]!.compatibility = { status: 'incompatible', incompatibilities: [], notAssessed: [], warnings: [] };
+    routes[0]!.compatibility = {
+      status: 'incompatible',
+      incompatibilities: [],
+      notAssessed: [],
+      warnings: [],
+    };
     assignMoldingRouteBadges(routes);
     expect(routes.map((r) => r.badges.lowestCost)).toEqual([false, true]);
   });
 
   it('names the route that costs least with its tooling when every priced route states that cost, and the cheapest piece otherwise', () => {
-    const withTooling = [route('tier', 2.10, 'compatible', { costPerPartWithTooling: 602.10 }), route('casting', 19.33, 'compatible', { costPerPartWithTooling: 37.47 })];
+    const withTooling = [
+      route('tier', 2.1, 'compatible', { costPerPartWithTooling: 602.1 }),
+      route('casting', 19.33, 'compatible', { costPerPartWithTooling: 37.47 }),
+    ];
     assignMoldingRouteBadges(withTooling);
     expect(withTooling.map((r) => r.badges.lowestCost)).toEqual([false, true]);
     expect(selectRecommendedRoute(withTooling)?.routeId).toBe('casting');
-    const mixed = [route('tier', 2.10, 'compatible'), route('casting', 19.33, 'compatible', { costPerPartWithTooling: 37.47 })];
+    const mixed = [
+      route('tier', 2.1, 'compatible'),
+      route('casting', 19.33, 'compatible', { costPerPartWithTooling: 37.47 }),
+    ];
     assignMoldingRouteBadges(mixed);
     expect(mixed.map((r) => r.badges.lowestCost)).toEqual([true, false]);
   });
@@ -163,9 +309,22 @@ describe('molding badges follow the same gate', () => {
   });
 
   it('is unchanged from before for routes with no verdict: cheapest feasible, fastest capable', () => {
-    const routes = [route('a', 2, undefined), route('b', 1, undefined, { cycleTimes: { cuttingMin: 3, pressBrakeMin: 0, tappingMin: 0, deburrMin: 0, totalMin: 3 } })];
+    const routes = [
+      route('a', 2, undefined),
+      route('b', 1, undefined, {
+        cycleTimes: {
+          cuttingMin: 3,
+          pressBrakeMin: 0,
+          tappingMin: 0,
+          deburrMin: 0,
+          totalMin: 3,
+        },
+      }),
+    ];
     assignMoldingRouteBadges(routes);
-    expect(routes.map((r) => [r.badges.lowestCost, r.badges.fastest])).toEqual([[false, true], [true, false]]);
+    expect(routes.map((r) => [r.badges.lowestCost, r.badges.fastest])).toEqual([
+      [false, true],
+      [true, false],
+    ]);
   });
 });
-

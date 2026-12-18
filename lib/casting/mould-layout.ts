@@ -22,8 +22,16 @@ const at = (p: Xyz, i: number): number => p[i] ?? 0;
 function bounds(s: GatingSolid): { min: Xyz; max: Xyz } {
   if ('box' in s) return s.box;
   const { base, axis, radius, length } = s.cylinder;
-  const lo: [number, number, number] = [base[0] - radius, base[1] - radius, base[2] - radius];
-  const hi: [number, number, number] = [base[0] + radius, base[1] + radius, base[2] + radius];
+  const lo: [number, number, number] = [
+    base[0] - radius,
+    base[1] - radius,
+    base[2] - radius,
+  ];
+  const hi: [number, number, number] = [
+    base[0] + radius,
+    base[1] + radius,
+    base[2] + radius,
+  ];
   lo[axis] = base[axis];
   hi[axis] = base[axis] + length;
   return { min: lo, max: hi };
@@ -47,7 +55,10 @@ export function mouldSolids(args: {
   const boxes = [{ min: partMin, max: partMax }, ...gating.map(bounds)];
   const lo = (i: number) => Math.min(...boxes.map((b) => at(b.min, i)));
   const hi = (i: number) => Math.max(...boxes.map((b) => at(b.max, i)));
-  const [fl, fw] = flask.lengthMm >= flask.widthMm ? [flask.lengthMm, flask.widthMm] : [flask.widthMm, flask.lengthMm];
+  const [fl, fw] =
+    flask.lengthMm >= flask.widthMm
+      ? [flask.lengthMm, flask.widthMm]
+      : [flask.widthMm, flask.lengthMm];
   const uLonger = hi(u) - lo(u) >= hi(v) - lo(v);
   const [sizeU, sizeV] = uLonger ? [fl, fw] : [fw, fl];
   const fits = hi(u) - lo(u) <= sizeU && hi(v) - lo(v) <= sizeV;
@@ -68,13 +79,20 @@ export function mouldSolids(args: {
   return {
     cope: { name: 'Cope', box: make(h + shift, h + half + shift) },
     drag: { name: 'Drag', box: make(h - half - shift, h - shift) },
-    partingPlane: { name: 'Parting plane', box: make(h - PLANE_THICKNESS_MM / 2, h + PLANE_THICKNESS_MM / 2) },
+    partingPlane: {
+      name: 'Parting plane',
+      box: make(h - PLANE_THICKNESS_MM / 2, h + PLANE_THICKNESS_MM / 2),
+    },
     fits,
     shiftMm: shift,
   };
 }
 
-export function gatingWhenOpen(solids: readonly GatingSolid[], drawAxis: 'x' | 'y' | 'z', shiftMm: number): GatingSolid[] {
+export function gatingWhenOpen(
+  solids: readonly GatingSolid[],
+  drawAxis: 'x' | 'y' | 'z',
+  shiftMm: number,
+): GatingSolid[] {
   const a = ['x', 'y', 'z'].indexOf(drawAxis) as 0 | 1 | 2;
   return solids.map((s) => {
     if (!(s.name === 'Sprue' || s.name.startsWith('Riser')) || shiftMm === 0) return s;

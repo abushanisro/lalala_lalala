@@ -23,7 +23,8 @@ describe('centreGeometry', () => {
     const g = centreGeometry(box([-18, 7, 120]));
     const edges = new THREE.EdgesGeometry(g, 30);
     g.center();
-    edges.computeBoundingBox(); g.computeBoundingBox();
+    edges.computeBoundingBox();
+    g.computeBoundingBox();
     expect(edges.boundingBox!.min.distanceTo(g.boundingBox!.min)).toBeLessThan(1e-4);
     expect(edges.boundingBox!.max.distanceTo(g.boundingBox!.max)).toBeLessThan(1e-4);
   });
@@ -32,7 +33,8 @@ describe('centreGeometry', () => {
     const g = box([-18, 7, 120]);
     const edges = new THREE.EdgesGeometry(g, 30);
     g.center();
-    edges.computeBoundingBox(); g.computeBoundingBox();
+    edges.computeBoundingBox();
+    g.computeBoundingBox();
     expect(edges.boundingBox!.min.distanceTo(g.boundingBox!.min)).toBeGreaterThan(100);
   });
 });

@@ -8,46 +8,49 @@ import {
   Query,
   Res,
   UseGuards,
-} from "@nestjs/common";
-import { ApiBearerAuth, ApiOperation, ApiProperty, ApiTags } from "@nestjs/swagger";
-import { IsString, IsUUID, MaxLength } from "class-validator";
-import type { Response } from "express";
+} from '@nestjs/common';
+import { ApiBearerAuth, ApiOperation, ApiProperty, ApiTags } from '@nestjs/swagger';
+import { IsString, IsUUID, MaxLength } from 'class-validator';
+import type { Response } from 'express';
 
-import { AccessToken } from "../../common/decorators/access-token.decorator";
-import { CurrentOrganization } from "../../common/decorators/current-organization.decorator";
-import { CurrentUser } from "../../common/decorators/current-user.decorator";
-import { OrganizationContextGuard } from "../../common/guards/organization-context.guard";
-import { OrgRole } from "../../common/authz/authz-policy";
-import { analysisListView, analysisView } from "./casting-view";
-import { SandCastingService } from "./sand-casting.service";
+import { AccessToken } from '../../common/decorators/access-token.decorator';
+import { CurrentOrganization } from '../../common/decorators/current-organization.decorator';
+import { CurrentUser } from '../../common/decorators/current-user.decorator';
+import { OrganizationContextGuard } from '../../common/guards/organization-context.guard';
+import { OrgRole } from '../../common/authz/authz-policy';
+import { analysisListView, analysisView } from './casting-view';
+import { SandCastingService } from './sand-casting.service';
 
 export class RequestCastingAnalysisDto {
   @ApiProperty({
-    format: "uuid",
-    description: "The BOM item whose 3D file is to be analysed.",
+    format: 'uuid',
+    description: 'The BOM item whose 3D file is to be analysed.',
   })
   @IsUUID()
   bomItemId!: string;
 }
 
 export class CastingMeshQuery {
-  @ApiProperty({ description: "A 3D file the analysis's result lists, e.g. parts/0-1-1-1.glb (its part mesh) or parts/0-1-1-1-cores.glb (its cores)." })
+  @ApiProperty({
+    description:
+      "A 3D file the analysis's result lists, e.g. parts/0-1-1-1.glb (its part mesh) or parts/0-1-1-1-cores.glb (its cores).",
+  })
   @IsString()
   @MaxLength(255)
   name!: string;
 }
 
 export class CastingAnalysesQuery {
-  @ApiProperty({ format: "uuid", description: "The BOM item whose analyses are listed." })
+  @ApiProperty({ format: 'uuid', description: 'The BOM item whose analyses are listed.' })
   @IsUUID()
   bomItemId!: string;
 }
 
-@ApiTags("Casting analyses")
+@ApiTags('Casting analyses')
 @UseGuards(OrganizationContextGuard)
 @ApiBearerAuth()
-@OrgRole("member")
-@Controller({ path: "casting-analyses", version: "1" })
+@OrgRole('member')
+@Controller({ path: 'casting-analyses', version: '1' })
 export class SandCastingController {
   constructor(private readonly casting: SandCastingService) {}
 
@@ -73,33 +76,37 @@ export class SandCastingController {
     return { ...analysisView(analysis), reused };
   }
 
-  @OrgRole("viewer")
+  @OrgRole('viewer')
   @Get()
   @ApiOperation({
     summary:
-      "The casting analyses of a BOM item, newest first, without their results (read one analysis for its result). An empty list means not requested, never passed.",
+      'The casting analyses of a BOM item, newest first, without their results (read one analysis for its result). An empty list means not requested, never passed.',
   })
   async list(@Query() query: CastingAnalysesQuery, @AccessToken() token: string) {
     return (await this.casting.listForItem(query.bomItemId, token)).map(analysisListView);
   }
 
-  @OrgRole("viewer")
-  @Get(":id/meshes")
+  @OrgRole('viewer')
+  @Get(':id/meshes')
   @ApiOperation({
     summary:
       "A short-lived signed URL for one 3D file of an analysis (its part mesh or its cores), for the viewer. Only a file the analysis's result lists.",
   })
-  async mesh(@Param("id", ParseUUIDPipe) id: string, @Query() query: CastingMeshQuery, @AccessToken() token: string) {
+  async mesh(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Query() query: CastingMeshQuery,
+    @AccessToken() token: string,
+  ) {
     return this.casting.meshUrl(id, query.name, token);
   }
 
-  @OrgRole("viewer")
-  @Get(":id")
+  @OrgRole('viewer')
+  @Get(':id')
   @ApiOperation({
     summary:
-      "One casting analysis: queued, running, succeeded or partial (with the result) or failed (with a code).",
+      'One casting analysis: queued, running, succeeded or partial (with the result) or failed (with a code).',
   })
-  async get(@Param("id", ParseUUIDPipe) id: string, @AccessToken() token: string) {
+  async get(@Param('id', ParseUUIDPipe) id: string, @AccessToken() token: string) {
     return analysisView(await this.casting.get(id, token));
   }
 }

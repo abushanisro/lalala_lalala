@@ -6,20 +6,32 @@ export interface FaceIndex {
   triTotal: number;
 }
 
-export function buildFaceIndex(faceMap: readonly FaceMapEntry[], triTotal: number): FaceIndex {
+export function buildFaceIndex(
+  faceMap: readonly FaceMapEntry[],
+  triTotal: number,
+): FaceIndex {
   let maxId = -1;
   for (const e of faceMap) if (e.face_id > maxId) maxId = e.face_id;
   const triStart = new Int32Array(maxId + 1).fill(-1);
   const triCount = new Int32Array(maxId + 1);
   for (const e of faceMap) {
-    if (e.face_id < 0 || e.tri_count <= 0 || e.tri_start < 0 || e.tri_start + e.tri_count > triTotal) continue;
+    if (
+      e.face_id < 0 ||
+      e.tri_count <= 0 ||
+      e.tri_start < 0 ||
+      e.tri_start + e.tri_count > triTotal
+    )
+      continue;
     triStart[e.face_id] = e.tri_start;
     triCount[e.face_id] = e.tri_count;
   }
   return { triStart, triCount, triTotal };
 }
 
-export function trianglesOfFaces(index: FaceIndex, faceIds: readonly number[]): Int32Array {
+export function trianglesOfFaces(
+  index: FaceIndex,
+  faceIds: readonly number[],
+): Int32Array {
   const seen = new Set<number>();
   for (const id of faceIds) {
     if (!Number.isInteger(id) || id < 0 || id >= index.triStart.length) continue;
@@ -39,7 +51,10 @@ export function trianglesOfFaces(index: FaceIndex, faceIds: readonly number[]): 
   return out;
 }
 
-export function subsetPositions(positions: Float32Array, triangles: Int32Array): Float32Array {
+export function subsetPositions(
+  positions: Float32Array,
+  triangles: Int32Array,
+): Float32Array {
   const out = new Float32Array(triangles.length * 9);
   for (let i = 0; i < triangles.length; i++) {
     out.set(positions.subarray(triangles[i]! * 9, triangles[i]! * 9 + 9), i * 9);
@@ -47,7 +62,11 @@ export function subsetPositions(positions: Float32Array, triangles: Int32Array):
   return out;
 }
 
-export function boundaryEdges(positions: Float32Array, triangles: Int32Array, weldMm = 1e-4): Float32Array {
+export function boundaryEdges(
+  positions: Float32Array,
+  triangles: Int32Array,
+  weldMm = 1e-4,
+): Float32Array {
   const vertexId = new Map<string, number>();
   const coords: number[] = [];
   const idOf = (x: number, y: number, z: number): number => {
@@ -95,7 +114,14 @@ export function boundaryEdges(positions: Float32Array, triangles: Int32Array, we
     if (uses[slot] !== 1) continue;
     const a = endA[slot]!;
     const b = endB[slot]!;
-    out.push(coords[a * 3]!, coords[a * 3 + 1]!, coords[a * 3 + 2]!, coords[b * 3]!, coords[b * 3 + 1]!, coords[b * 3 + 2]!);
+    out.push(
+      coords[a * 3]!,
+      coords[a * 3 + 1]!,
+      coords[a * 3 + 2]!,
+      coords[b * 3]!,
+      coords[b * 3 + 1]!,
+      coords[b * 3 + 2]!,
+    );
   }
   return Float32Array.from(out);
 }

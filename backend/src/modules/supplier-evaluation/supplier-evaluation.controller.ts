@@ -1,13 +1,5 @@
 import { BelongsToModule } from '../../common/modules/optional-module';
-import {
-  Controller,
-  Get,
-  Post,
-  Body,
-  Query,
-  UseGuards,
-  Logger,
-} from '@nestjs/common';
+import { Controller, Get, Post, Body, Query, UseGuards, Logger } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth } from '@nestjs/swagger';
 import { SupplierEvaluationService } from './supplier-evaluation.service';
 import {
@@ -46,10 +38,15 @@ export class SupplierEvaluationController {
     @AccessToken() accessToken: string,
   ): Promise<SupplierEvaluationResponseDto> {
     try {
-      this.logger.log(`Creating supplier evaluation for vendor ${dto.vendorId} and process ${dto.processId}`);
+      this.logger.log(
+        `Creating supplier evaluation for vendor ${dto.vendorId} and process ${dto.processId}`,
+      );
       return await this.evaluationService.create(dto, userId, accessToken);
     } catch (error) {
-      this.logger.error(`Failed to create supplier evaluation: ${error.message}`, error.stack);
+      this.logger.error(
+        `Failed to create supplier evaluation: ${error.message}`,
+        error.stack,
+      );
       throw error;
     }
   }
@@ -72,12 +69,11 @@ export class SupplierEvaluationController {
       this.logger.log(`Fetching supplier evaluations for user ${userId}`);
       return await this.evaluationService.findAll(query, userId, accessToken);
     } catch (error) {
-      this.logger.error(`Failed to fetch supplier evaluations: ${error.message}`, error.stack);
+      this.logger.error(
+        `Failed to fetch supplier evaluations: ${error.message}`,
+        error.stack,
+      );
       throw error;
     }
   }
-
-
-
-
 }

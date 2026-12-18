@@ -24,7 +24,13 @@ export class TurningEngine implements ManufacturingProcessEngine<
   }
 
   checkCapability(geometry: MachiningCapabilityGeometry): MachiningCapabilityResult {
-    return checkMachiningCapability(this.machineClass as MachineClassId, geometry.maxLength, geometry.maxWidth, geometry.maxHeight, geometry.weightKg);
+    return checkMachiningCapability(
+      this.machineClass as MachineClassId,
+      geometry.maxLength,
+      geometry.maxWidth,
+      geometry.maxHeight,
+      geometry.weightKg,
+    );
   }
 
   computeCost(context: MachiningCostInput): CostSummaryDto {

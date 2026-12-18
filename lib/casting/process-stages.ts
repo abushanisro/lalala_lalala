@@ -33,14 +33,19 @@ const DEFS: readonly StageDef[] = [
     label: 'Make the mould',
     what: 'Sand is packed around the pattern in the cope and the drag; the cavity, sprue, runner and risers take shape. The mould is open here.',
     view: { mould: true, open: 1, cores: false, gating: true, section: false },
-    has: (p, m) => (m != null && p === m) || p === 'Mold Refractory Coat' || p.endsWith('Dry (mould)'),
+    has: (p, m) =>
+      (m != null && p === m) || p === 'Mold Refractory Coat' || p.endsWith('Dry (mould)'),
   },
   {
     key: 'cores',
     label: 'Make and set the cores',
     what: 'Cores form the holes and voids the pattern cannot; each is set in the drag before the mould closes.',
     view: { mould: true, open: 1, cores: true, gating: true, section: false },
-    has: (p) => /coremaking$/i.test(p) || p === 'Core Refractory Coat' || p === 'Core assembly' || p.endsWith('Dry (cores)'),
+    has: (p) =>
+      /coremaking$/i.test(p) ||
+      p === 'Core Refractory Coat' ||
+      p === 'Core assembly' ||
+      p.endsWith('Dry (cores)'),
   },
   {
     key: 'close',
@@ -86,7 +91,10 @@ const DEFS: readonly StageDef[] = [
   },
 ];
 
-export function processStages(lines: readonly StageLine[] | null | undefined, mouldingProcess: string | null): ProcessStage[] {
+export function processStages(
+  lines: readonly StageLine[] | null | undefined,
+  mouldingProcess: string | null,
+): ProcessStage[] {
   const all = lines ?? [];
   return DEFS.map((d) => ({
     key: d.key,
@@ -98,5 +106,7 @@ export function processStages(lines: readonly StageLine[] | null | undefined, mo
 }
 
 export function stageMinutes(stage: ProcessStage): number | null {
-  return stage.lines.length === 0 ? null : stage.lines.reduce((s, l) => s + l.cycleTimeMin, 0);
+  return stage.lines.length === 0
+    ? null
+    : stage.lines.reduce((s, l) => s + l.cycleTimeMin, 0);
 }

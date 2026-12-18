@@ -28,9 +28,14 @@ export function buildPmiGraphicsBuffers(
   for (const g of graphics) {
     for (const c of g.curves) {
       for (let i = 0; i + 1 < c.length; i++) {
-        const a = c[i]!, b = c[i + 1]!;
-        lines[l++] = a[0] - origin[0]; lines[l++] = a[1] - origin[1]; lines[l++] = a[2] - origin[2];
-        lines[l++] = b[0] - origin[0]; lines[l++] = b[1] - origin[1]; lines[l++] = b[2] - origin[2];
+        const a = c[i]!,
+          b = c[i + 1]!;
+        lines[l++] = a[0] - origin[0];
+        lines[l++] = a[1] - origin[1];
+        lines[l++] = a[2] - origin[2];
+        lines[l++] = b[0] - origin[0];
+        lines[l++] = b[1] - origin[1];
+        lines[l++] = b[2] - origin[2];
       }
     }
     const usable = g.triangles.length - (g.triangles.length % 9);

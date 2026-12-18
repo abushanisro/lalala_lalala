@@ -2,7 +2,11 @@ import { RateLimitedDiagLogger, summarizeDiagMessage } from './start';
 
 describe('exporter diagnostics are one short line, at most one per interval', () => {
   it('reduces a serialised Error (with its stack) to "Name: message"', () => {
-    const raw = JSON.stringify({ name: 'Error', message: 'Timeout', stack: 'Error: Timeout\n    at /app/node_modules/x.ts:1:1' });
+    const raw = JSON.stringify({
+      name: 'Error',
+      message: 'Timeout',
+      stack: 'Error: Timeout\n    at /app/node_modules/x.ts:1:1',
+    });
     expect(summarizeDiagMessage(raw)).toBe('Error: Timeout');
   });
 

@@ -1,13 +1,42 @@
 import { gridNest } from './plate-nest';
-import { allowancePerSideMm, barSectionAreaMm2, circumscribedDiameterMm, partingWidthMm, snapUp, type PreferredSize, type UnitSystem } from './stock-sizing';
+import {
+  allowancePerSideMm,
+  barSectionAreaMm2,
+  circumscribedDiameterMm,
+  partingWidthMm,
+  snapUp,
+  type PreferredSize,
+  type UnitSystem,
+} from './stock-sizing';
 
 import type { DropoffStock } from './plate-roughing';
 import type { StockReference } from './stock-reference';
 
-export type StockForm = 'round_bar' | 'hex_bar' | 'rectangular_bar' | 'square_bar' | 'plate' | 'round_tube' | 'billet';
-export const STOCK_FORMS: readonly StockForm[] = ['round_bar', 'hex_bar', 'rectangular_bar', 'square_bar', 'plate', 'round_tube', 'billet'];
+export type StockForm =
+  | 'round_bar'
+  | 'hex_bar'
+  | 'rectangular_bar'
+  | 'square_bar'
+  | 'plate'
+  | 'round_tube'
+  | 'billet';
+export const STOCK_FORMS: readonly StockForm[] = [
+  'round_bar',
+  'hex_bar',
+  'rectangular_bar',
+  'square_bar',
+  'plate',
+  'round_tube',
+  'billet',
+];
 export const STOCK_FORM_LABEL: Readonly<Record<StockForm, string>> = {
-  round_bar: 'round bar', hex_bar: 'hex bar', rectangular_bar: 'rectangular bar', square_bar: 'square bar', plate: 'plate', round_tube: 'round tube', billet: 'billet',
+  round_bar: 'round bar',
+  hex_bar: 'hex bar',
+  rectangular_bar: 'rectangular bar',
+  square_bar: 'square bar',
+  plate: 'plate',
+  round_tube: 'round tube',
+  billet: 'billet',
 };
 
 export interface StockPart {
@@ -42,127 +71,269 @@ export interface StockOption {
   snapped: boolean;
   sectionAreaMm2: number | null;
   circumscribedMm: number | null;
-  blank: { lengthMm: number; widthMm: number | null; thicknessMm: number | null; volumeMm3: number };
+  blank: {
+    lengthMm: number;
+    widthMm: number | null;
+    thicknessMm: number | null;
+    volumeMm3: number;
+  };
   cutWidthMm: number;
-  stock: { lengthMm: number; widthMm: number | null; partsPerStock: number; virtual: boolean };
+  stock: {
+    lengthMm: number;
+    widthMm: number | null;
+    partsPerStock: number;
+    virtual: boolean;
+  };
   purchasedVolumeMm3: number;
   utilizationPct: number;
   saw: { cutAreaMm2: number; widthMm: number; heightMm: number };
   notes: string[];
   roughing?: DropoffStock;
 }
-export interface StockUnavailable { form: StockForm; unavailable: string }
+export interface StockUnavailable {
+  form: StockForm;
+  unavailable: string;
+}
 export type StockOptionResult = StockOption | StockUnavailable;
-export const isStockOption = (o: StockOptionResult): o is StockOption => !('unavailable' in o);
+export const isStockOption = (o: StockOptionResult): o is StockOption =>
+  !('unavailable' in o);
 
 const r3 = (n: number) => Math.round(n * 1000) / 1000;
 const mm = (n: number) => `${r3(n)} mm`;
-const isTurned = (part: StockPart) => part.family === 'turned' || part.family === 'mill_turn';
+const isTurned = (part: StockPart) =>
+  part.family === 'turned' || part.family === 'mill_turn';
 
-export function autoStockForm(part: StockPart, ref: StockReference): { form: StockForm; basis: string } {
-  if (part.hexAcrossFlatsMm != null) return { form: 'hex_bar', basis: `the part is a hexagon ${mm(part.hexAcrossFlatsMm)} across flats` };
-  if (isTurned(part)) return { form: 'round_bar', basis: `a turned part, ${mm(part.roundOdMm)} at its largest diameter` };
+export function autoStockForm(
+  part: StockPart,
+  ref: StockReference,
+): { form: StockForm; basis: string } {
+  if (part.hexAcrossFlatsMm != null)
+    return {
+      form: 'hex_bar',
+      basis: `the part is a hexagon ${mm(part.hexAcrossFlatsMm)} across flats`,
+    };
+  if (isTurned(part))
+    return {
+      form: 'round_bar',
+      basis: `a turned part, ${mm(part.roundOdMm)} at its largest diameter`,
+    };
   const round = (Math.PI / 4) * part.roundOdMm ** 2;
   const rect = part.widthMm * part.heightMm;
-  if (round <= rect) return { form: 'round_bar', basis: `a round bar holds the part in less stock (Ø${r3(part.roundOdMm)}) than a ${r3(part.widthMm)} x ${r3(part.heightMm)} mm rectangle` };
+  if (round <= rect)
+    return {
+      form: 'round_bar',
+      basis: `a round bar holds the part in less stock (Ø${r3(part.roundOdMm)}) than a ${r3(part.widthMm)} x ${r3(part.heightMm)} mm rectangle`,
+    };
   const { triggerWidthMm, triggerHeightOverWidth } = ref.plate;
-  if (part.widthMm >= triggerWidthMm - 1e-9 && part.heightMm / part.widthMm <= triggerHeightOverWidth + 1e-9) {
+  if (
+    part.widthMm >= triggerWidthMm - 1e-9 &&
+    part.heightMm / part.widthMm <= triggerHeightOverWidth + 1e-9
+  ) {
     return {
       form: 'plate',
-      basis: `its ${r3(part.widthMm)} x ${r3(part.heightMm)} mm section is at least minPlateTriggerWidth ${triggerWidthMm} mm wide and no thicker than `
-        + `maxPlateTriggerHeightOverWidth ${triggerHeightOverWidth} of its width`,
+      basis:
+        `its ${r3(part.widthMm)} x ${r3(part.heightMm)} mm section is at least minPlateTriggerWidth ${triggerWidthMm} mm wide and no thicker than ` +
+        `maxPlateTriggerHeightOverWidth ${triggerHeightOverWidth} of its width`,
     };
   }
-  return { form: 'rectangular_bar', basis: `its section is ${r3(part.widthMm)} x ${r3(part.heightMm)} mm` };
+  return {
+    form: 'rectangular_bar',
+    basis: `its section is ${r3(part.widthMm)} x ${r3(part.heightMm)} mm`,
+  };
 }
 
-function sized(requiredMm: number, snap: boolean, sizes: readonly PreferredSize[]): { sizeMm: number; label: string; snapped: boolean } | null {
+function sized(
+  requiredMm: number,
+  snap: boolean,
+  sizes: readonly PreferredSize[],
+): { sizeMm: number; label: string; snapped: boolean } | null {
   if (!snap) return { sizeMm: requiredMm, label: mm(requiredMm), snapped: false };
   const s = snapUp(sizes, requiredMm);
   return s ? { sizeMm: s.sizeMm, label: s.label, snapped: true } : null;
 }
 
-function sizedDown(limitMm: number, snap: boolean, sizes: readonly PreferredSize[]): { sizeMm: number; label: string } | null {
+function sizedDown(
+  limitMm: number,
+  snap: boolean,
+  sizes: readonly PreferredSize[],
+): { sizeMm: number; label: string } | null {
   if (!snap) return limitMm > 0 ? { sizeMm: limitMm, label: mm(limitMm) } : null;
   const fits = sizes.filter((s) => s.sizeMm <= limitMm + 1e-9);
   const s = fits.at(-1);
   return s ? { sizeMm: s.sizeMm, label: s.label } : null;
 }
 
-const noSize = (form: StockForm, requiredMm: number, settings: StockSettings, sizes: readonly PreferredSize[]): StockUnavailable => ({
+const noSize = (
+  form: StockForm,
+  requiredMm: number,
+  settings: StockSettings,
+  sizes: readonly PreferredSize[],
+): StockUnavailable => ({
   form,
   unavailable: `no ${settings.unitSystem === 'US' ? 'inch' : 'metric'} preferred size of at least ${mm(requiredMm)} in tblPreferredSizes (largest ${sizes.at(-1)?.sizeMm ?? 0} mm)`,
 });
 
 function fromBar(
-  part: StockPart, ref: StockReference, settings: StockSettings,
-  bar: { sectionAreaMm2: number; circumscribedMm: number; widthMm: number; heightMm: number; endAllowanceMm: number },
-): Pick<StockOption, 'blank' | 'cutWidthMm' | 'stock' | 'purchasedVolumeMm3' | 'utilizationPct' | 'saw'> | { unavailable: string } {
+  part: StockPart,
+  ref: StockReference,
+  settings: StockSettings,
+  bar: {
+    sectionAreaMm2: number;
+    circumscribedMm: number;
+    widthMm: number;
+    heightMm: number;
+    endAllowanceMm: number;
+  },
+):
+  | Pick<
+      StockOption,
+      'blank' | 'cutWidthMm' | 'stock' | 'purchasedVolumeMm3' | 'utilizationPct' | 'saw'
+    >
+  | { unavailable: string } {
   const blankLengthMm = part.lengthMm + 2 * bar.endAllowanceMm;
-  const cutWidthMm = settings.cutOff === 'saw' ? ref.kerfMm : partingWidthMm(ref.partingRings, bar.circumscribedMm);
+  const cutWidthMm =
+    settings.cutOff === 'saw'
+      ? ref.kerfMm
+      : partingWidthMm(ref.partingRings, bar.circumscribedMm);
   if (cutWidthMm == null) return { unavailable: 'tblPartingRingWidth has no rows' };
   const usableMm = ref.barLengthMm - settings.remnantMm;
   if (blankLengthMm + cutWidthMm > usableMm + 1e-9) {
-    return { unavailable: `the part takes ${mm(blankLengthMm)} of bar; a ${mm(ref.barLengthMm)} bar (standardStockLength) has ${mm(usableMm)} to cut from after its ${mm(settings.remnantMm)} end` };
+    return {
+      unavailable: `the part takes ${mm(blankLengthMm)} of bar; a ${mm(ref.barLengthMm)} bar (standardStockLength) has ${mm(usableMm)} to cut from after its ${mm(settings.remnantMm)} end`,
+    };
   }
   const partsPerStock = Math.floor((usableMm + 1e-9) / (blankLengthMm + cutWidthMm));
   const purchasedVolumeMm3 = (bar.sectionAreaMm2 * ref.barLengthMm) / partsPerStock;
   return {
-    blank: { lengthMm: blankLengthMm, widthMm: null, thicknessMm: null, volumeMm3: bar.sectionAreaMm2 * blankLengthMm },
+    blank: {
+      lengthMm: blankLengthMm,
+      widthMm: null,
+      thicknessMm: null,
+      volumeMm3: bar.sectionAreaMm2 * blankLengthMm,
+    },
     cutWidthMm,
     stock: { lengthMm: ref.barLengthMm, widthMm: null, partsPerStock, virtual: false },
     purchasedVolumeMm3,
-    utilizationPct: purchasedVolumeMm3 > 0 ? Math.min(100, (part.volumeMm3 / purchasedVolumeMm3) * 100) : 0,
+    utilizationPct:
+      purchasedVolumeMm3 > 0
+        ? Math.min(100, (part.volumeMm3 / purchasedVolumeMm3) * 100)
+        : 0,
     saw: { cutAreaMm2: bar.sectionAreaMm2, widthMm: bar.widthMm, heightMm: bar.heightMm },
   };
 }
 
-export function blankSizesMm(option: Pick<StockOption, 'blank' | 'saw'>): [number, number, number] {
+export function blankSizesMm(
+  option: Pick<StockOption, 'blank' | 'saw'>,
+): [number, number, number] {
   const { blank, saw } = option;
-  return blank.widthMm != null && blank.thicknessMm != null ? [blank.lengthMm, blank.widthMm, blank.thicknessMm] : [saw.widthMm, saw.heightMm, blank.lengthMm];
+  return blank.widthMm != null && blank.thicknessMm != null
+    ? [blank.lengthMm, blank.widthMm, blank.thicknessMm]
+    : [saw.widthMm, saw.heightMm, blank.lengthMm];
 }
 
-export function virtualPlateNote(blank: { lengthMm: number; widthMm: number }, ref: StockReference): string {
+export function virtualPlateNote(
+  blank: { lengthMm: number; widthMm: number },
+  ref: StockReference,
+): string {
   return `The ${r3(blank.lengthMm)} x ${r3(blank.widthMm)} mm blank is larger than the standard ${ref.plate.lengthMm} x ${ref.plate.widthMm} mm plate: priced as a plate cut to the blank.`;
 }
 
-function fromPlate(part: StockPart, ref: StockReference, blank: { lengthMm: number; widthMm: number; thicknessMm: number }): Pick<StockOption, 'blank' | 'cutWidthMm' | 'stock' | 'purchasedVolumeMm3' | 'utilizationPct' | 'saw' | 'notes'> {
+function fromPlate(
+  part: StockPart,
+  ref: StockReference,
+  blank: { lengthMm: number; widthMm: number; thicknessMm: number },
+): Pick<
+  StockOption,
+  | 'blank'
+  | 'cutWidthMm'
+  | 'stock'
+  | 'purchasedVolumeMm3'
+  | 'utilizationPct'
+  | 'saw'
+  | 'notes'
+> {
   const k = ref.kerfMm;
   const nested = gridNest(ref.plate, blank, k, 0).partsPerPlate;
   const virtual = nested < 1;
   const stock = virtual
     ? { lengthMm: blank.lengthMm, widthMm: blank.widthMm, partsPerStock: 1, virtual }
-    : { lengthMm: ref.plate.lengthMm, widthMm: ref.plate.widthMm, partsPerStock: nested, virtual };
-  const purchasedVolumeMm3 = (stock.lengthMm * stock.widthMm * blank.thicknessMm) / stock.partsPerStock;
+    : {
+        lengthMm: ref.plate.lengthMm,
+        widthMm: ref.plate.widthMm,
+        partsPerStock: nested,
+        virtual,
+      };
+  const purchasedVolumeMm3 =
+    (stock.lengthMm * stock.widthMm * blank.thicknessMm) / stock.partsPerStock;
   return {
     blank: { ...blank, volumeMm3: blank.lengthMm * blank.widthMm * blank.thicknessMm },
     cutWidthMm: k,
     stock,
     purchasedVolumeMm3,
-    utilizationPct: purchasedVolumeMm3 > 0 ? Math.min(100, (part.volumeMm3 / purchasedVolumeMm3) * 100) : 0,
-    saw: { cutAreaMm2: blank.thicknessMm * (blank.lengthMm + blank.widthMm), widthMm: Math.min(stock.lengthMm, stock.widthMm), heightMm: blank.thicknessMm },
+    utilizationPct:
+      purchasedVolumeMm3 > 0
+        ? Math.min(100, (part.volumeMm3 / purchasedVolumeMm3) * 100)
+        : 0,
+    saw: {
+      cutAreaMm2: blank.thicknessMm * (blank.lengthMm + blank.widthMm),
+      widthMm: Math.min(stock.lengthMm, stock.widthMm),
+      heightMm: blank.thicknessMm,
+    },
     notes: virtual ? [virtualPlateNote(blank, ref)] : [],
   };
 }
 
-export function stockOption(form: StockForm, part: StockPart, ref: StockReference, settings: StockSettings): StockOptionResult {
+export function stockOption(
+  form: StockForm,
+  part: StockPart,
+  ref: StockReference,
+  settings: StockSettings,
+): StockOptionResult {
   const sizes = ref.preferredSizes[settings.unitSystem];
   const snap = settings.snap ?? ref.snap;
-  const allow = (rule: StockReference['allowance'], outsideMm: number) => settings.allowanceMm ?? allowancePerSideMm(rule, outsideMm);
+  const allow = (rule: StockReference['allowance'], outsideMm: number) =>
+    settings.allowanceMm ?? allowancePerSideMm(rule, outsideMm);
   const overridden = [
-    ...(settings.allowanceMm != null ? [`Stock on each side set in the Cost Guide: ${mm(settings.allowanceMm)}.`] : []),
-    ...(settings.snap != null ? [`Snapping to preferred sizes set in the Cost Guide: ${settings.snap ? 'on' : 'off'}.`] : []),
+    ...(settings.allowanceMm != null
+      ? [`Stock on each side set in the Cost Guide: ${mm(settings.allowanceMm)}.`]
+      : []),
+    ...(settings.snap != null
+      ? [
+          `Snapping to preferred sizes set in the Cost Guide: ${settings.snap ? 'on' : 'off'}.`,
+        ]
+      : []),
   ];
   const bar = (o: {
-    aMm: number; bMm: number | null; requiredAMm: number; requiredBMm: number | null; allowance: number; endAllowance?: number; snapped: boolean; label: string;
-    sectionAreaMm2: number; circumscribedMm: number; widthMm: number; heightMm: number;
+    aMm: number;
+    bMm: number | null;
+    requiredAMm: number;
+    requiredBMm: number | null;
+    allowance: number;
+    endAllowance?: number;
+    snapped: boolean;
+    label: string;
+    sectionAreaMm2: number;
+    circumscribedMm: number;
+    widthMm: number;
+    heightMm: number;
   }): StockOptionResult => {
     const endAllowanceMm = o.endAllowance ?? o.allowance;
     const cut = fromBar(part, ref, settings, { ...o, endAllowanceMm });
     if ('unavailable' in cut) return { form, unavailable: cut.unavailable };
     return {
-      form, sizeLabel: `${o.label} ${STOCK_FORM_LABEL[form]}`, aMm: o.aMm, bMm: o.bMm, requiredAMm: o.requiredAMm, requiredBMm: o.requiredBMm,
-      allowancePerSideMm: o.allowance, endAllowanceMm, snapped: o.snapped, sectionAreaMm2: o.sectionAreaMm2, circumscribedMm: o.circumscribedMm, ...cut, notes: overridden,
+      form,
+      sizeLabel: `${o.label} ${STOCK_FORM_LABEL[form]}`,
+      aMm: o.aMm,
+      bMm: o.bMm,
+      requiredAMm: o.requiredAMm,
+      requiredBMm: o.requiredBMm,
+      allowancePerSideMm: o.allowance,
+      endAllowanceMm,
+      snapped: o.snapped,
+      sectionAreaMm2: o.sectionAreaMm2,
+      circumscribedMm: o.circumscribedMm,
+      ...cut,
+      notes: overridden,
     };
   };
 
@@ -172,16 +343,47 @@ export function stockOption(form: StockForm, part: StockPart, ref: StockReferenc
     const od = sized(required, snap, sizes);
     if (!od) return noSize(form, required, settings, sizes);
     if (form === 'round_bar') {
-      return bar({ aMm: od.sizeMm, bMm: null, requiredAMm: required, requiredBMm: null, allowance, snapped: od.snapped, label: od.snapped ? od.label : `Ø${r3(od.sizeMm)} mm`,
-        sectionAreaMm2: barSectionAreaMm2('round', od.sizeMm), circumscribedMm: od.sizeMm, widthMm: od.sizeMm, heightMm: od.sizeMm });
+      return bar({
+        aMm: od.sizeMm,
+        bMm: null,
+        requiredAMm: required,
+        requiredBMm: null,
+        allowance,
+        snapped: od.snapped,
+        label: od.snapped ? od.label : `Ø${r3(od.sizeMm)} mm`,
+        sectionAreaMm2: barSectionAreaMm2('round', od.sizeMm),
+        circumscribedMm: od.sizeMm,
+        widthMm: od.sizeMm,
+        heightMm: od.sizeMm,
+      });
     }
-    if (part.boreMm == null) return { form, unavailable: 'a tube is stock for a part with a bore through its whole length on its axis; this part has none' };
+    if (part.boreMm == null)
+      return {
+        form,
+        unavailable:
+          'a tube is stock for a part with a bore through its whole length on its axis; this part has none',
+      };
     const boreLimit = part.boreMm - 2 * ref.idTrimAllowanceMm;
     const id = sizedDown(boreLimit, snap, sizes);
-    if (!id || id.sizeMm >= od.sizeMm) return { form, unavailable: `no tube bore of at most ${mm(boreLimit)} (the part's ${mm(part.boreMm)} bore less idStockTrimAllowance) in tblPreferredSizes` };
-    return bar({ aMm: od.sizeMm, bMm: id.sizeMm, requiredAMm: required, requiredBMm: boreLimit, allowance, snapped: od.snapped,
+    if (!id || id.sizeMm >= od.sizeMm)
+      return {
+        form,
+        unavailable: `no tube bore of at most ${mm(boreLimit)} (the part's ${mm(part.boreMm)} bore less idStockTrimAllowance) in tblPreferredSizes`,
+      };
+    return bar({
+      aMm: od.sizeMm,
+      bMm: id.sizeMm,
+      requiredAMm: required,
+      requiredBMm: boreLimit,
+      allowance,
+      snapped: od.snapped,
       label: `${od.snapped ? od.label : `Ø${r3(od.sizeMm)} mm`} x ${id.label} bore`,
-      sectionAreaMm2: barSectionAreaMm2('round', od.sizeMm) - barSectionAreaMm2('round', id.sizeMm), circumscribedMm: od.sizeMm, widthMm: od.sizeMm, heightMm: od.sizeMm });
+      sectionAreaMm2:
+        barSectionAreaMm2('round', od.sizeMm) - barSectionAreaMm2('round', id.sizeMm),
+      circumscribedMm: od.sizeMm,
+      widthMm: od.sizeMm,
+      heightMm: od.sizeMm,
+    });
   }
 
   if (form === 'hex_bar') {
@@ -191,8 +393,20 @@ export function stockOption(form: StockForm, part: StockPart, ref: StockReferenc
     const af = sized(required, settings.snap ?? ref.hexSnap, sizes);
     if (!af) return noSize(form, required, settings, sizes);
     const corners = circumscribedDiameterMm('hex', af.sizeMm);
-    return bar({ aMm: af.sizeMm, bMm: null, requiredAMm: required, requiredBMm: null, allowance, endAllowance: allow(ref.allowance, part.roundOdMm), snapped: af.snapped, label: `${af.label} A/F`,
-      sectionAreaMm2: barSectionAreaMm2('hex', af.sizeMm), circumscribedMm: corners, widthMm: corners, heightMm: af.sizeMm });
+    return bar({
+      aMm: af.sizeMm,
+      bMm: null,
+      requiredAMm: required,
+      requiredBMm: null,
+      allowance,
+      endAllowance: allow(ref.allowance, part.roundOdMm),
+      snapped: af.snapped,
+      label: `${af.label} A/F`,
+      sectionAreaMm2: barSectionAreaMm2('hex', af.sizeMm),
+      circumscribedMm: corners,
+      widthMm: corners,
+      heightMm: af.sizeMm,
+    });
   }
 
   const allowance = allow(ref.allowance, Math.max(part.widthMm, part.heightMm));
@@ -202,8 +416,19 @@ export function stockOption(form: StockForm, part: StockPart, ref: StockReferenc
   if (form === 'square_bar') {
     const side = sized(requiredW, snap, sizes);
     if (!side) return noSize(form, requiredW, settings, sizes);
-    return bar({ aMm: side.sizeMm, bMm: null, requiredAMm: requiredW, requiredBMm: null, allowance, snapped: side.snapped, label: `${side.label} x ${side.label}`,
-      sectionAreaMm2: barSectionAreaMm2('square', side.sizeMm), circumscribedMm: circumscribedDiameterMm('square', side.sizeMm), widthMm: side.sizeMm, heightMm: side.sizeMm });
+    return bar({
+      aMm: side.sizeMm,
+      bMm: null,
+      requiredAMm: requiredW,
+      requiredBMm: null,
+      allowance,
+      snapped: side.snapped,
+      label: `${side.label} x ${side.label}`,
+      sectionAreaMm2: barSectionAreaMm2('square', side.sizeMm),
+      circumscribedMm: circumscribedDiameterMm('square', side.sizeMm),
+      widthMm: side.sizeMm,
+      heightMm: side.sizeMm,
+    });
   }
 
   if (form === 'rectangular_bar') {
@@ -211,21 +436,46 @@ export function stockOption(form: StockForm, part: StockPart, ref: StockReferenc
     const h = sized(requiredH, snap, sizes);
     if (!w) return noSize(form, requiredW, settings, sizes);
     if (!h) return noSize(form, requiredH, settings, sizes);
-    return bar({ aMm: w.sizeMm, bMm: h.sizeMm, requiredAMm: requiredW, requiredBMm: requiredH, allowance, snapped: w.snapped, label: `${w.label} x ${h.label}`,
-      sectionAreaMm2: w.sizeMm * h.sizeMm, circumscribedMm: Math.hypot(w.sizeMm, h.sizeMm), widthMm: w.sizeMm, heightMm: h.sizeMm });
+    return bar({
+      aMm: w.sizeMm,
+      bMm: h.sizeMm,
+      requiredAMm: requiredW,
+      requiredBMm: requiredH,
+      allowance,
+      snapped: w.snapped,
+      label: `${w.label} x ${h.label}`,
+      sectionAreaMm2: w.sizeMm * h.sizeMm,
+      circumscribedMm: Math.hypot(w.sizeMm, h.sizeMm),
+      widthMm: w.sizeMm,
+      heightMm: h.sizeMm,
+    });
   }
 
   const thickness = sized(requiredH, form === 'plate' ? snap : false, sizes);
   if (!thickness) return noSize(form, requiredH, settings, sizes);
-  const blank = { lengthMm: part.lengthMm + 2 * allowance, widthMm: requiredW, thicknessMm: thickness.sizeMm };
+  const blank = {
+    lengthMm: part.lengthMm + 2 * allowance,
+    widthMm: requiredW,
+    thicknessMm: thickness.sizeMm,
+  };
   const cut = fromPlate(part, ref, blank);
   return {
     form,
-    sizeLabel: form === 'plate'
-      ? `${thickness.label} plate, ${r3(blank.lengthMm)} x ${r3(blank.widthMm)} mm blank`
-      : `${r3(blank.lengthMm)} x ${r3(blank.widthMm)} x ${r3(blank.thicknessMm)} mm billet`,
-    aMm: thickness.sizeMm, bMm: null, requiredAMm: requiredH, requiredBMm: null, allowancePerSideMm: allowance, endAllowanceMm: allowance, snapped: thickness.snapped,
-    sectionAreaMm2: null, circumscribedMm: null, ...cut, notes: [...overridden, ...cut.notes],
+    sizeLabel:
+      form === 'plate'
+        ? `${thickness.label} plate, ${r3(blank.lengthMm)} x ${r3(blank.widthMm)} mm blank`
+        : `${r3(blank.lengthMm)} x ${r3(blank.widthMm)} x ${r3(blank.thicknessMm)} mm billet`,
+    aMm: thickness.sizeMm,
+    bMm: null,
+    requiredAMm: requiredH,
+    requiredBMm: null,
+    allowancePerSideMm: allowance,
+    endAllowanceMm: allowance,
+    snapped: thickness.snapped,
+    sectionAreaMm2: null,
+    circumscribedMm: null,
+    ...cut,
+    notes: [...overridden, ...cut.notes],
   };
 }
 
@@ -236,20 +486,39 @@ export interface StockSelection {
   options: StockOptionResult[];
 }
 
-export function selectStock(part: StockPart, ref: StockReference, settings: StockSettings, forcedForm: StockForm | null = null): StockSelection {
+export function selectStock(
+  part: StockPart,
+  ref: StockReference,
+  settings: StockSettings,
+  forcedForm: StockForm | null = null,
+): StockSelection {
   const options = STOCK_FORMS.map((form) => stockOption(form, part, ref, settings));
   const of = (form: StockForm) => options.find((o) => o.form === form)!;
   const auto = autoStockForm(part, ref);
   const rect = of('rectangular_bar');
-  const rule = auto.form === 'rectangular_bar' && isStockOption(rect) && rect.aMm === rect.bMm
-    ? { form: 'square_bar' as const, basis: `${auto.basis}; both sides take a ${mm(rect.aMm)} bar` }
-    : auto;
+  const rule =
+    auto.form === 'rectangular_bar' && isStockOption(rect) && rect.aMm === rect.bMm
+      ? {
+          form: 'square_bar' as const,
+          basis: `${auto.basis}; both sides take a ${mm(rect.aMm)} bar`,
+        }
+      : auto;
   const wanted = forcedForm ?? rule.form;
   const first = of(wanted);
   if (isStockOption(first)) return { chosen: first, rule, fallback: null, options };
   const billet = of('billet');
-  const why = `${forcedForm ? 'The Cost Guide\'s' : 'The part\'s'} ${STOCK_FORM_LABEL[wanted]} is not available: ${first.unavailable}.`;
+  const why = `${forcedForm ? "The Cost Guide's" : "The part's"} ${STOCK_FORM_LABEL[wanted]} is not available: ${first.unavailable}.`;
   return isStockOption(billet)
-    ? { chosen: billet, rule, fallback: `${why} Priced as a billet cut from plate.`, options }
-    : { chosen: null, rule, fallback: `${why} A billet is not either: ${billet.unavailable}.`, options };
+    ? {
+        chosen: billet,
+        rule,
+        fallback: `${why} Priced as a billet cut from plate.`,
+        options,
+      }
+    : {
+        chosen: null,
+        rule,
+        fallback: `${why} A billet is not either: ${billet.unavailable}.`,
+        options,
+      };
 }

@@ -1,5 +1,10 @@
 export interface ObjectStore {
-  put(bucket: string, key: string, body: Buffer, options?: { contentType?: string; upsert?: boolean }): Promise<void>;
+  put(
+    bucket: string,
+    key: string,
+    body: Buffer,
+    options?: { contentType?: string; upsert?: boolean },
+  ): Promise<void>;
   get(bucket: string, key: string): Promise<Buffer | null>;
   remove(bucket: string, keys: string[]): Promise<void>;
   list(bucket: string, prefix: string): Promise<string[]>;

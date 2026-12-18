@@ -2,15 +2,22 @@ import 'reflect-metadata';
 import { validateSync } from 'class-validator';
 import { plainToInstance } from 'class-transformer';
 
-import { ApplyRouteDto, ApplyCustomRouteDto } from '../../../../modules/bom-items/dto/apply-route.dto';
+import {
+  ApplyRouteDto,
+  ApplyCustomRouteDto,
+} from '../../../../modules/bom-items/dto/apply-route.dto';
 import { LOCATION_INFO } from '../../../../modules/bom-items/costing/shared/core/default-rates.constants';
 import { resolveCostingInputs } from '../../../../modules/bom-items/costing/shared/physics/costing-inputs';
 
-const errorsFor = (cls: typeof ApplyRouteDto | typeof ApplyCustomRouteDto, payload: object) =>
-  validateSync(plainToInstance(cls as never, payload) as object, { whitelist: false });
+const errorsFor = (
+  cls: typeof ApplyRouteDto | typeof ApplyCustomRouteDto,
+  payload: object,
+) => validateSync(plainToInstance(cls as never, payload) as object, { whitelist: false });
 
-const propertiesWithErrors = (cls: typeof ApplyRouteDto | typeof ApplyCustomRouteDto, payload: object) =>
-  errorsFor(cls, payload).map((e) => e.property);
+const propertiesWithErrors = (
+  cls: typeof ApplyRouteDto | typeof ApplyCustomRouteDto,
+  payload: object,
+) => errorsFor(cls, payload).map((e) => e.property);
 
 const baseRoute = { routeId: 'sm-laser' };
 const baseCustom = {
@@ -24,26 +31,30 @@ describe('apply-route refuses to price a part at a location nobody chose', () =>
   });
 
   it('rejects a location this system holds no rates for', () => {
-    expect(propertiesWithErrors(ApplyRouteDto, { ...baseRoute, location: 'Atlantis' }))
-      .toContain('location');
+    expect(
+      propertiesWithErrors(ApplyRouteDto, { ...baseRoute, location: 'Atlantis' }),
+    ).toContain('location');
   });
 
   it('accepts a real non-USA location', () => {
-    expect(propertiesWithErrors(ApplyRouteDto, { ...baseRoute, location: 'India' }))
-      .not.toContain('location');
+    expect(
+      propertiesWithErrors(ApplyRouteDto, { ...baseRoute, location: 'India' }),
+    ).not.toContain('location');
   });
 
   it('accepts every location LOCATION_INFO actually has rates for', () => {
     for (const loc of Object.keys(LOCATION_INFO)) {
-      expect(propertiesWithErrors(ApplyRouteDto, { ...baseRoute, location: loc }))
-        .not.toContain('location');
+      expect(
+        propertiesWithErrors(ApplyRouteDto, { ...baseRoute, location: loc }),
+      ).not.toContain('location');
     }
   });
 
   it('holds the same rule on the custom-route endpoint', () => {
     expect(propertiesWithErrors(ApplyCustomRouteDto, baseCustom)).toContain('location');
-    expect(propertiesWithErrors(ApplyCustomRouteDto, { ...baseCustom, location: 'Germany' }))
-      .not.toContain('location');
+    expect(
+      propertiesWithErrors(ApplyCustomRouteDto, { ...baseCustom, location: 'Germany' }),
+    ).not.toContain('location');
   });
 });
 
@@ -56,7 +67,8 @@ describe('a non-USA scenario resolves to itself, not to USA', () => {
 
   it('lets an explicit request override the saved scenario', () => {
     const r = resolveCostingInputs({
-      requested: { location: 'Germany' }, scenarioOverrides: { location: 'India' },
+      requested: { location: 'Germany' },
+      scenarioOverrides: { location: 'India' },
     });
     expect(r.location).toBe('Germany');
     expect(r.provenance.location).toBe('request');
@@ -78,20 +90,28 @@ describe('a non-USA scenario resolves to itself, not to USA', () => {
   it('prices a non-USA location from its own material column and currency', () => {
     expect(LOCATION_INFO['India']!.materialCol).toBe('cost_india');
     expect(LOCATION_INFO['India']!.code).toBe('INR');
-    expect(LOCATION_INFO['India']!.materialCol).not.toBe(LOCATION_INFO['USA']!.materialCol);
+    expect(LOCATION_INFO['India']!.materialCol).not.toBe(
+      LOCATION_INFO['USA']!.materialCol,
+    );
   });
 });
 
 describe("apply-route accepts routeId 'auto' without accepting arbitrary ids", () => {
   it("accepts 'auto' with a location", () => {
-    expect(propertiesWithErrors(ApplyRouteDto, { routeId: 'auto', location: 'USA' })).toEqual([]);
+    expect(
+      propertiesWithErrors(ApplyRouteDto, { routeId: 'auto', location: 'USA' }),
+    ).toEqual([]);
   });
 
   it("still requires a location for 'auto'", () => {
-    expect(propertiesWithErrors(ApplyRouteDto, { routeId: 'auto' })).toContain('location');
+    expect(propertiesWithErrors(ApplyRouteDto, { routeId: 'auto' })).toContain(
+      'location',
+    );
   });
 
   it('rejects an id that is neither a real route nor auto', () => {
-    expect(propertiesWithErrors(ApplyRouteDto, { routeId: 'sm-nonexistent', location: 'USA' })).toContain('routeId');
+    expect(
+      propertiesWithErrors(ApplyRouteDto, { routeId: 'sm-nonexistent', location: 'USA' }),
+    ).toContain('routeId');
   });
 });

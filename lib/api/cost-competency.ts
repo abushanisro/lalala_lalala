@@ -19,24 +19,26 @@ export interface CostVendorValue {
   textValue?: string;
 }
 
-
-export async function getCostAnalysis(nominationId: string): Promise<CostCompetencyAnalysis[]> {
-  const response = await apiClient.get(`/supplier-nominations/${nominationId}/cost-analysis`);
+export async function getCostAnalysis(
+  nominationId: string,
+): Promise<CostCompetencyAnalysis[]> {
+  const response = await apiClient.get(
+    `/supplier-nominations/${nominationId}/cost-analysis`,
+  );
   return Array.isArray(response) ? response : [];
 }
 
-
 export function transformCostAnalysisToComponentData(
   costAnalysis: CostCompetencyAnalysis[],
-  vendors: Array<{ id: string; name: string }>
+  vendors: Array<{ id: string; name: string }>,
 ) {
-  return costAnalysis.map(analysis => {
+  return costAnalysis.map((analysis) => {
     const supplierValues: number[] = [];
     const paymentTerms: string[] = [];
-    
-    vendors.forEach(vendor => {
-      const vendorValue = analysis.vendorValues.find(vv => vv.vendorId === vendor.id);
-      
+
+    vendors.forEach((vendor) => {
+      const vendorValue = analysis.vendorValues.find((vv) => vv.vendorId === vendor.id);
+
       if (analysis.costComponent === 'Payment Terms') {
         paymentTerms.push(vendorValue?.textValue || '');
       } else {
@@ -52,7 +54,7 @@ export function transformCostAnalysisToComponentData(
       supplierValues,
       paymentTerms: analysis.costComponent === 'Payment Terms' ? paymentTerms : undefined,
       isRanking: analysis.isRanking,
-      unit: analysis.unit
+      unit: analysis.unit,
     };
   });
 }

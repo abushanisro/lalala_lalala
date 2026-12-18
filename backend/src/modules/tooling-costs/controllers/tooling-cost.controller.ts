@@ -33,9 +33,7 @@ import { OrgRole } from '../../../common/authz/authz-policy';
 @Controller({ path: 'tooling-costs', version: '1' })
 @UseGuards(RequestAuthGuard)
 export class ToolingCostController {
-  constructor(
-    private readonly toolingCostService: ToolingCostService,
-  ) {}
+  constructor(private readonly toolingCostService: ToolingCostService) {}
 
   @OrgRole('viewer')
   @Get()
@@ -100,5 +98,4 @@ export class ToolingCostController {
   ): Promise<void> {
     await this.toolingCostService.remove(id, userId, accessToken);
   }
-
 }

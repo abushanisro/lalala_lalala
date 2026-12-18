@@ -1,10 +1,21 @@
-import { hasMengesSolution, resinThermalProps, type CycleTimeInput } from '../../../../../../modules/bom-items/costing/plastic-molding/process/cycle-time';
+import {
+  hasMengesSolution,
+  resinThermalProps,
+  type CycleTimeInput,
+} from '../../../../../../modules/bom-items/costing/plastic-molding/process/cycle-time';
 import { runInjectionCycleTime } from '../../../../../../modules/bom-items/costing/plastic-molding/calculators/plastic-cycle-time';
 import { plasticMoldingCalculatorsByName } from '../../../../../../modules/bom-items/costing/plastic-molding/calculators/plastic-molding-calculator-spec';
-import { realPlasticReference, realPress, realResinInputs } from '../real-plastic-reference';
+import {
+  realPlasticReference,
+  realPress,
+  realResinInputs,
+} from '../real-plastic-reference';
 
 const CALCULATORS = plasticMoldingCalculatorsByName();
-const cycle = (input: CycleTimeInput, process: 'injection' | 'structural_foam' = 'injection') => runInjectionCycleTime(input, CALCULATORS, process);
+const cycle = (
+  input: CycleTimeInput,
+  process: 'injection' | 'structural_foam' = 'injection',
+) => runInjectionCycleTime(input, CALCULATORS, process);
 
 const REF = realPlasticReference();
 const PRESS = realPress('Arburg Allrounder 420 C 1300 - 350');
@@ -25,7 +36,10 @@ describe('resinThermalProps — the material reference values, no resin-family t
   });
 
   it('names every missing property instead of substituting one', () => {
-    const r = resinThermalProps({ ...ABS, densityOfMeltKgM3: null, ejectionTempC: null }, 0);
+    const r = resinThermalProps(
+      { ...ABS, densityOfMeltKgM3: null, ejectionTempC: null },
+      0,
+    );
     expect(r).toEqual({ missing: ['eject temperature', 'density of melt'] });
   });
 });
@@ -39,7 +53,16 @@ describe('the Menges equation has a solution only when the eject temperature lie
 
 describe('fill time — press injection rate and the staged adjustment factors, by the stored calculator', () => {
   it('is shot melt volume over the press rate, times the cavity and gate factors', () => {
-    const r = cycle({ wallMm: 2, isLsr: false, real: ABS, model: REF.cycleModel, press: { injectionRateMm3PerS: 100_000, dryCycleTimeS: 2 }, shotMeltVolumeMm3: 50_000, cavityCount: 4, gatesPerCavity: 1 });
+    const r = cycle({
+      wallMm: 2,
+      isLsr: false,
+      real: ABS,
+      model: REF.cycleModel,
+      press: { injectionRateMm3PerS: 100_000, dryCycleTimeS: 2 },
+      shotMeltVolumeMm3: 50_000,
+      cavityCount: 4,
+      gatesPerCavity: 1,
+    });
     if (!r.derivable) throw new Error(r.missing.join());
     const cav = REF.cycleModel.fillFactorByCavities.find((f) => 4 <= f.upTo)!.factor;
     const gate = REF.cycleModel.fillFactorByGates.find((f) => 1 <= f.upTo)!.factor;
@@ -48,15 +71,38 @@ describe('fill time — press injection rate and the staged adjustment factors, 
 });
 
 describe('the injection cycle time, by the stored calculator', () => {
-  const base = { wallMm: 2, isLsr: false, real: ABS, model: REF.cycleModel, press: PRESS.timing, shotMeltVolumeMm3: 20_000, cavityCount: 1, gatesPerCavity: 1 };
+  const base = {
+    wallMm: 2,
+    isLsr: false,
+    real: ABS,
+    model: REF.cycleModel,
+    press: PRESS.timing,
+    shotMeltVolumeMm3: 20_000,
+    cavityCount: 1,
+    gatesPerCavity: 1,
+  };
 
   it('sums fill + pack + cooling + the press dry cycle, times cycleTimeAdjustmentFactor, and shows every input and formula', () => {
     const r = cycle(base);
     if (!r.derivable) throw new Error(r.missing.join());
     expect(r.moldMotionSec).toBe(PRESS.timing.dryCycleTimeS);
-    expect(r.totalCycleSec).toBeCloseTo((r.fillSec + r.packSec + r.coolSec + r.moldMotionSec) * REF.cycleModel.cycleTimeAdjustmentFactor, 2);
-    expect(r.trace.filter((t) => t.kind === 'calculated').map((t) => t.fieldName)).toEqual(
-      ['Mold Wall Temperature', 'Thermal Diffusivity', 'Cooling Time', 'Fill Time', 'Pack to Cooling Ratio', 'Pack Time Minimum', 'Pack Time', 'Cycle Time']);
+    expect(r.totalCycleSec).toBeCloseTo(
+      (r.fillSec + r.packSec + r.coolSec + r.moldMotionSec) *
+        REF.cycleModel.cycleTimeAdjustmentFactor,
+      2,
+    );
+    expect(
+      r.trace.filter((t) => t.kind === 'calculated').map((t) => t.fieldName),
+    ).toEqual([
+      'Mold Wall Temperature',
+      'Thermal Diffusivity',
+      'Cooling Time',
+      'Fill Time',
+      'Pack to Cooling Ratio',
+      'Pack Time Minimum',
+      'Pack Time',
+      'Cycle Time',
+    ]);
     expect(r.trace.filter((t) => t.kind === 'input')).toHaveLength(14);
   });
 
@@ -67,7 +113,10 @@ describe('the injection cycle time, by the stored calculator', () => {
     expect(by('Cooling Time')).toMatchObject({ formulaId: 'F-04', state: 'ASSUMED' });
     expect(by('Fill Time')).toMatchObject({ formulaId: 'F-05', state: 'VALIDATED' });
     expect(by('Pack Time')).toMatchObject({ formulaId: 'F-06', state: 'ASSUMED' });
-    expect(by('Press Dry Cycle Time')).toMatchObject({ formulaId: 'F-07', state: 'VALIDATED' });
+    expect(by('Press Dry Cycle Time')).toMatchObject({
+      formulaId: 'F-07',
+      state: 'VALIDATED',
+    });
     expect(by('Cycle Time')).toMatchObject({ formulaId: 'F-08', state: 'ASSUMED' });
     expect(by('Mold Wall Temperature').formulaId).toBeUndefined();
   });
@@ -75,7 +124,10 @@ describe('the injection cycle time, by the stored calculator', () => {
   it('names the calculator and a fingerprint of its formulas, which a saved calculation records', () => {
     const r = cycle(base);
     if (!r.derivable) throw new Error(r.missing.join());
-    expect(r.calculator).toMatchObject({ name: 'Injection Molding - Cycle Time', version: 4 });
+    expect(r.calculator).toMatchObject({
+      name: 'Injection Molding - Cycle Time',
+      version: 4,
+    });
     expect(r.calculator.fingerprint).toMatch(/^[0-9a-f]{16}$/);
     const foam = cycle(base, 'structural_foam');
     if (!foam.derivable) throw new Error(foam.missing.join());
@@ -87,7 +139,10 @@ describe('the injection cycle time, by the stored calculator', () => {
     for (const calculators of [null, undefined, {}]) {
       const r = runInjectionCycleTime(base, calculators, 'injection');
       expect(r.derivable).toBe(false);
-      if (!r.derivable) expect(r.missing.join(' ')).toContain('the stored calculator "Injection Molding - Cycle Time" is not in this database');
+      if (!r.derivable)
+        expect(r.missing.join(' ')).toContain(
+          'the stored calculator "Injection Molding - Cycle Time" is not in this database',
+        );
     }
   });
 
@@ -99,12 +154,21 @@ describe('the injection cycle time, by the stored calculator', () => {
   });
 
   it('is not derivable without the press timing, the wall, or the material data — and says which', () => {
-    const r = cycle({ ...base, wallMm: null, press: null, real: { ...ABS, specificHeatMeltJgC: null } });
+    const r = cycle({
+      ...base,
+      wallMm: null,
+      press: null,
+      real: { ...ABS, specificHeatMeltJgC: null },
+    });
     expect(r.derivable).toBe(false);
     if (r.derivable) return;
-    expect(r.missing).toEqual(expect.arrayContaining([
-      'nominal wall thickness (CAD)', 'material specific heat of melt',
-      'press injection rate (injectionRateMm3PerS)', 'press dry cycle time (dryCycleTimeS)',
-    ]));
+    expect(r.missing).toEqual(
+      expect.arrayContaining([
+        'nominal wall thickness (CAD)',
+        'material specific heat of melt',
+        'press injection rate (injectionRateMm3PerS)',
+        'press dry cycle time (dryCycleTimeS)',
+      ]),
+    );
   });
 });

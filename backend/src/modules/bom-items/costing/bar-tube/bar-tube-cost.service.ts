@@ -1,7 +1,10 @@
 import { Injectable } from '@nestjs/common';
 import { DatabaseService } from '../../../../common/database/database.service';
 import type { DbClient } from '../../../../common/db/postgrest-client';
-import { escapeLikePattern, quoteFilterValue } from '../../../../common/db/postgrest-filter';
+import {
+  escapeLikePattern,
+  quoteFilterValue,
+} from '../../../../common/db/postgrest-filter';
 import { CalculatorCatalogService } from '../../services/calculator-catalog.service';
 import type { CostContext } from '../casting/casting-finishing';
 import { lineToLocal } from '../casting/sand/sand-cost';
@@ -10,7 +13,17 @@ import type { SandReference } from '../casting/sand/sand-reference';
 import { readStagedReference } from '../casting/sand/sand-reference.service';
 import { loadBarTubeCalculatorSpec } from './calculators/bar-tube-calculator-spec';
 import {
-  BAR_TUBE_PROCESS_GROUP, BAR_TUBE_ROUTE_CLASSES, BAR_TUBE_ROUTES, STOCK_PRICE_FORM, buildBarTubeRoutes, chooseBarTubeRoute, type BarTubeMaterial, type BarTubePart, type BarTubeRoute, type BarTubeRouteGap, type BarTubeRouteKey,
+  BAR_TUBE_PROCESS_GROUP,
+  BAR_TUBE_ROUTE_CLASSES,
+  BAR_TUBE_ROUTES,
+  STOCK_PRICE_FORM,
+  buildBarTubeRoutes,
+  chooseBarTubeRoute,
+  type BarTubeMaterial,
+  type BarTubePart,
+  type BarTubeRoute,
+  type BarTubeRouteGap,
+  type BarTubeRouteKey,
 } from './bar-tube-route';
 import { cutCodeFamilyOf } from '../shared/core/cut-code';
 
@@ -18,7 +31,8 @@ const SOURCE_VERSION = '2026-BarTube';
 
 export const BAR_TUBE_ROUTE_KEY = 'barTubeRoute';
 
-const num = (v: unknown): number | null => (v == null || v === '' || !Number.isFinite(Number(v)) ? null : Number(v));
+const num = (v: unknown): number | null =>
+  v == null || v === '' || !Number.isFinite(Number(v)) ? null : Number(v);
 const positive = (v: unknown): number | null => {
   const n = num(v);
   return n != null && n > 0 ? n : null;
@@ -46,23 +60,60 @@ export interface BarTubeEnvelope {
 
 const SQUARE_BAR_TOLERANCE_MM = 0.5;
 
-export function enclosingBar(envelope: BarTubeEnvelope, reason: string): BarTubePart | null {
+export function enclosingBar(
+  envelope: BarTubeEnvelope,
+  reason: string,
+): BarTubePart | null {
   const [length = 0, width = 0, height = 0] = [...envelope.sidesMm].sort((a, b) => b - a);
   if (!(length > 0 && width > 0 && height > 0)) return null;
   return {
-    stockForm: width - height <= SQUARE_BAR_TOLERANCE_MM ? 'SQUARE_BAR' : 'RECTANGULAR_BAR',
-    section: { areaMm2: width * height, widthMm: width, heightMm: height, outerPerimeterMm: 2 * (width + height), odMm: null, wallMm: null, circumscribingDiameterMm: null, hollows: 0 },
-    developedLengthMm: length, bends: [], holes: [], complexHoles: [], cutouts: [], ends: [], forms: [],
-    enclosing: { reason, partVolumeMm3: envelope.volumeMm3 != null && envelope.volumeMm3 > 0 ? envelope.volumeMm3 : null },
+    stockForm:
+      width - height <= SQUARE_BAR_TOLERANCE_MM ? 'SQUARE_BAR' : 'RECTANGULAR_BAR',
+    section: {
+      areaMm2: width * height,
+      widthMm: width,
+      heightMm: height,
+      outerPerimeterMm: 2 * (width + height),
+      odMm: null,
+      wallMm: null,
+      circumscribingDiameterMm: null,
+      hollows: 0,
+    },
+    developedLengthMm: length,
+    bends: [],
+    holes: [],
+    complexHoles: [],
+    cutouts: [],
+    ends: [],
+    forms: [],
+    enclosing: {
+      reason,
+      partVolumeMm3:
+        envelope.volumeMm3 != null && envelope.volumeMm3 > 0 ? envelope.volumeMm3 : null,
+    },
   };
 }
 
-export function barTubePart(g: BarTubeGeometrySummary | null | undefined, envelope?: BarTubeEnvelope | null): { part: BarTubePart | null; missing: string[] } {
-  if (!g?.extractionVersion) return { part: null, missing: ['the bar and tube measurements: the part is measured as a bar or tube by its analysis, which starts by itself'] };
+export function barTubePart(
+  g: BarTubeGeometrySummary | null | undefined,
+  envelope?: BarTubeEnvelope | null,
+): { part: BarTubePart | null; missing: string[] } {
+  if (!g?.extractionVersion)
+    return {
+      part: null,
+      missing: [
+        'the bar and tube measurements: the part is measured as a bar or tube by its analysis, which starts by itself',
+      ],
+    };
   if (!g.stockForm) {
     const reason = g.reason ?? 'no constant cross-section along a line';
     const part = envelope ? enclosingBar(envelope, reason) : null;
-    return part ? { part, missing: [] } : { part: null, missing: [`the part is not a length of bar, tube or profile: ${reason}`] };
+    return part
+      ? { part, missing: [] }
+      : {
+          part: null,
+          missing: [`the part is not a length of bar, tube or profile: ${reason}`],
+        };
   }
   if (g.stockForm === 'PLATE') {
     const p = g.plate ?? {};
@@ -71,13 +122,40 @@ export function barTubePart(g: BarTubeGeometrySummary | null | undefined, envelo
     const bl = positive(p.blank_length_mm);
     const bw = positive(p.blank_width_mm);
     const area = positive(p.face_area_mm2);
-    if (t == null || cut == null || bl == null || bw == null || area == null) return { part: null, missing: ['the plate measurements: the next analysis measures it, and it starts by itself'] };
+    if (t == null || cut == null || bl == null || bw == null || area == null)
+      return {
+        part: null,
+        missing: [
+          'the plate measurements: the next analysis measures it, and it starts by itself',
+        ],
+      };
     return {
       part: {
         stockForm: 'PLATE',
-        section: { areaMm2: bw * t, widthMm: bw, heightMm: t, outerPerimeterMm: 2 * (bw + t), odMm: null, wallMm: t, circumscribingDiameterMm: null },
-        developedLengthMm: bl, bends: [], holes: [], complexHoles: [], cutouts: [], ends: [], forms: [],
-        plate: { thicknessMm: t, cutLengthMm: cut, pierces: Math.max(1, Number(p.pierce_count ?? 1)), blankLengthMm: bl, blankWidthMm: bw, faceAreaMm2: area },
+        section: {
+          areaMm2: bw * t,
+          widthMm: bw,
+          heightMm: t,
+          outerPerimeterMm: 2 * (bw + t),
+          odMm: null,
+          wallMm: t,
+          circumscribingDiameterMm: null,
+        },
+        developedLengthMm: bl,
+        bends: [],
+        holes: [],
+        complexHoles: [],
+        cutouts: [],
+        ends: [],
+        forms: [],
+        plate: {
+          thicknessMm: t,
+          cutLengthMm: cut,
+          pierces: Math.max(1, Number(p.pierce_count ?? 1)),
+          blankLengthMm: bl,
+          blankWidthMm: bw,
+          faceAreaMm2: area,
+        },
       },
       missing: [],
     };
@@ -87,24 +165,65 @@ export function barTubePart(g: BarTubeGeometrySummary | null | undefined, envelo
   const width = positive(s.width_mm);
   const height = positive(s.height_mm);
   const length = positive(g.developedLengthMm);
-  if (area == null || width == null || height == null || length == null) return { part: null, missing: ['the section or the developed length: the next analysis measures it, and it starts by itself'] };
+  if (area == null || width == null || height == null || length == null)
+    return {
+      part: null,
+      missing: [
+        'the section or the developed length: the next analysis measures it, and it starts by itself',
+      ],
+    };
   const end = (v: unknown): 'start' | 'end' => (v === 'end' ? 'end' : 'start');
   return {
     part: {
       stockForm: g.stockForm,
       section: {
-        areaMm2: area, widthMm: width, heightMm: height, outerPerimeterMm: positive(s.outer_perimeter_mm) ?? 2 * (width + height),
-        odMm: positive(s.od_mm), wallMm: positive(s.wall_mm) ?? positive(s.thickness_mm), circumscribingDiameterMm: positive(s.circumscribing_diameter_mm),
+        areaMm2: area,
+        widthMm: width,
+        heightMm: height,
+        outerPerimeterMm: positive(s.outer_perimeter_mm) ?? 2 * (width + height),
+        odMm: positive(s.od_mm),
+        wallMm: positive(s.wall_mm) ?? positive(s.thickness_mm),
+        circumscribingDiameterMm: positive(s.circumscribing_diameter_mm),
         hollows: num(s.hollows),
       },
       developedLengthMm: length,
-      bends: (g.bends ?? []).map((b) => ({ clrMm: Number(b.clr_mm), angleDeg: Number(b.angle_deg), clockAngleDeg: num(b.clock_angle_deg), arcLengthMm: positive(b.arc_length_mm) }))
+      bends: (g.bends ?? [])
+        .map((b) => ({
+          clrMm: Number(b.clr_mm),
+          angleDeg: Number(b.angle_deg),
+          clockAngleDeg: num(b.clock_angle_deg),
+          arcLengthMm: positive(b.arc_length_mm),
+        }))
         .filter((b) => b.clrMm > 0 && b.angleDeg > 0),
-      holes: (g.holes ?? []).map((h) => ({ featureType: String(h.feature_type ?? 'SimpleHole'), diameterMm: Number(h.diameter_mm), stationMm: num(h.station_mm) })).filter((h) => h.diameterMm > 0),
-      complexHoles: (g.complexHoles ?? []).map((o) => ({ perimeterMm: Number(o.perimeter_mm), stationMm: num(o.station_mm) })).filter((o) => o.perimeterMm > 0),
-      cutouts: (g.cutouts ?? []).map((o) => ({ perimeterMm: Number(o.perimeter_mm), stationMm: num(o.station_mm) })).filter((o) => o.perimeterMm > 0),
-      ends: (g.ends ?? []).map((e) => ({ end: end(e.end), variant: String(e.variant ?? 'square'), cutAngleDeg: num(e.cut_angle_deg), cutPerimeterMm: positive(e.cut_perimeter_mm) })),
-      forms: (g.forms ?? []).map((f) => ({ end: end(f.end), variant: String(f.variant ?? '') })),
+      holes: (g.holes ?? [])
+        .map((h) => ({
+          featureType: String(h.feature_type ?? 'SimpleHole'),
+          diameterMm: Number(h.diameter_mm),
+          stationMm: num(h.station_mm),
+        }))
+        .filter((h) => h.diameterMm > 0),
+      complexHoles: (g.complexHoles ?? [])
+        .map((o) => ({
+          perimeterMm: Number(o.perimeter_mm),
+          stationMm: num(o.station_mm),
+        }))
+        .filter((o) => o.perimeterMm > 0),
+      cutouts: (g.cutouts ?? [])
+        .map((o) => ({
+          perimeterMm: Number(o.perimeter_mm),
+          stationMm: num(o.station_mm),
+        }))
+        .filter((o) => o.perimeterMm > 0),
+      ends: (g.ends ?? []).map((e) => ({
+        end: end(e.end),
+        variant: String(e.variant ?? 'square'),
+        cutAngleDeg: num(e.cut_angle_deg),
+        cutPerimeterMm: positive(e.cut_perimeter_mm),
+      })),
+      forms: (g.forms ?? []).map((f) => ({
+        end: end(f.end),
+        variant: String(f.variant ?? ''),
+      })),
     },
     missing: [],
   };
@@ -140,8 +259,13 @@ function routeToLocal(route: BarTubeRoute, usdToLocal: number): BarTubeRoute {
   return {
     ...route,
     lines: route.lines.map((l) => lineToLocal(l, usdToLocal)),
-    material: { ...route.material, costUsd: route.material.costUsd != null ? route.material.costUsd * usdToLocal : null },
-    totalUsd: route.totalUsd != null ? Math.round(route.totalUsd * usdToLocal * 100) / 100 : null,
+    material: {
+      ...route.material,
+      costUsd:
+        route.material.costUsd != null ? route.material.costUsd * usdToLocal : null,
+    },
+    totalUsd:
+      route.totalUsd != null ? Math.round(route.totalUsd * usdToLocal * 100) / 100 : null,
   };
 }
 
@@ -157,32 +281,58 @@ export class BarTubeCostService {
 
   async reference(): Promise<{ reference: SandReference | null; missing: string[] }> {
     if (this.cached) return { reference: this.cached, missing: [] };
-    const read = await readStagedReference(this.database, SOURCE_VERSION, BAR_TUBE_PROCESS_GROUP, 863);
+    const read = await readStagedReference(
+      this.database,
+      SOURCE_VERSION,
+      BAR_TUBE_PROCESS_GROUP,
+      863,
+    );
     if (read.reference) this.cached = read.reference;
     return read;
   }
 
-  async getMaterial(client: DbClient, ref: SandReference, name: string | null, stockForm: string, location: string): Promise<BarTubeMaterial | null> {
+  async getMaterial(
+    client: DbClient,
+    ref: SandReference,
+    name: string | null,
+    stockForm: string,
+    location: string,
+  ): Promise<BarTubeMaterial | null> {
     const g = (name ?? '').trim();
     if (!g) return null;
-    const { data, error } = await client.from('raw_materials')
-      .select('id, name, grade, cut_code, material_type, density_kg_m3, uts_mpa, yield_strength_mpa, cost_usa, specific_heat_rt_j_kg_k, extrusion_exit_speed_max_mm_s')
+    const { data, error } = await client
+      .from('raw_materials')
+      .select(
+        'id, name, grade, cut_code, material_type, density_kg_m3, uts_mpa, yield_strength_mpa, cost_usa, specific_heat_rt_j_kg_k, extrusion_exit_speed_max_mm_s',
+      )
       .eq('material_group', BAR_TUBE_PROCESS_GROUP)
-      .or(`name.ilike.${quoteFilterValue(escapeLikePattern(g))},grade.ilike.${quoteFilterValue(escapeLikePattern(g))}`)
+      .or(
+        `name.ilike.${quoteFilterValue(escapeLikePattern(g))},grade.ilike.${quoteFilterValue(escapeLikePattern(g))}`,
+      )
       .limit(2);
     if (error || !data || data.length !== 1) return null;
     const row = data[0] as Record<string, unknown>;
     const materialName = String(row.name ?? row.grade ?? g);
     const cutCode = num(row.cut_code);
-    const families = new Set([...ref.table('saw_cut_rate'), ...ref.table('process_cut_rate')].map((r) => String(r['Material Cut Code Family'])));
+    const families = new Set(
+      [...ref.table('saw_cut_rate'), ...ref.table('process_cut_rate')].map((r) =>
+        String(r['Material Cut Code Family']),
+      ),
+    );
     const form = STOCK_PRICE_FORM[stockForm];
     let price: number | null = null;
     let source: string | null = null;
     if (form) {
-      const { data: prices } = await client.from('material_stock_prices')
-        .select('price_per_kg, currency_code, source, reference_material, raw_material_name')
-        .eq('stock_form', form).eq('location', location)
-        .or(`reference_material.eq.${quoteFilterValue(materialName)},raw_material_name.eq.${quoteFilterValue(String(row.grade ?? materialName))}`)
+      const { data: prices } = await client
+        .from('material_stock_prices')
+        .select(
+          'price_per_kg, currency_code, source, reference_material, raw_material_name',
+        )
+        .eq('stock_form', form)
+        .eq('location', location)
+        .or(
+          `reference_material.eq.${quoteFilterValue(materialName)},raw_material_name.eq.${quoteFilterValue(String(row.grade ?? materialName))}`,
+        )
         .limit(1);
       const p = (prices ?? [])[0] as Record<string, unknown> | undefined;
       if (p && String(p.currency_code) === 'USD' && positive(p.price_per_kg) != null) {
@@ -191,48 +341,109 @@ export class BarTubeCostService {
       }
     }
     return {
-      id: String(row.id), name: materialName, cutCode, cutCodeFamily: cutCodeFamilyOf(families, cutCode),
-      materialType: row.material_type ? String(row.material_type) : null, densityKgM3: positive(row.density_kg_m3),
-      utsMpa: positive(row.uts_mpa), yieldMpa: positive(row.yield_strength_mpa), costPerKgUsd: positive(row.cost_usa),
-      specificHeatJKgK: positive(row.specific_heat_rt_j_kg_k), exitSpeedMaxMmS: positive(row.extrusion_exit_speed_max_mm_s),
-      stockPricePerKgUsd: price, stockPriceSource: source,
+      id: String(row.id),
+      name: materialName,
+      cutCode,
+      cutCodeFamily: cutCodeFamilyOf(families, cutCode),
+      materialType: row.material_type ? String(row.material_type) : null,
+      densityKgM3: positive(row.density_kg_m3),
+      utsMpa: positive(row.uts_mpa),
+      yieldMpa: positive(row.yield_strength_mpa),
+      costPerKgUsd: positive(row.cost_usa),
+      specificHeatJKgK: positive(row.specific_heat_rt_j_kg_k),
+      exitSpeedMaxMmS: positive(row.extrusion_exit_speed_max_mm_s),
+      stockPricePerKgUsd: price,
+      stockPriceSource: source,
     };
   }
 
   async price(req: BarTubeCostRequest): Promise<BarTubeCostResult> {
     const warnings: string[] = [];
-    const none = (part: BarTubePart | null, ...missing: string[]): BarTubeCostResult => ({ route: null, routes: [], gaps: [], part, note: null, missing, warnings });
+    const none = (part: BarTubePart | null, ...missing: string[]): BarTubeCostResult => ({
+      route: null,
+      routes: [],
+      gaps: [],
+      part,
+      note: null,
+      missing,
+      warnings,
+    });
     const { part, missing: partMissing } = barTubePart(req.geometry, req.envelope);
     if (!part) return none(null, ...partMissing);
     if (part.enclosing) {
-      warnings.push(`The part is not a length of bar, tube or profile (${part.enclosing.reason}): priced as the ${Math.round(part.section.widthMm * 10) / 10} x `
-        + `${Math.round(part.section.heightMm * 10) / 10} mm ${part.stockForm.toLowerCase().replace(/_/g, ' ')} that encloses it, sawn to its ${Math.round(part.developedLengthMm * 10) / 10} mm `
-        + `length. Its shape within the bar is a No Cost Feature: choose Machining to price it.`);
+      warnings.push(
+        `The part is not a length of bar, tube or profile (${part.enclosing.reason}): priced as the ${Math.round(part.section.widthMm * 10) / 10} x ` +
+          `${Math.round(part.section.heightMm * 10) / 10} mm ${part.stockForm.toLowerCase().replace(/_/g, ' ')} that encloses it, sawn to its ${Math.round(part.developedLengthMm * 10) / 10} mm ` +
+          `length. Its shape within the bar is a No Cost Feature: choose Machining to price it.`,
+      );
     }
     const o = req.overrides ?? {};
-    const [{ reference, missing: refMissing }, calculators, machines] = await Promise.all([
-      this.reference(),
-      this.catalog.loadBarTubeCalculators(req.accessToken),
-      this.machines.getMachinesByClass(req.client, BAR_TUBE_ROUTE_CLASSES, req.location),
-    ]);
+    const [{ reference, missing: refMissing }, calculators, machines] = await Promise.all(
+      [
+        this.reference(),
+        this.catalog.loadBarTubeCalculators(req.accessToken),
+        this.machines.getMachinesByClass(
+          req.client,
+          BAR_TUBE_ROUTE_CLASSES,
+          req.location,
+        ),
+      ],
+    );
     if (!reference) return none(part, ...refMissing);
-    const material = await this.getMaterial(req.client, reference, req.grade, part.stockForm, req.location);
-    if (!material) return none(part, `"${req.grade ?? '(no material)'}" is not a bar and tube material in Raw Materials (material group ${BAR_TUBE_PROCESS_GROUP}): choose one in Material Grade`);
+    const material = await this.getMaterial(
+      req.client,
+      reference,
+      req.grade,
+      part.stockForm,
+      req.location,
+    );
+    if (!material)
+      return none(
+        part,
+        `"${req.grade ?? '(no material)'}" is not a bar and tube material in Raw Materials (material group ${BAR_TUBE_PROCESS_GROUP}): choose one in Material Grade`,
+      );
     const spec = loadBarTubeCalculatorSpec();
-    const absent = spec.calculators.filter((c) => !calculators[c.name]).map((c) => c.name);
-    if (absent.length) return none(part, `the bar and tube calculators are not in the database (run migration 1091): ${absent.slice(0, 3).join(', ')}${absent.length > 3 ? ', ...' : ''}`);
-    if (!Object.values(machines).some((m) => m.length > 0)) return none(part, `HR Rates has no bar and tube machines for ${req.location}`);
+    const absent = spec.calculators
+      .filter((c) => !calculators[c.name])
+      .map((c) => c.name);
+    if (absent.length)
+      return none(
+        part,
+        `the bar and tube calculators are not in the database (run migration 1091): ${absent.slice(0, 3).join(', ')}${absent.length > 3 ? ', ...' : ''}`,
+      );
+    if (!Object.values(machines).some((m) => m.length > 0))
+      return none(part, `HR Rates has no bar and tube machines for ${req.location}`);
 
-    const keyOf = (v: unknown): BarTubeRouteKey | null => BAR_TUBE_ROUTES.find((r) => r.key === v)?.key ?? null;
+    const keyOf = (v: unknown): BarTubeRouteKey | null =>
+      BAR_TUBE_ROUTES.find((r) => r.key === v)?.key ?? null;
     const chosen = keyOf(req.forceRoute) ?? keyOf(o[BAR_TUBE_ROUTE_KEY]);
     const { routes, gaps, missing } = buildBarTubeRoutes({
-      ref: reference, spec, calculators, material, part, machinesByClass: machines, costContext: req.costContext,
-      scenario: { batchSize: req.batchSize, route: chosen, amortizationParts: req.amortizationParts ?? null },
+      ref: reference,
+      spec,
+      calculators,
+      material,
+      part,
+      machinesByClass: machines,
+      costContext: req.costContext,
+      scenario: {
+        batchSize: req.batchSize,
+        route: chosen,
+        amortizationParts: req.amortizationParts ?? null,
+      },
     });
     if (missing.length) return none(part, ...missing);
     const { route, note } = chooseBarTubeRoute(routes, gaps, chosen);
-    if (!route) return { ...none(part, ...gaps.map((g) => `${g.label}: ${g.reason}`)), gaps };
+    if (!route)
+      return { ...none(part, ...gaps.map((g) => `${g.label}: ${g.reason}`)), gaps };
     const local = routes.map((r) => routeToLocal(r, req.usdToLocal));
-    return { route: local[routes.indexOf(route)]!, routes: local, gaps, part, note, missing: [], warnings: [...warnings, ...route.warnings] };
+    return {
+      route: local[routes.indexOf(route)]!,
+      routes: local,
+      gaps,
+      part,
+      note,
+      missing: [],
+      warnings: [...warnings, ...route.warnings],
+    };
   }
 }

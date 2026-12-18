@@ -50,7 +50,7 @@ class Logger {
   }
 
   removeHandler(handler: LogHandler): void {
-    this.handlers = this.handlers.filter(h => h !== handler);
+    this.handlers = this.handlers.filter((h) => h !== handler);
   }
 
   debug(message: string, data?: Record<string, any>, context?: string): void {
@@ -66,9 +66,8 @@ class Logger {
   }
 
   error(message: string, error?: Error | Record<string, any>, context?: string): void {
-    const data = error instanceof Error
-      ? { error: error.message, name: error.name }
-      : error;
+    const data =
+      error instanceof Error ? { error: error.message, name: error.name } : error;
 
     const stack = error instanceof Error ? error.stack : undefined;
 
@@ -91,11 +90,11 @@ class Logger {
       level,
       message,
       ...(context !== undefined ? { context } : {}),
-      ...(data    !== undefined ? { data }    : {}),
-      ...(stack   !== undefined ? { stack }   : {}),
+      ...(data !== undefined ? { data } : {}),
+      ...(stack !== undefined ? { stack } : {}),
     };
 
-    this.handlers.forEach(handler => {
+    this.handlers.forEach((handler) => {
       try {
         handler(entry);
       } catch (error) {
@@ -111,13 +110,10 @@ class Logger {
 
     switch (entry.level) {
       case LogLevel.DEBUG:
-        
         break;
       case LogLevel.INFO:
-        
         break;
       case LogLevel.WARN:
-        
         break;
       case LogLevel.ERROR:
         console.error(prefix, entry.message, entry.data || '');
@@ -134,7 +130,7 @@ class Logger {
   ): void {
     // This can be extended to send to external monitoring services
     // like Sentry, DataDog, New Relic, etc.
-    
+
     // Example: Send to external monitoring
     // if (typeof window !== 'undefined' && window.analytics) {
     //   window.analytics.track(eventName, properties);
@@ -155,7 +151,11 @@ export class PerformanceTracker {
 
   end(): number {
     const duration = performance.now() - this.startTime;
-    logger.debug(`${this.name} completed`, { duration: `${duration.toFixed(2)}ms` }, 'Performance');
+    logger.debug(
+      `${this.name} completed`,
+      { duration: `${duration.toFixed(2)}ms` },
+      'Performance',
+    );
     return duration;
   }
 }

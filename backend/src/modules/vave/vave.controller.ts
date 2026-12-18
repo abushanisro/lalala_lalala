@@ -1,8 +1,19 @@
-interface User { id: string; email: string; [key: string]: any; }
+interface User {
+  id: string;
+  email: string;
+  [key: string]: any;
+}
 import { BelongsToModule } from '../../common/modules/optional-module';
 import {
-  Controller, Get, Post, Put, Delete,
-  Body, Param, HttpCode, HttpStatus,
+  Controller,
+  Get,
+  Post,
+  Put,
+  Delete,
+  Body,
+  Param,
+  HttpCode,
+  HttpStatus,
 } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth } from '@nestjs/swagger';
 import { VaveService } from './vave.service';
@@ -30,10 +41,7 @@ export class VaveController {
   @Get()
   @ApiOperation({ summary: 'List all VAVE projects for the current user' })
   @ApiResponse({ status: 200 })
-  async listProjects(
-    @CurrentUser() user: User,
-    @AccessToken() token: string,
-  ) {
+  async listProjects(@CurrentUser() user: User, @AccessToken() token: string) {
     return this.vaveService.findAllProjects(user.id, token);
   }
 
@@ -84,10 +92,7 @@ export class VaveController {
   @OrgRole('viewer')
   @Get(':id/bom')
   @ApiOperation({ summary: 'List BOM items for a VAVE project' })
-  async listBomItems(
-    @Param('id') projectId: string,
-    @AccessToken() token: string,
-  ) {
+  async listBomItems(@Param('id') projectId: string, @AccessToken() token: string) {
     return this.vaveService.findBomItems(projectId, token);
   }
 
@@ -115,10 +120,7 @@ export class VaveController {
   @OrgRole('viewer')
   @Get(':id/ideas')
   @ApiOperation({ summary: 'List VAVE ideas for a project' })
-  async listIdeas(
-    @Param('id') projectId: string,
-    @AccessToken() token: string,
-  ) {
+  async listIdeas(@Param('id') projectId: string, @AccessToken() token: string) {
     return this.vaveService.findIdeas(projectId, token);
   }
 
@@ -157,10 +159,7 @@ export class VaveController {
   @OrgRole('viewer')
   @Get(':id/should-costs')
   @ApiOperation({ summary: 'List should-cost records for a VAVE project' })
-  async listShouldCosts(
-    @Param('id') projectId: string,
-    @AccessToken() token: string,
-  ) {
+  async listShouldCosts(@Param('id') projectId: string, @AccessToken() token: string) {
     return this.vaveService.findShouldCosts(projectId, token);
   }
 
@@ -173,5 +172,4 @@ export class VaveController {
   ) {
     return this.vaveService.upsertShouldCost(projectId, dto, token);
   }
-
 }

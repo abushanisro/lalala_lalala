@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 
-import { additiveSectionTitle, buildDirectionOf, cleaningSizeLabel, directionLabel, BUILD_DIRECTIONS, type AdditiveSummary } from '@/lib/costing/additive-view';
+import {
+  additiveSectionTitle,
+  buildDirectionOf,
+  cleaningSizeLabel,
+  directionLabel,
+  BUILD_DIRECTIONS,
+  type AdditiveSummary,
+} from '@/lib/costing/additive-view';
 import { additiveRouteKeyOf } from '@/lib/routing/additive-route-id';
 
 describe('the additive Cost Guide', () => {
@@ -23,8 +30,15 @@ describe('the additive Cost Guide', () => {
   });
 
   it('titles the section with the process group the part is priced in', () => {
-    expect(additiveSectionTitle({ processGroup: 'Rapid Prototyping' } as AdditiveSummary, 'Additive Manufacturing')).toBe('Rapid Prototyping');
-    expect(additiveSectionTitle(undefined, 'Rapid Prototyping')).toBe('Rapid Prototyping');
+    expect(
+      additiveSectionTitle(
+        { processGroup: 'Rapid Prototyping' } as AdditiveSummary,
+        'Additive Manufacturing',
+      ),
+    ).toBe('Rapid Prototyping');
+    expect(additiveSectionTitle(undefined, 'Rapid Prototyping')).toBe(
+      'Rapid Prototyping',
+    );
     expect(additiveSectionTitle(undefined, undefined)).toBe('Additive Manufacturing');
   });
 

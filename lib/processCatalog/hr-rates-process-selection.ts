@@ -11,21 +11,31 @@ export function effectiveProcessGroupOf(row: MachineRowForSelection): string {
   return row.processGroup || row.commodityCode || '-';
 }
 
-export function filterHrRatesRows<T extends MachineRowForSelection & { machineName: string; machineDescription?: string | undefined }>(
-  rows: readonly T[],
-  processGroup: string,
-  search: string,
-): T[] {
-  const inGroup = processGroup ? rows.filter((r) => effectiveProcessGroupOf(r) === processGroup) : [...rows];
+export function filterHrRatesRows<
+  T extends MachineRowForSelection & {
+    machineName: string;
+    machineDescription?: string | undefined;
+  },
+>(rows: readonly T[], processGroup: string, search: string): T[] {
+  const inGroup = processGroup
+    ? rows.filter((r) => effectiveProcessGroupOf(r) === processGroup)
+    : [...rows];
   const term = search.trim().toLowerCase();
   if (!term) return inGroup;
   return inGroup.filter(
-    (r) => r.machineName.toLowerCase().includes(term) || (r.machineDescription ?? '').toLowerCase().includes(term),
+    (r) =>
+      r.machineName.toLowerCase().includes(term) ||
+      (r.machineDescription ?? '').toLowerCase().includes(term),
   );
 }
 
-export function optionsKeepingSelection(options: readonly string[], selected: string): string[] {
-  return selected && !options.includes(selected) ? [...options, selected].sort() : [...options];
+export function optionsKeepingSelection(
+  options: readonly string[],
+  selected: string,
+): string[] {
+  return selected && !options.includes(selected)
+    ? [...options, selected].sort()
+    : [...options];
 }
 
 export function categoryOptionsFrom(
@@ -68,20 +78,28 @@ export function calculatorMappingsForMachineClass<T extends { machineClass?: str
   return mappings.filter((m) => m.machineClass === machineClass);
 }
 
-export function unambiguousMapping<T extends { operation?: string | null; processRoute?: string | null }>(
+export function unambiguousMapping<
+  T extends { operation?: string | null; processRoute?: string | null },
+>(
   mappingsForClass: readonly T[],
   lineOperation?: string | null,
   isStationLine = false,
 ): T | undefined {
   if (mappingsForClass.length === 1) return mappingsForClass[0];
   const op = lineOperation?.trim().toLowerCase();
-  const named = op ? mappingsForClass.filter((m) => m.operation?.trim().toLowerCase() === op) : [];
+  const named = op
+    ? mappingsForClass.filter((m) => m.operation?.trim().toLowerCase() === op)
+    : [];
   if (named.length === 1) return named[0];
-  const stations = isStationLine ? mappingsForClass.filter((m) => !!m.operation && m.operation === m.processRoute) : [];
+  const stations = isStationLine
+    ? mappingsForClass.filter((m) => !!m.operation && m.operation === m.processRoute)
+    : [];
   return stations.length === 1 ? stations[0] : undefined;
 }
 
-export function identityMappings<T extends { isActive?: boolean }>(mappingsForClass: readonly T[]): T[] {
+export function identityMappings<T extends { isActive?: boolean }>(
+  mappingsForClass: readonly T[],
+): T[] {
   const active = mappingsForClass.filter((m) => m.isActive);
   return active.length > 0 ? active : [...mappingsForClass];
 }
@@ -90,7 +108,10 @@ export interface HrRatesIndex {
   readonly processGroups: readonly string[];
   categoriesOf(processGroup: string): readonly string[];
   machineClassesOf(processGroup: string, category: string): ReadonlySet<string>;
-  selectionForMachineClass(machineClass: string, processGroup: string): { processGroup?: string; category?: string };
+  selectionForMachineClass(
+    machineClass: string,
+    processGroup: string,
+  ): { processGroup?: string; category?: string };
 }
 
 const NO_CLASSES: ReadonlySet<string> = new Set();
@@ -134,12 +155,14 @@ export function buildHrRatesIndex(rows: readonly MachineRowForSelection[]): HrRa
 
   const processGroups = [...byGroup.keys()].sort();
   const sortedCategories = new Map<string, readonly string[]>();
-  for (const [group, categories] of byGroup) sortedCategories.set(group, [...categories.keys()].sort());
+  for (const [group, categories] of byGroup)
+    sortedCategories.set(group, [...categories.keys()].sort());
 
   return {
     processGroups,
     categoriesOf: (processGroup) => sortedCategories.get(processGroup) ?? [],
-    machineClassesOf: (processGroup, category) => byGroup.get(processGroup)?.get(category) ?? NO_CLASSES,
+    machineClassesOf: (processGroup, category) =>
+      byGroup.get(processGroup)?.get(category) ?? NO_CLASSES,
     selectionForMachineClass(machineClass, processGroup) {
       const groups = machineClass ? byClass.get(machineClass) : undefined;
       if (!groups) return {};

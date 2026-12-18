@@ -27,17 +27,26 @@ export class CreateRawMaterialCostDto {
   @IsString()
   materialId?: string;
 
-  @ApiPropertyOptional({ description: 'Material name', example: 'HR STEEL SHEET - 600MC - EN10149' })
+  @ApiPropertyOptional({
+    description: 'Material name',
+    example: 'HR STEEL SHEET - 600MC - EN10149',
+  })
   @IsOptional()
   @IsString()
   materialName?: string;
 
-  @ApiPropertyOptional({ description: 'Material category name', example: 'Metals - Ferrous' })
+  @ApiPropertyOptional({
+    description: 'Material category name',
+    example: 'Metals - Ferrous',
+  })
   @IsOptional()
   @IsString()
   materialCategory?: string;
 
-  @ApiPropertyOptional({ description: 'Material type name', example: 'Steel - Hot Worked' })
+  @ApiPropertyOptional({
+    description: 'Material type name',
+    example: 'Steel - Hot Worked',
+  })
   @IsOptional()
   @IsString()
   materialType?: string;
@@ -47,12 +56,18 @@ export class CreateRawMaterialCostDto {
   @IsString()
   materialGroup?: string;
 
-  @ApiPropertyOptional({ description: 'Material description', example: 'High-impact ABS plastic for automotive applications' })
+  @ApiPropertyOptional({
+    description: 'Material description',
+    example: 'High-impact ABS plastic for automotive applications',
+  })
   @IsOptional()
   @IsString()
   materialDescription?: string;
 
-  @ApiPropertyOptional({ description: 'The blank the cost engine sized for the part, as it describes it', example: '59×50×49 billet' })
+  @ApiPropertyOptional({
+    description: 'The blank the cost engine sized for the part, as it describes it',
+    example: '59×50×49 billet',
+  })
   @IsOptional()
   @IsString()
   stockLabel?: string;
@@ -83,7 +98,11 @@ export class CreateRawMaterialCostDto {
   @Max(10000000)
   unitCost: number;
 
-  @ApiPropertyOptional({ description: 'Reclaim rate in INR (recovery value for scrap)', example: 0, default: 0 })
+  @ApiPropertyOptional({
+    description: 'Reclaim rate in INR (recovery value for scrap)',
+    example: 0,
+    default: 0,
+  })
   @IsOptional()
   @IsNumber()
   @Min(0)
@@ -101,13 +120,17 @@ export class CreateRawMaterialCostDto {
   @Max(1000000000)
   grossUsage: number;
 
-  @ApiProperty({ description: 'Net usage (material in finished part)', example: 156.50 })
+  @ApiProperty({ description: 'Net usage (material in finished part)', example: 156.5 })
   @IsNumber()
   @Min(0)
   @Max(1000000000)
   netUsage: number;
 
-  @ApiProperty({ description: 'Scrap percentage (additional waste)', example: 0, default: 0 })
+  @ApiProperty({
+    description: 'Scrap percentage (additional waste)',
+    example: 0,
+    default: 0,
+  })
   @IsNumber()
   @Min(0)
   @Max(100)
@@ -119,7 +142,11 @@ export class CreateRawMaterialCostDto {
   @Max(500)
   overhead: number;
 
-  @ApiPropertyOptional({ description: 'Is the record active', example: true, default: true })
+  @ApiPropertyOptional({
+    description: 'Is the record active',
+    example: true,
+    default: true,
+  })
   @IsOptional()
   @IsBoolean()
   isActive?: boolean;
@@ -129,7 +156,12 @@ export class CreateRawMaterialCostDto {
   @IsString()
   notes?: string;
 
-  @ApiPropertyOptional({ description: 'Whether Gross Usage was manually overridden rather than calculator-computed', example: false, default: false })
+  @ApiPropertyOptional({
+    description:
+      'Whether Gross Usage was manually overridden rather than calculator-computed',
+    example: false,
+    default: false,
+  })
   @IsOptional()
   @IsBoolean()
   grossUsageIsOverridden?: boolean;
@@ -196,7 +228,9 @@ export class UpdateRawMaterialCostDto {
   @IsString()
   materialDescription?: string;
 
-  @ApiPropertyOptional({ description: 'The blank the cost engine sized for the part, as it describes it' })
+  @ApiPropertyOptional({
+    description: 'The blank the cost engine sized for the part, as it describes it',
+  })
   @IsOptional()
   @IsString()
   stockLabel?: string;
@@ -293,7 +327,12 @@ export class UpdateRawMaterialCostDto {
   @IsUUID()
   projectId?: string;
 
-  @ApiPropertyOptional({ description: 'Whether Gross Usage was manually overridden rather than calculator-computed', example: false, default: false })
+  @ApiPropertyOptional({
+    description:
+      'Whether Gross Usage was manually overridden rather than calculator-computed',
+    example: false,
+    default: false,
+  })
   @IsOptional()
   @IsBoolean()
   grossUsageIsOverridden?: boolean;
@@ -369,10 +408,18 @@ export class RawMaterialCostResponseDto {
   @ApiProperty({ description: 'Material description' })
   materialDescription: string;
 
-  @ApiPropertyOptional({ description: 'The blank the cost engine sized for the part; absent when none was recorded' })
+  @ApiPropertyOptional({
+    description:
+      'The blank the cost engine sized for the part; absent when none was recorded',
+  })
   stockLabel?: string | null;
 
-  @ApiPropertyOptional({ type: Number, nullable: true, description: 'The cost engine\'s price per kg (USD) the unit cost was set to by an Apply; null when the unit cost is a catalog price the engine did not use or a person\'s own' })
+  @ApiPropertyOptional({
+    type: Number,
+    nullable: true,
+    description:
+      "The cost engine's price per kg (USD) the unit cost was set to by an Apply; null when the unit cost is a catalog price the engine did not use or a person's own",
+  })
   engineUnitCostUsd?: number | null;
 
   @ApiProperty({ description: 'Material ID' })
@@ -399,7 +446,7 @@ export class RawMaterialCostResponseDto {
   @ApiProperty({ description: 'Gross usage', example: 247.28 })
   grossUsage: number;
 
-  @ApiProperty({ description: 'Net usage', example: 156.50 })
+  @ApiProperty({ description: 'Net usage', example: 156.5 })
   netUsage: number;
 
   @ApiProperty({ description: 'Scrap percentage', example: 0 })
@@ -429,13 +476,16 @@ export class RawMaterialCostResponseDto {
   @ApiProperty({ description: 'Total cost per unit in INR', example: 81.0 })
   totalCostPerUnit: number;
 
-  @ApiProperty({ description: 'Effective cost per unit (based on net usage) in INR', example: 128.02 })
+  @ApiProperty({
+    description: 'Effective cost per unit (based on net usage) in INR',
+    example: 128.02,
+  })
   effectiveCostPerUnit: number;
 
-  @ApiProperty({ description: 'Material utilization rate (%)', example: 63.30 })
+  @ApiProperty({ description: 'Material utilization rate (%)', example: 63.3 })
   materialUtilizationRate: number;
 
-  @ApiProperty({ description: 'Scrap rate (%)', example: 36.70 })
+  @ApiProperty({ description: 'Scrap rate (%)', example: 36.7 })
   scrapRate: number;
 
   @ApiPropertyOptional({ description: 'Complete calculation breakdown' })
@@ -465,7 +515,8 @@ export class RawMaterialCostResponseDto {
       materialGroup: row.material_group || '',
       materialDescription: row.material_description || '',
       stockLabel: row.stock_label ?? null,
-      engineUnitCostUsd: row.engine_unit_cost_usd != null ? parseFloat(row.engine_unit_cost_usd) : null,
+      engineUnitCostUsd:
+        row.engine_unit_cost_usd != null ? parseFloat(row.engine_unit_cost_usd) : null,
       materialId: row.material_id || '',
       country: row.country || '',
       quarter: row.quarter || 'q1',
@@ -498,7 +549,10 @@ export class RawMaterialCostResponseDto {
 }
 
 export class RawMaterialCostListResponseDto {
-  @ApiProperty({ description: 'List of raw material cost records', type: [RawMaterialCostResponseDto] })
+  @ApiProperty({
+    description: 'List of raw material cost records',
+    type: [RawMaterialCostResponseDto],
+  })
   records: RawMaterialCostResponseDto[];
 
   @ApiProperty({ description: 'Total count of records' })

@@ -1,14 +1,29 @@
 import { evaluateCalculatorFormulas } from '../../../modules/calculators/calculator-formula-evaluator';
-import { loadMachiningCalculatorSpec, specFieldToRow } from '../../../modules/bom-items/costing/machining/calculators/machining-calculator-spec';
+import {
+  loadMachiningCalculatorSpec,
+  specFieldToRow,
+} from '../../../modules/bom-items/costing/machining/calculators/machining-calculator-spec';
 
-const tapping = loadMachiningCalculatorSpec().calculators.find((c) => c.name === 'Machining - Rigid Tapping')!;
-const fields = tapping.fields.map((f, i) => ({ ...specFieldToRow(f, i + 1), id: f.name }));
+const tapping = loadMachiningCalculatorSpec().calculators.find(
+  (c) => c.name === 'Machining - Rigid Tapping',
+)!;
+const fields = tapping.fields.map((f, i) => ({
+  ...specFieldToRow(f, i + 1),
+  id: f.name,
+}));
 const M3 = {
-  'Thread Diameter': 3, 'Thread Depth': 6.5, Threads: 14, 'Thread Pitch': 0.5, 'Speed Min': 4.6, 'Speed Max': 7.6, 'Max Spindle Speed': 15000,
+  'Thread Diameter': 3,
+  'Thread Depth': 6.5,
+  Threads: 14,
+  'Thread Pitch': 0.5,
+  'Speed Min': 4.6,
+  'Speed Max': 7.6,
+  'Max Spindle Speed': 15000,
 };
-const run = (inputs: Record<string, unknown>) => evaluateCalculatorFormulas(fields as never, [], inputs).results;
+const run = (inputs: Record<string, unknown>) =>
+  evaluateCalculatorFormulas(fields as never, [], inputs).results;
 
-describe('a calculator run on the dialog\'s inputs', () => {
+describe("a calculator run on the dialog's inputs", () => {
   it('times the M3 threads on the inputs the engine used', () => {
     const r = run(M3);
     expect(typeof r['Cycle Time']).toBe('number');
@@ -18,20 +33,37 @@ describe('a calculator run on the dialog\'s inputs', () => {
   it('a cleared box is no value: the field is named as missing, and what reads it says it could not be calculated', () => {
     for (const cleared of ['', null, '  ']) {
       const r = run({ ...M3, 'Max Spindle Speed': cleared });
-      expect(r['Spindle Speed']).toEqual({ error: 'Max Spindle Speed has no value: enter it', value: null });
-      expect(r['Machining Time']).toEqual({ error: 'needs Spindle Speed, which could not be calculated', value: null });
-      expect(r['Cycle Time']).toEqual({ error: 'needs Time per Thread, which could not be calculated', value: null });
+      expect(r['Spindle Speed']).toEqual({
+        error: 'Max Spindle Speed has no value: enter it',
+        value: null,
+      });
+      expect(r['Machining Time']).toEqual({
+        error: 'needs Spindle Speed, which could not be calculated',
+        value: null,
+      });
+      expect(r['Cycle Time']).toEqual({
+        error: 'needs Time per Thread, which could not be calculated',
+        value: null,
+      });
     }
   });
 
   it('a cleared box with a default takes the default (Approach Length 4 mm)', () => {
-    expect(run({ ...M3, 'Approach Length': '' })['Cycle Time']).toBe(run(M3)['Cycle Time']);
+    expect(run({ ...M3, 'Approach Length': '' })['Cycle Time']).toBe(
+      run(M3)['Cycle Time'],
+    );
   });
 
   it('a result that is not a finite number is an error naming the input at 0, never a number', () => {
     const r = run({ ...M3, 'Max Spindle Speed': 0 });
     expect(r['Spindle Speed']).toBe(0);
-    expect(r['Machining Time']).toEqual({ error: 'Machining Time is Infinity: Spindle Speed is 0', value: null });
-    expect(r['Cycle Time']).toEqual({ error: 'needs Time per Thread, which could not be calculated', value: null });
+    expect(r['Machining Time']).toEqual({
+      error: 'Machining Time is Infinity: Spindle Speed is 0',
+      value: null,
+    });
+    expect(r['Cycle Time']).toEqual({
+      error: 'needs Time per Thread, which could not be calculated',
+      value: null,
+    });
   });
 });

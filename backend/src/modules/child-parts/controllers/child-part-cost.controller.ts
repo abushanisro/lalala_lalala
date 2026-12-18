@@ -65,7 +65,8 @@ export class ChildPartCostController {
   @Post()
   @ApiOperation({
     summary: 'Create or update child part cost',
-    description: 'Create a new child part cost record with automatic calculation. If a record already exists for this BOM item, it will be updated instead.',
+    description:
+      'Create a new child part cost record with automatic calculation. If a record already exists for this BOM item, it will be updated instead.',
   })
   @ApiResponse({
     status: 201,
@@ -82,7 +83,12 @@ export class ChildPartCostController {
   ): Promise<ChildPartCostResponseDto> {
     const userId = req.user?.id;
     const accessToken = req.headers.authorization?.replace('Bearer ', '');
-    return this.childPartCostService.create(createDto, userId, accessToken, req.organizationId);
+    return this.childPartCostService.create(
+      createDto,
+      userId,
+      accessToken,
+      req.organizationId,
+    );
   }
 
   @Put(':id')
@@ -107,7 +113,13 @@ export class ChildPartCostController {
   ): Promise<ChildPartCostResponseDto> {
     const userId = req.user?.id;
     const accessToken = req.headers.authorization?.replace('Bearer ', '');
-    return this.childPartCostService.update(id, updateDto, userId, accessToken, req.organizationId);
+    return this.childPartCostService.update(
+      id,
+      updateDto,
+      userId,
+      accessToken,
+      req.organizationId,
+    );
   }
 
   @HttpCode(HttpStatus.NO_CONTENT)
@@ -130,7 +142,10 @@ export class ChildPartCostController {
   @ApiResponse({ status: 404, description: 'Child part cost not found' })
   @ApiResponse({ status: 401, description: 'Unauthorized' })
   @UseGuards(OrganizationContextGuard)
-  async remove(@Param('id') id: string, @Request() req: any): Promise<{ message: string }> {
+  async remove(
+    @Param('id') id: string,
+    @Request() req: any,
+  ): Promise<{ message: string }> {
     const userId = req.user?.id;
     const accessToken = req.headers.authorization?.replace('Bearer ', '');
     return this.childPartCostService.remove(id, userId, accessToken, req.organizationId);
@@ -139,7 +154,8 @@ export class ChildPartCostController {
   @Post('calculations')
   @ApiOperation({
     summary: 'Calculate child part cost (preview)',
-    description: 'Calculate child part cost without saving to database. Useful for what-if analysis and previewing costs.',
+    description:
+      'Calculate child part cost without saving to database. Useful for what-if analysis and previewing costs.',
   })
   @ApiResponse({
     status: 200,

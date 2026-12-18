@@ -158,11 +158,10 @@ export const FORMULA_FUNCTIONS: FormulaFunction[] = [
   },
 ];
 
-
 export function getFunction(name: string): FormulaFunction | undefined {
-  return FORMULA_FUNCTIONS.find(f => f.name.toLowerCase() === name.toLowerCase());
+  return FORMULA_FUNCTIONS.find((f) => f.name.toLowerCase() === name.toLowerCase());
 }
 
 export function getFunctionNames(): string[] {
-  return FORMULA_FUNCTIONS.map(f => f.name);
+  return FORMULA_FUNCTIONS.map((f) => f.name);
 }

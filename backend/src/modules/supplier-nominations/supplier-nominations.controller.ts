@@ -25,20 +25,18 @@ import {
   SupplierNominationDto,
   SupplierNominationSummaryDto,
   VendorEvaluationDto,
-  EvaluationScoreDto
+  EvaluationScoreDto,
 } from './dto/supplier-nomination.dto';
-import {
-  CostCompetencyAnalysisDto
-} from './dto/cost-competency.dto';
+import { CostCompetencyAnalysisDto } from './dto/cost-competency.dto';
 import {
   VendorRatingMatrixDto,
   BatchVendorRatingUpdateDto,
-  VendorRatingOverallScoresDto
+  VendorRatingOverallScoresDto,
 } from './dto/vendor-rating-matrix.dto';
 import {
   PartWiseCostAnalysisDto,
   PartWiseCostBaseDataDto,
-  BulkUpdatePartWiseCostAnalysisDto
+  BulkUpdatePartWiseCostAnalysisDto,
 } from './dto/part-wise-cost-analysis.dto';
 import { OrgRole } from '../../common/authz/authz-policy';
 
@@ -49,25 +47,22 @@ import { OrgRole } from '../../common/authz/authz-policy';
 @BelongsToModule('supplier-nomination')
 @Controller('supplier-nominations')
 export class SupplierNominationsController {
-  constructor(
-    private readonly supplierNominationsService: SupplierNominationsService
-  ) {}
+  constructor(private readonly supplierNominationsService: SupplierNominationsService) {}
 
   @Post()
   @ApiOperation({ summary: 'Create a new supplier nomination' })
   @ApiResponse({
     status: 201,
     description: 'Supplier nomination created successfully',
-    type: SupplierNominationDto
+    type: SupplierNominationDto,
   })
   create(
     @CurrentUser('id') userId: string,
     @AccessToken() token: string,
-    @Body() createDto: CreateSupplierNominationDto
+    @Body() createDto: CreateSupplierNominationDto,
   ): Promise<SupplierNominationDto> {
     return this.supplierNominationsService.create(userId, createDto, token);
   }
-
 
   @OrgRole('viewer')
   @Get('project/:projectId')
@@ -75,12 +70,12 @@ export class SupplierNominationsController {
   @ApiResponse({
     status: 200,
     description: 'Nominations retrieved successfully',
-    type: [SupplierNominationSummaryDto]
+    type: [SupplierNominationSummaryDto],
   })
   findByProject(
     @CurrentUser('id') userId: string,
     @AccessToken() token: string,
-    @Param('projectId') projectId: string
+    @Param('projectId') projectId: string,
   ): Promise<SupplierNominationSummaryDto[]> {
     return this.supplierNominationsService.findByProject(userId, projectId, token);
   }
@@ -91,12 +86,12 @@ export class SupplierNominationsController {
   @ApiResponse({
     status: 200,
     description: 'Supplier nomination retrieved successfully',
-    type: SupplierNominationDto
+    type: SupplierNominationDto,
   })
   findOne(
     @CurrentUser('id') userId: string,
     @AccessToken() token: string,
-    @Param('id') id: string
+    @Param('id') id: string,
   ): Promise<SupplierNominationDto> {
     return this.supplierNominationsService.findOne(userId, id, token);
   }
@@ -106,19 +101,19 @@ export class SupplierNominationsController {
   @ApiResponse({
     status: 200,
     description: 'Vendor evaluation updated successfully',
-    type: VendorEvaluationDto
+    type: VendorEvaluationDto,
   })
   updateVendorEvaluation(
     @CurrentUser('id') userId: string,
     @AccessToken() token: string,
     @Param('evaluationId') evaluationId: string,
-    @Body() updateDto: UpdateVendorEvaluationDto
+    @Body() updateDto: UpdateVendorEvaluationDto,
   ): Promise<VendorEvaluationDto> {
     return this.supplierNominationsService.updateVendorEvaluation(
       userId,
       evaluationId,
       updateDto,
-      token
+      token,
     );
   }
 
@@ -127,19 +122,19 @@ export class SupplierNominationsController {
   @ApiResponse({
     status: 200,
     description: 'Evaluation scores updated successfully',
-    type: [EvaluationScoreDto]
+    type: [EvaluationScoreDto],
   })
   updateEvaluationScores(
     @CurrentUser('id') userId: string,
     @AccessToken() token: string,
     @Param('evaluationId') evaluationId: string,
-    @Body() scores: CreateEvaluationScoreDto[]
+    @Body() scores: CreateEvaluationScoreDto[],
   ): Promise<EvaluationScoreDto[]> {
     return this.supplierNominationsService.updateEvaluationScores(
       userId,
       evaluationId,
       scores,
-      token
+      token,
     );
   }
 
@@ -148,19 +143,19 @@ export class SupplierNominationsController {
   @ApiResponse({
     status: 200,
     description: 'Vendors added successfully',
-    type: [VendorEvaluationDto]
+    type: [VendorEvaluationDto],
   })
   addVendors(
     @CurrentUser('id') userId: string,
     @AccessToken() token: string,
     @Param('id') nominationId: string,
-    @Body('vendorIds') vendorIds: string[]
+    @Body('vendorIds') vendorIds: string[],
   ): Promise<VendorEvaluationDto[]> {
     return this.supplierNominationsService.addVendorsToNomination(
       userId,
       nominationId,
       vendorIds,
-      token
+      token,
     );
   }
 
@@ -169,17 +164,17 @@ export class SupplierNominationsController {
   @ApiResponse({
     status: 200,
     description: 'Nomination completed successfully',
-    type: SupplierNominationDto
+    type: SupplierNominationDto,
   })
   complete(
     @CurrentUser('id') userId: string,
     @AccessToken() token: string,
-    @Param('id') nominationId: string
+    @Param('id') nominationId: string,
   ): Promise<SupplierNominationDto> {
     return this.supplierNominationsService.completeNomination(
       userId,
       nominationId,
-      token
+      token,
     );
   }
 
@@ -188,13 +183,13 @@ export class SupplierNominationsController {
   @ApiResponse({
     status: 200,
     description: 'Supplier nomination updated successfully',
-    type: SupplierNominationDto
+    type: SupplierNominationDto,
   })
   update(
     @CurrentUser('id') userId: string,
     @AccessToken() token: string,
     @Param('id') id: string,
-    @Body() updateDto: Partial<CreateSupplierNominationDto>
+    @Body() updateDto: Partial<CreateSupplierNominationDto>,
   ): Promise<SupplierNominationDto> {
     return this.supplierNominationsService.update(userId, id, updateDto, token);
   }
@@ -204,12 +199,12 @@ export class SupplierNominationsController {
   @ApiOperation({ summary: 'Delete supplier nomination' })
   @ApiResponse({
     status: 200,
-    description: 'Supplier nomination deleted successfully'
+    description: 'Supplier nomination deleted successfully',
   })
   remove(
     @CurrentUser('id') userId: string,
     @AccessToken() token: string,
-    @Param('id') id: string
+    @Param('id') id: string,
   ): Promise<void> {
     return this.supplierNominationsService.remove(userId, id, token);
   }
@@ -225,21 +220,27 @@ export class SupplierNominationsController {
       properties: {
         costFactor: { type: 'number', example: 33.33 },
         developmentCostFactor: { type: 'number', example: 33.33 },
-        leadTimeFactor: { type: 'number', example: 33.34 }
-      }
-    }
+        leadTimeFactor: { type: 'number', example: 33.34 },
+      },
+    },
   })
   getFactorWeights(
     @CurrentUser('id') userId: string,
     @AccessToken() token: string,
-    @Param('nominationId') nominationId: string
-  ): Promise<{ costFactor: number; developmentCostFactor: number; leadTimeFactor: number }> {
+    @Param('nominationId') nominationId: string,
+  ): Promise<{
+    costFactor: number;
+    developmentCostFactor: number;
+    leadTimeFactor: number;
+  }> {
     return this.supplierNominationsService.getFactorWeights(userId, nominationId, token);
   }
 
   @OrgRole('viewer')
   @Get('approved-vendors/bom-part/:bomPartId')
-  @ApiOperation({ summary: 'Get approved vendors for a specific BOM part from supplier nominations' })
+  @ApiOperation({
+    summary: 'Get approved vendors for a specific BOM part from supplier nominations',
+  })
   @ApiResponse({
     status: 200,
     description: 'Approved vendors retrieved successfully',
@@ -255,27 +256,34 @@ export class SupplierNominationsController {
           nominationName: { type: 'string' },
           overallScore: { type: 'number' },
           recommendation: { type: 'string' },
-          approvalDate: { type: 'string', format: 'date-time' }
-        }
-      }
-    }
+          approvalDate: { type: 'string', format: 'date-time' },
+        },
+      },
+    },
   })
   getApprovedVendorsByBomPart(
     @CurrentUser('id') userId: string,
     @AccessToken() token: string,
     @Param('bomPartId') bomPartId: string,
-    @Query('projectId') projectId?: string
-  ): Promise<Array<{
-    vendorId: string;
-    vendorName: string;
-    supplierCode?: string;
-    nominationId: string;
-    nominationName: string;
-    overallScore: number;
-    recommendation: string;
-    approvalDate?: string;
-  }>> {
-    return this.supplierNominationsService.getApprovedVendorsByBomPart(userId, bomPartId, projectId, token);
+    @Query('projectId') projectId?: string,
+  ): Promise<
+    Array<{
+      vendorId: string;
+      vendorName: string;
+      supplierCode?: string;
+      nominationId: string;
+      nominationName: string;
+      overallScore: number;
+      recommendation: string;
+      approvalDate?: string;
+    }>
+  > {
+    return this.supplierNominationsService.getApprovedVendorsByBomPart(
+      userId,
+      bomPartId,
+      projectId,
+      token,
+    );
   }
 
   @OrgRole('viewer')
@@ -284,51 +292,58 @@ export class SupplierNominationsController {
   @ApiResponse({
     status: 200,
     description: 'Cost analysis data retrieved successfully',
-    type: [CostCompetencyAnalysisDto]
+    type: [CostCompetencyAnalysisDto],
   })
   getCostAnalysis(
     @CurrentUser('id') userId: string,
     @AccessToken() token: string,
-    @Param('id') nominationId: string
+    @Param('id') nominationId: string,
   ): Promise<CostCompetencyAnalysisDto[]> {
     return this.supplierNominationsService.getCostAnalysis(userId, nominationId, token);
   }
-
 
   @OrgRole('viewer')
   @Get(':id/capability-scores')
   @ApiOperation({ summary: 'Get capability scoring data for nomination' })
   @ApiResponse({
     status: 200,
-    description: 'Capability scores retrieved successfully'
+    description: 'Capability scores retrieved successfully',
   })
   getCapabilityScores(
     @CurrentUser('id') userId: string,
     @AccessToken() token: string,
-    @Param('id') nominationId: string
+    @Param('id') nominationId: string,
   ): Promise<any> {
-    return this.supplierNominationsService.getCapabilityScores(userId, nominationId, token);
+    return this.supplierNominationsService.getCapabilityScores(
+      userId,
+      nominationId,
+      token,
+    );
   }
 
   @Post(':id/capability-scores')
   @ApiOperation({ summary: 'Initialize capability scoring criteria for nomination' })
   @ApiResponse({
     status: 201,
-    description: 'Capability criteria initialized successfully'
+    description: 'Capability criteria initialized successfully',
   })
   initializeCapabilityScores(
     @CurrentUser('id') userId: string,
     @AccessToken() token: string,
-    @Param('id') nominationId: string
+    @Param('id') nominationId: string,
   ): Promise<void> {
-    return this.supplierNominationsService.initializeCapabilityScores(userId, nominationId, token);
+    return this.supplierNominationsService.initializeCapabilityScores(
+      userId,
+      nominationId,
+      token,
+    );
   }
 
   @Put(':id/capability-scores/:criteriaId/:vendorId')
   @ApiOperation({ summary: 'Update capability score for specific vendor and criteria' })
   @ApiResponse({
     status: 200,
-    description: 'Capability score updated successfully'
+    description: 'Capability score updated successfully',
   })
   updateCapabilityScore(
     @CurrentUser('id') userId: string,
@@ -336,114 +351,122 @@ export class SupplierNominationsController {
     @Param('id') nominationId: string,
     @Param('criteriaId') criteriaId: string,
     @Param('vendorId') vendorId: string,
-    @Body() updateDto: { score: number }
+    @Body() updateDto: { score: number },
   ): Promise<void> {
-    return this.supplierNominationsService.updateCapabilityScore(userId, nominationId, criteriaId, vendorId, updateDto.score, token);
+    return this.supplierNominationsService.updateCapabilityScore(
+      userId,
+      nominationId,
+      criteriaId,
+      vendorId,
+      updateDto.score,
+      token,
+    );
   }
 
   @Put(':id/capability-scores')
   @ApiOperation({ summary: 'Batch update capability scores - ENTERPRISE BEST PRACTICE' })
   @ApiResponse({
     status: 200,
-    description: 'Capability scores updated successfully in batch'
+    description: 'Capability scores updated successfully in batch',
   })
   batchUpdateCapabilityScores(
     @CurrentUser('id') userId: string,
     @AccessToken() token: string,
     @Param('id') nominationId: string,
-    @Body() updateDto: {
+    @Body()
+    updateDto: {
       updates: Array<{
         criteriaId: string;
         vendorId: string;
         score: number;
-      }>
-    }
+      }>;
+    },
   ): Promise<void> {
-    return this.supplierNominationsService.batchUpdateCapabilityScores(userId, nominationId, updateDto.updates, token);
+    return this.supplierNominationsService.batchUpdateCapabilityScores(
+      userId,
+      nominationId,
+      updateDto.updates,
+      token,
+    );
   }
-
-
-
-
-
 
   @OrgRole('viewer')
   @Get(':nominationId/vendor-ratings/:vendorId')
-  @ApiOperation({ 
+  @ApiOperation({
     summary: 'Get vendor rating matrix data',
-    description: 'Retrieve complete rating matrix for vendor assessment'
+    description: 'Retrieve complete rating matrix for vendor assessment',
   })
   @ApiResponse({
     status: 200,
     description: 'Rating matrix retrieved successfully',
-    type: [VendorRatingMatrixDto]
+    type: [VendorRatingMatrixDto],
   })
   @ApiResponse({
     status: 404,
-    description: 'Rating matrix not found'
+    description: 'Rating matrix not found',
   })
   getVendorRatingMatrix(
     @CurrentUser('id') userId: string,
     @AccessToken() token: string,
     @Param('nominationId') nominationId: string,
-    @Param('vendorId') vendorId: string
+    @Param('vendorId') vendorId: string,
   ): Promise<VendorRatingMatrixDto[]> {
     return this.supplierNominationsService.getVendorRatingMatrix(
       userId,
       nominationId,
       vendorId,
-      token
+      token,
     );
   }
 
   @Post(':nominationId/vendor-ratings/:vendorId')
-  @ApiOperation({ 
+  @ApiOperation({
     summary: 'Initialize vendor rating matrix',
-    description: 'Create rating matrix with default criteria for vendor assessment'
+    description: 'Create rating matrix with default criteria for vendor assessment',
   })
   @ApiResponse({
     status: 201,
     description: 'Rating matrix initialized successfully',
-    type: [VendorRatingMatrixDto]
+    type: [VendorRatingMatrixDto],
   })
   @ApiResponse({
     status: 409,
-    description: 'Rating matrix already exists'
+    description: 'Rating matrix already exists',
   })
   initializeVendorRatingMatrix(
     @CurrentUser('id') userId: string,
     @AccessToken() token: string,
     @Param('nominationId') nominationId: string,
-    @Param('vendorId') vendorId: string
+    @Param('vendorId') vendorId: string,
   ): Promise<VendorRatingMatrixDto[]> {
     return this.supplierNominationsService.initializeVendorRatingMatrix(
       userId,
       nominationId,
       vendorId,
-      token
+      token,
     );
   }
 
   @Put(':nominationId/vendor-ratings/:vendorId')
-  @ApiOperation({ 
+  @ApiOperation({
     summary: 'Batch update rating matrix - ATOMIC ENTERPRISE OPERATION',
-    description: 'Atomically update multiple rating matrix items in single transaction'
+    description: 'Atomically update multiple rating matrix items in single transaction',
   })
   @ApiResponse({
     status: 200,
     description: 'Rating matrix updated successfully in batch',
-    type: [VendorRatingMatrixDto]
+    type: [VendorRatingMatrixDto],
   })
   @ApiResponse({
     status: 400,
-    description: 'Invalid update data or batch operation failed'
+    description: 'Invalid update data or batch operation failed',
   })
   async batchUpdateVendorRatingMatrix(
     @CurrentUser('id') userId: string,
     @AccessToken() token: string,
     @Param('nominationId') nominationId: string,
     @Param('vendorId') vendorId: string,
-    @Body() updateDto: BatchVendorRatingUpdateDto
+    @Body() updateDto: BatchVendorRatingUpdateDto,
   ): Promise<VendorRatingMatrixDto[]> {
     if (!updateDto?.updates || updateDto.updates.length === 0) {
       throw new BadRequestException('No updates provided in batch request');
@@ -458,44 +481,45 @@ export class SupplierNominationsController {
       nominationId,
       vendorId,
       updateDto.updates,
-      token
+      token,
     );
   }
 
   @OrgRole('viewer')
   @Get(':nominationId/vendor-overall-scores/:vendorId')
-  @ApiOperation({ 
+  @ApiOperation({
     summary: 'Get calculated overall scores for vendor rating',
-    description: 'Calculate and return aggregated scores from rating matrix data'
+    description: 'Calculate and return aggregated scores from rating matrix data',
   })
   @ApiResponse({
     status: 200,
     description: 'Overall scores calculated successfully',
-    type: VendorRatingOverallScoresDto
+    type: VendorRatingOverallScoresDto,
   })
   @ApiResponse({
     status: 404,
-    description: 'No rating data found for score calculation'
+    description: 'No rating data found for score calculation',
   })
   getVendorRatingOverallScores(
     @CurrentUser('id') userId: string,
     @AccessToken() token: string,
     @Param('nominationId') nominationId: string,
-    @Param('vendorId') vendorId: string
+    @Param('vendorId') vendorId: string,
   ): Promise<VendorRatingOverallScoresDto> {
     return this.supplierNominationsService.getVendorRatingOverallScores(
       userId,
       nominationId,
       vendorId,
-      token
+      token,
     );
   }
 
   @OrgRole('viewer')
   @Get(':nominationId/part-cost-analyses/:bomItemId')
-  @ApiOperation({ 
+  @ApiOperation({
     summary: 'Get part-wise cost analysis for specific BOM part',
-    description: 'Retrieve cost analysis data for all vendors for a specific BOM part within nomination'
+    description:
+      'Retrieve cost analysis data for all vendors for a specific BOM part within nomination',
   })
   @ApiResponse({
     status: 200,
@@ -503,20 +527,23 @@ export class SupplierNominationsController {
     schema: {
       type: 'object',
       properties: {
-        costAnalysis: { type: 'array', items: { $ref: '#/components/schemas/PartWiseCostAnalysisDto' } },
-        baseData: { $ref: '#/components/schemas/PartWiseCostBaseDataDto' }
-      }
-    }
+        costAnalysis: {
+          type: 'array',
+          items: { $ref: '#/components/schemas/PartWiseCostAnalysisDto' },
+        },
+        baseData: { $ref: '#/components/schemas/PartWiseCostBaseDataDto' },
+      },
+    },
   })
   @ApiResponse({
     status: 404,
-    description: 'Part-wise cost analysis not found'
+    description: 'Part-wise cost analysis not found',
   })
   getPartWiseCostAnalysis(
     @CurrentUser('id') userId: string,
     @AccessToken() token: string,
     @Param('nominationId') nominationId: string,
-    @Param('bomItemId') bomItemId: string
+    @Param('bomItemId') bomItemId: string,
   ): Promise<{
     costAnalysis: PartWiseCostAnalysisDto[];
     baseData: PartWiseCostBaseDataDto | null;
@@ -525,41 +552,42 @@ export class SupplierNominationsController {
       userId,
       nominationId,
       bomItemId,
-      token
+      token,
     );
   }
 
   @Post(':nominationId/part-cost-analyses/:bomItemId')
-  @ApiOperation({ 
+  @ApiOperation({
     summary: 'Initialize part-wise cost analysis for BOM part',
-    description: 'Create cost analysis records for all vendors for a specific BOM part'
+    description: 'Create cost analysis records for all vendors for a specific BOM part',
   })
   @ApiResponse({
     status: 201,
-    description: 'Part-wise cost analysis initialized successfully'
+    description: 'Part-wise cost analysis initialized successfully',
   })
   @ApiResponse({
     status: 409,
-    description: 'Part-wise cost analysis already exists'
+    description: 'Part-wise cost analysis already exists',
   })
   initializePartWiseCostAnalysis(
     @CurrentUser('id') userId: string,
     @AccessToken() token: string,
     @Param('nominationId') nominationId: string,
-    @Param('bomItemId') bomItemId: string
+    @Param('bomItemId') bomItemId: string,
   ): Promise<void> {
     return this.supplierNominationsService.initializePartWiseCostAnalysis(
       userId,
       nominationId,
       bomItemId,
-      token
+      token,
     );
   }
 
   @Put(':nominationId/part-cost-analyses/:bomItemId')
-  @ApiOperation({ 
+  @ApiOperation({
     summary: 'Bulk update part-wise cost analysis - ATOMIC ENTERPRISE OPERATION',
-    description: 'Atomically update cost analysis data for all vendors for a specific BOM part'
+    description:
+      'Atomically update cost analysis data for all vendors for a specific BOM part',
   })
   @ApiResponse({
     status: 200,
@@ -567,26 +595,33 @@ export class SupplierNominationsController {
     schema: {
       type: 'object',
       properties: {
-        costAnalysis: { type: 'array', items: { $ref: '#/components/schemas/PartWiseCostAnalysisDto' } },
-        baseData: { $ref: '#/components/schemas/PartWiseCostBaseDataDto' }
-      }
-    }
+        costAnalysis: {
+          type: 'array',
+          items: { $ref: '#/components/schemas/PartWiseCostAnalysisDto' },
+        },
+        baseData: { $ref: '#/components/schemas/PartWiseCostBaseDataDto' },
+      },
+    },
   })
   @ApiResponse({
     status: 400,
-    description: 'Invalid update data or batch operation failed'
+    description: 'Invalid update data or batch operation failed',
   })
   async bulkUpdatePartWiseCostAnalysis(
     @CurrentUser('id') userId: string,
     @AccessToken() token: string,
     @Param('nominationId') nominationId: string,
     @Param('bomItemId') bomItemId: string,
-    @Body() updateDto: BulkUpdatePartWiseCostAnalysisDto
+    @Body() updateDto: BulkUpdatePartWiseCostAnalysisDto,
   ): Promise<{
     costAnalysis: PartWiseCostAnalysisDto[];
     baseData: PartWiseCostBaseDataDto | null;
   }> {
-    if (!updateDto || (!updateDto.baseData && (!updateDto.vendorCostData || updateDto.vendorCostData.length === 0))) {
+    if (
+      !updateDto ||
+      (!updateDto.baseData &&
+        (!updateDto.vendorCostData || updateDto.vendorCostData.length === 0))
+    ) {
       throw new BadRequestException('No update data provided in bulk request');
     }
 
@@ -599,7 +634,7 @@ export class SupplierNominationsController {
       nominationId,
       bomItemId,
       updateDto,
-      token
+      token,
     );
   }
 }

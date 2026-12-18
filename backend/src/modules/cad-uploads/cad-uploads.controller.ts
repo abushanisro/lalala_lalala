@@ -1,6 +1,27 @@
-import { Controller, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Post, Body, Res, UploadedFile, UseGuards, UseInterceptors, BadRequestException } from '@nestjs/common';
+import {
+  Controller,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Param,
+  ParseUUIDPipe,
+  Post,
+  Body,
+  Res,
+  UploadedFile,
+  UseGuards,
+  UseInterceptors,
+  BadRequestException,
+} from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
-import { ApiBearerAuth, ApiConsumes, ApiOperation, ApiProperty, ApiResponse, ApiTags } from '@nestjs/swagger';
+import {
+  ApiBearerAuth,
+  ApiConsumes,
+  ApiOperation,
+  ApiProperty,
+  ApiResponse,
+  ApiTags,
+} from '@nestjs/swagger';
 import { IsUUID } from 'class-validator';
 import { memoryStorage } from 'multer';
 
@@ -31,7 +52,10 @@ function drawingView(row: CadUploadDrawingRow) {
     partKey: row.paired_definition,
     bomItemId: row.bom_item_id,
     reason: row.reason,
-    states: row.reading === null || row.reading === undefined ? null : drawingStates(row.reading),
+    states:
+      row.reading === null || row.reading === undefined
+        ? null
+        : drawingStates(row.reading),
     readError: row.read_error ?? null,
   };
 }
@@ -56,7 +80,10 @@ function view(row: CadUploadRow, drawings: CadUploadDrawingRow[] = []) {
 }
 
 export class ApproveCadUploadDto {
-  @ApiProperty({ format: 'uuid', description: 'The BOM the held upload is put in: one the caller can see' })
+  @ApiProperty({
+    format: 'uuid',
+    description: 'The BOM the held upload is put in: one the caller can see',
+  })
   @IsUUID()
   bomId!: string;
 }
@@ -67,12 +94,23 @@ export class ApproveCadUploadDto {
 @OrgRole('member')
 @Controller({ path: 'cad-uploads', version: '1' })
 export class CadUploadsController {
-  constructor(private readonly uploads: CadUploadsService, private readonly readings: PackDrawingReadingsService) {}
+  constructor(
+    private readonly uploads: CadUploadsService,
+    private readonly readings: PackDrawingReadingsService,
+  ) {}
 
   @Post()
-  @ApiOperation({ summary: 'Upload a .zip of STEP, Parasolid and STL files, or one STEP, Parasolid (.x_t / .x_b) or STL file; it is processed in the background' })
+  @ApiOperation({
+    summary:
+      'Upload a .zip of STEP, Parasolid and STL files, or one STEP, Parasolid (.x_t / .x_b) or STL file; it is processed in the background',
+  })
   @ApiConsumes('multipart/form-data')
-  @UseInterceptors(FileInterceptor('file', { storage: memoryStorage(), limits: { fileSize: MAX_CAD_FILE_BYTES } }))
+  @UseInterceptors(
+    FileInterceptor('file', {
+      storage: memoryStorage(),
+      limits: { fileSize: MAX_CAD_FILE_BYTES },
+    }),
+  )
   async create(
     @UploadedFile() file: Express.Multer.File | undefined,
     @Body() body: { bomId?: string; held?: string },
@@ -81,10 +119,19 @@ export class CadUploadsController {
     @CurrentOrganization() organizationId: string,
     @Res({ passthrough: true }) res: Response,
   ) {
-    if (!file) throw new BadRequestException({ code: 'no_file', message: 'Attach the file as "file".' });
+    if (!file)
+      throw new BadRequestException({
+        code: 'no_file',
+        message: 'Attach the file as "file".',
+      });
     const held = body.held === 'true';
-    if (!held && !body.bomId) throw new BadRequestException({ code: 'no_bom', message: 'bomId is required.' });
-    if (held && body.bomId) throw new BadRequestException({ code: 'held_with_bom', message: 'A held upload names its BOM when it is approved, not before.' });
+    if (!held && !body.bomId)
+      throw new BadRequestException({ code: 'no_bom', message: 'bomId is required.' });
+    if (held && body.bomId)
+      throw new BadRequestException({
+        code: 'held_with_bom',
+        message: 'A held upload names its BOM when it is approved, not before.',
+      });
     const { upload, duplicate } = await this.uploads.create({
       fileName: file.originalname,
       bytes: file.buffer,
@@ -94,27 +141,46 @@ export class CadUploadsController {
       token,
     });
     res.status(duplicate ? 200 : 201);
-    return { ...view(upload, duplicate ? await this.uploads.drawings(upload.id, token) : []), duplicate };
+    return {
+      ...view(upload, duplicate ? await this.uploads.drawings(upload.id, token) : []),
+      duplicate,
+    };
   }
 
   @Post(':id/approvals')
   @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: 'Put a held upload in a BOM: its parts are created from its reading, with no second analysis' })
-  @ApiResponse({ status: 409, description: 'upload_already_approved, upload_failed or upload_already_in_bom' })
+  @ApiOperation({
+    summary:
+      'Put a held upload in a BOM: its parts are created from its reading, with no second analysis',
+  })
+  @ApiResponse({
+    status: 409,
+    description: 'upload_already_approved, upload_failed or upload_already_in_bom',
+  })
   async approve(
     @Param('id', ParseUUIDPipe) id: string,
     @Body() body: ApproveCadUploadDto,
     @CurrentUser() user: { id: string },
     @AccessToken() token: string,
   ) {
-    return view(await this.uploads.approve(id, body.bomId, user.id, token), await this.uploads.drawings(id, token));
+    return view(
+      await this.uploads.approve(id, body.bomId, user.id, token),
+      await this.uploads.drawings(id, token),
+    );
   }
 
   @Post(':id/drawing-readings')
   @HttpCode(HttpStatus.OK)
   @SpendsAi()
-  @ApiOperation({ summary: 'Read the drawings a pack holds beside its models, once each, and keep what each states with it. Spends the caller\'s AI budget.' })
-  @ApiResponse({ status: 200, description: 'Every drawing of the pack, with what it states or why it has no reading, and a note when not all were read' })
+  @ApiOperation({
+    summary:
+      "Read the drawings a pack holds beside its models, once each, and keep what each states with it. Spends the caller's AI budget.",
+  })
+  @ApiResponse({
+    status: 200,
+    description:
+      'Every drawing of the pack, with what it states or why it has no reading, and a note when not all were read',
+  })
   async readDrawings(
     @Param('id', ParseUUIDPipe) id: string,
     @CurrentUser() user: { id: string },
@@ -122,14 +188,25 @@ export class CadUploadsController {
     @CurrentOrganization() organizationId: string,
     @SpentOn() spentOn: AiSubject,
   ) {
-    const read = await this.readings.read(id, { userId: user.id, organizationId, accessToken: token, spentOn });
+    const read = await this.readings.read(id, {
+      userId: user.id,
+      organizationId,
+      accessToken: token,
+      spentOn,
+    });
     return { drawings: read.drawings.map(drawingView), note: read.note };
   }
 
   @OrgRole('viewer')
   @Get(':id')
-  @ApiOperation({ summary: 'Status of an upload: queued, running, done (with the result) or failed (with a code)' })
+  @ApiOperation({
+    summary:
+      'Status of an upload: queued, running, done (with the result) or failed (with a code)',
+  })
   async get(@Param('id', ParseUUIDPipe) id: string, @AccessToken() token: string) {
-    return view(await this.uploads.get(id, token), await this.uploads.drawings(id, token));
+    return view(
+      await this.uploads.get(id, token),
+      await this.uploads.drawings(id, token),
+    );
   }
 }

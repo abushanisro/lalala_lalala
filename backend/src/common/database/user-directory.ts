@@ -17,10 +17,16 @@ export class UserDirectory {
     const found = new Map<string, DirectoryUser>();
     if (unique.length === 0) return found;
     const { data, error } = await this.db
-      .getPrivilegedClient('user-directory: read email and display name for the ids asked')
+      .getPrivilegedClient(
+        'user-directory: read email and display name for the ids asked',
+      )
       .rpc('directory_users', { p_ids: unique });
     if (error) throw new Error(`user directory unavailable: ${error.message}`);
-    for (const u of (data ?? []) as Array<{ id: string; email: string | null; full_name: string | null }>) {
+    for (const u of (data ?? []) as Array<{
+      id: string;
+      email: string | null;
+      full_name: string | null;
+    }>) {
       found.set(u.id, { id: u.id, email: u.email, fullName: u.full_name });
     }
     return found;

@@ -1,5 +1,13 @@
 import { ApiProperty, ApiPropertyOptional, PartialType } from '@nestjs/swagger';
-import { IsString, IsOptional, IsBoolean, IsNumber, IsUUID, Min, Max } from 'class-validator';
+import {
+  IsString,
+  IsOptional,
+  IsBoolean,
+  IsNumber,
+  IsUUID,
+  Min,
+  Max,
+} from 'class-validator';
 import { PAGE_LIMIT_PICKER_MAX } from '../../../common/dto/page-query';
 import { Type } from 'class-transformer';
 import { IsOptionalBoolean } from '../../../common/decorators/validation.decorators';
@@ -39,7 +47,9 @@ export class CreateProcessCalculatorMappingDto {
   displayOrder?: number;
 }
 
-export class UpdateProcessCalculatorMappingDto extends PartialType(CreateProcessCalculatorMappingDto) {}
+export class UpdateProcessCalculatorMappingDto extends PartialType(
+  CreateProcessCalculatorMappingDto,
+) {}
 
 export class QueryProcessCalculatorMappingsDto {
   @ApiPropertyOptional({ example: 'Injection Molding' })
@@ -93,7 +103,11 @@ export interface ProcessTaxonomyHint {
   defaultToolShopName: string | null;
   roadmapStatus: string;
   aliases: string[];
-  operations: { operationCategory: string | null; featureType: string | null; raw: string }[];
+  operations: {
+    operationCategory: string | null;
+    featureType: string | null;
+    raw: string;
+  }[];
 }
 
 export class ProcessCalculatorMappingResponseDto {
@@ -112,10 +126,16 @@ export class ProcessCalculatorMappingResponseDto {
   @ApiPropertyOptional()
   machineClass?: string;
 
-  @ApiPropertyOptional({ description: 'Real lhr_records/lhr_benchmark_rates process_group this machine class is billed against; undefined means the same as processGroup (migration 424).' })
+  @ApiPropertyOptional({
+    description:
+      'Real lhr_records/lhr_benchmark_rates process_group this machine class is billed against; undefined means the same as processGroup (migration 424).',
+  })
   lhrProcessGroup?: string;
 
-  @ApiPropertyOptional({ description: 'Real HR-Rates-style machine category for this row\'s machine_class (migration 732), verified not derived — undefined when not yet verified.' })
+  @ApiPropertyOptional({
+    description:
+      "Real HR-Rates-style machine category for this row's machine_class (migration 732), verified not derived — undefined when not yet verified.",
+  })
   machineCategory?: string;
 
   @ApiPropertyOptional()
@@ -139,10 +159,16 @@ export class ProcessCalculatorMappingResponseDto {
   @ApiPropertyOptional()
   canonicalProcessId?: string;
 
-  @ApiPropertyOptional({ description: 'Cross-domain process taxonomy data for this operation (migration 609/610) — feature-type-granular operations, aliases, default machine/tool-shop.' })
+  @ApiPropertyOptional({
+    description:
+      'Cross-domain process taxonomy data for this operation (migration 609/610) — feature-type-granular operations, aliases, default machine/tool-shop.',
+  })
   taxonomy?: ProcessTaxonomyHint;
 
-  static fromDatabase(row: any, taxonomy?: ProcessTaxonomyHint): ProcessCalculatorMappingResponseDto {
+  static fromDatabase(
+    row: any,
+    taxonomy?: ProcessTaxonomyHint,
+  ): ProcessCalculatorMappingResponseDto {
     return {
       id: row.id,
       processGroup: row.process_group,

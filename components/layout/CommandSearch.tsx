@@ -47,10 +47,22 @@ const ITEM_TYPE_LABEL: Record<BOMItem['itemType'], string> = {
   specification: 'Specification',
 };
 
-function RowEnd({ meta, mono, folder }: { meta?: string | undefined; mono?: boolean; folder?: boolean }) {
+function RowEnd({
+  meta,
+  mono,
+  folder,
+}: {
+  meta?: string | undefined;
+  mono?: boolean;
+  folder?: boolean;
+}) {
   return (
     <span className="ml-auto flex shrink-0 items-center gap-2 pl-3">
-      {meta && <span className={cn('text-xs text-muted-foreground', mono && 'font-mono')}>{meta}</span>}
+      {meta && (
+        <span className={cn('text-xs text-muted-foreground', mono && 'font-mono')}>
+          {meta}
+        </span>
+      )}
       {folder && <ChevronRight className="h-4! w-4! text-muted-foreground/70" />}
     </span>
   );
@@ -137,9 +149,13 @@ export function CommandSearch() {
       const projectId =
         bom?.id === item.bomId
           ? bom.projectId
-          : (boms.data?.boms.find((b) => b.id === item.bomId) ?? (await bomApi.getById(item.bomId, false)))
-              .projectId;
-      go(`/projects/${projectId}/bom/${item.bomId}/items/${item.id}/manufacturing-intelligence`);
+          : (
+              boms.data?.boms.find((b) => b.id === item.bomId) ??
+              (await bomApi.getById(item.bomId, false))
+            ).projectId;
+      go(
+        `/projects/${projectId}/bom/${item.bomId}/items/${item.id}/manufacturing-intelligence`,
+      );
     },
     [bom, boms.data, go],
   );
@@ -149,7 +165,7 @@ export function CommandSearch() {
     !q || texts.some((t) => t?.toLowerCase().includes(q));
 
   const folderRows = atRoot
-    ? (searching ? projects.data?.projects : recent.data?.projects) ?? []
+    ? ((searching ? projects.data?.projects : recent.data?.projects) ?? [])
     : [];
   const bomRows = atRoot
     ? searching
@@ -163,7 +179,9 @@ export function CommandSearch() {
       ? (parts.data?.items ?? [])
       : []
     : bom
-      ? (bomItems.data?.items ?? []).filter((i) => has(i.name, i.partNumber, i.description))
+      ? (bomItems.data?.items ?? []).filter((i) =>
+          has(i.name, i.partNumber, i.description),
+        )
       : [];
   const pageGroups = atRoot
     ? navGroups
@@ -174,11 +192,20 @@ export function CommandSearch() {
         .filter((g) => g.items.length > 0)
     : [];
   const here = bom ?? project;
-  const openHere = here && !q
-    ? bom
-      ? { value: `open-bom-${bom.id}`, label: `Open ${bom.name}`, url: `/projects/${bom.projectId}/bom/${bom.id}` }
-      : { value: `open-project-${here.id}`, label: `Open ${here.name}`, url: `/projects/${here.id}` }
-    : undefined;
+  const openHere =
+    here && !q
+      ? bom
+        ? {
+            value: `open-bom-${bom.id}`,
+            label: `Open ${bom.name}`,
+            url: `/projects/${bom.projectId}/bom/${bom.id}`,
+          }
+        : {
+            value: `open-project-${here.id}`,
+            label: `Open ${here.name}`,
+            url: `/projects/${here.id}`,
+          }
+      : undefined;
 
   const rowValues = [
     ...(openHere ? [openHere.value] : []),
@@ -287,7 +314,8 @@ export function CommandSearch() {
         <CommandList className="max-h-[420px]">
           {loading && nothing ? (
             <div className="flex items-center justify-center gap-2 py-6 text-sm text-muted-foreground">
-              <Loader2 className="h-4 w-4 animate-spin" /> {atRoot && !searching ? 'Loading…' : 'Searching…'}
+              <Loader2 className="h-4 w-4 animate-spin" />{' '}
+              {atRoot && !searching ? 'Loading…' : 'Searching…'}
             </div>
           ) : nothing ? (
             <div className="py-6 text-center text-sm text-muted-foreground">
@@ -342,7 +370,10 @@ export function CommandSearch() {
                   value={`bom-${b.id}`}
                   onSelect={() => {
                     if (project) {
-                      enter([project, { kind: 'bom', id: b.id, name: b.name, projectId: b.projectId }]);
+                      enter([
+                        project,
+                        { kind: 'bom', id: b.id, name: b.name, projectId: b.projectId },
+                      ]);
                     } else {
                       go(`/projects/${b.projectId}/bom/${b.id}`);
                     }

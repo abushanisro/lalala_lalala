@@ -7,7 +7,8 @@ import { SheetMetalLookupService } from '../src/modules/bom-items/costing/sheet-
 import { MachiningLookupService } from '../src/modules/bom-items/costing/machining/lookup/machining-lookup.service';
 
 jest.setTimeout(30_000);
-const memory = (rel: string) => fs.readFileSync(path.resolve(__dirname, '../../memory', rel), 'utf8').replace(/^﻿/, '');
+const memory = (rel: string) =>
+  fs.readFileSync(path.resolve(__dirname, '../../memory', rel), 'utf8').replace(/^﻿/, '');
 
 describe('[e2e] Phase 4 deburr — real DB, no mocks', () => {
   let sm: SheetMetalLookupService;
@@ -15,7 +16,12 @@ describe('[e2e] Phase 4 deburr — real DB, no mocks', () => {
 
   beforeAll(async () => {
     const moduleRef = await Test.createTestingModule({
-      imports: [ConfigModule.forRoot({ isGlobal: true, envFilePath: path.resolve(__dirname, '../../.env') })],
+      imports: [
+        ConfigModule.forRoot({
+          isGlobal: true,
+          envFilePath: path.resolve(__dirname, '../../.env'),
+        }),
+      ],
       providers: [DatabaseService, SheetMetalLookupService, MachiningLookupService],
     }).compile();
     sm = moduleRef.get(SheetMetalLookupService);
@@ -23,23 +29,38 @@ describe('[e2e] Phase 4 deburr — real DB, no mocks', () => {
   });
 
   it('deslag allowance: every Deslag machine matches machine_library.csv perimeter_allowance_s_per_mm', async () => {
-    const [header, ...lines] = memory('Sheetmetal/machine/machine_library.csv').split(/\r?\n/).filter(Boolean);
+    const [header, ...lines] = memory('Sheetmetal/machine/machine_library.csv')
+      .split(/\r?\n/)
+      .filter(Boolean);
     const cols = header.split(',');
-    const expected = Object.fromEntries(lines.map((l) => l.split(','))
-      .filter((c) => c[cols.indexOf('machine_category')] === 'Deslag Machine')
-      .map((c) => [c[cols.indexOf('name')].trim().toLowerCase(), Number(c[cols.indexOf('perimeter_allowance_s_per_mm')])]));
+    const expected = Object.fromEntries(
+      lines
+        .map((l) => l.split(','))
+        .filter((c) => c[cols.indexOf('machine_category')] === 'Deslag Machine')
+        .map((c) => [
+          c[cols.indexOf('name')].trim().toLowerCase(),
+          Number(c[cols.indexOf('perimeter_allowance_s_per_mm')]),
+        ]),
+    );
     expect(Object.keys(expected).length).toBeGreaterThan(0);
     expect(await sm.getDeslagSecPerMmByMachine()).toEqual(expected);
   });
 
   it('passes: defaultNumDeburrPassesEdge matches memory/Machining/variables.csv', async () => {
-    const line = memory('Machining/variables.csv').split(/\r?\n/).find((l) => l.includes(',defaultNumDeburrPassesEdge,'))!;
-    expect(await mc.getDeburrPassesPerEdge()).toBe(Number(line.split(',defaultNumDeburrPassesEdge,')[1]!.split(',')[0]));
+    const line = memory('Machining/variables.csv')
+      .split(/\r?\n/)
+      .find((l) => l.includes(',defaultNumDeburrPassesEdge,'))!;
+    expect(await mc.getDeburrPassesPerEdge()).toBe(
+      Number(line.split(',defaultNumDeburrPassesEdge,')[1]!.split(',')[0]),
+    );
   });
 
-  it.each([['mild_steel'], ['aluminum'], ['stainless']])('manual speed: tblDeburring has a real edge speed for %s', async (cls) => {
-    const p = await mc.getDeburrParams(cls as any);
-    expect(p.dataFound).toBe(true);
-    expect(p.linearSpeedMmPerSec).toBeGreaterThan(0);
-  });
+  it.each([['mild_steel'], ['aluminum'], ['stainless']])(
+    'manual speed: tblDeburring has a real edge speed for %s',
+    async (cls) => {
+      const p = await mc.getDeburrParams(cls as any);
+      expect(p.dataFound).toBe(true);
+      expect(p.linearSpeedMmPerSec).toBeGreaterThan(0);
+    },
+  );
 });

@@ -5,12 +5,29 @@ import { ROLL_FORMING_ROUTE_IDS } from '../costing/roll-forming/roll-forming-rou
 import { POWDER_METAL_ROUTE_ID } from '../costing/powder-metal/powder-metal-route-comparison';
 import { TWO_MODEL_ROUTE_ID } from '../costing/two-model/two-model-route-comparison';
 import { OTHER_MOLDING_ROUTE_IDS } from '../costing/plastic-molding/molding-route-projection';
-import { IsString, IsOptional, IsInt, Min, IsIn, IsArray, ArrayMinSize, ArrayMaxSize, ValidateNested } from 'class-validator';
+import {
+  IsString,
+  IsOptional,
+  IsInt,
+  Min,
+  IsIn,
+  IsArray,
+  ArrayMinSize,
+  ArrayMaxSize,
+  ValidateNested,
+} from 'class-validator';
 import { Type } from 'class-transformer';
 import type { RouteId } from './route-comparison.dto';
-import { getCuttingRouteIds, getFormingRouteIds, getMachiningRouteIds } from '../costing/shared/core/manufacturing-process-registry';
+import {
+  getCuttingRouteIds,
+  getFormingRouteIds,
+  getMachiningRouteIds,
+} from '../costing/shared/core/manufacturing-process-registry';
 import { LOCATION_INFO } from '../costing/shared/core/default-rates.constants';
-import { DIE_CASTING_PROCESSES, dieCastingRouteId } from '../costing/casting/die-casting-process-choice';
+import {
+  DIE_CASTING_PROCESSES,
+  dieCastingRouteId,
+} from '../costing/casting/die-casting-process-choice';
 import { FORGING_ROUTE_IDS } from '../costing/forging/forging-route-comparison';
 import { COMPOSITES_ROUTE_IDS } from '../costing/composites/composites-route-comparison';
 import { ADDITIVE_ROUTE_IDS } from '../costing/additive/additive-route-comparison';
@@ -29,7 +46,10 @@ export const VALID_ROUTE_IDS: RouteId[] = [
   ...getCuttingRouteIds(),
   ...getFormingRouteIds(),
   ...getMachiningRouteIds(),
-  'injection-molding', 'im-small-50t', 'im-standard-200t', 'im-large-500t',
+  'injection-molding',
+  'im-small-50t',
+  'im-standard-200t',
+  'im-large-500t',
   ...OTHER_MOLDING_ROUTE_IDS,
   ...DIE_CASTING_PROCESSES.map(dieCastingRouteId),
   ...FORGING_ROUTE_IDS,
@@ -45,7 +65,10 @@ export const VALID_ROUTE_IDS: RouteId[] = [
   ...INSERT_MOLDING_ROUTE_IDS,
   ...MULTI_SHOT_ROUTE_IDS,
   ...MULTI_SPINDLE_ROUTE_IDS,
-  SAND_CASTING_ROUTE_ID, INVESTMENT_CASTING_ROUTE_ID, POWDER_METAL_ROUTE_ID, TWO_MODEL_ROUTE_ID,
+  SAND_CASTING_ROUTE_ID,
+  INVESTMENT_CASTING_ROUTE_ID,
+  POWDER_METAL_ROUTE_ID,
+  TWO_MODEL_ROUTE_ID,
 ];
 
 export const AUTO_ROUTE_ID = 'auto';

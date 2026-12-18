@@ -1,14 +1,10 @@
-import { apiClient } from "./client";
+import { apiClient } from './client';
 
 export type CastingAnalysisStatus =
-  | "queued"
-  | "running"
-  | "succeeded"
-  | "partial"
-  | "failed";
+  'queued' | 'running' | 'succeeded' | 'partial' | 'failed';
 
-export type DrawDirection = "auto" | "x" | "y" | "z";
-export type DrawAxis = Exclude<DrawDirection, "auto">;
+export type DrawDirection = 'auto' | 'x' | 'y' | 'z';
+export type DrawAxis = Exclude<DrawDirection, 'auto'>;
 
 export interface CastingAnalysisSummary {
   id: string;
@@ -34,7 +30,7 @@ export interface CastingMeshUrl {
   expiresInSeconds: number;
 }
 
-export type DfmSeverity = "Critical" | "Major" | "Minor";
+export type DfmSeverity = 'Critical' | 'Major' | 'Minor';
 
 export interface DfmFinding {
   rule: string;
@@ -42,7 +38,7 @@ export interface DfmFinding {
   severity: DfmSeverity;
   measured: number;
   threshold: number;
-  comparison: "<" | ">";
+  comparison: '<' | '>';
   unit: string | null;
   note: string | null;
   featureIds: string[];
@@ -50,7 +46,7 @@ export interface DfmFinding {
 }
 
 export interface SandDfmView {
-  status: "ok" | "no_analysis" | "unavailable";
+  status: 'ok' | 'no_analysis' | 'unavailable';
   result: {
     rulesetVersion: string;
     materialType: string | null;
@@ -67,7 +63,7 @@ export interface CastingDrawDirection {
   reason: string | null;
   setBy: string | null;
   setAt: string | null;
-  status: "in_force" | "pending" | "needs_confirmation" | null;
+  status: 'in_force' | 'pending' | 'needs_confirmation' | null;
   notice: string | null;
 }
 
@@ -98,7 +94,7 @@ export const castingAnalysesApi = {
     );
   },
   request(bomItemId: string): Promise<CastingAnalysisSummary> {
-    return apiClient.post<CastingAnalysisSummary>("/casting-analyses", { bomItemId });
+    return apiClient.post<CastingAnalysisSummary>('/casting-analyses', { bomItemId });
   },
   get(id: string): Promise<CastingAnalysisDetail> {
     return apiClient.get<CastingAnalysisDetail>(

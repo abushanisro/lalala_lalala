@@ -1,29 +1,29 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useMemo, useRef } from "react";
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useEffect, useMemo, useRef } from 'react';
 
-import { isInFlight, isReady } from "@/lib/casting/analysis-view";
-import { analysesForDirection, directionOf } from "@/lib/casting/draw-direction";
+import { isInFlight, isReady } from '@/lib/casting/analysis-view';
+import { analysesForDirection, directionOf } from '@/lib/casting/draw-direction';
 
-import { castingAnalysesApi, drawDirectionApi, type DrawAxis } from "../casting-analyses";
+import { castingAnalysesApi, drawDirectionApi, type DrawAxis } from '../casting-analyses';
 
 const keys = {
-  forItem: (bomItemId: string) => ["casting-analyses", "item", bomItemId] as const,
-  direction: (bomItemId: string) => ["casting-analyses", "direction", bomItemId] as const,
-  detail: (id: string) => ["casting-analyses", "detail", id] as const,
-  mesh: (id: string, name: string) => ["casting-analyses", "mesh", id, name] as const,
-  dfm: (bomItemId: string) => ["casting-analyses", "dfm", bomItemId] as const,
+  forItem: (bomItemId: string) => ['casting-analyses', 'item', bomItemId] as const,
+  direction: (bomItemId: string) => ['casting-analyses', 'direction', bomItemId] as const,
+  detail: (id: string) => ['casting-analyses', 'detail', id] as const,
+  mesh: (id: string, name: string) => ['casting-analyses', 'mesh', id, name] as const,
+  dfm: (bomItemId: string) => ['casting-analyses', 'dfm', bomItemId] as const,
 };
 
 const POLL_MS = 3000;
 
 function required(id: string | undefined): string {
-  if (!id) throw new Error("This needs a BOM item id");
+  if (!id) throw new Error('This needs a BOM item id');
   return id;
 }
 
 export function useDrawDirection(bomItemId: string | undefined) {
   return useQuery({
-    queryKey: keys.direction(bomItemId ?? "none"),
+    queryKey: keys.direction(bomItemId ?? 'none'),
     queryFn: () => drawDirectionApi.get(required(bomItemId)),
     enabled: !!bomItemId,
     refetchOnWindowFocus: false,
@@ -37,7 +37,7 @@ export function useCastingAnalyses(bomItemId: string | undefined) {
   const wantedRef = useRef(wanted);
   wantedRef.current = wanted;
   const query = useQuery({
-    queryKey: keys.forItem(bomItemId ?? "none"),
+    queryKey: keys.forItem(bomItemId ?? 'none'),
     queryFn: () => castingAnalysesApi.list(required(bomItemId)),
     enabled: !!bomItemId,
     refetchInterval: (q) => {
@@ -63,7 +63,7 @@ export function useCastingAnalyses(bomItemId: string | undefined) {
       wasInFlight.current = false;
       if (isReady(newest.status)) {
         void queryClient.invalidateQueries({
-          queryKey: ["bom-items", bomItemId, "cost-summary"],
+          queryKey: ['bom-items', bomItemId, 'cost-summary'],
         });
         void queryClient.invalidateQueries({ queryKey: keys.dfm(bomItemId) });
       }
@@ -83,13 +83,13 @@ export function useRequestCastingAnalysis(bomItemId: string | undefined) {
   return useMutation({
     mutationFn: () => castingAnalysesApi.request(required(bomItemId)),
     onSuccess: () =>
-      queryClient.invalidateQueries({ queryKey: keys.forItem(bomItemId ?? "none") }),
+      queryClient.invalidateQueries({ queryKey: keys.forItem(bomItemId ?? 'none') }),
   });
 }
 
 export function useCastingAnalysisDetail(id: string | undefined) {
   return useQuery({
-    queryKey: keys.detail(id ?? "none"),
+    queryKey: keys.detail(id ?? 'none'),
     queryFn: () => castingAnalysesApi.get(required(id)),
     enabled: !!id,
     staleTime: Infinity,
@@ -102,8 +102,8 @@ export function useCastingMeshUrl(
   name: string | null | undefined,
 ) {
   return useQuery({
-    queryKey: keys.mesh(id ?? "none", name ?? "none"),
-    queryFn: () => castingAnalysesApi.meshUrl(required(id), name ?? ""),
+    queryKey: keys.mesh(id ?? 'none', name ?? 'none'),
+    queryFn: () => castingAnalysesApi.meshUrl(required(id), name ?? ''),
     enabled: !!id && !!name,
     staleTime: 4 * 60_000,
     refetchOnWindowFocus: false,
@@ -115,7 +115,7 @@ export function useSandDfm(
   analysisId: string | undefined,
 ) {
   return useQuery({
-    queryKey: [...keys.dfm(bomItemId ?? "none"), analysisId ?? "none"],
+    queryKey: [...keys.dfm(bomItemId ?? 'none'), analysisId ?? 'none'],
     queryFn: () => castingAnalysesApi.sandDfm(required(bomItemId)),
     enabled: !!bomItemId && !!analysisId,
     staleTime: Infinity,
@@ -127,11 +127,11 @@ function useRefreshAfterDirectionChange(bomItemId: string | undefined) {
   const queryClient = useQueryClient();
   return () =>
     Promise.all([
-      queryClient.invalidateQueries({ queryKey: keys.direction(bomItemId ?? "none") }),
-      queryClient.invalidateQueries({ queryKey: keys.forItem(bomItemId ?? "none") }),
-      queryClient.invalidateQueries({ queryKey: keys.dfm(bomItemId ?? "none") }),
+      queryClient.invalidateQueries({ queryKey: keys.direction(bomItemId ?? 'none') }),
+      queryClient.invalidateQueries({ queryKey: keys.forItem(bomItemId ?? 'none') }),
+      queryClient.invalidateQueries({ queryKey: keys.dfm(bomItemId ?? 'none') }),
       queryClient.invalidateQueries({
-        queryKey: ["bom-items", bomItemId, "cost-summary"],
+        queryKey: ['bom-items', bomItemId, 'cost-summary'],
       }),
     ]);
 }

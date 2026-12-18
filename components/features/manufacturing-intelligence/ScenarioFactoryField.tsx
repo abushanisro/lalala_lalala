@@ -12,19 +12,29 @@ interface ScenarioFactoryFieldProps {
   children?: ReactNode;
 }
 
-export function ScenarioFactoryField({ factories, factory, onChange, currency, children }: ScenarioFactoryFieldProps) {
+export function ScenarioFactoryField({
+  factories,
+  factory,
+  onChange,
+  currency,
+  children,
+}: ScenarioFactoryFieldProps) {
   return (
     <div data-testid="scenario-factory">
       <div className="flex items-center gap-2">
         <select
           aria-label="Digital Factory"
           value={factory}
-          onChange={(e) => { onChange(e.target.value); }}
+          onChange={(e) => {
+            onChange(e.target.value);
+          }}
           className={`${SCENARIO_FIELD_CLASS} flex-1 font-medium`}
         >
           {!factories && <option value={factory}>{factory}</option>}
           {(factories ?? []).map((f) => (
-            <option key={f.location} value={f.location}>{f.location}</option>
+            <option key={f.location} value={f.location}>
+              {f.location}
+            </option>
           ))}
         </select>
         {currency && (

@@ -63,7 +63,13 @@ const statusConfig: Record<string, { label: string; className: string }> = {
   },
 };
 
-export function StatusBadge({ status = '', tone, children, dot = false, className }: StatusBadgeProps) {
+export function StatusBadge({
+  status = '',
+  tone,
+  children,
+  dot = false,
+  className,
+}: StatusBadgeProps) {
   const config = statusConfig[status] ?? {
     label: status,
     className: 'bg-muted text-muted-foreground border-muted',
@@ -72,14 +78,14 @@ export function StatusBadge({ status = '', tone, children, dot = false, classNam
 
   return (
     <span
-      className={cn(
-        'badge-status border',
-        dot && 'gap-1.5',
-        toneClassName,
-        className
-      )}
+      className={cn('badge-status border', dot && 'gap-1.5', toneClassName, className)}
     >
-      {dot && <span aria-hidden="true" className="h-1.5 w-1.5 shrink-0 rounded-full bg-current" />}
+      {dot && (
+        <span
+          aria-hidden="true"
+          className="h-1.5 w-1.5 shrink-0 rounded-full bg-current"
+        />
+      )}
       {children ?? config.label}
     </span>
   );

@@ -1,5 +1,23 @@
-interface User { id: string; email: string; [key: string]: any; }
-import { Controller, Get, Post, Put, Delete, Body, Param, Query, Inject, forwardRef, UseGuards, HttpCode, HttpStatus } from '@nestjs/common';
+interface User {
+  id: string;
+  email: string;
+  [key: string]: any;
+}
+import {
+  Controller,
+  Get,
+  Post,
+  Put,
+  Delete,
+  Body,
+  Param,
+  Query,
+  Inject,
+  forwardRef,
+  UseGuards,
+  HttpCode,
+  HttpStatus,
+} from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth } from '@nestjs/swagger';
 import { CalculatorsServiceV2 } from './calculators.service';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
@@ -24,8 +42,8 @@ import { OrgRole } from '../../common/authz/authz-policy';
 export class CalculatorsController {
   constructor(
     @Inject(forwardRef(() => CalculatorsServiceV2))
-    private readonly calculatorsService: CalculatorsServiceV2
-  ) { }
+    private readonly calculatorsService: CalculatorsServiceV2,
+  ) {}
 
   @OrgRole('viewer')
   @Get()
@@ -107,9 +125,7 @@ export class CalculatorsController {
   @Post('sheet-metal/lookups')
   @ApiOperation({ summary: 'Resolve a sheet metal parameterized lookup table' })
   @ApiResponse({ status: 200, description: 'Lookup resolved' })
-  async sheetMetalLookup(
-    @Body() dto: SheetMetalLookupDto,
-  ) {
+  async sheetMetalLookup(@Body() dto: SheetMetalLookupDto) {
     return this.calculatorsService.resolveSheetMetalLookup(dto.tableName, dto.params);
   }
 

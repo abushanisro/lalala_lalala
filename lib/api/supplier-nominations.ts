@@ -3,7 +3,7 @@ import { apiClient } from './client';
 export enum NominationType {
   OEM = 'oem',
   MANUFACTURER = 'manufacturer',
-  HYBRID = 'hybrid'
+  HYBRID = 'hybrid',
 }
 
 export enum NominationStatus {
@@ -11,27 +11,27 @@ export enum NominationStatus {
   IN_PROGRESS = 'in_progress',
   COMPLETED = 'completed',
   APPROVED = 'approved',
-  REJECTED = 'rejected'
+  REJECTED = 'rejected',
 }
 
 export enum VendorType {
   OEM = 'oem',
   MANUFACTURER = 'manufacturer',
-  HYBRID = 'hybrid'
+  HYBRID = 'hybrid',
 }
 
 export enum Recommendation {
   APPROVED = 'approved',
   CONDITIONAL = 'conditional',
   REJECTED = 'rejected',
-  PENDING = 'pending'
+  PENDING = 'pending',
 }
 
 export enum RiskLevel {
   LOW = 'low',
   MEDIUM = 'medium',
   HIGH = 'high',
-  CRITICAL = 'critical'
+  CRITICAL = 'critical',
 }
 
 export interface CreateSupplierNominationData {
@@ -51,7 +51,6 @@ export interface CreateSupplierNominationData {
     vendorIds: string[];
   }>;
 }
-
 
 export interface UpdateVendorEvaluationData {
   vendorType?: VendorType;
@@ -154,21 +153,21 @@ export interface SupplierNominationSummary {
 }
 
 export async function createSupplierNomination(
-  data: CreateSupplierNominationData
+  data: CreateSupplierNominationData,
 ): Promise<SupplierNomination> {
   const response = await apiClient.post('/supplier-nominations', data);
   return response;
 }
 
 export async function getSupplierNominationsByProject(
-  projectId: string
+  projectId: string,
 ): Promise<SupplierNominationSummary[]> {
   const response = await apiClient.get(`/supplier-nominations/project/${projectId}`);
   return Array.isArray(response) ? response : [];
 }
 
 export async function getSupplierNomination(
-  nominationId: string
+  nominationId: string,
 ): Promise<SupplierNomination> {
   const response = await apiClient.get(`/supplier-nominations/${nominationId}`);
   if (!response) {
@@ -179,30 +178,38 @@ export async function getSupplierNomination(
 
 export async function updateVendorEvaluation(
   evaluationId: string,
-  data: UpdateVendorEvaluationData
+  data: UpdateVendorEvaluationData,
 ): Promise<VendorEvaluation> {
-  const response = await apiClient.put(`/supplier-nominations/evaluations/${evaluationId}`, data);
+  const response = await apiClient.put(
+    `/supplier-nominations/evaluations/${evaluationId}`,
+    data,
+  );
   return response;
 }
 
 export async function updateEvaluationScores(
   evaluationId: string,
-  scores: CreateEvaluationScoreData[]
+  scores: CreateEvaluationScoreData[],
 ): Promise<EvaluationScore[]> {
-  const response = await apiClient.put(`/supplier-nominations/evaluations/${evaluationId}/scores`, scores);
+  const response = await apiClient.put(
+    `/supplier-nominations/evaluations/${evaluationId}/scores`,
+    scores,
+  );
   return response || [];
 }
 
 export async function addVendorsToNomination(
   nominationId: string,
-  vendorIds: string[]
+  vendorIds: string[],
 ): Promise<VendorEvaluation[]> {
-  const response = await apiClient.post(`/supplier-nominations/${nominationId}/vendors`, { vendorIds });
+  const response = await apiClient.post(`/supplier-nominations/${nominationId}/vendors`, {
+    vendorIds,
+  });
   return response || [];
 }
 
 export async function completeSupplierNomination(
-  nominationId: string
+  nominationId: string,
 ): Promise<SupplierNomination> {
   const response = await apiClient.post(`/supplier-nominations/${nominationId}/complete`);
   if (!response) {
@@ -211,15 +218,18 @@ export async function completeSupplierNomination(
   return response;
 }
 
-export async function deleteSupplierNomination(
-  nominationId: string
-): Promise<void> {
+export async function deleteSupplierNomination(nominationId: string): Promise<void> {
   await apiClient.delete(`/supplier-nominations/${nominationId}`);
 }
 
 export async function updateSupplierNomination(
   nominationId: string,
-  data: Partial<Pick<CreateSupplierNominationData, 'nominationName' | 'description' | 'nominationType'>>
+  data: Partial<
+    Pick<
+      CreateSupplierNominationData,
+      'nominationName' | 'description' | 'nominationType'
+    >
+  >,
 ): Promise<SupplierNomination> {
   const response = await apiClient.put(`/supplier-nominations/${nominationId}`, data);
   return response;
@@ -332,7 +342,9 @@ export interface FactorWeights {
 
 export async function getFactorWeights(nominationId: string): Promise<FactorWeights> {
   try {
-    const response = await apiClient.get(`/supplier-nominations/${nominationId}/factor-weights`);
+    const response = await apiClient.get(
+      `/supplier-nominations/${nominationId}/factor-weights`,
+    );
     return response;
   } catch (error) {
     throw error;
@@ -348,7 +360,6 @@ export interface SupplierRanking {
   totalScore: number;
   overallRank: number;
 }
-
 
 export interface ApprovedVendor {
   vendorId: string;
@@ -445,10 +456,9 @@ export interface BulkUpdatePartWiseCostAnalysisData {
   baseData?: CreatePartWiseCostBaseData;
 }
 
-
 export async function getApprovedVendorsByBomPart(
   bomPartId: string,
-  projectId?: string
+  projectId?: string,
 ): Promise<ApprovedVendor[]> {
   try {
     const url = `/supplier-nominations/approved-vendors/bom-part/${bomPartId}`;
@@ -462,13 +472,15 @@ export async function getApprovedVendorsByBomPart(
 
 export async function getPartWiseCostAnalysis(
   nominationId: string,
-  bomItemId: string
+  bomItemId: string,
 ): Promise<{
   costAnalysis: PartWiseCostAnalysis[];
   baseData: PartWiseCostBaseData | null;
 }> {
   try {
-    const response = await apiClient.get(`/supplier-nominations/${nominationId}/part-cost-analyses/${bomItemId}`);
+    const response = await apiClient.get(
+      `/supplier-nominations/${nominationId}/part-cost-analyses/${bomItemId}`,
+    );
     return response || { costAnalysis: [], baseData: null };
   } catch (error) {
     throw error;
@@ -477,10 +489,12 @@ export async function getPartWiseCostAnalysis(
 
 export async function initializePartWiseCostAnalysis(
   nominationId: string,
-  bomItemId: string
+  bomItemId: string,
 ): Promise<void> {
   try {
-    await apiClient.post(`/supplier-nominations/${nominationId}/part-cost-analyses/${bomItemId}`);
+    await apiClient.post(
+      `/supplier-nominations/${nominationId}/part-cost-analyses/${bomItemId}`,
+    );
   } catch (error) {
     throw error;
   }
@@ -489,13 +503,16 @@ export async function initializePartWiseCostAnalysis(
 export async function bulkUpdatePartWiseCostAnalysis(
   nominationId: string,
   bomItemId: string,
-  updateData: BulkUpdatePartWiseCostAnalysisData
+  updateData: BulkUpdatePartWiseCostAnalysisData,
 ): Promise<{
   costAnalysis: PartWiseCostAnalysis[];
   baseData: PartWiseCostBaseData | null;
 }> {
   try {
-    const response = await apiClient.put(`/supplier-nominations/${nominationId}/part-cost-analyses/${bomItemId}`, updateData);
+    const response = await apiClient.put(
+      `/supplier-nominations/${nominationId}/part-cost-analyses/${bomItemId}`,
+      updateData,
+    );
     return response || { costAnalysis: [], baseData: null };
   } catch (error) {
     throw error;

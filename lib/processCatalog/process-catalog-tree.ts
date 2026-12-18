@@ -26,7 +26,10 @@ const mappingSchema = z.object({
 });
 
 export class ProcessCatalogValidationError extends Error {
-  constructor(message: string, public readonly issues: z.ZodIssue[]) {
+  constructor(
+    message: string,
+    public readonly issues: z.ZodIssue[],
+  ) {
     super(message);
     this.name = 'ProcessCatalogValidationError';
   }

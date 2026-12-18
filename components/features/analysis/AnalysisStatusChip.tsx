@@ -4,7 +4,11 @@ import { Badge } from '@/components/ui/badge';
 import { AlertTriangle, CheckCircle2, Loader2 } from '@/components/ui/icons';
 import { Progress } from '@/components/ui/progress';
 import { useAnalysisStatusCue } from '@/lib/analysis/analysis-cue';
-import { WAITING_FOR_ENGINE, analysisActivity, analysisProgressText } from '@/lib/analysis/analysis-status';
+import {
+  WAITING_FOR_ENGINE,
+  analysisActivity,
+  analysisProgressText,
+} from '@/lib/analysis/analysis-status';
 import { useAutoAnalysis } from '@/lib/api/hooks/useAutoAnalysis';
 import { cn } from '@/lib/utils';
 
@@ -27,10 +31,18 @@ export function AnalysisStatusChip({ itemId }: { itemId: string }) {
         aria-live="polite"
         data-testid="analysis-status"
         data-phase={phase}
-        title={failed || waiting ? (reason ?? undefined) : busy ? 'The analysis starts by itself; Apply is available when it finishes' : undefined}
+        title={
+          failed || waiting
+            ? (reason ?? undefined)
+            : busy
+              ? 'The analysis starts by itself; Apply is available when it finishes'
+              : undefined
+        }
         className={cn(
           CHIP,
-          failed ? 'border-amber-500 bg-amber-500/10 text-amber-700 dark:text-amber-400' : 'border-transparent text-muted-foreground',
+          failed
+            ? 'border-amber-500 bg-amber-500/10 text-amber-700 dark:text-amber-400'
+            : 'border-transparent text-muted-foreground',
           cued && 'ring-2 ring-amber-500 ring-offset-1 animate-pulse',
         )}
       >
@@ -38,7 +50,12 @@ export function AnalysisStatusChip({ itemId }: { itemId: string }) {
           <>
             <AlertTriangle className="h-3 w-3" aria-hidden="true" />
             Could not analyse
-            <button type="button" data-testid="analysis-retry" onClick={retry} className="font-medium underline underline-offset-2 hover:text-foreground">
+            <button
+              type="button"
+              data-testid="analysis-retry"
+              onClick={retry}
+              className="font-medium underline underline-offset-2 hover:text-foreground"
+            >
               Retry
             </button>
           </>
@@ -57,8 +74,17 @@ export function AnalysisStatusChip({ itemId }: { itemId: string }) {
         )}
       </Badge>
       {progress && (
-        <span data-testid="analysis-progress" className="flex shrink-0 items-center gap-1.5 text-[11px] tabular-nums text-muted-foreground">
-          {progress.percent !== null && <Progress value={progress.percent} aria-label="Analysis progress" className="h-1 w-16" />}
+        <span
+          data-testid="analysis-progress"
+          className="flex shrink-0 items-center gap-1.5 text-[11px] tabular-nums text-muted-foreground"
+        >
+          {progress.percent !== null && (
+            <Progress
+              value={progress.percent}
+              aria-label="Analysis progress"
+              className="h-1 w-16"
+            />
+          )}
           {analysisProgressText(progress)}
         </span>
       )}

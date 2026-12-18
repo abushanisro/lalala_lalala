@@ -63,47 +63,49 @@ export type UpdateSupplierEvaluationGroupData = {
 };
 
 export async function createSupplierEvaluationGroup(
-  data: CreateSupplierEvaluationGroupData
+  data: CreateSupplierEvaluationGroupData,
 ): Promise<SupplierEvaluationGroup> {
   const response = await apiClient.post<SupplierEvaluationGroup>(
     '/supplier-evaluation-groups',
-    data
+    data,
   );
   return response;
 }
 
-export async function getAllSupplierEvaluationGroups(): Promise<SupplierEvaluationGroupSummary[]> {
+export async function getAllSupplierEvaluationGroups(): Promise<
+  SupplierEvaluationGroupSummary[]
+> {
   const response = await apiClient.get<SupplierEvaluationGroupSummary[]>(
-    '/supplier-evaluation-groups'
+    '/supplier-evaluation-groups',
   );
   return response || [];
 }
 
 export async function getSupplierEvaluationGroupsByProject(
-  projectId: string
+  projectId: string,
 ): Promise<SupplierEvaluationGroupSummary[]> {
   const response = await apiClient.get<SupplierEvaluationGroupSummary[]>(
-    `/supplier-evaluation-groups/project/${projectId}`
+    `/supplier-evaluation-groups/project/${projectId}`,
   );
   return response || [];
 }
 
 export async function getSupplierEvaluationGroup(
-  groupId: string
+  groupId: string,
 ): Promise<SupplierEvaluationGroup> {
   const response = await apiClient.get<SupplierEvaluationGroup>(
-    `/supplier-evaluation-groups/${groupId}`
+    `/supplier-evaluation-groups/${groupId}`,
   );
   return response;
 }
 
 export async function updateSupplierEvaluationGroup(
   groupId: string,
-  data: UpdateSupplierEvaluationGroupData
+  data: UpdateSupplierEvaluationGroupData,
 ): Promise<SupplierEvaluationGroup> {
   const response = await apiClient.patch<SupplierEvaluationGroup>(
     `/supplier-evaluation-groups/${groupId}`,
-    data
+    data,
   );
   return response;
 }
@@ -114,7 +116,9 @@ export async function validateSupplierEvaluationGroupDeletion(groupId: string): 
   blockers: string[];
   impactSummary: Array<{ label: string; count: number }>;
 }> {
-  const response = await apiClient.get(`/supplier-evaluation-groups/${groupId}/deletion-check`);
+  const response = await apiClient.get(
+    `/supplier-evaluation-groups/${groupId}/deletion-check`,
+  );
   return response;
 }
 

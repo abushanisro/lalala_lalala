@@ -14,12 +14,16 @@ export class DatabaseService {
 
   constructor(private readonly configService: ConfigService) {
     this.postgrestUrl = this.configService.getOrThrow<string>('POSTGREST_URL');
-    this.minter = new DbTokenMinter(this.configService.getOrThrow<string>('DB_JWT_SECRET'));
+    this.minter = new DbTokenMinter(
+      this.configService.getOrThrow<string>('DB_JWT_SECRET'),
+    );
   }
 
   getClient(accessToken: string): DbClient {
     if (typeof accessToken !== 'string' || accessToken.trim() === '') {
-      throw new UnauthorizedException('Access token is required for a user-scoped database client');
+      throw new UnauthorizedException(
+        'Access token is required for a user-scoped database client',
+      );
     }
     return createDbClient(this.postgrestUrl, this.minter.renewing(accessToken));
   }
@@ -46,12 +50,18 @@ export class DatabaseService {
     return createDbClient(this.postgrestUrl, () => this.minter.forService());
   }
 
-  mintDbUserToken(userId: string, extra: { email?: string; sessionId?: string } = {}): string {
+  mintDbUserToken(
+    userId: string,
+    extra: { email?: string; sessionId?: string } = {},
+  ): string {
     return this.minter.forUser(userId, extra);
   }
 
   isDevAuthBypassEnabled(): boolean {
-    return process.env.NODE_ENV !== 'production' && this.configService.get<string>('ALLOW_DEV_AUTH_BYPASS') === 'true';
+    return (
+      process.env.NODE_ENV !== 'production' &&
+      this.configService.get<string>('ALLOW_DEV_AUTH_BYPASS') === 'true'
+    );
   }
 
   getAdminFallbackEmail(): string | null {
@@ -66,10 +76,9 @@ export class DatabaseService {
       );
       return null;
     }
-    const { data, error } = await this.getPrivilegedClient('dev-bypass: find ADMIN_FALLBACK_EMAIL in the directory').rpc(
-      'directory_find_by_email',
-      { p_email: adminEmail },
-    );
+    const { data, error } = await this.getPrivilegedClient(
+      'dev-bypass: find ADMIN_FALLBACK_EMAIL in the directory',
+    ).rpc('directory_find_by_email', { p_email: adminEmail });
     if (error) {
       this.logger.warn(`Failed to get admin user ID: ${error.message}`);
       return null;

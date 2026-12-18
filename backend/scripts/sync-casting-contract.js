@@ -5,7 +5,10 @@ const fs = require('fs');
 const path = require('path');
 
 const source = path.resolve(__dirname, '../../casting-worker/result.schema.json');
-const out = path.resolve(__dirname, '../src/modules/sand-casting/casting-result-schema.generated.ts');
+const out = path.resolve(
+  __dirname,
+  '../src/modules/sand-casting/casting-result-schema.generated.ts',
+);
 
 function render(file = source) {
   return [

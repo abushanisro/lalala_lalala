@@ -9,63 +9,113 @@ const PRESS = 'assembly_plastic_molding_multi_shot_molding';
 const LOADER = 'assembly_plastic_molding_pick_and_place';
 const CLASS = { 'Multi-Shot Molding': PRESS, 'Pick and Place': LOADER };
 const INDIA_GRADE_RATE = { '5 - Plastic': 2.15, '2 - Plastic': 1.57 };
-const INDIA_NAME_TO_USA = { 'Espon Flexion N2 - 780mm': 'Epson Flexion N2 - 780mm', 'Fanuc SR-6ia SCARA - 650mm': 'Fanuc SR-6ia - 650mm' };
+const INDIA_NAME_TO_USA = {
+  'Espon Flexion N2 - 780mm': 'Epson Flexion N2 - 780mm',
+  'Fanuc SR-6ia SCARA - 650mm': 'Fanuc SR-6ia - 650mm',
+};
 const USA_RENAME = {
-  'Horizontal Injection Molder | 2900kN | 2K | 1060g | 4 Station | Rotary Stack': 'Horizontal Injection Molder | 2900kN | 2K | 1860g | 4 Station | Rotary Stack',
+  'Horizontal Injection Molder | 2900kN | 2K | 1060g | 4 Station | Rotary Stack':
+    'Horizontal Injection Molder | 2900kN | 2K | 1860g | 4 Station | Rotary Stack',
 };
 const KN_PER_TONNE = 9.80665;
 
-const grades = Object.fromEntries(readCsv(join(MEMORY, 'Assembly plastic molding/wage_grade_associations.csv')).rows
-  .map((r) => [String(r['Process Name'] ?? r['﻿Process Name']).replace(/^﻿/, ''), r['Wage Grade Name']]));
-const num = (v) => { const n = Number(String(v ?? '').replace(/[$,\s]/g, '')); return Number.isFinite(n) ? n : null; };
+const grades = Object.fromEntries(
+  readCsv(join(MEMORY, 'Assembly plastic molding/wage_grade_associations.csv')).rows.map(
+    (r) => [
+      String(r['Process Name'] ?? r['﻿Process Name']).replace(/^﻿/, ''),
+      r['Wage Grade Name'],
+    ],
+  ),
+);
+const num = (v) => {
+  const n = Number(String(v ?? '').replace(/[$,\s]/g, ''));
+  return Number.isFinite(n) ? n : null;
+};
 const cents = (v) => Math.round((num(v) ?? 0) * 100) / 100;
 const q = (s) => `$str$${s}$str$`;
 const sqlNum = (v) => (v == null ? 'NULL' : String(Math.round(v * 1000) / 1000));
 
-const india = readCsv(join(MEMORY, 'Countries data/India_XML_Data_.csv')).rows
-  .filter((r) => r['Commodity'] === 'Assembly Plastic Molding')
+const india = readCsv(join(MEMORY, 'Countries data/India_XML_Data_.csv'))
+  .rows.filter((r) => r['Commodity'] === 'Assembly Plastic Molding')
   .map((r) => ({ ...r, name: INDIA_NAME_TO_USA[r['name']] ?? r['name'] }));
 
 function fromName(name) {
   const parts = name.split('|').map((s) => s.trim());
   const units = Number((parts.find((p) => /^\d+K$/.test(p)) ?? '').replace('K', ''));
   const shot = parts.find((p) => /^[\d.]+k?g$/.test(p)) ?? '';
-  const stations = Number((parts.find((p) => /Station$/.test(p)) ?? '1').replace(/\D/g, ''));
+  const stations = Number(
+    (parts.find((p) => /Station$/.test(p)) ?? '1').replace(/\D/g, ''),
+  );
   return {
     orientation: parts[0].split(' ')[0],
-    units, stations,
-    shotG: shot.endsWith('kg') ? Number(shot.replace('kg', '')) * 1000 : Number(shot.replace('g', '')),
+    units,
+    stations,
+    shotG: shot.endsWith('kg')
+      ? Number(shot.replace('kg', '')) * 1000
+      : Number(shot.replace('g', '')),
     rotatingStack: parts.includes('Rotary Stack'),
-    tableMm: (() => { const t = parts.find((p) => /^\d+mm$/.test(p)); return t ? Number(t.replace('mm', '')) : null; })(),
+    tableMm: (() => {
+      const t = parts.find((p) => /^\d+mm$/.test(p));
+      return t ? Number(t.replace('mm', '')) : null;
+    })(),
   };
 }
 
-const presses = india.filter((r) => r['Machine Type'] === 'Multi-Shot Molding').map((r) => {
-  const n = fromName(r.name);
-  const a = {
-    name: r.name,
-    units: num(r['numInjectionBarrels']), stations: num(r['numMoldStations']), rotatingStack: String(r['rotatingStackPlaten']).toUpperCase() === 'TRUE',
-    orientation: r['orientation'], indexS: num(r['toolIndexTime']), shotG: num(r['maxShotSize']), clampKn: num(r['clampForce']),
-    dryCycleS: num(r['dryCycleTime']), minMoldMm: num(r['minMoldHeight']), maxMoldMm: num(r['maxMoldHeight']),
-    tieBarH: num(r['tieBarDistanceH']), tieBarV: num(r['tieBarDistanceV']), injectionRate: num(r['maxInjectionRate']), tableMm: n.tableMm,
-  };
-  const bad = [
-    a.units !== n.units && `units ${a.units} vs ${n.units}`, a.stations !== n.stations && `stations ${a.stations} vs ${n.stations}`,
-    a.rotatingStack !== n.rotatingStack && 'rotating stack', a.orientation !== n.orientation && `orientation ${a.orientation} vs ${n.orientation}`,
-    a.shotG !== n.shotG && `shot ${a.shotG} vs ${n.shotG}`,
-  ].filter(Boolean);
-  if (bad.length) throw new Error(`${r.name}: the India columns and the name disagree (${bad.join(', ')})`);
-  return a;
-}).sort((x, y) => x.name.localeCompare(y.name));
+const presses = india
+  .filter((r) => r['Machine Type'] === 'Multi-Shot Molding')
+  .map((r) => {
+    const n = fromName(r.name);
+    const a = {
+      name: r.name,
+      units: num(r['numInjectionBarrels']),
+      stations: num(r['numMoldStations']),
+      rotatingStack: String(r['rotatingStackPlaten']).toUpperCase() === 'TRUE',
+      orientation: r['orientation'],
+      indexS: num(r['toolIndexTime']),
+      shotG: num(r['maxShotSize']),
+      clampKn: num(r['clampForce']),
+      dryCycleS: num(r['dryCycleTime']),
+      minMoldMm: num(r['minMoldHeight']),
+      maxMoldMm: num(r['maxMoldHeight']),
+      tieBarH: num(r['tieBarDistanceH']),
+      tieBarV: num(r['tieBarDistanceV']),
+      injectionRate: num(r['maxInjectionRate']),
+      tableMm: n.tableMm,
+    };
+    const bad = [
+      a.units !== n.units && `units ${a.units} vs ${n.units}`,
+      a.stations !== n.stations && `stations ${a.stations} vs ${n.stations}`,
+      a.rotatingStack !== n.rotatingStack && 'rotating stack',
+      a.orientation !== n.orientation &&
+        `orientation ${a.orientation} vs ${n.orientation}`,
+      a.shotG !== n.shotG && `shot ${a.shotG} vs ${n.shotG}`,
+    ].filter(Boolean);
+    if (bad.length)
+      throw new Error(
+        `${r.name}: the India columns and the name disagree (${bad.join(', ')})`,
+      );
+    return a;
+  })
+  .sort((x, y) => x.name.localeCompare(y.name));
 
-const twins = india.map((r) => {
-  const process = r['Machine Type'];
-  const cls = CLASS[process];
-  if (!cls) throw new Error(`no machine class for ${process}`);
-  const labour = INDIA_GRADE_RATE[grades[process]];
-  if (labour == null) throw new Error(`no India rate for wage grade ${grades[process]} (${process})`);
-  return { cls, name: r.name, labour, direct: cents(r['customWorkCenterDirectOverheadRate']), indirect: cents(r['customWorkCenterIndirectOverheadRate']), key: `${process}:${r.name}:India` };
-}).sort((a, b) => (a.cls + a.name).localeCompare(b.cls + b.name));
+const twins = india
+  .map((r) => {
+    const process = r['Machine Type'];
+    const cls = CLASS[process];
+    if (!cls) throw new Error(`no machine class for ${process}`);
+    const labour = INDIA_GRADE_RATE[grades[process]];
+    if (labour == null)
+      throw new Error(`no India rate for wage grade ${grades[process]} (${process})`);
+    return {
+      cls,
+      name: r.name,
+      labour,
+      direct: cents(r['customWorkCenterDirectOverheadRate']),
+      indirect: cents(r['customWorkCenterIndirectOverheadRate']),
+      key: `${process}:${r.name}:India`,
+    };
+  })
+  .sort((a, b) => (a.cls + a.name).localeCompare(b.cls + b.name));
 
 const count = (cls) => twins.filter((t) => t.cls === cls).length;
 
@@ -81,7 +131,9 @@ const sql = `-- ================================================================
 --
 -- 1. USA: the 2900kN rotary stack press is renamed 1060g -> 1860g (its accounting file and the India export say 1860g).
 -- 2. India: memory/Countries data/India_XML_Data_.csv, commodity "Assembly Plastic Molding": each machine on its USA twin (same class, exact
---    name; the export spells two loaders differently: ${Object.entries(INDIA_NAME_TO_USA).map(([a, b]) => `"${a}" is "${b}"`).join(', ')}),
+--    name; the export spells two loaders differently: ${Object.entries(INDIA_NAME_TO_USA)
+  .map(([a, b]) => `"${a}" is "${b}"`)
+  .join(', ')}),
 --    with the export's direct and indirect overhead (USD/hr, to cents). Labour: the India rate of the process's wage grade
 --    (wage_grade_associations.csv: Multi-Shot Molding 5 - Plastic, Pick and Place 2 - Plastic): 2 - Plastic 1.57 USD/hr (the rate India rows
 --    of that grade carry); 5 - Plastic has no India rate anywhere, so 2.15 USD/hr = India 3 - Plastic 1.65 x the USA ratio of the grades
@@ -100,9 +152,13 @@ const sql = `-- ================================================================
 -- ============================================================================
 
 -- 1. The USA typo.
-${Object.entries(USA_RENAME).map(([from, to]) => `UPDATE mhr_records SET machine_name = ${q(to)}, updated_at = now()
+${Object.entries(USA_RENAME)
+  .map(
+    ([from, to]) => `UPDATE mhr_records SET machine_name = ${q(to)}, updated_at = now()
  WHERE location = 'USA' AND machine_class = '${PRESS}' AND machine_name = ${q(from)}
-   AND NOT EXISTS (SELECT 1 FROM mhr_records x WHERE x.location = 'USA' AND x.machine_class = '${PRESS}' AND x.machine_name = ${q(to)});`).join('\n')}
+   AND NOT EXISTS (SELECT 1 FROM mhr_records x WHERE x.location = 'USA' AND x.machine_class = '${PRESS}' AND x.machine_name = ${q(to)});`,
+  )
+  .join('\n')}
 
 -- 2. The India twins.
 DO $apm_machines$
@@ -193,4 +249,6 @@ END $apm_check$;
 NOTIFY pgrst, 'reload schema';
 `;
 writeFileSync(OUT, sql);
-console.log(`wrote ${OUT} (${count(PRESS)} presses + ${count(LOADER)} loaders for India; ${presses.length} press attribute rows)`);
+console.log(
+  `wrote ${OUT} (${count(PRESS)} presses + ${count(LOADER)} loaders for India; ${presses.length} press attribute rows)`,
+);

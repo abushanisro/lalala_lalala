@@ -21,8 +21,6 @@ export class ApiResponse<T> {
   }
 }
 
-
 export function createResponse<T>(data: T, correlationId?: string): ApiResponse<T> {
   return new ApiResponse(data, correlationId);
 }
-

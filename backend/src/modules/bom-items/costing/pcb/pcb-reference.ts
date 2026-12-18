@@ -18,56 +18,147 @@ export interface SourcedValue {
 
 const PCB_REFERENCE_DOMAIN = 'pcb';
 
-export function sourcedRef(v: SourcedValue, label: string, scale = 1, scaleWhy = ''): SourceRef {
+export function sourcedRef(
+  v: SourcedValue,
+  label: string,
+  scale = 1,
+  scaleWhy = '',
+): SourceRef {
   const [minCol, maxCol] = v.columns;
-  const at = (column: string): SourceRef => ({ kind: 'lookup', domain: PCB_REFERENCE_DOMAIN, table: v.table, column, row: v.row });
+  const at = (column: string): SourceRef => ({
+    kind: 'lookup',
+    domain: PCB_REFERENCE_DOMAIN,
+    table: v.table,
+    column,
+    row: v.row,
+  });
   const urls = v.sources.map((s) => s.url).filter(Boolean);
   return calculationRef(`${label}: ${v.key}`, [
-    inputStep('Lowest', v.unit || null, v.min, `${v.table}: ${v.key}, the lowest ${minCol} of its ${v.sources.length} row(s)${urls.length ? ` (${urls.join(', ')})` : ''}`, at(minCol)),
-    inputStep('Highest', v.unit || null, v.max, `${v.table}: ${v.key}, the highest ${maxCol} of its rows`, at(maxCol)),
-    resultStep(label, v.unit || null, v.mid, '({Lowest} + {Highest}) / 2: the midpoint is quoted'),
-    ...(scale !== 1 ? [resultStep(`${label} (as taken)`, null, v.mid * scale, `the midpoint x ${scale}${scaleWhy ? ` (${scaleWhy})` : ''}`)] : []),
+    inputStep(
+      'Lowest',
+      v.unit || null,
+      v.min,
+      `${v.table}: ${v.key}, the lowest ${minCol} of its ${v.sources.length} row(s)${urls.length ? ` (${urls.join(', ')})` : ''}`,
+      at(minCol),
+    ),
+    inputStep(
+      'Highest',
+      v.unit || null,
+      v.max,
+      `${v.table}: ${v.key}, the highest ${maxCol} of its rows`,
+      at(maxCol),
+    ),
+    resultStep(
+      label,
+      v.unit || null,
+      v.mid,
+      '({Lowest} + {Highest}) / 2: the midpoint is quoted',
+    ),
+    ...(scale !== 1
+      ? [
+          resultStep(
+            `${label} (as taken)`,
+            null,
+            v.mid * scale,
+            `the midpoint x ${scale}${scaleWhy ? ` (${scaleWhy})` : ''}`,
+          ),
+        ]
+      : []),
   ]);
 }
 
 type Row = Readonly<Record<string, unknown>>;
-const num = (v: unknown): number | null => (v == null || v === '' || !Number.isFinite(Number(v)) ? null : Number(v));
+const num = (v: unknown): number | null =>
+  v == null || v === '' || !Number.isFinite(Number(v)) ? null : Number(v);
 
-function sourcedFrom(rows: readonly Row[], key: string, minCol: string, maxCol: string, table: string, rowKeys: Record<string, string | number> = {}): SourcedValue | null {
+function sourcedFrom(
+  rows: readonly Row[],
+  key: string,
+  minCol: string,
+  maxCol: string,
+  table: string,
+  rowKeys: Record<string, string | number> = {},
+): SourcedValue | null {
   const keyed = rows.filter((r) => r['item_key'] === key);
-  const lows = keyed.map((r) => num(r[minCol]) ?? num(r[maxCol])).filter((x): x is number => x != null);
-  const highs = keyed.map((r) => num(r[maxCol]) ?? num(r[minCol])).filter((x): x is number => x != null);
+  const lows = keyed
+    .map((r) => num(r[minCol]) ?? num(r[maxCol]))
+    .filter((x): x is number => x != null);
+  const highs = keyed
+    .map((r) => num(r[maxCol]) ?? num(r[minCol]))
+    .filter((x): x is number => x != null);
   if (!lows.length || !highs.length) return null;
   const min = Math.min(...lows);
   const max = Math.max(...highs);
   return {
-    key, min, max, mid: (min + max) / 2, unit: String(keyed[0]?.['unit'] ?? ''),
-    sources: keyed.map((r) => ({ url: String(r['source_url'] ?? ''), date: String(r['source_date'] ?? ''), note: String(r['source_note'] ?? '') })),
-    table, columns: [minCol, maxCol], row: { item_key: key, ...rowKeys },
+    key,
+    min,
+    max,
+    mid: (min + max) / 2,
+    unit: String(keyed[0]?.['unit'] ?? ''),
+    sources: keyed.map((r) => ({
+      url: String(r['source_url'] ?? ''),
+      date: String(r['source_date'] ?? ''),
+      note: String(r['source_note'] ?? ''),
+    })),
+    table,
+    columns: [minCol, maxCol],
+    row: { item_key: key, ...rowKeys },
   };
 }
 
-export const consumable = (ref: SandReference, key: string): SourcedValue | null => sourcedFrom(ref.table('consumables'), key, 'value_min', 'value_max', 'consumables');
-export const processTime = (ref: SandReference, key: string): SourcedValue | null => sourcedFrom(ref.table('process_times'), key, 'value_min', 'value_max', 'process_times');
+export const consumable = (ref: SandReference, key: string): SourcedValue | null =>
+  sourcedFrom(ref.table('consumables'), key, 'value_min', 'value_max', 'consumables');
+export const processTime = (ref: SandReference, key: string): SourcedValue | null =>
+  sourcedFrom(ref.table('process_times'), key, 'value_min', 'value_max', 'process_times');
 
-export function consumableForDiameter(ref: SandReference, key: string, diameterMm: number): SourcedValue | null {
-  const rows = ref.table('consumables').filter((r) => r['item_key'] === key && num(r['diameter_min_mm']) != null && num(r['diameter_max_mm']) != null
-    && diameterMm >= num(r['diameter_min_mm'])! - 1e-9 && diameterMm <= num(r['diameter_max_mm'])! + 1e-9);
+export function consumableForDiameter(
+  ref: SandReference,
+  key: string,
+  diameterMm: number,
+): SourcedValue | null {
+  const rows = ref
+    .table('consumables')
+    .filter(
+      (r) =>
+        r['item_key'] === key &&
+        num(r['diameter_min_mm']) != null &&
+        num(r['diameter_max_mm']) != null &&
+        diameterMm >= num(r['diameter_min_mm'])! - 1e-9 &&
+        diameterMm <= num(r['diameter_max_mm'])! + 1e-9,
+    );
   return sourcedFrom(rows, key, 'value_min', 'value_max', 'consumables');
 }
 
-export function fabYield(ref: SandReference, layers: number): (SourcedValue & { layersRead: number }) | null {
+export function fabYield(
+  ref: SandReference,
+  layers: number,
+): (SourcedValue & { layersRead: number }) | null {
   const rows = ref.table('yield').filter((r) => r['item_key'] === 'fab_yield_pct');
-  const counts = [...new Set(rows.map((r) => num(r['layer_count_min'])).filter((x): x is number => x != null))];
+  const counts = [
+    ...new Set(
+      rows.map((r) => num(r['layer_count_min'])).filter((x): x is number => x != null),
+    ),
+  ];
   if (!counts.length) return null;
-  const nearest = counts.sort((a, b) => Math.abs(a - layers) - Math.abs(b - layers) || a - b)[0]!;
-  const v = sourcedFrom(rows.filter((r) => num(r['layer_count_min']) === nearest), 'fab_yield_pct', 'yield_min_pct', 'yield_max_pct', 'yield', { layer_count_min: nearest });
+  const nearest = counts.sort(
+    (a, b) => Math.abs(a - layers) - Math.abs(b - layers) || a - b,
+  )[0]!;
+  const v = sourcedFrom(
+    rows.filter((r) => num(r['layer_count_min']) === nearest),
+    'fab_yield_pct',
+    'yield_min_pct',
+    'yield_max_pct',
+    'yield',
+    { layer_count_min: nearest },
+  );
   return v ? { ...v, unit: '%', layersRead: nearest } : null;
 }
 
 export function saySourced(v: SourcedValue, digits = 4): string {
   const f = (x: number) => String(Math.round(x * 10 ** digits) / 10 ** digits);
-  return v.min === v.max ? `${f(v.mid)} ${v.unit}` : `${f(v.mid)} ${v.unit} (midpoint of ${f(v.min)}-${f(v.max)}, ${v.sources.length} source${v.sources.length === 1 ? '' : 's'})`;
+  return v.min === v.max
+    ? `${f(v.mid)} ${v.unit}`
+    : `${f(v.mid)} ${v.unit} (midpoint of ${f(v.min)}-${f(v.max)}, ${v.sources.length} source${v.sources.length === 1 ? '' : 's'})`;
 }
 
 export function micronsOfPlating(text: string | null): number | null {

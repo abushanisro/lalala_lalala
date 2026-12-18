@@ -12,4 +12,3 @@ export function xlsxZipLimits(limits: XlsxLimits = RESOURCE_LIMITS.xlsx): ZipLim
     prefixLimits: [{ prefix: 'xl/media/', maxBytes: limits.maxMediaEntryBytes }],
   };
 }
-

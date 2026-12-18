@@ -2,7 +2,8 @@ import { createHash } from 'crypto';
 import * as fs from 'fs';
 import * as path from 'path';
 
-const IMPORT = /^\s*(?:import|export)\s+(?!type\b)(?:[^;]*?\sfrom\s+)?['"](\.{1,2}\/[^'"]+)['"]/gm;
+const IMPORT =
+  /^\s*(?:import|export)\s+(?!type\b)(?:[^;]*?\sfrom\s+)?['"](\.{1,2}\/[^'"]+)['"]/gm;
 
 function resolveImport(from: string, specifier: string): string | null {
   const base = path.resolve(path.dirname(from), specifier);
@@ -28,7 +29,10 @@ export function engineClosure(rootFile: string): string[] {
   return [...seen].sort();
 }
 
-export interface EngineBuild { codeHash: string; files: number }
+export interface EngineBuild {
+  codeHash: string;
+  files: number;
+}
 
 export function computeEngineBuild(rootFile: string, repoRoot: string): EngineBuild {
   const files = engineClosure(rootFile);

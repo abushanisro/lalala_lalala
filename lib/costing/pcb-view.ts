@@ -4,9 +4,20 @@ export type PcbSummary = NonNullable<CostSummaryDto['pcb']>;
 export type PcbFact = PcbSummary['board']['layers'];
 
 export const PCB_SCENARIO_KEYS = {
-  route: 'pcbRoute', layers: 'pcbLayers', thickness: 'pcbThicknessMm', outerOz: 'pcbOuterCopperOz', innerOz: 'pcbInnerCopperOz', finish: 'pcbFinish',
-  maskSides: 'pcbSolderMaskSides', legendSides: 'pcbLegendSides', testPoints: 'pcbTestPoints', stackup: 'pcbStackupPreference', viaPlugging: 'pcbViaPlugging',
-  assembly: 'pcbAssembly', thtSolder: 'pcbThtSolder', assemblyTest: 'pcbAssemblyTest',
+  route: 'pcbRoute',
+  layers: 'pcbLayers',
+  thickness: 'pcbThicknessMm',
+  outerOz: 'pcbOuterCopperOz',
+  innerOz: 'pcbInnerCopperOz',
+  finish: 'pcbFinish',
+  maskSides: 'pcbSolderMaskSides',
+  legendSides: 'pcbLegendSides',
+  testPoints: 'pcbTestPoints',
+  stackup: 'pcbStackupPreference',
+  viaPlugging: 'pcbViaPlugging',
+  assembly: 'pcbAssembly',
+  thtSolder: 'pcbThtSolder',
+  assemblyTest: 'pcbAssemblyTest',
 } as const;
 
 export type PcbAssemblyView = NonNullable<PcbSummary['assembly']>;
@@ -27,13 +38,19 @@ export const PCB_ASSEMBLY_TEST_OPTIONS = [
   { key: 'flying_probe', label: 'Flying probe' },
 ] as const;
 
-export function choiceOf(overrides: Record<string, unknown> | null | undefined, key: string, options: readonly { key: string }[]): string {
+export function choiceOf(
+  overrides: Record<string, unknown> | null | undefined,
+  key: string,
+  options: readonly { key: string }[],
+): string {
   const v = overrides?.[key];
   return typeof v === 'string' && options.some((o) => o.key === v) ? v : '';
 }
 
 export function processesIncluded(a: PcbAssemblyView | null | undefined): string[] {
-  return (a?.processes ?? []).map((p) => `${p.group}: ${p.steps.join(', ')}${p.basis === 'user' ? ' (set)' : ''}`);
+  return (a?.processes ?? []).map(
+    (p) => `${p.group}: ${p.steps.join(', ')}${p.basis === 'user' ? ' (set)' : ''}`,
+  );
 }
 
 export const PCB_ROUTE_OPTIONS = [
@@ -51,23 +68,36 @@ export const PCB_FINISH_OPTIONS = [
 
 export const PCB_COPPER_OZ = [0.5, 1, 1.5, 2] as const;
 
-export function isPcbItem(item: Pick<BOMItem, 'scenarioOverrides'> | null | undefined): boolean {
-  return (item?.scenarioOverrides as Record<string, unknown> | null | undefined)?.processGroup === 'PCB';
+export function isPcbItem(
+  item: Pick<BOMItem, 'scenarioOverrides'> | null | undefined,
+): boolean {
+  return (
+    (item?.scenarioOverrides as Record<string, unknown> | null | undefined)
+      ?.processGroup === 'PCB'
+  );
 }
 
-export function pcbRouteOf(overrides: Record<string, unknown> | null | undefined): string | null {
+export function pcbRouteOf(
+  overrides: Record<string, unknown> | null | undefined,
+): string | null {
   const v = overrides?.[PCB_SCENARIO_KEYS.route];
   return typeof v === 'string' && PCB_ROUTE_OPTIONS.some((o) => o.key === v) ? v : null;
 }
 
 export function basisLabel(basis: PcbFact['basis']): string {
   return {
-    board_files: 'measured from the board files', cad_model: 'measured from the 3D model', cost_guide: 'set in the Cost Guide',
-    reference_default: 'reference default', derived: 'derived',
+    board_files: 'measured from the board files',
+    cad_model: 'measured from the 3D model',
+    cost_guide: 'set in the Cost Guide',
+    reference_default: 'reference default',
+    derived: 'derived',
   }[basis];
 }
 
-export function numberOf(overrides: Record<string, unknown> | null | undefined, key: string): number | null {
+export function numberOf(
+  overrides: Record<string, unknown> | null | undefined,
+  key: string,
+): number | null {
   const raw = overrides?.[key];
   const v = Number(raw);
   return raw != null && raw !== '' && Number.isFinite(v) ? v : null;

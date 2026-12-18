@@ -1,4 +1,5 @@
-export type MoldingProcess = 'injection_or_foam' | 'reaction_injection' | 'compression' | 'vacuum_casting';
+export type MoldingProcess =
+  'injection_or_foam' | 'reaction_injection' | 'compression' | 'vacuum_casting';
 
 export interface ProcessCompatibility {
   injection_or_foam: boolean | null;
@@ -23,8 +24,15 @@ const PROCESS_LABEL: Record<MoldingProcess, string> = {
   vacuum_casting: 'vacuum casting',
 };
 
-export function parseProcessCompatibility(rows: ReadonlyArray<{ property_key: string; value_text: string | null }>): ProcessCompatibility {
-  const out: ProcessCompatibility = { injection_or_foam: null, reaction_injection: null, compression: null, vacuum_casting: null };
+export function parseProcessCompatibility(
+  rows: ReadonlyArray<{ property_key: string; value_text: string | null }>,
+): ProcessCompatibility {
+  const out: ProcessCompatibility = {
+    injection_or_foam: null,
+    reaction_injection: null,
+    compression: null,
+    vacuum_casting: null,
+  };
   for (const r of rows) {
     const process = KEY_TO_PROCESS[r.property_key];
     const text = (r.value_text ?? '').trim().toLowerCase();
@@ -33,10 +41,15 @@ export function parseProcessCompatibility(rows: ReadonlyArray<{ property_key: st
   return out;
 }
 
-export function processCompatibilityGap(compat: ProcessCompatibility, process: MoldingProcess, grade: string | null): string | null {
+export function processCompatibilityGap(
+  compat: ProcessCompatibility,
+  process: MoldingProcess,
+  grade: string | null,
+): string | null {
   const label = grade ? `"${grade}"` : 'This material';
   const flag = compat[process];
   if (flag === true) return null;
-  if (flag === false) return `${label} is not a ${PROCESS_LABEL[process]} material (its process-compatibility data excludes it). Not offered as a route.`;
+  if (flag === false)
+    return `${label} is not a ${PROCESS_LABEL[process]} material (its process-compatibility data excludes it). Not offered as a route.`;
   return `No process-compatibility data is on file for ${label}, so ${PROCESS_LABEL[process]} is not assessed. Not offered as a route.`;
 }

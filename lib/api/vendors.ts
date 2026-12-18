@@ -86,7 +86,18 @@ export type VendorContact = {
   updatedAt?: string;
 };
 
-export type CreateVendorData = Partial<Omit<Vendor, 'id' | 'userId' | 'createdAt' | 'updatedAt' | 'equipmentCount' | 'serviceCount' | 'primaryContacts'>>;
+export type CreateVendorData = Partial<
+  Omit<
+    Vendor,
+    | 'id'
+    | 'userId'
+    | 'createdAt'
+    | 'updatedAt'
+    | 'equipmentCount'
+    | 'serviceCount'
+    | 'primaryContacts'
+  >
+>;
 export type UpdateVendorData = Partial<CreateVendorData>;
 
 export type VendorQuery = {
@@ -116,7 +127,6 @@ export type VendorsResponse = {
   limit: number;
 };
 
-
 export type CsvImportResult = {
   message: string;
   created: number;
@@ -140,9 +150,11 @@ export const vendorsApi = {
     if (query?.city) params.append('city', query.city);
     if (query?.state) params.append('state', query.state);
     if (query?.country) params.append('country', query.country);
-    if (query?.process) query.process.forEach(p => params.append('process', p));
-    if (query?.industries) query.industries.forEach(i => params.append('industries', i));
-    if (query?.certifications) query.certifications.forEach(c => params.append('certifications', c));
+    if (query?.process) query.process.forEach((p) => params.append('process', p));
+    if (query?.industries)
+      query.industries.forEach((i) => params.append('industries', i));
+    if (query?.certifications)
+      query.certifications.forEach((c) => params.append('certifications', c));
     if (query?.equipmentType) params.append('equipmentType', query.equipmentType);
     if (query?.minTonnage) params.append('minTonnage', query.minTonnage.toString());
     if (query?.maxTonnage) params.append('maxTonnage', query.maxTonnage.toString());
@@ -181,7 +193,9 @@ export const vendorsApi = {
   uploadCsv: async (file: File): Promise<CsvImportResult> => {
     const formData = new FormData();
     formData.append('file', file);
-    return apiClient.uploadFiles<CsvImportResult>('/vendors/imports', formData, { timeout: 300000 });
+    return apiClient.uploadFiles<CsvImportResult>('/vendors/imports', formData, {
+      timeout: 300000,
+    });
   },
 
   getEquipment: async (vendorId: string): Promise<VendorEquipment[]> => {
@@ -192,7 +206,10 @@ export const vendorsApi = {
     return apiClient.post<VendorEquipment>('/vendors/equipment', data);
   },
 
-  updateEquipment: async (id: string, data: Partial<VendorEquipment>): Promise<VendorEquipment> => {
+  updateEquipment: async (
+    id: string,
+    data: Partial<VendorEquipment>,
+  ): Promise<VendorEquipment> => {
     return apiClient.put<VendorEquipment>(`/vendors/equipment/${id}`, data);
   },
 

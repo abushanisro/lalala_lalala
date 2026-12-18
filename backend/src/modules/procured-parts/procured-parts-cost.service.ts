@@ -1,4 +1,8 @@
-import { Injectable, NotFoundException, InternalServerErrorException } from '@nestjs/common';
+import {
+  Injectable,
+  NotFoundException,
+  InternalServerErrorException,
+} from '@nestjs/common';
 import { Logger } from '../../common/logger/logger.service';
 import { DatabaseService } from '../../common/database/database.service';
 import { declareCostRecordCurrency } from '../bom-items/costing/shared/core/persisted-currency-contract';
@@ -48,7 +52,7 @@ export class ProcuredPartsCostService {
 
       if (query.search) {
         queryBuilder = queryBuilder.or(
-          orIlikeContains(['part_name', 'part_number'], query.search)
+          orIlikeContains(['part_name', 'part_number'], query.search),
         );
       }
 
@@ -169,18 +173,24 @@ export class ProcuredPartsCostService {
     if (dto.supplierId !== undefined) updateData.supplier_id = dto.supplierId;
     if (dto.unitCost !== undefined) updateData.unit_cost = dto.unitCost;
     if (dto.quantity !== undefined) updateData.quantity = dto.quantity;
-    if (dto.scrapPercentage !== undefined) updateData.scrap_percentage = dto.scrapPercentage;
-    if (dto.defectRatePercentage !== undefined) updateData.defect_rate_percentage = dto.defectRatePercentage;
-    if (dto.overheadPercentage !== undefined) updateData.overhead_percentage = dto.overheadPercentage;
+    if (dto.scrapPercentage !== undefined)
+      updateData.scrap_percentage = dto.scrapPercentage;
+    if (dto.defectRatePercentage !== undefined)
+      updateData.defect_rate_percentage = dto.defectRatePercentage;
+    if (dto.overheadPercentage !== undefined)
+      updateData.overhead_percentage = dto.overheadPercentage;
     if (dto.freightCost !== undefined) updateData.freight_cost = dto.freightCost;
     if (dto.dutyCost !== undefined) updateData.duty_cost = dto.dutyCost;
     if (dto.moq !== undefined) updateData.moq = dto.moq;
     if (dto.leadTimeDays !== undefined) updateData.lead_time_days = dto.leadTimeDays;
     if (dto.currency !== undefined) {
-      Object.assign(updateData, declareCostRecordCurrency({
-        declaredCurrency: dto.currency,
-        storedCurrencyFallback: dto.currency,
-      }));
+      Object.assign(
+        updateData,
+        declareCostRecordCurrency({
+          declaredCurrency: dto.currency,
+          storedCurrencyFallback: dto.currency,
+        }),
+      );
     }
     if (dto.costBreakdown !== undefined) updateData.cost_breakdown = dto.costBreakdown;
     if (dto.notes !== undefined) updateData.notes = dto.notes;
@@ -202,7 +212,11 @@ export class ProcuredPartsCostService {
     return data;
   }
 
-  async delete(id: string, userId: string, accessToken?: string): Promise<{ message: string }> {
+  async delete(
+    id: string,
+    userId: string,
+    accessToken?: string,
+  ): Promise<{ message: string }> {
     this.logger.log(`Deleting procured part cost: ${id}`, 'ProcuredPartsCostService');
 
     await this.findOne(id, userId, accessToken);

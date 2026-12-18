@@ -1,4 +1,8 @@
-import { computeRouterCost, type RouterInput, RouterEngine } from '../../../../../../modules/bom-items/costing/sheet-metal/process/router-engine';
+import {
+  computeRouterCost,
+  type RouterInput,
+  RouterEngine,
+} from '../../../../../../modules/bom-items/costing/sheet-metal/process/router-engine';
 import { findRouteDataGaps } from '../../../../../../modules/bom-items/costing/shared/core/engine-kernel';
 
 function baseInput(overrides: Partial<RouterInput> = {}): RouterInput {
@@ -22,16 +26,22 @@ describe('computeRouterCost — real material-family cutting speed', () => {
 
   it('warns (does not fabricate) that plunge/pierce time is unmodeled when pierceCount > 0', () => {
     const result = computeRouterCost(baseInput({ pierceCount: 3 }));
-    expect(result.warnings.some((w) => w.includes('plunge/pierce time is not modeled'))).toBe(true);
+    expect(
+      result.warnings.some((w) => w.includes('plunge/pierce time is not modeled')),
+    ).toBe(true);
   });
 
   it('does not warn about plunge/pierce time when there are no pierces', () => {
     const result = computeRouterCost(baseInput({ pierceCount: 0 }));
-    expect(result.warnings.some((w) => w.includes('plunge/pierce time is not modeled'))).toBe(false);
+    expect(
+      result.warnings.some((w) => w.includes('plunge/pierce time is not modeled')),
+    ).toBe(false);
   });
 
   it('raises a data gap (no guess, no $0 line passed off as costed) when no linear feed was resolved', () => {
-    const result = computeRouterCost(baseInput({ cuttingSpeedMmPerMin: undefined, cutLengthMm: 5018 }));
+    const result = computeRouterCost(
+      baseInput({ cuttingSpeedMmPerMin: undefined, cutLengthMm: 5018 }),
+    );
     const line = result.processLines[0]!;
     const gap = line.physicsGap as { reason?: string } | undefined;
 
@@ -39,11 +49,15 @@ describe('computeRouterCost — real material-family cutting speed', () => {
     expect(line.physicsGap?.gapType).toBe('unsupported_operation');
     expect(gap?.reason).toContain('5018 mm');
     expect(findRouteDataGaps(result.processLines)).toHaveLength(1);
-    expect(result.warnings.some((w) => w.includes('no linear feed rate on file'))).toBe(true);
+    expect(result.warnings.some((w) => w.includes('no linear feed rate on file'))).toBe(
+      true,
+    );
   });
 
   it('raises no gap when a linear feed was resolved and nothing plunges', () => {
-    expect(computeRouterCost(baseInput({ pierceCount: 0 })).processLines[0]!.physicsGap).toBeUndefined();
+    expect(
+      computeRouterCost(baseInput({ pierceCount: 0 })).processLines[0]!.physicsGap,
+    ).toBeUndefined();
   });
 
   it('raises a data gap for plunges even when the feed is on file', () => {
@@ -75,14 +89,22 @@ describe('computeRouterCost — direct labour cost', () => {
   it('charges labour cost for both setup and run time when a differentiated labour rate is resolved', () => {
     const input = baseInput({
       cuttingSpeedMmPerMin: 500,
-      routerRate: { rate: 40, source: 'mhr_database', machineClass: 'router_2axis', machineName: 'Test Router', commodityCode: null, labourRate: 36.3 },
+      routerRate: {
+        rate: 40,
+        source: 'mhr_database',
+        machineClass: 'router_2axis',
+        machineName: 'Test Router',
+        commodityCode: null,
+        labourRate: 36.3,
+      },
       setupMin: 30,
     });
     const result = computeRouterCost(input);
     const line = result.processLines[0]!;
 
     const dlrMin = 36.3 / 60;
-    const expectedSetupCost = (30 / 60) * 40 / input.batchSize + dlrMin * 30 / input.batchSize;
+    const expectedSetupCost =
+      ((30 / 60) * 40) / input.batchSize + (dlrMin * 30) / input.batchSize;
 
     expect(line.setupCost).toBeCloseTo(expectedSetupCost, 2);
     const machineOnlyRunCost = (result.cuttingMin / 60) * 40;
@@ -92,7 +114,14 @@ describe('computeRouterCost — direct labour cost', () => {
 
   it('charges $0 labour (not a guess) when no differentiated rate was resolved', () => {
     const input = baseInput({
-      routerRate: { rate: 40, source: 'mhr_database', machineClass: 'router_2axis', machineName: 'Test Router', commodityCode: null, labourRate: null },
+      routerRate: {
+        rate: 40,
+        source: 'mhr_database',
+        machineClass: 'router_2axis',
+        machineName: 'Test Router',
+        commodityCode: null,
+        labourRate: null,
+      },
     });
     const result = computeRouterCost(input);
     const line = result.processLines[0]!;
@@ -123,7 +152,14 @@ describe('RouterEngine — ManufacturingProcessEngine wrapper', () => {
       holeCount: 1,
       batchSize: 5,
       grade: 'AL6061',
-      rate: { rate: 40, source: 'mhr_database', machineClass: 'router_2axis', machineName: 'Test Router', commodityCode: null, labourRate: null },
+      rate: {
+        rate: 40,
+        source: 'mhr_database',
+        machineClass: 'router_2axis',
+        machineName: 'Test Router',
+        commodityCode: null,
+        labourRate: null,
+      },
       routerParams: { cuttingSpeedMmPerMin: 350.52 * 1000, dataFound: true },
     });
 
@@ -140,12 +176,21 @@ describe('RouterEngine — ManufacturingProcessEngine wrapper', () => {
       holeCount: 0,
       batchSize: 5,
       grade: 'SS304',
-      rate: { rate: 40, source: 'mhr_database', machineClass: 'router_2axis', machineName: 'Test Router', commodityCode: null, labourRate: null },
+      rate: {
+        rate: 40,
+        source: 'mhr_database',
+        machineClass: 'router_2axis',
+        machineName: 'Test Router',
+        commodityCode: null,
+        labourRate: null,
+      },
       routerParams: { cuttingSpeedMmPerMin: 0, dataFound: false },
     });
 
     expect(result.cuttingMin).toBe(0);
-    expect(result.warnings.some((w) => w.includes('no linear feed rate on file'))).toBe(true);
+    expect(result.warnings.some((w) => w.includes('no linear feed rate on file'))).toBe(
+      true,
+    );
     expect(result.processLines[0]!.physicsGap?.gapType).toBe('unsupported_operation');
   });
 });

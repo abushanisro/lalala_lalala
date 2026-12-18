@@ -1,4 +1,12 @@
-import { Body, Controller, Get, HttpCode, Post, Req, UnauthorizedException } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  Post,
+  Req,
+  UnauthorizedException,
+} from '@nestjs/common';
 import { IsString } from 'class-validator';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 
@@ -17,7 +25,11 @@ export class SessionStartDto {
   idToken!: string;
 }
 
-interface User { id: string; email: string; [key: string]: unknown }
+interface User {
+  id: string;
+  email: string;
+  [key: string]: unknown;
+}
 
 export interface Me {
   id: string;
@@ -40,17 +52,31 @@ export class AuthController {
   @Public()
   @Post('sign-ins')
   @HttpCode(204)
-  @ApiOperation({ summary: 'A new sign-in: restarts the inactivity clock of its Auth0 session (proven by the sign-in\'s ID token).' })
-  async startSession(@Req() req: { headers: Record<string, unknown> }, @Body() body: SessionStartDto): Promise<void> {
+  @ApiOperation({
+    summary:
+      "A new sign-in: restarts the inactivity clock of its Auth0 session (proven by the sign-in's ID token).",
+  })
+  async startSession(
+    @Req() req: { headers: Record<string, unknown> },
+    @Body() body: SessionStartDto,
+  ): Promise<void> {
     const header = req.headers['authorization'];
-    const token = typeof header === 'string' && header.startsWith('Bearer ') ? header.slice(7) : null;
+    const token =
+      typeof header === 'string' && header.startsWith('Bearer ') ? header.slice(7) : null;
     if (!token) throw new UnauthorizedException('Authentication required');
     const signIn = await this.identity.verifyNewSignIn(token, body.idToken);
-    if (idleTimeoutEnabled()) await this.sessionActivity.restart(signIn.sessionId, signIn.user.id, signIn.authTimeMs);
+    if (idleTimeoutEnabled())
+      await this.sessionActivity.restart(
+        signIn.sessionId,
+        signIn.user.id,
+        signIn.authTimeMs,
+      );
   }
 
   @Get('me')
-  @ApiOperation({ summary: 'The signed-in, authorised user, with their organization role' })
+  @ApiOperation({
+    summary: 'The signed-in, authorised user, with their organization role',
+  })
   async me(@CurrentUser() user: User, @AccessToken() token: string): Promise<Me> {
     const [organizationRole, platformAdmin] = await Promise.all([
       this.access.organizationRole(user.id, token),

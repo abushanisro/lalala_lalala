@@ -19,7 +19,8 @@ describe('computePressStrokeCost — Shearing (real shear_speed-derived cycle ti
   it('computes cycle time as SHEARING_CUTS_PER_BLANK real strokes, no fabricated single-cut assumption', () => {
     const result = computePressStrokeCost('Shearing', 'shear', {
       numberOfStrokes: SHEARING_CUTS_PER_BLANK,
-      batchSize: 100, yieldPct: 0.98,
+      batchSize: 100,
+      yieldPct: 0.98,
       pressRate: realShearRate(),
       setupMin: 22.8,
     });
@@ -34,12 +35,17 @@ describe('computePressStrokeCost — Shearing (real shear_speed-derived cycle ti
     const result = computePressStrokeCost('Shearing', 'shear', {
       numberOfStrokes: SHEARING_CUTS_PER_BLANK,
       batchSize: 100,
-      pressRate: realShearRate({ pressCycleTimeS: null, machineName: 'Unclassified Shear' }),
+      pressRate: realShearRate({
+        pressCycleTimeS: null,
+        machineName: 'Unclassified Shear',
+      }),
       setupMin: 22.8,
     });
 
     expect(result.cuttingMin).toBe(0);
-    expect(result.warnings.some((w) => w.includes('no real press_cycle_time_s on file'))).toBe(true);
+    expect(
+      result.warnings.some((w) => w.includes('no real press_cycle_time_s on file')),
+    ).toBe(true);
     expect(result.warnings.some((w) => w.includes('Unclassified Shear'))).toBe(true);
   });
 

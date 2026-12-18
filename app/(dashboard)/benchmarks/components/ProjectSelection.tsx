@@ -1,15 +1,15 @@
-"use client";
+'use client';
 
-import { PageHeader } from "@/components/layout/PageHeader";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { PageHeader } from '@/components/layout/PageHeader';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
 import { GitCompare, Search, FolderOpen } from '@/components/ui/icons';
-import { Input } from "@/components/ui/input";
+import { Input } from '@/components/ui/input';
 import { Mark } from '@/components/ui/status-mark';
 
-import { formatPrice, formatDate } from "../utils";
+import { formatPrice, formatDate } from '../utils';
 
-import type { SelectedProject } from "../types";
+import type { SelectedProject } from '../types';
 
 interface Props {
   projects: any[]; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -35,7 +35,7 @@ export function ProjectSelection({
   onCompareProjects,
 }: Props) {
   const filtered = projects.filter((p) =>
-    p.name.toLowerCase().includes(searchProject.toLowerCase())
+    p.name.toLowerCase().includes(searchProject.toLowerCase()),
   );
 
   return (
@@ -51,24 +51,24 @@ export function ProjectSelection({
             <FolderOpen className="h-7 w-7 text-primary" />
           </div>
           <h1 className="text-2xl font-bold mb-2">
-            {multiProjectMode ? "Select Projects to Compare" : "Select Project"}
+            {multiProjectMode ? 'Select Projects to Compare' : 'Select Project'}
           </h1>
           <p className="text-muted-foreground text-sm max-w-md mx-auto">
             {multiProjectMode
-              ? "Choose multiple projects to compare BOMs across different projects."
-              : "Choose a project to analyze its BOMs and identify cost drivers and VAVE opportunities."}
+              ? 'Choose multiple projects to compare BOMs across different projects.'
+              : 'Choose a project to analyze its BOMs and identify cost drivers and VAVE opportunities.'}
           </p>
 
           <div className="flex items-center justify-center gap-4 mt-4">
             <Button
-              variant={!multiProjectMode ? "default" : "outline"}
+              variant={!multiProjectMode ? 'default' : 'outline'}
               size="sm"
               onClick={() => onSetMultiMode(false)}
             >
               Single Project
             </Button>
             <Button
-              variant={multiProjectMode ? "default" : "outline"}
+              variant={multiProjectMode ? 'default' : 'outline'}
               size="sm"
               onClick={() => onSetMultiMode(true)}
             >
@@ -125,7 +125,7 @@ export function ProjectSelection({
                   <button
                     key={project.id}
                     className={`w-full text-left rounded-lg border px-4 py-3 text-sm transition-all hover:bg-muted/50 relative ${
-                      isSelected ? "bg-primary/10 border-primary" : ""
+                      isSelected ? 'bg-primary/10 border-primary' : ''
                     }`}
                     onClick={() =>
                       multiProjectMode ? onMultiToggle(project) : onProjectSelect(project)
@@ -141,9 +141,11 @@ export function ProjectSelection({
                     <p className="font-semibold">{project.name}</p>
                     <p className="text-xs text-muted-foreground mt-0.5">
                       {formatPrice(
-                        project.targetPrice ?? project.shouldCost ?? project.targetBomCost
-                      )}{" "}
-                      · {project.status} · Updated{" "}
+                        project.targetPrice ??
+                          project.shouldCost ??
+                          project.targetBomCost,
+                      )}{' '}
+                      · {project.status} · Updated{' '}
                       {formatDate(project.updatedAt ?? new Date().toISOString())}
                     </p>
                   </button>

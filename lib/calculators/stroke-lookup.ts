@@ -3,7 +3,10 @@ import { columnValue } from './lookup-row-match';
 export interface StrokeLookupResponse {
   value: number | null;
   row?: unknown;
-  resolution?: { policy?: string; nearestRows?: { columns: Record<string, string | number> }[] };
+  resolution?: {
+    policy?: string;
+    nearestRows?: { columns: Record<string, string | number> }[];
+  };
   fromMachineSpec?: boolean;
 }
 
@@ -13,17 +16,25 @@ export interface StrokeLookupOutcome {
   provenance: string;
 }
 
-const cell = (v: unknown): string => (typeof v === 'string' || typeof v === 'number' ? String(v) : '?');
+const cell = (v: unknown): string =>
+  typeof v === 'string' || typeof v === 'number' ? String(v) : '?';
 
 function rowColumns(row: unknown): Record<string, unknown> | null {
   if (!row || typeof row !== 'object') return null;
   const cols = (row as { columns?: unknown }).columns;
-  return cols && typeof cols === 'object' ? (cols as Record<string, unknown>) : (row as Record<string, unknown>);
+  return cols && typeof cols === 'object'
+    ? (cols as Record<string, unknown>)
+    : (row as Record<string, unknown>);
 }
 
 export function describeStrokeLookup(
   lookup: StrokeLookupResponse | null | undefined,
-  ctx: { thicknessMm: number; tonnage: number; complexity: 'simple' | 'complex'; machineName?: string | null },
+  ctx: {
+    thicknessMm: number;
+    tonnage: number;
+    complexity: 'simple' | 'complex';
+    machineName?: string | null;
+  },
 ): StrokeLookupOutcome | null {
   if (!lookup || typeof lookup.value !== 'number') return null;
   if (lookup.fromMachineSpec) {
@@ -49,7 +60,13 @@ export function describeStrokeLookup(
   };
 }
 
-export function strokeComplexity(calculatorComplexity: unknown, partComplexity: unknown): 'simple' | 'complex' {
+export function strokeComplexity(
+  calculatorComplexity: unknown,
+  partComplexity: unknown,
+): 'simple' | 'complex' {
   const pick = (v: unknown) => (typeof v === 'string' && v !== '' ? v : null);
-  return (pick(calculatorComplexity) ?? pick(partComplexity) ?? '').toLowerCase() === 'complex' ? 'complex' : 'simple';
+  return (pick(calculatorComplexity) ?? pick(partComplexity) ?? '').toLowerCase() ===
+    'complex'
+    ? 'complex'
+    : 'simple';
 }

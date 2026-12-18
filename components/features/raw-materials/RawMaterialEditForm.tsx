@@ -4,7 +4,13 @@ import { useState } from 'react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
 import {
   useRawMaterialEditor,
   useRawMaterialFilterOptions,
@@ -15,7 +21,9 @@ import {
 
 function labelOf(key: string): string {
   const words = key.split('_').filter(Boolean);
-  return words.map((w, i) => (i === 0 ? w.charAt(0).toUpperCase() + w.slice(1) : w)).join(' ');
+  return words
+    .map((w, i) => (i === 0 ? w.charAt(0).toUpperCase() + w.slice(1) : w))
+    .join(' ');
 }
 
 const STOCK_LOCATION = 'USA';
@@ -41,14 +49,27 @@ const coreFrom = (m: RawMaterialEditorData['material']): CoreDraft => ({
 
 const blankToNull = (v: string) => (v.trim() === '' ? null : v.trim());
 
-export function RawMaterialEditForm({ materialId, onClose }: { materialId: string; onClose: () => void }) {
+export function RawMaterialEditForm({
+  materialId,
+  onClose,
+}: {
+  materialId: string;
+  onClose: () => void;
+}) {
   const { data, isLoading, error } = useRawMaterialEditor(materialId);
   if (isLoading) return <p className="text-sm text-muted-foreground">Loading…</p>;
-  if (error || !data) return <p className="text-sm text-red-500">Could not load this material.</p>;
+  if (error || !data)
+    return <p className="text-sm text-red-500">Could not load this material.</p>;
   return <EditBody key={materialId} editor={data} onClose={onClose} />;
 }
 
-function EditBody({ editor, onClose }: { editor: RawMaterialEditorData; onClose: () => void }) {
+function EditBody({
+  editor,
+  onClose,
+}: {
+  editor: RawMaterialEditorData;
+  onClose: () => void;
+}) {
   const materialId = editor.material.id;
   const save = useSaveRawMaterialEditor(materialId);
   const { data: options } = useRawMaterialFilterOptions();
@@ -59,18 +80,27 @@ function EditBody({ editor, onClose }: { editor: RawMaterialEditorData; onClose:
   const [stockDrafts, setStockDrafts] = useState<Record<string, string>>({});
 
   const initialStock = new Map(
-    editor.stockPrices.filter((p) => p.location === STOCK_LOCATION).map((p) => [p.stockForm, String(p.pricePerKg)]),
+    editor.stockPrices
+      .filter((p) => p.location === STOCK_LOCATION)
+      .map((p) => [p.stockForm, String(p.pricePerKg)]),
   );
-  const currentText = (p: RawMaterialEditorData['properties'][number]) => (p.valueNum ?? p.valueText ?? '').toString();
+  const currentText = (p: RawMaterialEditorData['properties'][number]) =>
+    (p.valueNum ?? p.valueText ?? '').toString();
 
-  const coreChanged = (Object.keys(core) as Array<keyof CoreDraft>).some((k) => core[k] !== initialCore[k]);
+  const coreChanged = (Object.keys(core) as Array<keyof CoreDraft>).some(
+    (k) => core[k] !== initialCore[k],
+  );
   const propChanges = editor.properties.flatMap((p) => {
     const raw = propDrafts[p.propertyKey];
-    return raw === undefined || raw.trim() === currentText(p) ? [] : [{ p, raw: raw.trim() }];
+    return raw === undefined || raw.trim() === currentText(p)
+      ? []
+      : [{ p, raw: raw.trim() }];
   });
   const stockChanges = editor.stockForms.flatMap((form) => {
     const raw = stockDrafts[form]?.trim();
-    return raw === undefined || raw === '' || raw === (initialStock.get(form) ?? '') ? [] : [{ form, raw }];
+    return raw === undefined || raw === '' || raw === (initialStock.get(form) ?? '')
+      ? []
+      : [{ form, raw }];
   });
   const changeCount = (coreChanged ? 1 : 0) + propChanges.length + stockChanges.length;
 
@@ -136,21 +166,32 @@ function EditBody({ editor, onClose }: { editor: RawMaterialEditorData; onClose:
     );
   };
 
-  const setCoreField = (k: keyof CoreDraft) => (v: string) => setCore((c) => ({ ...c, [k]: v }));
+  const setCoreField = (k: keyof CoreDraft) => (v: string) =>
+    setCore((c) => ({ ...c, [k]: v }));
 
-  const dropdown = (label: string, k: 'materialGroup' | 'materialType', list: string[] | undefined, optional: boolean) => {
+  const dropdown = (
+    label: string,
+    k: 'materialGroup' | 'materialType',
+    list: string[] | undefined,
+    optional: boolean,
+  ) => {
     const choices = withCurrent(list, core[k]);
     return (
       <div className="space-y-2">
         <label className="text-sm font-medium">{label}</label>
-        <Select value={core[k] || (optional ? NONE : '')} onValueChange={(v) => setCoreField(k)(v === NONE ? '' : v)}>
+        <Select
+          value={core[k] || (optional ? NONE : '')}
+          onValueChange={(v) => setCoreField(k)(v === NONE ? '' : v)}
+        >
           <SelectTrigger>
             <SelectValue placeholder={`Select ${label.toLowerCase()}`} />
           </SelectTrigger>
           <SelectContent>
             {optional && <SelectItem value={NONE}>None</SelectItem>}
             {choices.map((c) => (
-              <SelectItem key={c} value={c}>{c}</SelectItem>
+              <SelectItem key={c} value={c}>
+                {c}
+              </SelectItem>
             ))}
           </SelectContent>
         </Select>
@@ -170,16 +211,25 @@ function EditBody({ editor, onClose }: { editor: RawMaterialEditorData; onClose:
           </div>
           <div className="space-y-2">
             <label className="text-sm font-medium">Source name *</label>
-            <Input value={core.material} onChange={(e) => setCoreField('material')(e.target.value)} />
+            <Input
+              value={core.material}
+              onChange={(e) => setCoreField('material')(e.target.value)}
+            />
           </div>
           <div className="space-y-2">
             <label className="text-sm font-medium">Grade</label>
-            <Input value={core.grade} onChange={(e) => setCoreField('grade')(e.target.value)} />
+            <Input
+              value={core.grade}
+              onChange={(e) => setCoreField('grade')(e.target.value)}
+            />
           </div>
           {dropdown('Material type', 'materialType', options?.materialTypes, true)}
           <div className="space-y-2 md:col-span-2">
             <label className="text-sm font-medium">Description</label>
-            <Input value={core.materialDescription} onChange={(e) => setCoreField('materialDescription')(e.target.value)} />
+            <Input
+              value={core.materialDescription}
+              onChange={(e) => setCoreField('materialDescription')(e.target.value)}
+            />
           </div>
           <div className="space-y-2">
             <label className="text-sm font-medium">Cost (USD/kg)</label>
@@ -196,7 +246,9 @@ function EditBody({ editor, onClose }: { editor: RawMaterialEditorData; onClose:
 
       <section className="space-y-3 p-4 bg-secondary/30 rounded-lg">
         <h3 className="text-sm font-semibold text-foreground">Properties</h3>
-        {editor.properties.length === 0 && <p className="text-xs text-muted-foreground">No properties on file.</p>}
+        {editor.properties.length === 0 && (
+          <p className="text-xs text-muted-foreground">No properties on file.</p>
+        )}
         {editor.properties.length > 0 && (
           <table className="w-full text-xs">
             <thead>
@@ -217,7 +269,9 @@ function EditBody({ editor, onClose }: { editor: RawMaterialEditorData; onClose:
                       type={p.valueNum !== null ? 'number' : 'text'}
                       step="any"
                       value={propDrafts[p.propertyKey] ?? currentText(p)}
-                      onChange={(e) => setPropDrafts((d) => ({ ...d, [p.propertyKey]: e.target.value }))}
+                      onChange={(e) =>
+                        setPropDrafts((d) => ({ ...d, [p.propertyKey]: e.target.value }))
+                      }
                     />
                   </td>
                   <td className="py-1 pr-2">{p.unit ?? '—'}</td>
@@ -230,7 +284,9 @@ function EditBody({ editor, onClose }: { editor: RawMaterialEditorData; onClose:
       </section>
 
       <section className="space-y-3 p-4 bg-secondary/30 rounded-lg">
-        <h3 className="text-sm font-semibold text-foreground">Stock prices ({STOCK_LOCATION}, USD/kg)</h3>
+        <h3 className="text-sm font-semibold text-foreground">
+          Stock prices ({STOCK_LOCATION}, USD/kg)
+        </h3>
         <table className="w-full text-xs">
           <thead>
             <tr className="border-b text-left text-muted-foreground">
@@ -249,20 +305,32 @@ function EditBody({ editor, onClose }: { editor: RawMaterialEditorData; onClose:
                     step="0.001"
                     placeholder="—"
                     value={stockDrafts[form] ?? initialStock.get(form) ?? ''}
-                    onChange={(e) => setStockDrafts((d) => ({ ...d, [form]: e.target.value }))}
+                    onChange={(e) =>
+                      setStockDrafts((d) => ({ ...d, [form]: e.target.value }))
+                    }
                   />
                 </td>
               </tr>
             ))}
           </tbody>
         </table>
-        <p className="text-xs text-muted-foreground">A blank price is left as it is. Prices are shared by every row of this alloy.</p>
+        <p className="text-xs text-muted-foreground">
+          A blank price is left as it is. Prices are shared by every row of this alloy.
+        </p>
       </section>
 
       <div className="flex gap-3">
-        <Button variant="outline" onClick={onClose} className="flex-1">Cancel</Button>
-        <Button onClick={onSave} disabled={changeCount === 0 || save.isPending} className="flex-1">
-          {save.isPending ? 'Saving…' : `Save changes${changeCount ? ` (${changeCount})` : ''}`}
+        <Button variant="outline" onClick={onClose} className="flex-1">
+          Cancel
+        </Button>
+        <Button
+          onClick={onSave}
+          disabled={changeCount === 0 || save.isPending}
+          className="flex-1"
+        >
+          {save.isPending
+            ? 'Saving…'
+            : `Save changes${changeCount ? ` (${changeCount})` : ''}`}
         </Button>
       </div>
     </div>

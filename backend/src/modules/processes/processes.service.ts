@@ -1,4 +1,9 @@
-import { Injectable, NotFoundException, InternalServerErrorException, BadRequestException } from '@nestjs/common';
+import {
+  Injectable,
+  NotFoundException,
+  InternalServerErrorException,
+  BadRequestException,
+} from '@nestjs/common';
 import {
   flattenMachiningLookupTable,
   machiningLookupTableNames,
@@ -8,13 +13,31 @@ import {
 import { plasticLookupTableNames } from '../bom-items/costing/plastic-molding/calculators/plastic-molding-calculator-spec';
 import { PLASTIC_REFERENCE_SOURCE_VERSION } from '../bom-items/costing/plastic-molding/plastic-reference';
 import { readWorkbook } from '../../common/heavy-work/heavy-work';
-import { REFERENCE_DOMAINS, REFERENCE_GROUP_DOMAIN, type ReferenceDomain } from './reference-domains';
 import {
-  COSTING_TABLES, PLASTIC_REFERENCE_PACKAGE_DOMAIN, PLASTIC_REFERENCE_PACKAGE_FILES, isServedTableDomain,
+  REFERENCE_DOMAINS,
+  REFERENCE_GROUP_DOMAIN,
+  type ReferenceDomain,
+} from './reference-domains';
+import {
+  COSTING_TABLES,
+  PLASTIC_REFERENCE_PACKAGE_DOMAIN,
+  PLASTIC_REFERENCE_PACKAGE_FILES,
+  isServedTableDomain,
 } from '../bom-items/costing/shared/served-reference-tables';
 import { readReferenceCsv } from '../bom-items/costing/plastic-molding/reference/im-reference';
-import { pressBrakeMachinesTable, strokeRateFactorTable, turretMachinesTable, waterjetMachinesTable, type ReferenceTablePayload } from '../bom-items/costing/sheet-metal/lookup/turret-reference-tables';
-import { machineSourceTable, materialSourceTable, type MaterialProperty, type SourceTable } from './source-tables';
+import {
+  pressBrakeMachinesTable,
+  strokeRateFactorTable,
+  turretMachinesTable,
+  waterjetMachinesTable,
+  type ReferenceTablePayload,
+} from '../bom-items/costing/sheet-metal/lookup/turret-reference-tables';
+import {
+  machineSourceTable,
+  materialSourceTable,
+  type MaterialProperty,
+  type SourceTable,
+} from './source-tables';
 import { Logger } from '../../common/logger/logger.service';
 import { DatabaseService } from '../../common/database/database.service';
 import {
@@ -26,7 +49,12 @@ import {
   BulkUpdateTableRowsDto,
 } from './dto/processes.dto';
 import { ProcessResponseDto, ProcessListResponseDto } from './dto/process-response.dto';
-import { getSmLookupBridgeEntries, getAllSmLookupTableNames, SM_LOOKUP_READONLY_COLUMNS, SM_LOOKUP_READONLY_TABLES } from './sm-lookup-bridge.config';
+import {
+  getSmLookupBridgeEntries,
+  getAllSmLookupTableNames,
+  SM_LOOKUP_READONLY_COLUMNS,
+  SM_LOOKUP_READONLY_TABLES,
+} from './sm-lookup-bridge.config';
 import {
   CreateProcessCalculatorMappingDto,
   UpdateProcessCalculatorMappingDto,
@@ -79,7 +107,11 @@ export class ProcessesService {
       .join(' ');
   }
 
-  async getSmLookupTables(group: string, route: string, accessToken: string): Promise<any[]> {
+  async getSmLookupTables(
+    group: string,
+    route: string,
+    accessToken: string,
+  ): Promise<any[]> {
     const domain = REFERENCE_GROUP_DOMAIN[group];
     if (domain) return this.getStagedReferenceTables(domain, accessToken);
     const entries = getSmLookupBridgeEntries(group, route);
@@ -87,42 +119,75 @@ export class ProcessesService {
 
     const client = this.databaseService.getClient(accessToken);
     const results = await Promise.all(
-      entries.map((entry, idx) => this.buildLiveSmLookupTablePayload(
-        client, entry.table, entry.displayName, entry.description, idx, entry.filter, entry.orderBy, entry.keyPattern,
-      )),
+      entries.map((entry, idx) =>
+        this.buildLiveSmLookupTablePayload(
+          client,
+          entry.table,
+          entry.displayName,
+          entry.description,
+          idx,
+          entry.filter,
+          entry.orderBy,
+          entry.keyPattern,
+        ),
+      ),
     );
 
     return results.filter((r): r is NonNullable<typeof r> => r != null);
   }
 
-  private async getStagedReferenceTables(domain: ReferenceDomain, accessToken: string): Promise<any[]> {
+  private async getStagedReferenceTables(
+    domain: ReferenceDomain,
+    accessToken: string,
+  ): Promise<any[]> {
     const { table, versions } = REFERENCE_DOMAINS[domain];
     if (!versions) return [];
-    const { data, error } = await this.databaseService.getClient(accessToken)
+    const { data, error } = await this.databaseService
+      .getClient(accessToken)
       .from(table)
       .select('key, source_version, notes, raw')
       .eq('category', 'lookup_table')
       .in('source_version', versions)
       .order('key', { ascending: true });
     if (error) {
-      this.logger.warn(`reference lookups (${domain}): ${error.message}`, 'ProcessesService');
+      this.logger.warn(
+        `reference lookups (${domain}): ${error.message}`,
+        'ProcessesService',
+      );
       return [];
     }
     return (data ?? []).map((r: any, idx: number) => {
-      const rows: Record<string, unknown>[] = Array.isArray(r.raw?.rows) ? r.raw.rows : [];
-      const columns: string[] = Array.isArray(r.raw?.columns) ? r.raw.columns : rows[0] ? Object.keys(rows[0]) : [];
+      const rows: Record<string, unknown>[] = Array.isArray(r.raw?.rows)
+        ? r.raw.rows
+        : [];
+      const columns: string[] = Array.isArray(r.raw?.columns)
+        ? r.raw.columns
+        : rows[0]
+          ? Object.keys(rows[0])
+          : [];
       const tableId = `staged:${r.source_version}:${r.key}`;
       return {
         id: tableId,
         processId: '',
         tableName: r.key,
         tableDescription: r.notes ?? `Staged reference table (${r.source_version})`,
-        columnDefinitions: columns.map((c) => ({ name: c, type: typeof rows[0]?.[c] === 'number' ? 'number' : 'text', label: c })),
+        columnDefinitions: columns.map((c) => ({
+          name: c,
+          type: typeof rows[0]?.[c] === 'number' ? 'number' : 'text',
+          label: c,
+        })),
         displayOrder: idx,
         isEditable: false,
         createdAt: '',
         updatedAt: '',
-        rows: rows.map((row, rowIdx) => ({ id: `${tableId}:${rowIdx}`, tableId, rowData: row, rowOrder: rowIdx, createdAt: '', updatedAt: '' })),
+        rows: rows.map((row, rowIdx) => ({
+          id: `${tableId}:${rowIdx}`,
+          tableId,
+          rowData: row,
+          rowOrder: rowIdx,
+          createdAt: '',
+          updatedAt: '',
+        })),
       };
     });
   }
@@ -148,7 +213,10 @@ export class ProcessesService {
     }
     const { data, error } = await query;
     if (error) {
-      this.logger.warn(`sm-lookup-bridge: failed to read ${table}: ${error.message}`, 'ProcessesService');
+      this.logger.warn(
+        `sm-lookup-bridge: failed to read ${table}: ${error.message}`,
+        'ProcessesService',
+      );
       return null;
     }
 
@@ -192,9 +260,13 @@ export class ProcessesService {
       .select('raw')
       .eq('category', 'machine')
       .eq('raw->>machine_category', 'Deslag Machine');
-    if (error) throw new InternalServerErrorException('Failed to read the Deslag machine library');
+    if (error)
+      throw new InternalServerErrorException('Failed to read the Deslag machine library');
     const rows = (data ?? [])
-      .map((r) => ({ machine_name: String(r.raw?.name ?? ''), perimeter_allowance_s_per_mm: Number(r.raw?.perimeter_allowance_s_per_mm) }))
+      .map((r) => ({
+        machine_name: String(r.raw?.name ?? ''),
+        perimeter_allowance_s_per_mm: Number(r.raw?.perimeter_allowance_s_per_mm),
+      }))
       .filter((r) => r.machine_name && r.perimeter_allowance_s_per_mm > 0)
       .sort((a, b) => a.machine_name.localeCompare(b.machine_name));
     return {
@@ -202,58 +274,129 @@ export class ProcessesService {
       tableName: 'Deslag machine library — perimeter allowance',
       columnDefinitions: [
         { name: 'machine_name', label: 'Machine' },
-        { name: 'perimeter_allowance_s_per_mm', label: 'Perimeter Allowance', unit: 's/mm' },
+        {
+          name: 'perimeter_allowance_s_per_mm',
+          label: 'Perimeter Allowance',
+          unit: 's/mm',
+        },
       ],
       rows,
     };
   }
 
   async getTurretMachinesTable(): Promise<ReferenceTablePayload> {
-    const db = this.databaseService.getPrivilegedClient('reference-data: sheet-metal lookup tables, global shared');
+    const db = this.databaseService.getPrivilegedClient(
+      'reference-data: sheet-metal lookup tables, global shared',
+    );
     const [machines, library] = await Promise.all([
-      db.from('sm_reference_data').select('key, raw').eq('category', 'machine').like('key', 'turretPunchMachine:%'),
-      db.from('sm_reference_data').select('key, raw').eq('category', 'machine').like('key', 'Turret Press (Punch Press):%'),
+      db
+        .from('sm_reference_data')
+        .select('key, raw')
+        .eq('category', 'machine')
+        .like('key', 'turretPunchMachine:%'),
+      db
+        .from('sm_reference_data')
+        .select('key, raw')
+        .eq('category', 'machine')
+        .like('key', 'Turret Press (Punch Press):%'),
     ]);
-    if (machines.error || library.error) throw new InternalServerErrorException('Failed to read the Turret Press machine library');
+    if (machines.error || library.error)
+      throw new InternalServerErrorException(
+        'Failed to read the Turret Press machine library',
+      );
     return turretMachinesTable(machines.data ?? [], library.data ?? []);
   }
 
-  async getMachineSourceTable(machineId: string, column: string, accessToken: string): Promise<SourceTable> {
+  async getMachineSourceTable(
+    machineId: string,
+    column: string,
+    accessToken: string,
+  ): Promise<SourceTable> {
     const db = this.databaseService.getClient(accessToken);
-    const { data: own, error } = await db.from('mhr_records').select('id, machine_class, location').eq('id', machineId).maybeSingle();
-    if (error) throw new InternalServerErrorException(`Failed to read the machine (${error.message})`);
+    const { data: own, error } = await db
+      .from('mhr_records')
+      .select('id, machine_class, location')
+      .eq('id', machineId)
+      .maybeSingle();
+    if (error)
+      throw new InternalServerErrorException(
+        `Failed to read the machine (${error.message})`,
+      );
     if (!own) throw new NotFoundException(`Machine ${machineId} not found`);
-    let q = db.from('mhr_records')
-      .select('*')
-      .eq('machine_class', own.machine_class);
+    let q = db.from('mhr_records').select('*').eq('machine_class', own.machine_class);
     q = own.location == null ? q.is('location', null) : q.eq('location', own.location);
     const { data: rows, error: rowsError } = await q.limit(500);
-    if (rowsError) throw new InternalServerErrorException(`Failed to read the machines (${rowsError.message})`);
-    return machineSourceTable(rows ?? [], { id: String(own.id), machineClass: String(own.machine_class), location: own.location ?? null }, column);
+    if (rowsError)
+      throw new InternalServerErrorException(
+        `Failed to read the machines (${rowsError.message})`,
+      );
+    return machineSourceTable(
+      rows ?? [],
+      {
+        id: String(own.id),
+        machineClass: String(own.machine_class),
+        location: own.location ?? null,
+      },
+      column,
+    );
   }
 
-  async getMaterialSourceTable(materialId: string, column: string, accessToken: string): Promise<SourceTable> {
+  async getMaterialSourceTable(
+    materialId: string,
+    column: string,
+    accessToken: string,
+  ): Promise<SourceTable> {
     const db = this.databaseService.getClient(accessToken);
-    const { data: own, error } = await db.from('raw_materials').select('id, material_group').eq('id', materialId).maybeSingle();
-    if (error) throw new InternalServerErrorException(`Failed to read the material (${error.message})`);
+    const { data: own, error } = await db
+      .from('raw_materials')
+      .select('id, material_group')
+      .eq('id', materialId)
+      .maybeSingle();
+    if (error)
+      throw new InternalServerErrorException(
+        `Failed to read the material (${error.message})`,
+      );
     if (!own) throw new NotFoundException(`Material ${materialId} not found`);
     let q = db.from('raw_materials').select('*');
-    q = own.material_group == null ? q.eq('id', own.id) : q.eq('material_group', own.material_group);
+    q =
+      own.material_group == null
+        ? q.eq('id', own.id)
+        : q.eq('material_group', own.material_group);
     const { data: rows, error: rowsError } = await q.limit(500);
-    if (rowsError) throw new InternalServerErrorException(`Failed to read the materials (${rowsError.message})`);
+    if (rowsError)
+      throw new InternalServerErrorException(
+        `Failed to read the materials (${rowsError.message})`,
+      );
     const props: MaterialProperty[] = [];
     const PAGE = 1000;
     for (let from = 0; ; from += PAGE) {
-      let p = db.from('raw_material_properties')
-        .select('raw_material_id, property_key, value_num, raw_materials!inner(material_group)')
+      let p = db
+        .from('raw_material_properties')
+        .select(
+          'raw_material_id, property_key, value_num, raw_materials!inner(material_group)',
+        )
         .not('value_num', 'is', null);
-      p = own.material_group == null ? p.eq('raw_material_id', own.id) : p.eq('raw_materials.material_group', own.material_group);
-      const { data, error: propsError } = await p.order('raw_material_id').order('property_key').range(from, from + PAGE - 1);
-      if (propsError) throw new InternalServerErrorException(`Failed to read the material properties (${propsError.message})`);
+      p =
+        own.material_group == null
+          ? p.eq('raw_material_id', own.id)
+          : p.eq('raw_materials.material_group', own.material_group);
+      const { data, error: propsError } = await p
+        .order('raw_material_id')
+        .order('property_key')
+        .range(from, from + PAGE - 1);
+      if (propsError)
+        throw new InternalServerErrorException(
+          `Failed to read the material properties (${propsError.message})`,
+        );
       props.push(...((data ?? []) as unknown as MaterialProperty[]));
       if (!data || data.length < PAGE) break;
     }
-    return materialSourceTable(rows ?? [], { id: String(own.id), group: own.material_group ?? null }, column, props);
+    return materialSourceTable(
+      rows ?? [],
+      { id: String(own.id), group: own.material_group ?? null },
+      column,
+      props,
+    );
   }
 
   async getPressBrakeMachinesTable(accessToken: string): Promise<ReferenceTablePayload> {
@@ -263,7 +406,10 @@ export class ProcessesService {
       .select('key, raw')
       .eq('category', 'machine')
       .not('raw->bend_cycle_time_s', 'is', null);
-    if (error) throw new InternalServerErrorException('Failed to read the press brake machine library');
+    if (error)
+      throw new InternalServerErrorException(
+        'Failed to read the press brake machine library',
+      );
     return pressBrakeMachinesTable(data ?? []);
   }
 
@@ -274,7 +420,10 @@ export class ProcessesService {
       .select('key, raw')
       .eq('category', 'machine')
       .like('key', 'Waterjet Cutting Machine:%');
-    if (error) throw new InternalServerErrorException('Failed to read the waterjet machine library');
+    if (error)
+      throw new InternalServerErrorException(
+        'Failed to read the waterjet machine library',
+      );
     return waterjetMachinesTable(data ?? []);
   }
 
@@ -285,29 +434,48 @@ export class ProcessesService {
       .select('raw')
       .eq('category', 'lookup_table')
       .like('key', 'strokeRateFactor:%');
-    if (error) throw new InternalServerErrorException('Failed to read the stroke rate factor table');
+    if (error)
+      throw new InternalServerErrorException(
+        'Failed to read the stroke rate factor table',
+      );
     return strokeRateFactorTable(data ?? []);
   }
 
   async getSmLookupTableByName(table: string, accessToken: string): Promise<any> {
     if (!getAllSmLookupTableNames().has(table)) {
-      throw new BadRequestException(`"${table}" is not a recognized cost-engine lookup table`);
+      throw new BadRequestException(
+        `"${table}" is not a recognized cost-engine lookup table`,
+      );
     }
     const client = this.databaseService.getClient(accessToken);
-    const payload = await this.buildLiveSmLookupTablePayload(client, table, table, `Live ${table} data`, 0);
+    const payload = await this.buildLiveSmLookupTablePayload(
+      client,
+      table,
+      table,
+      `Live ${table} data`,
+      0,
+    );
     if (!payload) throw new InternalServerErrorException(`Failed to read ${table}`);
     return payload;
   }
 
-
-  async getMachiningLookupTableByName(table: string, outputColumn: string | undefined): Promise<any> {
+  async getMachiningLookupTableByName(
+    table: string,
+    outputColumn: string | undefined,
+  ): Promise<any> {
     const isMachining = machiningLookupTableNames().includes(table);
     const isPlastic = !isMachining && plasticLookupTableNames().includes(table);
     if (!isMachining && !isPlastic) {
-      throw new BadRequestException(`"${table}" is not a lookup table of a machining or plastic molding calculator`);
+      throw new BadRequestException(
+        `"${table}" is not a lookup table of a machining or plastic molding calculator`,
+      );
     }
-    const sourceVersion = isPlastic ? PLASTIC_REFERENCE_SOURCE_VERSION : MACHINING_REFERENCE_SOURCE_VERSION;
-    const db = this.databaseService.getPrivilegedClient('reference-data: machining_reference_data, public-read');
+    const sourceVersion = isPlastic
+      ? PLASTIC_REFERENCE_SOURCE_VERSION
+      : MACHINING_REFERENCE_SOURCE_VERSION;
+    const db = this.databaseService.getPrivilegedClient(
+      'reference-data: machining_reference_data, public-read',
+    );
     let flat;
     if (table === 'variables') {
       const { data, error } = await db
@@ -316,7 +484,10 @@ export class ProcessesService {
         .eq('category', 'variable')
         .eq('source_version', MACHINING_REFERENCE_SOURCE_VERSION)
         .order('key');
-      if (error) throw new InternalServerErrorException(`Failed to read machining variables: ${error.message}`);
+      if (error)
+        throw new InternalServerErrorException(
+          `Failed to read machining variables: ${error.message}`,
+        );
       flat = variablesAsTable(data ?? []);
     } else {
       const { data, error } = await db
@@ -326,12 +497,16 @@ export class ProcessesService {
         .eq('source_version', sourceVersion)
         .eq('key', table)
         .maybeSingle();
-      if (error) throw new InternalServerErrorException(`Failed to read ${table}: ${error.message}`);
+      if (error)
+        throw new InternalServerErrorException(
+          `Failed to read ${table}: ${error.message}`,
+        );
       flat = flattenMachiningLookupTable(table, data?.raw ?? null);
     }
-    const columns = outputColumn && flat.columns.includes(outputColumn)
-      ? [...flat.columns.filter((c) => c !== outputColumn), outputColumn]
-      : flat.columns;
+    const columns =
+      outputColumn && flat.columns.includes(outputColumn)
+        ? [...flat.columns.filter((c) => c !== outputColumn), outputColumn]
+        : flat.columns;
     return {
       id: `machining:${table}`,
       tableName: `${table} (machining reference data)`,
@@ -347,10 +522,14 @@ export class ProcessesService {
     accessToken: string,
   ): Promise<any> {
     if (!getAllSmLookupTableNames().has(table)) {
-      throw new BadRequestException(`"${table}" is not a recognized cost-engine lookup table`);
+      throw new BadRequestException(
+        `"${table}" is not a recognized cost-engine lookup table`,
+      );
     }
     if (SM_LOOKUP_READONLY_TABLES.has(table)) {
-      throw new BadRequestException(`"${table}" is read-only staged reference data and cannot be edited here`);
+      throw new BadRequestException(
+        `"${table}" is read-only staged reference data and cannot be edited here`,
+      );
     }
 
     const client = this.databaseService.getClient(accessToken);
@@ -375,7 +554,14 @@ export class ProcessesService {
     }
 
     if (Object.keys(sanitized).length === 0) {
-      return { id: String(existingRow.id), tableId: `live:${table}`, rowData: existingRow, rowOrder: 0, createdAt: '', updatedAt: '' };
+      return {
+        id: String(existingRow.id),
+        tableId: `live:${table}`,
+        rowData: existingRow,
+        rowOrder: 0,
+        createdAt: '',
+        updatedAt: '',
+      };
     }
 
     const { data, error } = await client
@@ -386,14 +572,28 @@ export class ProcessesService {
       .single();
 
     if (error || !data) {
-      this.logger.error(`Failed to update ${table} row ${rowId}: ${error?.message}`, 'ProcessesService');
+      this.logger.error(
+        `Failed to update ${table} row ${rowId}: ${error?.message}`,
+        'ProcessesService',
+      );
       throw new InternalServerErrorException(`Failed to update row: ${error?.message}`);
     }
 
-    return { id: String(data.id), tableId: `live:${table}`, rowData: data, rowOrder: 0, createdAt: '', updatedAt: '' };
+    return {
+      id: String(data.id),
+      tableId: `live:${table}`,
+      rowData: data,
+      rowOrder: 0,
+      createdAt: '',
+      updatedAt: '',
+    };
   }
 
-  async findAll(query: QueryProcessesDto, userId?: string, accessToken?: string): Promise<ProcessListResponseDto> {
+  async findAll(
+    query: QueryProcessesDto,
+    userId?: string,
+    accessToken?: string,
+  ): Promise<ProcessListResponseDto> {
     this.logger.log('Fetching all processes', 'ProcessesService');
 
     const page = query.page || 1;
@@ -417,17 +617,21 @@ export class ProcessesService {
     }
 
     if (query.search) {
-      queryBuilder = queryBuilder.or(orIlikeContains(['process_name', 'description'], query.search));
+      queryBuilder = queryBuilder.or(
+        orIlikeContains(['process_name', 'description'], query.search),
+      );
     }
 
     const { data, error, count } = await queryBuilder;
 
     if (error) {
       this.logger.error(`Error fetching processes: ${error.message}`, 'ProcessesService');
-      throw new InternalServerErrorException(`Failed to fetch processes: ${error.message}`);
+      throw new InternalServerErrorException(
+        `Failed to fetch processes: ${error.message}`,
+      );
     }
 
-    const processes = (data || []).map(row => ProcessResponseDto.fromDatabase(row));
+    const processes = (data || []).map((row) => ProcessResponseDto.fromDatabase(row));
 
     return {
       processes,
@@ -437,7 +641,11 @@ export class ProcessesService {
     };
   }
 
-  async findOne(id: string, userId: string, accessToken: string): Promise<ProcessResponseDto> {
+  async findOne(
+    id: string,
+    userId: string,
+    accessToken: string,
+  ): Promise<ProcessResponseDto> {
     this.logger.log(`Fetching process: ${id}`, 'ProcessesService');
 
     const { data, error } = await this.databaseService
@@ -455,7 +663,11 @@ export class ProcessesService {
     return ProcessResponseDto.fromDatabase(data);
   }
 
-  async create(createProcessDto: CreateProcessDto, userId: string, accessToken: string): Promise<ProcessResponseDto> {
+  async create(
+    createProcessDto: CreateProcessDto,
+    userId: string,
+    accessToken: string,
+  ): Promise<ProcessResponseDto> {
     this.logger.log('Creating process', 'ProcessesService');
 
     const { data, error } = await this.databaseService
@@ -479,26 +691,43 @@ export class ProcessesService {
 
     if (error || !data) {
       this.logger.error(`Error creating process: ${error?.message}`, 'ProcessesService');
-      throw new InternalServerErrorException(`Failed to create process: ${error?.message}`);
+      throw new InternalServerErrorException(
+        `Failed to create process: ${error?.message}`,
+      );
     }
 
     return ProcessResponseDto.fromDatabase(data);
   }
 
-  async update(id: string, updateProcessDto: UpdateProcessDto, userId: string, accessToken: string): Promise<ProcessResponseDto> {
+  async update(
+    id: string,
+    updateProcessDto: UpdateProcessDto,
+    userId: string,
+    accessToken: string,
+  ): Promise<ProcessResponseDto> {
     this.logger.log(`Updating process: ${id}`, 'ProcessesService');
 
     const updateData: any = {};
-    if (updateProcessDto.processName !== undefined) updateData.process_name = updateProcessDto.processName;
-    if (updateProcessDto.processCategory !== undefined) updateData.process_category = updateProcessDto.processCategory;
-    if (updateProcessDto.description !== undefined) updateData.description = updateProcessDto.description;
-    if (updateProcessDto.standardTimeMinutes !== undefined) updateData.standard_time_minutes = updateProcessDto.standardTimeMinutes;
-    if (updateProcessDto.setupTimeMinutes !== undefined) updateData.setup_time_minutes = updateProcessDto.setupTimeMinutes;
-    if (updateProcessDto.cycleTimeMinutes !== undefined) updateData.cycle_time_minutes = updateProcessDto.cycleTimeMinutes;
-    if (updateProcessDto.machineRequired !== undefined) updateData.machine_required = updateProcessDto.machineRequired;
-    if (updateProcessDto.machineType !== undefined) updateData.machine_type = updateProcessDto.machineType;
-    if (updateProcessDto.laborRequired !== undefined) updateData.labor_required = updateProcessDto.laborRequired;
-    if (updateProcessDto.skillLevelRequired !== undefined) updateData.skill_level_required = updateProcessDto.skillLevelRequired;
+    if (updateProcessDto.processName !== undefined)
+      updateData.process_name = updateProcessDto.processName;
+    if (updateProcessDto.processCategory !== undefined)
+      updateData.process_category = updateProcessDto.processCategory;
+    if (updateProcessDto.description !== undefined)
+      updateData.description = updateProcessDto.description;
+    if (updateProcessDto.standardTimeMinutes !== undefined)
+      updateData.standard_time_minutes = updateProcessDto.standardTimeMinutes;
+    if (updateProcessDto.setupTimeMinutes !== undefined)
+      updateData.setup_time_minutes = updateProcessDto.setupTimeMinutes;
+    if (updateProcessDto.cycleTimeMinutes !== undefined)
+      updateData.cycle_time_minutes = updateProcessDto.cycleTimeMinutes;
+    if (updateProcessDto.machineRequired !== undefined)
+      updateData.machine_required = updateProcessDto.machineRequired;
+    if (updateProcessDto.machineType !== undefined)
+      updateData.machine_type = updateProcessDto.machineType;
+    if (updateProcessDto.laborRequired !== undefined)
+      updateData.labor_required = updateProcessDto.laborRequired;
+    if (updateProcessDto.skillLevelRequired !== undefined)
+      updateData.skill_level_required = updateProcessDto.skillLevelRequired;
 
     const { data, error } = await this.databaseService
       .getClient(accessToken)
@@ -516,7 +745,11 @@ export class ProcessesService {
     return ProcessResponseDto.fromDatabase(data);
   }
 
-  async remove(id: string, userId: string, accessToken: string): Promise<{ message: string }> {
+  async remove(
+    id: string,
+    userId: string,
+    accessToken: string,
+  ): Promise<{ message: string }> {
     this.logger.log(`Deleting process: ${id}`, 'ProcessesService');
 
     const { error } = await this.databaseService
@@ -527,14 +760,19 @@ export class ProcessesService {
 
     if (error) {
       this.logger.error(`Error deleting process: ${error.message}`, 'ProcessesService');
-      throw new InternalServerErrorException(`Failed to delete process: ${error.message}`);
+      throw new InternalServerErrorException(
+        `Failed to delete process: ${error.message}`,
+      );
     }
 
     return { message: 'Process deleted successfully' };
   }
 
   async getReferenceTables(processId: string, accessToken: string): Promise<any[]> {
-    this.logger.log(`Fetching reference tables for process: ${processId}`, 'ProcessesService');
+    this.logger.log(
+      `Fetching reference tables for process: ${processId}`,
+      'ProcessesService',
+    );
     const client = this.databaseService.getClient(accessToken);
 
     const { data: tables, error: tablesError } = await client
@@ -544,8 +782,13 @@ export class ProcessesService {
       .order('display_order', { ascending: true });
 
     if (tablesError) {
-      this.logger.error(`Error fetching reference tables: ${tablesError.message}`, 'ProcessesService');
-      throw new InternalServerErrorException(`Failed to fetch reference tables: ${tablesError.message}`);
+      this.logger.error(
+        `Error fetching reference tables: ${tablesError.message}`,
+        'ProcessesService',
+      );
+      throw new InternalServerErrorException(
+        `Failed to fetch reference tables: ${tablesError.message}`,
+      );
     }
 
     let targetTables: any[] = tables || [];
@@ -592,12 +835,15 @@ export class ProcessesService {
           .order('row_order', { ascending: true });
 
         if (rowsError) {
-          this.logger.error(`Error fetching rows for table ${table.id}: ${rowsError.message}`, 'ProcessesService');
+          this.logger.error(
+            `Error fetching rows for table ${table.id}: ${rowsError.message}`,
+            'ProcessesService',
+          );
           return { ...table, rows: [] };
         }
 
         return { ...table, rows: rows || [] };
-      })
+      }),
     );
 
     return tablesWithRows.map((t) => this.mapReferenceTableToResponse(t));
@@ -633,7 +879,10 @@ export class ProcessesService {
     return this.mapReferenceTableToResponse({ ...table, rows: rows || [] });
   }
 
-  async createReferenceTable(dto: CreateReferenceTableDto, accessToken: string): Promise<any> {
+  async createReferenceTable(
+    dto: CreateReferenceTableDto,
+    accessToken: string,
+  ): Promise<any> {
     this.logger.log('Creating reference table', 'ProcessesService');
 
     const { data, error } = await this.databaseService
@@ -651,14 +900,22 @@ export class ProcessesService {
       .single();
 
     if (error || !data) {
-      this.logger.error(`Error creating reference table: ${error?.message}`, 'ProcessesService');
-      throw new InternalServerErrorException(`Failed to create reference table: ${error?.message}`);
+      this.logger.error(
+        `Error creating reference table: ${error?.message}`,
+        'ProcessesService',
+      );
+      throw new InternalServerErrorException(
+        `Failed to create reference table: ${error?.message}`,
+      );
     }
 
     return data;
   }
 
-  async deleteReferenceTable(tableId: string, accessToken: string): Promise<{ message: string }> {
+  async deleteReferenceTable(
+    tableId: string,
+    accessToken: string,
+  ): Promise<{ message: string }> {
     this.logger.log(`Deleting reference table: ${tableId}`, 'ProcessesService');
 
     const { error } = await this.databaseService
@@ -668,8 +925,13 @@ export class ProcessesService {
       .eq('id', tableId);
 
     if (error) {
-      this.logger.error(`Error deleting reference table: ${error.message}`, 'ProcessesService');
-      throw new InternalServerErrorException(`Failed to delete reference table: ${error.message}`);
+      this.logger.error(
+        `Error deleting reference table: ${error.message}`,
+        'ProcessesService',
+      );
+      throw new InternalServerErrorException(
+        `Failed to delete reference table: ${error.message}`,
+      );
     }
 
     return { message: 'Reference table deleted successfully' };
@@ -690,14 +952,22 @@ export class ProcessesService {
       .single();
 
     if (error || !data) {
-      this.logger.error(`Error creating table row: ${error?.message}`, 'ProcessesService');
-      throw new InternalServerErrorException(`Failed to create table row: ${error?.message}`);
+      this.logger.error(
+        `Error creating table row: ${error?.message}`,
+        'ProcessesService',
+      );
+      throw new InternalServerErrorException(
+        `Failed to create table row: ${error?.message}`,
+      );
     }
 
     return data;
   }
 
-  async bulkUpdateTableRows(dto: BulkUpdateTableRowsDto, accessToken: string): Promise<any[]> {
+  async bulkUpdateTableRows(
+    dto: BulkUpdateTableRowsDto,
+    accessToken: string,
+  ): Promise<any[]> {
     this.logger.log(`Bulk updating rows for table: ${dto.tableId}`, 'ProcessesService');
 
     const { error: deleteError } = await this.databaseService
@@ -707,8 +977,13 @@ export class ProcessesService {
       .eq('table_id', dto.tableId);
 
     if (deleteError) {
-      this.logger.error(`Error deleting old rows: ${deleteError.message}`, 'ProcessesService');
-      throw new InternalServerErrorException(`Failed to delete old rows: ${deleteError.message}`);
+      this.logger.error(
+        `Error deleting old rows: ${deleteError.message}`,
+        'ProcessesService',
+      );
+      throw new InternalServerErrorException(
+        `Failed to delete old rows: ${deleteError.message}`,
+      );
     }
 
     const rowsToInsert = dto.rows.map((row) => ({
@@ -724,8 +999,13 @@ export class ProcessesService {
       .select();
 
     if (insertError || !data) {
-      this.logger.error(`Error inserting new rows: ${insertError?.message}`, 'ProcessesService');
-      throw new InternalServerErrorException(`Failed to insert new rows: ${insertError?.message}`);
+      this.logger.error(
+        `Error inserting new rows: ${insertError?.message}`,
+        'ProcessesService',
+      );
+      throw new InternalServerErrorException(
+        `Failed to insert new rows: ${insertError?.message}`,
+      );
     }
 
     return data;
@@ -743,9 +1023,19 @@ export class ProcessesService {
         .order('display_order', { ascending: true })
         .order('id', { ascending: true })
         .range(from, from + PAGE - 1);
-      if (error) throw new Error(`The process catalogue could not be read: ${error.message}`);
-      for (const row of data as { process_group: string | null; process_route: string | null; is_active: boolean | null }[]) {
-        if (row.process_group && row.process_route) rows.push({ processGroup: row.process_group, process: row.process_route, active: row.is_active === true });
+      if (error)
+        throw new Error(`The process catalogue could not be read: ${error.message}`);
+      for (const row of data as {
+        process_group: string | null;
+        process_route: string | null;
+        is_active: boolean | null;
+      }[]) {
+        if (row.process_group && row.process_route)
+          rows.push({
+            processGroup: row.process_group,
+            process: row.process_route,
+            active: row.is_active === true,
+          });
       }
       if (data.length < PAGE) break;
     }
@@ -765,9 +1055,14 @@ export class ProcessesService {
         .order('display_order', { ascending: true })
         .order('id', { ascending: true })
         .range(from, from + PAGE - 1);
-      if (error) throw new Error(`The process catalogue could not be read: ${error.message}`);
-      for (const row of (data ?? []) as { process_group: string | null; process_route: string | null }[]) {
-        const group = row.process_group?.trim(), process = row.process_route?.trim();
+      if (error)
+        throw new Error(`The process catalogue could not be read: ${error.message}`);
+      for (const row of (data ?? []) as {
+        process_group: string | null;
+        process_route: string | null;
+      }[]) {
+        const group = row.process_group?.trim(),
+          process = row.process_route?.trim();
         if (!group || !process) continue;
         const processes = held.get(group) ?? [];
         if (!processes.includes(process)) processes.push(process);
@@ -818,20 +1113,31 @@ export class ProcessesService {
 
     if (query.search) {
       queryBuilder = queryBuilder.or(
-        orIlikeContains(['process_group', 'process_route', 'operation', 'calculator_name'], query.search),
+        orIlikeContains(
+          ['process_group', 'process_route', 'operation', 'calculator_name'],
+          query.search,
+        ),
       );
     }
 
     const { data, error, count } = await queryBuilder;
 
     if (error) {
-      this.logger.error(`Error fetching process calculator mappings: ${error.message}`, 'ProcessesService');
-      throw new InternalServerErrorException(`Failed to fetch process calculator mappings: ${error.message}`);
+      this.logger.error(
+        `Error fetching process calculator mappings: ${error.message}`,
+        'ProcessesService',
+      );
+      throw new InternalServerErrorException(
+        `Failed to fetch process calculator mappings: ${error.message}`,
+      );
     }
 
     const taxonomy = await this.getTaxonomyForMappings(client, data ?? []);
     const mappings = (data || []).map((row) =>
-      ProcessCalculatorMappingResponseDto.fromDatabase(row, taxonomy.get(row.canonical_process_id)),
+      ProcessCalculatorMappingResponseDto.fromDatabase(
+        row,
+        taxonomy.get(row.canonical_process_id),
+      ),
     );
 
     return {
@@ -860,8 +1166,13 @@ export class ProcessesService {
           .order('id', { ascending: true })
           .range(from, from + PAGE_SIZE - 1);
         if (error) {
-          this.logger.error(`Error paginating ${table}: ${error.message}`, 'ProcessesService');
-          throw new InternalServerErrorException(`Failed to fetch ${table}: ${error.message}`);
+          this.logger.error(
+            `Error paginating ${table}: ${error.message}`,
+            'ProcessesService',
+          );
+          throw new InternalServerErrorException(
+            `Failed to fetch ${table}: ${error.message}`,
+          );
         }
         all.push(...(data ?? []));
         if (!data || data.length < PAGE_SIZE) break;
@@ -882,26 +1193,52 @@ export class ProcessesService {
     rows: any[],
   ): Promise<Map<string, ProcessTaxonomyHint>> {
     const result = new Map<string, ProcessTaxonomyHint>();
-    const canonicalIds = Array.from(new Set(rows.map((r) => r.canonical_process_id).filter(Boolean)));
+    const canonicalIds = Array.from(
+      new Set(rows.map((r) => r.canonical_process_id).filter(Boolean)),
+    );
     if (canonicalIds.length === 0) return result;
 
     const batches = this.chunkIds(canonicalIds);
     const [taxonomyResults, operationRows, aliasResults] = await Promise.all([
-      Promise.all(batches.map((ids) =>
-        client.from('process_taxonomy').select('id, process_name, default_machine_name, default_tool_shop_name, roadmap_status').in('id', ids),
-      )),
-      this.fetchAllRows(client, 'process_taxonomy_operations', 'canonical_process_id, operation_category, feature_type, raw_compound_string', canonicalIds),
-      Promise.all(batches.map((ids) =>
-        client.from('process_taxonomy_aliases').select('canonical_process_id, alias, source').in('canonical_process_id', ids),
-      )),
+      Promise.all(
+        batches.map((ids) =>
+          client
+            .from('process_taxonomy')
+            .select(
+              'id, process_name, default_machine_name, default_tool_shop_name, roadmap_status',
+            )
+            .in('id', ids),
+        ),
+      ),
+      this.fetchAllRows(
+        client,
+        'process_taxonomy_operations',
+        'canonical_process_id, operation_category, feature_type, raw_compound_string',
+        canonicalIds,
+      ),
+      Promise.all(
+        batches.map((ids) =>
+          client
+            .from('process_taxonomy_aliases')
+            .select('canonical_process_id, alias, source')
+            .in('canonical_process_id', ids),
+        ),
+      ),
     ]);
     const taxonomyRows = taxonomyResults.flatMap((r) => r.data ?? []);
     const aliasRows = aliasResults.flatMap((r) => r.data ?? []);
 
-    const operationsByCanonicalId = new Map<string, { operationCategory: string | null; featureType: string | null; raw: string }[]>();
+    const operationsByCanonicalId = new Map<
+      string,
+      { operationCategory: string | null; featureType: string | null; raw: string }[]
+    >();
     for (const op of operationRows ?? []) {
       const list = operationsByCanonicalId.get(op.canonical_process_id) ?? [];
-      list.push({ operationCategory: op.operation_category, featureType: op.feature_type, raw: op.raw_compound_string });
+      list.push({
+        operationCategory: op.operation_category,
+        featureType: op.feature_type,
+        raw: op.raw_compound_string,
+      });
       operationsByCanonicalId.set(op.canonical_process_id, list);
     }
     const aliasesByCanonicalId = new Map<string, string[]>();
@@ -948,8 +1285,13 @@ export class ProcessesService {
       .single();
 
     if (error || !data) {
-      this.logger.error(`Error creating process calculator mapping: ${error?.message}`, 'ProcessesService');
-      throw new InternalServerErrorException(`Failed to create process calculator mapping: ${error?.message}`);
+      this.logger.error(
+        `Error creating process calculator mapping: ${error?.message}`,
+        'ProcessesService',
+      );
+      throw new InternalServerErrorException(
+        `Failed to create process calculator mapping: ${error?.message}`,
+      );
     }
 
     return ProcessCalculatorMappingResponseDto.fromDatabase(data);
@@ -980,14 +1322,22 @@ export class ProcessesService {
       .single();
 
     if (error || !data) {
-      this.logger.error(`Error updating process calculator mapping: ${error?.message}`, 'ProcessesService');
-      throw new NotFoundException(`Failed to update process calculator mapping with ID ${id}`);
+      this.logger.error(
+        `Error updating process calculator mapping: ${error?.message}`,
+        'ProcessesService',
+      );
+      throw new NotFoundException(
+        `Failed to update process calculator mapping with ID ${id}`,
+      );
     }
 
     return ProcessCalculatorMappingResponseDto.fromDatabase(data);
   }
 
-  async deleteProcessCalculatorMapping(id: string, accessToken: string): Promise<{ message: string }> {
+  async deleteProcessCalculatorMapping(
+    id: string,
+    accessToken: string,
+  ): Promise<{ message: string }> {
     this.logger.log(`Deleting process calculator mapping: ${id}`, 'ProcessesService');
 
     const { error } = await this.databaseService
@@ -997,13 +1347,17 @@ export class ProcessesService {
       .eq('id', id);
 
     if (error) {
-      this.logger.error(`Error deleting process calculator mapping: ${error.message}`, 'ProcessesService');
-      throw new InternalServerErrorException(`Failed to delete process calculator mapping: ${error.message}`);
+      this.logger.error(
+        `Error deleting process calculator mapping: ${error.message}`,
+        'ProcessesService',
+      );
+      throw new InternalServerErrorException(
+        `Failed to delete process calculator mapping: ${error.message}`,
+      );
     }
 
     return { message: 'Process calculator mapping deleted successfully' };
   }
-
 
   async getDomainVariables(
     domain: ReferenceDomain,
@@ -1019,15 +1373,30 @@ export class ProcessesService {
     for (let from = 0; ; from += PAGE) {
       let q = client
         .from(table)
-        .select('id, category, source_region, source_version, key, value, unit_type, notes')
+        .select(
+          'id, category, source_region, source_version, key, value, unit_type, notes',
+        )
         .neq('category', 'machine');
-      if (table !== 'machining_reference_data') q = q.or('category.neq.lookup_table,raw->rows.not.is.null,raw->0.not.is.null');
+      if (table !== 'machining_reference_data')
+        q = q.or('category.neq.lookup_table,raw->rows.not.is.null,raw->0.not.is.null');
       if (versions) q = q.in('source_version', versions);
-      if (excludeVersions) q = q.not('source_version', 'in', `(${excludeVersions.map((v) => `"${v}"`).join(',')})`);
-      const { data, error } = await q.order('id', { ascending: true }).range(from, from + PAGE - 1);
+      if (excludeVersions)
+        q = q.not(
+          'source_version',
+          'in',
+          `(${excludeVersions.map((v) => `"${v}"`).join(',')})`,
+        );
+      const { data, error } = await q
+        .order('id', { ascending: true })
+        .range(from, from + PAGE - 1);
       if (error) {
-        this.logger.error(`Error fetching ${table}: ${error.message}`, 'ProcessesService');
-        throw new InternalServerErrorException(`Failed to fetch ${domain} variables: ${error.message}`);
+        this.logger.error(
+          `Error fetching ${table}: ${error.message}`,
+          'ProcessesService',
+        );
+        throw new InternalServerErrorException(
+          `Failed to fetch ${domain} variables: ${error.message}`,
+        );
       }
       rows.push(...(data ?? []));
       if (!data || data.length < PAGE) break;
@@ -1047,9 +1416,18 @@ export class ProcessesService {
     const needle = search?.trim().toLowerCase();
     const listed = all
       .filter((r) => !category || r.category === category)
-      .filter((r) => !needle || String(r.key).toLowerCase().includes(needle) || String(r.notes ?? '').toLowerCase().includes(needle))
+      .filter(
+        (r) =>
+          !needle ||
+          String(r.key).toLowerCase().includes(needle) ||
+          String(r.notes ?? '')
+            .toLowerCase()
+            .includes(needle),
+      )
       .sort((a, b) =>
-        a.category === b.category ? String(a.key).localeCompare(String(b.key)) : String(a.category).localeCompare(String(b.category)),
+        a.category === b.category
+          ? String(a.key).localeCompare(String(b.key))
+          : String(a.category).localeCompare(String(b.category)),
       );
 
     return {
@@ -1073,38 +1451,87 @@ export class ProcessesService {
     domain: ReferenceDomain,
     key: string,
     accessToken: string,
-  ): Promise<{ key: string; sourceVersion: string; columns: string[]; rows: Record<string, unknown>[] }> {
+  ): Promise<{
+    key: string;
+    sourceVersion: string;
+    columns: string[];
+    rows: Record<string, unknown>[];
+  }> {
     if (isServedTableDomain(domain)) return this.getServedTable(domain, key, accessToken);
     const { table, versions, excludeVersions } = REFERENCE_DOMAINS[domain];
-    let q = this.databaseService.getClient(accessToken)
+    let q = this.databaseService
+      .getClient(accessToken)
       .from(table)
       .select('key, source_version, raw')
       .eq('category', 'lookup_table')
       .eq('key', key);
     if (versions) q = q.in('source_version', versions);
-    if (excludeVersions) q = q.not('source_version', 'in', `(${excludeVersions.map((v) => `"${v}"`).join(',')})`);
-    const { data, error } = await q.order('source_version', { ascending: false }).limit(1);
-    if (error) throw new InternalServerErrorException(`Failed to read lookup ${key}: ${error.message}`);
-    const row = data?.[0] as { key: string; source_version: string; raw: any } | undefined;
-    if (!row) throw new NotFoundException(`No staged lookup table "${key}" for ${domain}`);
+    if (excludeVersions)
+      q = q.not(
+        'source_version',
+        'in',
+        `(${excludeVersions.map((v) => `"${v}"`).join(',')})`,
+      );
+    const { data, error } = await q
+      .order('source_version', { ascending: false })
+      .limit(1);
+    if (error)
+      throw new InternalServerErrorException(
+        `Failed to read lookup ${key}: ${error.message}`,
+      );
+    const row = data?.[0] as
+      { key: string; source_version: string; raw: any } | undefined;
+    if (!row)
+      throw new NotFoundException(`No staged lookup table "${key}" for ${domain}`);
     const flat = flattenMachiningLookupTable(row.key, row.raw);
-    const columns: string[] = Array.isArray(row.raw?.columns) && row.raw.columns.every((c: string) => flat.columns.includes(c))
-      ? [...row.raw.columns, ...flat.columns.filter((c) => !row.raw.columns.includes(c))]
-      : flat.columns;
+    const columns: string[] =
+      Array.isArray(row.raw?.columns) &&
+      row.raw.columns.every((c: string) => flat.columns.includes(c))
+        ? [
+            ...row.raw.columns,
+            ...flat.columns.filter((c) => !row.raw.columns.includes(c)),
+          ]
+        : flat.columns;
     return { key: row.key, sourceVersion: row.source_version, columns, rows: flat.rows };
   }
 
-  private async getServedTable(domain: string, key: string, accessToken: string): Promise<{ key: string; sourceVersion: string; columns: string[]; rows: Record<string, unknown>[] }> {
+  private async getServedTable(
+    domain: string,
+    key: string,
+    accessToken: string,
+  ): Promise<{
+    key: string;
+    sourceVersion: string;
+    columns: string[];
+    rows: Record<string, unknown>[];
+  }> {
     if (domain === PLASTIC_REFERENCE_PACKAGE_DOMAIN) {
-      if (!(PLASTIC_REFERENCE_PACKAGE_FILES as readonly string[]).includes(key)) throw new NotFoundException(`No reference package file "${key}"`);
+      if (!(PLASTIC_REFERENCE_PACKAGE_FILES as readonly string[]).includes(key))
+        throw new NotFoundException(`No reference package file "${key}"`);
       const rows = readReferenceCsv(key);
-      return { key, sourceVersion: 'plastic-molding reference package', columns: rows[0] ? Object.keys(rows[0]) : [], rows };
+      return {
+        key,
+        sourceVersion: 'plastic-molding reference package',
+        columns: rows[0] ? Object.keys(rows[0]) : [],
+        rows,
+      };
     }
-    if (!(COSTING_TABLES as readonly string[]).includes(key)) throw new NotFoundException(`No costing table "${key}"`);
-    const { data, error } = await this.databaseService.getClient(accessToken).from(key).select('*').limit(500);
-    if (error) throw new InternalServerErrorException(`Failed to read ${key}: ${error.message}`);
+    if (!(COSTING_TABLES as readonly string[]).includes(key))
+      throw new NotFoundException(`No costing table "${key}"`);
+    const { data, error } = await this.databaseService
+      .getClient(accessToken)
+      .from(key)
+      .select('*')
+      .limit(500);
+    if (error)
+      throw new InternalServerErrorException(`Failed to read ${key}: ${error.message}`);
     const rows = (data ?? []) as Record<string, unknown>[];
-    return { key, sourceVersion: key, columns: rows[0] ? Object.keys(rows[0]) : [], rows };
+    return {
+      key,
+      sourceVersion: key,
+      columns: rows[0] ? Object.keys(rows[0]) : [],
+      rows,
+    };
   }
 
   async importCalculatorMappingsFromExcel(
@@ -1116,28 +1543,60 @@ export class ProcessesService {
   ): Promise<{ imported: number; skipped: number }> {
     const workbook = await readWorkbook(fileBuffer);
 
-    const PROCESS_SHEET_NAMES = ['processes', 'process', 'process mappings', 'process_mappings',
-      'calculator mappings', 'process calculator', 'ref_process', 'process routes'];
-    const namedSheet = workbook.worksheets.find(ws =>
-      PROCESS_SHEET_NAMES.includes(ws.name.toLowerCase().trim())
+    const PROCESS_SHEET_NAMES = [
+      'processes',
+      'process',
+      'process mappings',
+      'process_mappings',
+      'calculator mappings',
+      'process calculator',
+      'ref_process',
+      'process routes',
+    ];
+    const namedSheet = workbook.worksheets.find((ws) =>
+      PROCESS_SHEET_NAMES.includes(ws.name.toLowerCase().trim()),
     );
-    const headerSheet = !namedSheet ? workbook.worksheets.find(ws => {
-      const r1 = ws.getRow(1);
-      for (let c = 1; c <= 5; c++) {
-        const v = String(r1.getCell(c).value || '').toLowerCase();
-        if (v.includes('process group') || v.includes('process route') || v.includes('process_group')) return true;
-      }
-      return false;
-    }) : null;
+    const headerSheet = !namedSheet
+      ? workbook.worksheets.find((ws) => {
+          const r1 = ws.getRow(1);
+          for (let c = 1; c <= 5; c++) {
+            const v = String(r1.getCell(c).value || '').toLowerCase();
+            if (
+              v.includes('process group') ||
+              v.includes('process route') ||
+              v.includes('process_group')
+            )
+              return true;
+          }
+          return false;
+        })
+      : null;
     const sheet = namedSheet ?? headerSheet ?? workbook.worksheets[0];
     if (!sheet) throw new BadRequestException('No worksheet found in Excel file');
 
-    const SKIP_VALUES = new Set(['s.no', 'sno', 's no', 'sl no', 'sr no', 'serial no',
-      'basic info', 'location', 'process group', 'process route', 'process_group',
-      'process_route', 'operation', 'name', 'type', 'category', 'description']);
+    const SKIP_VALUES = new Set([
+      's.no',
+      'sno',
+      's no',
+      'sl no',
+      'sr no',
+      'serial no',
+      'basic info',
+      'location',
+      'process group',
+      'process route',
+      'process_group',
+      'process_route',
+      'operation',
+      'name',
+      'type',
+      'category',
+      'description',
+    ]);
 
     const seenKeys = new Set<string>();
-    const rows: Array<{ processGroup: string; processRoute: string; operation: string }> = [];
+    const rows: Array<{ processGroup: string; processRoute: string; operation: string }> =
+      [];
     let lastProcessGroup: string | null = null;
     let isHeader = true;
 
@@ -1152,20 +1611,24 @@ export class ProcessesService {
       !SKIP_VALUES.has(v.toLowerCase().trim());
 
     sheet.eachRow((row) => {
-      if (isHeader) { isHeader = false; return; }
+      if (isHeader) {
+        isHeader = false;
+        return;
+      }
 
       const rawGroup = row.getCell(1).value;
       const rawRoute = row.getCell(2).value;
-      const rawOp   = row.getCell(3).value;
+      const rawOp = row.getCell(3).value;
 
       const processGroup = rawGroup ? String(rawGroup).trim() : null;
       const processRoute = rawRoute ? String(rawRoute).trim() : null;
-      const operation    = rawOp   ? String(rawOp).trim()   : null;
+      const operation = rawOp ? String(rawOp).trim() : null;
 
       if (processGroup && SKIP_VALUES.has(processGroup.toLowerCase())) return;
 
       if (isValidLabel(processGroup)) lastProcessGroup = processGroup;
-      if (!lastProcessGroup || !isValidLabel(processRoute) || !isValidLabel(operation)) return;
+      if (!lastProcessGroup || !isValidLabel(processRoute) || !isValidLabel(operation))
+        return;
 
       const key = `${lastProcessGroup}\x00${processRoute}\x00${operation}`;
       if (seenKeys.has(key)) return;
@@ -1174,7 +1637,8 @@ export class ProcessesService {
       rows.push({ processGroup: lastProcessGroup, processRoute, operation });
     });
 
-    if (rows.length === 0) throw new BadRequestException('No valid rows found in Excel file');
+    if (rows.length === 0)
+      throw new BadRequestException('No valid rows found in Excel file');
 
     const client = this.databaseService.getClient(accessToken);
 
@@ -1185,16 +1649,21 @@ export class ProcessesService {
         .not('id', 'is', null);
 
       if (delError) {
-        this.logger.error(`Failed to clear existing mappings: ${delError.message}`, 'ProcessesService');
-        throw new InternalServerErrorException(`Failed to clear existing mappings: ${delError.message}`);
+        this.logger.error(
+          `Failed to clear existing mappings: ${delError.message}`,
+          'ProcessesService',
+        );
+        throw new InternalServerErrorException(
+          `Failed to clear existing mappings: ${delError.message}`,
+        );
       }
     }
 
     const records = rows.map((r, i) => ({
       process_group: r.processGroup,
       process_route: r.processRoute,
-      operation:     r.operation,
-      is_active:     true,
+      operation: r.operation,
+      is_active: true,
       display_order: i,
       organization_id: organizationId,
     }));
@@ -1225,16 +1694,16 @@ export class ProcessesService {
 
     const uniqueNames = new Set<string>();
     const processRecords = rows
-      .filter(r => {
+      .filter((r) => {
         if (uniqueNames.has(r.operation)) return false;
         uniqueNames.add(r.operation);
         return true;
       })
-      .map(r => ({
-        process_name:     r.operation,
+      .map((r) => ({
+        process_name: r.operation,
         process_category: r.processRoute,
-        user_id:          userId,
-        is_global:        false,
+        user_id: userId,
+        is_global: false,
       }));
 
     if (processRecords.length > 0) {
@@ -1242,15 +1711,27 @@ export class ProcessesService {
         .from('processes')
         .select('process_name')
         .eq('user_id', userId);
-      const existingProcNames = new Set((existingProcs ?? []).map((p: any) => p.process_name as string));
-      const newProcessRecords = processRecords.filter(p => !existingProcNames.has(p.process_name));
+      const existingProcNames = new Set(
+        (existingProcs ?? []).map((p: any) => p.process_name as string),
+      );
+      const newProcessRecords = processRecords.filter(
+        (p) => !existingProcNames.has(p.process_name),
+      );
 
       if (newProcessRecords.length > 0) {
-        const { error: procError } = await client.from('processes').insert(newProcessRecords);
+        const { error: procError } = await client
+          .from('processes')
+          .insert(newProcessRecords);
         if (procError) {
-          this.logger.error(`Process auto-create error: ${procError.message}`, 'ProcessesService');
+          this.logger.error(
+            `Process auto-create error: ${procError.message}`,
+            'ProcessesService',
+          );
         } else {
-          this.logger.log(`Auto-created ${newProcessRecords.length} process records from Excel`, 'ProcessesService');
+          this.logger.log(
+            `Auto-created ${newProcessRecords.length} process records from Excel`,
+            'ProcessesService',
+          );
         }
       }
     }
@@ -1269,8 +1750,13 @@ export class ProcessesService {
       .select('id');
 
     if (error) {
-      this.logger.error(`Error clearing calculator mappings: ${error.message}`, 'ProcessesService');
-      throw new InternalServerErrorException(`Failed to clear mappings: ${error.message}`);
+      this.logger.error(
+        `Error clearing calculator mappings: ${error.message}`,
+        'ProcessesService',
+      );
+      throw new InternalServerErrorException(
+        `Failed to clear mappings: ${error.message}`,
+      );
     }
 
     return { deleted: (data ?? []).length };

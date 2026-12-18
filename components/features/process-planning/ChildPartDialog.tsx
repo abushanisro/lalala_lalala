@@ -98,48 +98,68 @@ export function ChildPartDialog({
   useEffect(() => {
     const timer = setTimeout(() => {
       if (makeBuy === 'buy' && unitCost > 0) {
-        calculateCostMutation.mutate({
-          makeBuy: 'buy',
-          partNumber,
-          partName: estimateName,
-          unitCost,
-          freight,
-          duty,
-          overhead,
-          scrap,
-          defectRate,
-          quantity,
-          moq,
-          currency: 'INR',
-        }, {
-          onSuccess: (result) => {
-            setCalculatedCost(result);
+        calculateCostMutation.mutate(
+          {
+            makeBuy: 'buy',
+            partNumber,
+            partName: estimateName,
+            unitCost,
+            freight,
+            duty,
+            overhead,
+            scrap,
+            defectRate,
+            quantity,
+            moq,
+            currency: 'INR',
           },
-        });
+          {
+            onSuccess: (result) => {
+              setCalculatedCost(result);
+            },
+          },
+        );
       } else if (makeBuy === 'make' && (rawMaterialCost > 0 || processCost > 0)) {
-        calculateCostMutation.mutate({
-          makeBuy: 'make',
-          partNumber,
-          partName: estimateName,
-          rawMaterialCost,
-          processCost,
-          scrap,
-          defectRate,
-          quantity,
-          moq,
-          currency: 'INR',
-        }, {
-          onSuccess: (result) => {
-            setCalculatedCost(result);
+        calculateCostMutation.mutate(
+          {
+            makeBuy: 'make',
+            partNumber,
+            partName: estimateName,
+            rawMaterialCost,
+            processCost,
+            scrap,
+            defectRate,
+            quantity,
+            moq,
+            currency: 'INR',
           },
-        });
+          {
+            onSuccess: (result) => {
+              setCalculatedCost(result);
+            },
+          },
+        );
       } else {
         setCalculatedCost(null);
       }
     }, 500);
 
     return () => clearTimeout(timer);
-  }, [makeBuy, unitCost, freight, duty, overhead, rawMaterialCost, processCost, scrap, defectRate, quantity, moq, partNumber, estimateName]);
+  }, [
+    makeBuy,
+    unitCost,
+    freight,
+    duty,
+    overhead,
+    rawMaterialCost,
+    processCost,
+    scrap,
+    defectRate,
+    quantity,
+    moq,
+    partNumber,
+    estimateName,
+  ]);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -251,7 +271,10 @@ export function ChildPartDialog({
 
               <div className="space-y-2">
                 <Label>Make/Buy Decision *</Label>
-                <Select value={makeBuy} onValueChange={(value: 'make' | 'buy') => setMakeBuy(value)}>
+                <Select
+                  value={makeBuy}
+                  onValueChange={(value: 'make' | 'buy') => setMakeBuy(value)}
+                >
                   <SelectTrigger>
                     <SelectValue placeholder="Select make or buy" />
                   </SelectTrigger>
@@ -335,7 +358,9 @@ export function ChildPartDialog({
                         step="0.01"
                         min="0"
                         value={rawMaterialCost || ''}
-                        onChange={(e) => setRawMaterialCost(parseFloat(e.target.value) || 0)}
+                        onChange={(e) =>
+                          setRawMaterialCost(parseFloat(e.target.value) || 0)
+                        }
                         placeholder="Enter raw material cost"
                       />
                     </div>
@@ -421,13 +446,17 @@ export function ChildPartDialog({
                   <>
                     <div className="grid grid-cols-2 gap-4 mb-4">
                       <div>
-                        <Label className="text-xs text-muted-foreground">Cost Per Part</Label>
+                        <Label className="text-xs text-muted-foreground">
+                          Cost Per Part
+                        </Label>
                         <div className="text-2xl font-bold text-primary">
                           ${totalCost.toFixed(2)}
                         </div>
                       </div>
                       <div>
-                        <Label className="text-xs text-muted-foreground">Extended Cost (×{quantity})</Label>
+                        <Label className="text-xs text-muted-foreground">
+                          Extended Cost (×{quantity})
+                        </Label>
                         <div className="text-2xl font-bold text-primary">
                           ${extendedCost.toFixed(2)}
                         </div>
@@ -469,7 +498,9 @@ export function ChildPartDialog({
                       )}
                       {calculatedCost.defectAdjustment > 0 && (
                         <div className="flex justify-between text-xs">
-                          <span className="text-muted-foreground">Defect Adjustment:</span>
+                          <span className="text-muted-foreground">
+                            Defect Adjustment:
+                          </span>
                           <span>${calculatedCost.defectAdjustment?.toFixed(2)}</span>
                         </div>
                       )}
@@ -477,7 +508,9 @@ export function ChildPartDialog({
                   </>
                 ) : (
                   <div className="text-center py-4 text-sm text-muted-foreground">
-                    Enter {makeBuy === 'buy' ? 'unit cost' : 'raw material or process cost'} to see calculation
+                    Enter{' '}
+                    {makeBuy === 'buy' ? 'unit cost' : 'raw material or process cost'} to
+                    see calculation
                   </div>
                 )}
               </CardContent>

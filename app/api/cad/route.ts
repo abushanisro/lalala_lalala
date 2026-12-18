@@ -6,7 +6,12 @@ import { MAX_REQUEST_BODY_BYTES } from '@/lib/server/body-limits';
 import { readFormDataBody } from '@/lib/server/read-body';
 import { settingWithDevDefault } from '@/lib/utils/required-setting';
 
-const cadEngineUrl = () => settingWithDevDefault(process.env.CAD_ENGINE_URL, 'CAD_ENGINE_URL', 'http://localhost:5055');
+const cadEngineUrl = () =>
+  settingWithDevDefault(
+    process.env.CAD_ENGINE_URL,
+    'CAD_ENGINE_URL',
+    'http://localhost:5055',
+  );
 const CAD_ENGINE_API_KEY = process.env.CAD_ENGINE_API_KEY ?? '';
 
 export async function POST(req: NextRequest) {
@@ -25,10 +30,11 @@ export async function POST(req: NextRequest) {
       headers['X-API-Key'] = CAD_ENGINE_API_KEY;
     }
 
-    const cadResponse = await fetch(
-      `${cadEngineUrl()}/convert/step-to-stl-base64`,
-      { method: 'POST', body: formData, headers },
-    );
+    const cadResponse = await fetch(`${cadEngineUrl()}/convert/step-to-stl-base64`, {
+      method: 'POST',
+      body: formData,
+      headers,
+    });
 
     const data = await cadResponse.json();
 

@@ -1,6 +1,5 @@
 import type { MachineCandidate } from '../../../../dto/machine-selection.dto';
 
-
 const TTL_MS = 60_000;
 const MAX_ENTRIES = 32;
 
@@ -26,7 +25,10 @@ export function getCachedMachinePool(location: string): MachineCandidate[] | nul
   return entry.candidates;
 }
 
-export function setCachedMachinePool(location: string, candidates: MachineCandidate[]): void {
+export function setCachedMachinePool(
+  location: string,
+  candidates: MachineCandidate[],
+): void {
   if (candidates.length === 0) return;
   if (pools.size >= MAX_ENTRIES) {
     const oldest = pools.keys().next().value;

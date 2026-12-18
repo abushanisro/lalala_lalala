@@ -64,26 +64,29 @@ export class CircuitBreaker {
   }
 
   private isInfrastructureFailure(error: any): boolean {
-    if (error instanceof TypeError && String(error.message || '').includes('Failed to fetch')) {
+    if (
+      error instanceof TypeError &&
+      String(error.message || '').includes('Failed to fetch')
+    ) {
       return true;
     }
-    
+
     if (error instanceof DOMException && error.name === 'AbortError') {
       return true;
     }
-    
+
     if (error?.statusCode) {
       const statusCode = error.statusCode;
-      
+
       if (statusCode >= 500 && statusCode < 600) {
         return true;
       }
-      
+
       if (statusCode >= 400 && statusCode < 500) {
         return false;
       }
     }
-    
+
     return true;
   }
 

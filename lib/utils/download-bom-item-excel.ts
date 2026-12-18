@@ -9,7 +9,9 @@ export async function downloadBomItemExcel(
   if (scenario?.batchSize != null) params.set('batchSize', String(scenario.batchSize));
   if (scenario?.location) params.set('location', scenario.location);
   const qs = params.toString();
-  const res = await fetch(`${apiConfig.endpoints.api.v1}/cost-analysis/bom-item/${bomItemId}/excel${qs ? `?${qs}` : ''}`);
+  const res = await fetch(
+    `${apiConfig.endpoints.api.v1}/cost-analysis/bom-item/${bomItemId}/excel${qs ? `?${qs}` : ''}`,
+  );
 
   if (!res.ok) {
     throw new Error(`Excel export failed (${res.status})`);

@@ -1,12 +1,26 @@
 import type { BlankSpecDto } from '@/lib/api/hooks/useBOMItems';
 
-const STOCK_DRIVEN_FORMS: readonly BlankSpecDto['form'][] = ['round_bar', 'hex_bar', 'rectangular_bar', 'square_bar', 'plate', 'round_tube', 'billet', 'extrusion'];
+const STOCK_DRIVEN_FORMS: readonly BlankSpecDto['form'][] = [
+  'round_bar',
+  'hex_bar',
+  'rectangular_bar',
+  'square_bar',
+  'plate',
+  'round_tube',
+  'billet',
+  'extrusion',
+];
 
 export function isStockDrivenBlank(
-  blankSpec: Pick<BlankSpecDto, 'form' | 'grossWeightKg' | 'netWeightKg'> | null | undefined,
+  blankSpec:
+    Pick<BlankSpecDto, 'form' | 'grossWeightKg' | 'netWeightKg'> | null | undefined,
 ): boolean {
   if (!blankSpec || !STOCK_DRIVEN_FORMS.includes(blankSpec.form)) return false;
-  return blankSpec.grossWeightKg > 0 && blankSpec.netWeightKg > 0 && blankSpec.grossWeightKg >= blankSpec.netWeightKg;
+  return (
+    blankSpec.grossWeightKg > 0 &&
+    blankSpec.netWeightKg > 0 &&
+    blankSpec.grossWeightKg >= blankSpec.netWeightKg
+  );
 }
 
 export function scrapPctOf(grossKg: number, netKg: number): number | null {

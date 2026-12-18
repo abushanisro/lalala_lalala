@@ -1,15 +1,25 @@
 import JSZip from 'jszip';
 
-import { ELECTRONICS_ARCHIVE_LIMITS, validateDesignFile } from '../../../../../modules/bom-items/costing/pcb/board-graph/validate-design-file';
+import {
+  ELECTRONICS_ARCHIVE_LIMITS,
+  validateDesignFile,
+} from '../../../../../modules/bom-items/costing/pcb/board-graph/validate-design-file';
 import { RESOURCE_LIMITS } from '../../../../../common/resource-limits';
 import { MAX_ARCHIVE_ENTRIES } from '../../../../../modules/bom-items/costing/pcb/board-graph/validate-upload';
 
 jest.setTimeout(60_000);
 
-async function zipOf(files: Record<string, Buffer | string>, deflate = true): Promise<Buffer> {
+async function zipOf(
+  files: Record<string, Buffer | string>,
+  deflate = true,
+): Promise<Buffer> {
   const zip = new JSZip();
-  for (const [name, content] of Object.entries(files)) zip.file(name, content, { createFolders: false });
-  return zip.generateAsync({ type: 'nodebuffer', compression: deflate ? 'DEFLATE' : 'STORE' });
+  for (const [name, content] of Object.entries(files))
+    zip.file(name, content, { createFolders: false });
+  return zip.generateAsync({
+    type: 'nodebuffer',
+    compression: deflate ? 'DEFLATE' : 'STORE',
+  });
 }
 
 const code = (name: string, bytes: Buffer) => {
@@ -25,11 +35,15 @@ describe('validateDesignFile: zip-shaped uploads go through the shared archive g
   });
 
   it('expands within the one archive budget every zip upload shares', () => {
-    expect(ELECTRONICS_ARCHIVE_LIMITS.maxTotalBytes).toBe(RESOURCE_LIMITS.archiveMaxExpandedBytes);
+    expect(ELECTRONICS_ARCHIVE_LIMITS.maxTotalBytes).toBe(
+      RESOURCE_LIMITS.archiveMaxExpandedBytes,
+    );
   });
 
   it('leaves other files to the content check alone', () => {
-    expect(validateDesignFile('board.GTL', Buffer.from('G04*\n%FSLAX25Y25*%\n'))).toEqual({ ok: true, format: 'text', role: 'copper_top' });
+    expect(validateDesignFile('board.GTL', Buffer.from('G04*\n%FSLAX25Y25*%\n'))).toEqual(
+      { ok: true, format: 'text', role: 'copper_top' },
+    );
     expect(code('run.exe', Buffer.from('MZ'))).toBe('unsupported_extension');
   });
 
@@ -51,12 +65,17 @@ describe('validateDesignFile: zip-shaped uploads go through the shared archive g
     expect(code('many.zip', await zipOf(files, false))).toBe('archive_too_many_entries');
   });
 
-  it.each([['../evil.txt'], ['/etc/passwd'], ['a/../../b.txt'], ['C:/windows/x.txt']])('rejects path %s', async (name) => {
-    expect(code('slip.zip', await zipOf({ [name]: 'x' }))).toBe('archive_unsafe_path');
-  });
+  it.each([['../evil.txt'], ['/etc/passwd'], ['a/../../b.txt'], ['C:/windows/x.txt']])(
+    'rejects path %s',
+    async (name) => {
+      expect(code('slip.zip', await zipOf({ [name]: 'x' }))).toBe('archive_unsafe_path');
+    },
+  );
 
   it('rejects a truncated archive', async () => {
     const bytes = await zipOf({ 'a.txt': 'hello world' });
-    expect(code('cut.zip', bytes.subarray(0, bytes.length - 30))).toBe('archive_unreadable');
+    expect(code('cut.zip', bytes.subarray(0, bytes.length - 30))).toBe(
+      'archive_unreadable',
+    );
   });
 });

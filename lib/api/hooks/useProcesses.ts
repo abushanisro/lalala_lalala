@@ -108,7 +108,9 @@ export function useProcesses(params?: QueryProcessesParams) {
   return useQuery({
     queryKey: ['processes', 'list', params],
     queryFn: async () => {
-      const response = await apiClient.get<ProcessListResponse>('/processes', { ...(params !== undefined ? { params } : {}) });
+      const response = await apiClient.get<ProcessListResponse>('/processes', {
+        ...(params !== undefined ? { params } : {}),
+      });
       return response;
     },
     enabled: !authLoading && !!user,
@@ -141,7 +143,9 @@ export function useReferenceTables(processId: string | undefined) {
     queryKey: ['processes', processId, 'reference-tables'],
     queryFn: async () => {
       if (!processId) throw new Error('Process ID is required');
-      const response = await apiClient.get<ReferenceTable[]>(`/processes/${processId}/reference-tables`);
+      const response = await apiClient.get<ReferenceTable[]>(
+        `/processes/${processId}/reference-tables`,
+      );
       return response;
     },
     enabled: !authLoading && !!user && !!processId,
@@ -170,8 +174,19 @@ export function useUpdateSmLookupRow() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: async ({ table, rowId, updates }: { table: string; rowId: string; updates: Record<string, unknown> }) => {
-      const response = await apiClient.put<TableRow>(`/processes/sm-lookup-table-rows/${table}/${rowId}`, updates);
+    mutationFn: async ({
+      table,
+      rowId,
+      updates,
+    }: {
+      table: string;
+      rowId: string;
+      updates: Record<string, unknown>;
+    }) => {
+      const response = await apiClient.put<TableRow>(
+        `/processes/sm-lookup-table-rows/${table}/${rowId}`,
+        updates,
+      );
       return response;
     },
     onSuccess: () => {
@@ -204,7 +219,10 @@ export function useReferenceDomains() {
   const { user, loading: authLoading } = useAuth();
   return useQuery({
     queryKey: ['processes', 'reference-domains'],
-    queryFn: () => apiClient.get<Array<{ key: string; label: string }>>('/processes/reference-domains'),
+    queryFn: () =>
+      apiClient.get<Array<{ key: string; label: string }>>(
+        '/processes/reference-domains',
+      ),
     enabled: !authLoading && !!user,
     staleTime: 1000 * 60 * 60,
   });
@@ -221,9 +239,10 @@ export function useReferenceLookup(domain: ReferenceDomain, key: string | null) 
   const { user, loading: authLoading } = useAuth();
   return useQuery({
     queryKey: ['processes', 'reference-lookup', domain, key],
-    queryFn: () => apiClient.get<ReferenceLookupResponse>(
-      `/processes/reference-lookup?${new URLSearchParams({ domain, key: key ?? '' }).toString()}`,
-    ),
+    queryFn: () =>
+      apiClient.get<ReferenceLookupResponse>(
+        `/processes/reference-lookup?${new URLSearchParams({ domain, key: key ?? '' }).toString()}`,
+      ),
     enabled: !authLoading && !!user && !!key,
     staleTime: 1000 * 60 * 5,
   });
@@ -258,12 +277,14 @@ export function useBulkUpdateTableRows() {
     mutationFn: async (data: BulkUpdateTableRowsData) => {
       const response = await apiClient.post<TableRow[]>(
         `/processes/reference-tables/${data.tableId}/row-batches`,
-        data
+        data,
       );
       return response;
     },
     onSuccess: (_, variables) => {
-      queryClient.invalidateQueries({ queryKey: ['reference-tables', variables.tableId] });
+      queryClient.invalidateQueries({
+        queryKey: ['reference-tables', variables.tableId],
+      });
       queryClient.invalidateQueries({ queryKey: ['processes'] });
       toast.success('Table rows updated successfully');
     },

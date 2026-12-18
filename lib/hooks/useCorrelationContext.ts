@@ -13,20 +13,22 @@ export function useCorrelationContext(userId?: string) {
 
       const context = generateCorrelationContext({
         sessionId: sessionId.current,
-        ...(userId !== undefined ? { userId } : {})
+        ...(userId !== undefined ? { userId } : {}),
       });
 
       initialized.current = true;
 
       try {
-        sessionStorage.setItem('correlationContext', JSON.stringify({
-          sessionId: sessionId.current,
-          traceId: context.trace.traceId,
-          correlationId: context.correlationId
-        }));
+        sessionStorage.setItem(
+          'correlationContext',
+          JSON.stringify({
+            sessionId: sessionId.current,
+            traceId: context.trace.traceId,
+            correlationId: context.correlationId,
+          }),
+        );
       } catch (error) {
         // Ignore storage errors
-        
       }
     }
   }, [userId]);
@@ -37,7 +39,7 @@ export function useCorrelationContext(userId?: string) {
       if (current && current.userId !== userId) {
         generateCorrelationContext({
           ...(sessionId.current !== undefined ? { sessionId: sessionId.current } : {}),
-          userId
+          userId,
         });
       }
     }
@@ -47,7 +49,7 @@ export function useCorrelationContext(userId?: string) {
     isInitialized: initialized.current,
     sessionId: sessionId.current,
     getContext: () => correlationManager.get(),
-    getHeaders: () => correlationManager.getHeaders()
+    getHeaders: () => correlationManager.getHeaders(),
   };
 }
 
@@ -68,4 +70,3 @@ function generateSessionId(): string {
   const random = crypto.randomUUID().slice(0, 8);
   return `ses_${timestamp}_${random}`;
 }
-

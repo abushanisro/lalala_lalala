@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
-import { aggregateBomCosts, costResultFromAnalysis, isCosted } from '@/lib/services/cost-engine';
+import {
+  aggregateBomCosts,
+  costResultFromAnalysis,
+  isCosted,
+} from '@/lib/services/cost-engine';
 
 const analysis = {
   rawMaterialCost: 40,
@@ -40,7 +44,10 @@ describe('costResultFromAnalysis', () => {
   });
 
   it('treats non-numeric values as unknown', () => {
-    const { breakdown } = costResultFromAnalysis('item-1', { processCost: '12', toolingCost: Number.NaN });
+    const { breakdown } = costResultFromAnalysis('item-1', {
+      processCost: '12',
+      toolingCost: Number.NaN,
+    });
     expect(breakdown.processCost).toBeNull();
     expect(breakdown.toolingCost).toBeNull();
   });
@@ -49,7 +56,11 @@ describe('costResultFromAnalysis', () => {
 describe('aggregateBomCosts', () => {
   it('sums known values and derives percentages from them', () => {
     const a = costResultFromAnalysis('a', analysis);
-    const b = costResultFromAnalysis('b', { ...analysis, sgaCost: 10, sellingPrice: 103.5 });
+    const b = costResultFromAnalysis('b', {
+      ...analysis,
+      sgaCost: 10,
+      sellingPrice: 103.5,
+    });
     const agg = aggregateBomCosts([a, b]);
     expect(agg.totalCost).toBe(170);
     expect(agg.totalSellingPrice).toBe(197);
@@ -72,14 +83,26 @@ describe('aggregateBomCosts', () => {
   });
 
   it('gives no percentage for a zero total', () => {
-    const agg = aggregateBomCosts([costResultFromAnalysis('a', { ...analysis, manufacturingCost: 0 })]);
+    const agg = aggregateBomCosts([
+      costResultFromAnalysis('a', { ...analysis, manufacturingCost: 0 }),
+    ]);
     expect(agg.averageSgaPercentage).toBeNull();
   });
 });
 
 describe('isCosted', () => {
   it('is false for a part that was never analysed: the analysis answers every amount 0', () => {
-    const neverAnalysed = { rawMaterialCost: 0, processCost: 0, toolingCost: 0, packagingCost: 0, procuredPartCost: 0, manufacturingCost: 0, sgaCost: 0, profitCost: 0, sellingPrice: 0 };
+    const neverAnalysed = {
+      rawMaterialCost: 0,
+      processCost: 0,
+      toolingCost: 0,
+      packagingCost: 0,
+      procuredPartCost: 0,
+      manufacturingCost: 0,
+      sgaCost: 0,
+      profitCost: 0,
+      sellingPrice: 0,
+    };
     expect(isCosted(costResultFromAnalysis('a', neverAnalysed))).toBe(false);
   });
 
@@ -88,6 +111,14 @@ describe('isCosted', () => {
   });
 
   it('is true for a part with a computed cost', () => {
-    expect(isCosted(costResultFromAnalysis('a', { rawMaterialCost: 4.2, processCost: 6.1, manufacturingCost: 10.3 }))).toBe(true);
+    expect(
+      isCosted(
+        costResultFromAnalysis('a', {
+          rawMaterialCost: 4.2,
+          processCost: 6.1,
+          manufacturingCost: 10.3,
+        }),
+      ),
+    ).toBe(true);
   });
 });

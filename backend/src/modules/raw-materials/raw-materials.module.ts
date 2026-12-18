@@ -24,16 +24,12 @@ import { ExchangeRateModule } from '../../common/exchange-rate/exchange-rate.mod
   ],
   controllers: [RawMaterialsController, RawMaterialCostController],
   providers: [
-    RawMaterialsService, 
+    RawMaterialsService,
     RawMaterialCostService,
     MaterialStockPricesService,
     RawMaterialEditorService,
     ProcessMaterialCompatService,
   ],
-  exports: [
-    RawMaterialsService, 
-    RawMaterialCostService,
-    ProcessMaterialCompatService,
-  ],
+  exports: [RawMaterialsService, RawMaterialCostService, ProcessMaterialCompatService],
 })
-export class RawMaterialsModule { }
+export class RawMaterialsModule {}

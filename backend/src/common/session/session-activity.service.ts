@@ -6,7 +6,12 @@ import {
 } from '@nestjs/common';
 import { DatabaseService } from '../database/database.service';
 import { evictOldestIfFull } from '../cache/bounded-map';
-import { SESSION_IDLE_POLICY, idleTimeoutEnabled, sessionDeadline, type SessionActivityTimes } from './session-idle-policy';
+import {
+  SESSION_IDLE_POLICY,
+  idleTimeoutEnabled,
+  sessionDeadline,
+  type SessionActivityTimes,
+} from './session-idle-policy';
 
 export type ActivityKind = 'user' | 'job';
 
@@ -28,15 +33,27 @@ export class SessionActivityService {
 
   constructor(private readonly databaseService: DatabaseService) {}
 
-  async assertActive(sessionId: string, userId: string, now = Date.now()): Promise<SessionActivityTimes> {
+  async assertActive(
+    sessionId: string,
+    userId: string,
+    now = Date.now(),
+  ): Promise<SessionActivityTimes> {
     const idle = idleTimeoutEnabled();
     const cached = this.cache.get(sessionId);
-    if (cached && !cached.ended && now - cached.checkedAt < SESSION_CACHE_TTL_MS && (!idle || sessionDeadline(cached) > now)) return times(cached);
+    if (
+      cached &&
+      !cached.ended &&
+      now - cached.checkedAt < SESSION_CACHE_TTL_MS &&
+      (!idle || sessionDeadline(cached) > now)
+    )
+      return times(cached);
 
     let stored: StoredTimes | null;
     try {
       stored = await this.read(sessionId);
-      stored ??= await this.write(sessionId, userId, { last_activity_at: new Date(now).toISOString() });
+      stored ??= await this.write(sessionId, userId, {
+        last_activity_at: new Date(now).toISOString(),
+      });
     } catch (error) {
       return this.unenforcedOrThrow(error, now);
     }
@@ -44,7 +61,8 @@ export class SessionActivityService {
     if (idle && sessionDeadline(stored) <= now) {
       this.cache.delete(sessionId);
       throw new UnauthorizedException({
-        message: 'Your session ended after 30 minutes of inactivity. Please sign in again.',
+        message:
+          'Your session ended after 30 minutes of inactivity. Please sign in again.',
         code: SESSION_IDLE_TIMEOUT_CODE,
       });
     }
@@ -54,20 +72,39 @@ export class SessionActivityService {
 
   async end(sessionId: string, userId: string, now = Date.now()): Promise<void> {
     try {
-      this.remember(sessionId, await this.write(sessionId, userId, { ended_at: new Date(now).toISOString() }), now);
+      this.remember(
+        sessionId,
+        await this.write(sessionId, userId, { ended_at: new Date(now).toISOString() }),
+        now,
+      );
     } catch (error) {
       this.unenforcedOrThrow(error, now);
     }
   }
 
-  async restart(sessionId: string, userId: string, authTimeMs: number, now = Date.now()): Promise<SessionActivityTimes> {
+  async restart(
+    sessionId: string,
+    userId: string,
+    authTimeMs: number,
+    now = Date.now(),
+  ): Promise<SessionActivityTimes> {
     let stored: StoredTimes | null;
     try {
       stored = await this.read(sessionId);
-      if (stored && authTimeMs <= Math.max(stored.lastActivityAt, stored.lastJobAt ?? 0)) {
-        throw new UnauthorizedException({ message: 'Not a new sign-in: the session was active after it.', code: SESSION_ENDED_CODE });
+      if (
+        stored &&
+        authTimeMs <= Math.max(stored.lastActivityAt, stored.lastJobAt ?? 0)
+      ) {
+        throw new UnauthorizedException({
+          message: 'Not a new sign-in: the session was active after it.',
+          code: SESSION_ENDED_CODE,
+        });
       }
-      stored = await this.write(sessionId, userId, { last_activity_at: new Date(now).toISOString(), last_job_at: null, ended_at: null });
+      stored = await this.write(sessionId, userId, {
+        last_activity_at: new Date(now).toISOString(),
+        last_job_at: null,
+        ended_at: null,
+      });
     } catch (error) {
       if (error instanceof UnauthorizedException) throw error;
       return this.unenforcedOrThrow(error, now);
@@ -77,11 +114,20 @@ export class SessionActivityService {
     return times(stored);
   }
 
-  async recordActivity(sessionId: string, userId: string, kind: ActivityKind, now = Date.now()): Promise<SessionActivityTimes> {
+  async recordActivity(
+    sessionId: string,
+    userId: string,
+    kind: ActivityKind,
+    now = Date.now(),
+  ): Promise<SessionActivityTimes> {
     const at = new Date(now).toISOString();
     let stored: StoredTimes;
     try {
-      stored = await this.write(sessionId, userId, kind === 'user' ? { last_activity_at: at } : { last_job_at: at });
+      stored = await this.write(
+        sessionId,
+        userId,
+        kind === 'user' ? { last_activity_at: at } : { last_job_at: at },
+      );
     } catch (error) {
       return this.unenforcedOrThrow(error, now);
     }
@@ -92,7 +138,10 @@ export class SessionActivityService {
 
   private ended(sessionId: string): UnauthorizedException {
     this.cache.delete(sessionId);
-    return new UnauthorizedException({ message: 'This session was signed out. Please sign in again.', code: SESSION_ENDED_CODE });
+    return new UnauthorizedException({
+      message: 'This session was signed out. Please sign in again.',
+      code: SESSION_ENDED_CODE,
+    });
   }
 
   private get db() {
@@ -111,10 +160,17 @@ export class SessionActivityService {
     return data ? toTimes(data) : null;
   }
 
-  private async write(sessionId: string, userId: string, columns: Record<string, string | null>): Promise<StoredTimes> {
+  private async write(
+    sessionId: string,
+    userId: string,
+    columns: Record<string, string | null>,
+  ): Promise<StoredTimes> {
     const { data, error } = await this.db
       .from(TABLE)
-      .upsert({ session_id: sessionId, user_id: userId, ...columns }, { onConflict: 'session_id' })
+      .upsert(
+        { session_id: sessionId, user_id: userId, ...columns },
+        { onConflict: 'session_id' },
+      )
       .select('last_activity_at, last_job_at, ended_at')
       .single();
     if (error) throw storageError(error);
@@ -128,11 +184,19 @@ export class SessionActivityService {
 
   private unenforcedOrThrow(error: unknown, now: number): SessionActivityTimes {
     if (!(error instanceof SessionStorageError)) throw error;
-    if (LOCAL_ENVS.has(process.env.NODE_ENV ?? '') && error.code && MISSING_TABLE_CODES.has(error.code)) {
-      this.logger.warn(`${TABLE} is missing (run migration 901); inactivity timeout NOT enforced in ${process.env.NODE_ENV}`);
+    if (
+      LOCAL_ENVS.has(process.env.NODE_ENV ?? '') &&
+      error.code &&
+      MISSING_TABLE_CODES.has(error.code)
+    ) {
+      this.logger.warn(
+        `${TABLE} is missing (run migration 901); inactivity timeout NOT enforced in ${process.env.NODE_ENV}`,
+      );
       return { lastActivityAt: now, lastJobAt: null };
     }
-    this.logger.error(`Session activity check failed: ${error.code ?? ''} ${error.message}`);
+    this.logger.error(
+      `Session activity check failed: ${error.code ?? ''} ${error.message}`,
+    );
     throw new ServiceUnavailableException({
       message: 'Session check is temporarily unavailable. Please try again.',
       code: 'SESSION_CHECK_UNAVAILABLE',
@@ -141,7 +205,10 @@ export class SessionActivityService {
 }
 
 class SessionStorageError extends Error {
-  constructor(readonly code: string | undefined, message: string) {
+  constructor(
+    readonly code: string | undefined,
+    message: string,
+  ) {
     super(message);
   }
 }
@@ -150,7 +217,11 @@ function storageError(error: { code?: string; message: string }): SessionStorage
   return new SessionStorageError(error.code, error.message);
 }
 
-function toTimes(row: { last_activity_at: string; last_job_at: string | null; ended_at?: string | null }): StoredTimes {
+function toTimes(row: {
+  last_activity_at: string;
+  last_job_at: string | null;
+  ended_at?: string | null;
+}): StoredTimes {
   return {
     lastActivityAt: Date.parse(row.last_activity_at),
     lastJobAt: row.last_job_at ? Date.parse(row.last_job_at) : null,

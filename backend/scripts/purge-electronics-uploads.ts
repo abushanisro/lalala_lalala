@@ -13,7 +13,10 @@ async function main(): Promise<void> {
   const bucket = need('S3_BUCKET');
   const client = new S3Client({
     region: need('S3_REGION'),
-    credentials: { accessKeyId: need('S3_ACCESS_KEY_ID'), secretAccessKey: need('S3_SECRET_ACCESS_KEY') },
+    credentials: {
+      accessKeyId: need('S3_ACCESS_KEY_ID'),
+      secretAccessKey: need('S3_SECRET_ACCESS_KEY'),
+    },
     forcePathStyle: process.env['S3_FORCE_PATH_STYLE'] === 'true',
     ...(process.env['S3_ENDPOINT'] ? { endpoint: process.env['S3_ENDPOINT'] } : {}),
   });
@@ -21,7 +24,13 @@ async function main(): Promise<void> {
     const out: string[] = [];
     let token: string | undefined;
     do {
-      const page = await client.send(new ListObjectsV2Command({ Bucket: bucket, Prefix: PREFIX, ContinuationToken: token }));
+      const page = await client.send(
+        new ListObjectsV2Command({
+          Bucket: bucket,
+          Prefix: PREFIX,
+          ContinuationToken: token,
+        }),
+      );
       for (const o of page.Contents ?? []) if (o.Key) out.push(o.Key);
       token = page.IsTruncated ? page.NextContinuationToken : undefined;
     } while (token);
@@ -34,8 +43,19 @@ async function main(): Promise<void> {
     return;
   }
   for (let i = 0; i < found.length; i += 1000) {
-    const out = await client.send(new DeleteObjectsCommand({ Bucket: bucket, Delete: { Objects: found.slice(i, i + 1000).map((Key) => ({ Key })), Quiet: true } }));
-    if (out.Errors?.length) throw new Error(`remove failed for ${out.Errors.length} object(s): ${out.Errors[0]?.Code ?? 'unknown'}`);
+    const out = await client.send(
+      new DeleteObjectsCommand({
+        Bucket: bucket,
+        Delete: {
+          Objects: found.slice(i, i + 1000).map((Key) => ({ Key })),
+          Quiet: true,
+        },
+      }),
+    );
+    if (out.Errors?.length)
+      throw new Error(
+        `remove failed for ${out.Errors.length} object(s): ${out.Errors[0]?.Code ?? 'unknown'}`,
+      );
   }
   const left = await keys();
   console.log(`removed ${found.length - left.length}; ${left.length} left`);

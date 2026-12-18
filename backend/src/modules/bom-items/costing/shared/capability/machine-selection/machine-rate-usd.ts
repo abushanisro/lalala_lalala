@@ -13,7 +13,10 @@ const positive = (value: number | string | null | undefined): number => {
   return n != null && Number.isFinite(n) && n > 0 ? n : 0;
 };
 
-export function machineRateUsd(row: MachineRateColumns, pick: RatePick = 'total_then_manual'): number {
+export function machineRateUsd(
+  row: MachineRateColumns,
+  pick: RatePick = 'total_then_manual',
+): number {
   const currency = (row.currency ?? 'USD').trim().toUpperCase();
   if (currency === '' || currency === 'USD') {
     const total = positive(row.total_machine_hour_rate);
@@ -24,4 +27,5 @@ export function machineRateUsd(row: MachineRateColumns, pick: RatePick = 'total_
   return positive(row.mhr_usd_per_hour);
 }
 
-export const MACHINE_RATE_COLUMNS = 'total_machine_hour_rate, manual_mhr_value, is_manual_entry, mhr_usd_per_hour, currency';
+export const MACHINE_RATE_COLUMNS =
+  'total_machine_hour_rate, manual_mhr_value, is_manual_entry, mhr_usd_per_hour, currency';

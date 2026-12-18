@@ -1,4 +1,17 @@
-import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Post, Query, Res, UseGuards, HttpStatus } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  HttpCode,
+  Param,
+  ParseUUIDPipe,
+  Post,
+  Query,
+  Res,
+  UseGuards,
+  HttpStatus,
+} from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import type { Response } from 'express';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
@@ -8,7 +21,11 @@ import { CurrentOrganization } from '../../common/decorators/current-organizatio
 import { OrganizationContextGuard } from '../../common/guards/organization-context.guard';
 import { SpendsAi } from '../../common/throttling/throttlers';
 import { CopilotService, type CopilotEvent } from './copilot.service';
-import { ConfirmMemoryProposalDto, CopilotChatDto, DeleteMemoryItemDto } from './dto/chat.dto';
+import {
+  ConfirmMemoryProposalDto,
+  CopilotChatDto,
+  DeleteMemoryItemDto,
+} from './dto/chat.dto';
 import { CopilotMemoryService, type PreferenceChange } from './copilot-memory.service';
 
 interface AuthUser {
@@ -27,21 +44,33 @@ export class CopilotController {
 
   @Get('memory')
   @OrgRole('viewer')
-  @ApiOperation({ summary: 'List the preferences the copilot has saved for the current user' })
-  async getMemory(@CurrentUser() user: AuthUser, @AccessToken() token: string): Promise<{ preferences: string[] }> {
+  @ApiOperation({
+    summary: 'List the preferences the copilot has saved for the current user',
+  })
+  async getMemory(
+    @CurrentUser() user: AuthUser,
+    @AccessToken() token: string,
+  ): Promise<{ preferences: string[] }> {
     return { preferences: await this.memory.load(user.id, token) };
   }
 
   @Delete('memory')
   @HttpCode(204)
-  @ApiOperation({ summary: 'Clear the preferences the copilot has saved for the current user' })
-  async clearMemory(@CurrentUser() user: AuthUser, @AccessToken() token: string): Promise<void> {
+  @ApiOperation({
+    summary: 'Clear the preferences the copilot has saved for the current user',
+  })
+  async clearMemory(
+    @CurrentUser() user: AuthUser,
+    @AccessToken() token: string,
+  ): Promise<void> {
     await this.memory.clear(user.id, token);
   }
 
   @HttpCode(HttpStatus.OK)
   @Delete('memory/preferences')
-  @ApiOperation({ summary: 'Delete one preference the copilot has saved for the current user' })
+  @ApiOperation({
+    summary: 'Delete one preference the copilot has saved for the current user',
+  })
   async deleteMemoryItem(
     @Query() query: DeleteMemoryItemDto,
     @CurrentUser() user: AuthUser,
@@ -75,7 +104,11 @@ export class CopilotController {
     @CurrentOrganization() organizationId: string,
     @Res() res: Response,
   ): Promise<void> {
-    const prepared = await this.copilot.prepare(dto, { userId: user.id, organizationId, accessToken: token });
+    const prepared = await this.copilot.prepare(dto, {
+      userId: user.id,
+      organizationId,
+      accessToken: token,
+    });
 
     const abort = new AbortController();
     const emit = (event: CopilotEvent) => {

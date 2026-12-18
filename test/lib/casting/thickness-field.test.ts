@@ -1,9 +1,14 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from 'vitest';
 
-import { thicknessField, thicknessRgb, vertexColors, vertexThickness } from "@/lib/casting/thickness-field";
-import { thicknessColor } from "@/lib/casting/thickness-map";
+import {
+  thicknessField,
+  thicknessRgb,
+  vertexColors,
+  vertexThickness,
+} from '@/lib/casting/thickness-field';
+import { thicknessColor } from '@/lib/casting/thickness-map';
 
-describe("the wall thickness over the surface", () => {
+describe('the wall thickness over the surface', () => {
   it("groups the rays by face in the viewer's frame, and refuses an unusable range or no rays", () => {
     const f = thicknessField(
       [
@@ -20,10 +25,12 @@ describe("the wall thickness over the surface", () => {
     expect(f.byFace.get(5)).toHaveLength(1);
     expect(thicknessField([], { min: 8, max: 24 })).toBeNull();
     expect(thicknessField([{ face: 0, at: [0, 0, 0], mm: 5 }], null)).toBeNull();
-    expect(thicknessField([{ face: 0, at: [0, 0, 0], mm: 5 }], { min: 0, max: 5 })).toBeNull();
+    expect(
+      thicknessField([{ face: 0, at: [0, 0, 0], mm: 5 }], { min: 0, max: 5 }),
+    ).toBeNull();
   });
 
-  it("a vertex on a ray takes its thickness; one midway between two takes their mean", () => {
+  it('a vertex on a ray takes its thickness; one midway between two takes their mean', () => {
     const samples = [
       { p: [0, 0, 0] as const, mm: 10 },
       { p: [2, 0, 0] as const, mm: 20 },
@@ -34,7 +41,7 @@ describe("the wall thickness over the surface", () => {
     expect(t[2]).toBeCloseTo(15, 5);
   });
 
-  it("is nearer to the nearer ray: a gradient, with weights by inverse square distance", () => {
+  it('is nearer to the nearer ray: a gradient, with weights by inverse square distance', () => {
     const samples = [
       { p: [0, 0, 0] as const, mm: 10 },
       { p: [4, 0, 0] as const, mm: 20 },
@@ -42,12 +49,15 @@ describe("the wall thickness over the surface", () => {
     expect(vertexThickness([1, 0, 0], samples)[0]).toBeCloseTo(11, 5);
   });
 
-  it("uses only the k nearest rays", () => {
-    const samples = [0, 1, 2, 3, 100].map((x) => ({ p: [x, 0, 0] as const, mm: x === 100 ? 1e6 : 10 }));
+  it('uses only the k nearest rays', () => {
+    const samples = [0, 1, 2, 3, 100].map((x) => ({
+      p: [x, 0, 0] as const,
+      mm: x === 100 ? 1e6 : 10,
+    }));
     expect(vertexThickness([0.5, 0, 0], samples, 4)[0]).toBeCloseTo(10, 9);
   });
 
-  it("no rays, no thickness (zeros that the caller does not use)", () => {
+  it('no rays, no thickness (zeros that the caller does not use)', () => {
     expect([...vertexThickness([1, 2, 3], [])]).toEqual([0]);
   });
 
@@ -58,14 +68,18 @@ describe("the wall thickness over the surface", () => {
       return Number(m[1]);
     };
     expect(thicknessRgb(4, range).map((c) => Math.round(c * 255))).toEqual([230, 25, 25]);
-    expect(thicknessRgb(20, range).map((c) => Math.round(c * 255))).toEqual([25, 25, 230]);
-    expect(thicknessRgb(12, range).map((c) => Math.round(c * 255))).toEqual([25, 230, 25]);
+    expect(thicknessRgb(20, range).map((c) => Math.round(c * 255))).toEqual([
+      25, 25, 230,
+    ]);
+    expect(thicknessRgb(12, range).map((c) => Math.round(c * 255))).toEqual([
+      25, 230, 25,
+    ]);
     expect(css(12)).toBe(120);
     expect(thicknessRgb(1, range)).toEqual(thicknessRgb(4, range));
     expect(thicknessRgb(99, range)).toEqual(thicknessRgb(20, range));
   });
 
-  it("colours every vertex", () => {
+  it('colours every vertex', () => {
     const c = vertexColors(Float32Array.from([4, 20]), { min: 4, max: 20 });
     expect(c).toHaveLength(6);
     expect(Math.abs(c[0]! * 255 - 230)).toBeLessThan(1);

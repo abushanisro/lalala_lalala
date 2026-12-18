@@ -1,10 +1,27 @@
-import type { CalcSeed, ReferenceCalcRun } from '../../shared/calculators/reference-calculator';
+import type {
+  CalcSeed,
+  ReferenceCalcRun,
+} from '../../shared/calculators/reference-calculator';
 import type { SourceRef } from '../../../dto/cost-breakdown.dto';
-import { calculatedSeed, calculationRef, costGuideSeed, energySeed, inputStep, resultStep } from '../casting-source-refs';
+import {
+  calculatedSeed,
+  calculationRef,
+  costGuideSeed,
+  energySeed,
+  inputStep,
+  resultStep,
+} from '../casting-source-refs';
 import { machineValue, type SandMachine } from './sand-machines';
 import { handlingTime } from './sand-handling';
 import { valuesProvider } from './sand-seeds';
-import { energyBasisOf, runStep, selectAndCost, type CostedStep, type SandRouteContext, type StepOutcome } from './sand-steps';
+import {
+  energyBasisOf,
+  runStep,
+  selectAndCost,
+  type CostedStep,
+  type SandRouteContext,
+  type StepOutcome,
+} from './sand-steps';
 import type { CostContext } from '../casting-finishing';
 import { variableProvider } from './sand-seeds';
 
@@ -20,45 +37,100 @@ export interface CoreRegion {
 }
 
 export const CORE_PROCESSES = [
-  { process: 'Hot Box', machineClass: 'sand_casting_hot_box', limitVariable: 'maxWeightHotBoxCore' },
-  { process: 'CO2 Cured', machineClass: 'sand_casting_co2_coremaking', limitVariable: 'maxWeightGasCuredCore' },
+  {
+    process: 'Hot Box',
+    machineClass: 'sand_casting_hot_box',
+    limitVariable: 'maxWeightHotBoxCore',
+  },
+  {
+    process: 'CO2 Cured',
+    machineClass: 'sand_casting_co2_coremaking',
+    limitVariable: 'maxWeightGasCuredCore',
+  },
   { process: 'No Bake', machineClass: 'sand_casting_no_bake', limitVariable: null },
   { process: 'Oil Core', machineClass: 'sand_casting_oil_core', limitVariable: null },
-  { process: 'Shell', machineClass: 'sand_casting_shell', limitVariable: 'maxWeightShellCore' },
+  {
+    process: 'Shell',
+    machineClass: 'sand_casting_shell',
+    limitVariable: 'maxWeightShellCore',
+  },
 ] as const;
 export type CoreProcess = (typeof CORE_PROCESSES)[number];
 
 const PATENT = 'US 5,365,995 (Ford, "Method of curing hot box sand cores")';
-const fToC = (name: string, f: number, quote: string): SourceRef => calculationRef(name, [
-  inputStep(`${name} (published)`, '°F', f, `${PATENT}: ${quote}`),
-  resultStep(name, '°C', Math.round(((f - 32) * 5) / 9 * 10) / 10, '({published} - 32) x 5 / 9'),
-]);
+const fToC = (name: string, f: number, quote: string): SourceRef =>
+  calculationRef(name, [
+    inputStep(`${name} (published)`, '°F', f, `${PATENT}: ${quote}`),
+    resultStep(
+      name,
+      '°C',
+      Math.round((((f - 32) * 5) / 9) * 10) / 10,
+      '({published} - 32) x 5 / 9',
+    ),
+  ]);
 const HOT_BOX_PUBLISHED = {
   coreboxTempC: {
-    value: 232.2, source: 'US 5,365,995: pattern 450-550 °F, the lower bound 450 °F (the slower cure)',
-    ref: fToC('Corebox Temperature', 450, 'normal pattern operating temperatures (450 to 550° F.), the lower bound (the slower cure)'),
+    value: 232.2,
+    source: 'US 5,365,995: pattern 450-550 °F, the lower bound 450 °F (the slower cure)',
+    ref: fToC(
+      'Corebox Temperature',
+      450,
+      'normal pattern operating temperatures (450 to 550° F.), the lower bound (the slower cure)',
+    ),
   },
-  cureTempC: { value: 48.9, source: 'US 5,365,995: "the 120° F. critical cure temperature"', ref: fToC('Cure Temperature', 120, '"the 120° F. critical cure temperature"') },
+  cureTempC: {
+    value: 48.9,
+    source: 'US 5,365,995: "the 120° F. critical cure temperature"',
+    ref: fToC('Cure Temperature', 120, '"the 120° F. critical cure temperature"'),
+  },
   curedDepthMm: {
-    value: 12.7, source: 'US 5,365,995: massive cores cured to a skin of 1/4 to 1/2 inch, the upper bound 1/2 inch (the slower cure)',
+    value: 12.7,
+    source:
+      'US 5,365,995: massive cores cured to a skin of 1/4 to 1/2 inch, the upper bound 1/2 inch (the slower cure)',
     ref: calculationRef('Required Cured Depth', [
-      inputStep('Required Cured Depth (published)', 'in', 0.5, `${PATENT}: massive cores cured "to a shallower skin depth, 1/4 to 1/2 inch", the upper bound (the slower cure)`),
+      inputStep(
+        'Required Cured Depth (published)',
+        'in',
+        0.5,
+        `${PATENT}: massive cores cured "to a shallower skin depth, 1/4 to 1/2 inch", the upper bound (the slower cure)`,
+      ),
       resultStep('Required Cured Depth', 'mm', 12.7, '{published} x 25.4'),
     ]),
   },
 } as const;
-const HOT_BOX_SET_IN = { coreboxTempC: 'core box temperature', cureTempC: "binder's cure temperature", curedDepthMm: 'cured depth before stripping' } as const;
-const HOT_BOX_KEY = { coreboxTempC: 'hotBoxCoreboxTempC', cureTempC: 'hotBoxCureTempC', curedDepthMm: 'hotBoxCuredDepthMm' } as const;
+const HOT_BOX_SET_IN = {
+  coreboxTempC: 'core box temperature',
+  cureTempC: "binder's cure temperature",
+  curedDepthMm: 'cured depth before stripping',
+} as const;
+const HOT_BOX_KEY = {
+  coreboxTempC: 'hotBoxCoreboxTempC',
+  cureTempC: 'hotBoxCureTempC',
+  curedDepthMm: 'hotBoxCuredDepthMm',
+} as const;
 const HOT_BOX_UNIT = { coreboxTempC: '°C', cureTempC: '°C', curedDepthMm: 'mm' } as const;
 
-function hotBoxValues(ctx: SandRouteContext): Record<keyof typeof HOT_BOX_PUBLISHED, CalcSeed> {
+function hotBoxValues(
+  ctx: SandRouteContext,
+): Record<keyof typeof HOT_BOX_PUBLISHED, CalcSeed> {
   const of = (k: keyof typeof HOT_BOX_PUBLISHED): CalcSeed => {
     const set = ctx.hotBox[k];
     return set != null
-      ? costGuideSeed(HOT_BOX_SET_IN[k], HOT_BOX_UNIT[k], set, HOT_BOX_KEY[k], `the published value of ${PATENT}`, `${HOT_BOX_SET_IN[k]} set in the Cost Guide`)
+      ? costGuideSeed(
+          HOT_BOX_SET_IN[k],
+          HOT_BOX_UNIT[k],
+          set,
+          HOT_BOX_KEY[k],
+          `the published value of ${PATENT}`,
+          `${HOT_BOX_SET_IN[k]} set in the Cost Guide`,
+        )
       : HOT_BOX_PUBLISHED[k];
   };
-  return { coreboxTempC: of('coreboxTempC'), cureTempC: of('cureTempC'), curedDepthMm: of('curedDepthMm') };
+  return {
+    coreboxTempC: of('coreboxTempC'),
+    cureTempC: of('cureTempC'),
+    curedDepthMm: of('curedDepthMm'),
+  };
 }
 
 export function hotBoxSettingsProblems(ctx: SandRouteContext): string[] {
@@ -66,7 +138,9 @@ export function hotBoxSettingsProblems(ctx: SandRouteContext): string[] {
   const start = ctx.ref.number('sandMoldTemp');
   if (start == null) return ['sand variable sandMoldTemp'];
   if (!(box.value > cure.value && cure.value > start)) {
-    return [`hot box: the core box (${box.value} °C) must be hotter than the binder's cure temperature (${cure.value} °C), which must be above the sand's starting temperature (${start} °C)`];
+    return [
+      `hot box: the core box (${box.value} °C) must be hotter than the binder's cure temperature (${cure.value} °C), which must be above the sand's starting temperature (${start} °C)`,
+    ];
   }
   return [];
 }
@@ -77,9 +151,13 @@ export interface SandCore {
   run: ReferenceCalcRun;
 }
 
-export function sandCores(ctx: SandRouteContext, regions: readonly CoreRegion[]): { cores: SandCore[]; thin: number; missing: string[] } {
+export function sandCores(
+  ctx: SandRouteContext,
+  regions: readonly CoreRegion[],
+): { cores: SandCore[]; thin: number; missing: string[] } {
   const thinnest = ctx.ref.number('minSandCastableHoleDia');
-  if (thinnest == null) return { cores: [], thin: 0, missing: ['sand variable minSandCastableHoleDia'] };
+  if (thinnest == null)
+    return { cores: [], thin: 0, missing: ['sand variable minSandCastableHoleDia'] };
   const cores: SandCore[] = [];
   let thin = 0;
   for (const region of regions) {
@@ -88,16 +166,32 @@ export function sandCores(ctx: SandRouteContext, regions: readonly CoreRegion[])
       continue;
     }
     const r = runStep(
-      ctx, CORE_SAND, null,
+      ctx,
+      CORE_SAND,
+      null,
       {
         core_volume_mm3: {
-          value: region.volumeMm3, source: 'worker',
-          ref: calculationRef('Core Volume', [inputStep('Core Volume', 'mm³', region.volumeMm3, "CAD casting analysis: the core's volume (a region no straight pull of the pattern reaches)")]),
+          value: region.volumeMm3,
+          source: 'worker',
+          ref: calculationRef('Core Volume', [
+            inputStep(
+              'Core Volume',
+              'mm³',
+              region.volumeMm3,
+              "CAD casting analysis: the core's volume (a region no straight pull of the pattern reaches)",
+            ),
+          ]),
         },
         core_length_mm: {
-          value: region.sizeMm[0], source: "worker: the core's longest side",
+          value: region.sizeMm[0],
+          source: "worker: the core's longest side",
           ref: calculationRef('Core Length', [
-            inputStep('Core box', 'mm', region.sizeMm.map((v) => Math.round(v * 10) / 10).join(' x '), "CAD casting analysis: the core's box"),
+            inputStep(
+              'Core box',
+              'mm',
+              region.sizeMm.map((v) => Math.round(v * 10) / 10).join(' x '),
+              "CAD casting analysis: the core's box",
+            ),
             resultStep('Core Length', 'mm', region.sizeMm[0], "The core's longest side"),
           ]),
         },
@@ -111,41 +205,97 @@ export function sandCores(ctx: SandRouteContext, regions: readonly CoreRegion[])
   return { cores, thin, missing: [] };
 }
 
-export function makeCoreStep(ctx: SandRouteContext, machine: SandMachine, core: SandCore): StepOutcome {
+export function makeCoreStep(
+  ctx: SandRouteContext,
+  machine: SandMachine,
+  core: SandCore,
+): StepOutcome {
   const process = CORE_PROCESSES.find((p) => p.machineClass === machine.machineClass);
-  if (!process) return { ok: false, reasons: [`${machine.machineClass} is not a coremaking class this route costs`] };
+  if (!process)
+    return {
+      ok: false,
+      reasons: [`${machine.machineClass} is not a coremaking class this route costs`],
+    };
   if (process.limitVariable) {
     const most = ctx.ref.number(process.limitVariable);
-    if (most == null) return { ok: false, reasons: [`sand variable ${process.limitVariable}`] };
-    if (core.kg > most) return { ok: false, reasons: [`a ${core.kg.toFixed(1)} kg core is over ${process.limitVariable} (${most} kg)`] };
+    if (most == null)
+      return { ok: false, reasons: [`sand variable ${process.limitVariable}`] };
+    if (core.kg > most)
+      return {
+        ok: false,
+        reasons: [
+          `a ${core.kg.toFixed(1)} kg core is over ${process.limitVariable} (${most} kg)`,
+        ],
+      };
   }
   const allowance = ctx.ref.number('coreboxLengthAllowance');
-  const box = ['max_corebox_length_mm', 'max_corebox_width_mm', 'max_corebox_height_mm'].map((k) => machineValue(machine, k));
-  if (allowance == null) return { ok: false, reasons: ['sand variable coreboxLengthAllowance'] };
-  if (box.some((v) => v == null)) return { ok: false, reasons: [`machine ${machine.name}: max core box length, width and height`] };
+  const box = [
+    'max_corebox_length_mm',
+    'max_corebox_width_mm',
+    'max_corebox_height_mm',
+  ].map((k) => machineValue(machine, k));
+  if (allowance == null)
+    return { ok: false, reasons: ['sand variable coreboxLengthAllowance'] };
+  if (box.some((v) => v == null))
+    return {
+      ok: false,
+      reasons: [`machine ${machine.name}: max core box length, width and height`],
+    };
   const most = (box as number[]).sort((a, b) => b - a);
   if (core.region.sizeMm.some((side, i) => side + allowance > most[i]!)) {
-    return { ok: false, reasons: [`core boxes up to ${most.map((v) => v.toFixed(0)).join(' x ')} mm`] };
+    return {
+      ok: false,
+      reasons: [`core boxes up to ${most.map((v) => v.toFixed(0)).join(' x ')} mm`],
+    };
   }
   const isHotBox = process.process === 'Hot Box';
   if (isHotBox) {
     const problems = hotBoxSettingsProblems(ctx);
     if (problems.length) return { ok: false, reasons: problems };
   }
-  if (!isHotBox && !((machineValue(machine, 'base_cycle_time_s') ?? 0) > 0)) return { ok: false, reasons: ['no cycle time in the reference data'] };
+  if (!isHotBox && !((machineValue(machine, 'base_cycle_time_s') ?? 0) > 0))
+    return { ok: false, reasons: ['no cycle time in the reference data'] };
   const band = isHotBox ? handlingTime(ctx.ref, core.kg) : null;
-  if (isHotBox && !band) return { ok: false, reasons: [`tblHandlingTimes has no band that takes a ${core.kg.toFixed(1)} kg core`] };
+  if (isHotBox && !band)
+    return {
+      ok: false,
+      reasons: [
+        `tblHandlingTimes has no band that takes a ${core.kg.toFixed(1)} kg core`,
+      ],
+    };
   const hot = hotBoxValues(ctx);
   const priced = ctx.energyPricePerKwh != null;
   const r = runStep(
-    ctx, isHotBox ? HOT_BOX : COREMAKING, machine,
+    ctx,
+    isHotBox ? HOT_BOX : COREMAKING,
+    machine,
     {
-      core_sand_kg: { value: core.kg, source: 'Sand Casting - Core sand', ref: { kind: 'calculation', name: CORE_SAND, evidence: null, steps: core.run.trace } },
+      core_sand_kg: {
+        value: core.kg,
+        source: 'Sand Casting - Core sand',
+        ref: {
+          kind: 'calculation',
+          name: CORE_SAND,
+          evidence: null,
+          steps: core.run.trace,
+        },
+      },
       core_section_mm: {
-        value: core.region.sizeMm[2], source: "worker: the core's smallest side",
+        value: core.region.sizeMm[2],
+        source: "worker: the core's smallest side",
         ref: calculationRef('Core Section', [
-          inputStep('Core box', 'mm', core.region.sizeMm.map((v) => Math.round(v * 10) / 10).join(' x '), "CAD casting analysis: the core's box (a region no straight pull of the pattern reaches)"),
-          resultStep('Core Section', 'mm', core.region.sizeMm[2], "The core's smallest side: heat arrives from every face, so no sand is further from one than half of it"),
+          inputStep(
+            'Core box',
+            'mm',
+            core.region.sizeMm.map((v) => Math.round(v * 10) / 10).join(' x '),
+            "CAD casting analysis: the core's box (a region no straight pull of the pattern reaches)",
+          ),
+          resultStep(
+            'Core Section',
+            'mm',
+            core.region.sizeMm[2],
+            "The core's smallest side: heat arrives from every face, so no sand is further from one than half of it",
+          ),
         ]),
       },
     },
@@ -157,16 +307,31 @@ export function makeCoreStep(ctx: SandRouteContext, machine: SandMachine, core: 
             hot_box_cured_depth_mm: hot.curedDepthMm,
             energy_price: energySeed(ctx),
           }),
-          lookup: valuesProvider({ 'tblHandlingTimes.Handling Time (s)': { value: band!.seconds, source: `tblHandlingTimes: ${band!.equipment} up to ${band!.maxKg} kg` } }),
+          lookup: valuesProvider({
+            'tblHandlingTimes.Handling Time (s)': {
+              value: band!.seconds,
+              source: `tblHandlingTimes: ${band!.equipment} up to ${band!.maxKg} kg`,
+            },
+          }),
         }
       : {},
   );
   if (!('run' in r)) return { ok: false, reasons: r.reasons };
   const energyKwh = r.run.outputs['Energy'];
-  const notes = isHotBox && !priced && energyKwh != null
-    ? [`Hot box heating energy is not charged: no energy price for the location or in the Cost Guide (the sand's heat alone is ${energyKwh.toFixed(3)} kWh per core, a lower bound).`]
-    : [];
-  return { ok: true, sec: r.run.value!, run: r.run, energyCostUsd: isHotBox ? r.run.outputs['Energy Cost'] ?? 0 : 0, notes, ...(isHotBox && priced ? { energyBasis: energyBasisOf(ctx) } : {}) };
+  const notes =
+    isHotBox && !priced && energyKwh != null
+      ? [
+          `Hot box heating energy is not charged: no energy price for the location or in the Cost Guide (the sand's heat alone is ${energyKwh.toFixed(3)} kWh per core, a lower bound).`,
+        ]
+      : [];
+  return {
+    ok: true,
+    sec: r.run.value!,
+    run: r.run,
+    energyCostUsd: isHotBox ? (r.run.outputs['Energy Cost'] ?? 0) : 0,
+    notes,
+    ...(isHotBox && priced ? { energyBasis: energyBasisOf(ctx) } : {}),
+  };
 }
 
 export interface CoreLine {
@@ -184,20 +349,38 @@ export function coreLine(input: {
 }): CoreLine {
   const cost = (p: CoreProcess) =>
     selectAndCost({
-      process: `${p.process} coremaking`, machineClass: p.machineClass, machines: input.machinesByClass[p.machineClass] ?? [], batchSize: input.batchSize,
-      costContext: input.costContext, ref: input.ctx.ref, evaluate: (m) => makeCoreStep(input.ctx, m, input.core),
-      criteria: ["Within the process's core weight limit", "The core and its allowance fit the machine's largest core box", 'A machine hour rate and a cycle time on file'],
+      process: `${p.process} coremaking`,
+      machineClass: p.machineClass,
+      machines: input.machinesByClass[p.machineClass] ?? [],
+      batchSize: input.batchSize,
+      costContext: input.costContext,
+      ref: input.ctx.ref,
+      evaluate: (m) => makeCoreStep(input.ctx, m, input.core),
+      criteria: [
+        "Within the process's core weight limit",
+        "The core and its allowance fit the machine's largest core box",
+        'A machine hour rate and a cycle time on file',
+      ],
     });
-  const candidates = input.chosenProcess ? CORE_PROCESSES.filter((p) => p.process === input.chosenProcess) : CORE_PROCESSES;
+  const candidates = input.chosenProcess
+    ? CORE_PROCESSES.filter((p) => p.process === input.chosenProcess)
+    : CORE_PROCESSES;
   const costed = candidates.map((p) => ({ p, step: cost(p) }));
   const main = costed.find((c) => c.p.process === 'Hot Box' && c.step.machine);
   const capable = costed.filter((c) => c.step.machine);
-  const pick = main ?? [...capable].sort((a, b) => a.step.line.totalCost - b.step.line.totalCost)[0];
+  const pick =
+    main ?? [...capable].sort((a, b) => a.step.line.totalCost - b.step.line.totalCost)[0];
   if (pick) {
     const hotBox = costed.find((c) => c.p.process === 'Hot Box');
     if (hotBox && !hotBox.step.machine && pick.p.process !== 'Hot Box') {
-      const reasons = [...new Set((hotBox.step.line.machineChoice?.candidates ?? []).flatMap((c) => c.reasons))];
-      pick.step.warnings.push(`Hot box could not make a core: ${reasons.join('; ') || 'no machine'}. ${pick.p.process} is used instead.`);
+      const reasons = [
+        ...new Set(
+          (hotBox.step.line.machineChoice?.candidates ?? []).flatMap((c) => c.reasons),
+        ),
+      ];
+      pick.step.warnings.push(
+        `Hot box could not make a core: ${reasons.join('; ') || 'no machine'}. ${pick.p.process} is used instead.`,
+      );
     }
     return { step: pick.step, process: pick.p.process };
   }
@@ -213,34 +396,76 @@ export interface CoreboxTooling {
   run: ReferenceCalcRun;
 }
 
-export function coreboxTooling(ctx: SandRouteContext, lifetimeVolume: number): { tooling: CoreboxTooling | null; missing: string[] } {
-  const rows = ctx.ref.table('tblCoreboxMaterial').filter((r) => Number(r['Corebox Refurb Life']) > 0);
-  if (rows.length === 0) return { tooling: null, missing: ['sand lookup tblCoreboxMaterial (not staged, migration 853)'] };
+export function coreboxTooling(
+  ctx: SandRouteContext,
+  lifetimeVolume: number,
+): { tooling: CoreboxTooling | null; missing: string[] } {
+  const rows = ctx.ref
+    .table('tblCoreboxMaterial')
+    .filter((r) => Number(r['Corebox Refurb Life']) > 0);
+  if (rows.length === 0)
+    return {
+      tooling: null,
+      missing: ['sand lookup tblCoreboxMaterial (not staged, migration 853)'],
+    };
   let best: CoreboxTooling | null = null;
   for (const row of rows) {
     const where = `tblCoreboxMaterial ${row['Type']}`;
     const r = runStep(
-      ctx, CORE_BOX, null, {},
+      ctx,
+      CORE_BOX,
+      null,
+      {},
       {
         scenario: valuesProvider({
-          lifetime_volume: calculatedSeed(lifetimeVolume, 'parts made over the tooling life (scenario)', 'Lifetime Volume', [
-            inputStep('Lifetime volume', null, lifetimeVolume, "The part's annual volume x production life (its costing inputs)", { kind: 'costingInput', field: 'annualVolume' }),
-            resultStep('Lifetime Volume', null, lifetimeVolume, '{Annual volume} x {Production life}: the parts the core boxes make'),
-          ]),
+          lifetime_volume: calculatedSeed(
+            lifetimeVolume,
+            'parts made over the tooling life (scenario)',
+            'Lifetime Volume',
+            [
+              inputStep(
+                'Lifetime volume',
+                null,
+                lifetimeVolume,
+                "The part's annual volume x production life (its costing inputs)",
+                { kind: 'costingInput', field: 'annualVolume' },
+              ),
+              resultStep(
+                'Lifetime Volume',
+                null,
+                lifetimeVolume,
+                '{Annual volume} x {Production life}: the parts the core boxes make',
+              ),
+            ],
+          ),
         }),
         variable: variableProvider(ctx.ref),
         lookup: (key: string) => {
           const col = key.replace(/^tblCoreboxMaterial\./, '');
           const value = Number(row[col]);
           return key.startsWith('tblCoreboxMaterial.') && Number.isFinite(value)
-            ? { value, source: where, lookup: true, match: { table: 'tblCoreboxMaterial', row: { Type: String(row['Type']) } } }
+            ? {
+                value,
+                source: where,
+                lookup: true,
+                match: {
+                  table: 'tblCoreboxMaterial',
+                  row: { Type: String(row['Type']) },
+                },
+              }
             : null;
         },
       },
       'Cost per Part',
     );
     if (!('run' in r)) return { tooling: null, missing: r.reasons };
-    const t: CoreboxTooling = { material: String(row['Type']), boxes: r.run.outputs['Boxes']!, toolingCostUsd: r.run.outputs['Tooling Cost']!, perPartUsd: r.run.value!, run: r.run };
+    const t: CoreboxTooling = {
+      material: String(row['Type']),
+      boxes: r.run.outputs['Boxes']!,
+      toolingCostUsd: r.run.outputs['Tooling Cost']!,
+      perPartUsd: r.run.value!,
+      run: r.run,
+    };
     if (!best || t.perPartUsd < best.perPartUsd) best = t;
   }
   return { tooling: best, missing: [] };

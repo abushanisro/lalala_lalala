@@ -8,7 +8,8 @@ export type Knowledge = 'verified' | 'inferred' | 'unavailable';
 
 export type DfmSeverity = 'critical' | 'major' | 'minor';
 
-export type EvidenceSource = 'drawing_reading' | 'drawing_derived' | 'drawing_sheet' | 'cad_geometry' | 'cad_pmi';
+export type EvidenceSource =
+  'drawing_reading' | 'drawing_derived' | 'drawing_sheet' | 'cad_geometry' | 'cad_pmi';
 
 export interface DfmEvidence {
   source: EvidenceSource;
@@ -22,7 +23,17 @@ export interface EngDimension {
   evidence: DfmEvidence;
 }
 
-export type EngFeatureKind = 'hole' | 'threaded_hole' | 'pocket' | 'slot' | 'keyway' | 'step' | 'bore' | 'flat' | 'groove' | 'other';
+export type EngFeatureKind =
+  | 'hole'
+  | 'threaded_hole'
+  | 'pocket'
+  | 'slot'
+  | 'keyway'
+  | 'step'
+  | 'bore'
+  | 'flat'
+  | 'groove'
+  | 'other';
 
 export interface EngFeature {
   id: string;
@@ -97,7 +108,14 @@ export interface DfmReport {
   findings: DfmFinding[];
   checks: DfmCheck[];
   missing: MissingInfo[];
-  summary: { critical: number; major: number; minor: number; passed: number; notEvaluated: number; unavailable: number };
+  summary: {
+    critical: number;
+    major: number;
+    minor: number;
+    passed: number;
+    notEvaluated: number;
+    unavailable: number;
+  };
 }
 
 const ORDER: DfmSeverity[] = ['critical', 'major', 'minor'];
@@ -113,7 +131,8 @@ export function reportOf(input: {
     .sort((a, b) => ORDER.indexOf(a.severity) - ORDER.indexOf(b.severity))
     .map((f, i) => ({ id: `f${i + 1}`, ...f }));
   const count = (s: DfmSeverity) => findings.filter((f) => f.severity === s).length;
-  const status = (s: DfmCheck['status']) => input.checks.filter((c) => c.status === s).length;
+  const status = (s: DfmCheck['status']) =>
+    input.checks.filter((c) => c.status === s).length;
   return {
     version: DFM_REPORT_VERSION,
     process: input.process,
@@ -122,11 +141,19 @@ export function reportOf(input: {
     checks: input.checks,
     missing: input.missing,
     summary: {
-      critical: count('critical'), major: count('major'), minor: count('minor'),
-      passed: status('passed'), notEvaluated: status('not_evaluated'), unavailable: status('unavailable'),
+      critical: count('critical'),
+      major: count('major'),
+      minor: count('minor'),
+      passed: status('passed'),
+      notEvaluated: status('not_evaluated'),
+      unavailable: status('unavailable'),
     },
   };
 }
 
-export const confidenceOf = (evidence: readonly DfmEvidence[]): Exclude<Knowledge, 'unavailable'> =>
-  evidence.length > 0 && evidence.every((e) => e.knowledge === 'verified') ? 'verified' : 'inferred';
+export const confidenceOf = (
+  evidence: readonly DfmEvidence[],
+): Exclude<Knowledge, 'unavailable'> =>
+  evidence.length > 0 && evidence.every((e) => e.knowledge === 'verified')
+    ? 'verified'
+    : 'inferred';

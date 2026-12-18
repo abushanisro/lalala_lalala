@@ -2,25 +2,39 @@ import { NextRequest, NextResponse } from 'next/server';
 
 import { requireUserWithinLimit } from '@/lib/server/auth';
 import { refuseCrossOrigin } from '@/lib/server/bff/origin';
-import { boundDimensionText, MAX_ITEMS_PER_BALLOON } from '@/lib/server/dimension-text-bounds';
+import {
+  boundDimensionText,
+  MAX_ITEMS_PER_BALLOON,
+} from '@/lib/server/dimension-text-bounds';
 import { readFormDataBody } from '@/lib/server/read-body';
 
 const MAX_PDF_BYTES = 25 * 1024 * 1024;
 const MAX_BODY_BYTES = MAX_PDF_BYTES + 1024 * 1024;
 const MAX_BALLOONS = 500;
 
-interface BalloonCoordinate { number: number; x: number; y: number }
+interface BalloonCoordinate {
+  number: number;
+  x: number;
+  y: number;
+}
 
-function parseBalloons(raw: FormDataEntryValue | null): BalloonCoordinate[] | null | 'invalid' {
+function parseBalloons(
+  raw: FormDataEntryValue | null,
+): BalloonCoordinate[] | null | 'invalid' {
   if (raw === null || raw === '') return null;
   if (typeof raw !== 'string') return 'invalid';
   let parsed: unknown;
-  try { parsed = JSON.parse(raw); } catch { return 'invalid'; }
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return 'invalid';
+  }
   if (!Array.isArray(parsed) || parsed.length > MAX_BALLOONS) return 'invalid';
   const balloons: BalloonCoordinate[] = [];
   for (const b of parsed) {
     const { number, x, y } = (b ?? {}) as Record<string, unknown>;
-    if (![number, x, y].every((v) => typeof v === 'number' && Number.isFinite(v))) return 'invalid';
+    if (![number, x, y].every((v) => typeof v === 'number' && Number.isFinite(v)))
+      return 'invalid';
     balloons.push({ number: number as number, x: x as number, y: y as number });
   }
   return balloons.length > 0 ? balloons : null;
@@ -37,74 +51,87 @@ export async function POST(request: NextRequest) {
     if (!form.ok) return form.response;
     const pdf = form.value.get('pdf');
     if (!(pdf instanceof Blob)) {
-      return NextResponse.json({ error: 'A PDF file is required in the "pdf" field' }, { status: 400 });
+      return NextResponse.json(
+        { error: 'A PDF file is required in the "pdf" field' },
+        { status: 400 },
+      );
     }
     if (pdf.size > MAX_PDF_BYTES) {
       return NextResponse.json({ error: 'PDF is too large' }, { status: 413 });
     }
     const rawFileName = form.value.get('fileName');
-    const fileName = (typeof rawFileName === 'string' && rawFileName ? rawFileName : 'drawing').slice(0, 255);
+    const fileName = (
+      typeof rawFileName === 'string' && rawFileName ? rawFileName : 'drawing'
+    ).slice(0, 255);
     const balloonCoordinates = parseBalloons(form.value.get('balloonCoordinates'));
     if (balloonCoordinates === 'invalid') {
-      return NextResponse.json({ error: `balloonCoordinates must be a JSON array of at most ${MAX_BALLOONS} {number, x, y}` }, { status: 400 });
+      return NextResponse.json(
+        {
+          error: `balloonCoordinates must be a JSON array of at most ${MAX_BALLOONS} {number, x, y}`,
+        },
+        { status: 400 },
+      );
     }
     const buffer = Buffer.from(await pdf.arrayBuffer());
 
     if (balloonCoordinates) {
-      const dimensionData = await extractDimensionsAtCoordinates(buffer, balloonCoordinates, fileName);
+      const dimensionData = await extractDimensionsAtCoordinates(
+        buffer,
+        balloonCoordinates,
+        fileName,
+      );
       return NextResponse.json(dimensionData);
     }
 
     if (buffer.length < 100) {
       return NextResponse.json(
         { error: 'PDF buffer too small, likely corrupted', size: buffer.length },
-        { status: 400 }
+        { status: 400 },
       );
     }
 
     let textContent = '';
-    
+
     try {
       const PDFParser = require('pdf2json');
       const pdfParser = new PDFParser();
-      
+
       const parsePromise = new Promise<string>((resolve, reject) => {
         pdfParser.on('pdfParser_dataError', (errData: any) => {
           reject(new Error(errData.parserError));
         });
-        
+
         pdfParser.on('pdfParser_dataReady', (pdfData: any) => {
           try {
             let extractedText = '';
-            
+
             if (pdfData.Pages && pdfData.Pages.length > 0) {
               for (const page of pdfData.Pages) {
                 if (page.Texts && page.Texts.length > 0) {
-                  const pageText = page.Texts
-                    .map((textObj: any) => {
-                      return textObj.R
-                        .map((run: any) => decodeURIComponent(run.T))
-                        .join(' ');
-                    })
-                    .join(' ');
-                  
+                  const pageText = page.Texts.map((textObj: any) => {
+                    return textObj.R.map((run: any) => decodeURIComponent(run.T)).join(
+                      ' ',
+                    );
+                  }).join(' ');
+
                   extractedText += pageText + '\n';
                 }
               }
             }
-            
+
             resolve(extractedText);
           } catch (error) {
             reject(error);
           }
         });
       });
-      
+
       pdfParser.parseBuffer(buffer);
       textContent = await parsePromise;
-      
     } catch (parseError) {
-      throw new Error(`Failed to parse PDF: ${parseError instanceof Error ? parseError.message : 'Unknown error'}`);
+      throw new Error(
+        `Failed to parse PDF: ${parseError instanceof Error ? parseError.message : 'Unknown error'}`,
+      );
     }
 
     return NextResponse.json({
@@ -112,67 +139,72 @@ export async function POST(request: NextRequest) {
       sampleCount: 5,
       inspectionRows: [],
       extractionMethod: 'manual-balloon-selection',
-      message: 'PDF loaded successfully. Please manually add balloons to select dimensions for inspection.',
-      textContent: textContent.substring(0, 1000)
+      message:
+        'PDF loaded successfully. Please manually add balloons to select dimensions for inspection.',
+      textContent: textContent.substring(0, 1000),
     });
-
   } catch (error) {
     return NextResponse.json(
-      { 
+      {
         error: 'Failed to process PDF',
-        details: error instanceof Error ? error.message : 'Unknown error'
+        details: error instanceof Error ? error.message : 'Unknown error',
       },
-      { status: 500 }
+      { status: 500 },
     );
   }
 }
 
-async function extractDimensionsAtCoordinates(buffer: Buffer, balloonCoordinates: any[], fileName: string) {
-  
+async function extractDimensionsAtCoordinates(
+  buffer: Buffer,
+  balloonCoordinates: any[],
+  fileName: string,
+) {
   let pdfData: any = null;
-  
+
   try {
     const PDFParser = require('pdf2json');
     const pdfParser = new PDFParser();
-    
+
     const parsePromise = new Promise<any>((resolve, reject) => {
       pdfParser.on('pdfParser_dataError', (errData: any) => {
         reject(new Error(errData.parserError));
       });
-      
+
       pdfParser.on('pdfParser_dataReady', (data: any) => {
         resolve(data);
       });
     });
-    
+
     pdfParser.parseBuffer(buffer);
     pdfData = await parsePromise;
-    
   } catch (error) {
     throw new Error('Failed to parse PDF for coordinate extraction');
   }
 
   const inspectionRows = [];
-  
+
   for (const balloon of balloonCoordinates) {
-    
     let dimensionText = '';
-    
+
     dimensionText = findTextNearCoordinates(pdfData, balloon.x, balloon.y, 15);
-    
+
     if (!dimensionText) {
       const scaledX = balloon.x * 0.75;
       const scaledY = balloon.y * 0.75;
       dimensionText = findTextNearCoordinates(pdfData, scaledX, scaledY, 20);
     }
-    
+
     if (!dimensionText) {
       dimensionText = findTextNearCoordinates(pdfData, balloon.x, balloon.y, 40);
     }
-    
+
     if (dimensionText) {
-      const dimension = extractDimensionFromText(dimensionText, balloon.number, balloonCoordinates.length);
-      
+      const dimension = extractDimensionFromText(
+        dimensionText,
+        balloon.number,
+        balloonCoordinates.length,
+      );
+
       if (dimension) {
         inspectionRows.push(dimension);
       } else {
@@ -189,7 +221,7 @@ async function extractDimensionsAtCoordinates(buffer: Buffer, balloonCoordinates
           coordinates: { x: balloon.x, y: balloon.y },
           extractedText: dimensionText,
           status: 'failed',
-          failureReason: 'No recognizable dimension pattern found in nearby text'
+          failureReason: 'No recognizable dimension pattern found in nearby text',
         });
       }
     } else {
@@ -205,15 +237,19 @@ async function extractDimensionsAtCoordinates(buffer: Buffer, balloonCoordinates
         balloonNumber: balloon.number,
         coordinates: { x: balloon.x, y: balloon.y },
         status: 'failed',
-        failureReason: 'No text detected within search radius of balloon coordinates'
+        failureReason: 'No text detected within search radius of balloon coordinates',
       });
     }
   }
 
   inspectionRows.sort((a, b) => (a.balloonNumber || 0) - (b.balloonNumber || 0));
 
-  const successfulExtractions = inspectionRows.filter(row => row.status !== 'failed').length;
-  const failedExtractions = inspectionRows.filter(row => row.status === 'failed').length;
+  const successfulExtractions = inspectionRows.filter(
+    (row) => row.status !== 'failed',
+  ).length;
+  const failedExtractions = inspectionRows.filter(
+    (row) => row.status === 'failed',
+  ).length;
 
   return {
     fileName,
@@ -228,29 +264,37 @@ async function extractDimensionsAtCoordinates(buffer: Buffer, balloonCoordinates
       total: balloonCoordinates.length,
       successful: successfulExtractions,
       failed: failedExtractions,
-      successRate: `${Math.round((successfulExtractions / balloonCoordinates.length) * 100)}%`
-    }
+      successRate: `${Math.round((successfulExtractions / balloonCoordinates.length) * 100)}%`,
+    },
   };
 }
 
-function findTextNearCoordinates(pdfData: any, targetX: number, targetY: number, radius: number): string {
+function findTextNearCoordinates(
+  pdfData: any,
+  targetX: number,
+  targetY: number,
+  radius: number,
+): string {
   let nearbyText = [];
-  
+
   if (!pdfData.Pages || pdfData.Pages.length === 0) return '';
-  
+
   for (const page of pdfData.Pages) {
     if (!page.Texts) continue;
-    
+
     for (const textObj of page.Texts) {
       let textX, textY;
-      
-      textX = (textObj.x || 0);
-      textY = (textObj.y || 0);
-      
-      const distance = Math.sqrt(Math.pow(textX - targetX, 2) + Math.pow(textY - targetY, 2));
-      
+
+      textX = textObj.x || 0;
+      textY = textObj.y || 0;
+
+      const distance = Math.sqrt(
+        Math.pow(textX - targetX, 2) + Math.pow(textY - targetY, 2),
+      );
+
       if (distance <= radius) {
-        const text = textObj.R?.map((run: any) => decodeURIComponent(run.T)).join('') || '';
+        const text =
+          textObj.R?.map((run: any) => decodeURIComponent(run.T)).join('') || '';
         if (text.trim()) {
           const cleanText = boundDimensionText(text);
           if (isDimensionalText(cleanText)) {
@@ -259,50 +303,52 @@ function findTextNearCoordinates(pdfData: any, targetX: number, targetY: number,
               distance: distance,
               x: textX,
               y: textY,
-              priority: getPriorityScore(cleanText)
+              priority: getPriorityScore(cleanText),
             });
           }
         }
       }
     }
   }
-  
+
   nearbyText.sort((a, b) => {
     if (b.priority !== a.priority) return b.priority - a.priority;
     return a.distance - b.distance;
   });
-  
-  const dimensionalTexts = nearbyText.slice(0, MAX_ITEMS_PER_BALLOON).map(item => item.text);
-  
-  
+
+  const dimensionalTexts = nearbyText
+    .slice(0, MAX_ITEMS_PER_BALLOON)
+    .map((item) => item.text);
+
   return dimensionalTexts.join(' ');
 }
 
 function getPriorityScore(text: string): number {
   let score = 0;
-  
+
   if (/\d{2,}(?:\.\d+)?|\d+\.\d+/.test(text)) {
     const value = parseFloat(text.match(/\d+(?:\.\d+)?/)?.[0] || '0');
     if (value >= 1.0) score += 100;
     if (value >= 10.0) score += 50;
   }
-  
+
   if (/[⌀∅øØΦφ]/.test(text)) score += 80;
-  
-  if (/\d+(?:\.\d+)?\s*[+]\s*\d+(?:\.\d+)?\s*[-−]\s*\d+(?:\.\d+)?/.test(text)) score += 70;
-  
+
+  if (/\d+(?:\.\d+)?\s*[+]\s*\d+(?:\.\d+)?\s*[-−]\s*\d+(?:\.\d+)?/.test(text))
+    score += 70;
+
   if (/\d+(?:\.\d+)?\s*[±]/.test(text)) score += 60;
-  
+
   if (/\d+(?:\.\d+)?\s*[xX×]\s*\d+(?:\.\d+)?\s*[°◦]/.test(text)) score += 60;
-  
+
   if (/^0\.[0-9]{1,2}$/.test(text)) {
     const value = parseFloat(text);
     if (value <= 0.1) score -= 50;
     if (value <= 0.05) score -= 100;
   }
-  
+
   if (/^0\.0[0-9]$/.test(text)) score -= 150;
-  
+
   return score;
 }
 
@@ -319,15 +365,15 @@ function isDimensionalText(text: string): boolean {
     /^(HARISH|SRIDHAR|VENKAT)$/i,
     /^\d{2}-\d{2}-\d{2}$/,
     /^[A-Z]$/,
-    /^\d+$/
+    /^\d+$/,
   ];
-  
+
   for (const pattern of nonDimensionalPatterns) {
     if (pattern.test(text)) {
       return false;
     }
   }
-  
+
   const dimensionalIndicators = [
     /\d+\.?\d*\s*[±]\s*\d+\.?\d*/,
     /[⌀∅øØΦφ]\s*\d+\.?\d*/,
@@ -335,10 +381,10 @@ function isDimensionalText(text: string): boolean {
     /\d+\.?\d*\s*[xX×]\s*\d+\.?\d*\s*[°◦]/,
     /\d+\.?\d*\s*[°◦]/,
     /\d+\.?\d*\s*[+]\s*\d+\.?\d*\s*\/?\s*[-−]\s*\d+\.?\d*/,
-    /^\d+\.?\d*$/
+    /^\d+\.?\d*$/,
   ];
-  
-  return dimensionalIndicators.some(pattern => pattern.test(text));
+
+  return dimensionalIndicators.some((pattern) => pattern.test(text));
 }
 
 interface ExtractedDimension {
@@ -351,11 +397,15 @@ interface ExtractedDimension {
   additionalInfo?: string;
 }
 
-function extractDimensionFromText(text: string, balloonNumber: number, totalBalloons: number = 5): any | null {
-
+function extractDimensionFromText(
+  text: string,
+  balloonNumber: number,
+  totalBalloons: number = 5,
+): any | null {
   const patterns = [
     {
-      regex: /[⌀∅øØΦφ]\s*(\d+(?:\.\d+)?)\s*(?:mm|cm|in|")?\s*\+\s*(\d+(?:\.\d+)?)\s*\/?\s*[-−]\s*(\d+(?:\.\d+)?)/,
+      regex:
+        /[⌀∅øØΦφ]\s*(\d+(?:\.\d+)?)\s*(?:mm|cm|in|")?\s*\+\s*(\d+(?:\.\d+)?)\s*\/?\s*[-−]\s*(\d+(?:\.\d+)?)/,
       priority: 100,
       extract: (match: RegExpMatchArray): ExtractedDimension | null => {
         const value = match[1];
@@ -368,12 +418,13 @@ function extractDimensionFromText(text: string, balloonNumber: number, totalBall
           minusTol: `-${minus}`,
           specification: 'Diameter',
           method: 'Micrometer',
-          type: 'diameter_complex'
+          type: 'diameter_complex',
         };
-      }
+      },
     },
     {
-      regex: /(\d+(?:\.\d+)?)\s*(?:mm|cm|in|")?\s*\+\s*(\d+(?:\.\d+)?)\s*[-−]\s*(\d+(?:\.\d+)?)/,
+      regex:
+        /(\d+(?:\.\d+)?)\s*(?:mm|cm|in|")?\s*\+\s*(\d+(?:\.\d+)?)\s*[-−]\s*(\d+(?:\.\d+)?)/,
       priority: 95,
       extract: (match: RegExpMatchArray): ExtractedDimension | null => {
         const value = match[1];
@@ -386,9 +437,9 @@ function extractDimensionFromText(text: string, balloonNumber: number, totalBall
           minusTol: `-${minus}`,
           specification: 'Linear Dimension',
           method: 'Caliper',
-          type: 'linear_complex'
+          type: 'linear_complex',
         };
-      }
+      },
     },
     {
       regex: /[⌀∅øØΦφ]\s*(\d+(?:\.\d+)?)\s*(?:mm|cm|in|")?\s*[±]\s*(\d+(?:\.\d+)?)/,
@@ -403,9 +454,9 @@ function extractDimensionFromText(text: string, balloonNumber: number, totalBall
           minusTol: `-${tol}`,
           specification: 'Diameter',
           method: 'Micrometer',
-          type: 'diameter_toleranced'
+          type: 'diameter_toleranced',
         };
-      }
+      },
     },
     {
       regex: /[⌀∅øØΦφ]\s*(\d+(?:\.\d+)?)/,
@@ -417,9 +468,9 @@ function extractDimensionFromText(text: string, balloonNumber: number, totalBall
           value,
           specification: 'Diameter',
           method: 'Micrometer',
-          type: 'diameter'
+          type: 'diameter',
         };
-      }
+      },
     },
     {
       regex: /(\d+(?:\.\d+)?)\s*[xX×]\s*(\d+(?:\.\d+)?)\s*[°◦]/,
@@ -435,9 +486,9 @@ function extractDimensionFromText(text: string, balloonNumber: number, totalBall
           plusTol: '+0.1',
           minusTol: '-0.1',
           type: 'chamfer',
-          additionalInfo: `${angle}°`
+          additionalInfo: `${angle}°`,
         };
-      }
+      },
     },
     {
       regex: /(\d+(?:\.\d+)?)\s*(?:mm|cm|in|")?\s*[±]\s*(\d+(?:\.\d+)?)/,
@@ -452,9 +503,9 @@ function extractDimensionFromText(text: string, balloonNumber: number, totalBall
           minusTol: `-${tol}`,
           specification: 'Linear Dimension',
           method: 'Caliper',
-          type: 'linear_toleranced'
+          type: 'linear_toleranced',
         };
-      }
+      },
     },
     {
       regex: /R\s*(\d+(?:\.\d+)?)/,
@@ -466,9 +517,9 @@ function extractDimensionFromText(text: string, balloonNumber: number, totalBall
           value,
           specification: 'Radius',
           method: 'Radius Gauge',
-          type: 'radius'
+          type: 'radius',
         };
-      }
+      },
     },
     {
       regex: /(\d+(?:\.\d+)?)\s*[°◦]/,
@@ -482,9 +533,9 @@ function extractDimensionFromText(text: string, balloonNumber: number, totalBall
           method: 'Protractor/CMM',
           plusTol: '+0.5',
           minusTol: '-0.5',
-          type: 'angular'
+          type: 'angular',
         };
-      }
+      },
     },
     {
       regex: /(?:Ra|Rz)\s*(\d+(?:\.\d+)?)/,
@@ -498,9 +549,9 @@ function extractDimensionFromText(text: string, balloonNumber: number, totalBall
           method: 'Surface Roughness Tester',
           plusTol: '+0',
           minusTol: '-0',
-          type: 'surface'
+          type: 'surface',
         };
-      }
+      },
     },
     {
       regex: /(\d{2,}(?:\.\d+)?|\d+\.\d+)/,
@@ -514,11 +565,11 @@ function extractDimensionFromText(text: string, balloonNumber: number, totalBall
             value,
             specification: 'Linear Dimension',
             method: 'Caliper',
-            type: 'linear_main'
+            type: 'linear_main',
           };
         }
         return null;
-      }
+      },
     },
     {
       regex: /(0\.\d+)/,
@@ -530,10 +581,10 @@ function extractDimensionFromText(text: string, balloonNumber: number, totalBall
           value,
           specification: 'GD&T Tolerance',
           method: 'CMM',
-          type: 'tolerance'
+          type: 'tolerance',
         };
-      }
-    }
+      },
+    },
   ];
 
   patterns.sort((a, b) => (b.priority || 0) - (a.priority || 0));
@@ -543,8 +594,7 @@ function extractDimensionFromText(text: string, balloonNumber: number, totalBall
     if (match) {
       const extracted = pattern.extract(match);
       if (!extracted) continue;
-      
-      
+
       return {
         slNo: balloonNumber.toString(),
         specification: extracted.specification || 'Linear Dimension',
@@ -558,11 +608,10 @@ function extractDimensionFromText(text: string, balloonNumber: number, totalBall
         extractedText: text,
         dimensionType: extracted.type,
         status: 'success',
-        extractedPattern: match[0]
+        extractedPattern: match[0],
       };
     }
   }
 
   return null;
 }
-

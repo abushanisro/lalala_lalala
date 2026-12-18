@@ -43,10 +43,10 @@ export function useProcessPlanningSpecsByBomItem(bomItemId?: string) {
     queryKey: ['process-planning-specs', 'bom-item', bomItemId],
     queryFn: async (): Promise<ProcessPlanningSpec | null> => {
       if (!bomItemId) return null;
-      
+
       try {
         const response = await apiClient.get<ProcessPlanningSpec>(
-          `/bom-items/${bomItemId}/process-specifications`
+          `/bom-items/${bomItemId}/process-specifications`,
         );
         return response;
       } catch (error: any) {

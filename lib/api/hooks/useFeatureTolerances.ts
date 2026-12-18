@@ -4,9 +4,24 @@ import { apiClient } from '../client';
 import { useAuthEnabledWith } from './useAuthEnabled';
 
 export type GtolCategory =
-  | 'tolerance' | 'diamTolerance' | 'positionTolerance' | 'roughness' | 'roughnessRz' | 'bendAngleTolerance'
-  | 'circularity' | 'concentricity' | 'cylindricity' | 'flatness' | 'parallelism' | 'perpendicularity'
-  | 'profileOfSurface' | 'runout' | 'totalRunout' | 'straightness' | 'symmetry' | 'angularity';
+  | 'tolerance'
+  | 'diamTolerance'
+  | 'positionTolerance'
+  | 'roughness'
+  | 'roughnessRz'
+  | 'bendAngleTolerance'
+  | 'circularity'
+  | 'concentricity'
+  | 'cylindricity'
+  | 'flatness'
+  | 'parallelism'
+  | 'perpendicularity'
+  | 'profileOfSurface'
+  | 'runout'
+  | 'totalRunout'
+  | 'straightness'
+  | 'symmetry'
+  | 'angularity';
 
 export type TolerancePolicy =
   | { mode: 'assume_achieved' }
@@ -36,9 +51,15 @@ export interface FeatureInstance {
 export interface ResolvedRequirement {
   category: GtolCategory;
   value: number;
-  source: 'manual' | 'policy_uniform' | 'cad_model' | 'cad_model_replaced' | 'auto_detected';
+  source:
+    'manual' | 'policy_uniform' | 'cad_model' | 'cad_model_replaced' | 'auto_detected';
   note?: string;
-  origin?: { recordId: string; annotationRef: string; basis: 'native_pmi' | 'engineer_approved' | 'drawing_note' | 'drawing_reading'; stated: string };
+  origin?: {
+    recordId: string;
+    annotationRef: string;
+    basis: 'native_pmi' | 'engineer_approved' | 'drawing_note' | 'drawing_reading';
+    stated: string;
+  };
 }
 
 export interface DetectedTolerance {
@@ -61,7 +82,12 @@ export interface DetectedTolerance {
 export interface ToleranceDetection {
   detected: DetectedTolerance[];
   general: { text: string; standard: string; applied: false; reason: string } | null;
-  conflicts: Array<{ characteristic: string; drawingMm: number; modelMm: number[]; detail: string }>;
+  conflicts: Array<{
+    characteristic: string;
+    drawingMm: number;
+    modelMm: number[];
+    detail: string;
+  }>;
 }
 
 export interface FeatureTolerancesView {
@@ -78,7 +104,8 @@ const key = (itemId: string) => ['bom-items', itemId, 'feature-tolerances'] as c
 export function useFeatureTolerances(itemId: string | undefined) {
   return useQuery({
     queryKey: key(itemId ?? ''),
-    queryFn: () => apiClient.get<FeatureTolerancesView>(`/bom-items/${itemId}/feature-tolerances`),
+    queryFn: () =>
+      apiClient.get<FeatureTolerancesView>(`/bom-items/${itemId}/feature-tolerances`),
     enabled: useAuthEnabledWith(!!itemId),
   });
 }
@@ -89,7 +116,9 @@ function useAfterToleranceChange(itemId: string) {
     queryClient.setQueryData(key(itemId), data);
     queryClient.invalidateQueries({ queryKey: ['bom-items', itemId, 'machining-need'] });
     queryClient.invalidateQueries({ queryKey: ['bom-items', itemId, 'cost-summary'] });
-    queryClient.invalidateQueries({ queryKey: ['bom-items', itemId, 'route-comparison'] });
+    queryClient.invalidateQueries({
+      queryKey: ['bom-items', itemId, 'route-comparison'],
+    });
     queryClient.invalidateQueries({ queryKey: ['bom-items', itemId, 'inspection-plan'] });
   };
 }
@@ -97,18 +126,38 @@ function useAfterToleranceChange(itemId: string) {
 export function useConfirmReading(itemId: string) {
   const after = useAfterToleranceChange(itemId);
   return useMutation({
-    mutationFn: (confirmation: { stated: string; category: GtolCategory; value: number | null; featureKeys: string[] }) =>
-      apiClient.put<FeatureTolerancesView>(`/bom-items/${itemId}/drawing-reading/confirmations`, confirmation),
+    mutationFn: (confirmation: {
+      stated: string;
+      category: GtolCategory;
+      value: number | null;
+      featureKeys: string[];
+    }) =>
+      apiClient.put<FeatureTolerancesView>(
+        `/bom-items/${itemId}/drawing-reading/confirmations`,
+        confirmation,
+      ),
     onSuccess: after,
-    onError: (e: unknown) => toast.error(e instanceof Error ? e.message : 'The tolerance could not be confirmed.'),
+    onError: (e: unknown) =>
+      toast.error(
+        e instanceof Error ? e.message : 'The tolerance could not be confirmed.',
+      ),
   });
 }
 
 export function useSetFeatureTolerances(itemId: string) {
   const after = useAfterToleranceChange(itemId);
   return useMutation({
-    mutationFn: ({ featureKey, values }: { featureKey: string; values: Partial<Record<GtolCategory, number | null>> }) =>
-      apiClient.put<FeatureTolerancesView>(`/bom-items/${itemId}/feature-tolerances/${encodeURIComponent(featureKey)}`, { values }),
+    mutationFn: ({
+      featureKey,
+      values,
+    }: {
+      featureKey: string;
+      values: Partial<Record<GtolCategory, number | null>>;
+    }) =>
+      apiClient.put<FeatureTolerancesView>(
+        `/bom-items/${itemId}/feature-tolerances/${encodeURIComponent(featureKey)}`,
+        { values },
+      ),
     onSuccess: after,
     onError: (e: any) => toast.error(e?.message ?? 'Failed to save tolerances.'),
   });
@@ -117,15 +166,29 @@ export function useSetFeatureTolerances(itemId: string) {
 export function useSetTolerancePolicy(itemId: string) {
   const after = useAfterToleranceChange(itemId);
   return useMutation({
-    mutationFn: (policy: TolerancePolicy) => apiClient.put<FeatureTolerancesView>(`/bom-items/${itemId}/tolerance-policy`, policy),
+    mutationFn: (policy: TolerancePolicy) =>
+      apiClient.put<FeatureTolerancesView>(
+        `/bom-items/${itemId}/tolerance-policy`,
+        policy,
+      ),
     onSuccess: after,
     onError: (e: any) => toast.error(e?.message ?? 'Failed to save tolerance policy.'),
   });
 }
 
-export interface MachiningCandidate { operation: string; capabilityProcess: string; detail: string[] }
+export interface MachiningCandidate {
+  operation: string;
+  capabilityProcess: string;
+  detail: string[];
+}
 
-export interface HeldTolerance { category: GtolCategory; best: number; worst: number; unit: 'mm' | 'um' | 'deg'; grade: { best: number; worst: number } | null }
+export interface HeldTolerance {
+  category: GtolCategory;
+  best: number;
+  worst: number;
+  unit: 'mm' | 'um' | 'deg';
+  grade: { best: number; worst: number } | null;
+}
 
 export interface FeatureMachiningNeed {
   featureKey: string | null;
@@ -147,8 +210,18 @@ export interface MachiningNeedView {
   assessed: boolean;
   reason: string | null;
   missing: string[];
-  result: { primaryProcess: string; features: FeatureMachiningNeed[]; machiningRequired: boolean } | null;
-  profile: { process: string; capability: 'primary_process' | 'feature_operation' | 'not_validated'; operation: string; cost: 'priced' | 'none'; note: string };
+  result: {
+    primaryProcess: string;
+    features: FeatureMachiningNeed[];
+    machiningRequired: boolean;
+  } | null;
+  profile: {
+    process: string;
+    capability: 'primary_process' | 'feature_operation' | 'not_validated';
+    operation: string;
+    cost: 'priced' | 'none';
+    note: string;
+  };
   decisions: ToleranceDecision[];
 }
 
@@ -169,7 +242,8 @@ export interface ToleranceDecision {
 export function useMachiningNeed(itemId: string | undefined) {
   return useQuery({
     queryKey: ['bom-items', itemId ?? '', 'machining-need'] as const,
-    queryFn: () => apiClient.get<MachiningNeedView>(`/bom-items/${itemId}/machining-need`),
+    queryFn: () =>
+      apiClient.get<MachiningNeedView>(`/bom-items/${itemId}/machining-need`),
     enabled: useAuthEnabledWith(!!itemId),
   });
 }

@@ -1,4 +1,4 @@
-import { type CastingAnalysisRow } from "./casting-analysis.types";
+import { type CastingAnalysisRow } from './casting-analysis.types';
 
 export function analysisListView(row: CastingAnalysisRow) {
   return {
@@ -7,7 +7,7 @@ export function analysisListView(row: CastingAnalysisRow) {
     status: row.status,
     workerVersion: row.worker_version,
     schemaVersion: row.schema_version,
-    drawDirection: row.config?.drawDirection ?? "auto",
+    drawDirection: row.config?.drawDirection ?? 'auto',
     attempts: row.attempts,
     errorCode: row.error_code,
     errorDetail: row.error_detail,

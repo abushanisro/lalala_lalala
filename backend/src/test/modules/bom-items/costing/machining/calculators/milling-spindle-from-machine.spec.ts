@@ -1,35 +1,104 @@
 import { readFileSync } from 'fs';
 import { join } from 'path';
-import { runMachiningCalculator, type CalcSeed } from '../../../../../../modules/bom-items/costing/machining/calculators/machining-calculator';
-import { loadMachiningCalculatorSpec, specAsCalculators } from '../../../../../../modules/bom-items/costing/machining/calculators/machining-calculator-spec';
+import {
+  runMachiningCalculator,
+  type CalcSeed,
+} from '../../../../../../modules/bom-items/costing/machining/calculators/machining-calculator';
+import {
+  loadMachiningCalculatorSpec,
+  specAsCalculators,
+} from '../../../../../../modules/bom-items/costing/machining/calculators/machining-calculator-spec';
 import { buildMachiningCalculatorMigrationSql } from '../../../../../../modules/bom-items/costing/machining/calculators/machining-calculators-migration';
 
 const CALCS = specAsCalculators();
 const ROOT = join(__dirname, '../../../../../../..');
 const seed = (value: number): CalcSeed => ({ value, source: 'test' });
-const machine = (rpm: number): Record<string, CalcSeed> => ({ 'Max Spindle Speed': { value: rpm, source: 'Machine: test spindle_speed_rpm' } });
+const machine = (rpm: number): Record<string, CalcSeed> => ({
+  'Max Spindle Speed': { value: rpm, source: 'Machine: test spindle_speed_rpm' },
+});
 const cutter = (cuttingSpeed: number): Record<string, CalcSeed> => ({
-  'Teeth': seed(3), 'Cutting Speed': seed(cuttingSpeed), 'Feed per Tooth per Diameter': seed(0.008),
+  Teeth: seed(3),
+  'Cutting Speed': seed(cuttingSpeed),
+  'Feed per Tooth per Diameter': seed(0.008),
 });
 
-const CASES: Array<{ operation: string; seeds: Record<string, CalcSeed>; pathMm: number; passes?: number }> = [
-  { operation: 'Fine Finish Milling', seeds: { 'Floor Area': seed(1000), 'Wall Area': seed(0), 'Faces': seed(1), 'Tool Diameter': seed(10) }, pathMm: 1000 / 9.5 + 20 },
-  { operation: 'Contouring', seeds: { 'Wall Area': seed(1000), 'Surface Area': seed(0), 'Faces': seed(1), 'Tool Diameter': seed(10) }, pathMm: 1000 / 15 + 20 },
-  { operation: 'Perimeter Milling', seeds: { 'Wall Area': seed(1000), 'Surface Area': seed(0), 'Faces': seed(1), 'Tool Diameter': seed(10) }, pathMm: 1000 / 15 + 20 },
-  { operation: 'Obround Slot Milling', seeds: { 'Keyway Length': seed(40), 'Keyway Width': seed(10), 'Keyway Depth': seed(13.9), 'Keyways': seed(1) }, pathMm: 36.95, passes: 2 },
+const CASES: Array<{
+  operation: string;
+  seeds: Record<string, CalcSeed>;
+  pathMm: number;
+  passes?: number;
+}> = [
+  {
+    operation: 'Fine Finish Milling',
+    seeds: {
+      'Floor Area': seed(1000),
+      'Wall Area': seed(0),
+      Faces: seed(1),
+      'Tool Diameter': seed(10),
+    },
+    pathMm: 1000 / 9.5 + 20,
+  },
+  {
+    operation: 'Contouring',
+    seeds: {
+      'Wall Area': seed(1000),
+      'Surface Area': seed(0),
+      Faces: seed(1),
+      'Tool Diameter': seed(10),
+    },
+    pathMm: 1000 / 15 + 20,
+  },
+  {
+    operation: 'Perimeter Milling',
+    seeds: {
+      'Wall Area': seed(1000),
+      'Surface Area': seed(0),
+      Faces: seed(1),
+      'Tool Diameter': seed(10),
+    },
+    pathMm: 1000 / 15 + 20,
+  },
+  {
+    operation: 'Obround Slot Milling',
+    seeds: {
+      'Keyway Length': seed(40),
+      'Keyway Width': seed(10),
+      'Keyway Depth': seed(13.9),
+      Keyways: seed(1),
+    },
+    pathMm: 36.95,
+    passes: 2,
+  },
 ];
 
 const run = (c: (typeof CASES)[number], cuttingSpeed: number, rpm: number) =>
-  runMachiningCalculator(CALCS, c.operation, { ...c.seeds, ...cutter(cuttingSpeed), ...machine(rpm) });
-const spindle = (r: ReturnType<typeof run>) => Number(r.trace.find((s) => s.fieldName === 'Spindle Speed')!.value);
-const secAt = (c: (typeof CASES)[number], n: number) => ((c.passes ?? 1) * c.pathMm) / (n * 3 * 0.008 * 10) * 60;
+  runMachiningCalculator(CALCS, c.operation, {
+    ...c.seeds,
+    ...cutter(cuttingSpeed),
+    ...machine(rpm),
+  });
+const spindle = (r: ReturnType<typeof run>) =>
+  Number(r.trace.find((s) => s.fieldName === 'Spindle Speed')!.value);
+const secAt = (c: (typeof CASES)[number], n: number) =>
+  (((c.passes ?? 1) * c.pathMm) / (n * 3 * 0.008 * 10)) * 60;
 
-describe('the tool-path milling calculators read the machine\'s spindle limit (1150)', () => {
+describe("the tool-path milling calculators read the machine's spindle limit (1150)", () => {
   it('ships in 1150, generated from the spec; the spec sources Max Spindle Speed from the machine on all four', () => {
-    expect(readFileSync(join(ROOT, 'migrations/1150_machining_finishing_spindle_from_machine.sql'), 'utf-8')).toBe(buildMachiningCalculatorMigrationSql(1150, loadMachiningCalculatorSpec()));
+    expect(
+      readFileSync(
+        join(ROOT, 'migrations/1150_machining_finishing_spindle_from_machine.sql'),
+        'utf-8',
+      ),
+    ).toBe(buildMachiningCalculatorMigrationSql(1150, loadMachiningCalculatorSpec()));
     for (const c of CASES) {
-      const field = loadMachiningCalculatorSpec().calculators.find((x) => x.name === `Machining - ${c.operation}`)!.fields.find((f) => f.name === 'Max Spindle Speed')!;
-      expect([c.operation, field.source, field.default]).toEqual([c.operation, 'machine', undefined]);
+      const field = loadMachiningCalculatorSpec()
+        .calculators.find((x) => x.name === `Machining - ${c.operation}`)!
+        .fields.find((f) => f.name === 'Max Spindle Speed')!;
+      expect([c.operation, field.source, field.default]).toEqual([
+        c.operation,
+        'machine',
+        undefined,
+      ]);
     }
   });
 
@@ -48,20 +117,23 @@ describe('the tool-path milling calculators read the machine\'s spindle limit (1
       expect(r.sec!).toBeLessThan(secAt(c, 10000));
     });
 
-    it('a calculated speed below the machine\'s limit is the cut\'s own: 9549 rpm on a 15 000 rpm machine', () => {
+    it("a calculated speed below the machine's limit is the cut's own: 9549 rpm on a 15 000 rpm machine", () => {
       const r = run(c, 300, 15000);
       expect(spindle(r)).toBeCloseTo((300 * 1000) / (Math.PI * 10), 2);
       expect(r.sec).toBeCloseTo(secAt(c, (300 * 1000) / (Math.PI * 10)), 6);
     });
 
-    it('a calculated speed above the machine\'s limit is held to it: 19 099 rpm on a 12 000 rpm machine turns at 12 000', () => {
+    it("a calculated speed above the machine's limit is held to it: 19 099 rpm on a 12 000 rpm machine turns at 12 000", () => {
       const r = run(c, 600, 12000);
       expect(spindle(r)).toBe(12000);
       expect(r.sec).toBeCloseTo(secAt(c, 12000), 6);
     });
 
     it('with no machine the limit is a named input, never a flat 10 000', () => {
-      const r = runMachiningCalculator(CALCS, c.operation, { ...c.seeds, ...cutter(300) });
+      const r = runMachiningCalculator(CALCS, c.operation, {
+        ...c.seeds,
+        ...cutter(300),
+      });
       expect(r.sec).toBeNull();
       expect(r.missing).toEqual([`${c.operation}: Max Spindle Speed`]);
     });

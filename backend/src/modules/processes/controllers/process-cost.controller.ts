@@ -86,7 +86,12 @@ export class ProcessCostController {
   ): Promise<ProcessCostResponseDto> {
     try {
       this.logger.log(`Creating process cost for user ${userId}`);
-      return await this.processCostService.create(dto, userId, accessToken, organizationId);
+      return await this.processCostService.create(
+        dto,
+        userId,
+        accessToken,
+        organizationId,
+      );
     } catch (error) {
       this.logger.error(`Failed to create process cost: ${error.message}`, error.stack);
       throw error;
@@ -111,7 +116,10 @@ export class ProcessCostController {
       this.logger.log(`Updating process cost ${id} for user ${userId}`);
       return await this.processCostService.update(id, dto, userId, accessToken);
     } catch (error) {
-      this.logger.error(`Failed to update process cost ${id}: ${error.message}`, error.stack);
+      this.logger.error(
+        `Failed to update process cost ${id}: ${error.message}`,
+        error.stack,
+      );
       throw error;
     }
   }
@@ -130,7 +138,10 @@ export class ProcessCostController {
       this.logger.log(`Deleting process cost ${id} for user ${userId}`);
       await this.processCostService.remove(id, userId, accessToken);
     } catch (error) {
-      this.logger.error(`Failed to delete process cost ${id}: ${error.message}`, error.stack);
+      this.logger.error(
+        `Failed to delete process cost ${id}: ${error.message}`,
+        error.stack,
+      );
       throw error;
     }
   }
@@ -148,9 +159,11 @@ export class ProcessCostController {
       this.logger.log('Calculating process cost without saving');
       return await this.processCostService.calculateOnly(input);
     } catch (error) {
-      this.logger.error(`Failed to calculate process cost: ${error.message}`, error.stack);
+      this.logger.error(
+        `Failed to calculate process cost: ${error.message}`,
+        error.stack,
+      );
       throw error;
     }
   }
-
 }

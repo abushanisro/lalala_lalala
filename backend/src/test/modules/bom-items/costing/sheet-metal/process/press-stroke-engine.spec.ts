@@ -1,4 +1,8 @@
-import { computePressStrokeCost, PressStrokeEngine, type PressStrokeInput } from '../../../../../../modules/bom-items/costing/sheet-metal/process/press-stroke-engine';
+import {
+  computePressStrokeCost,
+  PressStrokeEngine,
+  type PressStrokeInput,
+} from '../../../../../../modules/bom-items/costing/sheet-metal/process/press-stroke-engine';
 import type { MHRRateInput } from '../../../../../../modules/bom-items/costing/shared/core/cost-engine';
 
 function realRate(overrides: Partial<MHRRateInput> = {}): MHRRateInput {
@@ -37,29 +41,47 @@ describe('computePressStrokeCost — real per-machine cycle time', () => {
   });
 
   it('scales linearly with numberOfStrokes', () => {
-    const result = computePressStrokeCost('Standard Press', 'standard_press', baseInput({ numberOfStrokes: 3, partWeightKg: undefined }));
+    const result = computePressStrokeCost(
+      'Standard Press',
+      'standard_press',
+      baseInput({ numberOfStrokes: 3, partWeightKg: undefined }),
+    );
     const expectedMin = (0.5 * 3) / 60;
     expect(result.cuttingMin).toBeCloseTo(expectedMin, 6);
   });
 
   it('stays honestly $0/0-min (no guess) when no real press_cycle_time_s was resolved for this machine', () => {
-    const result = computePressStrokeCost('Standard Press', 'standard_press', baseInput({
-      pressRate: realRate({ pressCycleTimeS: null, machineName: 'Aida SMX-0-L2-3000' }),
-    }));
+    const result = computePressStrokeCost(
+      'Standard Press',
+      'standard_press',
+      baseInput({
+        pressRate: realRate({ pressCycleTimeS: null, machineName: 'Aida SMX-0-L2-3000' }),
+      }),
+    );
 
     expect(result.cuttingMin).toBe(0);
-    expect(result.warnings.some((w) => w.includes('no real press_cycle_time_s on file'))).toBe(true);
+    expect(
+      result.warnings.some((w) => w.includes('no real press_cycle_time_s on file')),
+    ).toBe(true);
     expect(result.warnings.some((w) => w.includes('Aida SMX-0-L2-3000'))).toBe(true);
   });
 
   it('omits the handling-time term (not a guess) when partWeightKg is unknown', () => {
-    const result = computePressStrokeCost('Standard Press', 'standard_press', baseInput({ partWeightKg: undefined }));
+    const result = computePressStrokeCost(
+      'Standard Press',
+      'standard_press',
+      baseInput({ partWeightKg: undefined }),
+    );
     const expectedMin = 0.5 / 60;
     expect(result.cuttingMin).toBeCloseTo(expectedMin, 6);
   });
 
   it('does not cost setup, and says so, when no real setup time resolved', () => {
-    const result = computePressStrokeCost('Standard Press', 'standard_press', baseInput({ setupMin: undefined }));
+    const result = computePressStrokeCost(
+      'Standard Press',
+      'standard_press',
+      baseInput({ setupMin: undefined }),
+    );
     expect(result.warnings.some((w) => w.includes('setup not costed'))).toBe(true);
     expect(result.processLines[0]!.setupTimeMin).toBe(0);
     expect(result.processLines[0]!.setupTimeSource).toBe('none');
@@ -67,7 +89,11 @@ describe('computePressStrokeCost — real per-machine cycle time', () => {
   });
 
   it('uses a real resolved setup time without warning when provided', () => {
-    const result = computePressStrokeCost('Standard Press', 'standard_press', baseInput({ setupMin: 45 }));
+    const result = computePressStrokeCost(
+      'Standard Press',
+      'standard_press',
+      baseInput({ setupMin: 45 }),
+    );
     expect(result.warnings.some((w) => w.includes('setup not costed'))).toBe(false);
   });
 });
@@ -86,9 +112,13 @@ describe('computePressStrokeCost — direct labour cost', () => {
   });
 
   it('charges $0 labour (not a guess) when no differentiated rate was resolved', () => {
-    const result = computePressStrokeCost('Standard Press', 'standard_press', baseInput({
-      pressRate: realRate({ labourRate: null }),
-    }));
+    const result = computePressStrokeCost(
+      'Standard Press',
+      'standard_press',
+      baseInput({
+        pressRate: realRate({ labourRate: null }),
+      }),
+    );
     const line = result.processLines[0]!;
 
     expect(line.labourRate).toBeNull();
@@ -96,7 +126,11 @@ describe('computePressStrokeCost — direct labour cost', () => {
   });
 
   it('falls back to a no_db_rate machine rate (not a guessed number) when no rate is resolved at all', () => {
-    const result = computePressStrokeCost('Standard Press', 'standard_press', baseInput({ pressRate: undefined }));
+    const result = computePressStrokeCost(
+      'Standard Press',
+      'standard_press',
+      baseInput({ pressRate: undefined }),
+    );
     const line = result.processLines[0]!;
 
     expect(line.hourlyRate).toBe(0);
@@ -122,7 +156,8 @@ describe('computePressStrokeCost — Progressive Die Press (real strokes_per_min
   it('computes cycle time from the real per-machine strokes_per_min-derived press_cycle_time_s, same formula as Standard/Tandem Press', () => {
     const result = computePressStrokeCost('Progressive Die', 'progressive_die_press', {
       numberOfStrokes: 1,
-      batchSize: 500, yieldPct: 0.98,
+      batchSize: 500,
+      yieldPct: 0.98,
       partWeightKg: 1.5,
       pressRate: realProgressiveDieRate(),
       setupMin: 0.53 * 60,
@@ -138,12 +173,17 @@ describe('computePressStrokeCost — Progressive Die Press (real strokes_per_min
     const result = computePressStrokeCost('Progressive Die', 'progressive_die_press', {
       numberOfStrokes: 1,
       batchSize: 500,
-      pressRate: realProgressiveDieRate({ pressCycleTimeS: null, machineName: 'Schuler 1150 Ton' }),
+      pressRate: realProgressiveDieRate({
+        pressCycleTimeS: null,
+        machineName: 'Schuler 1150 Ton',
+      }),
       setupMin: 30,
     });
 
     expect(result.cuttingMin).toBe(0);
-    expect(result.warnings.some((w) => w.includes('no real press_cycle_time_s on file'))).toBe(true);
+    expect(
+      result.warnings.some((w) => w.includes('no real press_cycle_time_s on file')),
+    ).toBe(true);
     expect(result.warnings.some((w) => w.includes('Schuler 1150 Ton'))).toBe(true);
   });
 });
@@ -181,10 +221,14 @@ describe('computePressStrokeCost — Progressive Die Press real per-machine setu
     expect(result.processLines[0]!.setupTimeMin).toBe(0);
     expect(result.processLines[0]!.setupTimeSource).toBe('none');
     expect(result.processLines[0]!.setupCost).toBe(0);
-    expect(result.warnings.some((w) =>
-      w.startsWith('Progressive Die: setup not costed')
-      && w.includes('setup_time_hr')
-      && w.includes('sm_lookup_op_setup_time'))).toBe(true);
+    expect(
+      result.warnings.some(
+        (w) =>
+          w.startsWith('Progressive Die: setup not costed') &&
+          w.includes('setup_time_hr') &&
+          w.includes('sm_lookup_op_setup_time'),
+      ),
+    ).toBe(true);
   });
 
   it('Standard/Tandem Press push the same shared resolver disclosure when no real setup time resolves', () => {
@@ -194,10 +238,14 @@ describe('computePressStrokeCost — Progressive Die Press real per-machine setu
       pressRate: realRate(),
     });
     expect(result.processLines[0]!.setupTimeSource).toBe('none');
-    expect(result.warnings.some((w) =>
-      w.startsWith('Standard Press: setup not costed')
-      && w.includes('setup_time_hr')
-      && w.includes('sm_lookup_op_setup_time'))).toBe(true);
+    expect(
+      result.warnings.some(
+        (w) =>
+          w.startsWith('Standard Press: setup not costed') &&
+          w.includes('setup_time_hr') &&
+          w.includes('sm_lookup_op_setup_time'),
+      ),
+    ).toBe(true);
   });
 });
 
@@ -205,7 +253,10 @@ describe('PressStrokeEngine — ManufacturingProcessEngine wrapper', () => {
   it('reports the correct machineClass/processFamily/process label per instance', () => {
     const standard = new PressStrokeEngine('standard_press', 'Standard Press');
     const tandem = new PressStrokeEngine('tandem_press', 'Tandem Press');
-    const progressiveDie = new PressStrokeEngine('progressive_die_press', 'Progressive Die');
+    const progressiveDie = new PressStrokeEngine(
+      'progressive_die_press',
+      'Progressive Die',
+    );
     expect(standard.machineClass).toBe('standard_press');
     expect(tandem.machineClass).toBe('tandem_press');
     expect(progressiveDie.machineClass).toBe('progressive_die_press');

@@ -24,7 +24,7 @@ export interface CreateToolingCostDto extends ToolingCostInput {
   bomItemId: string;
 }
 
-export interface UpdateToolingCostDto extends Partial<ToolingCostInput> { }
+export interface UpdateToolingCostDto extends Partial<ToolingCostInput> {}
 
 export interface ToolingCostRecord {
   id: string;
@@ -81,7 +81,7 @@ export function useToolingCosts(options: UseToolingCostsOptions = {}) {
       params.append('limit', String(limit));
 
       const data = await apiClient.get<ToolingCostListResponse>(
-        `/tooling-costs?${params.toString()}`
+        `/tooling-costs?${params.toString()}`,
       );
       return data;
     },
@@ -150,15 +150,21 @@ export function useUpdateToolingCost() {
       if (status === 400) {
         toast.error('Please check that all tooling cost information is valid.');
       } else if (status === 404) {
-        toast.error('This tooling cost record no longer exists. It may have been deleted.');
+        toast.error(
+          'This tooling cost record no longer exists. It may have been deleted.',
+        );
       } else if (status === 409) {
-        toast.error('Another user is editing this tooling cost. Please refresh and try again.');
+        toast.error(
+          'Another user is editing this tooling cost. Please refresh and try again.',
+        );
       } else if (status === 403) {
         toast.error('You do not have permission to edit this tooling cost.');
       } else if (status === 422) {
         toast.error('Please ensure unit cost and quantities are valid numbers.');
       } else {
-        toast.error('Unable to update tooling cost. Please try again or contact support.');
+        toast.error(
+          'Unable to update tooling cost. Please try again or contact support.',
+        );
       }
     },
   });
@@ -187,11 +193,15 @@ export function useDeleteToolingCost() {
       if (status === 404) {
         toast.error('This tooling cost record has already been deleted.');
       } else if (status === 409) {
-        toast.error('Cannot delete tooling cost because it is being used in calculations.');
+        toast.error(
+          'Cannot delete tooling cost because it is being used in calculations.',
+        );
       } else if (status === 403) {
         toast.error('You do not have permission to delete this tooling cost.');
       } else {
-        toast.error('Unable to delete tooling cost. Please try again or contact support.');
+        toast.error(
+          'Unable to delete tooling cost. Please try again or contact support.',
+        );
       }
     },
   });

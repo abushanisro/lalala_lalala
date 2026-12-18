@@ -1,9 +1,19 @@
 import { resolveYieldPct } from '../../shared/core/default-rates.constants';
 import type { MHRRateInput } from '../../shared/core/cost-engine';
 import type { PhysicsGap, ProcessLineCost } from '../../../dto/cost-breakdown.dto';
-import type { CuttingProcessContext, CuttingProcessResult } from '../../shared/core/manufacturing-process.types';
-import { noRateFallback, eMithranTerms, resolveSetupMinutes } from '../../shared/core/engine-kernel';
-import { BaseCuttingEngine, buildCuttingProcessLine } from '../../shared/core/engine-orchestrator';
+import type {
+  CuttingProcessContext,
+  CuttingProcessResult,
+} from '../../shared/core/manufacturing-process.types';
+import {
+  noRateFallback,
+  eMithranTerms,
+  resolveSetupMinutes,
+} from '../../shared/core/engine-kernel';
+import {
+  BaseCuttingEngine,
+  buildCuttingProcessLine,
+} from '../../shared/core/engine-orchestrator';
 
 export interface RouterInput {
   cutLengthMm: number;
@@ -32,32 +42,37 @@ interface RouterResult {
 
 export function computeRouterCost(input: RouterInput): RouterResult {
   const warnings: string[] = [];
-  const rate = input.routerRate ?? noRateFallback("router_2axis");
+  const rate = input.routerRate ?? noRateFallback('router_2axis');
 
   let cuttingMin = 0;
   if (input.cuttingSpeedMmPerMin != null && input.cutLengthMm > 0) {
     cuttingMin = input.cutLengthMm / input.cuttingSpeedMmPerMin;
   } else if (input.cutLengthMm > 0) {
-    warnings.push("2-Axis Router: no linear feed rate on file (the selected machine has no feedRate staged in sm_reference_data routerMachine:*) — cutting time is not priced");
+    warnings.push(
+      '2-Axis Router: no linear feed rate on file (the selected machine has no feedRate staged in sm_reference_data routerMachine:*) — cutting time is not priced',
+    );
   }
   const cutGap = input.cutLengthMm > 0 && input.cuttingSpeedMmPerMin == null;
   const plungeGap = input.pierceCount > 0;
-  const physicsGap: PhysicsGap | undefined = cutGap || plungeGap
-    ? {
-        gapType: 'unsupported_operation',
-        process: 'Router Cutting',
-        machineClass: 'router_2axis',
-        reason: cutGap
-          ? `Not priced: cutting ${Math.round(input.cutLengthMm)} mm (no feed rate on file for this router machine).`
-          : `Not priced: ${input.pierceCount} plunges (no plunge time on file in any source, so the route would leave them out).`,
-      }
-    : undefined;
+  const physicsGap: PhysicsGap | undefined =
+    cutGap || plungeGap
+      ? {
+          gapType: 'unsupported_operation',
+          process: 'Router Cutting',
+          machineClass: 'router_2axis',
+          reason: cutGap
+            ? `Not priced: cutting ${Math.round(input.cutLengthMm)} mm (no feed rate on file for this router machine).`
+            : `Not priced: ${input.pierceCount} plunges (no plunge time on file in any source, so the route would leave them out).`,
+        }
+      : undefined;
   if (input.pierceCount > 0) {
-    warnings.push("2-Axis Router: plunge/pierce time is not modeled — no real plunge-time data on file, so only linear cutting time is charged");
+    warnings.push(
+      '2-Axis Router: plunge/pierce time is not modeled — no real plunge-time data on file, so only linear cutting time is charged',
+    );
   }
 
   const setup = resolveSetupMinutes({
-    process: "Router Cutting",
+    process: 'Router Cutting',
     machineSetupTimeHr: rate.setupTimeHr,
     operationSetupMin: input.setupMin,
     machineName: rate.machineName,
@@ -83,7 +98,7 @@ export function computeRouterCost(input: RouterInput): RouterResult {
 
   const processLines: ProcessLineCost[] = [
     buildCuttingProcessLine({
-      process: "Router Cutting",
+      process: 'Router Cutting',
       processIdentity: input.processIdentity,
       setupTimeMin: setup.setupMin,
       setupTimeSource: setup.source,
@@ -92,7 +107,10 @@ export function computeRouterCost(input: RouterInput): RouterResult {
       totalCost: t.total,
       cycleTimeMin: cuttingMin,
       rate,
-      extra: { labourRate: rate.labourRate ?? null, ...(physicsGap ? { physicsGap } : {}) },
+      extra: {
+        labourRate: rate.labourRate ?? null,
+        ...(physicsGap ? { physicsGap } : {}),
+      },
     }),
   ];
 
@@ -120,9 +138,11 @@ export class RouterEngine extends BaseCuttingEngine {
       netMatCost: context.netMatCost,
       netWeightKg: context.netWeightKg,
       scrapPricePerKg: context.scrapPricePerKg,
-      ...(context.routerParams?.dataFound ? {
-        cuttingSpeedMmPerMin: context.routerParams.cuttingSpeedMmPerMin,
-      } : {}),
+      ...(context.routerParams?.dataFound
+        ? {
+            cuttingSpeedMmPerMin: context.routerParams.cuttingSpeedMmPerMin,
+          }
+        : {}),
     });
   }
 }

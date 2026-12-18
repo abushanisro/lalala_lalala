@@ -19,15 +19,32 @@ function serviceWith(status: string) {
 }
 
 const report: any = {
-  balloonDrawing: { partName: 'p', material: 'm', drawingTitle: 't', drawingSize: 'A4', balloonAnnotations: [] },
-  finalInspectionReport: { companyName: 'c', inspectionDate: '2026-01-01', rawMaterial: 'r', inspectionBy: 'i', status: 'pass' },
+  balloonDrawing: {
+    partName: 'p',
+    material: 'm',
+    drawingTitle: 't',
+    drawingSize: 'A4',
+    balloonAnnotations: [],
+  },
+  finalInspectionReport: {
+    companyName: 'c',
+    inspectionDate: '2026-01-01',
+    rawMaterial: 'r',
+    inspectionBy: 'i',
+    status: 'pass',
+  },
   inspectionTable: { samples: [], measurements: [] },
 };
 
 describe('detailed report of a decided inspection', () => {
-  it.each(['approved', 'rejected'])('is not saved when the inspection is %s', async (status) => {
-    const { service, calls } = serviceWith(status);
-    await expect(service.saveDetailedInspectionReport('i1', report, 'u1')).rejects.toBeInstanceOf(ConflictException);
-    expect(calls).toEqual([]);
-  });
+  it.each(['approved', 'rejected'])(
+    'is not saved when the inspection is %s',
+    async (status) => {
+      const { service, calls } = serviceWith(status);
+      await expect(
+        service.saveDetailedInspectionReport('i1', report, 'u1'),
+      ).rejects.toBeInstanceOf(ConflictException);
+      expect(calls).toEqual([]);
+    },
+  );
 });

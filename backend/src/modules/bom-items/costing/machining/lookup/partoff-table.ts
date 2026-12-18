@@ -28,9 +28,19 @@ export function resolvePartoffParams(
   const nearest = nearestByHardness(rows, MACHINING_MATERIAL[materialClass]);
   if (!nearest) return null;
   const candidates = rows
-    .filter((r) => r.MaterialCutCodeName === nearest.MaterialCutCodeName && r.Hardness === nearest.Hardness)
+    .filter(
+      (r) =>
+        r.MaterialCutCodeName === nearest.MaterialCutCodeName &&
+        r.Hardness === nearest.Hardness,
+    )
     .filter((r) => typeof r.DepthMaxMm === 'number' && r.DepthMaxMm >= cutDepthMm)
-    .filter((r) => typeof r.FeedMm === 'number' && r.FeedMm > 0 && typeof r.CuttingSpeedMPerMin === 'number' && r.CuttingSpeedMPerMin > 0)
+    .filter(
+      (r) =>
+        typeof r.FeedMm === 'number' &&
+        r.FeedMm > 0 &&
+        typeof r.CuttingSpeedMPerMin === 'number' &&
+        r.CuttingSpeedMPerMin > 0,
+    )
     .sort((a, b) => (a.LengthMm ?? Infinity) - (b.LengthMm ?? Infinity));
   const row = candidates[0];
   if (!row) return null;

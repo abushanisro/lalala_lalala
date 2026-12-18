@@ -6,7 +6,8 @@ describe('checkRateLimit', () => {
   beforeEach(resetRateLimits);
 
   it('allows up to the limit in a window, then refuses with a retry time', () => {
-    for (let i = 0; i < 3; i++) expect(checkRateLimit('u1', 3, 60_000, 1_000).allowed).toBe(true);
+    for (let i = 0; i < 3; i++)
+      expect(checkRateLimit('u1', 3, 60_000, 1_000).allowed).toBe(true);
     const blocked = checkRateLimit('u1', 3, 60_000, 2_000);
     expect(blocked.allowed).toBe(false);
     expect(blocked.retryAfterSec).toBe(59);

@@ -1,4 +1,13 @@
-import { IsUUID, IsString, IsOptional, IsArray, ValidateNested, IsNumber, IsBoolean, IsIn } from 'class-validator';
+import {
+  IsUUID,
+  IsString,
+  IsOptional,
+  IsArray,
+  ValidateNested,
+  IsNumber,
+  IsBoolean,
+  IsIn,
+} from 'class-validator';
 import { Type } from 'class-transformer';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 

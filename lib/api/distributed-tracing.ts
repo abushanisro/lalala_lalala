@@ -24,22 +24,30 @@ export function generateTraceId(): string {
   if (typeof crypto !== 'undefined' && crypto.randomUUID) {
     return crypto.randomUUID().replace(/-/g, '');
   }
-  return Math.random().toString(16).substring(2) + Math.random().toString(16).substring(2) + Math.random().toString(16).substring(2) + Math.random().toString(16).substring(2);
+  return (
+    Math.random().toString(16).substring(2) +
+    Math.random().toString(16).substring(2) +
+    Math.random().toString(16).substring(2) +
+    Math.random().toString(16).substring(2)
+  );
 }
 
 export function generateSpanId(): string {
   if (typeof crypto !== 'undefined' && crypto.randomUUID) {
     return crypto.randomUUID().replace(/-/g, '').substring(0, 16);
   }
-  return Math.random().toString(16).substring(2) + Math.random().toString(16).substring(2);
+  return (
+    Math.random().toString(16).substring(2) + Math.random().toString(16).substring(2)
+  );
 }
 
 export function generateRequestId(): string {
   if (typeof crypto !== 'undefined' && crypto.randomUUID) {
     return crypto.randomUUID();
   }
-  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) {
-    var r = Math.random() * 16 | 0, v = c == 'x' ? r : (r & 0x3 | 0x8);
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function (c) {
+    var r = (Math.random() * 16) | 0,
+      v = c == 'x' ? r : (r & 0x3) | 0x8;
     return v.toString(16);
   });
 }
@@ -53,7 +61,10 @@ export function createRequestTrace(): RequestTrace {
   return { traceId: generateTraceId(), requestId: generateRequestId() };
 }
 
-export function requestTraceHeaders(trace: RequestTrace, spanId: string): Record<string, string> {
+export function requestTraceHeaders(
+  trace: RequestTrace,
+  spanId: string,
+): Record<string, string> {
   return {
     traceparent: `00-${trace.traceId}-${spanId}-00`,
     'x-request-id': trace.requestId,
@@ -93,7 +104,6 @@ export function formatTraceparent(context: TraceContext): string {
   const flags = context.traceFlags.toString(16).padStart(2, '0');
   return `00-${context.traceId}-${context.spanId}-${flags}`;
 }
-
 
 export const MAX_RETAINED_SPANS = 200;
 
@@ -153,7 +163,11 @@ export class TraceManager {
     return span;
   }
 
-  endSpan(spanId: string, status: 'success' | 'error' = 'success', statusMessage?: string): void {
+  endSpan(
+    spanId: string,
+    status: 'success' | 'error' = 'success',
+    statusMessage?: string,
+  ): void {
     const span = this.spans.get(spanId);
     if (!span) return;
 
@@ -260,7 +274,11 @@ export async function traced<T>(
     traceManager.endSpan(span.spanId, 'success');
     return result;
   } catch (error) {
-    traceManager.endSpan(span.spanId, 'error', error instanceof Error ? error.message : String(error));
+    traceManager.endSpan(
+      span.spanId,
+      'error',
+      error instanceof Error ? error.message : String(error),
+    );
     throw error;
   }
 }
@@ -280,5 +298,3 @@ export function getTraceHeaders(context?: TraceContext): Record<string, string> 
 
   return headers;
 }
-
-

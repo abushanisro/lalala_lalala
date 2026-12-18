@@ -1,25 +1,29 @@
-interface User { id: string; email: string; [key: string]: any; }
+interface User {
+  id: string;
+  email: string;
+  [key: string]: any;
+}
 import { BelongsToModule } from '../../common/modules/optional-module';
 import { AuditService } from '../../common/audit/audit.service';
-import { 
-  Controller, 
-  Get, 
-  Post, 
-  Body, 
-  Param, 
+import {
+  Controller,
+  Get,
+  Post,
+  Body,
+  Param,
   Query,
   Patch,
   UseGuards,
   HttpStatus,
-  Logger
+  Logger,
 } from '@nestjs/common';
-import { 
-  ApiTags, 
-  ApiOperation, 
-  ApiResponse, 
-  ApiParam, 
+import {
+  ApiTags,
+  ApiOperation,
+  ApiResponse,
+  ApiParam,
   ApiQuery,
-  ApiBearerAuth 
+  ApiBearerAuth,
 } from '@nestjs/swagger';
 import { RfqService } from './rfq.service';
 import { CreateRfqDto } from './dto/create-rfq.dto';
@@ -47,17 +51,17 @@ export class RfqController {
 
   @Post()
   @ApiOperation({ summary: 'Create a new RFQ' })
-  @ApiResponse({ 
-    status: HttpStatus.CREATED, 
+  @ApiResponse({
+    status: HttpStatus.CREATED,
     description: 'RFQ created successfully',
-    type: RfqRecord
+    type: RfqRecord,
   })
   @UseGuards(OrganizationContextGuard)
   async create(
     @CurrentUser() user: User,
     @AccessToken() token: string,
     @CurrentOrganization() organizationId: string,
-    @Body() createRfqDto: CreateRfqDto
+    @Body() createRfqDto: CreateRfqDto,
   ): Promise<RfqRecord> {
     try {
       this.logger.log(`Creating RFQ '${createRfqDto.rfqName}' for user ${user.id}`);
@@ -71,23 +75,25 @@ export class RfqController {
   @OrgRole('viewer')
   @Get()
   @ApiOperation({ summary: 'Get all RFQs for the current user' })
-  @ApiQuery({ 
-    name: 'projectId', 
-    required: false, 
-    description: 'Filter by project ID' 
+  @ApiQuery({
+    name: 'projectId',
+    required: false,
+    description: 'Filter by project ID',
   })
-  @ApiResponse({ 
-    status: HttpStatus.OK, 
+  @ApiResponse({
+    status: HttpStatus.OK,
     description: 'RFQs retrieved successfully',
-    type: [RfqSummary]
+    type: [RfqSummary],
   })
   async findAll(
     @CurrentUser() user: User,
     @AccessToken() token: string,
-    @Query('projectId') projectId?: string
+    @Query('projectId') projectId?: string,
   ): Promise<RfqSummary[]> {
     try {
-      this.logger.log(`Fetching RFQs for user ${user.id}${projectId ? ` in project ${projectId}` : ''}`);
+      this.logger.log(
+        `Fetching RFQs for user ${user.id}${projectId ? ` in project ${projectId}` : ''}`,
+      );
       return await this.rfqService.findByUser(user.id, projectId, token);
     } catch (error) {
       this.logger.error(`Failed to fetch RFQs: ${error.message}`, error.stack);
@@ -95,21 +101,20 @@ export class RfqController {
     }
   }
 
-
   @OrgRole('viewer')
   @Get(':id')
   @ApiOperation({ summary: 'Get RFQ details by ID' })
   @ApiParam({ name: 'id', description: 'RFQ ID' })
-  @ApiResponse({ 
-    status: HttpStatus.OK, 
+  @ApiResponse({
+    status: HttpStatus.OK,
     description: 'RFQ details retrieved successfully',
-    type: RfqRecord
+    type: RfqRecord,
   })
   @ApiResponse({ status: HttpStatus.NOT_FOUND, description: 'RFQ not found' })
   async findOne(
     @Param('id') id: string,
     @CurrentUser() user: User,
-    @AccessToken() token: string
+    @AccessToken() token: string,
   ): Promise<RfqRecord> {
     try {
       this.logger.log(`Fetching RFQ ${id} for user ${user.id}`);
@@ -123,20 +128,20 @@ export class RfqController {
   @Patch(':id/send')
   @ApiOperation({ summary: 'Send RFQ to vendors' })
   @ApiParam({ name: 'id', description: 'RFQ ID' })
-  @ApiResponse({ 
-    status: HttpStatus.OK, 
-    description: 'RFQ sent successfully' 
+  @ApiResponse({
+    status: HttpStatus.OK,
+    description: 'RFQ sent successfully',
   })
-  @ApiResponse({ 
-    status: HttpStatus.BAD_REQUEST, 
-    description: 'RFQ already sent or invalid status' 
+  @ApiResponse({
+    status: HttpStatus.BAD_REQUEST,
+    description: 'RFQ already sent or invalid status',
   })
   @UseGuards(OrganizationContextGuard)
   async sendRfq(
     @Param('id') id: string,
     @CurrentUser() user: User,
     @AccessToken() token: string,
-    @CurrentOrganization() organizationId: string
+    @CurrentOrganization() organizationId: string,
   ): Promise<{ message: string }> {
     try {
       this.logger.log(`Sending RFQ ${id} to vendors`);
@@ -154,14 +159,14 @@ export class RfqController {
   @Patch(':id/close')
   @ApiOperation({ summary: 'Close RFQ (no more responses accepted)' })
   @ApiParam({ name: 'id', description: 'RFQ ID' })
-  @ApiResponse({ 
-    status: HttpStatus.OK, 
-    description: 'RFQ closed successfully' 
+  @ApiResponse({
+    status: HttpStatus.OK,
+    description: 'RFQ closed successfully',
   })
   async closeRfq(
     @Param('id') id: string,
     @CurrentUser() user: User,
-    @AccessToken() token: string
+    @AccessToken() token: string,
   ): Promise<{ message: string }> {
     try {
       this.logger.log(`Closing RFQ ${id}`);

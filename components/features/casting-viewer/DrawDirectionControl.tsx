@@ -1,19 +1,19 @@
-"use client";
+'use client';
 
-import { useState } from "react";
+import { useState } from 'react';
 
-import type { CastingDrawDirection, DrawAxis } from "@/lib/api/casting-analyses";
+import type { CastingDrawDirection, DrawAxis } from '@/lib/api/casting-analyses';
 import {
   useClearDrawDirection,
   useSetDrawDirection,
-} from "@/lib/api/hooks/useCastingAnalyses";
+} from '@/lib/api/hooks/useCastingAnalyses';
 import {
   DRAW_AXES,
   REASON_MAX,
   describeDrawDirection,
   drawDirectionError,
   heldBack,
-} from "@/lib/casting/draw-direction";
+} from '@/lib/casting/draw-direction';
 
 export function DrawDirectionControl({
   itemId,
@@ -26,8 +26,8 @@ export function DrawDirectionControl({
 }) {
   const set = useSetDrawDirection(itemId);
   const clear = useClearDrawDirection(itemId);
-  const [axis, setAxis] = useState<string>("");
-  const [reason, setReason] = useState("");
+  const [axis, setAxis] = useState<string>('');
+  const [reason, setReason] = useState('');
   const [touched, setTouched] = useState(false);
   const current = direction?.axis ?? null;
   const held = heldBack(direction);
@@ -61,7 +61,7 @@ export function DrawDirectionControl({
               className="rounded border border-border bg-background px-2 py-0.5 text-foreground hover:bg-muted/50 disabled:opacity-50"
             >
               {set.isPending
-                ? "Confirming…"
+                ? 'Confirming…'
                 : `Confirm ${held.axis.toUpperCase()} for this file`}
             </button>
           )}
@@ -77,8 +77,8 @@ export function DrawDirectionControl({
             { axis: axis as DrawAxis, reason: reason.trim() },
             {
               onSuccess: () => {
-                setAxis("");
-                setReason("");
+                setAxis('');
+                setReason('');
                 setTouched(false);
               },
             },
@@ -123,7 +123,7 @@ export function DrawDirectionControl({
         )}
         {failure && (
           <div className="text-red-600" role="alert">
-            {failure.message ?? "The draw direction could not be changed."}
+            {failure.message ?? 'The draw direction could not be changed.'}
           </div>
         )}
         <div className="flex gap-1">
@@ -132,7 +132,7 @@ export function DrawDirectionControl({
             disabled={busy}
             className="rounded border border-border px-2 py-0.5 text-foreground hover:bg-muted/50 disabled:opacity-50"
           >
-            {set.isPending ? "Applying…" : "Apply"}
+            {set.isPending ? 'Applying…' : 'Apply'}
           </button>
           {declared && (
             <button
@@ -143,7 +143,7 @@ export function DrawDirectionControl({
               }}
               className="rounded border border-border px-2 py-0.5 text-foreground hover:bg-muted/50 disabled:opacity-50"
             >
-              {clear.isPending ? "Returning…" : "Return to automatic"}
+              {clear.isPending ? 'Returning…' : 'Return to automatic'}
             </button>
           )}
         </div>

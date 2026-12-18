@@ -224,11 +224,9 @@ export interface ShouldCostResult {
 const AI_REQUEST = { retry: false, timeout: 200_000 } as const;
 
 export const vaveApi = {
-  getProjects: () =>
-    apiClient.get<VaveProject[]>('/vave-projects'),
+  getProjects: () => apiClient.get<VaveProject[]>('/vave-projects'),
 
-  getProject: (id: string) =>
-    apiClient.get<VaveProject>(`/vave-projects/${id}`),
+  getProject: (id: string) => apiClient.get<VaveProject>(`/vave-projects/${id}`),
 
   createProject: (data: CreateVaveProject) =>
     apiClient.post<VaveProject>('/vave-projects', data),
@@ -236,8 +234,7 @@ export const vaveApi = {
   updateProject: (id: string, data: UpdateVaveProject) =>
     apiClient.put<VaveProject>(`/vave-projects/${id}`, data),
 
-  deleteProject: (id: string) =>
-    apiClient.delete(`/vave-projects/${id}`),
+  deleteProject: (id: string) => apiClient.delete(`/vave-projects/${id}`),
 
   getBomItems: (projectId: string) =>
     apiClient.get<VaveBomItem[]>(`/vave-projects/${projectId}/bom`),
@@ -267,13 +264,31 @@ export const vaveApi = {
     apiClient.post<VaveShouldCost>(`/vave-projects/${projectId}/should-costs`, data),
 
   aiCostAnalysis: (projectId: string) =>
-    spendingAi(apiClient.post<CostAnalysisResult>(`/vave-projects/${projectId}/ai/cost-analysis`, {}, AI_REQUEST)),
+    spendingAi(
+      apiClient.post<CostAnalysisResult>(
+        `/vave-projects/${projectId}/ai/cost-analysis`,
+        {},
+        AI_REQUEST,
+      ),
+    ),
 
   aiIdeation: (projectId: string) =>
-    spendingAi(apiClient.post<CreateVaveIdea[]>(`/vave-projects/${projectId}/ai/ideation`, {}, AI_REQUEST)),
+    spendingAi(
+      apiClient.post<CreateVaveIdea[]>(
+        `/vave-projects/${projectId}/ai/ideation`,
+        {},
+        AI_REQUEST,
+      ),
+    ),
 
   aiShouldCost: (projectId: string, itemId: string) =>
-    spendingAi(apiClient.post<ShouldCostResult>(`/vave-projects/${projectId}/should-cost-estimates/${itemId}`, {}, AI_REQUEST)),
+    spendingAi(
+      apiClient.post<ShouldCostResult>(
+        `/vave-projects/${projectId}/should-cost-estimates/${itemId}`,
+        {},
+        AI_REQUEST,
+      ),
+    ),
 
   aiBomAnalysis: <T>(bom: VaveBomAnalysisInput) =>
     spendingAi(apiClient.post<T>('/vave-bom-analyses', bom, AI_REQUEST)),

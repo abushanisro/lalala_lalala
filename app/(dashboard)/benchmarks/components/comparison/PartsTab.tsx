@@ -1,15 +1,19 @@
-"use client";
+'use client';
 
-
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from '@/components/ui/card';
 import { GitCompare, Package } from '@/components/ui/icons';
 
+import { itemCost, itemWeight, safeNum, formatPrice } from '../../utils';
 
-import { itemCost, itemWeight, safeNum, formatPrice } from "../../utils";
-
-import type { BOMMetricEntry, EnrichedBOMItem } from "../../types";
+import type { BOMMetricEntry, EnrichedBOMItem } from '../../types';
 
 interface Props {
   bomMetrics: BOMMetricEntry[];
@@ -51,7 +55,7 @@ export function PartsTab({
         const key = item.partNumber ?? item.name ?? `item-${item.id}`;
         if (!map.has(key)) {
           map.set(key, {
-            name: item.name ?? "",
+            name: item.name ?? '',
             partNumber: item.partNumber,
             material: item.material,
             itemType: item.itemType,
@@ -70,29 +74,49 @@ export function PartsTab({
   const uniquePartCount = allPartsMap.size;
 
   const commonPartsCount = Array.from(allPartsMap.values()).filter(
-    (p) => p.bomData.filter(Boolean).length === bomMetrics.length
+    (p) => p.bomData.filter(Boolean).length === bomMetrics.length,
   ).length;
 
   const costs = bomMetrics.map((b) => b.metrics.totalCost).filter((c) => c > 0);
   const costVariance =
     costs.length >= 2
       ? `${(((Math.max(...costs) - Math.min(...costs)) / Math.min(...costs)) * 100).toFixed(1)}%`
-      : "0%";
+      : '0%';
 
   const weights = bomMetrics.map((b) => b.metrics.totalWeight).filter((w) => w > 0);
   const weightVariance =
     weights.length >= 2
       ? `${(((Math.max(...weights) - Math.min(...weights)) / Math.min(...weights)) * 100).toFixed(1)}%`
-      : "0%";
+      : '0%';
 
   return (
     <div className="space-y-6 mt-4">
       <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
         {[
-          { label: "Total Unique Parts", color: "text-primary", value: uniquePartCount, sub: "Across all BOMs" },
-          { label: "Common Parts", color: "text-success", value: commonPartsCount, sub: "Present in all BOMs" },
-          { label: "Cost Variance", color: "text-warning", value: costVariance, sub: "Max vs Min BOM cost" },
-          { label: "Weight Variance", color: "text-primary", value: weightVariance, sub: "Max vs Min BOM weight" },
+          {
+            label: 'Total Unique Parts',
+            color: 'text-primary',
+            value: uniquePartCount,
+            sub: 'Across all BOMs',
+          },
+          {
+            label: 'Common Parts',
+            color: 'text-success',
+            value: commonPartsCount,
+            sub: 'Present in all BOMs',
+          },
+          {
+            label: 'Cost Variance',
+            color: 'text-warning',
+            value: costVariance,
+            sub: 'Max vs Min BOM cost',
+          },
+          {
+            label: 'Weight Variance',
+            color: 'text-primary',
+            value: weightVariance,
+            sub: 'Max vs Min BOM weight',
+          },
         ].map(({ label, color, value, sub }) => (
           <Card key={label} className="p-4">
             <h4 className="text-sm font-semibold mb-2">{label}</h4>
@@ -105,7 +129,9 @@ export function PartsTab({
       <Card>
         <CardHeader>
           <CardTitle>Part-by-Part Comparison</CardTitle>
-          <CardDescription>Detailed analysis of every part across all selected BOMs</CardDescription>
+          <CardDescription>
+            Detailed analysis of every part across all selected BOMs
+          </CardDescription>
           <div className="flex items-center gap-3 mt-4">
             <Button size="sm" onClick={onSelectAll} variant="outline">
               Select All
@@ -117,7 +143,9 @@ export function PartsTab({
               <>
                 <Button
                   size="sm"
-                  onClick={showSelectedOnly ? () => onShowSelectedOnly(false) : onAnalyzeSelected}
+                  onClick={
+                    showSelectedOnly ? () => onShowSelectedOnly(false) : onAnalyzeSelected
+                  }
                   className="gap-2"
                 >
                   {showSelectedOnly ? (
@@ -151,18 +179,29 @@ export function PartsTab({
                         className="rounded"
                       />
                     </th>
-                    <th className="text-left py-3 px-2 font-medium min-w-[250px]">Part Details</th>
-                    <th className="text-center py-3 px-2 font-medium min-w-[120px]">Type & Material</th>
-                    <th className="text-center py-3 px-2 font-medium min-w-[100px]">Dimensions</th>
+                    <th className="text-left py-3 px-2 font-medium min-w-[250px]">
+                      Part Details
+                    </th>
+                    <th className="text-center py-3 px-2 font-medium min-w-[120px]">
+                      Type & Material
+                    </th>
+                    <th className="text-center py-3 px-2 font-medium min-w-[100px]">
+                      Dimensions
+                    </th>
                     {bomMetrics.map((bd) => (
-                      <th key={bd.bom.id} className="text-center py-3 px-2 font-medium min-w-[140px]">
+                      <th
+                        key={bd.bom.id}
+                        className="text-center py-3 px-2 font-medium min-w-[140px]"
+                      >
                         {bd.bom.name}
                         <div className="text-xs font-normal text-muted-foreground">
                           ({bd.metrics.totalParts} parts)
                         </div>
                       </th>
                     ))}
-                    <th className="text-center py-3 px-2 font-medium min-w-[120px]">Variance</th>
+                    <th className="text-center py-3 px-2 font-medium min-w-[120px]">
+                      Variance
+                    </th>
                   </tr>
                 </thead>
                 <tbody>
@@ -176,19 +215,24 @@ export function PartsTab({
                       const isSelected = selectedParts.has(partKey);
                       const rep = (part.bomData.find(Boolean) ?? {}) as EnrichedBOMItem;
 
-                      const quantities = part.bomData.filter(Boolean).map((i) => safeNum(i!.quantity));
-                      const costVals = part.bomData.filter(Boolean).map((i) => itemCost(i!));
+                      const quantities = part.bomData
+                        .filter(Boolean)
+                        .map((i) => safeNum(i!.quantity));
+                      const costVals = part.bomData
+                        .filter(Boolean)
+                        .map((i) => itemCost(i!));
                       const maxQty = quantities.length ? Math.max(...quantities) : 0;
                       const minQty = quantities.length ? Math.min(...quantities) : 0;
                       const maxCostV = costVals.length ? Math.max(...costVals) : 0;
                       const minCostV = costVals.length ? Math.min(...costVals) : 0;
                       const qtyVar = minQty > 0 ? ((maxQty - minQty) / minQty) * 100 : 0;
-                      const costVarPct = minCostV > 0 ? ((maxCostV - minCostV) / minCostV) * 100 : 0;
+                      const costVarPct =
+                        minCostV > 0 ? ((maxCostV - minCostV) / minCostV) * 100 : 0;
 
                       return (
                         <tr
                           key={idx}
-                          className={`border-b hover:bg-muted/25 ${isSelected ? "bg-primary/5" : ""}`}
+                          className={`border-b hover:bg-muted/25 ${isSelected ? 'bg-primary/5' : ''}`}
                         >
                           <td className="py-3 px-2 text-center">
                             <input
@@ -219,11 +263,13 @@ export function PartsTab({
                                 </Badge>
                               )}
                               {rep.material && (
-                                <div className="text-xs text-muted-foreground">{rep.material}</div>
+                                <div className="text-xs text-muted-foreground">
+                                  {rep.material}
+                                </div>
                               )}
                               {rep.makeBuy && (
                                 <Badge
-                                  variant={rep.makeBuy === "make" ? "default" : "outline"}
+                                  variant={rep.makeBuy === 'make' ? 'default' : 'outline'}
                                   className="text-xs"
                                 >
                                   {rep.makeBuy}
@@ -245,7 +291,10 @@ export function PartsTab({
                             )}
                             {(safeNum(rep.weight) || safeNum(rep.unitWeight)) > 0 && (
                               <div className="text-muted-foreground">
-                                {(safeNum(rep.weight) || safeNum(rep.unitWeight)).toFixed(2)}kg
+                                {(safeNum(rep.weight) || safeNum(rep.unitWeight)).toFixed(
+                                  2,
+                                )}
+                                kg
                               </div>
                             )}
                           </td>
@@ -253,7 +302,9 @@ export function PartsTab({
                             <td key={bIdx} className="text-center py-3 px-2">
                               {item ? (
                                 <div className="space-y-1">
-                                  <div className="font-medium text-sm">Qty: {item.quantity}</div>
+                                  <div className="font-medium text-sm">
+                                    Qty: {item.quantity}
+                                  </div>
                                   {safeNum(item.unitCost) > 0 && (
                                     <>
                                       <div className="text-xs text-success font-medium">
@@ -271,7 +322,9 @@ export function PartsTab({
                                   )}
                                 </div>
                               ) : (
-                                <span className="text-muted-foreground text-xs">Not present</span>
+                                <span className="text-muted-foreground text-xs">
+                                  Not present
+                                </span>
                               )}
                             </td>
                           ))}
@@ -279,7 +332,7 @@ export function PartsTab({
                             <div className="space-y-1">
                               {qtyVar > 0 && (
                                 <Badge
-                                  variant={qtyVar > 20 ? "destructive" : "secondary"}
+                                  variant={qtyVar > 20 ? 'destructive' : 'secondary'}
                                   className="text-xs"
                                 >
                                   Qty: {qtyVar.toFixed(1)}%
@@ -287,14 +340,15 @@ export function PartsTab({
                               )}
                               {costVarPct > 0 && (
                                 <Badge
-                                  variant={costVarPct > 30 ? "destructive" : "default"}
+                                  variant={costVarPct > 30 ? 'destructive' : 'default'}
                                   className="text-xs"
                                 >
                                   Cost: {costVarPct.toFixed(1)}%
                                 </Badge>
                               )}
                               <div className="text-xs text-muted-foreground">
-                                In {part.bomData.filter(Boolean).length}/{bomMetrics.length} BOMs
+                                In {part.bomData.filter(Boolean).length}/
+                                {bomMetrics.length} BOMs
                               </div>
                             </div>
                           </td>
@@ -331,27 +385,29 @@ function HighVarianceCard({ bomMetrics }: { bomMetrics: BOMMetricEntry[] }) {
   >();
   bomMetrics.forEach((bd, bIdx) =>
     bd.items?.forEach((item) => {
-      const k = item.partNumber ?? item.name ?? "";
+      const k = item.partNumber ?? item.name ?? '';
       if (!map.has(k))
         map.set(k, {
-          name: item.name ?? "",
+          name: item.name ?? '',
           partNumber: item.partNumber,
           bomData: new Array(bomMetrics.length).fill(null),
         });
       map.get(k)!.bomData[bIdx] = item;
-    })
+    }),
   );
 
   const high = Array.from(map.values())
     .map((part) => {
       const qs = part.bomData.filter(Boolean).map((i) => safeNum(i!.quantity));
       const cs = part.bomData.filter(Boolean).map((i) => itemCost(i!));
-      const qv = qs.length > 1 && Math.min(...qs) > 0
-        ? ((Math.max(...qs) - Math.min(...qs)) / Math.min(...qs)) * 100
-        : 0;
-      const cv = cs.length > 1 && Math.min(...cs) > 0
-        ? ((Math.max(...cs) - Math.min(...cs)) / Math.min(...cs)) * 100
-        : 0;
+      const qv =
+        qs.length > 1 && Math.min(...qs) > 0
+          ? ((Math.max(...qs) - Math.min(...qs)) / Math.min(...qs)) * 100
+          : 0;
+      const cv =
+        cs.length > 1 && Math.min(...cs) > 0
+          ? ((Math.max(...cs) - Math.min(...cs)) / Math.min(...cs)) * 100
+          : 0;
       return { ...part, maxVar: Math.max(qv, cv) };
     })
     .filter((p) => p.maxVar > 20)
@@ -362,7 +418,9 @@ function HighVarianceCard({ bomMetrics }: { bomMetrics: BOMMetricEntry[] }) {
     <Card>
       <CardHeader>
         <CardTitle>High Variance Parts</CardTitle>
-        <CardDescription>Parts with significant quantity or cost differences</CardDescription>
+        <CardDescription>
+          Parts with significant quantity or cost differences
+        </CardDescription>
       </CardHeader>
       <CardContent>
         <div className="space-y-3">
@@ -396,11 +454,11 @@ function StandardizationCard({ bomMetrics }: { bomMetrics: BOMMetricEntry[] }) {
   const byMat = new Map<string, EnrichedBOMItem[]>();
   bomMetrics.forEach((bd) =>
     bd.items?.forEach((item) => {
-      if (item.material && item.itemType === "child_part") {
+      if (item.material && item.itemType === 'child_part') {
         if (!byMat.has(item.material)) byMat.set(item.material, []);
         byMat.get(item.material)!.push(item);
       }
-    })
+    }),
   );
 
   const opps = Array.from(byMat.entries())
@@ -424,7 +482,9 @@ function StandardizationCard({ bomMetrics }: { bomMetrics: BOMMetricEntry[] }) {
               >
                 <div>
                   <div className="font-medium">{mat}</div>
-                  <div className="text-xs text-muted-foreground">{parts.length} similar parts</div>
+                  <div className="text-xs text-muted-foreground">
+                    {parts.length} similar parts
+                  </div>
                 </div>
                 <Badge variant="default" className="text-xs">
                   Standardize
@@ -443,13 +503,21 @@ function StandardizationCard({ bomMetrics }: { bomMetrics: BOMMetricEntry[] }) {
 }
 
 function MissingPartsCard({ bomMetrics }: { bomMetrics: BOMMetricEntry[] }) {
-  const map = new Map<string, { name: string; partNumber?: string | undefined; bomIndices: number[] }>();
+  const map = new Map<
+    string,
+    { name: string; partNumber?: string | undefined; bomIndices: number[] }
+  >();
   bomMetrics.forEach((bd, bIdx) =>
     bd.items?.forEach((item) => {
-      const k = item.partNumber ?? item.name ?? "";
-      if (!map.has(k)) map.set(k, { name: item.name ?? "", partNumber: item.partNumber, bomIndices: [] });
+      const k = item.partNumber ?? item.name ?? '';
+      if (!map.has(k))
+        map.set(k, {
+          name: item.name ?? '',
+          partNumber: item.partNumber,
+          bomIndices: [],
+        });
       map.get(k)!.bomIndices.push(bIdx);
-    })
+    }),
   );
 
   const missing = Array.from(map.values())
@@ -461,7 +529,9 @@ function MissingPartsCard({ bomMetrics }: { bomMetrics: BOMMetricEntry[] }) {
     <Card>
       <CardHeader>
         <CardTitle>Missing Parts Analysis</CardTitle>
-        <CardDescription>Parts present in some BOMs but missing in others</CardDescription>
+        <CardDescription>
+          Parts present in some BOMs but missing in others
+        </CardDescription>
       </CardHeader>
       <CardContent>
         <div className="space-y-3">
@@ -497,13 +567,25 @@ function MissingPartsCard({ bomMetrics }: { bomMetrics: BOMMetricEntry[] }) {
 }
 
 function CostOptimizationCard({ bomMetrics }: { bomMetrics: BOMMetricEntry[] }) {
-  const map = new Map<string, { name: string; partNumber?: string | undefined; totalCost: number; count: number }>();
+  const map = new Map<
+    string,
+    { name: string; partNumber?: string | undefined; totalCost: number; count: number }
+  >();
   bomMetrics.forEach((bd) =>
     bd.items?.forEach((item) => {
-      const k = item.partNumber ?? item.name ?? "";
-      const existing = map.get(k) ?? { name: item.name ?? "", partNumber: item.partNumber, totalCost: 0, count: 0 };
-      map.set(k, { ...existing, totalCost: existing.totalCost + itemCost(item), count: existing.count + 1 });
-    })
+      const k = item.partNumber ?? item.name ?? '';
+      const existing = map.get(k) ?? {
+        name: item.name ?? '',
+        partNumber: item.partNumber,
+        totalCost: 0,
+        count: 0,
+      };
+      map.set(k, {
+        ...existing,
+        totalCost: existing.totalCost + itemCost(item),
+        count: existing.count + 1,
+      });
+    }),
   );
 
   const top = Array.from(map.values())

@@ -1,11 +1,24 @@
-import { catalogPairs, type CatalogOperation } from '../sheet-metal/operation/catalog-operation-resolver';
+import {
+  catalogPairs,
+  type CatalogOperation,
+} from '../sheet-metal/operation/catalog-operation-resolver';
 
-import type { RollFormBend, RollFormEnd, RollFormFeature, RollFormFeatureType, RollFormPart } from './roll-forming-part';
+import type {
+  RollFormBend,
+  RollFormEnd,
+  RollFormFeature,
+  RollFormFeatureType,
+  RollFormPart,
+} from './roll-forming-part';
 import type { SandReference } from '../casting/sand/sand-reference';
 import type { KitRow } from '../shared/calculators/route-kit';
 
 export const PRE_OPERATION: Readonly<Record<RollFormFeatureType, string>> = {
-  SimpleHole: 'Pre Punching', ComplexHole: 'Pre Punching', Cutout: 'Notching', Lance: 'Pre Lancing', Form: 'Pre Forming',
+  SimpleHole: 'Pre Punching',
+  ComplexHole: 'Pre Punching',
+  Cutout: 'Notching',
+  Lance: 'Pre Lancing',
+  Form: 'Pre Forming',
 };
 
 export interface DieStation {
@@ -18,7 +31,11 @@ export interface DieStation {
 export interface PunchPlan {
   punched: RollFormFeature[];
   stations: DieStation[];
-  notPunched: { featureType: RollFormFeatureType; features: RollFormFeature[]; reason: string }[];
+  notPunched: {
+    featureType: RollFormFeatureType;
+    features: RollFormFeature[];
+    reason: string;
+  }[];
   minHoleMm: number | null;
   minHoleBasis: string;
   ratioRow: KitRow | null;
@@ -26,31 +43,77 @@ export interface PunchPlan {
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
 const HOLES: ReadonlySet<RollFormFeatureType> = new Set(['SimpleHole', 'ComplexHole']);
-const STATION_ORDER: readonly RollFormFeatureType[] = ['SimpleHole', 'ComplexHole', 'Cutout', 'Lance', 'Form'];
+const STATION_ORDER: readonly RollFormFeatureType[] = [
+  'SimpleHole',
+  'ComplexHole',
+  'Cutout',
+  'Lance',
+  'Form',
+];
 
-export function stepRow(rows: readonly KitRow[], key: string, value: number): KitRow | null {
-  return [...rows].filter((r) => Number.isFinite(Number(r[key]))).sort((a, b) => Number(a[key]) - Number(b[key])).find((r) => Number(r[key]) >= value - 1e-9) ?? null;
+export function stepRow(
+  rows: readonly KitRow[],
+  key: string,
+  value: number,
+): KitRow | null {
+  return (
+    [...rows]
+      .filter((r) => Number.isFinite(Number(r[key])))
+      .sort((a, b) => Number(a[key]) - Number(b[key]))
+      .find((r) => Number(r[key]) >= value - 1e-9) ?? null
+  );
 }
 
-export function punchPlan(ref: SandReference, part: Pick<RollFormPart, 'features' | 'thicknessMm'>, utsMpa: number | null): PunchPlan {
+export function punchPlan(
+  ref: SandReference,
+  part: Pick<RollFormPart, 'features' | 'thicknessMm'>,
+  utsMpa: number | null,
+): PunchPlan {
   const t = part.thicknessMm;
   const factor = ref.number('minPunchingThicknessFactor');
-  const ratioRow = utsMpa != null ? stepRow(ref.table('minHoleDiameterRatios'), 'Material Ultimate Tensile Strength (MPa)', utsMpa) : null;
-  const ratio = ratioRow != null ? Number(ratioRow['Min Diameter To Thickness Ratio']) : null;
-  const ratios = [...(ratio != null && Number.isFinite(ratio) ? [ratio] : []), ...(factor != null ? [factor] : [])];
+  const ratioRow =
+    utsMpa != null
+      ? stepRow(
+          ref.table('minHoleDiameterRatios'),
+          'Material Ultimate Tensile Strength (MPa)',
+          utsMpa,
+        )
+      : null;
+  const ratio =
+    ratioRow != null ? Number(ratioRow['Min Diameter To Thickness Ratio']) : null;
+  const ratios = [
+    ...(ratio != null && Number.isFinite(ratio) ? [ratio] : []),
+    ...(factor != null ? [factor] : []),
+  ];
   const minRatio = ratios.length ? Math.max(...ratios) : null;
   const minHoleMm = minRatio != null ? minRatio * t : null;
   const minHoleBasis = [
-    ratio != null ? `minHoleDiameterRatios ${ratio} x t at the material's ${r2(utsMpa!)} MPa UTS` : utsMpa == null ? 'no UTS on file for minHoleDiameterRatios' : 'minHoleDiameterRatios has no row for the UTS',
+    ratio != null
+      ? `minHoleDiameterRatios ${ratio} x t at the material's ${r2(utsMpa!)} MPa UTS`
+      : utsMpa == null
+        ? 'no UTS on file for minHoleDiameterRatios'
+        : 'minHoleDiameterRatios has no row for the UTS',
     factor != null ? `minPunchingThicknessFactor ${factor} x t` : null,
-  ].filter(Boolean).join('; ');
+  ]
+    .filter(Boolean)
+    .join('; ');
   const maxDepth = ref.number('maxFormDepthInlinePunching');
   const maxTool = ref.number('maxToolSizeInlinePunching');
   const why = (f: RollFormFeature): string | null => {
-    if (HOLES.has(f.featureType) && f.sizeMm != null && minHoleMm != null && f.sizeMm < minHoleMm - 1e-9) {
+    if (
+      HOLES.has(f.featureType) &&
+      f.sizeMm != null &&
+      minHoleMm != null &&
+      f.sizeMm < minHoleMm - 1e-9
+    ) {
       return `too small to punch in the ${r2(t)} mm strip: under the ${r2(minHoleMm)} mm smallest hole (${minHoleBasis})`;
     }
-    if (f.featureType === 'Form' && f.depthMm != null && maxDepth != null && f.depthMm > maxDepth + 1e-9) {
+    if (
+      f.featureType === 'Form' &&
+      f.depthMm != null &&
+      maxDepth != null &&
+      f.depthMm > maxDepth + 1e-9
+    ) {
       return `a form ${r2(f.depthMm)} mm deep, deeper than the inline press forms (maxFormDepthInlinePunching ${maxDepth} mm)`;
     }
     if (f.sizeMm != null && maxTool != null && f.sizeMm > maxTool + 1e-9) {
@@ -59,37 +122,107 @@ export function punchPlan(ref: SandReference, part: Pick<RollFormPart, 'features
     return null;
   };
   const punched: RollFormFeature[] = [];
-  const refused = new Map<string, { featureType: RollFormFeatureType; features: RollFormFeature[]; reason: string }>();
+  const refused = new Map<
+    string,
+    { featureType: RollFormFeatureType; features: RollFormFeature[]; reason: string }
+  >();
   for (const f of part.features) {
     const reason = why(f);
-    if (reason == null) { punched.push(f); continue; }
+    if (reason == null) {
+      punched.push(f);
+      continue;
+    }
     const size = f.sizeMm != null ? ` of ${r2(f.sizeMm)} mm` : '';
     const key = `${f.featureType}|${size}|${reason}`;
-    const g = refused.get(key) ?? { featureType: f.featureType, features: [], reason: '' };
+    const g = refused.get(key) ?? {
+      featureType: f.featureType,
+      features: [],
+      reason: '',
+    };
     g.features.push(f);
     g.reason = `${g.features.length} ${f.featureType}${g.features.length === 1 ? '' : 's'}${size}: ${reason}`;
     refused.set(key, g);
   }
   const stations = STATION_ORDER.flatMap((type): DieStation[] => {
     const features = punched.filter((f) => f.featureType === type);
-    return features.length ? [{ featureType: type, operation: PRE_OPERATION[type], features, maxSizeMm: Math.max(0, ...features.map((f) => f.sizeMm ?? 0)) }] : [];
+    return features.length
+      ? [
+          {
+            featureType: type,
+            operation: PRE_OPERATION[type],
+            features,
+            maxSizeMm: Math.max(0, ...features.map((f) => f.sizeMm ?? 0)),
+          },
+        ]
+      : [];
   });
-  return { punched, stations, notPunched: [...refused.values()], minHoleMm, minHoleBasis, ratioRow };
+  return {
+    punched,
+    stations,
+    notPunched: [...refused.values()],
+    minHoleMm,
+    minHoleBasis,
+    ratioRow,
+  };
 }
 
 export function rollFormingCatalogOperations(
-  catalog: readonly string[], input: { bends: readonly RollFormBend[]; stations: readonly DieStation[]; ends: readonly RollFormEnd[]; cutOff: 'Scissor Cut-Off' | 'Blade Cut-Off' },
+  catalog: readonly string[],
+  input: {
+    bends: readonly RollFormBend[];
+    stations: readonly DieStation[];
+    ends: readonly RollFormEnd[];
+    cutOff: 'Scissor Cut-Off' | 'Blade Cut-Off';
+  },
 ): { mill: CatalogOperation[]; punch: CatalogOperation[]; cutOff: CatalogOperation[] } {
-  const rows = catalog.map((raw) => ({ raw, pairs: catalogPairs(raw) })).filter((r) => r.pairs.length > 0);
+  const rows = catalog
+    .map((raw) => ({ raw, pairs: catalogPairs(raw) }))
+    .filter((r) => r.pairs.length > 0);
   const has = (process: string, operation: string, featureType: string) =>
-    rows.some((r) => r.raw.startsWith(`${process}:`) && r.pairs[0].operation === operation && r.pairs[0].featureType === featureType);
-  const row = (operation: string, featureType: string, faces: number[][], diameterMm: number | null = null): CatalogOperation => ({
-    operations: [operation], featureType, variant: 'default', diameterMm, count: Math.max(1, faces.length), featureIds: [],
-    ...(faces.some((f) => f.length) ? { featureFaceIds: faces } : {}), status: 'resolved', children: [],
+    rows.some(
+      (r) =>
+        r.raw.startsWith(`${process}:`) &&
+        r.pairs[0].operation === operation &&
+        r.pairs[0].featureType === featureType,
+    );
+  const row = (
+    operation: string,
+    featureType: string,
+    faces: number[][],
+    diameterMm: number | null = null,
+  ): CatalogOperation => ({
+    operations: [operation],
+    featureType,
+    variant: 'default',
+    diameterMm,
+    count: Math.max(1, faces.length),
+    featureIds: [],
+    ...(faces.some((f) => f.length) ? { featureFaceIds: faces } : {}),
+    status: 'resolved',
+    children: [],
   });
-  const mill = input.bends.length && has('Roll Forming Mill', 'Bending', 'StraightBend') ? [row('Bending', 'StraightBend', input.bends.map((b) => b.faceIds))] : [];
-  const punch = input.stations.filter((s) => has('Punch Press', s.operation, s.featureType)).map((s) => row(s.operation, s.featureType, s.features.map((f) => f.faceIds)));
+  const mill =
+    input.bends.length && has('Roll Forming Mill', 'Bending', 'StraightBend')
+      ? [
+          row(
+            'Bending',
+            'StraightBend',
+            input.bends.map((b) => b.faceIds),
+          ),
+        ]
+      : [];
+  const punch = input.stations
+    .filter((s) => has('Punch Press', s.operation, s.featureType))
+    .map((s) =>
+      row(
+        s.operation,
+        s.featureType,
+        s.features.map((f) => f.faceIds),
+      ),
+    );
   const ends = input.ends.length ? input.ends.map((e) => e.faceIds) : [[], []];
-  const cutOff = has('Cut-Off Press', input.cutOff, 'End') ? [row(input.cutOff, 'End', ends)] : [];
+  const cutOff = has('Cut-Off Press', input.cutOff, 'End')
+    ? [row(input.cutOff, 'End', ends)]
+    : [];
   return { mill, punch, cutOff };
 }

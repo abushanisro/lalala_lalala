@@ -5,16 +5,28 @@ export type CallerCheck =
   | { status: 'ok'; userId: string }
   | { status: 'idle' | 'invalid' | 'forbidden' | 'unavailable' };
 
-export async function resolveAuth0Caller(accessToken: string, fetcher: typeof fetch = fetch): Promise<CallerCheck> {
+export async function resolveAuth0Caller(
+  accessToken: string,
+  fetcher: typeof fetch = fetch,
+): Promise<CallerCheck> {
   try {
     const res = await fetcher(`${apiConfig.endpoints.api.v1}/auth/me`, {
       headers: { Authorization: `Bearer ${accessToken}` },
       cache: 'no-store',
       signal: AbortSignal.timeout(5_000),
     });
-    const body = (await res.json().catch(() => null)) as { data?: { id?: string }; error?: { code?: string } } | null;
-    if (res.ok) return body?.data?.id ? { status: 'ok', userId: body.data.id } : { status: 'unavailable' };
-    if (res.status === 401) return { status: body?.error?.code === SESSION_IDLE_TIMEOUT_CODE ? 'idle' : 'invalid' };
+    const body = (await res.json().catch(() => null)) as {
+      data?: { id?: string };
+      error?: { code?: string };
+    } | null;
+    if (res.ok)
+      return body?.data?.id
+        ? { status: 'ok', userId: body.data.id }
+        : { status: 'unavailable' };
+    if (res.status === 401)
+      return {
+        status: body?.error?.code === SESSION_IDLE_TIMEOUT_CODE ? 'idle' : 'invalid',
+      };
     if (res.status === 403) return { status: 'forbidden' };
     return { status: 'unavailable' };
   } catch {

@@ -39,34 +39,54 @@ const ENGINE_LINES: EngineLineLite[] = [
 describe('resolveStoredProcessLines — arithmetic preserved from the Cost Guide', () => {
   it('reproduces the original setup and cycle per-part formulas exactly', () => {
     const [line] = resolveStoredProcessLines([row()], [], EFFECTIVE);
-    expect(line!.setupPerPart).toBeCloseTo((45 / 60) * (19.83 + 47 * 1) / 100_000, 12);
-    expect(line!.cyclePerPart).toBeCloseTo((10 / 3600) * (19.83 + 47 * 1) / 1, 12);
+    expect(line!.setupPerPart).toBeCloseTo(((45 / 60) * (19.83 + 47 * 1)) / 100_000, 12);
+    expect(line!.cyclePerPart).toBeCloseTo(((10 / 3600) * (19.83 + 47 * 1)) / 1, 12);
     expect(line!.totalPerPart).toBeCloseTo(line!.setupPerPart + line!.cyclePerPart, 12);
   });
 
   it('a machine that runs unattended (no crew, a printer or an oven) charges no labour; a row stating no crew is one operator', () => {
-    const [unattended] = resolveStoredProcessLines([row({ heads: 0, setupManning: 0 })], [], EFFECTIVE);
+    const [unattended] = resolveStoredProcessLines(
+      [row({ heads: 0, setupManning: 0 })],
+      [],
+      EFFECTIVE,
+    );
     expect(unattended!.cyclePerPart).toBeCloseTo((10 / 3600) * 19.83, 12);
-    expect(unattended!.setupPerPart).toBeCloseTo((45 / 60) * 19.83 / 100_000, 12);
-    const [unstated] = resolveStoredProcessLines([row({ heads: null, setupManning: null })], [], EFFECTIVE);
+    expect(unattended!.setupPerPart).toBeCloseTo(((45 / 60) * 19.83) / 100_000, 12);
+    const [unstated] = resolveStoredProcessLines(
+      [row({ heads: null, setupManning: null })],
+      [],
+      EFFECTIVE,
+    );
     expect(unstated!.cyclePerPart).toBeCloseTo((10 / 3600) * (19.83 + 47), 12);
   });
 
   it('applies scrap as a multiplier on the combined per-part cost', () => {
     const [line] = resolveStoredProcessLines([row({ scrap: 10 })], [], EFFECTIVE);
-    expect(line!.totalPerPart).toBeCloseTo((line!.setupPerPart + line!.cyclePerPart) * 1.1, 12);
+    expect(line!.totalPerPart).toBeCloseTo(
+      (line!.setupPerPart + line!.cyclePerPart) * 1.1,
+      12,
+    );
   });
 
   it('prefers the live engine cycle time when an engine line matches the class', () => {
-    const [line] = resolveStoredProcessLines([row({ cycleTime: 999 })], ENGINE_LINES, EFFECTIVE);
+    const [line] = resolveStoredProcessLines(
+      [row({ cycleTime: 999 })],
+      ENGINE_LINES,
+      EFFECTIVE,
+    );
     expect(line!.cycleSec).toBeCloseTo(10, 9);
   });
 
   it('keeps a saved machine link over the live recommendation — a deliberate pick is not stale data', () => {
-    const withLive: EngineLineLite[] = [{
-      machineClass: 'press_brake', cycleTimeMin: 10 / 60,
-      machineSelection: { balanced: { candidate: { hourlyRate: 74, machineName: 'Generic Brake' } } },
-    }];
+    const withLive: EngineLineLite[] = [
+      {
+        machineClass: 'press_brake',
+        cycleTimeMin: 10 / 60,
+        machineSelection: {
+          balanced: { candidate: { hourlyRate: 74, machineName: 'Generic Brake' } },
+        },
+      },
+    ];
     const [line] = resolveStoredProcessLines([row()], withLive, EFFECTIVE);
     expect(line!.hasSavedMachine).toBe(true);
     expect(line!.machineRate).toBe(19.83);
@@ -74,43 +94,70 @@ describe('resolveStoredProcessLines — arithmetic preserved from the Cost Guide
   });
 
   it('falls back to the live recommendation only when the row was never given a machine', () => {
-    const withLive: EngineLineLite[] = [{
-      machineClass: 'press_brake', cycleTimeMin: 10 / 60,
-      machineSelection: { balanced: { candidate: { hourlyRate: 74, machineName: 'Generic Brake' } } },
-    }];
+    const withLive: EngineLineLite[] = [
+      {
+        machineClass: 'press_brake',
+        cycleTimeMin: 10 / 60,
+        machineSelection: {
+          balanced: { candidate: { hourlyRate: 74, machineName: 'Generic Brake' } },
+        },
+      },
+    ];
     const [line] = resolveStoredProcessLines(
-      [row({ mhrId: null, machineName: null })], withLive, EFFECTIVE,
+      [row({ mhrId: null, machineName: null })],
+      withLive,
+      EFFECTIVE,
     );
     expect(line!.machineRate).toBe(74);
     expect(line!.liveMachineName).toBe('Generic Brake');
   });
 
   it('does not take the live candidate when the selection was manually overridden', () => {
-    const overridden: EngineLineLite[] = [{
-      machineClass: 'press_brake', cycleTimeMin: 10 / 60,
-      machineSelection: { overridden: true, balanced: { candidate: { hourlyRate: 74, machineName: 'Generic' } } },
-    }];
+    const overridden: EngineLineLite[] = [
+      {
+        machineClass: 'press_brake',
+        cycleTimeMin: 10 / 60,
+        machineSelection: {
+          overridden: true,
+          balanced: { candidate: { hourlyRate: 74, machineName: 'Generic' } },
+        },
+      },
+    ];
     const [line] = resolveStoredProcessLines(
-      [row({ mhrId: null, machineName: null, machineRate: 19.83 })], overridden, EFFECTIVE,
+      [row({ mhrId: null, machineName: null, machineRate: 19.83 })],
+      overridden,
+      EFFECTIVE,
     );
     expect(line!.machineRate).toBe(19.83);
   });
 });
 
-describe('resolveStoredProcessLines — the line\'s other cost (energy, consumables)', () => {
+describe("resolveStoredProcessLines — the line's other cost (energy, consumables)", () => {
   const only = (rows: StoredProcessRow[], lines: EngineLineLite[]) => {
     const [line] = resolveStoredProcessLines(rows, lines, EFFECTIVE);
     if (!line) throw new Error('one row in, one line out');
     return line;
   };
 
-  it('adds the live engine line\'s other cost to the row, before scrap', () => {
-    const line = only([row({ scrap: 10, otherCostPerPart: 0.5 })], [{ machineClass: 'press_brake', cycleTimeMin: 10 / 60, otherCostPerPartUsd: 0.0029 }]);
+  it("adds the live engine line's other cost to the row, before scrap", () => {
+    const line = only(
+      [row({ scrap: 10, otherCostPerPart: 0.5 })],
+      [
+        {
+          machineClass: 'press_brake',
+          cycleTimeMin: 10 / 60,
+          otherCostPerPartUsd: 0.0029,
+        },
+      ],
+    );
     expect(line.otherPerPart).toBe(0.0029);
-    expect(line.totalPerPart).toBeCloseTo((line.setupPerPart + line.cyclePerPart + 0.0029) * 1.1, 12);
+    expect(line.totalPerPart).toBeCloseTo(
+      (line.setupPerPart + line.cyclePerPart + 0.0029) * 1.1,
+      12,
+    );
   });
 
-  it('takes the saved row\'s other cost when no engine line matches, and none when neither has one', () => {
+  it("takes the saved row's other cost when no engine line matches, and none when neither has one", () => {
     expect(only([row({ otherCostPerPart: 0.0029 })], []).otherPerPart).toBe(0.0029);
     expect(only([row()], ENGINE_LINES).otherPerPart).toBe(0);
   });
@@ -125,25 +172,32 @@ describe('resolveStoredProcessLines — the setup denominator follows the effect
   });
 
   it('divides by the CURRENT batch, not the one frozen into the row', () => {
-    const [line] = resolveStoredProcessLines(
-      [row({ batchSize: 100_000 })], [], { batchSize: 10_000, location: 'USA' },
-    );
+    const [line] = resolveStoredProcessLines([row({ batchSize: 100_000 })], [], {
+      batchSize: 10_000,
+      location: 'USA',
+    });
     expect(line!.batchSize).toBe(10_000);
     expect(line!.persistedBatchSize).toBe(100_000);
     expect(line!.staleInputKeys).toEqual(['batchSize']);
-    expect(line!.setupPerPart).toBeCloseTo((45 / 60) * (19.83 + 47) / 10_000, 12);
+    expect(line!.setupPerPart).toBeCloseTo(((45 / 60) * (19.83 + 47)) / 10_000, 12);
   });
 
   it('scales setup cost inversely with batch size, exactly once', () => {
-    const at1k = resolveStoredProcessLines([row()], [], { batchSize: 1_000, location: 'USA' })[0]!;
-    const at10k = resolveStoredProcessLines([row()], [], { batchSize: 10_000, location: 'USA' })[0]!;
+    const at1k = resolveStoredProcessLines([row()], [], {
+      batchSize: 1_000,
+      location: 'USA',
+    })[0]!;
+    const at10k = resolveStoredProcessLines([row()], [], {
+      batchSize: 10_000,
+      location: 'USA',
+    })[0]!;
     expect(at1k.setupPerPart / at10k.setupPerPart).toBeCloseTo(10, 9);
     expect(at1k.cyclePerPart).toBeCloseTo(at10k.cyclePerPart, 12);
   });
 });
 
-describe('isMaterialSettled — when a part\'s saved process costs count', () => {
-  it('with a material record; or, with none, when its material is its parts\' (an assembly or a weldment of BOM children)', () => {
+describe("isMaterialSettled — when a part's saved process costs count", () => {
+  it("with a material record; or, with none, when its material is its parts' (an assembly or a weldment of BOM children)", () => {
     expect(isMaterialSettled(1, {})).toBe(true);
     expect(isMaterialSettled(0, { materialOfParts: true })).toBe(true);
     expect(isMaterialSettled(0, { materialOfParts: false })).toBe(false);
@@ -157,21 +211,37 @@ describe('selectProcessTotal — the one precedence rule', () => {
 
   it('is $0 without a committed material record, whatever else exists', () => {
     const lines = resolveStoredProcessLines([row()], [], EFFECTIVE);
-    expect(selectProcessTotal({ hasStoredMaterial: false, storedLines: lines, engineTotalProcess: engineTotal }))
-      .toEqual({ total: 0, source: 'none', staleInputKeys: [], blockingInputKeys: [] });
+    expect(
+      selectProcessTotal({
+        hasStoredMaterial: false,
+        storedLines: lines,
+        engineTotalProcess: engineTotal,
+      }),
+    ).toEqual({ total: 0, source: 'none', staleInputKeys: [], blockingInputKeys: [] });
   });
 
   it('uses the saved rows when none of them is stale — unchanged behaviour', () => {
     const lines = resolveStoredProcessLines([row()], [], EFFECTIVE);
-    const sel = selectProcessTotal({ hasStoredMaterial: true, storedLines: lines, engineTotalProcess: engineTotal });
+    const sel = selectProcessTotal({
+      hasStoredMaterial: true,
+      storedLines: lines,
+      engineTotalProcess: engineTotal,
+    });
     expect(sel.source).toBe('stored');
     expect(sel.total).toBeCloseTo(totalStoredProcessCost(lines), 12);
     expect(sel.staleInputKeys).toEqual([]);
   });
 
   it('keeps the saved rows on a batch change — the mismatch is repaired, not fatal', () => {
-    const lines = resolveStoredProcessLines([row({ batchSize: 100_000 })], [], { batchSize: 10_000, location: 'USA' });
-    const sel = selectProcessTotal({ hasStoredMaterial: true, storedLines: lines, engineTotalProcess: engineTotal });
+    const lines = resolveStoredProcessLines([row({ batchSize: 100_000 })], [], {
+      batchSize: 10_000,
+      location: 'USA',
+    });
+    const sel = selectProcessTotal({
+      hasStoredMaterial: true,
+      storedLines: lines,
+      engineTotalProcess: engineTotal,
+    });
     expect(sel.source).toBe('stored');
     expect(sel.total).toBeCloseTo(totalStoredProcessCost(lines), 12);
     expect(sel.staleInputKeys).toEqual(['batchSize']);
@@ -180,7 +250,11 @@ describe('selectProcessTotal — the one precedence rule', () => {
 
   it('lets the FRESH engine result win when a saved row was priced for another location', () => {
     const lines = resolveStoredProcessLines([row({ location: 'India' })], [], EFFECTIVE);
-    const sel = selectProcessTotal({ hasStoredMaterial: true, storedLines: lines, engineTotalProcess: engineTotal });
+    const sel = selectProcessTotal({
+      hasStoredMaterial: true,
+      storedLines: lines,
+      engineTotalProcess: engineTotal,
+    });
     expect(sel.source).toBe('engine');
     expect(sel.total).toBe(engineTotal);
     expect(sel.blockingInputKeys).toEqual(['location']);
@@ -188,22 +262,44 @@ describe('selectProcessTotal — the one precedence rule', () => {
 
   it('rejects the whole stored set when only ONE row carries a blocking mismatch', () => {
     const lines = resolveStoredProcessLines(
-      [row({ id: 'a' }), row({ id: 'b', location: 'India' })], [], EFFECTIVE,
+      [row({ id: 'a' }), row({ id: 'b', location: 'India' })],
+      [],
+      EFFECTIVE,
     );
-    const sel = selectProcessTotal({ hasStoredMaterial: true, storedLines: lines, engineTotalProcess: engineTotal });
+    const sel = selectProcessTotal({
+      hasStoredMaterial: true,
+      storedLines: lines,
+      engineTotalProcess: engineTotal,
+    });
     expect(sel.source).toBe('engine');
   });
 
   it('charges nothing when no route has been applied, even with a material', () => {
-    const sel = selectProcessTotal({ hasStoredMaterial: true, storedLines: [], engineTotalProcess: engineTotal });
-    expect(sel).toEqual({ total: 0, source: 'none', staleInputKeys: [], blockingInputKeys: [] });
+    const sel = selectProcessTotal({
+      hasStoredMaterial: true,
+      storedLines: [],
+      engineTotalProcess: engineTotal,
+    });
+    expect(sel).toEqual({
+      total: 0,
+      source: 'none',
+      staleInputKeys: [],
+      blockingInputKeys: [],
+    });
   });
 
   it('keeps the grand total equal to the sum of the rows shown beneath it', () => {
-    const saved = [row({ id: 'a', batchSize: 100_000 }), row({ id: 'b', batchSize: 100_000, setupTime: 12 })];
+    const saved = [
+      row({ id: 'a', batchSize: 100_000 }),
+      row({ id: 'b', batchSize: 100_000, setupTime: 12 }),
+    ];
     for (const batchSize of [100_000, 10_000, 250_000]) {
       const lines = resolveStoredProcessLines(saved, [], { batchSize, location: 'USA' });
-      const sel = selectProcessTotal({ hasStoredMaterial: true, storedLines: lines, engineTotalProcess: engineTotal });
+      const sel = selectProcessTotal({
+        hasStoredMaterial: true,
+        storedLines: lines,
+        engineTotalProcess: engineTotal,
+      });
       const rowSum = lines.reduce((s2, l) => s2 + l.totalPerPart, 0);
       expect(sel.total).toBeCloseTo(rowSum, 12);
     }
@@ -212,20 +308,33 @@ describe('selectProcessTotal — the one precedence rule', () => {
 
 describe('findStaleInputKeys — mirrors the backend rule', () => {
   it('flags a differing batch or location, and both together', () => {
-    expect(findStaleInputKeys({ batchSize: 250, location: 'USA' }, EFFECTIVE)).toEqual(['batchSize']);
-    expect(findStaleInputKeys({ batchSize: 100_000, location: 'India' }, EFFECTIVE)).toEqual(['location']);
-    expect(findStaleInputKeys({ batchSize: 250, location: 'India' }, EFFECTIVE)).toEqual(['batchSize', 'location']);
+    expect(findStaleInputKeys({ batchSize: 250, location: 'USA' }, EFFECTIVE)).toEqual([
+      'batchSize',
+    ]);
+    expect(
+      findStaleInputKeys({ batchSize: 100_000, location: 'India' }, EFFECTIVE),
+    ).toEqual(['location']);
+    expect(findStaleInputKeys({ batchSize: 250, location: 'India' }, EFFECTIVE)).toEqual([
+      'batchSize',
+      'location',
+    ]);
   });
 
   it('treats an unknown persisted value as unknown, never stale', () => {
     expect(findStaleInputKeys({}, EFFECTIVE)).toEqual([]);
-    expect(findStaleInputKeys({ batchSize: null, location: null }, EFFECTIVE)).toEqual([]);
+    expect(findStaleInputKeys({ batchSize: null, location: null }, EFFECTIVE)).toEqual(
+      [],
+    );
     expect(findStaleInputKeys({ batchSize: 0, location: '  ' }, EFFECTIVE)).toEqual([]);
   });
 
   it('does not flag location when the current scenario has none to compare against', () => {
-    expect(findStaleInputKeys({ batchSize: 100_000, location: 'USA' }, { batchSize: 100_000, location: null }))
-      .toEqual([]);
+    expect(
+      findStaleInputKeys(
+        { batchSize: 100_000, location: 'USA' },
+        { batchSize: 100_000, location: null },
+      ),
+    ).toEqual([]);
   });
 });
 
@@ -251,9 +360,14 @@ describe('sequential input changes leave no stale carry-over', () => {
 describe('resolveStoredProcessLines — per-part charge rows', () => {
   it('takes a melting row cost from its saved total, with no time x rate', () => {
     const melting = row({
-      machineClass: 'casting_pm_melting', machineName: 'Induction Furnace - 0.06m^3 Capacity',
-      machineRate: 0, laborRate: 0, setupTime: 0, cycleTime: null,
-      chargeBasis: 'per_part', totalCostPerPart: 0.1873,
+      machineClass: 'casting_pm_melting',
+      machineName: 'Induction Furnace - 0.06m^3 Capacity',
+      machineRate: 0,
+      laborRate: 0,
+      setupTime: 0,
+      cycleTime: null,
+      chargeBasis: 'per_part',
+      totalCostPerPart: 0.1873,
     });
     const [line] = resolveStoredProcessLines([melting], [], EFFECTIVE);
     expect(line!.setupPerPart).toBe(0);
@@ -262,39 +376,88 @@ describe('resolveStoredProcessLines — per-part charge rows', () => {
 });
 
 describe('resolveStoredProcessLines — rows that share a machine class and operation', () => {
-  it('the n-th row pairs with the n-th live line of that operation (an assembly\'s three screw sizes), not the first line three times', () => {
-    const mech = (id: string) => row({ id, machineClass: 'mechanical_assembly', category: undefined, operation: 'Mechanical Assembly' } as Partial<StoredProcessRow>);
-    const lines: EngineLineLite[] = [49.02, 29.4, 19.62].map((sec) => ({ machineClass: 'mechanical_assembly', process: 'Mechanical Assembly', cycleTimeMin: sec / 60 }) as EngineLineLite);
-    const resolved = resolveStoredProcessLines([mech('a'), mech('b'), mech('c')], lines, EFFECTIVE);
-    expect(resolved.map((r) => Math.round(r.cycleSec * 100) / 100)).toEqual([49.02, 29.4, 19.62]);
+  it("the n-th row pairs with the n-th live line of that operation (an assembly's three screw sizes), not the first line three times", () => {
+    const mech = (id: string) =>
+      row({
+        id,
+        machineClass: 'mechanical_assembly',
+        category: undefined,
+        operation: 'Mechanical Assembly',
+      } as Partial<StoredProcessRow>);
+    const lines: EngineLineLite[] = [49.02, 29.4, 19.62].map(
+      (sec) =>
+        ({
+          machineClass: 'mechanical_assembly',
+          process: 'Mechanical Assembly',
+          cycleTimeMin: sec / 60,
+        }) as EngineLineLite,
+    );
+    const resolved = resolveStoredProcessLines(
+      [mech('a'), mech('b'), mech('c')],
+      lines,
+      EFFECTIVE,
+    );
+    expect(resolved.map((r) => Math.round(r.cycleSec * 100) / 100)).toEqual([
+      49.02, 29.4, 19.62,
+    ]);
   });
 });
 
 describe('resolveStoredProcessLines — a line charged beyond its machine time (a minimum batch cost)', () => {
   const anodize = row({
-    id: 'a1', machineClass: 'surface_anodize', machineName: 'Type III Line', machineRate: 14, laborRate: 2, setupTime: 30, setupManning: 1,
-    batchSize: 25, cycleTime: 1.5, heads: 1, operation: 'Anodize', totalCostPerPart: 3, otherCostPerPart: null,
+    id: 'a1',
+    machineClass: 'surface_anodize',
+    machineName: 'Type III Line',
+    machineRate: 14,
+    laborRate: 2,
+    setupTime: 30,
+    setupManning: 1,
+    batchSize: 25,
+    cycleTime: 1.5,
+    heads: 1,
+    operation: 'Anodize',
+    totalCostPerPart: 3,
+    otherCostPerPart: null,
   });
-  const ownTime = (batch: number) => (30 / 60) * 16 / batch + (1.5 / 3600) * 16;
-  const live = (batch: number): EngineLineLite => ({ machineClass: 'surface_anodize', process: 'Anodize', cycleTimeMin: 1.5 / 60, otherCostPerPartUsd: 75 / batch - ownTime(batch) });
+  const ownTime = (batch: number) => ((30 / 60) * 16) / batch + (1.5 / 3600) * 16;
+  const live = (batch: number): EngineLineLite => ({
+    machineClass: 'surface_anodize',
+    process: 'Anodize',
+    cycleTimeMin: 1.5 / 60,
+    otherCostPerPartUsd: 75 / batch - ownTime(batch),
+  });
 
-  it('shows the cost the engine charged, not the row\'s time alone', () => {
-    const [line] = resolveStoredProcessLines([anodize], [live(25)], { batchSize: 25, location: 'USA' });
+  it("shows the cost the engine charged, not the row's time alone", () => {
+    const [line] = resolveStoredProcessLines([anodize], [live(25)], {
+      batchSize: 25,
+      location: 'USA',
+    });
     expect(line!.setupPerPart).toBeCloseTo(0.32, 12);
     expect(line!.otherPerPart).toBeCloseTo(3 - ownTime(25), 12);
     expect(line!.totalPerPart).toBeCloseTo(3, 12);
-    const [before] = resolveStoredProcessLines([anodize], [{ machineClass: 'surface_anodize', process: 'Anodize', cycleTimeMin: 1.5 / 60 }], { batchSize: 25, location: 'USA' });
+    const [before] = resolveStoredProcessLines(
+      [anodize],
+      [{ machineClass: 'surface_anodize', process: 'Anodize', cycleTimeMin: 1.5 / 60 }],
+      { batchSize: 25, location: 'USA' },
+    );
     expect(before!.totalPerPart).toBeCloseTo(ownTime(25), 12);
   });
 
   it('follows the batch being viewed: the minimum is spread over it, as the engine does', () => {
-    const [line] = resolveStoredProcessLines([anodize], [live(50)], { batchSize: 50, location: 'USA' });
+    const [line] = resolveStoredProcessLines([anodize], [live(50)], {
+      batchSize: 50,
+      location: 'USA',
+    });
     expect(line!.setupPerPart).toBeCloseTo(0.16, 12);
     expect(line!.totalPerPart).toBeCloseTo(75 / 50, 12);
   });
 
   it('a row applied after the fix carries the charge itself, for when no live line answers', () => {
-    const [line] = resolveStoredProcessLines([{ ...anodize, otherCostPerPart: 3 - ownTime(25) }], [], { batchSize: 25, location: 'USA' });
+    const [line] = resolveStoredProcessLines(
+      [{ ...anodize, otherCostPerPart: 3 - ownTime(25) }],
+      [],
+      { batchSize: 25, location: 'USA' },
+    );
     expect(line!.totalPerPart).toBeCloseTo(3, 12);
   });
 });

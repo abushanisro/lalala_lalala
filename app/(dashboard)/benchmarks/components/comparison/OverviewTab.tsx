@@ -1,9 +1,15 @@
-"use client";
+'use client';
 
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
-import type { BOMMetricEntry } from "../../types";
-import { itemCost, itemWeight, safeNum, formatPrice } from "../../utils";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from '@/components/ui/card';
+import { Badge } from '@/components/ui/badge';
+import type { BOMMetricEntry } from '../../types';
+import { itemCost, itemWeight, safeNum, formatPrice } from '../../utils';
 
 interface Props {
   bomMetrics: BOMMetricEntry[];
@@ -19,7 +25,9 @@ export function OverviewTab({ bomMetrics, processes, vendors }: Props) {
       <Card>
         <CardHeader>
           <CardTitle>Cost Benchmarking</CardTitle>
-          <CardDescription>Comprehensive cost analysis across all selected BOMs</CardDescription>
+          <CardDescription>
+            Comprehensive cost analysis across all selected BOMs
+          </CardDescription>
         </CardHeader>
         <CardContent>
           <div className="overflow-x-auto">
@@ -28,7 +36,10 @@ export function OverviewTab({ bomMetrics, processes, vendors }: Props) {
                 <tr className="border-b">
                   <th className="text-left py-3 px-2 font-medium">Metric</th>
                   {bomMetrics.map((bd) => (
-                    <th key={bd.bom.id} className="text-center py-3 px-2 font-medium min-w-[120px]">
+                    <th
+                      key={bd.bom.id}
+                      className="text-center py-3 px-2 font-medium min-w-[120px]"
+                    >
                       {bd.bom.name}
                     </th>
                   ))}
@@ -39,23 +50,23 @@ export function OverviewTab({ bomMetrics, processes, vendors }: Props) {
                 {(
                   [
                     {
-                      label: "Total BOM Cost",
+                      label: 'Total BOM Cost',
                       getValue: (bd: BOMMetricEntry) => bd.metrics.totalCost,
                       threshold: 1000,
                     },
                     {
-                      label: "Manufacturing Cost",
+                      label: 'Manufacturing Cost',
                       getValue: (bd: BOMMetricEntry) =>
                         (bd.items ?? [])
-                          .filter((i) => i.makeBuy === "make")
+                          .filter((i) => i.makeBuy === 'make')
                           .reduce((s, i) => s + itemCost(i), 0),
                       threshold: 500,
                     },
                     {
-                      label: "Purchased Parts Cost",
+                      label: 'Purchased Parts Cost',
                       getValue: (bd: BOMMetricEntry) =>
                         (bd.items ?? [])
-                          .filter((i) => i.makeBuy === "buy")
+                          .filter((i) => i.makeBuy === 'buy')
                           .reduce((s, i) => s + itemCost(i), 0),
                       threshold: 500,
                     },
@@ -75,7 +86,7 @@ export function OverviewTab({ bomMetrics, processes, vendors }: Props) {
                         </td>
                       ))}
                       <td className="text-center py-3 px-2">
-                        <Badge variant={diff > threshold ? "destructive" : "secondary"}>
+                        <Badge variant={diff > threshold ? 'destructive' : 'secondary'}>
                           {formatPrice(diff)}
                         </Badge>
                       </td>
@@ -100,7 +111,10 @@ export function OverviewTab({ bomMetrics, processes, vendors }: Props) {
                 <tr className="border-b">
                   <th className="text-left py-3 px-2 font-medium">Metric</th>
                   {bomMetrics.map((bd) => (
-                    <th key={bd.bom.id} className="text-center py-3 px-2 font-medium min-w-[120px]">
+                    <th
+                      key={bd.bom.id}
+                      className="text-center py-3 px-2 font-medium min-w-[120px]"
+                    >
                       {bd.bom.name}
                     </th>
                   ))}
@@ -116,15 +130,16 @@ export function OverviewTab({ bomMetrics, processes, vendors }: Props) {
                     </td>
                   ))}
                   <td className="text-center py-3 px-2">
-                    {bomMetrics.length > 1 && (() => {
-                      const ws = bomMetrics.map((b) => b.metrics.totalWeight);
-                      const diff = Math.max(...ws) - Math.min(...ws);
-                      return (
-                        <Badge variant={diff > 5 ? "destructive" : "secondary"}>
-                          {diff.toFixed(2)} kg
-                        </Badge>
-                      );
-                    })()}
+                    {bomMetrics.length > 1 &&
+                      (() => {
+                        const ws = bomMetrics.map((b) => b.metrics.totalWeight);
+                        const diff = Math.max(...ws) - Math.min(...ws);
+                        return (
+                          <Badge variant={diff > 5 ? 'destructive' : 'secondary'}>
+                            {diff.toFixed(2)} kg
+                          </Badge>
+                        );
+                      })()}
                   </td>
                 </tr>
                 <tr className="border-b hover:bg-muted/25">
@@ -133,11 +148,11 @@ export function OverviewTab({ bomMetrics, processes, vendors }: Props) {
                     <td key={bd.bom.id} className="text-center py-3 px-2 font-mono">
                       {(bd.items ?? [])
                         .filter((item) => {
-                          const mat = item.material?.toLowerCase() ?? "";
+                          const mat = item.material?.toLowerCase() ?? '';
                           return (
-                            mat.includes("steel") ||
-                            mat.includes("aluminum") ||
-                            mat.includes("iron")
+                            mat.includes('steel') ||
+                            mat.includes('aluminum') ||
+                            mat.includes('iron')
                           );
                         })
                         .reduce((s, i) => s + itemWeight(i), 0)
@@ -166,7 +181,10 @@ export function OverviewTab({ bomMetrics, processes, vendors }: Props) {
                 <tr className="border-b">
                   <th className="text-left py-3 px-2 font-medium">Process Type</th>
                   {bomMetrics.map((bd) => (
-                    <th key={bd.bom.id} className="text-center py-3 px-2 font-medium min-w-[120px]">
+                    <th
+                      key={bd.bom.id}
+                      className="text-center py-3 px-2 font-medium min-w-[120px]"
+                    >
                       {bd.bom.name}
                     </th>
                   ))}
@@ -178,11 +196,11 @@ export function OverviewTab({ bomMetrics, processes, vendors }: Props) {
                     ...new Set(processes.map((p) => p.processCategory)),
                   ];
                   const defaults = [
-                    "CNC Machining",
-                    "Sheet Metal",
-                    "Casting",
-                    "Plastic Molding",
-                    "3D Printing",
+                    'CNC Machining',
+                    'Sheet Metal',
+                    'Casting',
+                    'Plastic Molding',
+                    '3D Printing',
                   ];
                   const display =
                     processCategories.length > 0
@@ -193,38 +211,42 @@ export function OverviewTab({ bomMetrics, processes, vendors }: Props) {
                     <tr key={procName} className="border-b hover:bg-muted/25">
                       <td className="py-3 px-2 font-medium">{procName}</td>
                       {bomMetrics.map((bd) => {
-                        const keywords = procName.toLowerCase().split(" ");
+                        const keywords = procName.toLowerCase().split(' ');
                         const count = (bd.items ?? []).filter((item) => {
                           if (
                             item.manufacturingProcess &&
                             keywords.some((kw: string) =>
-                              item.manufacturingProcess!.toLowerCase().includes(kw)
+                              item.manufacturingProcess!.toLowerCase().includes(kw),
                             )
                           )
                             return true;
-                          const mat = item.material?.toLowerCase() ?? "";
+                          const mat = item.material?.toLowerCase() ?? '';
                           const lp = procName.toLowerCase();
-                          if (lp.includes("machining") || lp.includes("cnc"))
+                          if (lp.includes('machining') || lp.includes('cnc'))
                             return (
-                              (mat.includes("steel") ||
-                                mat.includes("aluminum") ||
-                                mat.includes("titanium")) &&
-                              item.makeBuy === "make"
+                              (mat.includes('steel') ||
+                                mat.includes('aluminum') ||
+                                mat.includes('titanium')) &&
+                              item.makeBuy === 'make'
                             );
-                          if (lp.includes("sheet"))
-                            return mat.includes("sheet") || (mat.includes("steel") && item.name?.toLowerCase().includes("sheet"));
-                          if (lp.includes("casting"))
-                            return mat.includes("cast") || mat.includes("iron");
-                          if (lp.includes("injection"))
+                          if (lp.includes('sheet'))
                             return (
-                              (mat.includes("plastic") || mat.includes("polymer")) &&
-                              item.makeBuy === "make"
+                              mat.includes('sheet') ||
+                              (mat.includes('steel') &&
+                                item.name?.toLowerCase().includes('sheet'))
                             );
-                          if (lp.includes("printing"))
+                          if (lp.includes('casting'))
+                            return mat.includes('cast') || mat.includes('iron');
+                          if (lp.includes('injection'))
                             return (
-                              mat.includes("pla") ||
-                              mat.includes("abs") ||
-                              mat.includes("nylon")
+                              (mat.includes('plastic') || mat.includes('polymer')) &&
+                              item.makeBuy === 'make'
+                            );
+                          if (lp.includes('printing'))
+                            return (
+                              mat.includes('pla') ||
+                              mat.includes('abs') ||
+                              mat.includes('nylon')
                             );
                           return false;
                         }).length;
@@ -276,13 +298,13 @@ export function OverviewTab({ bomMetrics, processes, vendors }: Props) {
                     <td key={bd.bom.id} className="text-center py-3 px-2">
                       {(bd.items ?? [])
                         .filter((item) => {
-                          const n = item.name?.toLowerCase() ?? "";
+                          const n = item.name?.toLowerCase() ?? '';
                           return (
-                            n.includes("screw") ||
-                            n.includes("bolt") ||
-                            n.includes("washer") ||
-                            n.includes("nut") ||
-                            n.includes("rivet")
+                            n.includes('screw') ||
+                            n.includes('bolt') ||
+                            n.includes('washer') ||
+                            n.includes('nut') ||
+                            n.includes('rivet')
                           );
                         })
                         .reduce((s, i) => s + safeNum(i.quantity), 0)}
@@ -326,53 +348,61 @@ export function OverviewTab({ bomMetrics, processes, vendors }: Props) {
                 {(
                   [
                     {
-                      label: "Machined Parts",
+                      label: 'Machined Parts',
                       count: (bd: BOMMetricEntry) =>
                         (bd.items ?? []).filter((item) => {
                           if (
-                            item.manufacturingProcess?.toLowerCase().includes("machining") ||
-                            item.manufacturingProcess?.toLowerCase().includes("cnc")
+                            item.manufacturingProcess
+                              ?.toLowerCase()
+                              .includes('machining') ||
+                            item.manufacturingProcess?.toLowerCase().includes('cnc')
                           )
                             return true;
-                          if (item.makeBuy === "make") {
-                            const mat = item.material?.toLowerCase() ?? "";
+                          if (item.makeBuy === 'make') {
+                            const mat = item.material?.toLowerCase() ?? '';
                             return (
-                              mat.includes("steel") ||
-                              mat.includes("aluminum") ||
-                              mat.includes("titanium") ||
-                              mat.includes("brass")
+                              mat.includes('steel') ||
+                              mat.includes('aluminum') ||
+                              mat.includes('titanium') ||
+                              mat.includes('brass')
                             );
                           }
                           return false;
                         }).length,
                     },
                     {
-                      label: "Tolerance Critical Parts",
+                      label: 'Tolerance Critical Parts',
                       count: (bd: BOMMetricEntry) =>
                         (bd.items ?? []).filter((item) => {
                           if (item.toleranceGrade || item.surfaceFinish) return true;
-                          const n = item.name?.toLowerCase() ?? "";
+                          const n = item.name?.toLowerCase() ?? '';
                           return (
-                            n.includes("bearing") ||
-                            n.includes("shaft") ||
-                            n.includes("pin") ||
-                            n.includes("housing") ||
-                            n.includes("fitting")
+                            n.includes('bearing') ||
+                            n.includes('shaft') ||
+                            n.includes('pin') ||
+                            n.includes('housing') ||
+                            n.includes('fitting')
                           );
                         }).length,
                     },
                     {
-                      label: "Complex Geometry Parts",
+                      label: 'Complex Geometry Parts',
                       count: (bd: BOMMetricEntry) =>
                         (bd.items ?? []).filter((item) => {
                           if (
-                            item.manufacturingProcess?.toLowerCase().includes("5-axis") ||
-                            item.manufacturingProcess?.toLowerCase().includes("multi-axis")
+                            item.manufacturingProcess?.toLowerCase().includes('5-axis') ||
+                            item.manufacturingProcess
+                              ?.toLowerCase()
+                              .includes('multi-axis')
                           )
                             return true;
-                          if (item.heatTreatment && item.makeBuy === "make") return true;
-                          const n = item.name?.toLowerCase() ?? "";
-                          return n.includes("impeller") || n.includes("turbine") || n.includes("contour");
+                          if (item.heatTreatment && item.makeBuy === 'make') return true;
+                          const n = item.name?.toLowerCase() ?? '';
+                          return (
+                            n.includes('impeller') ||
+                            n.includes('turbine') ||
+                            n.includes('contour')
+                          );
                         }).length,
                     },
                   ] as const
@@ -402,7 +432,10 @@ export function OverviewTab({ bomMetrics, processes, vendors }: Props) {
               <tr className="border-b">
                 <th className="text-left py-3 px-2 font-medium">Metric</th>
                 {bomMetrics.map((bd) => (
-                  <th key={bd.bom.id} className="text-center py-3 px-2 font-medium min-w-[120px]">
+                  <th
+                    key={bd.bom.id}
+                    className="text-center py-3 px-2 font-medium min-w-[120px]"
+                  >
                     {bd.bom.name}
                   </th>
                 ))}
@@ -413,14 +446,14 @@ export function OverviewTab({ bomMetrics, processes, vendors }: Props) {
               {(
                 [
                   {
-                    label: "Cost per kg",
+                    label: 'Cost per kg',
                     getVal: (bd: BOMMetricEntry): number | null =>
                       bd.metrics.totalWeight > 0
                         ? bd.metrics.totalCost / bd.metrics.totalWeight
                         : null,
                   },
                   {
-                    label: "Cost per Part",
+                    label: 'Cost per Part',
                     getVal: (bd: BOMMetricEntry): number | null =>
                       bd.metrics.totalParts > 0
                         ? bd.metrics.totalCost / bd.metrics.totalParts
@@ -438,14 +471,14 @@ export function OverviewTab({ bomMetrics, processes, vendors }: Props) {
                     <td className="py-3 px-2 font-medium">{label}</td>
                     {bomMetrics.map((bd) => (
                       <td key={bd.bom.id} className="text-center py-3 px-2">
-                        {getVal(bd) !== null ? formatPrice(getVal(bd)!) : "N/A"}
+                        {getVal(bd) !== null ? formatPrice(getVal(bd)!) : 'N/A'}
                       </td>
                     ))}
                     <td className="text-center py-3 px-2">
                       {bestIdx >= 0 ? (
                         <Badge variant="default">{bomMetrics[bestIdx]?.bom.name}</Badge>
                       ) : (
-                        "N/A"
+                        'N/A'
                       )}
                     </td>
                   </tr>
@@ -478,12 +511,20 @@ export function OverviewTab({ bomMetrics, processes, vendors }: Props) {
                 {bomMetrics.map((bd) => (
                   <tr key={bd.bom.id} className="border-b">
                     <td className="py-2 font-medium">{bd.bom.name}</td>
-                    <td className="text-right py-2">{bd.metrics.complexityMetrics.assemblyParts}</td>
-                    <td className="text-right py-2">{bd.metrics.complexityMetrics.subAssemblyParts}</td>
-                    <td className="text-right py-2">{bd.metrics.complexityMetrics.childParts}</td>
+                    <td className="text-right py-2">
+                      {bd.metrics.complexityMetrics.assemblyParts}
+                    </td>
+                    <td className="text-right py-2">
+                      {bd.metrics.complexityMetrics.subAssemblyParts}
+                    </td>
+                    <td className="text-right py-2">
+                      {bd.metrics.complexityMetrics.childParts}
+                    </td>
                     <td className="text-right py-2">{bd.metrics.makeVsBuy.make}</td>
                     <td className="text-right py-2">{bd.metrics.makeVsBuy.buy}</td>
-                    <td className="text-right py-2 font-semibold">{bd.metrics.totalParts}</td>
+                    <td className="text-right py-2 font-semibold">
+                      {bd.metrics.totalParts}
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -511,7 +552,9 @@ export function OverviewTab({ bomMetrics, processes, vendors }: Props) {
                   const total = bd.metrics.makeVsBuy.make + bd.metrics.makeVsBuy.buy || 1;
                   const makePct = ((bd.metrics.makeVsBuy.make / total) * 100).toFixed(1);
                   const supplierIds = new Set(
-                    (bd.items ?? []).map((item) => item.supplierId ?? item.vendor).filter(Boolean)
+                    (bd.items ?? [])
+                      .map((item) => item.supplierId ?? item.vendor)
+                      .filter(Boolean),
                   );
                   // eslint-disable-next-line @typescript-eslint/no-explicit-any
                   const matchedVendors = vendors.filter((v: any) => {
@@ -519,8 +562,10 @@ export function OverviewTab({ bomMetrics, processes, vendors }: Props) {
                     return vid && supplierIds.has(vid);
                   });
                   const supplierCount = Math.max(supplierIds.size, matchedVendors.length);
-                  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-                  const vendorNames = matchedVendors.slice(0, 2).map((v: any) => v.name ?? v.vendorName ?? "Unknown");
+                  const vendorNames = matchedVendors
+                    .slice(0, 2)
+                    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+                    .map((v: any) => v.name ?? v.vendorName ?? 'Unknown');
 
                   return (
                     <tr key={bd.bom.id} className="border-b">
@@ -531,8 +576,9 @@ export function OverviewTab({ bomMetrics, processes, vendors }: Props) {
                         {supplierCount}
                         {vendorNames.length > 0 && (
                           <div className="text-xs text-muted-foreground mt-1">
-                            {vendorNames.join(", ")}
-                            {matchedVendors.length > 2 && ` +${matchedVendors.length - 2} more`}
+                            {vendorNames.join(', ')}
+                            {matchedVendors.length > 2 &&
+                              ` +${matchedVendors.length - 2} more`}
                           </div>
                         )}
                       </td>

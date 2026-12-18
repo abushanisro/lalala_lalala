@@ -8,13 +8,22 @@ export async function createE2eModule(): Promise<TestingModule> {
 
 export async function createE2eApp(): Promise<INestApplication> {
   const { configureApiPrefix } = await import('../../src/common/http/api-prefix');
-  const { GlobalExceptionFilter } = await import('../../src/common/filters/global-exception.filter');
+  const { GlobalExceptionFilter } =
+    await import('../../src/common/filters/global-exception.filter');
   const { CustomValidationPipe } = await import('../../src/common/pipes/validation.pipe');
-  const { TransformInterceptor } = await import('../../src/common/interceptors/transform.interceptor');
-  const { RequestAuthInterceptor } = await import('../../src/common/interceptors/request-auth.interceptor');
+  const { TransformInterceptor } =
+    await import('../../src/common/interceptors/transform.interceptor');
+  const { RequestAuthInterceptor } =
+    await import('../../src/common/interceptors/request-auth.interceptor');
   const app = (await createE2eModule()).createNestApplication();
   configureApiPrefix(app);
-  app.useGlobalPipes(new CustomValidationPipe({ transform: true, whitelist: true, forbidNonWhitelisted: false }));
+  app.useGlobalPipes(
+    new CustomValidationPipe({
+      transform: true,
+      whitelist: true,
+      forbidNonWhitelisted: false,
+    }),
+  );
   app.useGlobalFilters(new GlobalExceptionFilter());
   app.useGlobalInterceptors(new TransformInterceptor(), new RequestAuthInterceptor());
   await app.init();

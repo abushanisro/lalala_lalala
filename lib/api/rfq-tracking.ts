@@ -89,45 +89,35 @@ export type UpdateTrackingStatusData = {
 };
 
 export async function createRfqTracking(
-  data: CreateRfqTrackingData
+  data: CreateRfqTrackingData,
 ): Promise<RfqTrackingRecord> {
-  const response = await apiClient.post<RfqTrackingRecord>(
-    '/rfq-trackings',
-    data
-  );
+  const response = await apiClient.post<RfqTrackingRecord>('/rfq-trackings', data);
   return response;
 }
 
 export async function getRfqTrackingRecords(
-  projectId?: string
+  projectId?: string,
 ): Promise<RfqTrackingRecord[]> {
-  const url = projectId 
-    ? `/rfq-trackings?projectId=${projectId}`
-    : '/rfq-trackings';
-  
+  const url = projectId ? `/rfq-trackings?projectId=${projectId}` : '/rfq-trackings';
+
   const response = await apiClient.get<RfqTrackingRecord[]>(url);
   return response || [];
 }
 
-export async function getRfqTrackingStats(
-  projectId?: string
-): Promise<RfqTrackingStats> {
-  const url = projectId 
+export async function getRfqTrackingStats(projectId?: string): Promise<RfqTrackingStats> {
+  const url = projectId
     ? `/rfq-trackings/stats?projectId=${projectId}`
     : '/rfq-trackings/stats';
-    
+
   const response = await apiClient.get<RfqTrackingStats>(url);
   return response;
 }
 
 export async function updateRfqTrackingStatus(
   trackingId: string,
-  data: UpdateTrackingStatusData
+  data: UpdateTrackingStatusData,
 ): Promise<void> {
-  await apiClient.patch(
-    `/rfq-trackings/${trackingId}/status`,
-    data
-  );
+  await apiClient.patch(`/rfq-trackings/${trackingId}/status`, data);
 }
 
 export async function deleteRfqTracking(trackingId: string): Promise<void> {

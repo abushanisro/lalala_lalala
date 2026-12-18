@@ -7,10 +7,26 @@ import { ProductionDashboard } from '@/components/features/production-planning/P
 import { ProductionLotsTable } from '@/components/features/production-planning/ProductionLotsTable';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { Plus, Factory, Calendar, TrendingUp, Clock, Package } from '@/components/ui/icons';
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from '@/components/ui/card';
+import {
+  Plus,
+  Factory,
+  Calendar,
+  TrendingUp,
+  Clock,
+  Package,
+} from '@/components/ui/icons';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { useProductionLots, useProductionDashboard } from '@/lib/api/hooks/useProductionPlanning';
+import {
+  useProductionLots,
+  useProductionDashboard,
+} from '@/lib/api/hooks/useProductionPlanning';
 
 export default function ProductionPlanningPage() {
   const [createDialogOpen, setCreateDialogOpen] = useState(false);
@@ -41,7 +57,10 @@ export default function ProductionPlanningPage() {
               Manage production lots, assign vendors, and track manufacturing progress
             </p>
           </div>
-          <Button onClick={() => setCreateDialogOpen(true)} className="flex items-center gap-2">
+          <Button
+            onClick={() => setCreateDialogOpen(true)}
+            className="flex items-center gap-2"
+          >
             <Plus className="h-4 w-4" />
             Create Production Lot
           </Button>
@@ -69,7 +88,8 @@ export default function ProductionPlanningPage() {
             <CardContent>
               <div className="text-2xl font-bold">{statusCounts.in_production}</div>
               <p className="text-xs text-muted-foreground">
-                {Math.round((statusCounts.in_production / lots.length) * 100) || 0}% of total
+                {Math.round((statusCounts.in_production / lots.length) * 100) || 0}% of
+                total
               </p>
             </CardContent>
           </Card>
@@ -81,9 +101,7 @@ export default function ProductionPlanningPage() {
             </CardHeader>
             <CardContent>
               <div className="text-2xl font-bold">{statusCounts.completed}</div>
-              <p className="text-xs text-muted-foreground">
-                +12% from last month
-              </p>
+              <p className="text-xs text-muted-foreground">+12% from last month</p>
             </CardContent>
           </Card>
 
@@ -125,10 +143,26 @@ export default function ProductionPlanningPage() {
                     <div className="flex gap-2">
                       {[
                         { value: 'all', label: 'All', count: lots.length },
-                        { value: 'planned', label: 'Planned', count: statusCounts.planned },
-                        { value: 'in_production', label: 'In Production', count: statusCounts.in_production },
-                        { value: 'completed', label: 'Completed', count: statusCounts.completed },
-                        { value: 'on_hold', label: 'On Hold', count: statusCounts.on_hold },
+                        {
+                          value: 'planned',
+                          label: 'Planned',
+                          count: statusCounts.planned,
+                        },
+                        {
+                          value: 'in_production',
+                          label: 'In Production',
+                          count: statusCounts.in_production,
+                        },
+                        {
+                          value: 'completed',
+                          label: 'Completed',
+                          count: statusCounts.completed,
+                        },
+                        {
+                          value: 'on_hold',
+                          label: 'On Hold',
+                          count: statusCounts.on_hold,
+                        },
                       ].map((status) => (
                         <Badge
                           key={status.value}
@@ -154,7 +188,9 @@ export default function ProductionPlanningPage() {
                       ].map((priority) => (
                         <Badge
                           key={priority.value}
-                          variant={priorityFilter === priority.value ? 'default' : 'outline'}
+                          variant={
+                            priorityFilter === priority.value ? 'default' : 'outline'
+                          }
                           className="cursor-pointer hover:bg-primary/80"
                           onClick={() => setPriorityFilter(priority.value)}
                         >
@@ -188,16 +224,16 @@ export default function ProductionPlanningPage() {
             <Card>
               <CardHeader>
                 <CardTitle className="text-lg">Production Calendar</CardTitle>
-                <CardDescription>
-                  View production schedules and timelines
-                </CardDescription>
+                <CardDescription>View production schedules and timelines</CardDescription>
               </CardHeader>
               <CardContent>
                 <div className="flex items-center justify-center h-96 text-muted-foreground">
                   <div className="text-center space-y-2">
                     <Calendar className="h-16 w-16 mx-auto opacity-50" />
                     <p>Production Calendar View</p>
-                    <p className="text-sm">Coming Soon - Gantt Chart and Calendar Integration</p>
+                    <p className="text-sm">
+                      Coming Soon - Gantt Chart and Calendar Integration
+                    </p>
                   </div>
                 </div>
               </CardContent>

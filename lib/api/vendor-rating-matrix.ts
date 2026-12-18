@@ -51,14 +51,16 @@ export interface VendorRatingOverallScores {
 
 export async function getVendorRatingMatrix(
   nominationId: string,
-  vendorId: string
+  vendorId: string,
 ): Promise<VendorRatingMatrix[]> {
   if (!nominationId || !vendorId) {
     throw new Error('Missing required parameters: nominationId or vendorId');
   }
 
   try {
-    const response = await apiClient.get(`/supplier-nominations/${nominationId}/vendor-ratings/${vendorId}`);
+    const response = await apiClient.get(
+      `/supplier-nominations/${nominationId}/vendor-ratings/${vendorId}`,
+    );
 
     const data = Array.isArray(response) ? response : [];
 
@@ -70,13 +72,17 @@ export async function getVendorRatingMatrix(
         sNo: item.sNo,
         category: item.category,
         assessmentAspects: item.assessmentAspects,
-        sectionWiseCapabilityPercent: item.sectionWiseCapabilityPercent !== undefined ? item.sectionWiseCapabilityPercent : 0,
-        riskMitigationPercent: item.riskMitigationPercent !== undefined ? item.riskMitigationPercent : 0,
+        sectionWiseCapabilityPercent:
+          item.sectionWiseCapabilityPercent !== undefined
+            ? item.sectionWiseCapabilityPercent
+            : 0,
+        riskMitigationPercent:
+          item.riskMitigationPercent !== undefined ? item.riskMitigationPercent : 0,
         minorNC: item.minorNc !== undefined ? item.minorNc : 0,
         majorNC: item.majorNc !== undefined ? item.majorNc : 0,
         sortOrder: item.sortOrder,
         createdAt: item.createdAt,
-        updatedAt: item.updatedAt
+        updatedAt: item.updatedAt,
       };
     });
 
@@ -86,13 +92,18 @@ export async function getVendorRatingMatrix(
     const status = err?.response?.status;
     const statusText = err?.response?.statusText;
 
-    apiLogger.logApiError('GET', `/supplier-nominations/${nominationId}/vendor-ratings/${vendorId}`, error, {
-      status,
-      statusText,
-      nominationId,
-      vendorId,
-      errorType: err?.constructor?.name || 'Unknown'
-    });
+    apiLogger.logApiError(
+      'GET',
+      `/supplier-nominations/${nominationId}/vendor-ratings/${vendorId}`,
+      error,
+      {
+        status,
+        statusText,
+        nominationId,
+        vendorId,
+        errorType: err?.constructor?.name || 'Unknown',
+      },
+    );
 
     if (status === 404) {
       return [];
@@ -104,14 +115,16 @@ export async function getVendorRatingMatrix(
 
 export async function initializeVendorRatingMatrix(
   nominationId: string,
-  vendorId: string
+  vendorId: string,
 ): Promise<VendorRatingMatrix[]> {
   if (!nominationId || !vendorId) {
     throw new Error('Missing required parameters for initialization');
   }
 
   try {
-    const response = await apiClient.post(`/supplier-nominations/${nominationId}/vendor-ratings/${vendorId}`);
+    const response = await apiClient.post(
+      `/supplier-nominations/${nominationId}/vendor-ratings/${vendorId}`,
+    );
 
     const dataArray = Array.isArray(response) ? response : [];
 
@@ -123,13 +136,17 @@ export async function initializeVendorRatingMatrix(
         sNo: item.sNo,
         category: item.category,
         assessmentAspects: item.assessmentAspects,
-        sectionWiseCapabilityPercent: item.sectionWiseCapabilityPercent !== undefined ? item.sectionWiseCapabilityPercent : 0,
-        riskMitigationPercent: item.riskMitigationPercent !== undefined ? item.riskMitigationPercent : 0,
+        sectionWiseCapabilityPercent:
+          item.sectionWiseCapabilityPercent !== undefined
+            ? item.sectionWiseCapabilityPercent
+            : 0,
+        riskMitigationPercent:
+          item.riskMitigationPercent !== undefined ? item.riskMitigationPercent : 0,
         minorNC: item.minorNc !== undefined ? item.minorNc : 0,
         majorNC: item.majorNc !== undefined ? item.majorNc : 0,
         sortOrder: item.sortOrder,
         createdAt: item.createdAt,
-        updatedAt: item.updatedAt
+        updatedAt: item.updatedAt,
       }));
 
       return transformed;
@@ -141,11 +158,16 @@ export async function initializeVendorRatingMatrix(
     const err = error as any;
     const status = err?.response?.status;
 
-    apiLogger.logApiError('POST', `/supplier-nominations/${nominationId}/vendor-ratings/${vendorId}`, error, {
-      status,
-      nominationId,
-      vendorId
-    });
+    apiLogger.logApiError(
+      'POST',
+      `/supplier-nominations/${nominationId}/vendor-ratings/${vendorId}`,
+      error,
+      {
+        status,
+        nominationId,
+        vendorId,
+      },
+    );
 
     throw error;
   }
@@ -157,53 +179,62 @@ class VendorRatingDataTransformer {
 
     for (const update of updates) {
       if (!update.id) {
-
         continue;
       }
 
       const transformed: any = { id: update.id };
       let hasChanges = false;
 
-      if (update.sectionWiseCapabilityPercent !== undefined &&
+      if (
+        update.sectionWiseCapabilityPercent !== undefined &&
         update.sectionWiseCapabilityPercent !== null &&
-        !isNaN(Number(update.sectionWiseCapabilityPercent))) {
+        !isNaN(Number(update.sectionWiseCapabilityPercent))
+      ) {
         const value = Number(update.sectionWiseCapabilityPercent);
         transformed.sectionWiseCapabilityPercent = value;
         transformed.section_wise_capability_percent = value;
         hasChanges = true;
       }
 
-      if (update.riskMitigationPercent !== undefined &&
+      if (
+        update.riskMitigationPercent !== undefined &&
         update.riskMitigationPercent !== null &&
-        !isNaN(Number(update.riskMitigationPercent))) {
+        !isNaN(Number(update.riskMitigationPercent))
+      ) {
         const value = Number(update.riskMitigationPercent);
         transformed.riskMitigationPercent = value;
         transformed.risk_mitigation_percent = value;
         hasChanges = true;
       }
 
-      if (update.minorNC !== undefined &&
+      if (
+        update.minorNC !== undefined &&
         update.minorNC !== null &&
-        Number.isInteger(Number(update.minorNC))) {
+        Number.isInteger(Number(update.minorNC))
+      ) {
         const value = Number(update.minorNC);
         transformed.minorNC = value;
         transformed.minor_nc = value;
         hasChanges = true;
       }
 
-      if (update.majorNC !== undefined &&
+      if (
+        update.majorNC !== undefined &&
         update.majorNC !== null &&
-        Number.isInteger(Number(update.majorNC))) {
+        Number.isInteger(Number(update.majorNC))
+      ) {
         const value = Number(update.majorNC);
         transformed.majorNC = value;
         transformed.major_nc = value;
         hasChanges = true;
       }
 
-      if (update.assessmentAspects !== undefined &&
+      if (
+        update.assessmentAspects !== undefined &&
         update.assessmentAspects !== null &&
         typeof update.assessmentAspects === 'string' &&
-        update.assessmentAspects.trim().length > 0) {
+        update.assessmentAspects.trim().length > 0
+      ) {
         transformed.assessmentAspects = update.assessmentAspects.trim();
         hasChanges = true;
       }
@@ -234,7 +265,7 @@ class VendorRatingDataTransformer {
         { name: 'sectionWiseCapabilityPercent', min: 0, max: 100 },
         { name: 'riskMitigationPercent', min: 0, max: 100 },
         { name: 'minorNC', min: 0, max: 999 },
-        { name: 'majorNC', min: 0, max: 999 }
+        { name: 'majorNC', min: 0, max: 999 },
       ];
 
       numericFields.forEach(({ name, min, max }) => {
@@ -242,7 +273,9 @@ class VendorRatingDataTransformer {
         if (value !== undefined) {
           const numValue = Number(value);
           if (isNaN(numValue) || numValue < min || numValue > max) {
-            throw new Error(`Update at index ${index} has invalid ${name}: must be a number between ${min} and ${max}, received ${value}`);
+            throw new Error(
+              `Update at index ${index} has invalid ${name}: must be a number between ${min} and ${max}, received ${value}`,
+            );
           }
         }
       });
@@ -253,7 +286,7 @@ class VendorRatingDataTransformer {
 export async function batchUpdateVendorRatingMatrix(
   nominationId: string,
   vendorId: string,
-  updates: UpdateVendorRatingData[]
+  updates: UpdateVendorRatingData[],
 ): Promise<VendorRatingMatrix[]> {
   let payload: BatchVendorRatingUpdateDto | undefined;
 
@@ -267,7 +300,7 @@ export async function batchUpdateVendorRatingMatrix(
     }
 
     if (!nominationId || !vendorId) {
-      throw new Error("Missing required IDs for rating matrix update");
+      throw new Error('Missing required IDs for rating matrix update');
     }
 
     let existingData: VendorRatingMatrix[];
@@ -285,20 +318,16 @@ export async function batchUpdateVendorRatingMatrix(
 
     if (!existingData || existingData.length === 0) {
       try {
-
         existingData = await initializeVendorRatingMatrix(nominationId, vendorId);
 
         if (!existingData || existingData.length === 0) {
-
-          await new Promise(resolve => setTimeout(resolve, 500));
+          await new Promise((resolve) => setTimeout(resolve, 500));
           try {
             existingData = await getVendorRatingMatrix(nominationId, vendorId);
           } catch (refetchError) {
-
             existingData = [];
           }
         }
-
       } catch (initError) {
         console.error('Failed to auto-initialize rating matrix:', initError);
 
@@ -309,7 +338,6 @@ export async function batchUpdateVendorRatingMatrix(
     payload = VendorRatingDataTransformer.transformToDto(updates);
 
     if (!payload.updates || payload.updates.length === 0) {
-
       return await getVendorRatingMatrix(nominationId, vendorId);
     }
 
@@ -317,11 +345,15 @@ export async function batchUpdateVendorRatingMatrix(
 
     const response = await apiClient.put(
       `/supplier-nominations/${nominationId}/vendor-ratings/${vendorId}`,
-      payload
+      payload,
     );
 
-    apiLogger.logApiResponse('PUT', `/supplier-nominations/${nominationId}/vendor-ratings/${vendorId}`,
-      response, { updateCount: payload.updates.length });
+    apiLogger.logApiResponse(
+      'PUT',
+      `/supplier-nominations/${nominationId}/vendor-ratings/${vendorId}`,
+      response,
+      { updateCount: payload.updates.length },
+    );
 
     const responseData = Array.isArray(response) ? response : [];
 
@@ -333,30 +365,33 @@ export async function batchUpdateVendorRatingMatrix(
         sNo: item.sNo,
         category: item.category,
         assessmentAspects: item.assessmentAspects,
-        sectionWiseCapabilityPercent: item.sectionWiseCapabilityPercent !== undefined ? item.sectionWiseCapabilityPercent : 0,
-        riskMitigationPercent: item.riskMitigationPercent !== undefined ? item.riskMitigationPercent : 0,
+        sectionWiseCapabilityPercent:
+          item.sectionWiseCapabilityPercent !== undefined
+            ? item.sectionWiseCapabilityPercent
+            : 0,
+        riskMitigationPercent:
+          item.riskMitigationPercent !== undefined ? item.riskMitigationPercent : 0,
         minorNC: item.minorNc !== undefined ? item.minorNc : 0,
         majorNC: item.majorNc !== undefined ? item.majorNc : 0,
         sortOrder: item.sortOrder,
         createdAt: item.createdAt,
-        updatedAt: item.updatedAt
+        updatedAt: item.updatedAt,
       }));
 
       apiLogger.info('Batch update completed successfully', {
         updateCount: payload.updates.length,
-        returnedRecords: transformedData.length
+        returnedRecords: transformedData.length,
       });
 
       return transformedData;
     }
 
     return getVendorRatingMatrix(nominationId, vendorId);
-
   } catch (error) {
     const err = error as any;
     const status = err?.response?.status;
     const statusText = err?.response?.statusText;
-    const message = err?.response?.data?.message || err?.message || "Unknown error";
+    const message = err?.response?.data?.message || err?.message || 'Unknown error';
     const responseData = err?.response?.data;
 
     console.error('Batch update failed:', {
@@ -368,18 +403,23 @@ export async function batchUpdateVendorRatingMatrix(
       nominationId,
       vendorId,
       updateCount: updates.length,
-      payloadUpdates: payload?.updates?.length || 0
+      payloadUpdates: payload?.updates?.length || 0,
     });
 
-    apiLogger.logApiError('PUT', `/supplier-nominations/${nominationId}/vendor-ratings/${vendorId}`, error, {
-      status,
-      statusText,
-      errorMessage: message,
-      responseData,
-      updateCount: updates.length,
-      nominationId,
-      vendorId
-    });
+    apiLogger.logApiError(
+      'PUT',
+      `/supplier-nominations/${nominationId}/vendor-ratings/${vendorId}`,
+      error,
+      {
+        status,
+        statusText,
+        errorMessage: message,
+        responseData,
+        updateCount: updates.length,
+        nominationId,
+        vendorId,
+      },
+    );
 
     throw error;
   }
@@ -387,7 +427,7 @@ export async function batchUpdateVendorRatingMatrix(
 
 export async function getVendorRatingOverallScores(
   nominationId: string,
-  vendorId: string
+  vendorId: string,
 ): Promise<VendorRatingOverallScores> {
   if (!nominationId || !vendorId) {
     return {
@@ -395,12 +435,14 @@ export async function getVendorRatingOverallScores(
       riskMitigation: 0,
       totalMinorNC: 0,
       totalMajorNC: 0,
-      totalRecords: 0
+      totalRecords: 0,
     };
   }
 
   try {
-    const response = await apiClient.get(`/supplier-nominations/${nominationId}/vendor-overall-scores/${vendorId}`);
+    const response = await apiClient.get(
+      `/supplier-nominations/${nominationId}/vendor-overall-scores/${vendorId}`,
+    );
 
     const data = response;
     if (data) {
@@ -410,7 +452,7 @@ export async function getVendorRatingOverallScores(
         riskMitigation: d.riskMitigation || 0,
         totalMinorNC: d.totalMinorNC || 0,
         totalMajorNC: d.totalMajorNC || 0,
-        totalRecords: d.totalRecords || 0
+        totalRecords: d.totalRecords || 0,
       };
     }
 
@@ -419,24 +461,29 @@ export async function getVendorRatingOverallScores(
       riskMitigation: 0,
       totalMinorNC: 0,
       totalMajorNC: 0,
-      totalRecords: 0
+      totalRecords: 0,
     };
   } catch (error) {
     const err = error as any;
     const status = err?.response?.status;
 
-    apiLogger.logApiError('GET', `/supplier-nominations/${nominationId}/vendor-overall-scores/${vendorId}`, error, {
-      status,
-      nominationId,
-      vendorId
-    });
+    apiLogger.logApiError(
+      'GET',
+      `/supplier-nominations/${nominationId}/vendor-overall-scores/${vendorId}`,
+      error,
+      {
+        status,
+        nominationId,
+        vendorId,
+      },
+    );
 
     return {
       sectionWiseCapability: 0,
       riskMitigation: 0,
       totalMinorNC: 0,
       totalMajorNC: 0,
-      totalRecords: 0
+      totalRecords: 0,
     };
   }
 }

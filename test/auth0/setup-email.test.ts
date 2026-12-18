@@ -7,21 +7,34 @@ import { describe, expect, it } from 'vitest';
 
 let lastStderr = '';
 function run(env: Record<string, string> = {}) {
-  const log = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'auth0-email-')), 'writes.log');
+  const log = path.join(
+    fs.mkdtempSync(path.join(os.tmpdir(), 'auth0-email-')),
+    'writes.log',
+  );
   fs.writeFileSync(log, '');
   const bin = path.dirname(path.resolve('test/auth0/fixtures/auth0'));
   const result = spawnSync('infra/auth0/setup-email.sh', {
     input: 'abcd efgh ijkl mnop\n',
-    env: { ...process.env, ...env, PATH: `${bin}:${process.env.PATH ?? ''}`, FAKE_LOG: log },
+    env: {
+      ...process.env,
+      ...env,
+      PATH: `${bin}:${process.env.PATH ?? ''}`,
+      FAKE_LOG: log,
+    },
     stdio: ['pipe', 'ignore', 'pipe'],
     encoding: 'utf8',
   });
   if (result.status !== 0) throw new Error(`setup-email.sh failed: ${result.stderr}`);
   lastStderr = result.stderr;
-  return fs.readFileSync(log, 'utf8').trim().split('\n').filter(Boolean).map((line) => {
-    const [method, url, ...body] = line.split(' ');
-    return { method, url, body: JSON.parse(body.join(' ')) as Record<string, unknown> };
-  });
+  return fs
+    .readFileSync(log, 'utf8')
+    .trim()
+    .split('\n')
+    .filter(Boolean)
+    .map((line) => {
+      const [method, url, ...body] = line.split(' ');
+      return { method, url, body: JSON.parse(body.join(' ')) as Record<string, unknown> };
+    });
 }
 
 describe('infra/auth0/setup-email.sh', () => {
@@ -32,13 +45,25 @@ describe('infra/auth0/setup-email.sh', () => {
       name: 'smtp',
       enabled: true,
       default_from_address: 'contact@emithran.com',
-      credentials: { smtp_host: 'smtp.gmail.com', smtp_port: 587, smtp_user: 'contact@emithran.com', smtp_pass: 'abcdefghijklmnop' },
+      credentials: {
+        smtp_host: 'smtp.gmail.com',
+        smtp_port: 587,
+        smtp_user: 'contact@emithran.com',
+        smtp_pass: 'abcdefghijklmnop',
+      },
     });
   });
 
   it('uses the EMITHRAN password-reset email, with the reset link and a 1-hour lifetime', () => {
     const t = writes.find((w) => w.url === 'email-templates')?.body;
-    expect(t).toMatchObject({ template: 'reset_email', enabled: true, syntax: 'liquid', from: 'EMITHRAN <contact@emithran.com>', subject: 'Reset your EMITHRAN password', urlLifetimeInSeconds: 3600 });
+    expect(t).toMatchObject({
+      template: 'reset_email',
+      enabled: true,
+      syntax: 'liquid',
+      from: 'EMITHRAN <contact@emithran.com>',
+      subject: 'Reset your EMITHRAN password',
+      urlLifetimeInSeconds: 3600,
+    });
     expect(t?.body).toContain('href="{{ url }}"');
     expect(t?.body).toContain('EMITHRAN');
     expect(t?.body).toContain('src="https://app.emithran.com/email-logo.png"');
@@ -47,7 +72,9 @@ describe('infra/auth0/setup-email.sh', () => {
   });
 
   it('puts the custom domain (auth.emithran.com) into email links', () => {
-    expect(writes.find((w) => w.url === 'tenants/settings')?.body).toEqual({ flags: { enable_custom_domain_in_emails: true } });
+    expect(writes.find((w) => w.url === 'tenants/settings')?.body).toEqual({
+      flags: { enable_custom_domain_in_emails: true },
+    });
   });
 
   it('changes nothing in a dry run', () => {
@@ -56,7 +83,11 @@ describe('infra/auth0/setup-email.sh', () => {
 
   it('creates the provider and the template when Auth0 has neither, without errors', () => {
     const fresh = run({ FAKE_NOT_FOUND: '1' });
-    expect(fresh.map((w) => [w.method, w.url].join(" "))).toEqual(['post emails/provider', 'post email-templates', 'patch tenants/settings']);
+    expect(fresh.map((w) => [w.method, w.url].join(' '))).toEqual([
+      'post emails/provider',
+      'post email-templates',
+      'patch tenants/settings',
+    ]);
     expect(lastStderr).not.toMatch(/Traceback|Error/);
   });
 });

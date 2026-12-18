@@ -33,7 +33,10 @@ export function isServerBusy(error: unknown): boolean {
   return status === 429 || status === 503;
 }
 
-export async function startWhenFree<T>(start: () => Promise<T>, sleep: (ms: number) => Promise<void>): Promise<T> {
+export async function startWhenFree<T>(
+  start: () => Promise<T>,
+  sleep: (ms: number) => Promise<void>,
+): Promise<T> {
   for (let attempt = 0; ; attempt += 1) {
     try {
       return await start();

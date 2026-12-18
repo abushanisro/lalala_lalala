@@ -7,9 +7,20 @@ export interface IntakeBrief {
   location: string | null;
   process: StatedProcess | null;
 }
-export const STATED_PROCESSES = ['machining', 'sheet_metal', 'casting', 'forging', 'plastic_molding'] as const;
+export const STATED_PROCESSES = [
+  'machining',
+  'sheet_metal',
+  'casting',
+  'forging',
+  'plastic_molding',
+] as const;
 export type StatedProcess = (typeof STATED_PROCESSES)[number];
-export const NO_BRIEF: IntakeBrief = { annualVolume: null, productionLifeYears: null, location: null, process: null };
+export const NO_BRIEF: IntakeBrief = {
+  annualVolume: null,
+  productionLifeYears: null,
+  location: null,
+  process: null,
+};
 
 export const INTAKE_BRIEF_SYSTEM = `You read what a person wrote when they asked a manufacturing cost estimator to cost a part, and report the facts a cost needs that their words state.
 
@@ -23,39 +34,68 @@ Rules
 
 const number = { anyOf: [{ type: 'number' }, { type: 'null' }] };
 export const INTAKE_BRIEF_SCHEMA = {
-  type: 'object', additionalProperties: false, required: ['annualVolume', 'productionLifeYears', 'location', 'process'],
+  type: 'object',
+  additionalProperties: false,
+  required: ['annualVolume', 'productionLifeYears', 'location', 'process'],
   properties: {
-    annualVolume: number, productionLifeYears: number,
+    annualVolume: number,
+    productionLifeYears: number,
     location: { anyOf: [{ type: 'string' }, { type: 'null' }] },
-    process: { anyOf: [{ type: 'string', enum: [...STATED_PROCESSES] }, { type: 'null' }] },
+    process: {
+      anyOf: [{ type: 'string', enum: [...STATED_PROCESSES] }, { type: 'null' }],
+    },
   },
 };
 
 export class IntakeBriefError extends Error {}
-export interface BriefRequest { said: string; places: string[] }
+export interface BriefRequest {
+  said: string;
+  places: string[];
+}
 
 export function briefRequestFrom(raw: unknown): BriefRequest {
-  const given = typeof raw === 'object' && raw !== null ? raw as Record<string, unknown> : {};
-  const said = typeof given.said === 'string' ? given.said.replace(/\s+/g, ' ').trim().slice(0, MAX_SAID) : '';
+  const given =
+    typeof raw === 'object' && raw !== null ? (raw as Record<string, unknown>) : {};
+  const said =
+    typeof given.said === 'string'
+      ? given.said.replace(/\s+/g, ' ').trim().slice(0, MAX_SAID)
+      : '';
   if (said === '') throw new IntakeBriefError('Give what the person wrote.');
   const listed: unknown[] = Array.isArray(given.places) ? given.places : [];
-  const places = [...new Set(listed.flatMap(place => (typeof place === 'string' && place.trim() !== '' ? [place.trim().slice(0, 80)] : [])))].slice(0, MAX_PLACES);
+  const places = [
+    ...new Set(
+      listed.flatMap((place) =>
+        typeof place === 'string' && place.trim() !== ''
+          ? [place.trim().slice(0, 80)]
+          : [],
+      ),
+    ),
+  ].slice(0, MAX_PLACES);
   return { said, places };
 }
 
 export const briefPrompt = (request: BriefRequest): string =>
   `The person wrote: "${request.said}"\n\nPlaces a part can be made in\n${request.places.length > 0 ? request.places.join('\n') : '(none listed)'}`;
 
-const within = (value: unknown, min: number, max: number): number | null => (typeof value === 'number' && Number.isFinite(value) && value >= min && value <= max ? value : null);
+const within = (value: unknown, min: number, max: number): number | null =>
+  typeof value === 'number' && Number.isFinite(value) && value >= min && value <= max
+    ? value
+    : null;
 
 export function briefFrom(raw: unknown, request: BriefRequest): IntakeBrief {
-  const given = typeof raw === 'object' && raw !== null ? raw as Record<string, unknown> : {};
+  const given =
+    typeof raw === 'object' && raw !== null ? (raw as Record<string, unknown>) : {};
   const volume = within(given.annualVolume, 1, 1e9);
-  const place = typeof given.location === 'string' ? request.places.find(p => p.toLowerCase() === (given.location as string).trim().toLowerCase()) : undefined;
+  const place =
+    typeof given.location === 'string'
+      ? request.places.find(
+          (p) => p.toLowerCase() === (given.location as string).trim().toLowerCase(),
+        )
+      : undefined;
   return {
     annualVolume: volume === null ? null : Math.round(volume),
     productionLifeYears: within(given.productionLifeYears, 0.1, 100),
     location: place ?? null,
-    process: STATED_PROCESSES.find(process => process === given.process) ?? null,
+    process: STATED_PROCESSES.find((process) => process === given.process) ?? null,
   };
 }

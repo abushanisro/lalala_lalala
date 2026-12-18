@@ -12,12 +12,7 @@ export const COSTING_INPUT_DEFAULTS = {
 } as const;
 
 type CostingInputSource =
-  | 'request'
-  | 'scenario_override'
-  | 'item_column'
-  | 'derived'
-  | 'default'
-  | 'absent';
+  'request' | 'scenario_override' | 'item_column' | 'derived' | 'default' | 'absent';
 
 interface CostingInputProvenance {
   batchSize: CostingInputSource;
@@ -46,7 +41,9 @@ interface ResolveCostingInputsArgs {
 }
 
 function positiveInt(value: number | null | undefined): number | null {
-  return typeof value === 'number' && Number.isFinite(value) && value >= 1 ? Math.floor(value) : null;
+  return typeof value === 'number' && Number.isFinite(value) && value >= 1
+    ? Math.floor(value)
+    : null;
 }
 
 function positiveNumber(value: number | null | undefined): number | null {
@@ -62,31 +59,46 @@ export function resolveCostingInputs(args: ResolveCostingInputsArgs): CostingInp
 
   const columnAnnualVolume = positiveInt(item?.annualVolume);
   const annualVolume = columnAnnualVolume;
-  const annualVolumeSource: CostingInputSource = columnAnnualVolume !== null ? 'item_column' : 'absent';
+  const annualVolumeSource: CostingInputSource =
+    columnAnnualVolume !== null ? 'item_column' : 'absent';
 
   const requestedBatch = positiveInt(requested?.batchSize);
   const overrideBatch = resolveScenarioBatchSize(scenarioOverrides);
-  const derivedBatch = annualVolume !== null
-    ? Math.max(1, Math.ceil(annualVolume / BATCHES_PER_YEAR))
-    : null;
-  const batchSize = requestedBatch ?? overrideBatch ?? derivedBatch ?? COSTING_INPUT_DEFAULTS.batchSize;
+  const derivedBatch =
+    annualVolume !== null
+      ? Math.max(1, Math.ceil(annualVolume / BATCHES_PER_YEAR))
+      : null;
+  const batchSize =
+    requestedBatch ?? overrideBatch ?? derivedBatch ?? COSTING_INPUT_DEFAULTS.batchSize;
   const batchSource: CostingInputSource =
-    requestedBatch !== null ? 'request'
-      : overrideBatch !== null ? 'scenario_override'
-        : derivedBatch !== null ? 'derived'
+    requestedBatch !== null
+      ? 'request'
+      : overrideBatch !== null
+        ? 'scenario_override'
+        : derivedBatch !== null
+          ? 'derived'
           : 'default';
 
   const requestedLocation = nonEmptyString(requested?.location);
   const overrideLocation = resolveScenarioLocation(scenarioOverrides);
   const location = requestedLocation ?? overrideLocation;
   const locationSource: CostingInputSource =
-    requestedLocation !== null ? 'request' : overrideLocation !== null ? 'scenario_override' : 'absent';
+    requestedLocation !== null
+      ? 'request'
+      : overrideLocation !== null
+        ? 'scenario_override'
+        : 'absent';
 
   const requestedLife = positiveNumber(requested?.productionLifeYears);
   const overrideLife = resolveScenarioProductionLifeYears(scenarioOverrides);
-  const productionLifeYears = requestedLife ?? overrideLife ?? COSTING_INPUT_DEFAULTS.productionLifeYears;
+  const productionLifeYears =
+    requestedLife ?? overrideLife ?? COSTING_INPUT_DEFAULTS.productionLifeYears;
   const lifeSource: CostingInputSource =
-    requestedLife !== null ? 'request' : overrideLife !== null ? 'scenario_override' : 'default';
+    requestedLife !== null
+      ? 'request'
+      : overrideLife !== null
+        ? 'scenario_override'
+        : 'default';
 
   return {
     batchSize,
@@ -117,7 +129,8 @@ export function findStaleInputKeys(
   const stale: StaleInputKey[] = [];
 
   const persistedBatch = positiveInt(persisted.batchSize);
-  if (persistedBatch !== null && persistedBatch !== effective.batchSize) stale.push('batchSize');
+  if (persistedBatch !== null && persistedBatch !== effective.batchSize)
+    stale.push('batchSize');
 
   const persistedLocation = nonEmptyString(persisted.location);
   if (

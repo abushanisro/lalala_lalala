@@ -11,10 +11,22 @@ export interface ManualRouteOption {
   rationale: string;
   machineOverrides?: { processKey: string; mhrRecordId: string }[];
   dynamicCuttingRouteId?: string;
-  dynamicSteps?: { process: string; machineClass: string; isReal: boolean; processGroup?: string; processRoute?: string }[];
+  dynamicSteps?: {
+    process: string;
+    machineClass: string;
+    isReal: boolean;
+    processGroup?: string;
+    processRoute?: string;
+  }[];
   dynamicCuttingStep?: { process: string; machineClass: string };
   routePicks?: RoutePicks;
   directApplyRouteId?: string;
 }
 
-export interface AddProcessRequest { key: number; processRoute: string; operation: string; machineClass: string | null; category: string | null }
+export interface AddProcessRequest {
+  key: number;
+  processRoute: string;
+  operation: string;
+  machineClass: string | null;
+  category: string | null;
+}

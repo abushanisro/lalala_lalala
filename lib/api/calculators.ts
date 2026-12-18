@@ -1,8 +1,24 @@
 import { apiClient } from './client';
 
 export type CalculatorType = 'single' | 'multi_step' | 'dashboard';
-export type FieldType = 'number' | 'text' | 'select' | 'database_lookup' | 'calculated' | 'multi_select' | 'const' | 'bom' | 'table_lookup';
-export type DataSource = 'lhr' | 'mhr' | 'raw_materials' | 'processes' | 'manual' | 'sheet_metal_lookup' | 'machining_lookup';
+export type FieldType =
+  | 'number'
+  | 'text'
+  | 'select'
+  | 'database_lookup'
+  | 'calculated'
+  | 'multi_select'
+  | 'const'
+  | 'bom'
+  | 'table_lookup';
+export type DataSource =
+  | 'lhr'
+  | 'mhr'
+  | 'raw_materials'
+  | 'processes'
+  | 'manual'
+  | 'sheet_metal_lookup'
+  | 'machining_lookup';
 export type FormulaType = 'expression' | 'multi_step' | 'conditional';
 export type DisplayFormat = 'number' | 'currency' | 'percentage';
 
@@ -72,7 +88,6 @@ export type CalculatorFormula = {
   updatedAt: string;
 };
 
-
 export type CreateCalculatorData = {
   name: string;
   description?: string;
@@ -137,7 +152,6 @@ export type ExecuteCalculatorData = {
   itemId?: string;
 };
 
-
 export type CalculatorQuery = {
   search?: string;
   calcCategory?: string;
@@ -166,7 +180,6 @@ export type CalculatorListResponse = {
   hasMore?: boolean;
 };
 
-
 export type ExecutionResult = {
   success: boolean;
   results: Record<string, any>;
@@ -174,7 +187,6 @@ export type ExecutionResult = {
   error?: string;
   warnings?: string[];
 };
-
 
 export const CALCULATOR_PAGE_LIMIT = 100;
 const MAX_CALCULATOR_PAGES = 50;
@@ -191,7 +203,13 @@ export const calculatorsApi = {
       calculators.push(...next.calculators);
       more = next.hasMore !== false && next.calculators.length > 0;
     }
-    return { ...first, calculators, total: calculators.length, page: 1, limit: calculators.length };
+    return {
+      ...first,
+      calculators,
+      total: calculators.length,
+      page: 1,
+      limit: calculators.length,
+    };
   },
 
   getPage: async (query: CalculatorQuery): Promise<CalculatorListResponse> => {
@@ -199,8 +217,10 @@ export const calculatorsApi = {
     if (query?.search) params.append('search', query.search);
     if (query?.calcCategory) params.append('calcCategory', query.calcCategory);
     if (query?.calculatorType) params.append('calculatorType', query.calculatorType);
-    if (query?.isTemplate !== undefined) params.append('isTemplate', query.isTemplate.toString());
-    if (query?.isPublic !== undefined) params.append('isPublic', query.isPublic.toString());
+    if (query?.isTemplate !== undefined)
+      params.append('isTemplate', query.isTemplate.toString());
+    if (query?.isPublic !== undefined)
+      params.append('isPublic', query.isPublic.toString());
     if (query?.page) params.append('page', query.page.toString());
     if (query?.limit) params.append('limit', query.limit.toString());
     if (query?.summary) params.append('summary', 'true');
@@ -229,27 +249,55 @@ export const calculatorsApi = {
 
   createField: async (data: CreateFieldData): Promise<CalculatorField> => {
     const { calculatorId, ...fieldData } = data;
-    return apiClient.post<CalculatorField>(`/calculators/${calculatorId}/fields`, fieldData) as Promise<CalculatorField>;
+    return apiClient.post<CalculatorField>(
+      `/calculators/${calculatorId}/fields`,
+      fieldData,
+    ) as Promise<CalculatorField>;
   },
 
-  updateField: async (calculatorId: string, fieldId: string, data: UpdateFieldData): Promise<CalculatorField> => {
-    return apiClient.put<CalculatorField>(`/calculators/${calculatorId}/fields/${fieldId}`, data) as Promise<CalculatorField>;
+  updateField: async (
+    calculatorId: string,
+    fieldId: string,
+    data: UpdateFieldData,
+  ): Promise<CalculatorField> => {
+    return apiClient.put<CalculatorField>(
+      `/calculators/${calculatorId}/fields/${fieldId}`,
+      data,
+    ) as Promise<CalculatorField>;
   },
 
   deleteField: async (calculatorId: string, fieldId: string): Promise<void> => {
-    return apiClient.delete<void>(`/calculators/${calculatorId}/fields/${fieldId}`) as Promise<void>;
+    return apiClient.delete<void>(
+      `/calculators/${calculatorId}/fields/${fieldId}`,
+    ) as Promise<void>;
   },
 
   execute: async (data: ExecuteCalculatorData): Promise<ExecutionResult> => {
     const { calculatorId, ...executeData } = data;
-    return apiClient.post<ExecutionResult>(`/calculators/${calculatorId}/execute`, executeData) as Promise<ExecutionResult>;
+    return apiClient.post<ExecutionResult>(
+      `/calculators/${calculatorId}/execute`,
+      executeData,
+    ) as Promise<ExecutionResult>;
   },
 
-  sheetMetalLookup: async (tableName: string, params: Record<string, any>): Promise<{
-    value: number | null; kerf?: number; sampleQty?: number; setupTimeMin?: number; row?: any;
-    resolution?: { policy?: string; nearestRows?: { columns: Record<string, string | number> }[] };
+  sheetMetalLookup: async (
+    tableName: string,
+    params: Record<string, any>,
+  ): Promise<{
+    value: number | null;
+    kerf?: number;
+    sampleQty?: number;
+    setupTimeMin?: number;
+    row?: any;
+    resolution?: {
+      policy?: string;
+      nearestRows?: { columns: Record<string, string | number> }[];
+    };
     fromMachineSpec?: boolean;
   }> => {
-    return apiClient.post('/calculators/sheet-metal/lookups', { tableName, params }) as Promise<any>;
+    return apiClient.post('/calculators/sheet-metal/lookups', {
+      tableName,
+      params,
+    }) as Promise<any>;
   },
 };

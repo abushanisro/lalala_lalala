@@ -2,11 +2,22 @@ export type Country = 'INDIA' | 'US' | 'CHINA' | 'NORTHERN_EUROPE' | 'WESTERN_EU
 
 export type Currency = 'INR' | 'USD' | 'EUR' | 'CNY' | 'GBP';
 
-export type MaterialShape = 
-  | 'GRANULES' | 'PELLETS' | 'POWDER' | 'FLAKES' 
-  | 'SHEETS' | 'RODS' | 'TUBES' | 'PROFILES'
-  | 'INGOTS' | 'BARS' | 'PLATES' | 'COILS' 
-  | 'WIRE' | 'FOAM' | 'LIQUID';
+export type MaterialShape =
+  | 'GRANULES'
+  | 'PELLETS'
+  | 'POWDER'
+  | 'FLAKES'
+  | 'SHEETS'
+  | 'RODS'
+  | 'TUBES'
+  | 'PROFILES'
+  | 'INGOTS'
+  | 'BARS'
+  | 'PLATES'
+  | 'COILS'
+  | 'WIRE'
+  | 'FOAM'
+  | 'LIQUID';
 
 export const COUNTRY_LABELS = {
   INDIA: 'India',
@@ -53,4 +64,3 @@ export const COUNTRY_DEFAULT_CURRENCY = {
 export function getCurrencyForCountry(country: Country): Currency {
   return COUNTRY_DEFAULT_CURRENCY[country];
 }
-

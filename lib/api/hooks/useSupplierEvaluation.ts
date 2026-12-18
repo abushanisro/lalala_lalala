@@ -17,4 +17,3 @@ export function useSupplierEvaluations(query?: SupplierEvaluationQuery) {
     staleTime: 5 * 60 * 1000,
   });
 }
-

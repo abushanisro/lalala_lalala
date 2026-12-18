@@ -5,7 +5,10 @@ const fs = require('fs');
 const path = require('path');
 
 const source = path.resolve(__dirname, '../../cad-engine/contract/assembly.schema.json');
-const out = path.resolve(__dirname, '../src/modules/cad-uploads/assembly-schema.generated.ts');
+const out = path.resolve(
+  __dirname,
+  '../src/modules/cad-uploads/assembly-schema.generated.ts',
+);
 
 function render() {
   return [

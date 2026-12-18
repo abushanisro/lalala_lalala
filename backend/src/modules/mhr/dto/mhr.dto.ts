@@ -1,4 +1,12 @@
-import { IsString, IsNumber, IsOptional, IsNotEmpty, Min, Max, MaxLength } from 'class-validator';
+import {
+  IsString,
+  IsNumber,
+  IsOptional,
+  IsNotEmpty,
+  Min,
+  Max,
+  MaxLength,
+} from 'class-validator';
 import { Type } from 'class-transformer';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 
@@ -38,27 +46,27 @@ export class CreateMHRDto {
   @IsOptional()
   specification?: string;
 
-  @ApiProperty({ description: 'Number of shifts per day', default: 3.00 })
+  @ApiProperty({ description: 'Number of shifts per day', default: 3.0 })
   @IsNumber()
   @Min(0)
   shiftsPerDay: number;
 
-  @ApiProperty({ description: 'Hours per shift', default: 8.00 })
+  @ApiProperty({ description: 'Hours per shift', default: 8.0 })
   @IsNumber()
   @Min(0)
   hoursPerShift: number;
 
-  @ApiProperty({ description: 'Working days per year', default: 260.00 })
+  @ApiProperty({ description: 'Working days per year', default: 260.0 })
   @IsNumber()
   @Min(0)
   workingDaysPerYear: number;
 
-  @ApiProperty({ description: 'Planned maintenance hours per year', default: 0.00 })
+  @ApiProperty({ description: 'Planned maintenance hours per year', default: 0.0 })
   @IsNumber()
   @Min(0)
   plannedMaintenanceHoursPerYear: number;
 
-  @ApiProperty({ description: 'Capacity utilization rate (%)', default: 95.00 })
+  @ApiProperty({ description: 'Capacity utilization rate (%)', default: 95.0 })
   @IsNumber()
   @Min(0)
   @Max(100)
@@ -69,67 +77,69 @@ export class CreateMHRDto {
   @Min(0)
   landedMachineCost: number;
 
-  @ApiProperty({ description: 'Accessories cost percentage', default: 6.00 })
+  @ApiProperty({ description: 'Accessories cost percentage', default: 6.0 })
   @IsNumber()
   @Min(0)
   accessoriesCostPercentage: number;
 
-  @ApiProperty({ description: 'Installation cost percentage', default: 20.00 })
+  @ApiProperty({ description: 'Installation cost percentage', default: 20.0 })
   @IsNumber()
   @Min(0)
   installationCostPercentage: number;
 
-  @ApiProperty({ description: 'Payback period/economic life (years)', default: 10.00 })
+  @ApiProperty({ description: 'Payback period/economic life (years)', default: 10.0 })
   @IsNumber()
   @Min(0)
   paybackPeriodYears: number;
 
-  @ApiProperty({ description: 'Interest rate percentage', default: 8.00 })
+  @ApiProperty({ description: 'Interest rate percentage', default: 8.0 })
   @IsNumber()
   @Min(0)
   interestRatePercentage: number;
 
-  @ApiProperty({ description: 'Insurance rate percentage', default: 1.00 })
+  @ApiProperty({ description: 'Insurance rate percentage', default: 1.0 })
   @IsNumber()
   @Min(0)
   insuranceRatePercentage: number;
 
-  @ApiProperty({ description: 'Machine footprint (m²)', default: 0.00 })
+  @ApiProperty({ description: 'Machine footprint (m²)', default: 0.0 })
   @IsNumber()
   @Min(0)
   machineFootprintSqm: number;
 
-  @ApiProperty({ description: 'Rent per m² per month (INR)', default: 0.00 })
+  @ApiProperty({ description: 'Rent per m² per month (INR)', default: 0.0 })
   @IsNumber()
   @Min(0)
   rentPerSqmPerMonth: number;
 
-  @ApiProperty({ description: 'Maintenance cost percentage', default: 6.00 })
+  @ApiProperty({ description: 'Maintenance cost percentage', default: 6.0 })
   @IsNumber()
   @Min(0)
   maintenanceCostPercentage: number;
 
-  @ApiProperty({ description: 'Power consumption (KWH per hour)', default: 0.00 })
+  @ApiProperty({ description: 'Power consumption (KWH per hour)', default: 0.0 })
   @IsNumber()
   @Min(0)
   powerKwhPerHour: number;
 
-  @ApiProperty({ description: 'Electricity cost per KWH (INR)', default: 0.00 })
+  @ApiProperty({ description: 'Electricity cost per KWH (INR)', default: 0.0 })
   @IsNumber()
   @Min(0)
   electricityCostPerKwh: number;
 
-  @ApiProperty({ description: 'Admin overhead percentage', default: 0.00 })
+  @ApiProperty({ description: 'Admin overhead percentage', default: 0.0 })
   @IsNumber()
   @Min(0)
   adminOverheadPercentage: number;
 
-  @ApiProperty({ description: 'Profit margin percentage', default: 0.00 })
+  @ApiProperty({ description: 'Profit margin percentage', default: 0.0 })
   @IsNumber()
   @Min(0)
   profitMarginPercentage: number;
 
-  @ApiPropertyOptional({ description: 'Flag indicating if this is a manual entry (skips calculation)' })
+  @ApiPropertyOptional({
+    description: 'Flag indicating if this is a manual entry (skips calculation)',
+  })
   @IsOptional()
   isManualEntry?: boolean;
 
@@ -145,7 +155,14 @@ export class CreateMHRDto {
   @ApiPropertyOptional() @IsString() @IsOptional() processCategory?: string;
   @ApiPropertyOptional() @IsString() @IsOptional() machineClass?: string;
   @ApiPropertyOptional() @IsString() @IsOptional() automationLevel?: string;
-  @ApiPropertyOptional({ description: 'Operators the machine is manned with; fractional (0.5 = one operator for two machines).' }) @IsNumber() @Min(0.01) @IsOptional() operators?: number;
+  @ApiPropertyOptional({
+    description:
+      'Operators the machine is manned with; fractional (0.5 = one operator for two machines).',
+  })
+  @IsNumber()
+  @Min(0.01)
+  @IsOptional()
+  operators?: number;
   @ApiPropertyOptional() @IsString() @IsOptional() wageGrade?: string;
   @ApiPropertyOptional() @IsNumber() @Min(0) @IsOptional() machinePriceUsd?: number;
   @ApiPropertyOptional() @IsString() @IsOptional() manufacturerCountry?: string;
@@ -320,7 +337,9 @@ export class UpdateMHRDto {
   @IsOptional()
   profitMarginPercentage?: number;
 
-  @ApiPropertyOptional({ description: 'Flag indicating if this is a manual entry (skips calculation)' })
+  @ApiPropertyOptional({
+    description: 'Flag indicating if this is a manual entry (skips calculation)',
+  })
   @IsOptional()
   isManualEntry?: boolean;
 
@@ -336,7 +355,14 @@ export class UpdateMHRDto {
   @ApiPropertyOptional() @IsString() @IsOptional() processCategory?: string;
   @ApiPropertyOptional() @IsString() @IsOptional() machineClass?: string;
   @ApiPropertyOptional() @IsString() @IsOptional() automationLevel?: string;
-  @ApiPropertyOptional({ description: 'Operators the machine is manned with; fractional (0.5 = one operator for two machines).' }) @IsNumber() @Min(0.01) @IsOptional() operators?: number;
+  @ApiPropertyOptional({
+    description:
+      'Operators the machine is manned with; fractional (0.5 = one operator for two machines).',
+  })
+  @IsNumber()
+  @Min(0.01)
+  @IsOptional()
+  operators?: number;
   @ApiPropertyOptional() @IsString() @IsOptional() wageGrade?: string;
   @ApiPropertyOptional() @IsNumber() @Min(0) @IsOptional() machinePriceUsd?: number;
   @ApiPropertyOptional() @IsString() @IsOptional() manufacturerCountry?: string;
@@ -389,7 +415,9 @@ export class QueryMHRDto {
   @IsOptional()
   processGroup?: string;
 
-  @ApiPropertyOptional({ description: 'Filter by machine class (e.g. fiber_laser, press_brake)' })
+  @ApiPropertyOptional({
+    description: 'Filter by machine class (e.g. fiber_laser, press_brake)',
+  })
   @IsString()
   @IsOptional()
   machineClass?: string;

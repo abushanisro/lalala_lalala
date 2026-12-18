@@ -1,6 +1,11 @@
-import { isCacheable, ReferenceMemo, TtlMemo } from '../../../common/cache/reference-memo';
+import {
+  isCacheable,
+  ReferenceMemo,
+  TtlMemo,
+} from '../../../common/cache/reference-memo';
 
-const make = (now: { t: number }, ttlMs = 1000, maxEntries = 3) => new TtlMemo({ ttlMs, maxEntries, now: () => now.t });
+const make = (now: { t: number }, ttlMs = 1000, maxEntries = 3) =>
+  new TtlMemo({ ttlMs, maxEntries, now: () => now.t });
 
 describe('isCacheable', () => {
   it('keeps found data and refuses misses, empties and nothing', () => {
@@ -40,10 +45,13 @@ describe('TtlMemo', () => {
   it('never remembers a miss, an empty answer or a failure', async () => {
     const memo = make({ t: 0 });
     const miss = jest.fn(async () => ({ dataFound: false }));
-    await memo.get('m', miss); await memo.get('m', miss);
+    await memo.get('m', miss);
+    await memo.get('m', miss);
     expect(miss).toHaveBeenCalledTimes(2);
 
-    const boom = jest.fn(async () => { throw new Error('db down'); });
+    const boom = jest.fn(async () => {
+      throw new Error('db down');
+    });
     await expect(memo.get('e', boom)).rejects.toThrow('db down');
     await expect(memo.get('e', boom)).rejects.toThrow('db down');
     expect(boom).toHaveBeenCalledTimes(2);
@@ -72,7 +80,9 @@ describe('TtlMemo', () => {
   it('is bounded: the oldest entry goes when it is full', async () => {
     const memo = make({ t: 0 }, 1000, 2);
     const mk = (v: number) => async () => ({ v, dataFound: true });
-    await memo.get('a', mk(1)); await memo.get('b', mk(2)); await memo.get('c', mk(3));
+    await memo.get('a', mk(1));
+    await memo.get('b', mk(2));
+    await memo.get('c', mk(3));
     expect(memo.size).toBe(2);
     const reload = jest.fn(mk(1));
     await memo.get('a', reload);
@@ -85,7 +95,11 @@ describe('ReferenceMemo key separation', () => {
     loads: string[] = [];
 
     @ReferenceMemo()
-    load(grade: string, thicknessMm: number, machine: string | null): Promise<{ v: string; dataFound: boolean }> {
+    load(
+      grade: string,
+      thicknessMm: number,
+      machine: string | null,
+    ): Promise<{ v: string; dataFound: boolean }> {
       this.loads.push(`${grade}|${thicknessMm}|${machine}`);
       return Promise.resolve({ v: `${grade}${thicknessMm}${machine}`, dataFound: true });
     }
@@ -99,7 +113,13 @@ describe('ReferenceMemo key separation', () => {
     await lookup.load('SS', 1.6, 'M1');
     await lookup.load('AL', 1.6, 'M2');
     await lookup.load('AL', 1.6, null);
-    expect(lookup.loads).toEqual(['AL|1.6|M1', 'AL|2|M1', 'SS|1.6|M1', 'AL|1.6|M2', 'AL|1.6|null']);
+    expect(lookup.loads).toEqual([
+      'AL|1.6|M1',
+      'AL|2|M1',
+      'SS|1.6|M1',
+      'AL|1.6|M2',
+      'AL|1.6|null',
+    ]);
   });
 
   it('keeps each instance separate', async () => {

@@ -92,26 +92,26 @@ export class ChildPartCostCalculationEngine {
       normalized.makeBuy,
       normalized.freight,
       normalized.duty,
-      normalized.overhead
+      normalized.overhead,
     );
 
     const qualityCalc = this.calculateQualityAdjustments(
       logisticsCalc.costBeforeQuality,
       normalized.scrap,
-      normalized.defectRate
+      normalized.defectRate,
     );
 
     const quantityCalc = this.calculateQuantityEconomics(
       qualityCalc.totalCostPerPart,
       normalized.quantity,
-      normalized.moq
+      normalized.moq,
     );
 
     const percentages = this.calculateCostBreakdownPercentages(
       logisticsCalc,
       qualityCalc,
       baseCalc,
-      normalized.makeBuy
+      normalized.makeBuy,
     );
 
     return this.buildResult(
@@ -120,13 +120,18 @@ export class ChildPartCostCalculationEngine {
       logisticsCalc,
       qualityCalc,
       quantityCalc,
-      percentages
+      percentages,
     );
   }
 
   private validateInput(input: ChildPartCostInput): void {
-    if (input.makeBuy !== MAKE_BUY_OPTIONS.BUY && input.makeBuy !== MAKE_BUY_OPTIONS.MAKE) {
-      throw new Error(`makeBuy must be either '${MAKE_BUY_OPTIONS.BUY}' or '${MAKE_BUY_OPTIONS.MAKE}'`);
+    if (
+      input.makeBuy !== MAKE_BUY_OPTIONS.BUY &&
+      input.makeBuy !== MAKE_BUY_OPTIONS.MAKE
+    ) {
+      throw new Error(
+        `makeBuy must be either '${MAKE_BUY_OPTIONS.BUY}' or '${MAKE_BUY_OPTIONS.MAKE}'`,
+      );
     }
 
     if (input.makeBuy === MAKE_BUY_OPTIONS.BUY) {
@@ -150,37 +155,55 @@ export class ChildPartCostCalculationEngine {
     }
 
     if (input.freight !== undefined) {
-      if (input.freight < this.validation.FREIGHT.MIN || input.freight > this.validation.FREIGHT.MAX) {
+      if (
+        input.freight < this.validation.FREIGHT.MIN ||
+        input.freight > this.validation.FREIGHT.MAX
+      ) {
         throw new Error(this.validation.FREIGHT.DESCRIPTION);
       }
     }
 
     if (input.duty !== undefined) {
-      if (input.duty < this.validation.DUTY.MIN || input.duty > this.validation.DUTY.MAX) {
+      if (
+        input.duty < this.validation.DUTY.MIN ||
+        input.duty > this.validation.DUTY.MAX
+      ) {
         throw new Error(this.validation.DUTY.DESCRIPTION);
       }
     }
 
     if (input.overhead !== undefined) {
-      if (input.overhead < this.validation.OVERHEAD.MIN || input.overhead > this.validation.OVERHEAD.MAX) {
+      if (
+        input.overhead < this.validation.OVERHEAD.MIN ||
+        input.overhead > this.validation.OVERHEAD.MAX
+      ) {
         throw new Error(this.validation.OVERHEAD.DESCRIPTION);
       }
     }
 
     if (input.scrap !== undefined) {
-      if (input.scrap < this.validation.SCRAP.MIN || input.scrap > this.validation.SCRAP.MAX) {
+      if (
+        input.scrap < this.validation.SCRAP.MIN ||
+        input.scrap > this.validation.SCRAP.MAX
+      ) {
         throw new Error(this.validation.SCRAP.DESCRIPTION);
       }
     }
 
     if (input.defectRate !== undefined) {
-      if (input.defectRate < this.validation.DEFECT_RATE.MIN || input.defectRate > this.validation.DEFECT_RATE.MAX) {
+      if (
+        input.defectRate < this.validation.DEFECT_RATE.MIN ||
+        input.defectRate > this.validation.DEFECT_RATE.MAX
+      ) {
         throw new Error(this.validation.DEFECT_RATE.DESCRIPTION);
       }
     }
 
     if (input.quantity !== undefined) {
-      if (input.quantity < this.validation.QUANTITY.MIN || input.quantity > this.validation.QUANTITY.MAX) {
+      if (
+        input.quantity < this.validation.QUANTITY.MIN ||
+        input.quantity > this.validation.QUANTITY.MAX
+      ) {
         throw new Error(this.validation.QUANTITY.DESCRIPTION);
       }
     }
@@ -192,7 +215,10 @@ export class ChildPartCostCalculationEngine {
     }
 
     if (input.leadTimeDays !== undefined) {
-      if (input.leadTimeDays < this.validation.LEAD_TIME.MIN || input.leadTimeDays > this.validation.LEAD_TIME.MAX) {
+      if (
+        input.leadTimeDays < this.validation.LEAD_TIME.MIN ||
+        input.leadTimeDays > this.validation.LEAD_TIME.MAX
+      ) {
         throw new Error(this.validation.LEAD_TIME.DESCRIPTION);
       }
     }
@@ -248,7 +274,7 @@ export class ChildPartCostCalculationEngine {
     makeBuy: 'make' | 'buy',
     freightPercentage: number,
     dutyPercentage: number,
-    overheadPercentage: number
+    overheadPercentage: number,
   ) {
     let freightCost = 0;
     let dutyCost = 0;
@@ -277,11 +303,12 @@ export class ChildPartCostCalculationEngine {
   private calculateQualityAdjustments(
     costBeforeQuality: number,
     scrapPercentage: number,
-    defectRatePercentage: number
+    defectRatePercentage: number,
   ) {
     const scrapFactor = scrapPercentage > 0 ? 1 / (1 - scrapPercentage / 100) : 1;
 
-    const defectFactor = defectRatePercentage > 0 ? 1 / (1 - defectRatePercentage / 100) : 1;
+    const defectFactor =
+      defectRatePercentage > 0 ? 1 / (1 - defectRatePercentage / 100) : 1;
 
     const qualityFactor = scrapFactor * defectFactor;
 
@@ -300,7 +327,11 @@ export class ChildPartCostCalculationEngine {
     };
   }
 
-  private calculateQuantityEconomics(totalCostPerPart: number, quantity: number, moq: number) {
+  private calculateQuantityEconomics(
+    totalCostPerPart: number,
+    quantity: number,
+    moq: number,
+  ) {
     const extendedCost = totalCostPerPart * quantity;
     const moqExtendedCost = totalCostPerPart * moq;
 
@@ -314,7 +345,7 @@ export class ChildPartCostCalculationEngine {
     logisticsCalc: ReturnType<typeof this.calculateLogisticsCosts>,
     qualityCalc: ReturnType<typeof this.calculateQualityAdjustments>,
     baseCalc: ReturnType<typeof this.calculateBaseCost>,
-    makeBuy: 'make' | 'buy'
+    makeBuy: 'make' | 'buy',
   ) {
     const total = qualityCalc.totalCostPerPart;
 
@@ -339,7 +370,11 @@ export class ChildPartCostCalculationEngine {
     let rawMaterialPercentage = 0;
     let processCostPercentage = 0;
 
-    if (makeBuy === MAKE_BUY_OPTIONS.MAKE && baseCalc.rawMaterialCost !== undefined && baseCalc.processCost !== undefined) {
+    if (
+      makeBuy === MAKE_BUY_OPTIONS.MAKE &&
+      baseCalc.rawMaterialCost !== undefined &&
+      baseCalc.processCost !== undefined
+    ) {
       rawMaterialPercentage = (baseCalc.rawMaterialCost / total) * 100;
       processCostPercentage = (baseCalc.processCost / total) * 100;
     }
@@ -361,7 +396,7 @@ export class ChildPartCostCalculationEngine {
     logisticsCalc: ReturnType<typeof this.calculateLogisticsCosts>,
     qualityCalc: ReturnType<typeof this.calculateQualityAdjustments>,
     quantityCalc: ReturnType<typeof this.calculateQuantityEconomics>,
-    percentages: ReturnType<typeof this.calculateCostBreakdownPercentages>
+    percentages: ReturnType<typeof this.calculateCostBreakdownPercentages>,
   ): ChildPartCostResult {
     const result: ChildPartCostResult = {
       partNumber: normalized.partNumber,

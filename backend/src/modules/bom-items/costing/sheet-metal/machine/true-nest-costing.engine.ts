@@ -31,7 +31,10 @@ export function selectBestTrueNestCandidate(
         partsPerSheet: c.partsPerSheet,
         sheetWeightKg: c.sheetWeightKg,
         grossWeightPerPartKg,
-        utilisationPct: Math.round(computeMassBasedUtilizationPct(netWeightKg, grossWeightPerPartKg) * 10) / 10,
+        utilisationPct:
+          Math.round(
+            computeMassBasedUtilizationPct(netWeightKg, grossWeightPerPartKg) * 10,
+          ) / 10,
       };
     }
   }
@@ -55,6 +58,8 @@ export function combineBlankNests(
     partsPerSheet: setsPerSheet,
     sheetWeightKg: sheet.sheetWeightKg,
     grossWeightPerPartKg,
-    utilisationPct: Math.round(computeMassBasedUtilizationPct(netWeightKg, grossWeightPerPartKg) * 10) / 10,
+    utilisationPct:
+      Math.round(computeMassBasedUtilizationPct(netWeightKg, grossWeightPerPartKg) * 10) /
+      10,
   };
 }

@@ -1,4 +1,7 @@
-import { ProcessCostCalculationEngine, ProcessCostInput } from '../../../../modules/processes/engines/process-cost-calculation.engine';
+import {
+  ProcessCostCalculationEngine,
+  ProcessCostInput,
+} from '../../../../modules/processes/engines/process-cost-calculation.engine';
 
 describe('ProcessCostCalculationEngine', () => {
   const engine = new ProcessCostCalculationEngine();
@@ -28,7 +31,14 @@ describe('ProcessCostCalculationEngine', () => {
     });
 
     it('costs a cycle far below the display precision (0.0041 s melt) at rate x time, not zero', () => {
-      const r = engine.calculate({ ...baseInput, directRate: 48.05, machineRate: 5.73, setupTime: 0, batchSize: 2500, cycleTime: 0.0041 });
+      const r = engine.calculate({
+        ...baseInput,
+        directRate: 48.05,
+        machineRate: 5.73,
+        setupTime: 0,
+        batchSize: 2500,
+        cycleTime: 0.0041,
+      });
       expect(r.totalCostPerPart).toBeCloseTo(((48.05 + 5.73) / 3600) * 0.0041, 6);
       expect(r.totalCostPerPart).toBeGreaterThan(0);
     });
@@ -39,12 +49,18 @@ describe('ProcessCostCalculationEngine', () => {
     });
 
     it('still refuses a zero or negative cycle time, which is not a quantity', () => {
-      expect(() => engine.calculate({ ...baseInput, cycleTime: 0 })).toThrow(/Cycle Time must be greater than/);
-      expect(() => engine.calculate({ ...baseInput, cycleTime: -1 })).toThrow(/Cycle Time must be greater than/);
+      expect(() => engine.calculate({ ...baseInput, cycleTime: 0 })).toThrow(
+        /Cycle Time must be greater than/,
+      );
+      expect(() => engine.calculate({ ...baseInput, cycleTime: -1 })).toThrow(
+        /Cycle Time must be greater than/,
+      );
     });
 
     it('still refuses a cycle time past the real upper bound', () => {
-      expect(() => engine.calculate({ ...baseInput, cycleTime: 1000001 })).toThrow(/Cycle Time must be greater than/);
+      expect(() => engine.calculate({ ...baseInput, cycleTime: 1000001 })).toThrow(
+        /Cycle Time must be greater than/,
+      );
     });
   });
 
@@ -58,7 +74,9 @@ describe('ProcessCostCalculationEngine', () => {
   it('increasing heads increases the total (previously had zero effect)', () => {
     const base = engine.calculate(baseInput);
     const withMoreHeads = engine.calculate({ ...baseInput, heads: 3 });
-    expect(withMoreHeads.cycleLaborCostPerPart).toBeGreaterThan(base.cycleLaborCostPerPart);
+    expect(withMoreHeads.cycleLaborCostPerPart).toBeGreaterThan(
+      base.cycleLaborCostPerPart,
+    );
     expect(withMoreHeads.totalCostPerPart).toBeGreaterThan(base.totalCostPerPart);
   });
 
@@ -73,7 +91,7 @@ describe('ProcessCostCalculationEngine', () => {
     const result = engine.calculate(baseInput);
     const machineRate = baseInput.machineRate as number;
     const setupTimeMinPerPart = baseInput.setupTime / baseInput.batchSize;
-    const cycleTimeMinPerPart = (baseInput.cycleTime / 60) / baseInput.partsPerCycle;
+    const cycleTimeMinPerPart = baseInput.cycleTime / 60 / baseInput.partsPerCycle;
     const mhrMin = machineRate / 60;
     const dlrMin = baseInput.directRate / 60;
     const expectedSetupCost = (mhrMin + dlrMin) * setupTimeMinPerPart;
@@ -88,7 +106,7 @@ describe('ProcessCostCalculationEngine', () => {
     const result = engine.calculate(baseInput);
     const machineRate = baseInput.machineRate as number;
     const setupTimeHours = baseInput.setupTime / 60;
-    const cycleTimePerPartHours = (baseInput.cycleTime / 3600) / baseInput.partsPerCycle;
+    const cycleTimePerPartHours = baseInput.cycleTime / 3600 / baseInput.partsPerCycle;
     const legacySetupCostPerPart =
       (setupTimeHours * (machineRate + baseInput.directRate)) / baseInput.batchSize;
     const legacyCycleCostPerPart =

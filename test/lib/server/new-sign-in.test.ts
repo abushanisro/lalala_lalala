@@ -2,7 +2,8 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { reportNewSignIn } from '@/lib/server/new-sign-in';
 
-const respond = (status: number): typeof fetch => vi.fn(() => Promise.resolve(new Response(null, { status })));
+const respond = (status: number): typeof fetch =>
+  vi.fn(() => Promise.resolve(new Response(null, { status })));
 
 describe('reportNewSignIn', () => {
   it('posts the ID token to the API with the new access token, server to server', async () => {
@@ -19,7 +20,13 @@ describe('reportNewSignIn', () => {
     const quiet = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     expect(await reportNewSignIn(undefined, 'id')).toBe(false);
     expect(await reportNewSignIn('a', 'i', respond(401))).toBe(false);
-    expect(await reportNewSignIn('a', 'i', vi.fn(() => Promise.reject(new Error('ECONNREFUSED'))))).toBe(false);
+    expect(
+      await reportNewSignIn(
+        'a',
+        'i',
+        vi.fn(() => Promise.reject(new Error('ECONNREFUSED'))),
+      ),
+    ).toBe(false);
     quiet.mockRestore();
   });
 });

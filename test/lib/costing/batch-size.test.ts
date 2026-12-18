@@ -19,9 +19,19 @@ describe('the batch size a cost uses when none is set', () => {
   });
 
   it('is the backend rule: the same runs a year, the same batch of one with no quantity', () => {
-    const backend = fs.readFileSync(path.resolve(process.cwd(), 'backend/src/modules/bom-items/costing/shared/physics/costing-inputs.ts'), 'utf8');
-    expect(Number(/export const BATCHES_PER_YEAR = (\d+);/.exec(backend)?.[1])).toBe(BATCHES_PER_YEAR);
+    const backend = fs.readFileSync(
+      path.resolve(
+        process.cwd(),
+        'backend/src/modules/bom-items/costing/shared/physics/costing-inputs.ts',
+      ),
+      'utf8',
+    );
+    expect(Number(/export const BATCHES_PER_YEAR = (\d+);/.exec(backend)?.[1])).toBe(
+      BATCHES_PER_YEAR,
+    );
     expect(backend).toContain('Math.max(1, Math.ceil(annualVolume / BATCHES_PER_YEAR))');
-    expect(/COSTING_INPUT_DEFAULTS = \{\s*batchSize: (\d+),/.exec(backend)?.[1]).toBe('1');
+    expect(/COSTING_INPUT_DEFAULTS = \{\s*batchSize: (\d+),/.exec(backend)?.[1]).toBe(
+      '1',
+    );
   });
 });

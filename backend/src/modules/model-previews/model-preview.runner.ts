@@ -1,20 +1,40 @@
-import { Injectable, Logger, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
+import {
+  Injectable,
+  Logger,
+  type OnModuleDestroy,
+  type OnModuleInit,
+} from '@nestjs/common';
 
-import { classifyFailure, fileNameOf, meshPathFor, posterPathFor, UnpreparableModel, type ModelPreviewRow } from './model-preview';
+import {
+  classifyFailure,
+  fileNameOf,
+  meshPathFor,
+  posterPathFor,
+  UnpreparableModel,
+  type ModelPreviewRow,
+} from './model-preview';
 import { ModelPreviewStore } from './model-preview.store';
-import { drawModelPicture, type ModelPicture } from '../../common/model-picture/model-picture';
+import {
+  drawModelPicture,
+  type ModelPicture,
+} from '../../common/model-picture/model-picture';
 import { MeshError } from '../../common/model-picture/read-mesh';
 import { onModelPreviewsChanged } from '../../common/model-preview-signal';
 import { observeQueueDepth, recordJobDuration } from '../../telemetry/metrics';
 import { FileStorageService } from '../bom-items/services/file-storage.service';
-import { MeshTooLargeError, StepConverterService } from '../bom-items/services/step-converter.service';
+import {
+  MeshTooLargeError,
+  StepConverterService,
+} from '../bom-items/services/step-converter.service';
 import { stepHoldsNoShape } from '../cad-uploads/step-shape';
 
 const POLL_MS = 30_000;
 const FIRST_TICK_MS = 5_000;
 const QUEUE = 'model_preview';
 
-export function previewLanes(env: Record<string, string | undefined> = process.env): number {
+export function previewLanes(
+  env: Record<string, string | undefined> = process.env,
+): number {
   const lanes = Number(env.MODEL_PREVIEW_CONCURRENCY ?? 1);
   return Number.isInteger(lanes) && lanes >= 1 && lanes <= 4 ? lanes : 1;
 }
@@ -42,7 +62,9 @@ export class ModelPreviewRunner implements OnModuleInit, OnModuleDestroy {
   onModuleInit(): void {
     observeQueueDepth([QUEUE], () => this.store.waitingCount());
     if (this.off) return;
-    this.stopListening = onModelPreviewsChanged(() => { this.wake(); });
+    this.stopListening = onModelPreviewsChanged(() => {
+      this.wake();
+    });
     this.timer = setInterval(() => void this.tick(), POLL_MS);
     this.firstTick = setTimeout(() => void this.tick(), FIRST_TICK_MS);
     this.timer.unref();
@@ -71,7 +93,9 @@ export class ModelPreviewRunner implements OnModuleInit, OnModuleDestroy {
         await Promise.all(Array.from({ length: this.lanes }, () => this.drain()));
       } while (this.wakeRequested);
     } catch (error) {
-      this.logger.error(`Model preview runner: ${error instanceof Error ? error.message : String(error)}`);
+      this.logger.error(
+        `Model preview runner: ${error instanceof Error ? error.message : String(error)}`,
+      );
     } finally {
       this.busy = false;
     }
@@ -93,7 +117,9 @@ export class ModelPreviewRunner implements OnModuleInit, OnModuleDestroy {
       this.record(seconds(), 'ok');
     } catch (error) {
       const failure = classifyFailure(error, row.attempts);
-      this.logger.warn(`Model preview of ${row.source_path} ${failure.retryInSeconds === null ? 'failed' : `will be retried in ${failure.retryInSeconds} s`} (${failure.code}, attempt ${row.attempts}): ${failure.detail}`);
+      this.logger.warn(
+        `Model preview of ${row.source_path} ${failure.retryInSeconds === null ? 'failed' : `will be retried in ${failure.retryInSeconds} s`} (${failure.code}, attempt ${row.attempts}): ${failure.detail}`,
+      );
       await this.store.fail(row.source_path, failure);
       this.record(seconds(), 'error');
     }
@@ -117,25 +143,42 @@ export class ModelPreviewRunner implements OnModuleInit, OnModuleDestroy {
       posterPath = posterPathFor(row.source_path);
       await this.files.putDerived(posterPath, picture.poster, 'image/webp');
     }
-    const mine = await this.store.finish(row.source_path, { meshPath, posterPath, thumbnail: picture?.thumbnail ?? null, triangles: picture?.triangles ?? null });
-    this.logger.log(mine
-      ? `Model preview of ${row.source_path} ready in ${Date.now() - startedAt} ms${picture ? ` (${picture.triangles} triangles)` : ', without a picture'} (attempt ${row.attempts})`
-      : `Model preview of ${row.source_path} was finished by another runner`);
+    const mine = await this.store.finish(row.source_path, {
+      meshPath,
+      posterPath,
+      thumbnail: picture?.thumbnail ?? null,
+      triangles: picture?.triangles ?? null,
+    });
+    this.logger.log(
+      mine
+        ? `Model preview of ${row.source_path} ready in ${Date.now() - startedAt} ms${picture ? ` (${picture.triangles} triangles)` : ', without a picture'} (attempt ${row.attempts})`
+        : `Model preview of ${row.source_path} was finished by another runner`,
+    );
   }
 
-  private async meshOf(row: ModelPreviewRow): Promise<{ mesh: Buffer; meshPath: string }> {
+  private async meshOf(
+    row: ModelPreviewRow,
+  ): Promise<{ mesh: Buffer; meshPath: string }> {
     const source = await this.files.download(row.source_path);
-    if (!source) throw new UnpreparableModel('source_missing', `Nothing is stored at ${row.source_path}.`);
+    if (!source)
+      throw new UnpreparableModel(
+        'source_missing',
+        `Nothing is stored at ${row.source_path}.`,
+      );
     if (row.kind === 'mesh') return { mesh: source, meshPath: row.source_path };
     if (stepHoldsNoShape(source.toString('latin1'))) {
       const lines = await this.store.markShapelessLines(row.source_path);
-      throw new UnpreparableModel('no_geometry', `The file holds no solid, shell or face${lines > 0 ? `: ${lines} BOM line(s) showing it are now specification lines` : ''}.`);
+      throw new UnpreparableModel(
+        'no_geometry',
+        `The file holds no solid, shell or face${lines > 0 ? `: ${lines} BOM line(s) showing it are now specification lines` : ''}.`,
+      );
     }
     let mesh: Buffer;
     try {
       mesh = await this.converter.convertStepToStl(source, fileNameOf(row.source_path));
     } catch (error) {
-      if (error instanceof MeshTooLargeError) throw new UnpreparableModel('mesh_too_large', error.message);
+      if (error instanceof MeshTooLargeError)
+        throw new UnpreparableModel('mesh_too_large', error.message);
       throw error;
     }
     const meshPath = meshPathFor(row.source_path);
@@ -148,7 +191,8 @@ export class ModelPreviewRunner implements OnModuleInit, OnModuleDestroy {
       return await drawModelPicture(meshPath, mesh);
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error);
-      if (error instanceof MeshError) this.logger.warn(`No picture of ${meshPath}: ${reason}`);
+      if (error instanceof MeshError)
+        this.logger.warn(`No picture of ${meshPath}: ${reason}`);
       else this.logger.error(`The picture of ${meshPath} could not be drawn: ${reason}`);
       return null;
     }

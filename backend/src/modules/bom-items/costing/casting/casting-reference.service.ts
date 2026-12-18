@@ -26,21 +26,44 @@ import {
   type DieToolingReference,
 } from './die-tooling';
 import { PLASTIC_REFERENCE_SOURCE_VERSION } from '../plastic-molding/plastic-reference';
-import { CORE_LOOKUP_KEYS, CORE_TEXT_VARIABLE_KEYS, CORE_VARIABLE_KEYS, resolveCoreReference, type CoreReference } from './coremaking';
+import {
+  CORE_LOOKUP_KEYS,
+  CORE_TEXT_VARIABLE_KEYS,
+  CORE_VARIABLE_KEYS,
+  resolveCoreReference,
+  type CoreReference,
+} from './coremaking';
 import type { FinishingMachine } from './casting-finishing';
-import { escapeLikePattern, quoteFilterValue } from '../../../../common/db/postgrest-filter';
+import {
+  escapeLikePattern,
+  quoteFilterValue,
+} from '../../../../common/db/postgrest-filter';
 import { regionRateOverlay, rowAtRegionRates } from '../shared/region/cost-region';
 import { evictOldestIfFull } from '../../../../common/cache/bounded-map';
-import { REFERENCE_TOOL_SHOP_LOCATION, resolveToolShop, toolShopKeysOf, toolShopLocationSlug, toolShopRowsFor, type StagedToolShopRow, type ToolShop } from './tool-shop';
+import {
+  REFERENCE_TOOL_SHOP_LOCATION,
+  resolveToolShop,
+  toolShopKeysOf,
+  toolShopLocationSlug,
+  toolShopRowsFor,
+  type StagedToolShopRow,
+  type ToolShop,
+} from './tool-shop';
 
 const HPDC_MACHINE_CLASS = 'die_casting_high_pressure_die_casting';
-export const CASTING_MATERIAL_GROUP = { die_casting: 'Die Casting', sand_casting: 'Sand Casting' } as const;
+export const CASTING_MATERIAL_GROUP = {
+  die_casting: 'Die Casting',
+  sand_casting: 'Sand Casting',
+} as const;
 export type CastabilityProcess = keyof typeof CASTING_MATERIAL_GROUP;
 
 export const MAX_TOOL_SHOP_ENTRIES = 32;
 
 export function toolShopCacheKey(location: string | null | undefined): string {
-  return toolShopLocationSlug(location ?? '') || toolShopLocationSlug(REFERENCE_TOOL_SHOP_LOCATION);
+  return (
+    toolShopLocationSlug(location ?? '') ||
+    toolShopLocationSlug(REFERENCE_TOOL_SHOP_LOCATION)
+  );
 }
 
 @Injectable()
@@ -48,94 +71,177 @@ export class CastingReferenceService {
   constructor(private readonly database: DatabaseService) {}
 
   private get referenceDb() {
-    return this.database.getPrivilegedClient('reference-data: machining_reference_data, public-read');
+    return this.database.getPrivilegedClient(
+      'reference-data: machining_reference_data, public-read',
+    );
   }
 
   private cached: { reference: CastingReference | null; missing: string[] } | null = null;
 
-  async getReference(): Promise<{ reference: CastingReference | null; missing: string[] }> {
+  async getReference(): Promise<{
+    reference: CastingReference | null;
+    missing: string[];
+  }> {
     if (this.cached) return this.cached;
     const db = this.referenceDb;
     const [vars, lookups] = await Promise.all([
-      db.from('machining_reference_data').select('key, value')
-        .eq('category', 'variable').eq('source_version', CASTING_REFERENCE_SOURCE_VERSION)
+      db
+        .from('machining_reference_data')
+        .select('key, value')
+        .eq('category', 'variable')
+        .eq('source_version', CASTING_REFERENCE_SOURCE_VERSION)
         .in('key', [...CASTING_VARIABLE_KEYS, ...CASTING_SWITCH_KEYS]),
-      db.from('machining_reference_data').select('key, raw')
-        .eq('category', 'lookup_table').eq('source_version', CASTING_REFERENCE_SOURCE_VERSION)
+      db
+        .from('machining_reference_data')
+        .select('key, raw')
+        .eq('category', 'lookup_table')
+        .eq('source_version', CASTING_REFERENCE_SOURCE_VERSION)
         .in('key', [...CASTING_LOOKUP_KEYS]),
     ]);
     const error = vars.error ?? lookups.error;
-    if (error) return { reference: null, missing: [`Die casting reference data (${error.message})`] };
+    if (error)
+      return {
+        reference: null,
+        missing: [`Die casting reference data (${error.message})`],
+      };
     const resolved = resolveCastingReference({
       variables: vars.data ?? [],
-      lookups: Object.fromEntries((lookups.data ?? []).map((r: any) => [r.key, Array.isArray(r.raw?.rows) ? r.raw.rows : undefined])),
+      lookups: Object.fromEntries(
+        (lookups.data ?? []).map((r: any) => [
+          r.key,
+          Array.isArray(r.raw?.rows) ? r.raw.rows : undefined,
+        ]),
+      ),
     });
     if (resolved.reference) this.cached = resolved;
     return resolved;
   }
 
-  private cachedSand: { reference: CastabilityReference | null; missing: string[] } | null = null;
+  private cachedSand: {
+    reference: CastabilityReference | null;
+    missing: string[];
+  } | null = null;
 
-  async getCastabilityReference(process: CastabilityProcess): Promise<{ reference: CastabilityReference | null; missing: string[] }> {
+  async getCastabilityReference(
+    process: CastabilityProcess,
+  ): Promise<{ reference: CastabilityReference | null; missing: string[] }> {
     if (process === 'die_casting') return this.getReference();
     if (this.cachedSand) return this.cachedSand;
     const db = this.referenceDb;
-    const lookups = await db.from('machining_reference_data').select('key, raw')
-      .eq('category', 'lookup_table').eq('source_version', SAND_CASTING_REFERENCE_SOURCE_VERSION)
+    const lookups = await db
+      .from('machining_reference_data')
+      .select('key, raw')
+      .eq('category', 'lookup_table')
+      .eq('source_version', SAND_CASTING_REFERENCE_SOURCE_VERSION)
       .in('key', [...SAND_CASTABILITY_LOOKUP_KEYS]);
-    if (lookups.error) return { reference: null, missing: [`Sand casting reference data (${lookups.error.message})`] };
+    if (lookups.error)
+      return {
+        reference: null,
+        missing: [`Sand casting reference data (${lookups.error.message})`],
+      };
     const resolved = resolveSandCastabilityReference(
-      Object.fromEntries((lookups.data ?? []).map((r: any) => [r.key, Array.isArray(r.raw?.rows) ? r.raw.rows : undefined])),
+      Object.fromEntries(
+        (lookups.data ?? []).map((r: any) => [
+          r.key,
+          Array.isArray(r.raw?.rows) ? r.raw.rows : undefined,
+        ]),
+      ),
     );
     if (resolved.reference) this.cachedSand = resolved;
     return resolved;
   }
 
-  private readonly cachedTooling = new Map<string, { reference: DieToolingReference | null; missing: string[] }>();
-  private cachedCores: { reference: CoreReference | null; missing: string[] } | null = null;
-  private readonly cachedToolShop = new Map<string, { shop: ToolShop | null; missing: string[] }>();
+  private readonly cachedTooling = new Map<
+    string,
+    { reference: DieToolingReference | null; missing: string[] }
+  >();
+  private cachedCores: { reference: CoreReference | null; missing: string[] } | null =
+    null;
+  private readonly cachedToolShop = new Map<
+    string,
+    { shop: ToolShop | null; missing: string[] }
+  >();
 
-  async getCoreReference(): Promise<{ reference: CoreReference | null; missing: string[] }> {
+  async getCoreReference(): Promise<{
+    reference: CoreReference | null;
+    missing: string[];
+  }> {
     if (this.cachedCores) return this.cachedCores;
     const db = this.referenceDb;
     const [vars, lookups] = await Promise.all([
-      db.from('machining_reference_data').select('key, value')
-        .eq('category', 'variable').eq('source_version', CASTING_REFERENCE_SOURCE_VERSION)
+      db
+        .from('machining_reference_data')
+        .select('key, value')
+        .eq('category', 'variable')
+        .eq('source_version', CASTING_REFERENCE_SOURCE_VERSION)
         .in('key', [...CORE_VARIABLE_KEYS, ...CORE_TEXT_VARIABLE_KEYS]),
-      db.from('machining_reference_data').select('key, raw')
-        .eq('category', 'lookup_table').eq('source_version', CASTING_REFERENCE_SOURCE_VERSION)
+      db
+        .from('machining_reference_data')
+        .select('key, raw')
+        .eq('category', 'lookup_table')
+        .eq('source_version', CASTING_REFERENCE_SOURCE_VERSION)
         .in('key', [...CORE_LOOKUP_KEYS]),
     ]);
     const error = vars.error ?? lookups.error;
-    if (error) return { reference: null, missing: [`Core reference data (${error.message})`] };
+    if (error)
+      return { reference: null, missing: [`Core reference data (${error.message})`] };
     const resolved = resolveCoreReference({
       variables: vars.data ?? [],
-      lookups: Object.fromEntries((lookups.data ?? []).map((r: any) => [r.key, Array.isArray(r.raw?.rows) ? r.raw.rows : undefined])),
+      lookups: Object.fromEntries(
+        (lookups.data ?? []).map((r: any) => [
+          r.key,
+          Array.isArray(r.raw?.rows) ? r.raw.rows : undefined,
+        ]),
+      ),
     });
     if (resolved.reference) this.cachedCores = resolved;
     return resolved;
   }
 
-  async getDieToolingReference(location?: string | null): Promise<{ reference: DieToolingReference | null; missing: string[] }> {
+  async getDieToolingReference(
+    location?: string | null,
+  ): Promise<{ reference: DieToolingReference | null; missing: string[] }> {
     const cacheKey = toolShopCacheKey(location);
     const held = this.cachedTooling.get(cacheKey);
     if (held) return held;
     const db = this.referenceDb;
     const [vars, lookups, shop] = await Promise.all([
-      db.from('machining_reference_data').select('key, value')
-        .eq('category', 'variable').eq('source_version', CASTING_REFERENCE_SOURCE_VERSION)
+      db
+        .from('machining_reference_data')
+        .select('key, value')
+        .eq('category', 'variable')
+        .eq('source_version', CASTING_REFERENCE_SOURCE_VERSION)
         .in('key', [...DIE_TOOLING_VARIABLE_KEYS, ...DIE_TOOLING_TEXT_VARIABLE_KEYS]),
-      db.from('machining_reference_data').select('key, raw')
-        .eq('category', 'lookup_table').eq('source_version', CASTING_REFERENCE_SOURCE_VERSION)
+      db
+        .from('machining_reference_data')
+        .select('key, raw')
+        .eq('category', 'lookup_table')
+        .eq('source_version', CASTING_REFERENCE_SOURCE_VERSION)
         .in('key', [...DIE_TOOLING_LOOKUP_KEYS]),
-      db.from('machining_reference_data').select('key, raw')
-        .eq('category', 'lookup_table').eq('source_version', PLASTIC_REFERENCE_SOURCE_VERSION)
+      db
+        .from('machining_reference_data')
+        .select('key, raw')
+        .eq('category', 'lookup_table')
+        .eq('source_version', PLASTIC_REFERENCE_SOURCE_VERSION)
         .in('key', this.toolShopKeys(location)),
     ]);
     const error = vars.error ?? lookups.error ?? shop.error;
-    if (error) return { reference: null, missing: [`Die tooling reference data (${error.message})`] };
+    if (error)
+      return {
+        reference: null,
+        missing: [`Die tooling reference data (${error.message})`],
+      };
     const rowsOf = (data: any[] | null) =>
-      Object.fromEntries((data ?? []).map((r: any) => [r.key, Array.isArray(r.raw?.rows) ? r.raw.rows : Array.isArray(r.raw) ? r.raw : undefined]));
+      Object.fromEntries(
+        (data ?? []).map((r: any) => [
+          r.key,
+          Array.isArray(r.raw?.rows)
+            ? r.raw.rows
+            : Array.isArray(r.raw)
+              ? r.raw
+              : undefined,
+        ]),
+      );
     const toolShop = toolShopRowsFor((shop.data ?? []) as StagedToolShopRow[], location);
     const resolved = resolveDieToolingReference({
       variables: vars.data ?? [],
@@ -143,7 +249,10 @@ export class CastingReferenceService {
       toolShop: toolShop.rows,
       toolShopLocation: toolShop.location,
     });
-    if (resolved.reference) { evictOldestIfFull(this.cachedTooling, MAX_TOOL_SHOP_ENTRIES); this.cachedTooling.set(cacheKey, resolved); }
+    if (resolved.reference) {
+      evictOldestIfFull(this.cachedTooling, MAX_TOOL_SHOP_ENTRIES);
+      this.cachedTooling.set(cacheKey, resolved);
+    }
     return resolved;
   }
 
@@ -152,78 +261,127 @@ export class CastingReferenceService {
     return [...TOOL_SHOP_LOOKUP_KEYS, ...(own ? [own.settings, own.materials] : [])];
   }
 
-  async getToolShop(location?: string | null): Promise<{ shop: ToolShop | null; missing: string[] }> {
+  async getToolShop(
+    location?: string | null,
+  ): Promise<{ shop: ToolShop | null; missing: string[] }> {
     const cacheKey = toolShopCacheKey(location);
     const held = this.cachedToolShop.get(cacheKey);
     if (held) return held;
-    const { data, error } = await this.referenceDb.from('machining_reference_data').select('key, raw')
-      .eq('category', 'lookup_table').eq('source_version', PLASTIC_REFERENCE_SOURCE_VERSION).in('key', this.toolShopKeys(location));
+    const { data, error } = await this.referenceDb
+      .from('machining_reference_data')
+      .select('key, raw')
+      .eq('category', 'lookup_table')
+      .eq('source_version', PLASTIC_REFERENCE_SOURCE_VERSION)
+      .in('key', this.toolShopKeys(location));
     if (error) return { shop: null, missing: [`the tool shop (${error.message})`] };
     const own = toolShopRowsFor(data as StagedToolShopRow[], location);
     const resolved = resolveToolShop(own.rows, 'Default', own.location);
-    if (resolved.shop) { evictOldestIfFull(this.cachedToolShop, MAX_TOOL_SHOP_ENTRIES); this.cachedToolShop.set(cacheKey, resolved); }
+    if (resolved.shop) {
+      evictOldestIfFull(this.cachedToolShop, MAX_TOOL_SHOP_ENTRIES);
+      this.cachedToolShop.set(cacheKey, resolved);
+    }
     return resolved;
   }
 
-  async getMaterial(client: DbClient, grade: string | null, process: CastabilityProcess = 'die_casting'): Promise<CastingMaterial | null> {
+  async getMaterial(
+    client: DbClient,
+    grade: string | null,
+    process: CastabilityProcess = 'die_casting',
+  ): Promise<CastingMaterial | null> {
     const g = (grade ?? '').trim();
     if (!g) return null;
-    const { data: rows, error } = await client.from('raw_materials')
+    const { data: rows, error } = await client
+      .from('raw_materials')
       .select('id, name, grade, material_type, density_kg_m3, cost_usa, cut_code')
       .eq('material_group', CASTING_MATERIAL_GROUP[process])
-      .or(`name.ilike.${quoteFilterValue(escapeLikePattern(g))},grade.ilike.${quoteFilterValue(escapeLikePattern(g))}`)
+      .or(
+        `name.ilike.${quoteFilterValue(escapeLikePattern(g))},grade.ilike.${quoteFilterValue(escapeLikePattern(g))}`,
+      )
       .limit(2);
     if (error || !rows || rows.length !== 1) return null;
     const row = rows[0] as any;
-    const { data: props, error: pErr } = await client.from('raw_material_properties')
+    const { data: props, error: pErr } = await client
+      .from('raw_material_properties')
       .select('property_key, value_num')
       .eq('raw_material_id', row.id)
       .in('property_key', [...CASTING_MATERIAL_PROPERTY_KEYS]);
     if (pErr) return null;
     const properties: Record<string, number | null> = {};
-    for (const p of (props ?? []) as Array<{ property_key: string; value_num: unknown }>) {
+    for (const p of (props ?? []) as Array<{
+      property_key: string;
+      value_num: unknown;
+    }>) {
       properties[p.property_key] = p.value_num == null ? null : Number(p.value_num);
     }
     return resolveCastingMaterial({ row, properties });
   }
 
-  async getDieCastingMachines(client: DbClient, location: string, machineClass: string = HPDC_MACHINE_CLASS): Promise<HpdcMachine[]> {
-    const { data, error } = await client.from('mhr_records')
-      .select('id, machine_name, mhr_usd_per_hour, usd_labor_rate_per_hr, operators, setup_time_hr, specs')
+  async getDieCastingMachines(
+    client: DbClient,
+    location: string,
+    machineClass: string = HPDC_MACHINE_CLASS,
+  ): Promise<HpdcMachine[]> {
+    const { data, error } = await client
+      .from('mhr_records')
+      .select(
+        'id, machine_name, mhr_usd_per_hour, usd_labor_rate_per_hr, operators, setup_time_hr, specs',
+      )
       .eq('machine_class', machineClass)
       .eq('location', location)
       .order('id');
     if (error) return [];
-    const num = (v: unknown) => (v == null || v === '' || !Number.isFinite(Number(v)) ? null : Number(v));
+    const num = (v: unknown) =>
+      v == null || v === '' || !Number.isFinite(Number(v)) ? null : Number(v);
     const overlay = await regionRateOverlay(client, location);
-    return (data ?? []).map((row: any) => rowAtRegionRates(row, overlay)).map((r: any) => ({
-      id: String(r.id),
-      name: String(r.machine_name),
-      machineRatePerHr: num(r.mhr_usd_per_hour),
-      labourRatePerHr: num(r.usd_labor_rate_per_hr),
-      operators: num(r.operators),
-      setupTimeHr: num(r.setup_time_hr),
-      clampingForceKn: num(r.specs?.clamping_force_kn),
-      tieBarHorMm: num(r.specs?.tie_bar_distance_hor_mm),
-      tieBarVertMm: num(r.specs?.tie_bar_distance_vert_mm),
-      maxMoldHeightMm: num(r.specs?.max_mold_height_mm),
-      dryCycleTimeS: num(r.specs?.dry_cycle_time_s),
-      moldEfficiency: num(r.specs?.mold_efficiency),
-      preferred: String(r.specs?.is_preferred ?? '').trim().toLowerCase() === 'true',
-    }));
+    return (data ?? [])
+      .map((row: any) => rowAtRegionRates(row, overlay))
+      .map((r: any) => ({
+        id: String(r.id),
+        name: String(r.machine_name),
+        machineRatePerHr: num(r.mhr_usd_per_hour),
+        labourRatePerHr: num(r.usd_labor_rate_per_hr),
+        operators: num(r.operators),
+        setupTimeHr: num(r.setup_time_hr),
+        clampingForceKn: num(r.specs?.clamping_force_kn),
+        tieBarHorMm: num(r.specs?.tie_bar_distance_hor_mm),
+        tieBarVertMm: num(r.specs?.tie_bar_distance_vert_mm),
+        maxMoldHeightMm: num(r.specs?.max_mold_height_mm),
+        dryCycleTimeS: num(r.specs?.dry_cycle_time_s),
+        moldEfficiency: num(r.specs?.mold_efficiency),
+        preferred:
+          String(r.specs?.is_preferred ?? '')
+            .trim()
+            .toLowerCase() === 'true',
+      }));
   }
 }
 
-export async function readFinishingMachines(client: DbClient, machineClass: string, location: string): Promise<FinishingMachine[]> {
-  const { data, error } = await client.from('mhr_records')
-    .select('id, machine_name, mhr_usd_per_hour, usd_labor_rate_per_hr, operators, setup_time_hr, specs')
-    .eq('machine_class', machineClass).eq('location', location).order('id');
+export async function readFinishingMachines(
+  client: DbClient,
+  machineClass: string,
+  location: string,
+): Promise<FinishingMachine[]> {
+  const { data, error } = await client
+    .from('mhr_records')
+    .select(
+      'id, machine_name, mhr_usd_per_hour, usd_labor_rate_per_hr, operators, setup_time_hr, specs',
+    )
+    .eq('machine_class', machineClass)
+    .eq('location', location)
+    .order('id');
   if (error) return [];
-  const n = (v: unknown) => (v == null || v === '' || !Number.isFinite(Number(v)) ? null : Number(v));
+  const n = (v: unknown) =>
+    v == null || v === '' || !Number.isFinite(Number(v)) ? null : Number(v);
   const overlay = await regionRateOverlay(client, location);
-  return (data ?? []).map((row: any) => rowAtRegionRates(row, overlay)).map((r: any) => ({
-    id: String(r.id), name: String(r.machine_name),
-    machineRatePerHr: n(r.mhr_usd_per_hour), labourRatePerHr: n(r.usd_labor_rate_per_hr),
-    operators: n(r.operators), setupTimeHr: n(r.setup_time_hr), specs: (r.specs ?? {}) as Record<string, unknown>,
-  }));
+  return (data ?? [])
+    .map((row: any) => rowAtRegionRates(row, overlay))
+    .map((r: any) => ({
+      id: String(r.id),
+      name: String(r.machine_name),
+      machineRatePerHr: n(r.mhr_usd_per_hour),
+      labourRatePerHr: n(r.usd_labor_rate_per_hr),
+      operators: n(r.operators),
+      setupTimeHr: n(r.setup_time_hr),
+      specs: (r.specs ?? {}) as Record<string, unknown>,
+    }));
 }

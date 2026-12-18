@@ -5,15 +5,15 @@ import { useState } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { 
-  Plus, 
-  Edit, 
-  Trash2, 
+import {
+  Plus,
+  Edit,
+  Trash2,
   Upload,
   DollarSign,
   MapPin,
   Percent,
-  Calculator
+  Calculator,
 } from '@/components/ui/icons';
 import { Input } from '@/components/ui/input';
 
@@ -47,7 +47,7 @@ export function ParentEstimatesSection() {
   };
 
   const handleDeleteParentEstimate = (id: string) => {
-    setParentEstimates(parentEstimates.filter(e => e.id !== id));
+    setParentEstimates(parentEstimates.filter((e) => e.id !== id));
   };
 
   return (
@@ -69,16 +69,14 @@ export function ParentEstimatesSection() {
                 <Calculator className="h-8 w-8 text-primary" />
               </div>
               <div>
-                <p className="text-sm font-medium text-foreground mb-1">No parent estimates added yet</p>
+                <p className="text-sm font-medium text-foreground mb-1">
+                  No parent estimates added yet
+                </p>
                 <p className="text-xs text-muted-foreground">
                   Track cost hierarchy by adding parent assemblies that use this part
                 </p>
               </div>
-              <Button
-                onClick={handleAddParentEstimate}
-                size="sm"
-                className="gap-2"
-              >
+              <Button onClick={handleAddParentEstimate} size="sm" className="gap-2">
                 <Plus className="h-4 w-4" />
                 Add Parent Estimate
               </Button>
@@ -88,7 +86,10 @@ export function ParentEstimatesSection() {
           <>
             <div className="space-y-4">
               {parentEstimates.map((estimate) => (
-                <Card key={estimate.id} className="border-border hover:border-primary/30 transition-colors">
+                <Card
+                  key={estimate.id}
+                  className="border-border hover:border-primary/30 transition-colors"
+                >
                   <CardContent className="p-4">
                     <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
                       <div className="lg:col-span-3">
@@ -106,7 +107,9 @@ export function ParentEstimatesSection() {
                           ) : (
                             <div className="w-full h-32 bg-secondary/50 rounded-md border-2 border-dashed border-border flex flex-col items-center justify-center gap-1">
                               <Upload className="h-5 w-5 text-muted-foreground" />
-                              <span className="text-xs text-muted-foreground">Upload Image</span>
+                              <span className="text-xs text-muted-foreground">
+                                Upload Image
+                              </span>
                             </div>
                           )}
                         </div>
@@ -115,12 +118,16 @@ export function ParentEstimatesSection() {
                       <div className="lg:col-span-9">
                         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
                           <div className="space-y-2">
-                            <label className="text-xs font-medium text-muted-foreground">Estimate Name</label>
+                            <label className="text-xs font-medium text-muted-foreground">
+                              Estimate Name
+                            </label>
                             <Input
                               value={estimate.name}
                               onChange={(e) => {
-                                const updated = parentEstimates.map(est =>
-                                  est.id === estimate.id ? { ...est, name: e.target.value } : est
+                                const updated = parentEstimates.map((est) =>
+                                  est.id === estimate.id
+                                    ? { ...est, name: e.target.value }
+                                    : est,
                                 );
                                 setParentEstimates(updated);
                               }}
@@ -130,12 +137,16 @@ export function ParentEstimatesSection() {
                           </div>
 
                           <div className="space-y-2">
-                            <label className="text-xs font-medium text-muted-foreground">Description</label>
+                            <label className="text-xs font-medium text-muted-foreground">
+                              Description
+                            </label>
                             <Input
                               value={estimate.description}
                               onChange={(e) => {
-                                const updated = parentEstimates.map(est =>
-                                  est.id === estimate.id ? { ...est, description: e.target.value } : est
+                                const updated = parentEstimates.map((est) =>
+                                  est.id === estimate.id
+                                    ? { ...est, description: e.target.value }
+                                    : est,
                                 );
                                 setParentEstimates(updated);
                               }}
@@ -152,8 +163,10 @@ export function ParentEstimatesSection() {
                             <Input
                               value={estimate.location}
                               onChange={(e) => {
-                                const updated = parentEstimates.map(est =>
-                                  est.id === estimate.id ? { ...est, location: e.target.value } : est
+                                const updated = parentEstimates.map((est) =>
+                                  est.id === estimate.id
+                                    ? { ...est, location: e.target.value }
+                                    : est,
                                 );
                                 setParentEstimates(updated);
                               }}
@@ -170,8 +183,10 @@ export function ParentEstimatesSection() {
                             <Input
                               value={estimate.currency}
                               onChange={(e) => {
-                                const updated = parentEstimates.map(est =>
-                                  est.id === estimate.id ? { ...est, currency: e.target.value } : est
+                                const updated = parentEstimates.map((est) =>
+                                  est.id === estimate.id
+                                    ? { ...est, currency: e.target.value }
+                                    : est,
                                 );
                                 setParentEstimates(updated);
                               }}
@@ -192,8 +207,13 @@ export function ParentEstimatesSection() {
                               max="100"
                               value={estimate.sgaPercentage}
                               onChange={(e) => {
-                                const updated = parentEstimates.map(est =>
-                                  est.id === estimate.id ? { ...est, sgaPercentage: parseFloat(e.target.value) || 0 } : est
+                                const updated = parentEstimates.map((est) =>
+                                  est.id === estimate.id
+                                    ? {
+                                        ...est,
+                                        sgaPercentage: parseFloat(e.target.value) || 0,
+                                      }
+                                    : est,
                                 );
                                 setParentEstimates(updated);
                               }}
@@ -214,8 +234,13 @@ export function ParentEstimatesSection() {
                               max="100"
                               value={estimate.profitPercentage}
                               onChange={(e) => {
-                                const updated = parentEstimates.map(est =>
-                                  est.id === estimate.id ? { ...est, profitPercentage: parseFloat(e.target.value) || 0 } : est
+                                const updated = parentEstimates.map((est) =>
+                                  est.id === estimate.id
+                                    ? {
+                                        ...est,
+                                        profitPercentage: parseFloat(e.target.value) || 0,
+                                      }
+                                    : est,
                                 );
                                 setParentEstimates(updated);
                               }}
@@ -228,7 +253,9 @@ export function ParentEstimatesSection() {
                         <div className="flex items-center justify-between mt-4 pt-4 border-t border-border">
                           <div className="flex items-center gap-4">
                             <div>
-                              <label className="text-xs font-medium text-muted-foreground">Total Cost</label>
+                              <label className="text-xs font-medium text-muted-foreground">
+                                Total Cost
+                              </label>
                               <div className="flex items-center gap-2 mt-1">
                                 <Input
                                   type="number"
@@ -236,8 +263,13 @@ export function ParentEstimatesSection() {
                                   min="0"
                                   value={estimate.total}
                                   onChange={(e) => {
-                                    const updated = parentEstimates.map(est =>
-                                      est.id === estimate.id ? { ...est, total: parseFloat(e.target.value) || 0 } : est
+                                    const updated = parentEstimates.map((est) =>
+                                      est.id === estimate.id
+                                        ? {
+                                            ...est,
+                                            total: parseFloat(e.target.value) || 0,
+                                          }
+                                        : est,
                                     );
                                     setParentEstimates(updated);
                                   }}

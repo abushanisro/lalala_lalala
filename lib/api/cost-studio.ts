@@ -1,6 +1,13 @@
-import { apiClient } from "./client";
+import { apiClient } from './client';
 
-export interface CostTotals { total: number | null; material: number | null; process: number | null; setup: number | null; tooling: number | null; quote?: number | null }
+export interface CostTotals {
+  total: number | null;
+  material: number | null;
+  process: number | null;
+  setup: number | null;
+  tooling: number | null;
+  quote?: number | null;
+}
 
 export interface CostChangeResult {
   checkpointId: string;
@@ -8,8 +15,17 @@ export interface CostChangeResult {
   revision: number;
   before: CostTotals;
   after: CostTotals;
-  display?: { before: { symbol: string; fromUsd: number }; after: { symbol: string; fromUsd: number } };
-  rows?: { id: string; name: string; kind: string; before: number | null; after: number | null }[];
+  display?: {
+    before: { symbol: string; fromUsd: number };
+    after: { symbol: string; fromUsd: number };
+  };
+  rows?: {
+    id: string;
+    name: string;
+    kind: string;
+    before: number | null;
+    after: number | null;
+  }[];
   warnings: string[];
 }
 
@@ -24,5 +40,9 @@ export interface CostChangeRequest {
 }
 
 export const costStudioApi = {
-  change: (request: CostChangeRequest) => apiClient.post<CostChangeResult>("/cost-studio-changes", request, { timeout: 240_000, retry: false }),
+  change: (request: CostChangeRequest) =>
+    apiClient.post<CostChangeResult>('/cost-studio-changes', request, {
+      timeout: 240_000,
+      retry: false,
+    }),
 };

@@ -1,4 +1,7 @@
-import type { MachiningWorkbookInput, MaterialClass } from '../process/cost-machining-engine';
+import type {
+  MachiningWorkbookInput,
+  MaterialClass,
+} from '../process/cost-machining-engine';
 import { resolvePartoffParams } from '../lookup/partoff-table';
 import { resolveGroovingParams } from '../lookup/grooving-table';
 import { rowInBand, WORKBOOK_TABLES } from '../lookup/workbook-cutting-data';
@@ -14,7 +17,15 @@ import type { MillingFinishingRow } from '../operation/operation-sequencer';
 import type { SourceRef } from '../../../dto/cost-breakdown.dto';
 import type { SpecField } from './machining-calculator-spec';
 import { ETCH_MATERIAL_TYPE } from '../../chemical-milling/chemical-milling-engine';
-import { calculationRef, lookupSeed, MACHINING_REFERENCE_DOMAIN, resultStep, rowKeys, seedStep, variableSeed } from './machining-source-refs';
+import {
+  calculationRef,
+  lookupSeed,
+  MACHINING_REFERENCE_DOMAIN,
+  resultStep,
+  rowKeys,
+  seedStep,
+  variableSeed,
+} from './machining-source-refs';
 
 export interface MachiningLookupContext {
   matClass: MaterialClass;
@@ -29,8 +40,13 @@ export interface MachiningLookupContext {
   groovingTable?: any[] | null;
   workholderTable?: any[] | null;
   grindingParams?: {
-    workSpeedMMin: number; roughInfeedMm: number; finishInfeedMm: number;
-    roughAxialFeedRevMm: number; finishAxialFeedRevMm: number; dataFound: boolean; materialCutCode?: string;
+    workSpeedMMin: number;
+    roughInfeedMm: number;
+    finishInfeedMm: number;
+    roughAxialFeedRevMm: number;
+    finishAxialFeedRevMm: number;
+    dataFound: boolean;
+    materialCutCode?: string;
     match?: { table: string; row: Record<string, string | number> };
   } | null;
   internalGrindingParams?: MachiningLookupContext['grindingParams'];
@@ -40,9 +56,17 @@ export interface MachiningLookupContext {
   surfaceGrindingParams?: SurfaceGrindingParams | null;
   keywayBroach?: KeywayBroachReference | null;
   wireEdmParams?: {
-    roughFeedRateMmPerMin: number; finishFeedRateMmPerMin: number; dataFound: boolean; materialCutCode?: string;
+    roughFeedRateMmPerMin: number;
+    finishFeedRateMmPerMin: number;
+    dataFound: boolean;
+    materialCutCode?: string;
   } | null;
-  deburrParams?: { linearSpeedMmPerSec: number; dataFound: boolean; materialCutCode?: string; match?: { table: string; row: Record<string, string | number> } } | null;
+  deburrParams?: {
+    linearSpeedMmPerSec: number;
+    dataFound: boolean;
+    materialCutCode?: string;
+    match?: { table: string; row: Record<string, string | number> };
+  } | null;
   capabilityRules?: MachiningCapabilityRules | null;
 }
 
@@ -51,126 +75,264 @@ export interface LookupSeeds {
   missing: string[];
 }
 
-const positive = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v > 0;
+const positive = (v: unknown): v is number =>
+  typeof v === 'number' && Number.isFinite(v) && v > 0;
 
 function speedFeed(
-  speed: unknown, feed: unknown, source: string, match: NonNullable<CalcSeed['match']>, columns: { speed: string; feed: string },
+  speed: unknown,
+  feed: unknown,
+  source: string,
+  match: NonNullable<CalcSeed['match']>,
+  columns: { speed: string; feed: string },
 ): Record<string, CalcSeed> {
   const seeds: Record<string, CalcSeed> = {};
-  if (positive(speed)) seeds['Cutting Speed'] = lookupSeed(speed, source, match, columns.speed);
+  if (positive(speed))
+    seeds['Cutting Speed'] = lookupSeed(speed, source, match, columns.speed);
   if (positive(feed)) seeds['Feed'] = lookupSeed(feed, source, match, columns.feed);
   return seeds;
 }
 
-function holeDiameterKey(keys: Record<string, number>, operation: string, out: LookupSeeds): number | null {
+function holeDiameterKey(
+  keys: Record<string, number>,
+  operation: string,
+  out: LookupSeeds,
+): number | null {
   const d = keys['Hole Diameter'];
   if (positive(d)) return d;
   out.missing.push(`${operation}: Hole Diameter (the table row is chosen by it)`);
   return null;
 }
 
-export function jigBoringLookupSeeds(ctx: MachiningLookupContext, keys: Record<string, number>): LookupSeeds {
+export function jigBoringLookupSeeds(
+  ctx: MachiningLookupContext,
+  keys: Record<string, number>,
+): LookupSeeds {
   const out: LookupSeeds = { seeds: {}, missing: [] };
   if (ctx.capabilityRules) {
-    out.seeds['Repetitions'] = lookupSeed(ctx.capabilityRules.jigBoringRepetitions, 'tblGtolProcessCapabilities: Jig Boring positionTolerance Num Repetitions',
-      { table: 'tblGtolProcessCapabilities', row: { Process: 'Jig Boring', GtolCategory: 'positionTolerance' } }, 'Num Repetitions');
+    out.seeds['Repetitions'] = lookupSeed(
+      ctx.capabilityRules.jigBoringRepetitions,
+      'tblGtolProcessCapabilities: Jig Boring positionTolerance Num Repetitions',
+      {
+        table: 'tblGtolProcessCapabilities',
+        row: { Process: 'Jig Boring', GtolCategory: 'positionTolerance' },
+      },
+      'Num Repetitions',
+    );
   } else out.missing.push('tblGtolProcessCapabilities Jig Boring Num Repetitions');
   const d = holeDiameterKey(keys, 'Jig Boring', out);
   if (d == null) return out;
-  const row = ctx.finishBoringTable?.length ? nearestByDiameterThenHardness(ctx.finishBoringTable, d, MACHINING_MATERIAL[ctx.matClass]) : null;
-  if (!row) { out.missing.push(`tblBoringV2 Finish Boring row for ${ctx.matClass} at Ø${d} mm`); return out; }
-  Object.assign(out.seeds, speedFeed(row.cutting_speed_m_min, row.feed_mm_rev, `tblBoringV2 Finish Boring: Ø${row.diameter_mm} mm, ${row.hardness} HB`,
-    { table: 'tblBoringV2', row: rowKeys(row, ['cut_type', 'diameter_mm', 'material_cut_code_name', 'hardness']) },
-    { speed: 'cutting_speed_m_min', feed: 'feed_mm_rev' }));
+  const row = ctx.finishBoringTable?.length
+    ? nearestByDiameterThenHardness(
+        ctx.finishBoringTable,
+        d,
+        MACHINING_MATERIAL[ctx.matClass],
+      )
+    : null;
+  if (!row) {
+    out.missing.push(`tblBoringV2 Finish Boring row for ${ctx.matClass} at Ø${d} mm`);
+    return out;
+  }
+  Object.assign(
+    out.seeds,
+    speedFeed(
+      row.cutting_speed_m_min,
+      row.feed_mm_rev,
+      `tblBoringV2 Finish Boring: Ø${row.diameter_mm} mm, ${row.hardness} HB`,
+      {
+        table: 'tblBoringV2',
+        row: rowKeys(row, [
+          'cut_type',
+          'diameter_mm',
+          'material_cut_code_name',
+          'hardness',
+        ]),
+      },
+      { speed: 'cutting_speed_m_min', feed: 'feed_mm_rev' },
+    ),
+  );
   return out;
 }
 
-export function gunDrillingLookupSeeds(ctx: MachiningLookupContext, keys: Record<string, number>): LookupSeeds {
+export function gunDrillingLookupSeeds(
+  ctx: MachiningLookupContext,
+  keys: Record<string, number>,
+): LookupSeeds {
   const out: LookupSeeds = { seeds: {}, missing: [] };
   const d = holeDiameterKey(keys, 'Gun Drilling', out);
   if (d == null) return out;
-  const row = ctx.gunDrillTable?.length ? nearestByDiameterThenHardness(ctx.gunDrillTable, d, MACHINING_MATERIAL[ctx.matClass]) : null;
+  const row = ctx.gunDrillTable?.length
+    ? nearestByDiameterThenHardness(
+        ctx.gunDrillTable,
+        d,
+        MACHINING_MATERIAL[ctx.matClass],
+      )
+    : null;
   const speed = row?.['Cutting Speed (m / min)'];
   const feed = row?.['Feed (mm / rev)'];
-  if (!positive(speed) || !positive(feed)) { out.missing.push(`tblGunDrilling row for ${ctx.matClass} at Ø${d} mm`); return out; }
-  out.seeds = speedFeed(speed, feed, `tblGunDrilling: Ø${row['Diameter (mm)']} mm, ${row.Hardness} HB`,
-    { table: 'tblGunDrilling', row: rowKeys(row, ['Diameter (mm)', 'Material Cut Code Name', 'Hardness']) },
-    { speed: 'Cutting Speed (m / min)', feed: 'Feed (mm / rev)' });
+  if (!positive(speed) || !positive(feed)) {
+    out.missing.push(`tblGunDrilling row for ${ctx.matClass} at Ø${d} mm`);
+    return out;
+  }
+  out.seeds = speedFeed(
+    speed,
+    feed,
+    `tblGunDrilling: Ø${row['Diameter (mm)']} mm, ${row.Hardness} HB`,
+    {
+      table: 'tblGunDrilling',
+      row: rowKeys(row, ['Diameter (mm)', 'Material Cut Code Name', 'Hardness']),
+    },
+    { speed: 'Cutting Speed (m / min)', feed: 'Feed (mm / rev)' },
+  );
   return out;
 }
 
-export function deepBoreLookupSeeds(ctx: MachiningLookupContext, keys: Record<string, number>): LookupSeeds {
+export function deepBoreLookupSeeds(
+  ctx: MachiningLookupContext,
+  keys: Record<string, number>,
+): LookupSeeds {
   const out: LookupSeeds = { seeds: {}, missing: [] };
   const d = holeDiameterKey(keys, 'Deep Bore Machine', out);
   if (d == null) return out;
-  const row = ctx.deepBoreMaterials?.length ? nearestByHardness(ctx.deepBoreMaterials, MACHINING_MATERIAL[ctx.matClass]) : null;
+  const row = ctx.deepBoreMaterials?.length
+    ? nearestByHardness(ctx.deepBoreMaterials, MACHINING_MATERIAL[ctx.matClass])
+    : null;
   const speed = row?.cutting_speed_m_min;
   const feed = nearestDiameterEntry(row?.feed_mm_rev_by_diameter, d);
-  if (!positive(speed) || feed == null) { out.missing.push(`deep_bore_drill_lookup row for ${ctx.matClass} at Ø${d} mm`); return out; }
-  out.seeds = speedFeed(speed, feed.value, `deep_bore_drill_lookup: material code ${row.material_cut_code} (${row.hardness} HB), nearest diameter breakpoint`,
-    { table: 'deep_bore_drill_lookup', row: { material_cut_code: row.material_cut_code, diameter_mm: feed.diameterMm } },
-    { speed: 'cutting_speed_m_min', feed: 'feed_mm_rev' });
+  if (!positive(speed) || feed == null) {
+    out.missing.push(`deep_bore_drill_lookup row for ${ctx.matClass} at Ø${d} mm`);
+    return out;
+  }
+  out.seeds = speedFeed(
+    speed,
+    feed.value,
+    `deep_bore_drill_lookup: material code ${row.material_cut_code} (${row.hardness} HB), nearest diameter breakpoint`,
+    {
+      table: 'deep_bore_drill_lookup',
+      row: { material_cut_code: row.material_cut_code, diameter_mm: feed.diameterMm },
+    },
+    { speed: 'cutting_speed_m_min', feed: 'feed_mm_rev' },
+  );
   return out;
 }
 
-export function partingLookupSeeds(ctx: MachiningLookupContext, keys: Record<string, number>): LookupSeeds {
+export function partingLookupSeeds(
+  ctx: MachiningLookupContext,
+  keys: Record<string, number>,
+): LookupSeeds {
   const out: LookupSeeds = { seeds: {}, missing: [] };
   const bar = keys['Bar Diameter'];
-  if (!positive(bar)) { out.missing.push('Parting: Bar Diameter (the insert is chosen by the cut depth, the bar radius)'); return out; }
+  if (!positive(bar)) {
+    out.missing.push(
+      'Parting: Bar Diameter (the insert is chosen by the cut depth, the bar radius)',
+    );
+    return out;
+  }
   const cutDepthMm = bar / 2;
   const p = resolvePartoffParams(ctx.partoffTable, cutDepthMm, ctx.matClass);
   if (!p) {
-    out.missing.push(ctx.partoffTable
-      ? `tblVirtualPartoffInsertCutData insert for ${ctx.matClass} reaching ${Math.round(cutDepthMm * 100) / 100} mm`
-      : 'tblVirtualPartoffInsertCutData (machining_reference_data) could not be read');
+    out.missing.push(
+      ctx.partoffTable
+        ? `tblVirtualPartoffInsertCutData insert for ${ctx.matClass} reaching ${Math.round(cutDepthMm * 100) / 100} mm`
+        : 'tblVirtualPartoffInsertCutData (machining_reference_data) could not be read',
+    );
     return out;
   }
-  const match = { table: 'tblVirtualPartoffInsertCutData', row: { MaterialCutCodeName: p.materialCutCode, LengthMm: p.insertWidthMm } };
+  const match = {
+    table: 'tblVirtualPartoffInsertCutData',
+    row: { MaterialCutCodeName: p.materialCutCode, LengthMm: p.insertWidthMm },
+  };
   const src = `tblVirtualPartoffInsertCutData: material code ${p.materialCutCode} (${p.hardnessHb} HB), ${p.insertWidthMm} mm insert (reaches ${p.depthMaxMm} mm)`;
   out.seeds = {
     'Cutting Speed': lookupSeed(p.cuttingSpeedMPerMin, src, match, 'CuttingSpeedMPerMin'),
-    'Feed': lookupSeed(p.feedMmPerRev, src, match, 'FeedMm'),
+    Feed: lookupSeed(p.feedMmPerRev, src, match, 'FeedMm'),
   };
   return out;
 }
 
-export function groovingLookupSeeds(ctx: MachiningLookupContext, keys: Record<string, number>): LookupSeeds {
+export function groovingLookupSeeds(
+  ctx: MachiningLookupContext,
+  keys: Record<string, number>,
+): LookupSeeds {
   const out: LookupSeeds = { seeds: {}, missing: [] };
   const width = keys['Groove Width'];
   const depth = keys['Groove Depth'];
   if (!positive(width) || !positive(depth)) {
-    out.missing.push('Plunging: Groove Width and Groove Depth (the grooving insert is chosen by them)');
+    out.missing.push(
+      'Plunging: Groove Width and Groove Depth (the grooving insert is chosen by them)',
+    );
     return out;
   }
   const p = resolveGroovingParams(ctx.groovingTable, width, depth, ctx.matClass);
   if (!p) {
-    out.missing.push(ctx.groovingTable
-      ? `tblGrooving insert for ${ctx.matClass} reaching ${Math.round(depth * 1000) / 1000} mm deep`
-      : 'tblGrooving (machining_reference_data) could not be read');
+    out.missing.push(
+      ctx.groovingTable
+        ? `tblGrooving insert for ${ctx.matClass} reaching ${Math.round(depth * 1000) / 1000} mm deep`
+        : 'tblGrooving (machining_reference_data) could not be read',
+    );
     return out;
   }
-  const match = { table: 'tblGrooving', row: { 'Material Cut Code Name': p.materialCutCode, 'Length (mm)': p.rowWidthsMm[0]! } };
+  const match = {
+    table: 'tblGrooving',
+    row: {
+      'Material Cut Code Name': p.materialCutCode,
+      'Length (mm)': p.rowWidthsMm[0]!,
+    },
+  };
   const src = `tblGrooving: material code ${p.materialCutCode} (${p.hardnessHb} HB)`;
   out.seeds = {
-    'Insert Width': p.insertWidthMm < width
-      ? lookupSeed(p.insertWidthMm, `tblGrooving: the widest insert, ${p.insertWidthMm} mm (the groove is ${width} mm wide: it takes several plunges)`, { table: 'tblGrooving', row: { 'Material Cut Code Name': p.materialCutCode, 'Length (mm)': p.insertWidthMm } }, 'Length (mm)')
-      : { value: p.insertWidthMm, source: `CAD: the groove's width, ${width} mm: an insert as wide as the groove`, ...(ctx.grooveRef ? { ref: ctx.grooveRef } : {}) },
-    'Cutting Speed': lookupSeed(p.cuttingSpeedMPerMin, src, match, 'Cutting Speed (m / min)'),
-    'Feed': lookupSeed(p.feedMmPerRev, `${src}, ${p.feedBasis}`, match, 'Feed (mm / rev)'),
+    'Insert Width':
+      p.insertWidthMm < width
+        ? lookupSeed(
+            p.insertWidthMm,
+            `tblGrooving: the widest insert, ${p.insertWidthMm} mm (the groove is ${width} mm wide: it takes several plunges)`,
+            {
+              table: 'tblGrooving',
+              row: {
+                'Material Cut Code Name': p.materialCutCode,
+                'Length (mm)': p.insertWidthMm,
+              },
+            },
+            'Length (mm)',
+          )
+        : {
+            value: p.insertWidthMm,
+            source: `CAD: the groove's width, ${width} mm: an insert as wide as the groove`,
+            ...(ctx.grooveRef ? { ref: ctx.grooveRef } : {}),
+          },
+    'Cutting Speed': lookupSeed(
+      p.cuttingSpeedMPerMin,
+      src,
+      match,
+      'Cutting Speed (m / min)',
+    ),
+    Feed: lookupSeed(p.feedMmPerRev, `${src}, ${p.feedBasis}`, match, 'Feed (mm / rev)'),
   };
   return out;
 }
 
-const GRINDING_VALUE_COLUMNS: Record<'tblCylindricalGrinding' | 'tblInternalGrinding', {
-  workSpeed: string; roughInfeed: string; finishInfeed: string; roughAxialFeed: string; finishAxialFeed: string;
-}> = {
+const GRINDING_VALUE_COLUMNS: Record<
+  'tblCylindricalGrinding' | 'tblInternalGrinding',
+  {
+    workSpeed: string;
+    roughInfeed: string;
+    finishInfeed: string;
+    roughAxialFeed: string;
+    finishAxialFeed: string;
+  }
+> = {
   tblCylindricalGrinding: {
-    workSpeed: 'work_speed_m_min', roughInfeed: 'rough_infeed_mm', finishInfeed: 'finish_infeed_mm',
-    roughAxialFeed: 'rough_axial_feed_rev_1', finishAxialFeed: 'finish_axial_feed_rev_1',
+    workSpeed: 'work_speed_m_min',
+    roughInfeed: 'rough_infeed_mm',
+    finishInfeed: 'finish_infeed_mm',
+    roughAxialFeed: 'rough_axial_feed_rev_1',
+    finishAxialFeed: 'finish_axial_feed_rev_1',
   },
   tblInternalGrinding: {
-    workSpeed: 'Work Speed (m / min)', roughInfeed: 'Rough Infeed (mm)', finishInfeed: 'Finish Infeed (mm)',
-    roughAxialFeed: 'Rough Axial Feed (rev^-1)', finishAxialFeed: 'Finish Axial Feed (rev^-1)',
+    workSpeed: 'Work Speed (m / min)',
+    roughInfeed: 'Rough Infeed (mm)',
+    finishInfeed: 'Finish Infeed (mm)',
+    roughAxialFeed: 'Rough Axial Feed (rev^-1)',
+    finishAxialFeed: 'Finish Axial Feed (rev^-1)',
   },
 };
 
@@ -182,22 +344,48 @@ export function grindingLookupSeeds(
   const out: LookupSeeds = { missing: [], seeds: {} };
   const rules = ctx.capabilityRules;
   if (rules) {
-    out.seeds['Grinding Allowance'] = variableSeed(rules.finishGrindingDepthMm, 'finishGrindingDepth');
+    out.seeds['Grinding Allowance'] = variableSeed(
+      rules.finishGrindingDepthMm,
+      'finishGrindingDepth',
+    );
   } else out.missing.push('variables: finishGrindingDepth');
   if (repetitions === 'jig_grind') {
     if (rules) {
-      out.seeds['Repetitions'] = lookupSeed(rules.jigGrindRepetitions, 'tblGtolProcessCapabilities: Jig Grind positionTolerance Num Repetitions',
-        { table: 'tblGtolProcessCapabilities', row: { Process: 'Jig Grind', GtolCategory: 'positionTolerance' } }, 'Num Repetitions');
+      out.seeds['Repetitions'] = lookupSeed(
+        rules.jigGrindRepetitions,
+        'tblGtolProcessCapabilities: Jig Grind positionTolerance Num Repetitions',
+        {
+          table: 'tblGtolProcessCapabilities',
+          row: { Process: 'Jig Grind', GtolCategory: 'positionTolerance' },
+        },
+        'Num Repetitions',
+      );
     } else out.missing.push('tblGtolProcessCapabilities Jig Grind Num Repetitions');
   }
-  const params = table === 'tblInternalGrinding' ? ctx.internalGrindingParams : ctx.grindingParams;
+  const params =
+    table === 'tblInternalGrinding' ? ctx.internalGrindingParams : ctx.grindingParams;
   const p = params?.dataFound ? params : null;
-  if (!p) { out.missing.push(`${table} data for ${ctx.matClass}`); return out; }
+  if (!p) {
+    out.missing.push(`${table} data for ${ctx.matClass}`);
+    return out;
+  }
   const src = `${table}: ${ctx.matClass}`;
   const columns = GRINDING_VALUE_COLUMNS[table];
-  const seed = (value: number, column: string): CalcSeed => (p.match
-    ? lookupSeed(value, src, p.match, column)
-    : { value, source: src, lookup: true, ref: { kind: 'lookup', domain: MACHINING_REFERENCE_DOMAIN, table, column, row: null } });
+  const seed = (value: number, column: string): CalcSeed =>
+    p.match
+      ? lookupSeed(value, src, p.match, column)
+      : {
+          value,
+          source: src,
+          lookup: true,
+          ref: {
+            kind: 'lookup',
+            domain: MACHINING_REFERENCE_DOMAIN,
+            table,
+            column,
+            row: null,
+          },
+        };
   Object.assign(out.seeds, {
     'Work Speed': seed(p.workSpeedMMin, columns.workSpeed),
     'Rough Infeed': seed(p.roughInfeedMm, columns.roughInfeed),
@@ -222,20 +410,48 @@ export interface SurfaceGrindingParams {
 export function shavingLookupSeeds(ctx: MachiningLookupContext): LookupSeeds {
   const out: LookupSeeds = { seeds: {}, missing: [] };
   const ref = ctx.shaving;
-  if (!ref?.rows.length) { out.missing.push('tblShaving (machining_reference_data) could not be read'); return out; }
-  const rows = ref.rows.filter((r) => String(r['Hardness System'] ?? '').toLowerCase() === 'brinell');
+  if (!ref?.rows.length) {
+    out.missing.push('tblShaving (machining_reference_data) could not be read');
+    return out;
+  }
+  const rows = ref.rows.filter(
+    (r) => String(r['Hardness System'] ?? '').toLowerCase() === 'brinell',
+  );
   const row = nearestByHardness(rows, MACHINING_MATERIAL[ctx.matClass]);
-  if (!row || !positive(row['Strokes']) || !positive(row['Cutting Speed (m / min)']) || !positive(row['Feed Per Rev (mm / rev)'])) {
+  if (
+    !row ||
+    !positive(row['Strokes']) ||
+    !positive(row['Cutting Speed (m / min)']) ||
+    !positive(row['Feed Per Rev (mm / rev)'])
+  ) {
     out.missing.push(`tblShaving row for ${ctx.matClass}`);
     return out;
   }
   const src = `tblShaving: material code ${row['Material Cut Code Name']} (${row['Hardness']} HB, nearest to ${ctx.matClass})`;
-  const match = { table: 'tblShaving', row: { 'Material Cut Code Name': row['Material Cut Code Name'] } };
+  const match = {
+    table: 'tblShaving',
+    row: { 'Material Cut Code Name': row['Material Cut Code Name'] },
+  };
   out.seeds['Strokes'] = lookupSeed(row['Strokes'], src, match, 'Strokes');
-  out.seeds['Cutting Speed'] = lookupSeed(row['Cutting Speed (m / min)'], src, match, 'Cutting Speed (m / min)');
-  out.seeds['Feed'] = lookupSeed(row['Feed Per Rev (mm / rev)'], src, match, 'Feed Per Rev (mm / rev)');
-  if (ref.maxWorkpieceRpm == null) out.missing.push('variables: maxShavingWorkpieceSpeed');
-  else out.seeds['Max Workpiece Speed'] = variableSeed(ref.maxWorkpieceRpm, 'maxShavingWorkpieceSpeed');
+  out.seeds['Cutting Speed'] = lookupSeed(
+    row['Cutting Speed (m / min)'],
+    src,
+    match,
+    'Cutting Speed (m / min)',
+  );
+  out.seeds['Feed'] = lookupSeed(
+    row['Feed Per Rev (mm / rev)'],
+    src,
+    match,
+    'Feed Per Rev (mm / rev)',
+  );
+  if (ref.maxWorkpieceRpm == null)
+    out.missing.push('variables: maxShavingWorkpieceSpeed');
+  else
+    out.seeds['Max Workpiece Speed'] = variableSeed(
+      ref.maxWorkpieceRpm,
+      'maxShavingWorkpieceSpeed',
+    );
   return out;
 }
 
@@ -246,29 +462,52 @@ export interface RotaryBroachReference {
   pilotLengthRatio: number | null;
 }
 
-export function rotaryBroachingLookupSeeds(ctx: MachiningLookupContext, keys: Record<string, number>): LookupSeeds {
+export function rotaryBroachingLookupSeeds(
+  ctx: MachiningLookupContext,
+  keys: Record<string, number>,
+): LookupSeeds {
   const out: LookupSeeds = { seeds: {}, missing: [] };
   const af = keys['Across Flats'];
   const depth = keys['Polygon Depth'];
-  if (!positive(af) || !positive(depth)) { out.missing.push('Rotary Broaching: Across Flats and Polygon Depth'); return out; }
+  if (!positive(af) || !positive(depth)) {
+    out.missing.push('Rotary Broaching: Across Flats and Polygon Depth');
+    return out;
+  }
   const ref = ctx.rotaryBroach;
-  if (!ref?.rows.length) { out.missing.push('tblRotaryBroaching (machining_reference_data) could not be read'); return out; }
-  const rows = ref.rows.filter((r) => String(r.HardnessSystem ?? '').toLowerCase() === 'brinell');
+  if (!ref?.rows.length) {
+    out.missing.push('tblRotaryBroaching (machining_reference_data) could not be read');
+    return out;
+  }
+  const rows = ref.rows.filter(
+    (r) => String(r.HardnessSystem ?? '').toLowerCase() === 'brinell',
+  );
   const material = nearestByHardness(rows, MACHINING_MATERIAL[ctx.matClass]);
-  if (!material) { out.missing.push(`tblRotaryBroaching row for ${ctx.matClass}`); return out; }
-  const atCode = rows.filter((r) => r.MaterialCutCodeName === material.MaterialCutCodeName)
+  if (!material) {
+    out.missing.push(`tblRotaryBroaching row for ${ctx.matClass}`);
+    return out;
+  }
+  const atCode = rows
+    .filter((r) => r.MaterialCutCodeName === material.MaterialCutCodeName)
     .sort((a, b) => Number(a.WidthAcrossFlatsMm) - Number(b.WidthAcrossFlatsMm));
   const lo = [...atCode].reverse().find((r) => Number(r.WidthAcrossFlatsMm) <= af);
   const hi = atCode.find((r) => Number(r.WidthAcrossFlatsMm) >= af);
   if (!lo || !hi) {
-    out.missing.push(`tblRotaryBroaching broach for ${af} mm across flats (table covers ${atCode[0]?.WidthAcrossFlatsMm}-${atCode[atCode.length - 1]?.WidthAcrossFlatsMm} mm)`);
+    out.missing.push(
+      `tblRotaryBroaching broach for ${af} mm across flats (table covers ${atCode[0]?.WidthAcrossFlatsMm}-${atCode[atCode.length - 1]?.WidthAcrossFlatsMm} mm)`,
+    );
     return out;
   }
   const w0 = Number(lo.WidthAcrossFlatsMm);
   const w1 = Number(hi.WidthAcrossFlatsMm);
-  const maxDepth = w1 === w0 ? Number(lo.DepthMaxMm) : Number(lo.DepthMaxMm) + ((af - w0) * (Number(hi.DepthMaxMm) - Number(lo.DepthMaxMm))) / (w1 - w0);
+  const maxDepth =
+    w1 === w0
+      ? Number(lo.DepthMaxMm)
+      : Number(lo.DepthMaxMm) +
+        ((af - w0) * (Number(hi.DepthMaxMm) - Number(lo.DepthMaxMm))) / (w1 - w0);
   if (depth > maxDepth) {
-    out.missing.push(`a rotary broach reaching ${depth} mm (tblRotaryBroaching: ${maxDepth.toFixed(2)} mm at ${af} mm across flats)`);
+    out.missing.push(
+      `a rotary broach reaching ${depth} mm (tblRotaryBroaching: ${maxDepth.toFixed(2)} mm at ${af} mm across flats)`,
+    );
     return out;
   }
   if (!positive(Number(lo.RPM)) || !positive(Number(lo.FeedMmPerRev))) {
@@ -276,11 +515,22 @@ export function rotaryBroachingLookupSeeds(ctx: MachiningLookupContext, keys: Re
     return out;
   }
   const src = `tblRotaryBroaching: material code ${lo.MaterialCutCodeName} (${lo.Hardness} HB, nearest to ${ctx.matClass}); max depth ${maxDepth.toFixed(2)} mm at ${af} mm across flats`;
-  const match = { table: 'tblRotaryBroaching', row: { MaterialCutCodeName: lo.MaterialCutCodeName, WidthAcrossFlatsMm: lo.WidthAcrossFlatsMm } };
+  const match = {
+    table: 'tblRotaryBroaching',
+    row: {
+      MaterialCutCodeName: lo.MaterialCutCodeName,
+      WidthAcrossFlatsMm: lo.WidthAcrossFlatsMm,
+    },
+  };
   out.seeds['RPM'] = lookupSeed(Number(lo.RPM), src, match, 'RPM');
   out.seeds['Feed'] = lookupSeed(Number(lo.FeedMmPerRev), src, match, 'FeedMmPerRev');
-  if (ref.feedAdjustment == null) out.missing.push('variables: rotaryBroachFeedAdjustment');
-  else out.seeds['Feed Adjustment'] = variableSeed(ref.feedAdjustment, 'rotaryBroachFeedAdjustment');
+  if (ref.feedAdjustment == null)
+    out.missing.push('variables: rotaryBroachFeedAdjustment');
+  else
+    out.seeds['Feed Adjustment'] = variableSeed(
+      ref.feedAdjustment,
+      'rotaryBroachFeedAdjustment',
+    );
   return out;
 }
 
@@ -290,39 +540,115 @@ export interface HobbingReference {
   defaultNumStarts: number | null;
 }
 
-export function hobbingLookupSeeds(ctx: MachiningLookupContext, keys: Record<string, number>): LookupSeeds {
+export function hobbingLookupSeeds(
+  ctx: MachiningLookupContext,
+  keys: Record<string, number>,
+): LookupSeeds {
   const out: LookupSeeds = { seeds: {}, missing: [] };
   const module = keys['Module'];
-  if (!positive(module)) { out.missing.push('Hobbing: Module (the hob and cutting data are chosen by it)'); return out; }
+  if (!positive(module)) {
+    out.missing.push('Hobbing: Module (the hob and cutting data are chosen by it)');
+    return out;
+  }
   const ref = ctx.hobbing;
-  if (!ref) { out.missing.push('the hobbing tables (machining_reference_data) could not be read'); return out; }
-  if (ref.defaultNumStarts == null) { out.missing.push('variables: defaultNumStarts'); return out; }
+  if (!ref) {
+    out.missing.push('the hobbing tables (machining_reference_data) could not be read');
+    return out;
+  }
+  if (ref.defaultNumStarts == null) {
+    out.missing.push('variables: defaultNumStarts');
+    return out;
+  }
   const starts = ref.defaultNumStarts;
-  const ansi = ref.ansiRows.filter((r) => r.num_starts === starts && positive(r.module_mm) && positive(r.hob_diameter_mm));
+  const ansi = ref.ansiRows.filter(
+    (r) =>
+      r.num_starts === starts && positive(r.module_mm) && positive(r.hob_diameter_mm),
+  );
   const modules = ansi.map((r) => r.module_mm as number);
-  if (modules.length === 0 || module < Math.min(...modules) || module > Math.max(...modules)) {
-    out.missing.push(`tblAnsiHobbing row for a ${starts}-start hob at module ${module.toFixed(3)} mm`);
+  if (
+    modules.length === 0 ||
+    module < Math.min(...modules) ||
+    module > Math.max(...modules)
+  ) {
+    out.missing.push(
+      `tblAnsiHobbing row for a ${starts}-start hob at module ${module.toFixed(3)} mm`,
+    );
   } else {
-    const hob = ansi.reduce((best, r) => (Math.abs(r.module_mm - module) < Math.abs(best.module_mm - module) ? r : best), ansi[0]);
-    const match = { table: 'tblAnsiHobbing', row: { module_mm: hob.module_mm, num_starts: hob.num_starts } };
-    out.seeds['Hob Diameter'] = lookupSeed(hob.hob_diameter_mm, `tblAnsiHobbing: module ${hob.module_mm} mm, ${starts} start(s)`, match, 'hob_diameter_mm');
+    const hob = ansi.reduce(
+      (best, r) =>
+        Math.abs(r.module_mm - module) < Math.abs(best.module_mm - module) ? r : best,
+      ansi[0],
+    );
+    const match = {
+      table: 'tblAnsiHobbing',
+      row: { module_mm: hob.module_mm, num_starts: hob.num_starts },
+    };
+    out.seeds['Hob Diameter'] = lookupSeed(
+      hob.hob_diameter_mm,
+      `tblAnsiHobbing: module ${hob.module_mm} mm, ${starts} start(s)`,
+      match,
+      'hob_diameter_mm',
+    );
     out.seeds['Starts'] = variableSeed(starts, 'defaultNumStarts');
   }
   const dp = 25.4 / module;
-  const rows = ref.hobRows.filter((r) => String(r['Hardness System'] ?? '').toLowerCase() === 'brinell');
-  const pitches = [...new Set(rows.map((r) => r['Diametral Pitch']).filter(positive))].sort((a, b) => a - b);
+  const rows = ref.hobRows.filter(
+    (r) => String(r['Hardness System'] ?? '').toLowerCase() === 'brinell',
+  );
+  const pitches = [
+    ...new Set(rows.map((r) => r['Diametral Pitch']).filter(positive)),
+  ].sort((a, b) => a - b);
   const material = nearestByHardness(rows, MACHINING_MATERIAL[ctx.matClass]);
-  if (!material || pitches.length === 0 || dp < pitches[0]! || dp > pitches[pitches.length - 1]!) {
-    out.missing.push(`tblHobbing row for ${ctx.matClass} at diametral pitch ${dp.toFixed(2)} (module ${module.toFixed(3)} mm)`);
+  if (
+    !material ||
+    pitches.length === 0 ||
+    dp < pitches[0]! ||
+    dp > pitches[pitches.length - 1]!
+  ) {
+    out.missing.push(
+      `tblHobbing row for ${ctx.matClass} at diametral pitch ${dp.toFixed(2)} (module ${module.toFixed(3)} mm)`,
+    );
     return out;
   }
-  const atCode = rows.filter((r) => r['Material Cut Code Name'] === material['Material Cut Code Name'] && positive(r['Cutting Speed (m / min)']) && positive(r['Feed (mm / rev)']));
-  if (atCode.length === 0) { out.missing.push(`tblHobbing cutting data for material code ${material['Material Cut Code Name']}`); return out; }
-  const row = atCode.reduce((best, r) => (Math.abs(r['Diametral Pitch'] - dp) < Math.abs(best['Diametral Pitch'] - dp) ? r : best), atCode[0]);
+  const atCode = rows.filter(
+    (r) =>
+      r['Material Cut Code Name'] === material['Material Cut Code Name'] &&
+      positive(r['Cutting Speed (m / min)']) &&
+      positive(r['Feed (mm / rev)']),
+  );
+  if (atCode.length === 0) {
+    out.missing.push(
+      `tblHobbing cutting data for material code ${material['Material Cut Code Name']}`,
+    );
+    return out;
+  }
+  const row = atCode.reduce(
+    (best, r) =>
+      Math.abs(r['Diametral Pitch'] - dp) < Math.abs(best['Diametral Pitch'] - dp)
+        ? r
+        : best,
+    atCode[0],
+  );
   const src = `tblHobbing: material code ${row['Material Cut Code Name']} (${row['Hardness']} HB, nearest to ${ctx.matClass}), diametral pitch ${row['Diametral Pitch']}`;
-  const match = { table: 'tblHobbing', row: { 'Material Cut Code Name': row['Material Cut Code Name'], 'Diametral Pitch': row['Diametral Pitch'] } };
-  out.seeds['Cutting Speed'] = lookupSeed(row['Cutting Speed (m / min)'], src, match, 'Cutting Speed (m / min)');
-  out.seeds['Axial Feed'] = lookupSeed(row['Feed (mm / rev)'], src, match, 'Feed (mm / rev)');
+  const match = {
+    table: 'tblHobbing',
+    row: {
+      'Material Cut Code Name': row['Material Cut Code Name'],
+      'Diametral Pitch': row['Diametral Pitch'],
+    },
+  };
+  out.seeds['Cutting Speed'] = lookupSeed(
+    row['Cutting Speed (m / min)'],
+    src,
+    match,
+    'Cutting Speed (m / min)',
+  );
+  out.seeds['Axial Feed'] = lookupSeed(
+    row['Feed (mm / rev)'],
+    src,
+    match,
+    'Feed (mm / rev)',
+  );
   return out;
 }
 
@@ -340,30 +666,66 @@ interface KeywayBroachChoice {
   positioningS: number;
 }
 
-const brinellRows = (rows: any[]) => rows.filter((r) => String(r['Hardness System'] ?? '').toLowerCase() === 'brinell');
+const brinellRows = (rows: any[]) =>
+  rows.filter((r) => String(r['Hardness System'] ?? '').toLowerCase() === 'brinell');
 
-export function resolveKeywayBroach(ref: KeywayBroachReference | null | undefined, widthMm: number, lengthMm: number, matClass: MaterialClass): KeywayBroachChoice | null {
+export function resolveKeywayBroach(
+  ref: KeywayBroachReference | null | undefined,
+  widthMm: number,
+  lengthMm: number,
+  matClass: MaterialClass,
+): KeywayBroachChoice | null {
   if (!ref) return null;
   const pick = (all: any[]) => {
     const rows = brinellRows(all).filter((r) => positive(r['Keyway Width (mm)']));
     const material = nearestByHardness(rows, MACHINING_MATERIAL[matClass]);
     if (!material) return null;
-    const atCode = rows.filter((r) => r['Material Cut Code Name'] === material['Material Cut Code Name']);
-    const widths = [...new Set(atCode.map((r) => r['Keyway Width (mm)'] as number))].sort((a, b) => a - b);
-    if (widths.length === 0 || widthMm < widths[0]! || widthMm > widths[widths.length - 1]!) return null;
-    const width = widths.reduce((best, w) => (Math.abs(w - widthMm) < Math.abs(best - widthMm) ? w : best), widths[0]!);
-    return atCode.find((r) => r['Keyway Width (mm)'] === width
-      && lengthMm >= r['Min Keyway Length (mm)'] && lengthMm <= r['Max Keyway Length (mm)']
-      && positive(r['Cutting Speed (m / min)']) && positive(r['Teeth']) && positive(r['Pitch (mm)'])) ?? null;
+    const atCode = rows.filter(
+      (r) => r['Material Cut Code Name'] === material['Material Cut Code Name'],
+    );
+    const widths = [...new Set(atCode.map((r) => r['Keyway Width (mm)'] as number))].sort(
+      (a, b) => a - b,
+    );
+    if (
+      widths.length === 0 ||
+      widthMm < widths[0]! ||
+      widthMm > widths[widths.length - 1]!
+    )
+      return null;
+    const width = widths.reduce(
+      (best, w) => (Math.abs(w - widthMm) < Math.abs(best - widthMm) ? w : best),
+      widths[0]!,
+    );
+    return (
+      atCode.find(
+        (r) =>
+          r['Keyway Width (mm)'] === width &&
+          lengthMm >= r['Min Keyway Length (mm)'] &&
+          lengthMm <= r['Max Keyway Length (mm)'] &&
+          positive(r['Cutting Speed (m / min)']) &&
+          positive(r['Teeth']) &&
+          positive(r['Pitch (mm)']),
+      ) ?? null
+    );
   };
   const pull = pick(ref.pullRows);
   if (pull && positive(pull['Passes']) && ref.singlePassPositioningS != null) {
-    return { kind: 'pull', row: pull, passes: pull['Passes'], positioningS: ref.singlePassPositioningS };
+    return {
+      kind: 'pull',
+      row: pull,
+      passes: pull['Passes'],
+      positioningS: ref.singlePassPositioningS,
+    };
   }
   const shim = pick(ref.shimRows);
   if (shim && ref.multipassPositioningS != null) {
     const shims = positive(shim['Shims']) ? shim['Shims'] : 0;
-    return { kind: 'shim', row: shim, passes: shims + 1, positioningS: ref.multipassPositioningS };
+    return {
+      kind: 'shim',
+      row: shim,
+      passes: shims + 1,
+      positioningS: ref.multipassPositioningS,
+    };
   }
   return null;
 }
@@ -372,30 +734,65 @@ export function surfaceGrindingLookupSeeds(ctx: MachiningLookupContext): LookupS
   const out: LookupSeeds = { missing: [], seeds: {} };
   const rules = ctx.capabilityRules;
   if (rules) {
-    out.seeds['Grinding Allowance'] = variableSeed(rules.finishGrindingDepthMm, 'finishGrindingDepth');
+    out.seeds['Grinding Allowance'] = variableSeed(
+      rules.finishGrindingDepthMm,
+      'finishGrindingDepth',
+    );
   } else out.missing.push('variables: finishGrindingDepth');
   const p = ctx.surfaceGrindingParams;
-  if (!p) { out.missing.push(`tblReciprocatingSurfaceGrinding data for ${ctx.matClass}`); return out; }
+  if (!p) {
+    out.missing.push(`tblReciprocatingSurfaceGrinding data for ${ctx.matClass}`);
+    return out;
+  }
   const src = `tblReciprocatingSurfaceGrinding: material code ${p.materialCutCode} (${ctx.matClass})`;
-  const match = { table: 'tblReciprocatingSurfaceGrinding', row: { MaterialCutCodeName: p.materialCutCode } };
+  const match = {
+    table: 'tblReciprocatingSurfaceGrinding',
+    row: { MaterialCutCodeName: p.materialCutCode },
+  };
   Object.assign(out.seeds, {
     'Table Speed': lookupSeed(p.tableSpeedMPerMin, src, match, 'TableSpeedMPerMin'),
     'Rough Downfeed': lookupSeed(p.roughDownfeedMm, src, match, 'RoughDownfeedMm'),
     'Finish Downfeed': lookupSeed(p.finishDownfeedMm, src, match, 'FinishDownfeedMm'),
   });
   if (p.wheelWidthMm == null) {
-    out.missing.push(`the ${p.toolSeries} wheel width (tblGrinding), needed to cap the crossfeed`);
+    out.missing.push(
+      `the ${p.toolSeries} wheel width (tblGrinding), needed to cap the crossfeed`,
+    );
   } else {
     const capped = p.maxFractionalCrossfeed * p.wheelWidthMm;
     const crossfeed = Math.min(p.absoluteCrossfeedMm, capped);
     const steps = [
-      seedStep('Absolute Crossfeed', 'mm', lookupSeed(p.absoluteCrossfeedMm, src, match, 'AbsoluteCrossfeedMm')),
-      seedStep('Max Fractional Crossfeed', null, lookupSeed(p.maxFractionalCrossfeed, src, match, 'MaxFractionalCrossfeed')),
-      seedStep('Wheel Width', 'mm', lookupSeed(p.wheelWidthMm, `tblGrinding: ${p.toolSeries}`, { table: 'tblGrinding', row: { tool_series: p.toolSeries } }, 'wheel_width_mm')),
-      resultStep('Crossfeed', 'mm', crossfeed, 'min({Absolute Crossfeed}, {Max Fractional Crossfeed} * {Wheel Width})'),
+      seedStep(
+        'Absolute Crossfeed',
+        'mm',
+        lookupSeed(p.absoluteCrossfeedMm, src, match, 'AbsoluteCrossfeedMm'),
+      ),
+      seedStep(
+        'Max Fractional Crossfeed',
+        null,
+        lookupSeed(p.maxFractionalCrossfeed, src, match, 'MaxFractionalCrossfeed'),
+      ),
+      seedStep(
+        'Wheel Width',
+        'mm',
+        lookupSeed(
+          p.wheelWidthMm,
+          `tblGrinding: ${p.toolSeries}`,
+          { table: 'tblGrinding', row: { tool_series: p.toolSeries } },
+          'wheel_width_mm',
+        ),
+      ),
+      resultStep(
+        'Crossfeed',
+        'mm',
+        crossfeed,
+        'min({Absolute Crossfeed}, {Max Fractional Crossfeed} * {Wheel Width})',
+      ),
     ];
     out.seeds['Crossfeed'] = {
-      value: crossfeed, lookup: true, match,
+      value: crossfeed,
+      lookup: true,
+      match,
       source: `${src}: min(AbsoluteCrossfeedMm ${p.absoluteCrossfeedMm}, MaxFractionalCrossfeed ${p.maxFractionalCrossfeed} x ${p.wheelWidthMm} mm wheel (tblGrinding))`,
       ref: calculationRef('Surface grinding crossfeed', steps),
     };
@@ -403,40 +800,67 @@ export function surfaceGrindingLookupSeeds(ctx: MachiningLookupContext): LookupS
   return out;
 }
 
-export function keywayBroachingLookupSeeds(ctx: MachiningLookupContext, keys: Record<string, number>): LookupSeeds {
+export function keywayBroachingLookupSeeds(
+  ctx: MachiningLookupContext,
+  keys: Record<string, number>,
+): LookupSeeds {
   const out: LookupSeeds = { seeds: {}, missing: [] };
   const w = keys['Keyway Width'];
   const l = keys['Keyway Length'];
-  if (!positive(w) || !positive(l)) { out.missing.push('Keyway Broaching: Keyway Width and Length (the broach is chosen by them)'); return out; }
+  if (!positive(w) || !positive(l)) {
+    out.missing.push(
+      'Keyway Broaching: Keyway Width and Length (the broach is chosen by them)',
+    );
+    return out;
+  }
   const choice = resolveKeywayBroach(ctx.keywayBroach, w, l, ctx.matClass);
   if (!choice) {
-    out.missing.push(ctx.keywayBroach
-      ? `a keyway broach for ${ctx.matClass} at ${w} mm wide x ${l} mm long (tblPullTypeKeywayBroach / tblShimTypeKeywayBroach, or their positioning-time variables)`
-      : 'the keyway broach tables (machining_reference_data) could not be read');
+    out.missing.push(
+      ctx.keywayBroach
+        ? `a keyway broach for ${ctx.matClass} at ${w} mm wide x ${l} mm long (tblPullTypeKeywayBroach / tblShimTypeKeywayBroach, or their positioning-time variables)`
+        : 'the keyway broach tables (machining_reference_data) could not be read',
+    );
     return out;
   }
   const r = choice.row;
-  const table = choice.kind === 'pull' ? 'tblPullTypeKeywayBroach' : 'tblShimTypeKeywayBroach';
+  const table =
+    choice.kind === 'pull' ? 'tblPullTypeKeywayBroach' : 'tblShimTypeKeywayBroach';
   const src = `${table}: broach ${r['Id']}, material code ${r['Material Cut Code Name']} (${r['Hardness']} HB, nearest to ${ctx.matClass}), ${r['Keyway Width (mm)']} mm wide`;
-  const match = { table, row: { Id: r['Id'], 'Material Cut Code Name': r['Material Cut Code Name'] } };
-  const passesSource = choice.kind === 'pull'
-    ? `${src} — Passes`
-    : `${src} — ${choice.passes - 1} shim${choice.passes === 2 ? '' : 's'} + the first pass`;
-  const positioningVar = choice.kind === 'pull' ? 'singlePassKeywayBroachingPositioningTime' : 'multipassKeywayBroachingPositioningTime';
-  const passes: CalcSeed = choice.kind === 'pull'
-    ? lookupSeed(choice.passes, passesSource, match, 'Passes')
-    : {
-      value: choice.passes, source: passesSource, lookup: true, match,
-      ref: calculationRef('Shim keyway broach passes', [
-        seedStep('Shims', null, lookupSeed(choice.passes - 1, src, match, 'Shims')),
-        resultStep('Passes', null, choice.passes, '{Shims} + 1'),
-      ]),
-    };
+  const match = {
+    table,
+    row: { Id: r['Id'], 'Material Cut Code Name': r['Material Cut Code Name'] },
+  };
+  const passesSource =
+    choice.kind === 'pull'
+      ? `${src} — Passes`
+      : `${src} — ${choice.passes - 1} shim${choice.passes === 2 ? '' : 's'} + the first pass`;
+  const positioningVar =
+    choice.kind === 'pull'
+      ? 'singlePassKeywayBroachingPositioningTime'
+      : 'multipassKeywayBroachingPositioningTime';
+  const passes: CalcSeed =
+    choice.kind === 'pull'
+      ? lookupSeed(choice.passes, passesSource, match, 'Passes')
+      : {
+          value: choice.passes,
+          source: passesSource,
+          lookup: true,
+          match,
+          ref: calculationRef('Shim keyway broach passes', [
+            seedStep('Shims', null, lookupSeed(choice.passes - 1, src, match, 'Shims')),
+            resultStep('Passes', null, choice.passes, '{Shims} + 1'),
+          ]),
+        };
   out.seeds = {
     'Broach Teeth': lookupSeed(r['Teeth'], src, match, 'Teeth'),
     'Broach Pitch': lookupSeed(r['Pitch (mm)'], src, match, 'Pitch (mm)'),
-    'Cutting Speed': lookupSeed(r['Cutting Speed (m / min)'], src, match, 'Cutting Speed (m / min)'),
-    'Passes': passes,
+    'Cutting Speed': lookupSeed(
+      r['Cutting Speed (m / min)'],
+      src,
+      match,
+      'Cutting Speed (m / min)',
+    ),
+    Passes: passes,
     'Positioning Time': variableSeed(choice.positioningS, positioningVar),
   };
   return out;
@@ -445,49 +869,93 @@ export function keywayBroachingLookupSeeds(ctx: MachiningLookupContext, keys: Re
 export function wireEdmLookupSeeds(ctx: MachiningLookupContext): LookupSeeds {
   const p = ctx.wireEdmParams?.dataFound ? ctx.wireEdmParams : null;
   if (!p) return { seeds: {}, missing: [`tblWireEDMing data for ${ctx.matClass}`] };
-  const row = (cut: string) => ({ table: 'tblWireEDMing', row: { CutType: cut, MaterialCutCodeName: p.materialCutCode ?? '' } });
+  const row = (cut: string) => ({
+    table: 'tblWireEDMing',
+    row: { CutType: cut, MaterialCutCodeName: p.materialCutCode ?? '' },
+  });
   return {
     missing: [],
     seeds: {
-      'Rough Feed Rate': lookupSeed(p.roughFeedRateMmPerMin, 'tblWireEDMing: Roughing', row('Roughing'), 'FeedRateMmPerMin'),
-      'Finish Feed Rate': lookupSeed(p.finishFeedRateMmPerMin, 'tblWireEDMing: Finishing', row('Finishing'), 'FeedRateMmPerMin'),
+      'Rough Feed Rate': lookupSeed(
+        p.roughFeedRateMmPerMin,
+        'tblWireEDMing: Roughing',
+        row('Roughing'),
+        'FeedRateMmPerMin',
+      ),
+      'Finish Feed Rate': lookupSeed(
+        p.finishFeedRateMmPerMin,
+        'tblWireEDMing: Finishing',
+        row('Finishing'),
+        'FeedRateMmPerMin',
+      ),
     },
   };
 }
 
 export function deburringLookupSeeds(ctx: MachiningLookupContext): LookupSeeds {
-  const p = ctx.deburrParams?.dataFound && positive(ctx.deburrParams.linearSpeedMmPerSec) ? ctx.deburrParams : null;
+  const p =
+    ctx.deburrParams?.dataFound && positive(ctx.deburrParams.linearSpeedMmPerSec)
+      ? ctx.deburrParams
+      : null;
   if (!p) return { seeds: {}, missing: [`tblDeburring edge speed for ${ctx.matClass}`] };
   return {
     missing: [],
     seeds: {
       'Edge Speed': p.match
-        ? lookupSeed(p.linearSpeedMmPerSec, `tblDeburring: ${ctx.matClass}`, p.match, 'linear_speed_mm_s')
+        ? lookupSeed(
+            p.linearSpeedMmPerSec,
+            `tblDeburring: ${ctx.matClass}`,
+            p.match,
+            'linear_speed_mm_s',
+          )
         : {
-          value: p.linearSpeedMmPerSec, source: `tblDeburring: ${ctx.matClass}`, lookup: true,
-          ref: { kind: 'lookup', domain: MACHINING_REFERENCE_DOMAIN, table: 'tblDeburring', column: 'linear_speed_mm_s', row: null },
-        },
+            value: p.linearSpeedMmPerSec,
+            source: `tblDeburring: ${ctx.matClass}`,
+            lookup: true,
+            ref: {
+              kind: 'lookup',
+              domain: MACHINING_REFERENCE_DOMAIN,
+              table: 'tblDeburring',
+              column: 'linear_speed_mm_s',
+              row: null,
+            },
+          },
     },
   };
 }
 
 export function rechuckLookupSeeds(
   ctx: MachiningLookupContext,
-  chosen?: { workholder: string | null; rule: string | null; installTable: string | null } | null,
+  chosen?: {
+    workholder: string | null;
+    rule: string | null;
+    installTable: string | null;
+  } | null,
 ): LookupSeeds {
-  const held = chosen?.workholder != null && chosen.installTable === 'tblInstallingTurningWorkholders' ? chosen : null;
+  const held =
+    chosen?.workholder != null &&
+    chosen.installTable === 'tblInstallingTurningWorkholders'
+      ? chosen
+      : null;
   const name = held?.workholder ?? '3 Jaw Chuck';
   const chuck = ctx.workholderTable?.find((r) => r.Name === name);
   const min = chuck?.['Install And Remove Time (min)'];
-  if (!positive(min)) return { seeds: {}, missing: [`tblInstallingTurningWorkholders "${name}" install-and-remove time`] };
+  if (!positive(min))
+    return {
+      seeds: {},
+      missing: [`tblInstallingTurningWorkholders "${name}" install-and-remove time`],
+    };
   return {
     missing: [],
     seeds: {
-      'Workholder Install and Remove Time': lookupSeed(min,
+      'Workholder Install and Remove Time': lookupSeed(
+        min,
         held
           ? `The workholder chosen for the second chucking (rule ${held.rule ?? 'not named'}): tblInstallingTurningWorkholders "${name}" row`
           : 'Assumption: part re-held in a standard 3-jaw chuck — tblInstallingTurningWorkholders "3 Jaw Chuck" row',
-        { table: 'tblInstallingTurningWorkholders', row: { Name: name } }, 'Install And Remove Time (min)'),
+        { table: 'tblInstallingTurningWorkholders', row: { Name: name } },
+        'Install And Remove Time (min)',
+      ),
     },
   };
 }
@@ -499,43 +967,74 @@ export interface SpecLookupData {
   cutCode: number | null;
 }
 
-const cutCodeOf = (row: any): number => Number(row.MaterialCutCodeName ?? row['Material Cut Code Name'] ?? row.material_cut_code ?? row.material_cut_code_name);
+const cutCodeOf = (row: any): number =>
+  Number(
+    row.MaterialCutCodeName ??
+      row['Material Cut Code Name'] ??
+      row.material_cut_code ??
+      row.material_cut_code_name,
+  );
 
 const WORKBOOK_TABLE_SET: ReadonlySet<string> = new Set(WORKBOOK_TABLES);
 
 export function isWorkbookField(f: SpecField): boolean {
-  return f.source === 'lookup' && (!!f.group || !!f.range || WORKBOOK_TABLE_SET.has(f.table ?? ''));
+  return (
+    f.source === 'lookup' &&
+    (!!f.group || !!f.range || WORKBOOK_TABLE_SET.has(f.table ?? ''))
+  );
 }
 
-function workbookSeed(f: SpecField, rows: any[], data: SpecLookupData, keys: Record<string, number>): CalcSeed | string {
+function workbookSeed(
+  f: SpecField,
+  rows: any[],
+  data: SpecLookupData,
+  keys: Record<string, number>,
+): CalcSeed | string {
   const key: Record<string, string | number> = { ...(f.where ?? {}) };
   let own = rows;
   let how = '';
   if (f.group) {
-    const map = (data.tables.tblCuttingMaterialGroup ?? []).find((r) => r.MaterialClass === data.matClass);
+    const map = (data.tables.tblCuttingMaterialGroup ?? []).find(
+      (r) => r.MaterialClass === data.matClass,
+    );
     const name = map?.[f.group.map];
-    if (typeof name !== 'string' || name === '') return `${f.name}: the machining workbook's ${f.table} has no row for ${data.matClass}`;
+    if (typeof name !== 'string' || name === '')
+      return `${f.name}: the machining workbook's ${f.table} has no row for ${data.matClass}`;
     own = own.filter((r) => r[f.group!.column] === name);
     key[f.group.column] = name;
     how = name;
   }
   if (f.range) {
     const size = keys[f.range.input];
-    if (!Number.isFinite(size)) return `${f.name}: ${f.range.input} (the ${f.table} row is chosen by it)`;
+    if (!Number.isFinite(size))
+      return `${f.name}: ${f.range.input} (the ${f.table} row is chosen by it)`;
     const row = rowInBand(own, f.range.min, f.range.max, size);
-    if (!row) return `${f.name}: ${f.table}${how ? ` ${how}` : ''} has no ${f.range.min}-${f.range.max} band for ${f.range.input} ${size}`;
+    if (!row)
+      return `${f.name}: ${f.table}${how ? ` ${how}` : ''} has no ${f.range.min}-${f.range.max} band for ${f.range.input} ${size}`;
     own = [row];
     key[f.range.min] = row[f.range.min];
     const max = row[f.range.max];
     how = `${how}${how ? ', ' : ''}${f.range.input} ${size} in ${row[f.range.min]}${max == null ? ' and over' : `-${max}`}`;
   }
   const value = Number(own[0]?.[f.column!]);
-  if (own.length === 0 || !Number.isFinite(value)) return `${f.name}: ${f.table} has no row for ${how || data.matClass}`;
-  const where = Object.entries(f.where ?? {}).map(([c, v]) => `, ${c} ${v}`).join('');
-  return lookupSeed(value, `${f.table}: ${how}${where}`, { table: f.table!, row: key }, f.column!);
+  if (own.length === 0 || !Number.isFinite(value))
+    return `${f.name}: ${f.table} has no row for ${how || data.matClass}`;
+  const where = Object.entries(f.where ?? {})
+    .map(([c, v]) => `, ${c} ${v}`)
+    .join('');
+  return lookupSeed(
+    value,
+    `${f.table}: ${how}${where}`,
+    { table: f.table!, row: key },
+    f.column!,
+  );
 }
 
-export function specLookupSeeds(fields: readonly SpecField[], data: SpecLookupData, keys: Record<string, number>): LookupSeeds {
+export function specLookupSeeds(
+  fields: readonly SpecField[],
+  data: SpecLookupData,
+  keys: Record<string, number>,
+): LookupSeeds {
   const out: LookupSeeds = { seeds: {}, missing: [] };
   for (const f of fields) {
     if (f.source !== 'lookup' || !f.table || !f.column) continue;
@@ -547,8 +1046,15 @@ export function specLookupSeeds(fields: readonly SpecField[], data: SpecLookupDa
       continue;
     }
     const all = data.tables[f.table];
-    if (!all?.length) { out.missing.push(`${f.name}: ${f.table} (machining_reference_data) could not be read`); continue; }
-    const rows = all.filter((r) => Object.entries(f.where ?? {}).every(([col, v]) => String(r[col]) === String(v)));
+    if (!all?.length) {
+      out.missing.push(
+        `${f.name}: ${f.table} (machining_reference_data) could not be read`,
+      );
+      continue;
+    }
+    const rows = all.filter((r) =>
+      Object.entries(f.where ?? {}).every(([col, v]) => String(r[col]) === String(v)),
+    );
     if (isWorkbookField(f)) {
       const seed = workbookSeed(f, rows, data, keys);
       if (typeof seed === 'string') out.missing.push(seed);
@@ -564,14 +1070,31 @@ export function specLookupSeeds(fields: readonly SpecField[], data: SpecLookupDa
         how = `${f.materialType} ${type ?? data.matClass}`;
       } else {
         const size = keys[f.band!.input];
-        if (!Number.isFinite(size)) { out.missing.push(`${f.name}: ${f.band!.input} (the ${f.table} row is chosen by it)`); continue; }
-        row = [...rows].sort((a, b) => Number(a[f.band!.column]) - Number(b[f.band!.column])).find((r) => Number(r[f.band!.column]) >= size!);
-        how = row ? `${f.band!.column} up to ${row[f.band!.column]}` : `${f.band!.column} for ${size}`;
+        if (!Number.isFinite(size)) {
+          out.missing.push(
+            `${f.name}: ${f.band!.input} (the ${f.table} row is chosen by it)`,
+          );
+          continue;
+        }
+        row = [...rows]
+          .sort((a, b) => Number(a[f.band!.column]) - Number(b[f.band!.column]))
+          .find((r) => Number(r[f.band!.column]) >= size!);
+        how = row
+          ? `${f.band!.column} up to ${row[f.band!.column]}`
+          : `${f.band!.column} for ${size}`;
       }
       const v = Number(row?.[f.column]);
-      if (!Number.isFinite(v)) { out.missing.push(`${f.name}: ${f.table} has no row for ${how}`); continue; }
+      if (!Number.isFinite(v)) {
+        out.missing.push(`${f.name}: ${f.table} has no row for ${how}`);
+        continue;
+      }
       const keyCol = f.materialType ?? f.band!.column;
-      out.seeds[f.name] = lookupSeed(v, `${f.table}: ${how}`, { table: f.table, row: { [keyCol]: row[keyCol] } }, f.column);
+      out.seeds[f.name] = lookupSeed(
+        v,
+        `${f.table}: ${how}`,
+        { table: f.table, row: { [keyCol]: row[keyCol] } },
+        f.column,
+      );
       continue;
     }
     const byHardness = nearestByHardness(rows, MACHINING_MATERIAL[data.matClass]);
@@ -579,18 +1102,33 @@ export function specLookupSeeds(fields: readonly SpecField[], data: SpecLookupDa
     let candidates = code == null ? [] : rows.filter((r) => cutCodeOf(r) === code);
     const key: Record<string, string | number> = { ...(f.where ?? {}) };
     if (f.nearest && candidates.length > 0) {
-      const target = f.nearest.product.reduce((p, name) => p * (keys[name] ?? Number.NaN), 1);
-      if (!Number.isFinite(target)) { out.missing.push(`${f.name}: ${f.nearest.product.join(' and ')} (the ${f.table} row is chosen by them)`); continue; }
+      const target = f.nearest.product.reduce(
+        (p, name) => p * (keys[name] ?? Number.NaN),
+        1,
+      );
+      if (!Number.isFinite(target)) {
+        out.missing.push(
+          `${f.name}: ${f.nearest.product.join(' and ')} (the ${f.table} row is chosen by them)`,
+        );
+        continue;
+      }
       const col = f.nearest.column;
-      const best = candidates.reduce((a, r) => (Math.abs(Number(r[col]) - target) < Math.abs(Number(a[col]) - target) ? r : a));
+      const best = candidates.reduce((a, r) =>
+        Math.abs(Number(r[col]) - target) < Math.abs(Number(a[col]) - target) ? r : a,
+      );
       candidates = [best];
       key[col] = best[col];
     }
     const value = Number(candidates[0]?.[f.column]);
-    if (!Number.isFinite(value)) { out.missing.push(`${f.name}: ${f.table} has no row for ${data.matClass}`); continue; }
+    if (!Number.isFinite(value)) {
+      out.missing.push(`${f.name}: ${f.table} has no row for ${data.matClass}`);
+      continue;
+    }
     out.seeds[f.name] = lookupSeed(
       value,
-      `${f.table}: material code ${code}${Object.entries(key).map(([c, v]) => `, ${c} ${v}`).join('')}`,
+      `${f.table}: material code ${code}${Object.entries(key)
+        .map(([c, v]) => `, ${c} ${v}`)
+        .join('')}`,
       { table: f.table, row: { MaterialCutCodeName: code as number, ...key } },
       f.column,
     );
@@ -604,22 +1142,40 @@ export function machiningLookupSeeds(
   keys: Record<string, number>,
 ): LookupSeeds | null {
   switch (operation) {
-    case 'Jig Boring': return jigBoringLookupSeeds(ctx, keys);
-    case 'Gun Drilling': return gunDrillingLookupSeeds(ctx, keys);
-    case 'Deep Bore Machine': return deepBoreLookupSeeds(ctx, keys);
-    case 'Parting': return partingLookupSeeds(ctx, keys);
-    case 'Plunging': return groovingLookupSeeds(ctx, keys);
-    case 'Cylindrical Grinding': return grindingLookupSeeds(ctx);
-    case 'Internal Grinding': return grindingLookupSeeds(ctx, undefined, 'tblInternalGrinding');
-    case 'Jig Grind': return grindingLookupSeeds(ctx, 'jig_grind', 'tblInternalGrinding');
-    case 'Surface Grinding': return surfaceGrindingLookupSeeds(ctx);
-    case 'Hobbing': return hobbingLookupSeeds(ctx, keys);
-    case 'Shaving': return shavingLookupSeeds(ctx);
-    case 'Rotary Broaching': return rotaryBroachingLookupSeeds(ctx, keys);
-    case 'Keyway Broaching': return keywayBroachingLookupSeeds(ctx, keys);
-    case 'Wire EDM': return wireEdmLookupSeeds(ctx);
-    case 'Deburring': case 'Automated Deburring': return deburringLookupSeeds(ctx);
-    case 'Secondary Setup (Rechuck)': return rechuckLookupSeeds(ctx);
-    default: return null;
+    case 'Jig Boring':
+      return jigBoringLookupSeeds(ctx, keys);
+    case 'Gun Drilling':
+      return gunDrillingLookupSeeds(ctx, keys);
+    case 'Deep Bore Machine':
+      return deepBoreLookupSeeds(ctx, keys);
+    case 'Parting':
+      return partingLookupSeeds(ctx, keys);
+    case 'Plunging':
+      return groovingLookupSeeds(ctx, keys);
+    case 'Cylindrical Grinding':
+      return grindingLookupSeeds(ctx);
+    case 'Internal Grinding':
+      return grindingLookupSeeds(ctx, undefined, 'tblInternalGrinding');
+    case 'Jig Grind':
+      return grindingLookupSeeds(ctx, 'jig_grind', 'tblInternalGrinding');
+    case 'Surface Grinding':
+      return surfaceGrindingLookupSeeds(ctx);
+    case 'Hobbing':
+      return hobbingLookupSeeds(ctx, keys);
+    case 'Shaving':
+      return shavingLookupSeeds(ctx);
+    case 'Rotary Broaching':
+      return rotaryBroachingLookupSeeds(ctx, keys);
+    case 'Keyway Broaching':
+      return keywayBroachingLookupSeeds(ctx, keys);
+    case 'Wire EDM':
+      return wireEdmLookupSeeds(ctx);
+    case 'Deburring':
+    case 'Automated Deburring':
+      return deburringLookupSeeds(ctx);
+    case 'Secondary Setup (Rechuck)':
+      return rechuckLookupSeeds(ctx);
+    default:
+      return null;
   }
 }

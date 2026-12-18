@@ -10,11 +10,21 @@ import { CopilotMemoryService, type MemoryProposal } from './copilot-memory.serv
 import type { BOMItemResponseDto } from '../bom-items/dto/bom-item-response.dto';
 import { COPILOT_MODE_INSTRUCTIONS, COPILOT_SYSTEM_PROMPT } from './copilot.prompt';
 import { CostAggregationService } from '../costing/cost-aggregation.service';
-import { CopilotToolRunner, ResultCache, copilotTools, type ToolContext } from './copilot.tools';
+import {
+  CopilotToolRunner,
+  ResultCache,
+  copilotTools,
+  type ToolContext,
+} from './copilot.tools';
 import { asksToChangeMemory, latestUserText } from './copilot-intent';
 import { COPILOT_MAX_USER_CHARS, type CopilotChatDto } from './dto/chat.dto';
 import { aiProviderError, refusedByAiService } from '../../common/ai/ai-service-errors';
-import { AiBudgetExceededException, AiBudgetService, type AiCaller, type AiSession } from '../../common/ai/ai-budget.service';
+import {
+  AiBudgetExceededException,
+  AiBudgetService,
+  type AiCaller,
+  type AiSession,
+} from '../../common/ai/ai-budget.service';
 import { copilotPartCard } from './copilot-context';
 import { QuoteRatesService } from '../../common/quote-rates/quote-rates.service';
 
@@ -30,7 +40,14 @@ export type CopilotEvent =
   | { type: 'done'; usage: CopilotUsage }
   | { type: 'error'; code: CopilotErrorCode };
 
-export type CopilotErrorCode = 'rate_limited' | 'budget_exhausted' | 'upstream_unavailable' | 'refused' | 'tool_limit' | 'cut_short' | 'internal';
+export type CopilotErrorCode =
+  | 'rate_limited'
+  | 'budget_exhausted'
+  | 'upstream_unavailable'
+  | 'refused'
+  | 'tool_limit'
+  | 'cut_short'
+  | 'internal';
 
 export interface CopilotUsage {
   inputTokens: number;
@@ -73,7 +90,11 @@ export class CopilotService {
       this.bomItems.findOne(dto.bomItemId, caller.userId, caller.accessToken),
       this.memory.load(caller.userId, caller.accessToken).catch((): string[] => []),
     ]);
-    const session = await this.ai.open(caller, dto.mode === 'deep_dive' || dto.mode === 'plan' ? 'copilot_detailed' : 'copilot', { bomItemId: dto.bomItemId });
+    const session = await this.ai.open(
+      caller,
+      dto.mode === 'deep_dive' || dto.mode === 'plan' ? 'copilot_detailed' : 'copilot',
+      { bomItemId: dto.bomItemId },
+    );
     return { item, preferences, session };
   }
 
@@ -100,12 +121,35 @@ export class CopilotService {
       conversationId: dto.conversationId,
       turn: dto.turn,
     };
-    const tools = new CopilotToolRunner(toolCtx, this.costing, this.memory, this.costAggregation, this.results, this.quoteRates,
-      { blankModels: this.blankModels, timeActuals: this.timeActuals, inspection: this.inspection });
+    const tools = new CopilotToolRunner(
+      toolCtx,
+      this.costing,
+      this.memory,
+      this.costAggregation,
+      this.results,
+      this.quoteRates,
+      {
+        blankModels: this.blankModels,
+        timeActuals: this.timeActuals,
+        inspection: this.inspection,
+      },
+    );
     const messages = this.conversation(dto);
-    const modeInstruction = dto.mode === 'deep_dive' || dto.mode === 'plan' ? COPILOT_MODE_INSTRUCTIONS[dto.mode] : null;
-    const usage: CopilotUsage = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, iterations: 0 };
-    const requestSignal = AbortSignal.any([signal, AbortSignal.timeout(REQUEST_TIMEOUT_MS)]);
+    const modeInstruction =
+      dto.mode === 'deep_dive' || dto.mode === 'plan'
+        ? COPILOT_MODE_INSTRUCTIONS[dto.mode]
+        : null;
+    const usage: CopilotUsage = {
+      inputTokens: 0,
+      outputTokens: 0,
+      cacheReadTokens: 0,
+      cacheWriteTokens: 0,
+      iterations: 0,
+    };
+    const requestSignal = AbortSignal.any([
+      signal,
+      AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    ]);
 
     try {
       for (let i = 0; i < MAX_TOOL_ITERATIONS; i++) {
@@ -115,9 +159,18 @@ export class CopilotService {
             model: this.model,
             output_config: { effort: 'low' },
             system: [
-              { type: 'text', text: COPILOT_SYSTEM_PROMPT, cache_control: { type: 'ephemeral' } },
-              { type: 'text', text: copilotPartCard(prepared.item, dto, prepared.preferences) },
-              ...(modeInstruction ? [{ type: 'text' as const, text: modeInstruction }] : []),
+              {
+                type: 'text',
+                text: COPILOT_SYSTEM_PROMPT,
+                cache_control: { type: 'ephemeral' },
+              },
+              {
+                type: 'text',
+                text: copilotPartCard(prepared.item, dto, prepared.preferences),
+              },
+              ...(modeInstruction
+                ? [{ type: 'text' as const, text: modeInstruction }]
+                : []),
             ],
             tools: copilotTools(memoryWritesAllowed),
             messages,
@@ -132,12 +185,19 @@ export class CopilotService {
         usage.cacheWriteTokens += message.usage.cache_creation_input_tokens ?? 0;
         emit({ type: 'usage', usage: { ...usage } });
 
-        if (message.stop_reason === 'refusal') return this.finish(emit, usage, userId, dto, startedAt, 'refused');
-        if (message.stop_reason === 'max_tokens') { this.finish(emit, usage, userId, dto, startedAt, 'cut_short'); return; }
-        if (message.stop_reason !== 'tool_use') return this.finish(emit, usage, userId, dto, startedAt);
+        if (message.stop_reason === 'refusal')
+          return this.finish(emit, usage, userId, dto, startedAt, 'refused');
+        if (message.stop_reason === 'max_tokens') {
+          this.finish(emit, usage, userId, dto, startedAt, 'cut_short');
+          return;
+        }
+        if (message.stop_reason !== 'tool_use')
+          return this.finish(emit, usage, userId, dto, startedAt);
 
         messages.push({ role: 'assistant', content: message.content });
-        const calls = message.content.filter((b): b is Anthropic.ToolUseBlock => b.type === 'tool_use');
+        const calls = message.content.filter(
+          (b): b is Anthropic.ToolUseBlock => b.type === 'tool_use',
+        );
         const results = await Promise.all(
           calls.map(async (call, index) => {
             if (index >= MAX_TOOL_CALLS_PER_TURN) {
@@ -150,9 +210,13 @@ export class CopilotService {
             }
             const toolStart = Date.now();
             const outcome = await tools.run(call.name, call.input);
-            this.logger.log(`copilot tool user=${userId} item=${dto.bomItemId} name=${call.name} ms=${Date.now() - toolStart}${outcome.isError ? ' error=true' : ''}`);
+            this.logger.log(
+              `copilot tool user=${userId} item=${dto.bomItemId} name=${call.name} ms=${Date.now() - toolStart}${outcome.isError ? ' error=true' : ''}`,
+            );
             if (outcome.memoryProposal) {
-              this.logger.log(`copilot memory proposed user=${userId} add=${outcome.memoryProposal.add.length} remove=${outcome.memoryProposal.remove.length}`);
+              this.logger.log(
+                `copilot memory proposed user=${userId} add=${outcome.memoryProposal.add.length} remove=${outcome.memoryProposal.remove.length}`,
+              );
               emit({ type: 'memory_proposal', ...outcome.memoryProposal });
             }
             return {
@@ -169,7 +233,9 @@ export class CopilotService {
     } catch (err) {
       if (signal.aborted) return;
       const code = this.errorCode(err);
-      this.logger.error(`copilot failed user=${userId} item=${dto.bomItemId} code=${code} cause=${(err as Error)?.name}: ${(err as Error)?.message}`);
+      this.logger.error(
+        `copilot failed user=${userId} item=${dto.bomItemId} code=${code} cause=${(err as Error)?.name}: ${(err as Error)?.message}`,
+      );
       emit({ type: 'error', code });
     } finally {
       session.close();
@@ -205,8 +271,12 @@ export class CopilotService {
     if (!turns.length || turns[turns.length - 1].role !== 'user') {
       throw new BadRequestException('messages must end with a user message');
     }
-    if (turns.some((t) => t.role === 'user' && t.content.length > COPILOT_MAX_USER_CHARS)) {
-      throw new BadRequestException(`a question can be at most ${COPILOT_MAX_USER_CHARS} characters`);
+    if (
+      turns.some((t) => t.role === 'user' && t.content.length > COPILOT_MAX_USER_CHARS)
+    ) {
+      throw new BadRequestException(
+        `a question can be at most ${COPILOT_MAX_USER_CHARS} characters`,
+      );
     }
     return turns;
   }

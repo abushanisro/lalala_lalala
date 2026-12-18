@@ -1,7 +1,13 @@
 #!/usr/bin/env node
 const { readdirSync, writeFileSync } = require('fs');
 const { join } = require('path');
-const { readCsv, sqlStr, sqlNum, sqlJsonb, twinMachinesSql } = require('../migrations/scripts/lib/memory-machine-seed.js');
+const {
+  readCsv,
+  sqlStr,
+  sqlNum,
+  sqlJsonb,
+  twinMachinesSql,
+} = require('../migrations/scripts/lib/memory-machine-seed.js');
 
 const MEMORY = join(__dirname, '../../memory');
 const DIR = 'Sheetmetal Hydroforming';
@@ -9,14 +15,23 @@ const COUNTRIES = 'Countries data';
 const OUT = join(__dirname, '../migrations/1109_hydroforming_machines.sql');
 const GROUP = 'Sheet Metal - Hydroforming';
 const CLASS = { Hydroform: 'hydroform', 'Offline Blank': 'hydroform_offline_blank' };
-const USA_FILE = { Hydroform: 'machines_hydroform.csv', 'Offline Blank': 'machines_offline_blank.csv' };
+const USA_FILE = {
+  Hydroform: 'machines_hydroform.csv',
+  'Offline Blank': 'machines_offline_blank.csv',
+};
 const USA_PROXY = 'Netherlands_XML_Data_.csv';
 const INDIA = 'India_XML_Data_.csv';
-const GRADE_RATE = { '3 - Metal': { USA: 36.30, India: 1.73 } };
+const GRADE_RATE = { '3 - Metal': { USA: 36.3, India: 1.73 } };
 const BLANK_SPECS = {
-  pressCycleTime: 'press_cycle_time_s', massCoeffHandlingTime: 'mass_coeff_handling_time_s_per_kg', constCoeffHandlingTime: 'const_coeff_handling_time_s',
-  maxPartLength: 'max_part_length_mm', maxPartWidth: 'max_part_width_mm', pitchMargin: 'pitch_margin_mm', sideMargin: 'side_margin_mm',
-  trimStrip: 'trim_strip_mm', shutHeight: 'shut_height_mm',
+  pressCycleTime: 'press_cycle_time_s',
+  massCoeffHandlingTime: 'mass_coeff_handling_time_s_per_kg',
+  constCoeffHandlingTime: 'const_coeff_handling_time_s',
+  maxPartLength: 'max_part_length_mm',
+  maxPartWidth: 'max_part_width_mm',
+  pitchMargin: 'pitch_margin_mm',
+  sideMargin: 'side_margin_mm',
+  trimStrip: 'trim_strip_mm',
+  shutHeight: 'shut_height_mm',
 };
 
 const num = (v) => {
@@ -30,32 +45,62 @@ const cents = (v, what) => {
   return Math.round(n * 100) / 100;
 };
 
-const grades = Object.fromEntries(readCsv(join(MEMORY, DIR, 'hydroforming_wage_grade_associations.csv')).rows.map((r) => [r['Process Name'], r['Wage Grade Name']]));
+const grades = Object.fromEntries(
+  readCsv(join(MEMORY, DIR, 'hydroforming_wage_grade_associations.csv')).rows.map((r) => [
+    r['Process Name'],
+    r['Wage Grade Name'],
+  ]),
+);
 const usa = {};
 for (const [process, file] of Object.entries(USA_FILE)) {
-  if (!GRADE_RATE[grades[process]]) throw new Error(`${process}: wage grade ${grades[process]} has no rate here`);
+  if (!GRADE_RATE[grades[process]])
+    throw new Error(`${process}: wage grade ${grades[process]} has no rate here`);
   usa[process] = readCsv(join(MEMORY, DIR, 'Machine', file)).rows.map((r) => r['Name']);
 }
-const usaBlank = new Map(readCsv(join(MEMORY, DIR, 'Machine', USA_FILE['Offline Blank'])).rows.map((r) => [r['Name'], r]));
+const usaBlank = new Map(
+  readCsv(join(MEMORY, DIR, 'Machine', USA_FILE['Offline Blank'])).rows.map((r) => [
+    r['Name'],
+    r,
+  ]),
+);
 
 function exportRows(file) {
   const t = readCsv(join(MEMORY, COUNTRIES, file));
   const col = (name) => t.columns.find((c) => c.trim() === name);
   const rows = t.rows.filter((r) => String(r[col('Commodity')]).trim() === GROUP);
-  return new Map(rows.map((r) => [String(r[col('name')]).trim(), { process: String(r[col('Machine Type')]).trim(), get: (name) => r[col(name)] }]));
+  return new Map(
+    rows.map((r) => [
+      String(r[col('name')]).trim(),
+      { process: String(r[col('Machine Type')]).trim(), get: (name) => r[col(name)] },
+    ]),
+  );
 }
-const exportsByFile = Object.fromEntries(readdirSync(join(MEMORY, COUNTRIES)).filter((f) => f.endsWith('.csv')).sort().map((f) => [f, exportRows(f)]));
+const exportsByFile = Object.fromEntries(
+  readdirSync(join(MEMORY, COUNTRIES))
+    .filter((f) => f.endsWith('.csv'))
+    .sort()
+    .map((f) => [f, exportRows(f)]),
+);
 for (const [file, rows] of Object.entries(exportsByFile)) {
   for (const [process, names] of Object.entries(usa)) {
-    const listed = [...rows].filter(([, r]) => r.process === process).map(([n]) => n).sort();
-    if (JSON.stringify(listed) !== JSON.stringify([...names].sort())) throw new Error(`${file}: its ${process} machines are not the USA file's`);
+    const listed = [...rows]
+      .filter(([, r]) => r.process === process)
+      .map(([n]) => n)
+      .sort();
+    if (JSON.stringify(listed) !== JSON.stringify([...names].sort()))
+      throw new Error(`${file}: its ${process} machines are not the USA file's`);
   }
 }
 const proxy = exportsByFile[USA_PROXY];
 for (const [file, rows] of Object.entries(exportsByFile)) {
   for (const [name, r] of rows) {
-    for (const k of r.process === 'Hydroform' ? ['machineFormingCycleTime'] : Object.keys(BLANK_SPECS)) {
-      if (num(r.get(k)) !== num(proxy.get(name).get(k))) throw new Error(`${file} ${name}: ${k} ${r.get(k)} differs from ${USA_PROXY}'s ${proxy.get(name).get(k)}`);
+    for (const k of r.process === 'Hydroform'
+      ? ['machineFormingCycleTime']
+      : Object.keys(BLANK_SPECS)) {
+      if (num(r.get(k)) !== num(proxy.get(name).get(k)))
+        throw new Error(
+          `${file} ${name}: ${k} ${r.get(k)} differs from ${USA_PROXY}'s ${proxy.get(name).get(k)}`,
+        );
     }
   }
 }
@@ -64,7 +109,12 @@ const presses = usa.Hydroform.map((name) => {
   const r = proxy.get(name);
   const fct = num(r.get('machineFormingCycleTime'));
   if (!(fct > 0)) throw new Error(`${name}: no forming cycle time`);
-  return { name, direct: cents(r.get('customWorkCenterDirectOverheadRate'), name), indirect: cents(r.get('customWorkCenterIndirectOverheadRate'), name), fct };
+  return {
+    name,
+    direct: cents(r.get('customWorkCenterDirectOverheadRate'), name),
+    indirect: cents(r.get('customWorkCenterIndirectOverheadRate'), name),
+    fct,
+  };
 });
 const blanks = usa['Offline Blank'].map((name) => {
   const r = proxy.get(name);
@@ -77,27 +127,50 @@ const blanks = usa['Offline Blank'].map((name) => {
   if (!(specs.press_cycle_time_s > 0)) throw new Error(`${name}: no press cycle time`);
   return { name, specs };
 });
-const proxyGap = usa['Offline Blank'].reduce((worst, name) => {
-  const u = usaBlank.get(name);
-  const r = proxy.get(name);
-  const d = Math.max(Math.abs(num(u['Direct Overhead Rate (USD / hr)']) - num(r.get('customWorkCenterDirectOverheadRate'))),
-    Math.abs(num(u['Indirect Overhead Rate (USD / hr)']) - num(r.get('customWorkCenterIndirectOverheadRate'))));
-  return d > worst.d ? { d, name } : worst;
-}, { d: 0, name: '' });
+const proxyGap = usa['Offline Blank'].reduce(
+  (worst, name) => {
+    const u = usaBlank.get(name);
+    const r = proxy.get(name);
+    const d = Math.max(
+      Math.abs(
+        num(u['Direct Overhead Rate (USD / hr)']) -
+          num(r.get('customWorkCenterDirectOverheadRate')),
+      ),
+      Math.abs(
+        num(u['Indirect Overhead Rate (USD / hr)']) -
+          num(r.get('customWorkCenterIndirectOverheadRate')),
+      ),
+    );
+    return d > worst.d ? { d, name } : worst;
+  },
+  { d: 0, name: '' },
+);
 
 const india = exportsByFile[INDIA];
-const twins = Object.entries(usa).flatMap(([process, names]) => names.map((name) => {
-  const r = india.get(name);
-  return {
-    location: 'India', countryCode: 'IN', machineClass: CLASS[process], machineName: name, labour: GRADE_RATE[grades[process]].India,
-    direct: cents(r.get('customWorkCenterDirectOverheadRate'), `India ${name}`), indirect: cents(r.get('customWorkCenterIndirectOverheadRate'), `India ${name}`),
-    sourceKey: `${process}:${name}:India`,
-  };
-})).sort((a, b) => (a.machineClass + a.machineName).localeCompare(b.machineClass + b.machineName));
+const twins = Object.entries(usa)
+  .flatMap(([process, names]) =>
+    names.map((name) => {
+      const r = india.get(name);
+      return {
+        location: 'India',
+        countryCode: 'IN',
+        machineClass: CLASS[process],
+        machineName: name,
+        labour: GRADE_RATE[grades[process]].India,
+        direct: cents(r.get('customWorkCenterDirectOverheadRate'), `India ${name}`),
+        indirect: cents(r.get('customWorkCenterIndirectOverheadRate'), `India ${name}`),
+        sourceKey: `${process}:${name}:India`,
+      };
+    }),
+  )
+  .sort((a, b) =>
+    (a.machineClass + a.machineName).localeCompare(b.machineClass + b.machineName),
+  );
 
 const USA_LABOUR = GRADE_RATE[grades.Hydroform].USA;
 const usaBasis = `overheads memory/${COUNTRIES}/${USA_PROXY} (no export lists the USA); labour ${grades.Hydroform} USA ${USA_LABOUR.toFixed(2)}`;
-const indiaBasis = (process) => `overheads memory/${COUNTRIES}/${INDIA}; labour ${grades[process]} India ${GRADE_RATE[grades[process]].India.toFixed(2)}`;
+const indiaBasis = (process) =>
+  `overheads memory/${COUNTRIES}/${INDIA}; labour ${grades[process]} India ${GRADE_RATE[grades[process]].India.toFixed(2)}`;
 const r2 = (n) => Math.round(n * 100) / 100;
 
 const sql = `-- ============================================================================
@@ -175,4 +248,6 @@ END $hydroforming_check$;
 NOTIFY pgrst, 'reload schema';
 `;
 writeFileSync(OUT, sql);
-console.log(`wrote ${OUT} (${presses.length} hydroform presses, ${blanks.length} blanking presses, ${twins.length} India twins; proxy gap ${r2(proxyGap.d)} on ${proxyGap.name})`);
+console.log(
+  `wrote ${OUT} (${presses.length} hydroform presses, ${blanks.length} blanking presses, ${twins.length} India twins; proxy gap ${r2(proxyGap.d)} on ${proxyGap.name})`,
+);

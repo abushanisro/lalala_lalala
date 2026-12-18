@@ -24,7 +24,11 @@ describe('BOMsService.create', () => {
       getClient: jest.fn().mockReturnValue(client),
     } as unknown as DatabaseService;
 
-    const service = new BOMsService(databaseService, { log: jest.fn(), error: jest.fn() } as unknown as Logger, {} as unknown as ExchangeRateService);
+    const service = new BOMsService(
+      databaseService,
+      { log: jest.fn(), error: jest.fn() } as unknown as Logger,
+      {} as unknown as ExchangeRateService,
+    );
 
     await service.create({ name: 'Test BOM' } as any, 'user-456', 'token', 'org-789');
 
@@ -53,10 +57,16 @@ describe('BOMsService.create', () => {
       getClient: jest.fn().mockReturnValue(client),
     } as unknown as DatabaseService;
 
-    const service = new BOMsService(databaseService, { log: jest.fn(), error: jest.fn() } as unknown as Logger, {} as unknown as ExchangeRateService);
+    const service = new BOMsService(
+      databaseService,
+      { log: jest.fn(), error: jest.fn() } as unknown as Logger,
+      {} as unknown as ExchangeRateService,
+    );
 
     await service.create({ name: 'Test BOM' } as any, 'user-456', 'token');
 
-    expect(insert).toHaveBeenCalledWith(expect.objectContaining({ organization_id: null }));
+    expect(insert).toHaveBeenCalledWith(
+      expect.objectContaining({ organization_id: null }),
+    );
   });
 });

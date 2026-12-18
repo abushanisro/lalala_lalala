@@ -26,15 +26,16 @@ export function VendorSelectionModal({
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedIds, setSelectedIds] = useState<string[]>(selectedVendorIds);
   const [isSubmitting, setIsSubmitting] = useState(false);
-  
+
   const { data: vendorsData, isLoading } = useVendors();
   const vendors = vendorsData?.vendors || [];
 
-  const filteredVendors = vendors.filter(vendor => {
+  const filteredVendors = vendors.filter((vendor) => {
     const vendorLocation = [vendor.city, vendor.state].filter(Boolean).join(', ');
-    const matchesSearch = vendor.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-                         vendor.companyEmail?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-                         vendorLocation.toLowerCase().includes(searchTerm.toLowerCase());
+    const matchesSearch =
+      vendor.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      vendor.companyEmail?.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      vendorLocation.toLowerCase().includes(searchTerm.toLowerCase());
 
     const notAlreadySelected = !selectedVendorIds.includes(vendor.id);
 
@@ -42,16 +43,16 @@ export function VendorSelectionModal({
   });
 
   const handleVendorToggle = (vendorId: string) => {
-    setSelectedIds(prev => 
+    setSelectedIds((prev) =>
       prev.includes(vendorId)
-        ? prev.filter(id => id !== vendorId)
-        : [...prev, vendorId]
+        ? prev.filter((id) => id !== vendorId)
+        : [...prev, vendorId],
     );
   };
 
   const handleSubmit = async () => {
     if (selectedIds.length === 0) return;
-    
+
     try {
       setIsSubmitting(true);
       await onSelectVendors(selectedIds);
@@ -107,12 +108,16 @@ export function VendorSelectionModal({
               </div>
             ) : filteredVendors.length === 0 ? (
               <div className="p-8 text-center text-muted-foreground">
-                {searchTerm ? 'No vendors found matching your search.' : 'No available vendors to select.'}
+                {searchTerm
+                  ? 'No vendors found matching your search.'
+                  : 'No available vendors to select.'}
               </div>
             ) : (
               <div className="space-y-2 p-4">
-                {filteredVendors.map(vendor => {
-                  const vendorLocation = [vendor.city, vendor.state].filter(Boolean).join(', ');
+                {filteredVendors.map((vendor) => {
+                  const vendorLocation = [vendor.city, vendor.state]
+                    .filter(Boolean)
+                    .join(', ');
                   return (
                     <div
                       key={vendor.id}
@@ -130,7 +135,10 @@ export function VendorSelectionModal({
                             {vendor.name}
                           </h4>
                           {vendor.vendorType && (
-                            <Badge variant="outline" className="text-xs border-border text-foreground/80">
+                            <Badge
+                              variant="outline"
+                              className="text-xs border-border text-foreground/80"
+                            >
                               {vendor.vendorType}
                             </Badge>
                           )}
@@ -162,10 +170,9 @@ export function VendorSelectionModal({
               className="bg-brand-600 hover:bg-brand-700"
             >
               <Plus className="h-4 w-4 mr-2" />
-              {isSubmitting 
-                ? 'Adding...' 
-                : `Add ${selectedIds.length} Vendor${selectedIds.length !== 1 ? 's' : ''}`
-              }
+              {isSubmitting
+                ? 'Adding...'
+                : `Add ${selectedIds.length} Vendor${selectedIds.length !== 1 ? 's' : ''}`}
             </Button>
           </div>
         </div>

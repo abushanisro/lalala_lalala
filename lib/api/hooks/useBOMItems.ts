@@ -1,4 +1,9 @@
-import { useQuery, useMutation, useQueryClient, type QueryClient } from '@tanstack/react-query';
+import {
+  useQuery,
+  useMutation,
+  useQueryClient,
+  type QueryClient,
+} from '@tanstack/react-query';
 import type { CamSetupPlan } from '@/lib/cam/nc-programs';
 import type { SandGatingLayout } from '@/lib/casting/gating-layout';
 import type { CalculatorRun } from '@/lib/costing/sand-calculations';
@@ -10,7 +15,11 @@ import { useAuthEnabledWith } from './useAuthEnabled';
 import { toast } from 'sonner';
 import { runProtectedJob } from '@/lib/auth/session-idle/protected-jobs';
 import { DEFAULT_FACTORY } from '@/lib/scenario/default-factory';
-import type { FeatureGraph, DFMScoresResponse, OccurrenceScore } from '@/lib/types/manufacturing';
+import type {
+  FeatureGraph,
+  DFMScoresResponse,
+  OccurrenceScore,
+} from '@/lib/types/manufacturing';
 import type { SourceRef } from '@/lib/calculators/input-source';
 import type { MachiningAllowanceSummary } from './useMachiningAllowance';
 
@@ -102,13 +111,15 @@ export interface MaterialDensityResult {
 export function useMaterialDensity(grade: string | null | undefined) {
   return useQuery({
     queryKey: ['material-density', grade ?? null],
-    queryFn: () => apiClient.get<MaterialDensityResult>(`/bom-items/material-density?grade=${encodeURIComponent(grade as string)}`),
+    queryFn: () =>
+      apiClient.get<MaterialDensityResult>(
+        `/bom-items/material-density?grade=${encodeURIComponent(grade as string)}`,
+      ),
     enabled: useAuthEnabledWith(!!grade?.trim()),
     staleTime: 10 * 60 * 1000,
     retry: 1,
   });
 }
-
 
 export interface CreateBOMItemDto {
   bomId: string;
@@ -177,7 +188,9 @@ export function useBOMItems(bomId?: string) {
     queryKey: bomItemKeys.list(bomId),
     queryFn: async () => {
       if (!bomId) return { items: [] };
-      return apiClient.get<{ items: BOMItem[] }>(`/bom-items?bomId=${encodeURIComponent(bomId)}&limit=${BOM_ITEMS_PAGE_MAX}`);
+      return apiClient.get<{ items: BOMItem[] }>(
+        `/bom-items?bomId=${encodeURIComponent(bomId)}&limit=${BOM_ITEMS_PAGE_MAX}`,
+      );
     },
     enabled: useAuthEnabledWith(!!bomId),
     staleTime: 2 * 60 * 1000,
@@ -197,7 +210,10 @@ export function useBOMItem(itemId?: string) {
   });
 }
 
-export function invalidateBOMItemUpdateQueries(queryClient: QueryClient, data: BOMItem): void {
+export function invalidateBOMItemUpdateQueries(
+  queryClient: QueryClient,
+  data: BOMItem,
+): void {
   queryClient.setQueryData(bomItemKeys.detail(data.id), data);
   queryClient.invalidateQueries({ queryKey: bomItemKeys.list(data.bomId) });
   queryClient.invalidateQueries({ queryKey: bomItemKeys.detail(data.id) });
@@ -209,7 +225,10 @@ export function invalidateBOMItemUpdateQueries(queryClient: QueryClient, data: B
   void queryClient.invalidateQueries({ queryKey: analysisStatusKey(data.id) });
 }
 
-export function invalidateBOMItemReanalysisQueries(queryClient: QueryClient, data: BOMItem): void {
+export function invalidateBOMItemReanalysisQueries(
+  queryClient: QueryClient,
+  data: BOMItem,
+): void {
   invalidateBOMItemUpdateQueries(queryClient, data);
   queryClient.invalidateQueries({ queryKey: ['bom-items', data.id, 'true-nest'] });
   queryClient.invalidateQueries({ queryKey: ['bom-items', data.id, 'machining-need'] });
@@ -220,10 +239,18 @@ export function useReanalyzeBOMItem(itemId: string) {
   return useMutation({
     mutationFn: async () => {
       try {
-        return await apiClient.post<BOMItem>(`/bom-items/${itemId}/reanalyze`, undefined, { timeout: 180_000 });
+        return await apiClient.post<BOMItem>(
+          `/bom-items/${itemId}/reanalyze`,
+          undefined,
+          { timeout: 180_000 },
+        );
       } catch (error: unknown) {
         if (error instanceof ApiError && error.code === 'drawing_not_read') {
-          return apiClient.post<BOMItem>(`/drawing-readings/parts/${itemId}/readings`, undefined, { timeout: 240_000 });
+          return apiClient.post<BOMItem>(
+            `/drawing-readings/parts/${itemId}/readings`,
+            undefined,
+            { timeout: 240_000 },
+          );
         }
         throw error;
       }
@@ -233,7 +260,11 @@ export function useReanalyzeBOMItem(itemId: string) {
       toast.success('CAD analysis re-run');
     },
     onError: (error: unknown) => {
-      toast.error(error instanceof ApiError ? error.getUserMessage() : 'Could not re-run the CAD analysis');
+      toast.error(
+        error instanceof ApiError
+          ? error.getUserMessage()
+          : 'Could not re-run the CAD analysis',
+      );
     },
   });
 }
@@ -277,8 +308,12 @@ export function usePatchScenarioOverrides() {
     onSuccess: (data) => {
       if (data) {
         queryClient.invalidateQueries({ queryKey: bomItemKeys.detail(data.id) });
-        queryClient.invalidateQueries({ queryKey: ['bom-items', data.id, 'cost-summary'] });
-        queryClient.invalidateQueries({ queryKey: ['bom-items', data.id, 'route-comparison'] });
+        queryClient.invalidateQueries({
+          queryKey: ['bom-items', data.id, 'cost-summary'],
+        });
+        queryClient.invalidateQueries({
+          queryKey: ['bom-items', data.id, 'route-comparison'],
+        });
         void queryClient.invalidateQueries({ queryKey: analysisStatusKey(data.id) });
       }
     },
@@ -330,12 +365,16 @@ const ANALYZE_POLL_INTERVAL_MS = 3000;
 const ANALYZE_MAX_WAIT_MS = 10 * 60 * 1000;
 
 function sleep(ms: number): Promise<void> {
-  return new Promise(resolve => setTimeout(resolve, ms));
+  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 export interface MeasureResponse {
   suggestions: { name: string; partNumber: string };
-  geometry: { volume: number; surfaceArea: number; boundingBox: { length: number; width: number; height: number } };
+  geometry: {
+    volume: number;
+    surfaceArea: number;
+    boundingBox: { length: number; width: number; height: number };
+  };
   converted?: ConvertedFile;
 }
 
@@ -345,7 +384,10 @@ export async function measureForAutoFill(file: File): Promise<MeasureResponse> {
   return apiClient.uploadFiles<MeasureResponse>('/bom-items/measure-for-autofill', form);
 }
 
-export async function analyzeForAutoFill(file: File, familyHint?: string): Promise<AutoFillResponse> {
+export async function analyzeForAutoFill(
+  file: File,
+  familyHint?: string,
+): Promise<AutoFillResponse> {
   const key = `${file.name}:${file.size}:${familyHint ?? ''}`;
   const existing = _analyzeInFlight.get(key);
   if (existing) return existing;
@@ -353,87 +395,199 @@ export async function analyzeForAutoFill(file: File, familyHint?: string): Promi
   const form = new FormData();
   form.append('file', file);
   if (familyHint) form.append('familyHint', familyHint);
-  const promise = runProtectedJob('cad-autofill', () => inAnalysisSlot(async () => {
-    const { jobId } = await startWhenFree(() => apiClient.uploadFiles<{ jobId: string }>('/bom-items/autofill-analysis-jobs', form), sleep);
-    if (!jobId) throw new Error('No job started for auto-fill analysis');
-
-    const deadline = Date.now() + ANALYZE_MAX_WAIT_MS;
-    while (Date.now() < deadline) {
-      const status = await apiClient.get<{ status: 'processing' | 'ready' | 'error'; result?: AutoFillResponse; error?: string }>(
-        `/bom-items/autofill-analysis-jobs/${jobId}`,
+  const promise = runProtectedJob('cad-autofill', () =>
+    inAnalysisSlot(async () => {
+      const { jobId } = await startWhenFree(
+        () =>
+          apiClient.uploadFiles<{ jobId: string }>(
+            '/bom-items/autofill-analysis-jobs',
+            form,
+          ),
+        sleep,
       );
-      if (!status) throw new Error('No response from auto-fill analysis');
-      if (status.status === 'ready') {
-        if (!status.result) throw new Error('No response from auto-fill analysis');
-        return status.result;
+      if (!jobId) throw new Error('No job started for auto-fill analysis');
+
+      const deadline = Date.now() + ANALYZE_MAX_WAIT_MS;
+      while (Date.now() < deadline) {
+        const status = await apiClient.get<{
+          status: 'processing' | 'ready' | 'error';
+          result?: AutoFillResponse;
+          error?: string;
+        }>(`/bom-items/autofill-analysis-jobs/${jobId}`);
+        if (!status) throw new Error('No response from auto-fill analysis');
+        if (status.status === 'ready') {
+          if (!status.result) throw new Error('No response from auto-fill analysis');
+          return status.result;
+        }
+        if (status.status === 'error') {
+          throw new Error(status.error ?? 'Analysis failed');
+        }
+        await sleep(ANALYZE_POLL_INTERVAL_MS);
       }
-      if (status.status === 'error') {
-        throw new Error(status.error ?? 'Analysis failed');
-      }
-      await sleep(ANALYZE_POLL_INTERVAL_MS);
-    }
-    throw new Error('Analysis timed out');
-  })).finally(() => _analyzeInFlight.delete(key));
+      throw new Error('Analysis timed out');
+    }),
+  ).finally(() => _analyzeInFlight.delete(key));
 
   _analyzeInFlight.set(key, promise);
   return promise;
 }
 
-
 export function useDFMScores(bomItemId?: string) {
   return useQuery({
     queryKey: ['bom-items', bomItemId, 'dfm-scores'],
-    queryFn: async () => apiClient.get<DFMScoresResponse>(`/bom-items/${bomItemId}/dfm-scores`),
+    queryFn: async () =>
+      apiClient.get<DFMScoresResponse>(`/bom-items/${bomItemId}/dfm-scores`),
     enabled: useAuthEnabledWith(!!bomItemId),
     staleTime: 0,
     refetchOnWindowFocus: false,
   });
 }
 
-export type PartSummaryCostCategoryKey = 'material' | 'labor' | 'overhead' | 'setup' | 'investment' | 'other';
+export type PartSummaryCostCategoryKey =
+  'material' | 'labor' | 'overhead' | 'setup' | 'investment' | 'other';
 export interface PartSummary {
   currency: 'USD';
   basis: 'applied' | 'none';
-  component: { roughMassKg: number | null; finishMassKg: number | null; lengthMm: number | null; widthMm: number | null; heightMm: number | null; surfaceAreaMm2: number | null; volumeMm3: number | null };
-  production: {
-    digitalFactory: { primary: string | null; secondary: string | null; toolshop: string | null };
-    annualVolume: number | null; batchSize: number | null; productionLifeYears: number | null; lifetimeVolume: number | null;
+  component: {
+    roughMassKg: number | null;
+    finishMassKg: number | null;
+    lengthMm: number | null;
+    widthMm: number | null;
+    heightMm: number | null;
+    surfaceAreaMm2: number | null;
+    volumeMm3: number | null;
   };
-  material: { catalog: string | null; name: string | null; stock: string | null; composition: string | null; utilizationPct: number | null; unitCostUsdPerKg: number | null };
-  costByCategory: Array<{ key: PartSummaryCostCategoryKey; label: string; usd: number; pct: number | null }>;
+  production: {
+    digitalFactory: {
+      primary: string | null;
+      secondary: string | null;
+      toolshop: string | null;
+    };
+    annualVolume: number | null;
+    batchSize: number | null;
+    productionLifeYears: number | null;
+    lifetimeVolume: number | null;
+  };
+  material: {
+    catalog: string | null;
+    name: string | null;
+    stock: string | null;
+    composition: string | null;
+    utilizationPct: number | null;
+    unitCostUsdPerKg: number | null;
+  };
+  costByCategory: Array<{
+    key: PartSummaryCostCategoryKey;
+    label: string;
+    usd: number;
+    pct: number | null;
+  }>;
   costByProcess: Array<{ process: string; usd: number; pct: number | null }>;
   costs: {
-    piecePartCostUsd: number | null; fullyBurdenedCostUsd: number | null; totalCapitalInvestmentsUsd: number | null;
-    targetCostUsd: number | null; varianceToTargetCostPct: number | null; targetMassKg: number | null; varianceToTargetMassPct: number | null;
+    piecePartCostUsd: number | null;
+    fullyBurdenedCostUsd: number | null;
+    totalCapitalInvestmentsUsd: number | null;
+    targetCostUsd: number | null;
+    varianceToTargetCostPct: number | null;
+    targetMassKg: number | null;
+    varianceToTargetMassPct: number | null;
   };
-  notModelled: Partial<Record<'secondaryFactory' | 'toolshop' | 'stock' | 'fullyBurdenedCost' | 'targetCost' | 'targetMass', string>>;
+  notModelled: Partial<
+    Record<
+      | 'secondaryFactory'
+      | 'toolshop'
+      | 'stock'
+      | 'fullyBurdenedCost'
+      | 'targetCost'
+      | 'targetMass',
+      string
+    >
+  >;
   uncosted: string[];
 }
 
 export type DesignGuidanceSeverity = 'critical' | 'major' | 'minor';
 export interface DesignGuidanceItem {
-  label: string; detail: string | null; severity: DesignGuidanceSeverity | null;
-  occurrences: { featureId: string; occurrenceIndex: number }[]; faces: number[];
+  label: string;
+  detail: string | null;
+  severity: DesignGuidanceSeverity | null;
+  occurrences: { featureId: string; occurrenceIndex: number }[];
+  faces: number[];
 }
-export interface DesignGuidanceRange { value: number | null; min: number | null; max: number | null }
+export interface DesignGuidanceRange {
+  value: number | null;
+  min: number | null;
+  max: number | null;
+}
 export interface DesignGuidance {
   family: string;
   processGroup: string | null;
   costDrivers: { count: number | null; items: DesignGuidanceItem[] };
-  material: { name: string | null; currency: string; costPerCm3: DesignGuidanceRange; massKg: DesignGuidanceRange; comparedWith: number; comparedGroups: string[] };
-  thickness: { recommendedMinMm: number | null; recommendedMaxMm: number | null; partMinMm: number | null; partMaxMm: number | null; maxMinRatio: number | null; source: string | null; items: DesignGuidanceItem[] };
-  moldTooling: { slides: number | null; lifters: number | null; cores: number | null; items: DesignGuidanceItem[] } | null;
-  machining: { routing: string | null; scrapPct: number | null; machinedFeatures: number | null; items: DesignGuidanceItem[] } | null;
-  tolerances: { withTolerances: number | null; drivingMachining: number | null; drivingFinishing: number | null; items: DesignGuidanceItem[]; machiningItems: DesignGuidanceItem[]; finishingItems: DesignGuidanceItem[]; heldByOperations: number | null; heldItems: DesignGuidanceItem[]; needsReview: number | null; reviewItems: DesignGuidanceItem[] };
-  setups: { count: number | null; perpendicular: number | null; oblique: number | null; fewFeatureSetups: number | null; fewFeatureLimit: number; items: DesignGuidanceItem[] } | null;
-  holesAndFillets: { holeDiametersMm: number[]; filletRadiiMm: number[]; nonStandardTools: number | null; holeItems: DesignGuidanceItem[]; filletItems: DesignGuidanceItem[]; nonStandardItems: DesignGuidanceItem[] } | null;
+  material: {
+    name: string | null;
+    currency: string;
+    costPerCm3: DesignGuidanceRange;
+    massKg: DesignGuidanceRange;
+    comparedWith: number;
+    comparedGroups: string[];
+  };
+  thickness: {
+    recommendedMinMm: number | null;
+    recommendedMaxMm: number | null;
+    partMinMm: number | null;
+    partMaxMm: number | null;
+    maxMinRatio: number | null;
+    source: string | null;
+    items: DesignGuidanceItem[];
+  };
+  moldTooling: {
+    slides: number | null;
+    lifters: number | null;
+    cores: number | null;
+    items: DesignGuidanceItem[];
+  } | null;
+  machining: {
+    routing: string | null;
+    scrapPct: number | null;
+    machinedFeatures: number | null;
+    items: DesignGuidanceItem[];
+  } | null;
+  tolerances: {
+    withTolerances: number | null;
+    drivingMachining: number | null;
+    drivingFinishing: number | null;
+    items: DesignGuidanceItem[];
+    machiningItems: DesignGuidanceItem[];
+    finishingItems: DesignGuidanceItem[];
+    heldByOperations: number | null;
+    heldItems: DesignGuidanceItem[];
+    needsReview: number | null;
+    reviewItems: DesignGuidanceItem[];
+  };
+  setups: {
+    count: number | null;
+    perpendicular: number | null;
+    oblique: number | null;
+    fewFeatureSetups: number | null;
+    fewFeatureLimit: number;
+    items: DesignGuidanceItem[];
+  } | null;
+  holesAndFillets: {
+    holeDiametersMm: number[];
+    filletRadiiMm: number[];
+    nonStandardTools: number | null;
+    holeItems: DesignGuidanceItem[];
+    filletItems: DesignGuidanceItem[];
+    nonStandardItems: DesignGuidanceItem[];
+  } | null;
   notModelled: Partial<Record<string, string>>;
 }
 
 export function useDesignGuidance(bomItemId: string | undefined) {
   return useQuery({
     queryKey: ['bom-items', bomItemId, 'design-guidance'],
-    queryFn: async () => apiClient.get<DesignGuidance>(`/bom-items/${bomItemId}/design-guidance`),
+    queryFn: async () =>
+      apiClient.get<DesignGuidance>(`/bom-items/${bomItemId}/design-guidance`),
     enabled: useAuthEnabledWith(!!bomItemId),
     staleTime: 0,
     refetchOnWindowFocus: false,
@@ -443,7 +597,8 @@ export function useDesignGuidance(bomItemId: string | undefined) {
 export function usePartSummary(bomItemId: string | undefined) {
   return useQuery({
     queryKey: ['bom-items', bomItemId, 'part-summary'],
-    queryFn: async () => apiClient.get<PartSummary>(`/bom-items/${bomItemId}/part-summary`),
+    queryFn: async () =>
+      apiClient.get<PartSummary>(`/bom-items/${bomItemId}/part-summary`),
     enabled: useAuthEnabledWith(!!bomItemId),
     staleTime: 0,
     refetchOnWindowFocus: false,
@@ -482,7 +637,8 @@ export interface PlasticDfmView {
 export function usePlasticDfm(bomItemId: string | undefined, enabled: boolean) {
   return useQuery({
     queryKey: ['bom-items', bomItemId, 'plastic-dfm'],
-    queryFn: async () => apiClient.get<PlasticDfmView>(`/bom-items/${bomItemId}/plastic-dfm`),
+    queryFn: async () =>
+      apiClient.get<PlasticDfmView>(`/bom-items/${bomItemId}/plastic-dfm`),
     enabled: useAuthEnabledWith(!!bomItemId && enabled),
     staleTime: 0,
     refetchOnWindowFocus: false,
@@ -519,7 +675,8 @@ export interface MachiningDfmView {
 export function useMachiningDfm(bomItemId: string | undefined, enabled: boolean) {
   return useQuery({
     queryKey: ['bom-items', bomItemId, 'machining-dfm'],
-    queryFn: async () => apiClient.get<MachiningDfmView>(`/bom-items/${bomItemId ?? ''}/machining-dfm`),
+    queryFn: async () =>
+      apiClient.get<MachiningDfmView>(`/bom-items/${bomItemId ?? ''}/machining-dfm`),
     enabled: useAuthEnabledWith(!!bomItemId && enabled),
     staleTime: 0,
     refetchOnWindowFocus: false,
@@ -529,7 +686,8 @@ export function useMachiningDfm(bomItemId: string | undefined, enabled: boolean)
 export function useForgingDfm(bomItemId: string | undefined, enabled: boolean) {
   return useQuery({
     queryKey: ['bom-items', bomItemId, 'forging-dfm'],
-    queryFn: async () => apiClient.get<MachiningDfmView>(`/bom-items/${bomItemId ?? ''}/forging-dfm`),
+    queryFn: async () =>
+      apiClient.get<MachiningDfmView>(`/bom-items/${bomItemId ?? ''}/forging-dfm`),
     enabled: useAuthEnabledWith(!!bomItemId && enabled),
     staleTime: 0,
     refetchOnWindowFocus: false,
@@ -537,7 +695,8 @@ export function useForgingDfm(bomItemId: string | undefined, enabled: boolean) {
 }
 
 export type CapabilitySource = 'imported' | 'seed' | 'default_class';
-export type AvailabilityStatus = 'available' | 'maintenance' | 'down' | 'retired' | 'commissioning';
+export type AvailabilityStatus =
+  'available' | 'maintenance' | 'down' | 'retired' | 'commissioning';
 
 export interface MachineCapability {
   maxXMm: number | null;
@@ -602,12 +761,21 @@ export interface MachineSelectionResult {
   overridden: boolean;
   availabilityWarning?: string;
   ranking?: MachineRankEntry[];
-  rejected?: Array<{ machineId: string | null; machineName: string | null; reasons: string[] }>;
-  steps?: Array<{ rule: 'capable' | 'virtual' | 'preferred' | 'spindle' | 'cheapest'; count: number; text: string }>;
+  rejected?: Array<{
+    machineId: string | null;
+    machineName: string | null;
+    reasons: string[];
+  }>;
+  steps?: Array<{
+    rule: 'capable' | 'virtual' | 'preferred' | 'spindle' | 'cheapest';
+    count: number;
+    text: string;
+  }>;
   decision?: {
     winnerId: string | null;
     runnerUpId: string | null;
-    decidingFactor: 'cost' | 'fit' | 'name' | 'only_capable' | 'only_in_pool' | 'override';
+    decidingFactor:
+      'cost' | 'fit' | 'name' | 'only_capable' | 'only_in_pool' | 'override';
   };
 }
 
@@ -763,7 +931,12 @@ export interface ProcessLineCost {
   setupTimeSource?: 'calculator' | 'machine' | 'operation_lookup' | 'workholder' | 'none';
   operators?: number | null;
   hourlyRate: number;
-  rateSource: 'mhr_database' | 'no_db_rate' | 'tooling_amortization' | 'consumable_allowance' | 'no_cost_feature';
+  rateSource:
+    | 'mhr_database'
+    | 'no_db_rate'
+    | 'tooling_amortization'
+    | 'consumable_allowance'
+    | 'no_cost_feature';
   machineClass: string;
   machineName: string | null;
   commodityCode: string | null;
@@ -779,8 +952,14 @@ export interface ProcessLineCost {
     programs: string[];
     machineName: string | null;
     operations: {
-      name: string; program: string; timeSec: number; holes: number;
-      operation?: string; faceIds?: number[]; place?: number; setup?: { number: number; index: number };
+      name: string;
+      program: string;
+      timeSec: number;
+      holes: number;
+      operation?: string;
+      faceIds?: number[];
+      place?: number;
+      setup?: { number: number; index: number };
     }[];
     calculatorMin: number | null;
     unreachedPct: number;
@@ -788,7 +967,11 @@ export interface ProcessLineCost {
   featureOperations?: Array<{
     operation: string | null;
     featureType: string;
-    instances: Array<{ label: string; featureId: string | null; occurrenceIndex: number }>;
+    instances: Array<{
+      label: string;
+      featureId: string | null;
+      occurrenceIndex: number;
+    }>;
     reason: string;
   }>;
   catalogOperations?: CatalogOperation[];
@@ -804,7 +987,10 @@ export interface ProcessLineCost {
   physicsGap?: PhysicsGap;
   confidence?: ConfidenceLevel;
   capabilityConfidence?: ConfidenceLevel;
-  savedMachineExplanations?: Record<string, { reasons: string[]; capabilityCheck: CapabilityCheck | null }>;
+  savedMachineExplanations?: Record<
+    string,
+    { reasons: string[]; capabilityCheck: CapabilityCheck | null }
+  >;
 }
 
 export interface ProcessCO2 {
@@ -889,7 +1075,11 @@ export interface InjectionMoldToolingDto {
   calculatorName?: string;
 }
 
-export interface PcbFactDto<T> { value: T; basis: 'board_files' | 'cad_model' | 'cost_guide' | 'reference_default' | 'derived'; source: string }
+export interface PcbFactDto<T> {
+  value: T;
+  basis: 'board_files' | 'cad_model' | 'cost_guide' | 'reference_default' | 'derived';
+  source: string;
+}
 
 export interface CostSummaryDto {
   driverImpacts?: DriverImpact[];
@@ -919,7 +1109,12 @@ export interface CostSummaryDto {
   resolvedInputs: ResolvedCostingInputs;
   family: string;
   setupCount?: number;
-  setupsByMachine?: { machineClass: string; label: string; setups: number; plan?: CamSetupPlan }[];
+  setupsByMachine?: {
+    machineClass: string;
+    label: string;
+    setups: number;
+    plan?: CamSetupPlan;
+  }[];
   materialRemoval?: {
     billetWeightKg: number;
     finishedWeightKg: number;
@@ -938,154 +1133,465 @@ export interface CostSummaryDto {
   injectionMolding?: InjectionMoldingBreakdown;
   validation?: QuoteValidation;
   dieCasting?: DieCastingBreakdown;
-  sandCasting?: { mouldingProcess: string; mouldingMachine: string; cavities: number; coresMade: number; coresLeftSolid: number; complete: boolean; measuredBy: 'casting analysis' | 'cad-engine'; gating: SandGatingLayout; flask: { lengthMm: number; widthMm: number; heightMm: number } };
-  investmentCasting?: { patternsPerTree: number; layers: number; treeHeightMm: number; treeWidthMm: number; treesInBatch: number; primaryDips: number; backupDips: number; gatesPerPattern: number; dryingHoursPerTree: number | null; complete: boolean };
-  patternTooling?: { tools: number; costUsd: number; perPartUsd: number | null; detail: string };
+  sandCasting?: {
+    mouldingProcess: string;
+    mouldingMachine: string;
+    cavities: number;
+    coresMade: number;
+    coresLeftSolid: number;
+    complete: boolean;
+    measuredBy: 'casting analysis' | 'cad-engine';
+    gating: SandGatingLayout;
+    flask: { lengthMm: number; widthMm: number; heightMm: number };
+  };
+  investmentCasting?: {
+    patternsPerTree: number;
+    layers: number;
+    treeHeightMm: number;
+    treeWidthMm: number;
+    treesInBatch: number;
+    primaryDips: number;
+    backupDips: number;
+    gatesPerPattern: number;
+    dryingHoursPerTree: number | null;
+    complete: boolean;
+  };
+  patternTooling?: {
+    tools: number;
+    costUsd: number;
+    perPartUsd: number | null;
+    detail: string;
+  };
   powderMetal?: {
-    routeLabel: string; greenDensityKgM3: number; greenDensitySource: 'material' | 'scenario';
-    compactionPressureMpa: number; pressForceKn: number; fillHeightMm: number; compressionRatio: number;
+    routeLabel: string;
+    greenDensityKgM3: number;
+    greenDensitySource: 'material' | 'scenario';
+    compactionPressureMpa: number;
+    pressForceKn: number;
+    fillHeightMm: number;
+    compressionRatio: number;
     belt: { speedMmPerMin: number; partsAcross: number; partsPerMetre: number } | null;
     complete: boolean;
   };
   forging?: {
-    route: string; routeLabel: string; complexity: number; barDiameterMm: number; multLengthMm: number; heating: 'induction' | 'furnace'; hits: number;
+    route: string;
+    routeLabel: string;
+    complexity: number;
+    barDiameterMm: number;
+    multLengthMm: number;
+    heating: 'induction' | 'furnace';
+    hits: number;
     forming: { quantity: 'force_kn' | 'energy_j'; value: number };
     trimForceKn: number | null;
     flash: { thicknessMm: number; widthMm: number; volumeMm3: number } | null;
     complete: boolean;
-    options: Array<{ route: string; label: string; complete: boolean; totalCost: number | null; reason: string | null }>;
+    options: Array<{
+      route: string;
+      label: string;
+      complete: boolean;
+      totalCost: number | null;
+      reason: string | null;
+    }>;
   };
   sourceComponent?: {
-    itemId: string; name: string; basis: 'fully_burdened' | 'piece_part';
-    materialCost: number; processCost: number; toolingCost: number; totalCost: number;
-    asSuppliedFeatures: number; removedVolumeMm3: number | null;
-    derived?: boolean; blankProcess?: string; allowanceVolumeMm3?: number;
+    itemId: string;
+    name: string;
+    basis: 'fully_burdened' | 'piece_part';
+    materialCost: number;
+    processCost: number;
+    toolingCost: number;
+    totalCost: number;
+    asSuppliedFeatures: number;
+    removedVolumeMm3: number | null;
+    derived?: boolean;
+    blankProcess?: string;
+    allowanceVolumeMm3?: number;
     asSuppliedFaceIds?: number[];
   };
   multiShot?: {
-    route: string; routeLabel: string; complete: boolean;
-    shots: Array<{ name: string; source: 'bom' | 'part' | 'cost_guide'; itemId: string | null; grade: string | null; volumePct: number | null; volumeMm3: number; cycleSec: number | null; clampT: number | null; shotGppsG: number | null }>;
-    components: Array<{ id: string | null; name: string; perPart: number; massKg: number | null }>;
-    press: { name: string | null; orientation: string | null; units: number | null; stations: number | null; rotatingStack: boolean; indexSec: number | null; reasons: string[] };
-    cycleSec: number | null; loaderName: string | null; loadSecPerPart: number | null;
-    options: Array<{ route: string; label: string; complete: boolean; totalCost: number | null; reason: string | null }>;
+    route: string;
+    routeLabel: string;
+    complete: boolean;
+    shots: Array<{
+      name: string;
+      source: 'bom' | 'part' | 'cost_guide';
+      itemId: string | null;
+      grade: string | null;
+      volumePct: number | null;
+      volumeMm3: number;
+      cycleSec: number | null;
+      clampT: number | null;
+      shotGppsG: number | null;
+    }>;
+    components: Array<{
+      id: string | null;
+      name: string;
+      perPart: number;
+      massKg: number | null;
+    }>;
+    press: {
+      name: string | null;
+      orientation: string | null;
+      units: number | null;
+      stations: number | null;
+      rotatingStack: boolean;
+      indexSec: number | null;
+      reasons: string[];
+    };
+    cycleSec: number | null;
+    loaderName: string | null;
+    loadSecPerPart: number | null;
+    options: Array<{
+      route: string;
+      label: string;
+      complete: boolean;
+      totalCost: number | null;
+      reason: string | null;
+    }>;
   };
   insertMolding?: {
-    route: string; routeLabel: string; complete: boolean;
-    inserts: Array<{ id: string | null; name: string; perPart: number; massKg: number | null; source: 'bom' | 'cost_guide' | 'cad' }>;
+    route: string;
+    routeLabel: string;
+    complete: boolean;
+    inserts: Array<{
+      id: string | null;
+      name: string;
+      perPart: number;
+      massKg: number | null;
+      source: 'bom' | 'cost_guide' | 'cad';
+    }>;
     cadInsertCandidates: number | null;
-    loaderName: string | null; loadSecPerPart: number | null;
-    press: { name: string | null; tableConfiguration: string | null; tablePress: boolean; reasons: string[] };
-    moldingCycleSec: number | null; shotSec: number | null; toolingNote: string | null;
-    options: Array<{ route: string; label: string; complete: boolean; totalCost: number | null; reason: string | null }>;
+    loaderName: string | null;
+    loadSecPerPart: number | null;
+    press: {
+      name: string | null;
+      tableConfiguration: string | null;
+      tablePress: boolean;
+      reasons: string[];
+    };
+    moldingCycleSec: number | null;
+    shotSec: number | null;
+    toolingNote: string | null;
+    options: Array<{
+      route: string;
+      label: string;
+      complete: boolean;
+      totalCost: number | null;
+      reason: string | null;
+    }>;
   };
   assembly?: {
-    route: string | null; routeLabel: string | null; complete: boolean;
-    components: Array<{ id: string; name: string; quantity: number; massKg: number | null; massSource: 'weight' | 'volume' | null; massAtMostKg?: number | null; maxDimensionMm: number | null; threadedHoles: number }>;
+    route: string | null;
+    routeLabel: string | null;
+    complete: boolean;
+    components: Array<{
+      id: string;
+      name: string;
+      quantity: number;
+      massKg: number | null;
+      massSource: 'weight' | 'volume' | null;
+      massAtMostKg?: number | null;
+      maxDimensionMm: number | null;
+      threadedHoles: number;
+    }>;
     joints: Array<{
-      id: string; process: string; routeProcess: string | null; operation: string | null; label: string; count: number;
-      source: 'derived' | 'engineer'; enabled: boolean; componentId: string | null; featureIds: string[];
-      lengthMm: number | null; throatMm: number | null; depthMm: number | null; areaMm2: number | null;
-      weldMaterial: string | null; gas: string | null; position: string | null; wireDiameterMm: number | null; timeS: number | null;
-      prep: boolean; cleanUp: boolean; cycleSec: number | null; consumablesCost: number | null; reason: string | null;
+      id: string;
+      process: string;
+      routeProcess: string | null;
+      operation: string | null;
+      label: string;
+      count: number;
+      source: 'derived' | 'engineer';
+      enabled: boolean;
+      componentId: string | null;
+      featureIds: string[];
+      lengthMm: number | null;
+      throatMm: number | null;
+      depthMm: number | null;
+      areaMm2: number | null;
+      weldMaterial: string | null;
+      gas: string | null;
+      position: string | null;
+      wireDiameterMm: number | null;
+      timeS: number | null;
+      prep: boolean;
+      cleanUp: boolean;
+      cycleSec: number | null;
+      consumablesCost: number | null;
+      reason: string | null;
     }>;
     operationTimes?: { operation: string; timeS: number | null }[];
     consumablesCost: number;
     adhesiveKg: number;
-    options: Array<{ route: string; label: string; complete: boolean; totalCost: number | null; reason: string | null }>;
+    options: Array<{
+      route: string;
+      label: string;
+      complete: boolean;
+      totalCost: number | null;
+      reason: string | null;
+    }>;
   };
   materialOfParts?: boolean;
   partAssembly?: {
-    route: string | null; routeLabel: string | null; complete: boolean;
-    components: { id: string; name: string; quantity: number; massKg: number | null; massSource: 'weight' | 'volume' | null; maxDimensionMm: number | null }[];
+    route: string | null;
+    routeLabel: string | null;
+    complete: boolean;
+    components: {
+      id: string;
+      name: string;
+      quantity: number;
+      massKg: number | null;
+      massSource: 'weight' | 'volume' | null;
+      maxDimensionMm: number | null;
+    }[];
     weldmentMassKg: number | null;
-    thicknessMm: number | null; thicknessSource: string;
-    material: string | null; cutCodeFamily: string | null;
+    thicknessMm: number | null;
+    thicknessSource: string;
+    material: string | null;
+    cutCodeFamily: string | null;
     welds: {
-      id: string; process: string; routeProcess: string | null; operation: string; feature: 'Edge' | 'Blank' | 'SimpleHole'; label: string; count: number | null;
-      lengthMm: number | null; sizeMm: number | null; thicknessMm: number | null; areaMm2: number | null; depthMm: number | null;
-      bevel: boolean; grind: boolean; finishGrind: boolean; wireBrush: boolean; enabled: boolean;
-      cycleSec: number | null; wireKg: number | null; reason: string | null;
+      id: string;
+      process: string;
+      routeProcess: string | null;
+      operation: string;
+      feature: 'Edge' | 'Blank' | 'SimpleHole';
+      label: string;
+      count: number | null;
+      lengthMm: number | null;
+      sizeMm: number | null;
+      thicknessMm: number | null;
+      areaMm2: number | null;
+      depthMm: number | null;
+      bevel: boolean;
+      grind: boolean;
+      finishGrind: boolean;
+      wireBrush: boolean;
+      enabled: boolean;
+      cycleSec: number | null;
+      wireKg: number | null;
+      reason: string | null;
     }[];
     wireCost: number;
-    options: { route: string; label: string; complete: boolean; totalCost: number | null; reason: string | null }[];
+    options: {
+      route: string;
+      label: string;
+      complete: boolean;
+      totalCost: number | null;
+      reason: string | null;
+    }[];
   };
   additive?: {
     processGroup: string;
-    route: string; routeLabel: string;
-    buildDirection: string; buildDirectionSource: 'engineer' | 'least_support'; selfSupportingDeg: number;
-    buildHeightMm: number; footprintMm: number[]; overhangAreaMm2: number; supportVolumeMm3: number; plateContactAreaMm2: number;
-    partsPerBuild: number | null; layers: number | null; materialMassKg: number; complete: boolean;
-    options: Array<{ route: string; label: string; complete: boolean; totalCost: number | null; reason: string | null }>;
-    cleaning: { id: string; type: string; label: string; measure: 'diameter' | 'volume'; size: number; depthMm: number; timeSec: number }[];
+    route: string;
+    routeLabel: string;
+    buildDirection: string;
+    buildDirectionSource: 'engineer' | 'least_support';
+    selfSupportingDeg: number;
+    buildHeightMm: number;
+    footprintMm: number[];
+    overhangAreaMm2: number;
+    supportVolumeMm3: number;
+    plateContactAreaMm2: number;
+    partsPerBuild: number | null;
+    layers: number | null;
+    materialMassKg: number;
+    complete: boolean;
+    options: Array<{
+      route: string;
+      label: string;
+      complete: boolean;
+      totalCost: number | null;
+      reason: string | null;
+    }>;
+    cleaning: {
+      id: string;
+      type: string;
+      label: string;
+      measure: 'diameter' | 'volume';
+      size: number;
+      depthMm: number;
+      timeSec: number;
+    }[];
   };
   barTube?: {
-    route: string; routeLabel: string;
-    stockForm: string; sectionWidthMm: number; sectionHeightMm: number; wallMm: number | null; sectionAreaMm2: number; developedLengthMm: number;
-    partsPerStock: number | null; materialMassKg: number; partMassKg: number; stockPricePerKg: number | null; stockMissing: string | null;
+    route: string;
+    routeLabel: string;
+    stockForm: string;
+    sectionWidthMm: number;
+    sectionHeightMm: number;
+    wallMm: number | null;
+    sectionAreaMm2: number;
+    developedLengthMm: number;
+    partsPerStock: number | null;
+    materialMassKg: number;
+    partMassKg: number;
+    stockPricePerKg: number | null;
+    stockMissing: string | null;
     bends: Array<{ clrMm: number; angleDeg: number }>;
-    holeCount: number; openingCount: number;
+    holeCount: number;
+    openingCount: number;
     ends: Array<{ end: string; variant: string; cutAngleDeg: number | null }>;
     forms: Array<{ end: string; variant: string }>;
-    bendPlan: Array<{ index: number; clrMm: number; angleDeg: number; method: string | null; toolKey: string | null; mandrel: boolean; reason: string | null }>;
-    plate: { thicknessMm: number; blankLengthMm: number; blankWidthMm: number; cutLengthMm: number } | null;
+    bendPlan: Array<{
+      index: number;
+      clrMm: number;
+      angleDeg: number;
+      method: string | null;
+      toolKey: string | null;
+      mandrel: boolean;
+      reason: string | null;
+    }>;
+    plate: {
+      thicknessMm: number;
+      blankLengthMm: number;
+      blankWidthMm: number;
+      cutLengthMm: number;
+    } | null;
     complete: boolean;
-    options: Array<{ route: string; label: string; complete: boolean; totalCost: number | null; reason: string | null }>;
+    options: Array<{
+      route: string;
+      label: string;
+      complete: boolean;
+      totalCost: number | null;
+      reason: string | null;
+    }>;
   };
   multiSpindle?: {
-    route: string; routeLabel: string;
-    machineName: string | null; spindles: number; cycleSec: number | null; indexSec: number | null;
-    stations: Array<{ spindle: number; backWork: boolean; seconds: number; slowest: boolean; operations: Array<{ name: string; slide: string; seconds: number }> }>;
+    route: string;
+    routeLabel: string;
+    machineName: string | null;
+    spindles: number;
+    cycleSec: number | null;
+    indexSec: number | null;
+    stations: Array<{
+      spindle: number;
+      backWork: boolean;
+      seconds: number;
+      slowest: boolean;
+      operations: Array<{ name: string; slide: string; seconds: number }>;
+    }>;
     splits: string[];
     bar: {
-      form: string; sizeMm: number; sizeLabel: string; unitSystem: string; snapped: boolean; requiredMm: number; allowancePerSideMm: number;
-      partingWidthMm: number; facingStockMm: number; lengthPerPartMm: number; barLengthMm: number; remnantMm: number;
+      form: string;
+      sizeMm: number;
+      sizeLabel: string;
+      unitSystem: string;
+      snapped: boolean;
+      requiredMm: number;
+      allowancePerSideMm: number;
+      partingWidthMm: number;
+      facingStockMm: number;
+      lengthPerPartMm: number;
+      barLengthMm: number;
+      remnantMm: number;
     };
-    partsPerBar: number | null; materialMassKg: number | null; partMassKg: number | null; stockPricePerKg: number | null; stockMissing: string | null;
+    partsPerBar: number | null;
+    materialMassKg: number | null;
+    partMassKg: number | null;
+    stockPricePerKg: number | null;
+    stockMissing: string | null;
     complete: boolean;
-    options: Array<{ route: string; label: string; complete: boolean; totalCost: number | null; reason: string | null }>;
+    options: Array<{
+      route: string;
+      label: string;
+      complete: boolean;
+      totalCost: number | null;
+      reason: string | null;
+    }>;
   };
   nearNetBlank?: {
     fileName: string | null;
     blankVolumeMm3: number;
     partVolumeMm3: number;
     removedVolumeMm3: number;
-    faces: { asSupplied: number; allowance: number; cutFromSolid: number; notRead: number };
+    faces: {
+      asSupplied: number;
+      allowance: number;
+      cutFromSolid: number;
+      notRead: number;
+    };
     allowanceMm: { min: number; mean: number | null; max: number } | null;
     priceBasis: string;
   };
   stockMachining?: {
     rule: { form: string; basis: string };
     stock: {
-      form: string; sizeLabel: string;
-      boughtAMm: number; boughtBMm: number | null; requiredAMm: number; requiredBMm: number | null;
-      allowancePerSideMm: number; endAllowanceMm: number; snapped: boolean; unitSystem: string;
+      form: string;
+      sizeLabel: string;
+      boughtAMm: number;
+      boughtBMm: number | null;
+      requiredAMm: number;
+      requiredBMm: number | null;
+      allowancePerSideMm: number;
+      endAllowanceMm: number;
+      snapped: boolean;
+      unitSystem: string;
       piece: { lengthMm: number; widthMm: number | null; thicknessMm: number | null };
-      cutWidthMm: number; cutOff: 'saw' | 'parting';
-      partsPerStock: number; stocksForBatch: number; stockLengthMm: number; stockWidthMm: number | null;
-      virtualPlate: boolean; barEndMm: number | null; utilizationPct: number;
-      purchasedKg: number | null; pieceKg: number | null; partKg: number | null;
+      cutWidthMm: number;
+      cutOff: 'saw' | 'parting';
+      partsPerStock: number;
+      stocksForBatch: number;
+      stockLengthMm: number;
+      stockWidthMm: number | null;
+      virtualPlate: boolean;
+      barEndMm: number | null;
+      utilizationPct: number;
+      purchasedKg: number | null;
+      pieceKg: number | null;
+      partKg: number | null;
     } | null;
     fallback: string | null;
-    options: { form: string; sizeLabel: string | null; unavailable: string | null; materialCost: number | null; sawCost: number | null; chosen: boolean }[];
+    options: {
+      form: string;
+      sizeLabel: string | null;
+      unavailable: string | null;
+      materialCost: number | null;
+      sawCost: number | null;
+      chosen: boolean;
+    }[];
     roughing?: {
-      technique: string; label: string;
-      source: 'cost_guide' | 'default'; defaultTechnique: string;
+      technique: string;
+      label: string;
+      source: 'cost_guide' | 'default';
+      defaultTechnique: string;
       fallback: string | null;
       options: {
-        technique: string; label: string; chosen: boolean; unavailable: string | null;
-        partsPerPlate: number | null; materialCost: number | null;
-        separation: { process: string; machineClass: string | null; machineName: string | null; cost: number | null; timeSec: number | null } | null;
+        technique: string;
+        label: string;
+        chosen: boolean;
+        unavailable: string | null;
+        partsPerPlate: number | null;
+        materialCost: number | null;
+        separation: {
+          process: string;
+          machineClass: string | null;
+          machineName: string | null;
+          cost: number | null;
+          timeSec: number | null;
+        } | null;
         bulkVolumeMm3: number | null;
         processes: {
-          process: string; chosen: boolean; unavailable: string | null; machineClass: string | null; machineName: string | null; partsPerPlate: number | null;
-          materialCost: number | null; cutCost: number | null;
+          process: string;
+          chosen: boolean;
+          unavailable: string | null;
+          machineClass: string | null;
+          machineName: string | null;
+          partsPerPlate: number | null;
+          materialCost: number | null;
+          cutCost: number | null;
         }[];
       }[];
     };
     saw: {
-      machineName: string; bundleBars: number; bundleBasis: string; cuttingRateMm2Min: number;
-      cutSec: number; feedSec: number; loadSec: number; unloadSec: number; cycleSec: number;
+      machineName: string;
+      bundleBars: number;
+      bundleBasis: string;
+      cuttingRateMm2Min: number;
+      cutSec: number;
+      feedSec: number;
+      loadSec: number;
+      unloadSec: number;
+      cycleSec: number;
     } | null;
     sawMissing: string | null;
     scrapCredit: { enabled: boolean; percent: number | null; credit: number };
@@ -1095,109 +1601,356 @@ export interface CostSummaryDto {
     stockLabel: string | null;
     notes: string[];
   };
-  barTubeTooling?: Array<{ key: string; description: string; detail: string; costUsd: number | null; perPartUsd: number | null }>;
+  barTubeTooling?: Array<{
+    key: string;
+    description: string;
+    detail: string;
+    costUsd: number | null;
+    perPartUsd: number | null;
+  }>;
   rotoBlow?: {
-    route: string; routeLabel: string;
-    envelopeMm: number[]; wallMm: number; insideVolumeMm3: number; partingLineMm: number | null;
+    route: string;
+    routeLabel: string;
+    envelopeMm: number[];
+    wallMm: number;
+    insideVolumeMm3: number;
+    partingLineMm: number | null;
     spouts: { id: string; diameterMm: number }[];
-    partsPerCycle: number | null; coolingTimeS: number | null; materialMassKg: number; partMassKg: number;
-    features: { id: string; featureType: string; operation: string; process: string; reason: string }[];
+    partsPerCycle: number | null;
+    coolingTimeS: number | null;
+    materialMassKg: number;
+    partMassKg: number;
+    features: {
+      id: string;
+      featureType: string;
+      operation: string;
+      process: string;
+      reason: string;
+    }[];
     complete: boolean;
-    options: { route: string; label: string; complete: boolean; totalCost: number | null; reason: string | null }[];
+    options: {
+      route: string;
+      label: string;
+      complete: boolean;
+      totalCost: number | null;
+      reason: string | null;
+    }[];
   };
-  rotoBlowTooling?: { key: string; description: string; detail: string; costUsd: number | null; perPartUsd: number | null }[];
+  rotoBlowTooling?: {
+    key: string;
+    description: string;
+    detail: string;
+    costUsd: number | null;
+    perPartUsd: number | null;
+  }[];
   pcb?: {
-    route: string | null; routeLabel: string | null;
-    board: Record<'lengthMm' | 'widthMm' | 'areaMm2' | 'thicknessMm' | 'layers' | 'outerCopperOz' | 'soldermaskSides' | 'silkscreenSides', PcbFactDto<number>> & {
-      innerCopperOz: PcbFactDto<number> | null; finish: PcbFactDto<string>; testPoints: PcbFactDto<number> | null;
-      holes: { diameterMm: number; plated: boolean; count: number }[]; holesSource: string;
+    route: string | null;
+    routeLabel: string | null;
+    board: Record<
+      | 'lengthMm'
+      | 'widthMm'
+      | 'areaMm2'
+      | 'thicknessMm'
+      | 'layers'
+      | 'outerCopperOz'
+      | 'soldermaskSides'
+      | 'silkscreenSides',
+      PcbFactDto<number>
+    > & {
+      innerCopperOz: PcbFactDto<number> | null;
+      finish: PcbFactDto<string>;
+      testPoints: PcbFactDto<number> | null;
+      holes: { diameterMm: number; plated: boolean; count: number }[];
+      holesSource: string;
     };
     finishLabel: string;
-    stackup: { sequence: string[]; cores: number; foils: number; innerCores: number; prepregSpaces: number; coreDielectricMm: number | null; laminated: boolean } | null;
-    nest: { boardsPerPanel: number; arraysPerPanel: number; boardsPerArray: number; panelMm: number[]; utilization: number; note: string } | null;
+    stackup: {
+      sequence: string[];
+      cores: number;
+      foils: number;
+      innerCores: number;
+      prepregSpaces: number;
+      coreDielectricMm: number | null;
+      laminated: boolean;
+    } | null;
+    nest: {
+      boardsPerPanel: number;
+      arraysPerPanel: number;
+      boardsPerArray: number;
+      panelMm: number[];
+      utilization: number;
+      note: string;
+    } | null;
     materials: { name: string; count: number; usdPerM2: number; detail: string }[];
-    finishOptions: { finish: string; label: string; totalCost: number | null; reason: string | null }[];
+    finishOptions: {
+      finish: string;
+      label: string;
+      totalCost: number | null;
+      reason: string | null;
+    }[];
     complete: boolean;
-    options: { route: string; label: string; complete: boolean; totalCost: number | null; reason: string | null }[];
+    options: {
+      route: string;
+      label: string;
+      complete: boolean;
+      totalCost: number | null;
+      reason: string | null;
+    }[];
     assembly: {
-      included: boolean; mode: 'auto' | 'include' | 'bare'; basis: string;
+      included: boolean;
+      mode: 'auto' | 'include' | 'bare';
+      basis: string;
       processes: { group: string; steps: string[]; basis: 'auto' | 'user' }[];
-      counts: { placements: number; placementsTop: number; placementsBottom: number; feeders: number; sides: string[]; thtParts: number; joints: number; nets: number | null; bomComponents: number };
+      counts: {
+        placements: number;
+        placementsTop: number;
+        placementsBottom: number;
+        feeders: number;
+        sides: string[];
+        thtParts: number;
+        joints: number;
+        nets: number | null;
+        bomComponents: number;
+      };
       smtLine: { placers: number; maxPlacers: number; taktSec: number } | null;
-      thtSolder: { chosen: string | null; basis: 'auto' | 'user'; options: { key: string; label: string; costPerBoard: number | null; reason: string | null }[] } | null;
-      test: { chosen: string | null; basis: 'auto' | 'user'; options: { key: string; label: string; costPerBoard: number | null; reason: string | null }[] } | null;
+      thtSolder: {
+        chosen: string | null;
+        basis: 'auto' | 'user';
+        options: {
+          key: string;
+          label: string;
+          costPerBoard: number | null;
+          reason: string | null;
+        }[];
+      } | null;
+      test: {
+        chosen: string | null;
+        basis: 'auto' | 'user';
+        options: {
+          key: string;
+          label: string;
+          costPerBoard: number | null;
+          reason: string | null;
+        }[];
+      } | null;
     } | null;
   };
-  pcbTooling?: { key: string; description: string; detail: string; costUsd: number | null; perPartUsd: number | null; amortizationParts: number | null }[];
+  pcbTooling?: {
+    key: string;
+    description: string;
+    detail: string;
+    costUsd: number | null;
+    perPartUsd: number | null;
+    amortizationParts: number | null;
+  }[];
   hydroforming?: {
-    route: string; routeLabel: string;
-    rule: { route: string; ratio: number; depthMm: number; widthMm: number; threshold: number; basis: string };
-    draws: number; drawRatiosPct: number[];
+    route: string;
+    routeLabel: string;
+    rule: {
+      route: string;
+      ratio: number;
+      depthMm: number;
+      widthMm: number;
+      threshold: number;
+      basis: string;
+    };
+    draws: number;
+    drawRatiosPct: number[];
     blank: { method: string; areaMm2: number; addendumMm: number; massKg: number };
-    nest: { method: string; partsPerSheet: number; utilizationPct: number; sheetLengthMm: number; sheetWidthMm: number } | null;
+    nest: {
+      method: string;
+      partsPerSheet: number;
+      utilizationPct: number;
+      sheetLengthMm: number;
+      sheetWidthMm: number;
+    } | null;
     press: { name: string; formingCycleTimeS: number } | null;
     partsPerTray: { value: number; requested: number | null; max: number | null } | null;
-    handAdjustingLengthMm: number; throwPadAreaMm2: number; cappingTools: number;
+    handAdjustingLengthMm: number;
+    throwPadAreaMm2: number;
+    cappingTools: number;
     holes: { pierced: number; inFormedWalls: number };
     intensifier: boolean;
     complete: boolean;
-    options: { route: string; label: string; complete: boolean; totalCost: number | null; reason: string | null }[];
+    options: {
+      route: string;
+      label: string;
+      complete: boolean;
+      totalCost: number | null;
+      reason: string | null;
+    }[];
   };
   hydroformingTooling?: {
-    key: string; description: string; detail: string; costUsd: number | null; toolCostUsd: number | null; perPartUsd: number | null; amortizationParts: number | null;
+    key: string;
+    description: string;
+    detail: string;
+    costUsd: number | null;
+    toolCostUsd: number | null;
+    perPartUsd: number | null;
+    amortizationParts: number | null;
   }[];
   rollForming?: {
     route: string;
     routeLabel: string;
     rule: { route: string; closed: boolean; basis: string };
     section: {
-      heightMm: number; widthMm: number; closed: boolean; bends: number; curveRadiusMm: number | null;
-      tube?: { outerDiameterMm: number | null; outerWidthMm: number | null; outerHeightMm: number | null; wallMm: number | null } | null;
-      sharpBends?: { count: number; pricedRadiusMm: number | null; stripChangeMm?: number; basis: string } | null;
+      heightMm: number;
+      widthMm: number;
+      closed: boolean;
+      bends: number;
+      curveRadiusMm: number | null;
+      tube?: {
+        outerDiameterMm: number | null;
+        outerWidthMm: number | null;
+        outerHeightMm: number | null;
+        wallMm: number | null;
+      } | null;
+      sharpBends?: {
+        count: number;
+        pricedRadiusMm: number | null;
+        stripChangeMm?: number;
+        basis: string;
+      } | null;
     };
-    strip: { widthMm: number; measuredWidthMm?: number; thicknessMm: number; lengthMm: number; feedLengthMm: number; slugMm: number; massKg: number; partMassKg: number };
+    strip: {
+      widthMm: number;
+      measuredWidthMm?: number;
+      thicknessMm: number;
+      lengthMm: number;
+      feedLengthMm: number;
+      slugMm: number;
+      massKg: number;
+      partMassKg: number;
+    };
     materialPriceSource?: string | null;
     stations: {
-      forming: number; leadIn: number; finishing: number; rule: number; total: number; override: number | null; panel: boolean; levelSource: string;
+      forming: number;
+      leadIn: number;
+      finishing: number;
+      rule: number;
+      total: number;
+      override: number | null;
+      panel: boolean;
+      levelSource: string;
       flangeSource?: string;
       standSpacingMm?: number | null;
-      groups?: { firstBend: number; lastBend: number; rib: boolean; level: number | null; spanMm: number | null; signedTurnDeg: number | null }[];
+      groups?: {
+        firstBend: number;
+        lastBend: number;
+        rib: boolean;
+        level: number | null;
+        spanMm: number | null;
+        signedTurnDeg: number | null;
+      }[];
       directionsMeasured?: boolean;
       levels: {
-        level: number; bends: number; maxAngleDeg: number; passes: number;
-        flangeCarriedMm?: number | null; degreesPerPass?: number; governedBy?: 'lift angle' | 'flange length';
+        level: number;
+        bends: number;
+        maxAngleDeg: number;
+        passes: number;
+        flangeCarriedMm?: number | null;
+        degreesPerPass?: number;
+        governedBy?: 'lift angle' | 'flange length';
       }[];
     };
-    mill: { name: string; stands: number | null; shaftDiameterMm: number | null; type: string | null; curveUnit: boolean; requiredShaftMm: number | null } | null;
-    lineSpeed: { mmPerS: number; limiting: string | null; multiplier: number; caps: { name: string; mmPerS: number }[]; speedsTried?: number } | null;
-    coil: { massKg: number; partsPerCoil: number; changeTimeS: number; perPartS: number; method: string; setupMethod?: string } | null;
+    mill: {
+      name: string;
+      stands: number | null;
+      shaftDiameterMm: number | null;
+      type: string | null;
+      curveUnit: boolean;
+      requiredShaftMm: number | null;
+    } | null;
+    lineSpeed: {
+      mmPerS: number;
+      limiting: string | null;
+      multiplier: number;
+      caps: { name: string; mmPerS: number }[];
+      speedsTried?: number;
+    } | null;
+    coil: {
+      massKg: number;
+      partsPerCoil: number;
+      changeTimeS: number;
+      perPartS: number;
+      method: string;
+      setupMethod?: string;
+    } | null;
     dieSharpeningPerPartS: number;
     flattener: { needed: boolean; reason: string };
-    punching: { dieStations: string[]; punched: number; notPunched: { featureType: string; count: number; reason: string }[]; minHoleMm: number | null } | null;
-    welding: { process: string; machine: string | null; source: 'rule' | 'cost guide' } | null;
+    punching: {
+      dieStations: string[];
+      punched: number;
+      notPunched: { featureType: string; count: number; reason: string }[];
+      minHoleMm: number | null;
+    } | null;
+    welding: {
+      process: string;
+      machine: string | null;
+      source: 'rule' | 'cost guide';
+    } | null;
     forcesKn: { punch: number | null; cutOff: number | null };
     feasible: boolean;
     complete: boolean;
-    options: { route: string; label: string; complete: boolean; totalCost: number | null; reason: string | null }[];
+    options: {
+      route: string;
+      label: string;
+      complete: boolean;
+      totalCost: number | null;
+      reason: string | null;
+    }[];
   };
   rollFormingTooling?: {
-    key: string; description: string; detail: string; costUsd: number | null; toolCostUsd: number | null; perPartUsd: number | null; amortizationParts: number | null;
+    key: string;
+    description: string;
+    detail: string;
+    costUsd: number | null;
+    toolCostUsd: number | null;
+    perPartUsd: number | null;
+    amortizationParts: number | null;
   }[];
   composites?: {
-    route: string; routeLabel: string;
-    laminateMm: number; plyThicknessMm: number; plySource: 'geometry' | 'scenario';
+    route: string;
+    routeLabel: string;
+    laminateMm: number;
+    plyThicknessMm: number;
+    plySource: 'geometry' | 'scenario';
     plies: Array<{ index: number; areaMm2: number; perimeterMm: number; level: number }>;
     core: { areaMm2: number; perimeterMm: number; depthMm: number } | null;
-    partsPerLoad: number | null; boughtAreaM2: number; plyMassKg: number; complete: boolean;
-    options: Array<{ route: string; label: string; complete: boolean; totalCost: number | null; reason: string | null }>;
+    partsPerLoad: number | null;
+    boughtAreaM2: number;
+    plyMassKg: number;
+    complete: boolean;
+    options: Array<{
+      route: string;
+      label: string;
+      complete: boolean;
+      totalCost: number | null;
+      reason: string | null;
+    }>;
   };
-  forgingDies?: { sets: number; costUsd: number; perPartUsd: number | null; detail: string };
-  firstArticleInspection?: { costUsd: number | null; perPartUsd: number | null; detail: string; machineName: string | null };
+  forgingDies?: {
+    sets: number;
+    costUsd: number;
+    perPartUsd: number | null;
+    detail: string;
+  };
+  firstArticleInspection?: {
+    costUsd: number | null;
+    perPartUsd: number | null;
+    detail: string;
+    machineName: string | null;
+  };
   machiningAllowance?: MachiningAllowanceSummary;
   dieTooling?: DieToolingDto;
   tooling?: InjectionMoldToolingDto;
   secondaryOperations?: SecondaryOperationsDto;
-  coreboxTooling?: { boxes: number; costUsd: number; perPartUsd: number | null; detail: string };
+  coreboxTooling?: {
+    boxes: number;
+    costUsd: number;
+    perPartUsd: number | null;
+    detail: string;
+  };
   dieCastingProcess?: DieCastingProcessChoiceDto;
   calculatorRuns?: Record<string, CalculatorRun>;
 }
@@ -1208,7 +1961,12 @@ export interface MachineChoiceDto {
   chosen: string | null;
   capableCount: number;
   checkedCount: number;
-  candidates: Array<{ name: string; status: 'chosen' | 'capable' | 'rejected'; perPartCost: number | null; reasons: string[] }>;
+  candidates: Array<{
+    name: string;
+    status: 'chosen' | 'capable' | 'rejected';
+    perPartCost: number | null;
+    reasons: string[];
+  }>;
 }
 
 export interface SecondaryOptionDto {
@@ -1296,9 +2054,23 @@ export interface CavityOption {
 }
 
 export interface InjectionMoldingBreakdown {
-  moldingSubtype: 'standard' | 'lsr' | 'insert' | 'overmold' | 'gas_assisted' | 'two_shot' | 'unscrewing';
+  moldingSubtype:
+    | 'standard'
+    | 'lsr'
+    | 'insert'
+    | 'overmold'
+    | 'gas_assisted'
+    | 'two_shot'
+    | 'unscrewing';
   cavityCount: number;
-  cavityConstrainedBy: 'clamp' | 'shot_capacity' | 'economic' | 'default' | 'user' | 'lowest_cost' | 'unverified';
+  cavityConstrainedBy:
+    | 'clamp'
+    | 'shot_capacity'
+    | 'economic'
+    | 'default'
+    | 'user'
+    | 'lowest_cost'
+    | 'unverified';
   cavityLayouts?: number[];
   cavityOptions?: CavityOption[];
   cavityNote?: string;
@@ -1324,7 +2096,19 @@ export interface InjectionMoldingBreakdown {
 }
 
 export interface BlankSpecDto {
-  form: 'sheet' | 'round_bar' | 'hex_bar' | 'rectangular_bar' | 'square_bar' | 'plate' | 'round_tube' | 'billet' | 'extrusion' | 'casting' | 'granules' | 'forging';
+  form:
+    | 'sheet'
+    | 'round_bar'
+    | 'hex_bar'
+    | 'rectangular_bar'
+    | 'square_bar'
+    | 'plate'
+    | 'round_tube'
+    | 'billet'
+    | 'extrusion'
+    | 'casting'
+    | 'granules'
+    | 'forging';
   sizeLabel: string;
   forgedWeightKg?: number;
   grossWeightKg: number;
@@ -1358,7 +2142,6 @@ export interface BlankSpecDto {
   densityKgM3?: number;
 }
 
-
 function costingQuery(batchSize: number | undefined, location: string): string {
   const params = new URLSearchParams({ location });
   if (batchSize !== undefined) params.set('batchSize', String(batchSize));
@@ -1381,14 +2164,17 @@ export function costSummaryUrl(
   return `/bom-items/${itemId}/cost-summary?${costingQuery(batchSize, location)}`;
 }
 
-export function useCostSummary(itemId: string | undefined, batchSize: number | undefined, location = DEFAULT_FACTORY) {
+export function useCostSummary(
+  itemId: string | undefined,
+  batchSize: number | undefined,
+  location = DEFAULT_FACTORY,
+) {
   return useQuery({
     queryKey: costSummaryQueryKey(itemId, batchSize, location),
     queryFn: () =>
-      apiClient.get<CostSummaryDto>(
-        costSummaryUrl(itemId ?? '', batchSize, location),
-        { timeout: 180000 },
-      ),
+      apiClient.get<CostSummaryDto>(costSummaryUrl(itemId ?? '', batchSize, location), {
+        timeout: 180000,
+      }),
     enabled: useAuthEnabledWith(!!itemId),
     staleTime: 1000 * 60 * 5,
     retry: false,
@@ -1424,11 +2210,30 @@ export function useTrueNest(
   quantity: number,
   sheetWidthMm: number | undefined,
   sheetLengthMm: number | undefined,
-  options?: { kerfMm?: number | undefined; edgeMarginMm?: number | undefined; enabled?: boolean | undefined; blank?: number | undefined },
+  options?: {
+    kerfMm?: number | undefined;
+    edgeMarginMm?: number | undefined;
+    enabled?: boolean | undefined;
+    blank?: number | undefined;
+  },
 ) {
-  const hasSheet = typeof sheetWidthMm === 'number' && sheetWidthMm > 0 && typeof sheetLengthMm === 'number' && sheetLengthMm > 0;
+  const hasSheet =
+    typeof sheetWidthMm === 'number' &&
+    sheetWidthMm > 0 &&
+    typeof sheetLengthMm === 'number' &&
+    sheetLengthMm > 0;
   return useQuery({
-    queryKey: ['bom-items', itemId, 'true-nest', quantity, sheetWidthMm, sheetLengthMm, options?.kerfMm, options?.edgeMarginMm, options?.blank ?? 0],
+    queryKey: [
+      'bom-items',
+      itemId,
+      'true-nest',
+      quantity,
+      sheetWidthMm,
+      sheetLengthMm,
+      options?.kerfMm,
+      options?.edgeMarginMm,
+      options?.blank ?? 0,
+    ],
     queryFn: () => {
       const params = new URLSearchParams({
         quantity: String(quantity),
@@ -1436,9 +2241,13 @@ export function useTrueNest(
         sheetLengthMm: String(sheetLengthMm),
       });
       if (options?.kerfMm !== undefined) params.set('kerfMm', String(options.kerfMm));
-      if (options?.edgeMarginMm !== undefined) params.set('edgeMarginMm', String(options.edgeMarginMm));
+      if (options?.edgeMarginMm !== undefined)
+        params.set('edgeMarginMm', String(options.edgeMarginMm));
       if (options?.blank) params.set('blank', String(options.blank));
-      return apiClient.get<TrueNestResultDto>(`/bom-items/${itemId ?? ''}/true-nest?${params.toString()}`, { timeout: 95000 });
+      return apiClient.get<TrueNestResultDto>(
+        `/bom-items/${itemId ?? ''}/true-nest?${params.toString()}`,
+        { timeout: 95000 },
+      );
     },
     enabled: useAuthEnabledWith(!!itemId && hasSheet && (options?.enabled ?? true)),
     staleTime: 1000 * 60 * 5,
@@ -1449,21 +2258,21 @@ export function useTrueNest(
 export type RouteId = string;
 
 export type CapabilityReasonCode =
-  | "DIMENSIONS_UNAVAILABLE"
-  | "NO_MACHINE_SELECTED"
-  | "SPEC_NOT_ON_FILE"
-  | "CLASS_THICKNESS_LIMIT"
-  | "THICKNESS_EXCEEDED"
-  | "BED_LENGTH_EXCEEDED"
-  | "BED_WIDTH_EXCEEDED"
-  | "TONNAGE_EXCEEDED"
-  | "INPUT_MISSING";
+  | 'DIMENSIONS_UNAVAILABLE'
+  | 'NO_MACHINE_SELECTED'
+  | 'SPEC_NOT_ON_FILE'
+  | 'CLASS_THICKNESS_LIMIT'
+  | 'THICKNESS_EXCEEDED'
+  | 'BED_LENGTH_EXCEEDED'
+  | 'BED_WIDTH_EXCEEDED'
+  | 'TONNAGE_EXCEEDED'
+  | 'INPUT_MISSING';
 
 export interface RouteCapability {
   cuttingCapable: boolean;
   pressBrakeCapable: boolean;
   overallCapable: boolean;
-  confidence: "high" | "medium" | "low";
+  confidence: 'high' | 'medium' | 'low';
   estimatedTonnage: number | null;
   reasonCodes: CapabilityReasonCode[];
   warnings: string[];
@@ -1515,7 +2324,12 @@ export interface RouteResultDto {
   ratesSource: string;
   sustainability?: RouteResultSustainability;
   setupCount?: number;
-  setupsByMachine?: { machineClass: string; label: string; setups: number; plan?: CamSetupPlan }[];
+  setupsByMachine?: {
+    machineClass: string;
+    label: string;
+    setups: number;
+    plan?: CamSetupPlan;
+  }[];
   machineCapabilityWarnings?: string[];
   routeComplexityScore?: number;
   injectionMolding?: RouteInjectionMoldingDetail;
@@ -1548,12 +2362,7 @@ export interface RouteFeatureRecognition {
 }
 
 export type CostingInputSource =
-  | 'request'
-  | 'scenario_override'
-  | 'item_column'
-  | 'derived'
-  | 'default'
-  | 'absent';
+  'request' | 'scenario_override' | 'item_column' | 'derived' | 'default' | 'absent';
 
 export interface ResolvedCostingInputs {
   batchSize: number;
@@ -1579,10 +2388,19 @@ export interface RouteComparisonDto {
   materialGrade: string;
   grossWeightKg: number;
   materialCostPerKg: number;
-  materialSource: "db" | "default";
+  materialSource: 'db' | 'default';
   routes: RouteResultDto[];
   comparisonWarnings: string[];
-  materialNote?: { kind: 'metal' | 'additive_feedstock' | 'casting_resin' | 'not_molding_feedstock' | 'no_injection_data'; reason: string; missing: string[] } | null;
+  materialNote?: {
+    kind:
+      | 'metal'
+      | 'additive_feedstock'
+      | 'casting_resin'
+      | 'not_molding_feedstock'
+      | 'no_injection_data';
+    reason: string;
+    missing: string[];
+  } | null;
   drawingCadConsistency?: FactMismatch[];
   currency: string;
   currencySymbol: string;
@@ -1611,7 +2429,11 @@ export function comparisonRefused(error: unknown): boolean {
   return typeof status === 'number' && status >= 400 && status < 500;
 }
 
-export function useRouteComparison(itemId: string | undefined, batchSize: number | undefined, location = DEFAULT_FACTORY) {
+export function useRouteComparison(
+  itemId: string | undefined,
+  batchSize: number | undefined,
+  location = DEFAULT_FACTORY,
+) {
   const query = useQuery({
     queryKey: routeComparisonQueryKey(itemId, batchSize, location),
     queryFn: () =>
@@ -1634,15 +2456,21 @@ export function useApplyRoute(bomItemId: string | undefined) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (payload: { routeId: string; batchSize?: number; location?: string }) =>
-      apiClient.post<{ created: number; operations: string[]; routeLabel: string; routeId: string }>(
-        `/bom-items/${bomItemId}/route-applications`,
-        payload,
-        { timeout: 180000 },
-      ),
+      apiClient.post<{
+        created: number;
+        operations: string[];
+        routeLabel: string;
+        routeId: string;
+      }>(`/bom-items/${bomItemId}/route-applications`, payload, { timeout: 180000 }),
     onSuccess: (data) => {
       queryClient.invalidateQueries({ queryKey: ['process-costs'], exact: false });
-      queryClient.invalidateQueries({ queryKey: ['bom-items', bomItemId, 'cost-summary'] });
-      queryClient.invalidateQueries({ queryKey: ['bom-items', bomItemId, 'route-comparison'], refetchType: 'none' });
+      queryClient.invalidateQueries({
+        queryKey: ['bom-items', bomItemId, 'cost-summary'],
+      });
+      queryClient.invalidateQueries({
+        queryKey: ['bom-items', bomItemId, 'route-comparison'],
+        refetchType: 'none',
+      });
       toast.success(`${data.created} operations filled from "${data.routeLabel}"`);
     },
     onError: (err: Error) => {
@@ -1661,14 +2489,23 @@ export interface ApplyCustomRouteStep {
 export function useMachineOverride(itemId: string | undefined, location: string) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: ({ processKey, mhrRecordId }: { processKey: string; mhrRecordId: string | null }) =>
-      apiClient.post<{ processKey: string; mhrRecordId: string | null; location: string }>(
-        `/bom-items/${itemId}/machine-override`,
-        { processKey, mhrRecordId, location },
-      ),
+    mutationFn: ({
+      processKey,
+      mhrRecordId,
+    }: {
+      processKey: string;
+      mhrRecordId: string | null;
+    }) =>
+      apiClient.post<{
+        processKey: string;
+        mhrRecordId: string | null;
+        location: string;
+      }>(`/bom-items/${itemId}/machine-override`, { processKey, mhrRecordId, location }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['bom-items', itemId, 'cost-summary'] });
-      queryClient.invalidateQueries({ queryKey: ['bom-items', itemId, 'route-comparison'] });
+      queryClient.invalidateQueries({
+        queryKey: ['bom-items', itemId, 'route-comparison'],
+      });
     },
   });
 }
@@ -1683,13 +2520,15 @@ export function useCostOverride(itemId: string | undefined, location: string) {
       ),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['bom-items', itemId, 'cost-summary'] });
-      queryClient.invalidateQueries({ queryKey: ['bom-items', itemId, 'route-comparison'] });
+      queryClient.invalidateQueries({
+        queryKey: ['bom-items', itemId, 'route-comparison'],
+      });
     },
   });
 }
 
-export type GdtSeverity = "low" | "medium" | "high";
-export type InspectionMethod = "visual" | "caliper" | "height_gauge" | "cmm";
+export type GdtSeverity = 'low' | 'medium' | 'high';
+export type InspectionMethod = 'visual' | 'caliper' | 'height_gauge' | 'cmm';
 
 export interface GdtFeatureDto {
   type: string;
@@ -1707,7 +2546,7 @@ export interface GdtFeatureDto {
 
 export interface GdtAnalysisDto {
   bomItemId: string;
-  source: "step_pmi" | "drawing_intelligence" | "no_data";
+  source: 'step_pmi' | 'drawing_intelligence' | 'no_data';
   features: GdtFeatureDto[];
   overallSeverity: GdtSeverity | null;
   maxCostImpactPercent: number;
@@ -1721,9 +2560,8 @@ export interface GdtAnalysisDto {
 
 export function useGdtAnalysis(itemId: string | undefined) {
   return useQuery({
-    queryKey: ["bom-items", itemId, "gdt-analysis"],
-    queryFn: () =>
-      apiClient.get<GdtAnalysisDto>(`/bom-items/${itemId}/gdt-analysis`),
+    queryKey: ['bom-items', itemId, 'gdt-analysis'],
+    queryFn: () => apiClient.get<GdtAnalysisDto>(`/bom-items/${itemId}/gdt-analysis`),
     enabled: useAuthEnabledWith(!!itemId),
     staleTime: 1000 * 60 * 10,
     refetchOnWindowFocus: false,
@@ -1746,6 +2584,8 @@ export async function deleteBOMItem(id: string): Promise<void> {
   await apiClient.delete(`/bom-items/${id}`);
 }
 
-export async function updateBOMItemsSortOrder(items: Array<{ id: string; sortOrder: number }>): Promise<void> {
+export async function updateBOMItemsSortOrder(
+  items: Array<{ id: string; sortOrder: number }>,
+): Promise<void> {
   await apiClient.patch('/bom-items/reorder', { items });
 }

@@ -15,7 +15,7 @@ beforeEach(() => {
 });
 
 describe('organizationApi (through the backend, not Supabase)', () => {
-  it('reads the signed-in user\'s organization from the API', async () => {
+  it("reads the signed-in user's organization from the API", async () => {
     api.get.mockResolvedValue({ id: 'o1', name: 'Acme' });
     expect(await organizationApi.getMyOrganization()).toEqual({ id: 'o1', name: 'Acme' });
     expect(api.get).toHaveBeenCalledWith('/organizations/mine');
@@ -23,7 +23,10 @@ describe('organizationApi (through the backend, not Supabase)', () => {
 
   it('creates and updates organizations with the fields as typed', async () => {
     await organizationApi.createOrganization({ name: 'Acme', country: 'IN' });
-    expect(api.post).toHaveBeenCalledWith('/organizations', { name: 'Acme', country: 'IN' });
+    expect(api.post).toHaveBeenCalledWith('/organizations', {
+      name: 'Acme',
+      country: 'IN',
+    });
 
     await organizationApi.updateOrganization('o1', { city: 'Pune' });
     expect(api.patch).toHaveBeenCalledWith('/organizations/o1', { city: 'Pune' });
@@ -31,7 +34,10 @@ describe('organizationApi (through the backend, not Supabase)', () => {
 
   it('scopes member and workspace changes to their organization', async () => {
     await organizationApi.inviteMember('o1', 'a@acme.com', 'admin');
-    expect(api.post).toHaveBeenCalledWith('/organizations/o1/members', { email: 'a@acme.com', role: 'admin' });
+    expect(api.post).toHaveBeenCalledWith('/organizations/o1/members', {
+      email: 'a@acme.com',
+      role: 'admin',
+    });
 
     await organizationApi.removeMember('o1', 'm1');
     expect(api.delete).toHaveBeenCalledWith('/organizations/o1/members/m1');

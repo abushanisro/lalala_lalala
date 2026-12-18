@@ -9,28 +9,80 @@ import { VendorStatusBadge } from '@/components/features/vendors/VendorStatusBad
 import { PageHeader } from '@/components/layout/PageHeader';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
+import {
+  Card,
+  CardContent,
+  CardHeader,
+  CardTitle,
+  CardDescription,
+} from '@/components/ui/card';
 import { Checkbox } from '@/components/ui/checkbox';
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogDescription,
+} from '@/components/ui/dialog';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import { EmptyState } from '@/components/ui/empty-state';
-import { Plus, Search, Upload, MapPin, Factory, Award, Filter, Trash2, ExternalLink, TrendingUp, X, ArrowLeft, MoreVertical } from '@/components/ui/icons';
+import {
+  Plus,
+  Search,
+  Upload,
+  MapPin,
+  Factory,
+  Award,
+  Filter,
+  Trash2,
+  ExternalLink,
+  TrendingUp,
+  X,
+  ArrowLeft,
+  MoreVertical,
+} from '@/components/ui/icons';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { TableSkeleton } from '@/components/ui/loading-skeleton';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
 import { Separator } from '@/components/ui/separator';
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table';
 import { useCounterAnimation } from '@/hooks/use-counter-animation';
-import { useVendors, useUploadVendorsCsv, useDeleteAllVendors, useCreateVendor } from '@/lib/api/hooks/useVendors';
+import {
+  useVendors,
+  useUploadVendorsCsv,
+  useDeleteAllVendors,
+  useCreateVendor,
+} from '@/lib/api/hooks/useVendors';
 import type { VendorQuery, CreateVendorData } from '@/lib/api/vendors';
 import { EQUIPMENT_TYPES, getAllCategories } from '@/lib/constants/equipment-types';
 import { normalizeWebsiteUrl } from '@/lib/utils/website-url';
 
-const IndiaMap = dynamic(() => import('@/components/ui/india-map').then(mod => ({ default: mod.IndiaMap })), { 
-  ssr: false,
-  loading: () => <div className="h-80 bg-muted animate-pulse rounded-md" />
-});
+const IndiaMap = dynamic(
+  () => import('@/components/ui/india-map').then((mod) => ({ default: mod.IndiaMap })),
+  {
+    ssr: false,
+    loading: () => <div className="h-80 bg-muted animate-pulse rounded-md" />,
+  },
+);
 
 export default function VendorsPage() {
   const router = useRouter();
@@ -71,7 +123,11 @@ export default function VendorsPage() {
 
   const query: VendorQuery = useMemo(() => {
     const processFilters = [...selectedServices];
-    if (selectedProcess && selectedProcess !== 'all' && !processFilters.includes(selectedProcess)) {
+    if (
+      selectedProcess &&
+      selectedProcess !== 'all' &&
+      !processFilters.includes(selectedProcess)
+    ) {
       processFilters.push(selectedProcess);
     }
 
@@ -79,14 +135,27 @@ export default function VendorsPage() {
       ...(searchTerm ? { search: searchTerm } : {}),
       ...(processFilters.length > 0 ? { process: processFilters } : {}),
       ...(selectedIndustries.length > 0 ? { industries: selectedIndustries } : {}),
-      ...(selectedCertifications.length > 0 ? { certifications: selectedCertifications } : {}),
+      ...(selectedCertifications.length > 0
+        ? { certifications: selectedCertifications }
+        : {}),
       ...(selectedCity && selectedCity !== 'all' ? { city: selectedCity } : {}),
-      ...(selectedEquipmentType && selectedEquipmentType !== 'all' ? { equipmentType: selectedEquipmentType } : {}),
+      ...(selectedEquipmentType && selectedEquipmentType !== 'all'
+        ? { equipmentType: selectedEquipmentType }
+        : {}),
       ...(minTonnage ? { minTonnage: parseFloat(minTonnage) } : {}),
       limit: 50,
     };
     return q;
-  }, [searchTerm, selectedServices, selectedIndustries, selectedCertifications, selectedCity, selectedProcess, selectedEquipmentType, minTonnage]);
+  }, [
+    searchTerm,
+    selectedServices,
+    selectedIndustries,
+    selectedCertifications,
+    selectedCity,
+    selectedProcess,
+    selectedEquipmentType,
+    minTonnage,
+  ]);
 
   const { data: vendorsData, isLoading } = useVendors(query);
   const vendors = vendorsData?.vendors || [];
@@ -102,28 +171,41 @@ export default function VendorsPage() {
 
   const totalAllVendors = allVendorsData?.total || 0;
   const animatedTotal = useCounterAnimation(totalAllVendors, 1500, !isLoading);
-  const activeCount = allVendors.filter(v => v.status === 'active').length;
-  const inactiveCount = allVendors.filter(v => v.status === 'inactive').length;
+  const activeCount = allVendors.filter((v) => v.status === 'active').length;
+  const inactiveCount = allVendors.filter((v) => v.status === 'inactive').length;
   const animatedActive = useCounterAnimation(activeCount, 1200, !isLoading);
   const animatedInactive = useCounterAnimation(inactiveCount, 1200, !isLoading);
 
-  const hasActiveFilters = useMemo(() => !!(
-      searchTerm ||
-      selectedServices.length > 0 ||
-      selectedIndustries.length > 0 ||
-      selectedCertifications.length > 0 ||
-      (selectedCity && selectedCity !== 'all') ||
-      (selectedProcess && selectedProcess !== 'all') ||
-      (selectedEquipmentType && selectedEquipmentType !== 'all') ||
-      minTonnage
-    ), [searchTerm, selectedServices, selectedIndustries, selectedCertifications, selectedCity, selectedProcess, selectedEquipmentType, minTonnage]);
+  const hasActiveFilters = useMemo(
+    () =>
+      !!(
+        searchTerm ||
+        selectedServices.length > 0 ||
+        selectedIndustries.length > 0 ||
+        selectedCertifications.length > 0 ||
+        (selectedCity && selectedCity !== 'all') ||
+        (selectedProcess && selectedProcess !== 'all') ||
+        (selectedEquipmentType && selectedEquipmentType !== 'all') ||
+        minTonnage
+      ),
+    [
+      searchTerm,
+      selectedServices,
+      selectedIndustries,
+      selectedCertifications,
+      selectedCity,
+      selectedProcess,
+      selectedEquipmentType,
+      minTonnage,
+    ],
+  );
 
   const stats = useMemo(() => {
     const serviceCount: Record<string, number> = {};
     const locationCount: Record<string, number> = {};
 
-    allVendors.forEach(vendor => {
-      vendor.process?.forEach(service => {
+    allVendors.forEach((vendor) => {
+      vendor.process?.forEach((service) => {
         serviceCount[service] = (serviceCount[service] || 0) + 1;
       });
 
@@ -133,10 +215,8 @@ export default function VendorsPage() {
     });
 
     return {
-      byService: Object.entries(serviceCount)
-        .sort(([, a], [, b]) => b - a),
-      byLocation: Object.entries(locationCount)
-        .sort(([, a], [, b]) => b - a),
+      byService: Object.entries(serviceCount).sort(([, a], [, b]) => b - a),
+      byLocation: Object.entries(locationCount).sort(([, a], [, b]) => b - a),
     };
   }, [allVendors]);
 
@@ -148,10 +228,10 @@ export default function VendorsPage() {
     const states = new Set<string>();
     const citiesByStateFromData = new Map<string, Set<string>>();
 
-    allVendors.forEach(vendor => {
-      vendor.process?.forEach(s => services.add(s));
-      vendor.industries?.forEach(i => industries.add(i));
-      vendor.certifications?.forEach(c => certifications.add(c));
+    allVendors.forEach((vendor) => {
+      vendor.process?.forEach((s) => services.add(s));
+      vendor.industries?.forEach((i) => industries.add(i));
+      vendor.certifications?.forEach((c) => certifications.add(c));
       if (vendor.city) cities.add(vendor.city);
       if (vendor.state) states.add(vendor.state);
       if (vendor.state && vendor.city) {
@@ -175,7 +255,8 @@ export default function VendorsPage() {
     const file = e.target.files?.[0];
     if (file) {
       const name = file.name.toLowerCase();
-      const isValid = name.endsWith('.csv') || name.endsWith('.xlsx') || name.endsWith('.xls');
+      const isValid =
+        name.endsWith('.csv') || name.endsWith('.xlsx') || name.endsWith('.xls');
       if (!isValid) {
         toast.error('Please select a CSV or Excel (.xlsx) file');
         return;
@@ -199,7 +280,11 @@ export default function VendorsPage() {
   };
 
   const handleDeleteAll = () => {
-    if (!confirm(`Are you sure you want to delete all ${totalAllVendors} vendors? This action cannot be undone.`)) {
+    if (
+      !confirm(
+        `Are you sure you want to delete all ${totalAllVendors} vendors? This action cannot be undone.`,
+      )
+    ) {
       return;
     }
 
@@ -253,7 +338,7 @@ export default function VendorsPage() {
   const removeIndustry = (industry: string) => {
     setNewVendorData({
       ...newVendorData,
-      industries: (newVendorData.industries ?? []).filter(i => i !== industry),
+      industries: (newVendorData.industries ?? []).filter((i) => i !== industry),
     });
   };
 
@@ -271,7 +356,7 @@ export default function VendorsPage() {
   const removeProcess = (process: string) => {
     setNewVendorData({
       ...newVendorData,
-      process: (newVendorData.process ?? []).filter(p => p !== process),
+      process: (newVendorData.process ?? []).filter((p) => p !== process),
     });
   };
 
@@ -289,13 +374,17 @@ export default function VendorsPage() {
   const removeCertification = (cert: string) => {
     setNewVendorData({
       ...newVendorData,
-      certifications: (newVendorData.certifications ?? []).filter(c => c !== cert),
+      certifications: (newVendorData.certifications ?? []).filter((c) => c !== cert),
     });
   };
 
-  const toggleFilter = (filterArray: string[], setFilter: (val: string[]) => void, value: string) => {
+  const toggleFilter = (
+    filterArray: string[],
+    setFilter: (val: string[]) => void,
+    value: string,
+  ) => {
     if (filterArray.includes(value)) {
-      setFilter(filterArray.filter(v => v !== value));
+      setFilter(filterArray.filter((v) => v !== value));
     } else {
       setFilter([...filterArray, value]);
     }
@@ -323,9 +412,24 @@ export default function VendorsPage() {
   };
 
   const filterGroups = [
-    { label: 'Services', options: filterOptions.services, selected: selectedServices, set: setSelectedServices },
-    { label: 'Industry', options: filterOptions.industries, selected: selectedIndustries, set: setSelectedIndustries },
-    { label: 'Certification', options: filterOptions.certifications, selected: selectedCertifications, set: setSelectedCertifications },
+    {
+      label: 'Services',
+      options: filterOptions.services,
+      selected: selectedServices,
+      set: setSelectedServices,
+    },
+    {
+      label: 'Industry',
+      options: filterOptions.industries,
+      selected: selectedIndustries,
+      set: setSelectedIndustries,
+    },
+    {
+      label: 'Certification',
+      options: filterOptions.certifications,
+      selected: selectedCertifications,
+      set: setSelectedCertifications,
+    },
   ];
 
   return (
@@ -336,7 +440,9 @@ export default function VendorsPage() {
           size="icon"
           className="mt-0.5 h-8 w-8 shrink-0"
           aria-label="Back to dashboard"
-          onClick={() => { router.push('/'); }}
+          onClick={() => {
+            router.push('/');
+          }}
         >
           <ArrowLeft className="h-4 w-4" />
         </Button>
@@ -345,11 +451,22 @@ export default function VendorsPage() {
             title="Supplier Database"
             description="Comprehensive vendor management and filtering"
           >
-            <Button variant="outline" onClick={() => { setUploadDialogOpen(true); }} className="gap-2">
+            <Button
+              variant="outline"
+              onClick={() => {
+                setUploadDialogOpen(true);
+              }}
+              className="gap-2"
+            >
               <Upload className="h-4 w-4" />
               Import File
             </Button>
-            <Button className="gap-2" onClick={() => { setCreateDialogOpen(true); }}>
+            <Button
+              className="gap-2"
+              onClick={() => {
+                setCreateDialogOpen(true);
+              }}
+            >
               <Plus className="h-4 w-4" />
               Add Supplier
             </Button>
@@ -386,7 +503,10 @@ export default function VendorsPage() {
                 Total Suppliers
               </div>
               {!isLoading && animatedTotal < total && (
-                <TrendingUp className="h-4 w-4 animate-pulse text-success" aria-hidden="true" />
+                <TrendingUp
+                  className="h-4 w-4 animate-pulse text-success"
+                  aria-hidden="true"
+                />
               )}
             </div>
             <div className="text-4xl font-semibold tabular-nums tracking-tight text-primary">
@@ -410,9 +530,15 @@ export default function VendorsPage() {
                 </dt>
                 <dd className="flex items-center gap-2">
                   <span className="text-xs text-muted-foreground">
-                    {totalAllVendors > 0 ? Math.round((activeCount / totalAllVendors) * 100) : 0}%
+                    {totalAllVendors > 0
+                      ? Math.round((activeCount / totalAllVendors) * 100)
+                      : 0}
+                    %
                   </span>
-                  <Badge variant="secondary" className="min-w-10 justify-center bg-success/10 text-success tabular-nums">
+                  <Badge
+                    variant="secondary"
+                    className="min-w-10 justify-center bg-success/10 text-success tabular-nums"
+                  >
                     {animatedActive}
                   </Badge>
                 </dd>
@@ -424,9 +550,15 @@ export default function VendorsPage() {
                 </dt>
                 <dd className="flex items-center gap-2">
                   <span className="text-xs text-muted-foreground">
-                    {totalAllVendors > 0 ? Math.round((inactiveCount / totalAllVendors) * 100) : 0}%
+                    {totalAllVendors > 0
+                      ? Math.round((inactiveCount / totalAllVendors) * 100)
+                      : 0}
+                    %
                   </span>
-                  <Badge variant="secondary" className="min-w-10 justify-center tabular-nums">
+                  <Badge
+                    variant="secondary"
+                    className="min-w-10 justify-center tabular-nums"
+                  >
                     {animatedInactive}
                   </Badge>
                 </dd>
@@ -450,8 +582,8 @@ export default function VendorsPage() {
         <Card>
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-3">
             <CardTitle className="flex items-center gap-2 text-sm font-medium">
-              <Factory className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
-              # Suppliers by Service
+              <Factory className="h-4 w-4 text-muted-foreground" aria-hidden="true" />#
+              Suppliers by Service
             </CardTitle>
             <Badge variant="outline" className="text-xs">
               {filterOptions.services.length} Services
@@ -460,32 +592,50 @@ export default function VendorsPage() {
           <CardContent>
             <div className="custom-scrollbar max-h-64 space-y-1 overflow-y-auto pr-2">
               {filterOptions.services.length === 0 ? (
-                <div className="py-8 text-center text-sm text-muted-foreground">No services found</div>
+                <div className="py-8 text-center text-sm text-muted-foreground">
+                  No services found
+                </div>
               ) : (
                 filterOptions.services.map((service) => {
-                  const totalCount = allVendors.filter(v => v.process?.includes(service)).length;
-                  const filteredCount = vendors.filter(v => v.process?.includes(service)).length;
-                  const isSelected = selectedServices.includes(service) || selectedProcess === service;
+                  const totalCount = allVendors.filter((v) =>
+                    v.process?.includes(service),
+                  ).length;
+                  const filteredCount = vendors.filter((v) =>
+                    v.process?.includes(service),
+                  ).length;
+                  const isSelected =
+                    selectedServices.includes(service) || selectedProcess === service;
                   const displayCount = hasActiveFilters ? filteredCount : totalCount;
 
                   return (
                     <div
                       key={service}
-                      className={`flex cursor-pointer items-center justify-between rounded-md border p-2 text-sm transition-colors hover:bg-accent ${isSelected
-                        ? 'border-primary/30 bg-primary/10'
-                        : 'border-transparent'
-                        }`}
+                      className={`flex cursor-pointer items-center justify-between rounded-md border p-2 text-sm transition-colors hover:bg-accent ${
+                        isSelected
+                          ? 'border-primary/30 bg-primary/10'
+                          : 'border-transparent'
+                      }`}
                       onClick={() => {
                         if (selectedServices.includes(service)) {
-                          setSelectedServices(selectedServices.filter(s => s !== service));
+                          setSelectedServices(
+                            selectedServices.filter((s) => s !== service),
+                          );
                         } else {
                           setSelectedServices([...selectedServices, service]);
                         }
                       }}
                     >
                       <div className="flex flex-1 items-center gap-2">
-                        <div className={`h-1.5 w-1.5 rounded-full ${isSelected ? 'bg-primary' : 'bg-muted-foreground/30'}`} />
-                        <span className={isSelected ? 'font-medium text-foreground' : 'text-muted-foreground'}>
+                        <div
+                          className={`h-1.5 w-1.5 rounded-full ${isSelected ? 'bg-primary' : 'bg-muted-foreground/30'}`}
+                        />
+                        <span
+                          className={
+                            isSelected
+                              ? 'font-medium text-foreground'
+                              : 'text-muted-foreground'
+                          }
+                        >
                           {service}
                         </span>
                       </div>
@@ -494,7 +644,9 @@ export default function VendorsPage() {
                           <div className="h-1.5 w-16 overflow-hidden rounded-full bg-muted">
                             <div
                               className="h-full bg-primary transition-all duration-500"
-                              style={{ width: `${(totalCount / (allVendorsData?.total || 1)) * 100}%` }}
+                              style={{
+                                width: `${(totalCount / (allVendorsData?.total || 1)) * 100}%`,
+                              }}
                             />
                           </div>
                         )}
@@ -516,8 +668,8 @@ export default function VendorsPage() {
         <Card>
           <CardHeader className="pb-3">
             <CardTitle className="flex items-center gap-2 text-sm font-medium">
-              <MapPin className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
-              # Suppliers by Location
+              <MapPin className="h-4 w-4 text-muted-foreground" aria-hidden="true" />#
+              Suppliers by Location
             </CardTitle>
           </CardHeader>
           <CardContent>
@@ -547,11 +699,16 @@ export default function VendorsPage() {
                   {group.label}
                 </Label>
                 <div className="max-h-36 space-y-2 overflow-y-auto pr-1">
-                  {group.options.slice(0, 10).map(option => (
-                    <label key={option} className="flex cursor-pointer items-center gap-2 text-sm">
+                  {group.options.slice(0, 10).map((option) => (
+                    <label
+                      key={option}
+                      className="flex cursor-pointer items-center gap-2 text-sm"
+                    >
                       <Checkbox
                         checked={group.selected.includes(option)}
-                        onCheckedChange={() => { toggleFilter(group.selected, group.set, option); }}
+                        onCheckedChange={() => {
+                          toggleFilter(group.selected, group.set, option);
+                        }}
                       />
                       <span>{option}</span>
                     </label>
@@ -562,15 +719,19 @@ export default function VendorsPage() {
             ))}
 
             <div className="space-y-2">
-              <Label className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">City</Label>
+              <Label className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                City
+              </Label>
               <Select value={selectedCity || 'all'} onValueChange={setSelectedCity}>
                 <SelectTrigger>
                   <SelectValue placeholder="Select city" />
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="all">All Cities</SelectItem>
-                  {filterOptions.cities.map(city => (
-                    <SelectItem key={city} value={city}>{city}</SelectItem>
+                  {filterOptions.cities.map((city) => (
+                    <SelectItem key={city} value={city}>
+                      {city}
+                    </SelectItem>
                   ))}
                 </SelectContent>
               </Select>
@@ -596,12 +757,17 @@ export default function VendorsPage() {
           <Card>
             <CardContent className="space-y-5 p-5">
               <div className="relative">
-                <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+                <Search
+                  className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
+                  aria-hidden="true"
+                />
                 <Input
                   placeholder="Search suppliers by name, code, or location..."
                   aria-label="Search suppliers"
                   value={searchTerm}
-                  onChange={(e) => { setSearchTerm(e.target.value); }}
+                  onChange={(e) => {
+                    setSearchTerm(e.target.value);
+                  }}
                   className="h-10 pl-10"
                 />
               </div>
@@ -610,20 +776,27 @@ export default function VendorsPage() {
 
               <div>
                 <h3 className="text-sm font-semibold">Process Block</h3>
-                <p className="text-xs text-muted-foreground">Filter by equipment specifications</p>
+                <p className="text-xs text-muted-foreground">
+                  Filter by equipment specifications
+                </p>
               </div>
 
               <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                 <div className="space-y-2">
                   <Label className="text-sm font-medium">Process</Label>
-                  <Select value={selectedProcess || 'all'} onValueChange={setSelectedProcess}>
+                  <Select
+                    value={selectedProcess || 'all'}
+                    onValueChange={setSelectedProcess}
+                  >
                     <SelectTrigger>
                       <SelectValue placeholder="Select process" />
                     </SelectTrigger>
                     <SelectContent>
                       <SelectItem value="all">All Processes</SelectItem>
-                      {filterOptions.services.map(service => (
-                        <SelectItem key={service} value={service}>{service}</SelectItem>
+                      {filterOptions.services.map((service) => (
+                        <SelectItem key={service} value={service}>
+                          {service}
+                        </SelectItem>
                       ))}
                     </SelectContent>
                   </Select>
@@ -631,14 +804,19 @@ export default function VendorsPage() {
 
                 <div className="space-y-2">
                   <Label className="text-sm font-medium">Equipment Type</Label>
-                  <Select value={selectedEquipmentType || 'all'} onValueChange={setSelectedEquipmentType}>
+                  <Select
+                    value={selectedEquipmentType || 'all'}
+                    onValueChange={setSelectedEquipmentType}
+                  >
                     <SelectTrigger>
                       <SelectValue placeholder="Select type" />
                     </SelectTrigger>
                     <SelectContent className="max-h-[400px]">
                       <SelectItem value="all">All Types</SelectItem>
                       {getAllCategories().map((category) => {
-                        const categoryEquipment = EQUIPMENT_TYPES.filter(eq => eq.category === category);
+                        const categoryEquipment = EQUIPMENT_TYPES.filter(
+                          (eq) => eq.category === category,
+                        );
                         if (categoryEquipment.length === 0) return null;
 
                         return (
@@ -648,12 +826,11 @@ export default function VendorsPage() {
                             </div>
                             {categoryEquipment
                               .sort((a, b) => a.name.localeCompare(b.name))
-                              .map(eq => (
+                              .map((eq) => (
                                 <SelectItem key={eq.id} value={eq.name} className="pl-6">
                                   {eq.name}
                                 </SelectItem>
-                              ))
-                            }
+                              ))}
                           </div>
                         );
                       })}
@@ -666,12 +843,16 @@ export default function VendorsPage() {
                 <Label className="text-sm font-semibold">Selection Criteria</Label>
                 <div className="grid grid-cols-2 gap-3 rounded-md border bg-muted/30 p-3 md:grid-cols-4">
                   <div className="space-y-1">
-                    <Label className="text-xs text-muted-foreground">Tonnage (tons)</Label>
+                    <Label className="text-xs text-muted-foreground">
+                      Tonnage (tons)
+                    </Label>
                     <Input
                       type="number"
                       placeholder="40"
                       value={minTonnage}
-                      onChange={(e) => { setMinTonnage(e.target.value); }}
+                      onChange={(e) => {
+                        setMinTonnage(e.target.value);
+                      }}
                       className="h-8 text-sm"
                     />
                   </div>
@@ -681,7 +862,9 @@ export default function VendorsPage() {
                       type="number"
                       placeholder="1000"
                       value={minBedLength}
-                      onChange={(e) => { setMinBedLength(e.target.value); }}
+                      onChange={(e) => {
+                        setMinBedLength(e.target.value);
+                      }}
                       className="h-8 text-sm"
                     />
                   </div>
@@ -691,7 +874,9 @@ export default function VendorsPage() {
                       type="number"
                       placeholder="500"
                       value={minBedWidth}
-                      onChange={(e) => { setMinBedWidth(e.target.value); }}
+                      onChange={(e) => {
+                        setMinBedWidth(e.target.value);
+                      }}
                       className="h-8 text-sm"
                     />
                   </div>
@@ -701,7 +886,9 @@ export default function VendorsPage() {
                       type="number"
                       placeholder="600"
                       value={minBedHeight}
-                      onChange={(e) => { setMinBedHeight(e.target.value); }}
+                      onChange={(e) => {
+                        setMinBedHeight(e.target.value);
+                      }}
                       className="h-8 text-sm"
                     />
                   </div>
@@ -717,8 +904,7 @@ export default function VendorsPage() {
                 <CardDescription>
                   {hasActiveFilters
                     ? `Showing ${vendors.length} of ${total} suppliers`
-                    : 'Apply search or filters to view suppliers'
-                  }
+                    : 'Apply search or filters to view suppliers'}
                 </CardDescription>
               </div>
             </CardHeader>
@@ -754,23 +940,29 @@ export default function VendorsPage() {
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {vendors.map(vendor => {
+                    {vendors.map((vendor) => {
                       const websiteUrl = normalizeWebsiteUrl(vendor.website);
                       return (
                         <TableRow
                           key={vendor.id}
                           className="cursor-pointer"
-                          onClick={() => { router.push(`/vendors/${vendor.id}`); }}
+                          onClick={() => {
+                            router.push(`/vendors/${vendor.id}`);
+                          }}
                         >
                           <TableCell className="px-6">
-                            <div className="font-medium text-foreground">{vendor.name}</div>
+                            <div className="font-medium text-foreground">
+                              {vendor.name}
+                            </div>
                             {websiteUrl && (
                               <a
                                 href={websiteUrl}
                                 target="_blank"
                                 rel="noopener noreferrer"
                                 className="flex items-center gap-1 text-xs text-primary hover:underline"
-                                onClick={(e) => { e.stopPropagation(); }}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                }}
                               >
                                 Visit website <ExternalLink className="h-3 w-3" />
                               </a>
@@ -783,7 +975,9 @@ export default function VendorsPage() {
                             {vendor.city && vendor.state ? (
                               <div className="flex items-center gap-1 text-sm">
                                 <MapPin className="h-3 w-3 shrink-0 text-muted-foreground" />
-                                <span>{vendor.city}, {vendor.state}</span>
+                                <span>
+                                  {vendor.city}, {vendor.state}
+                                </span>
                               </div>
                             ) : (
                               <span className="text-sm text-muted-foreground">N/A</span>
@@ -792,13 +986,20 @@ export default function VendorsPage() {
                           <TableCell>
                             {vendor.process && vendor.process.length > 0 ? (
                               <div className="flex flex-wrap gap-1">
-                                {vendor.process.slice(0, 2).map(service => (
-                                  <Badge key={service} variant="outline" className="text-xs font-normal">
+                                {vendor.process.slice(0, 2).map((service) => (
+                                  <Badge
+                                    key={service}
+                                    variant="outline"
+                                    className="text-xs font-normal"
+                                  >
                                     {service}
                                   </Badge>
                                 ))}
                                 {vendor.process.length > 2 && (
-                                  <Badge variant="outline" className="text-xs font-normal">
+                                  <Badge
+                                    variant="outline"
+                                    className="text-xs font-normal"
+                                  >
                                     +{vendor.process.length - 2}
                                   </Badge>
                                 )}
@@ -832,7 +1033,9 @@ export default function VendorsPage() {
                             {vendor.certifications && vendor.certifications.length > 0 ? (
                               <div className="flex items-center gap-1 text-sm">
                                 <Award className="h-3 w-3 shrink-0 text-muted-foreground" />
-                                <span>{vendor.certifications.slice(0, 2).join(', ')}</span>
+                                <span>
+                                  {vendor.certifications.slice(0, 2).join(', ')}
+                                </span>
                                 {vendor.certifications.length > 2 && <span>...</span>}
                               </div>
                             ) : (
@@ -842,7 +1045,12 @@ export default function VendorsPage() {
                           <TableCell>
                             <VendorStatusBadge status={vendor.status} />
                           </TableCell>
-                          <TableCell className="text-right" onClick={(e) => { e.stopPropagation(); }}>
+                          <TableCell
+                            className="text-right"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                            }}
+                          >
                             <DropdownMenu>
                               <DropdownMenuTrigger asChild>
                                 <Button
@@ -855,10 +1063,18 @@ export default function VendorsPage() {
                                 </Button>
                               </DropdownMenuTrigger>
                               <DropdownMenuContent align="end">
-                                <DropdownMenuItem onSelect={() => { router.push(`/vendors/${vendor.id}`); }}>
+                                <DropdownMenuItem
+                                  onSelect={() => {
+                                    router.push(`/vendors/${vendor.id}`);
+                                  }}
+                                >
                                   View Details
                                 </DropdownMenuItem>
-                                <DropdownMenuItem onSelect={() => { router.push(`/vendors/${vendor.id}?tab=equipment`); }}>
+                                <DropdownMenuItem
+                                  onSelect={() => {
+                                    router.push(`/vendors/${vendor.id}?tab=equipment`);
+                                  }}
+                                >
                                   Add Equipment
                                 </DropdownMenuItem>
                               </DropdownMenuContent>
@@ -880,7 +1096,14 @@ export default function VendorsPage() {
           <DialogHeader>
             <DialogTitle>Import Suppliers</DialogTitle>
             <DialogDescription>
-              Upload a CSV or Excel (.xlsx) file to import suppliers. Columns: Supplier Name, Full Address, Website, Company Phone, Industries Served, Process, Materials, Countries Served, Annual Turnover, Certifications, Inspection Options, QMS Metrics, QMS Procedures, Workshop/Facility, Warehouse, Packing, Logistics, Max Capacity, Avg Utilization, Shift Hours, Shifts/Day, Working Days/Wk, In-House Testing, Operators, Engineers, Prod. Managers, Contact 1, Title 1, Email 1, Phone 1, Contact 2, Title 2, Email 2, Phone 2, Company Profile, Machine List.
+              Upload a CSV or Excel (.xlsx) file to import suppliers. Columns: Supplier
+              Name, Full Address, Website, Company Phone, Industries Served, Process,
+              Materials, Countries Served, Annual Turnover, Certifications, Inspection
+              Options, QMS Metrics, QMS Procedures, Workshop/Facility, Warehouse, Packing,
+              Logistics, Max Capacity, Avg Utilization, Shift Hours, Shifts/Day, Working
+              Days/Wk, In-House Testing, Operators, Engineers, Prod. Managers, Contact 1,
+              Title 1, Email 1, Phone 1, Contact 2, Title 2, Email 2, Phone 2, Company
+              Profile, Machine List.
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-4 pt-4">
@@ -899,7 +1122,9 @@ export default function VendorsPage() {
               >
                 Click to upload CSV or Excel file
               </label>
-              <p className="mt-1 text-xs text-muted-foreground">Supported formats: .csv, .xlsx</p>
+              <p className="mt-1 text-xs text-muted-foreground">
+                Supported formats: .csv, .xlsx
+              </p>
               {selectedFile && (
                 <p className="mt-2 text-sm text-muted-foreground">
                   Selected: {selectedFile.name}
@@ -927,7 +1152,9 @@ export default function VendorsPage() {
           </DialogHeader>
           <div className="space-y-4 pt-4">
             <div className="space-y-4">
-              <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Basic Information</h3>
+              <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                Basic Information
+              </h3>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div className="space-y-2">
                   <Label className="text-sm font-medium">
@@ -936,7 +1163,9 @@ export default function VendorsPage() {
                   <Input
                     placeholder="e.g., Acme Manufacturing Co."
                     value={newVendorData.name}
-                    onChange={(e) => { setNewVendorData({ ...newVendorData, name: e.target.value }); }}
+                    onChange={(e) => {
+                      setNewVendorData({ ...newVendorData, name: e.target.value });
+                    }}
                   />
                 </div>
                 <div className="space-y-2">
@@ -944,7 +1173,12 @@ export default function VendorsPage() {
                   <Input
                     placeholder="e.g., SUP-001"
                     value={newVendorData.supplierCode}
-                    onChange={(e) => { setNewVendorData({ ...newVendorData, supplierCode: e.target.value }); }}
+                    onChange={(e) => {
+                      setNewVendorData({
+                        ...newVendorData,
+                        supplierCode: e.target.value,
+                      });
+                    }}
                   />
                 </div>
               </div>
@@ -953,9 +1187,12 @@ export default function VendorsPage() {
                 <div className="space-y-2">
                   <Label className="text-sm font-medium">Status</Label>
                   <Select
-                    {...(newVendorData.status !== undefined ? { value: newVendorData.status } : {})}
-                    onValueChange={(value: 'active' | 'inactive' | 'pending') => { setNewVendorData({ ...newVendorData, status: value }); }
-                    }
+                    {...(newVendorData.status !== undefined
+                      ? { value: newVendorData.status }
+                      : {})}
+                    onValueChange={(value: 'active' | 'inactive' | 'pending') => {
+                      setNewVendorData({ ...newVendorData, status: value });
+                    }}
                   >
                     <SelectTrigger>
                       <SelectValue />
@@ -970,9 +1207,12 @@ export default function VendorsPage() {
                 <div className="space-y-2">
                   <Label className="text-sm font-medium">Vendor Type</Label>
                   <Select
-                    {...(newVendorData.vendorType !== undefined ? { value: newVendorData.vendorType } : {})}
-                    onValueChange={(value: 'supplier' | 'oem' | 'both') => { setNewVendorData({ ...newVendorData, vendorType: value }); }
-                    }
+                    {...(newVendorData.vendorType !== undefined
+                      ? { value: newVendorData.vendorType }
+                      : {})}
+                    onValueChange={(value: 'supplier' | 'oem' | 'both') => {
+                      setNewVendorData({ ...newVendorData, vendorType: value });
+                    }}
                   >
                     <SelectTrigger>
                       <SelectValue />
@@ -990,14 +1230,18 @@ export default function VendorsPage() {
             <Separator />
 
             <div className="space-y-4">
-              <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Contact Information</h3>
+              <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                Contact Information
+              </h3>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div className="space-y-2">
                   <Label className="text-sm font-medium">Website</Label>
                   <Input
                     placeholder="https://example.com"
                     value={newVendorData.website}
-                    onChange={(e) => { setNewVendorData({ ...newVendorData, website: e.target.value }); }}
+                    onChange={(e) => {
+                      setNewVendorData({ ...newVendorData, website: e.target.value });
+                    }}
                   />
                 </div>
                 <div className="space-y-2">
@@ -1006,7 +1250,12 @@ export default function VendorsPage() {
                     type="email"
                     placeholder="info@company.com"
                     value={newVendorData.companyEmail}
-                    onChange={(e) => { setNewVendorData({ ...newVendorData, companyEmail: e.target.value }); }}
+                    onChange={(e) => {
+                      setNewVendorData({
+                        ...newVendorData,
+                        companyEmail: e.target.value,
+                      });
+                    }}
                   />
                 </div>
               </div>
@@ -1015,7 +1264,9 @@ export default function VendorsPage() {
                 <Input
                   placeholder="+91-XXXXXXXXXX"
                   value={newVendorData.companyPhone}
-                  onChange={(e) => { setNewVendorData({ ...newVendorData, companyPhone: e.target.value }); }}
+                  onChange={(e) => {
+                    setNewVendorData({ ...newVendorData, companyPhone: e.target.value });
+                  }}
                 />
               </div>
             </div>
@@ -1023,13 +1274,17 @@ export default function VendorsPage() {
             <Separator />
 
             <div className="space-y-4">
-              <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Industries</h3>
+              <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                Industries
+              </h3>
               <div className="space-y-2">
                 <div className="flex gap-2">
                   <Input
                     placeholder="e.g., Automotive"
                     value={industryInput}
-                    onChange={(e) => { setIndustryInput(e.target.value); }}
+                    onChange={(e) => {
+                      setIndustryInput(e.target.value);
+                    }}
                     onKeyDown={(e) => {
                       if (e.key === 'Enter') {
                         e.preventDefault();
@@ -1037,7 +1292,12 @@ export default function VendorsPage() {
                       }
                     }}
                   />
-                  <Button type="button" onClick={addIndustry} variant="outline" className="shrink-0">
+                  <Button
+                    type="button"
+                    onClick={addIndustry}
+                    variant="outline"
+                    className="shrink-0"
+                  >
                     Add
                   </Button>
                 </div>
@@ -1048,7 +1308,9 @@ export default function VendorsPage() {
                         {industry}
                         <X
                           className="h-3 w-3 cursor-pointer"
-                          onClick={() => { removeIndustry(industry); }}
+                          onClick={() => {
+                            removeIndustry(industry);
+                          }}
                         />
                       </Badge>
                     ))}
@@ -1060,13 +1322,17 @@ export default function VendorsPage() {
             <Separator />
 
             <div className="space-y-4">
-              <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Processes</h3>
+              <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                Processes
+              </h3>
               <div className="space-y-2">
                 <div className="flex gap-2">
                   <Input
                     placeholder="e.g., CNC Machining"
                     value={processInput}
-                    onChange={(e) => { setProcessInput(e.target.value); }}
+                    onChange={(e) => {
+                      setProcessInput(e.target.value);
+                    }}
                     onKeyDown={(e) => {
                       if (e.key === 'Enter') {
                         e.preventDefault();
@@ -1085,7 +1351,9 @@ export default function VendorsPage() {
                         {process}
                         <X
                           className="h-3 w-3 cursor-pointer"
-                          onClick={() => { removeProcess(process); }}
+                          onClick={() => {
+                            removeProcess(process);
+                          }}
                         />
                       </Badge>
                     ))}
@@ -1097,13 +1365,17 @@ export default function VendorsPage() {
             <Separator />
 
             <div className="space-y-4">
-              <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Certifications</h3>
+              <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                Certifications
+              </h3>
               <div className="space-y-2">
                 <div className="flex gap-2">
                   <Input
                     placeholder="e.g., ISO 9001"
                     value={certificationInput}
-                    onChange={(e) => { setCertificationInput(e.target.value); }}
+                    onChange={(e) => {
+                      setCertificationInput(e.target.value);
+                    }}
                     onKeyDown={(e) => {
                       if (e.key === 'Enter') {
                         e.preventDefault();
@@ -1122,7 +1394,9 @@ export default function VendorsPage() {
                         {cert}
                         <X
                           className="h-3 w-3 cursor-pointer"
-                          onClick={() => { removeCertification(cert); }}
+                          onClick={() => {
+                            removeCertification(cert);
+                          }}
                         />
                       </Badge>
                     ))}
@@ -1134,13 +1408,17 @@ export default function VendorsPage() {
             <Separator />
 
             <div className="space-y-4">
-              <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Location</h3>
+              <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                Location
+              </h3>
               <div className="space-y-2">
                 <Label className="text-sm font-medium">Address</Label>
                 <Input
                   placeholder="e.g., 123 Industrial Ave, Business Park"
                   value={newVendorData.addresses}
-                  onChange={(e) => { setNewVendorData({ ...newVendorData, addresses: e.target.value }); }}
+                  onChange={(e) => {
+                    setNewVendorData({ ...newVendorData, addresses: e.target.value });
+                  }}
                 />
               </div>
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -1148,9 +1426,15 @@ export default function VendorsPage() {
                   <Label className="text-sm font-medium">State / Province</Label>
                   <Input
                     list="vendor-state-suggestions"
-                    placeholder={stateSuggestions.length ? 'Select or type a state / province' : 'Enter state / province'}
+                    placeholder={
+                      stateSuggestions.length
+                        ? 'Select or type a state / province'
+                        : 'Enter state / province'
+                    }
                     value={newVendorData.state ?? ''}
-                    onChange={(e) => { setNewVendorData({ ...newVendorData, state: e.target.value }); }}
+                    onChange={(e) => {
+                      setNewVendorData({ ...newVendorData, state: e.target.value });
+                    }}
                   />
                   <datalist id="vendor-state-suggestions">
                     {stateSuggestions.map((state) => (
@@ -1162,9 +1446,13 @@ export default function VendorsPage() {
                   <Label className="text-sm font-medium">City</Label>
                   <Input
                     list="vendor-city-suggestions"
-                    placeholder={citySuggestions.length ? 'Select or type a city' : 'Enter city'}
+                    placeholder={
+                      citySuggestions.length ? 'Select or type a city' : 'Enter city'
+                    }
                     value={newVendorData.city ?? ''}
-                    onChange={(e) => { setNewVendorData({ ...newVendorData, city: e.target.value }); }}
+                    onChange={(e) => {
+                      setNewVendorData({ ...newVendorData, city: e.target.value });
+                    }}
                   />
                   <datalist id="vendor-city-suggestions">
                     {citySuggestions.map((city) => (
@@ -1175,8 +1463,12 @@ export default function VendorsPage() {
                 <div className="space-y-2">
                   <Label className="text-sm font-medium">Country</Label>
                   <Select
-                    {...(newVendorData.country !== undefined ? { value: newVendorData.country } : {})}
-                    onValueChange={(value) => { setNewVendorData({ ...newVendorData, country: value }); }}
+                    {...(newVendorData.country !== undefined
+                      ? { value: newVendorData.country }
+                      : {})}
+                    onValueChange={(value) => {
+                      setNewVendorData({ ...newVendorData, country: value });
+                    }}
                   >
                     <SelectTrigger>
                       <SelectValue />
@@ -1198,7 +1490,9 @@ export default function VendorsPage() {
             <div className="flex justify-end gap-3 border-t pt-4">
               <Button
                 variant="outline"
-                onClick={() => { setCreateDialogOpen(false); }}
+                onClick={() => {
+                  setCreateDialogOpen(false);
+                }}
                 disabled={createVendorMutation.isPending}
               >
                 Cancel

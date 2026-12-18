@@ -6,9 +6,13 @@ import {
   cuttingFeatureCoverage,
   requiredCutFeatures,
   resolveSetupMinutes,
-  findRouteDataGaps, persistableCycleSec,
+  findRouteDataGaps,
+  persistableCycleSec,
   isRouteDataComplete,
-  selectRecommendedRoute, rankedWithTooling, rankingCost, recommendableRoutes,
+  selectRecommendedRoute,
+  rankedWithTooling,
+  rankingCost,
+  recommendableRoutes,
   selectAppliableRoute,
   routesTakingSecondary,
   lineDataGap,
@@ -30,11 +34,18 @@ describe('shouldAddSeparatePressBrakeLine', () => {
 
 describe('resolveSetupMinutes', () => {
   it('a recorded reference setup of 0 is a real zero (memory Manual Bench Cell time.setupTimeHr 0)', () => {
-    const r = resolveSetupMinutes({ process: 'Identing', referenceSetupTimeHr: 0, machineSetupTimeHr: 0, machineName: 'Manual Bench Cell - 2m x 2m Footprint' });
+    const r = resolveSetupMinutes({
+      process: 'Identing',
+      referenceSetupTimeHr: 0,
+      machineSetupTimeHr: 0,
+      machineName: 'Manual Bench Cell - 2m x 2m Footprint',
+    });
     expect(r).toEqual({ setupMin: 0, source: 'machine' });
   });
   it('an HR Rates setup_time_hr of 0 alone is still not taken as real', () => {
-    expect(resolveSetupMinutes({ process: 'Identing', machineSetupTimeHr: 0 }).source).toBe('none');
+    expect(
+      resolveSetupMinutes({ process: 'Identing', machineSetupTimeHr: 0 }).source,
+    ).toBe('none');
   });
   it('prefers a real calculator result over the machine, because only it knows the part', () => {
     const r = resolveSetupMinutes({
@@ -51,7 +62,8 @@ describe('resolveSetupMinutes', () => {
   it('falls through to the machine when the calculator produced no setup time', () => {
     for (const v of [null, undefined, 0, Number.NaN]) {
       const r = resolveSetupMinutes({
-        process: 'Press Brake', calculatorSetupMin: v as number | null,
+        process: 'Press Brake',
+        calculatorSetupMin: v as number | null,
         machineSetupTimeHr: 0.75,
       });
       expect(r.setupMin).toBeCloseTo(45, 6);
@@ -81,7 +93,9 @@ describe('resolveSetupMinutes', () => {
 
   it('falls to the real per-operation lookup when the machine has none, and does not warn', () => {
     const r = resolveSetupMinutes({
-      process: 'Router Cutting', machineSetupTimeHr: null, operationSetupMin: 45,
+      process: 'Router Cutting',
+      machineSetupTimeHr: null,
+      operationSetupMin: 45,
     });
     expect(r.setupMin).toBe(45);
     expect(r.source).toBe('operation_lookup');
@@ -90,7 +104,9 @@ describe('resolveSetupMinutes', () => {
 
   it('does not cost setup, and says so, when no real source resolved', () => {
     const r = resolveSetupMinutes({
-      process: 'Plasma Cut', machineSetupTimeHr: null, operationSetupMin: null,
+      process: 'Plasma Cut',
+      machineSetupTimeHr: null,
+      operationSetupMin: null,
       machineName: 'CSI Series 4 - 200A',
     });
     expect(r.setupMin).toBe(0);
@@ -102,7 +118,9 @@ describe('resolveSetupMinutes', () => {
   it('treats a zero or negative machine setup time as "never populated", not "instant"', () => {
     for (const v of [0, -1]) {
       const r = resolveSetupMinutes({
-        process: 'Turret Punching', machineSetupTimeHr: v, operationSetupMin: 20,
+        process: 'Turret Punching',
+        machineSetupTimeHr: v,
+        operationSetupMin: 20,
       });
       expect(r.setupMin).toBe(20);
       expect(r.source).toBe('operation_lookup');
@@ -111,7 +129,9 @@ describe('resolveSetupMinutes', () => {
 
   it('ignores a non-finite machine value rather than propagating NaN into setup cost', () => {
     const r = resolveSetupMinutes({
-      process: 'Waterjet Cutting', machineSetupTimeHr: Number.NaN, operationSetupMin: null,
+      process: 'Waterjet Cutting',
+      machineSetupTimeHr: Number.NaN,
+      operationSetupMin: null,
     });
     expect(r.setupMin).toBe(0);
     expect(r.source).toBe('none');
@@ -120,23 +140,36 @@ describe('resolveSetupMinutes', () => {
 
 describe('findRouteDataGaps', () => {
   const line = (over: Partial<RouteDataGapLine> = {}): RouteDataGapLine => ({
-    process: 'Laser Cutting', machineClass: 'fiber_laser', cycleTimeMin: 0.02,
-    setupTimeMin: 30, ...over,
+    process: 'Laser Cutting',
+    machineClass: 'fiber_laser',
+    cycleTimeMin: 0.02,
+    setupTimeMin: 30,
+    ...over,
   });
 
   it('reports nothing for a fully costed route', () => {
-    expect(findRouteDataGaps([
-      line(),
-      line({ process: 'Press Brake', machineClass: 'press_brake', cycleTimeMin: 0.166 }),
-      line({ process: 'Deburring', machineClass: 'deburring', cycleTimeMin: 0.327 }),
-    ])).toEqual([]);
+    expect(
+      findRouteDataGaps([
+        line(),
+        line({
+          process: 'Press Brake',
+          machineClass: 'press_brake',
+          cycleTimeMin: 0.166,
+        }),
+        line({ process: 'Deburring', machineClass: 'deburring', cycleTimeMin: 0.327 }),
+      ]),
+    ).toEqual([]);
     expect(isRouteDataComplete([line()])).toBe(true);
   });
 
   it('accepts a per-part charge with no machine time, and flags one with no charge', () => {
     const melting = line({
-      process: 'Melting', machineClass: 'casting_pm_melting', cycleTimeMin: 0, setupTimeMin: undefined,
-      rateSource: 'consumable_allowance', totalCost: 0.19,
+      process: 'Melting',
+      machineClass: 'casting_pm_melting',
+      cycleTimeMin: 0,
+      setupTimeMin: undefined,
+      rateSource: 'consumable_allowance',
+      totalCost: 0.19,
     });
     expect(findRouteDataGaps([melting, line()])).toEqual([]);
     const gaps = findRouteDataGaps([{ ...melting, totalCost: 0 }]);
@@ -167,20 +200,30 @@ describe('findRouteDataGaps', () => {
   });
 
   it('reports a structured missing-lookup gap by its own required action', () => {
-    const gaps = findRouteDataGaps([line({
-      process: '2 Axis Router',
-      machineClass: 'router_2axis',
-      cycleTimeMin: 0,
-      physicsGap: { gapType: 'missing_lookup', requiredAction: 'Add a real row to sm_lookup_router_cut.' },
-    })]);
+    const gaps = findRouteDataGaps([
+      line({
+        process: '2 Axis Router',
+        machineClass: 'router_2axis',
+        cycleTimeMin: 0,
+        physicsGap: {
+          gapType: 'missing_lookup',
+          requiredAction: 'Add a real row to sm_lookup_router_cut.',
+        },
+      }),
+    ]);
     expect(gaps[0]!.reason).toBe('Add a real row to sm_lookup_router_cut.');
   });
 
   it('reports an unsupported operation by its own reason', () => {
-    const gaps = findRouteDataGaps([line({
-      cycleTimeMin: 5,
-      physicsGap: { gapType: 'unsupported_operation', reason: 'no bevel capability on this class' },
-    })]);
+    const gaps = findRouteDataGaps([
+      line({
+        cycleTimeMin: 5,
+        physicsGap: {
+          gapType: 'unsupported_operation',
+          reason: 'no bevel capability on this class',
+        },
+      }),
+    ]);
     expect(gaps[0]!.reason).toBe('no bevel capability on this class');
   });
 
@@ -201,44 +244,61 @@ describe('findRouteDataGaps', () => {
 const LIVE_COVERAGE = new Map<string, ReadonlySet<string>>([
   ['shear', new Set(['Blank'])],
   ['cut_to_length', new Set(['Blank'])],
-  ['fiber_laser', new Set(['Blank', 'ComplexHole', 'Edge', 'MultiStepHole', 'SimpleHole'])],
+  [
+    'fiber_laser',
+    new Set(['Blank', 'ComplexHole', 'Edge', 'MultiStepHole', 'SimpleHole']),
+  ],
   ['turret_punch', new Set(['Blank', 'ComplexHole', 'SimpleHole'])],
 ]);
 
 describe('requiredCutFeatures', () => {
   it('lists the hole and cutout feature types the part actually has', () => {
-    expect(requiredCutFeatures([
-      { feature_type: 'SimpleHole', occurrences: [{}, {}] },
-      { feature_type: 'StraightBend', occurrences: [{}] },
-      { feature_type: 'ComplexHole', occurrences: [{}] },
-      { feature_type: 'Lance', occurrences: [] },
-    ])).toEqual(['SimpleHole', 'ComplexHole']);
+    expect(
+      requiredCutFeatures([
+        { feature_type: 'SimpleHole', occurrences: [{}, {}] },
+        { feature_type: 'StraightBend', occurrences: [{}] },
+        { feature_type: 'ComplexHole', occurrences: [{}] },
+        { feature_type: 'Lance', occurrences: [] },
+      ]),
+    ).toEqual(['SimpleHole', 'ComplexHole']);
   });
 
   it('is empty for a part with no holes, and for a missing graph', () => {
-    expect(requiredCutFeatures([{ feature_type: 'StraightBend', occurrences: [{}] }])).toEqual([]);
+    expect(
+      requiredCutFeatures([{ feature_type: 'StraightBend', occurrences: [{}] }]),
+    ).toEqual([]);
     expect(requiredCutFeatures(null)).toEqual([]);
   });
 });
 
 describe('cuttingFeatureCoverage', () => {
-  it.each(['shear', 'cut_to_length'])('bars %s from a part with holes, naming what it cannot cut', (cls) => {
-    const r = cuttingFeatureCoverage(cls, ['SimpleHole', 'ComplexHole'], LIVE_COVERAGE);
-    expect(r.capable).toBe(false);
-    expect(r.capable === false && r.missing).toEqual(['SimpleHole', 'ComplexHole']);
-    expect(r.capable === false && r.reason).toContain('catalogued for Blank only');
-  });
+  it.each(['shear', 'cut_to_length'])(
+    'bars %s from a part with holes, naming what it cannot cut',
+    (cls) => {
+      const r = cuttingFeatureCoverage(cls, ['SimpleHole', 'ComplexHole'], LIVE_COVERAGE);
+      expect(r.capable).toBe(false);
+      expect(r.capable === false && r.missing).toEqual(['SimpleHole', 'ComplexHole']);
+      expect(r.capable === false && r.reason).toContain('catalogued for Blank only');
+    },
+  );
 
   it('lets a shear make a plain blank (nothing to cut but the outline)', () => {
     expect(cuttingFeatureCoverage('shear', [], LIVE_COVERAGE).capable).toBe(true);
   });
 
   it('accepts a process catalogued for every feature the part has', () => {
-    expect(cuttingFeatureCoverage('fiber_laser', ['SimpleHole', 'ComplexHole'], LIVE_COVERAGE).capable).toBe(true);
+    expect(
+      cuttingFeatureCoverage('fiber_laser', ['SimpleHole', 'ComplexHole'], LIVE_COVERAGE)
+        .capable,
+    ).toBe(true);
   });
 
   it('names only the features that are missing', () => {
-    const r = cuttingFeatureCoverage('laser_3d', ['SimpleHole', 'ComplexHole'], new Map([['laser_3d', new Set(['SimpleHole'])]]));
+    const r = cuttingFeatureCoverage(
+      'laser_3d',
+      ['SimpleHole', 'ComplexHole'],
+      new Map([['laser_3d', new Set(['SimpleHole'])]]),
+    );
     expect(r.capable === false && r.missing).toEqual(['ComplexHole']);
   });
 
@@ -247,18 +307,35 @@ describe('cuttingFeatureCoverage', () => {
   });
 
   it('does not judge a class with no taxonomy rows (routeProducesBlank bars it)', () => {
-    expect(cuttingFeatureCoverage('oxyfuel', ['SimpleHole'], LIVE_COVERAGE).capable).toBe(true);
+    expect(cuttingFeatureCoverage('oxyfuel', ['SimpleHole'], LIVE_COVERAGE).capable).toBe(
+      true,
+    );
   });
 });
 
 describe('selectRecommendedRoute — Rtp2 Mag2 Backframe route set', () => {
-  const r = (routeId: string, totalCost: number, over: Partial<RankableRoute> = {}): RankableRoute => ({
-    routeId, totalCost, cycleTimes: { totalMin: 2 }, capability: { overallCapable: true },
-    dataComplete: true, isFeasible: true, ...over,
+  const r = (
+    routeId: string,
+    totalCost: number,
+    over: Partial<RankableRoute> = {},
+  ): RankableRoute => ({
+    routeId,
+    totalCost,
+    cycleTimes: { totalMin: 2 },
+    capability: { overallCapable: true },
+    dataComplete: true,
+    isFeasible: true,
+    ...over,
   });
   const before = [
-    r('sm-laser', 8.36), r('sm-turret', 6.61), r('sm-waterjet', 9.95), r('sm-shear', 6.74),
-    r('sm-cut-to-length', 7.13), r('sm-router', 6.74), r('sm-plasma-punch', 8.9), r('sm-plasma', 25.76),
+    r('sm-laser', 8.36),
+    r('sm-turret', 6.61),
+    r('sm-waterjet', 9.95),
+    r('sm-shear', 6.74),
+    r('sm-cut-to-length', 7.13),
+    r('sm-router', 6.74),
+    r('sm-plasma-punch', 8.9),
+    r('sm-plasma', 25.76),
   ];
 
   it('picked the turret before the fixes', () => {
@@ -267,8 +344,10 @@ describe('selectRecommendedRoute — Rtp2 Mag2 Backframe route set', () => {
 
   it('picks the fiber laser once turret and router are incomplete and shear and cut-to-length infeasible', () => {
     const after = before.map((route) => {
-      if (route.routeId === 'sm-turret' || route.routeId === 'sm-router') return { ...route, dataComplete: false };
-      if (route.routeId === 'sm-shear' || route.routeId === 'sm-cut-to-length') return { ...route, isFeasible: false };
+      if (route.routeId === 'sm-turret' || route.routeId === 'sm-router')
+        return { ...route, dataComplete: false };
+      if (route.routeId === 'sm-shear' || route.routeId === 'sm-cut-to-length')
+        return { ...route, isFeasible: false };
       return route;
     });
     expect(selectRecommendedRoute(after)?.routeId).toBe('sm-laser');
@@ -281,7 +360,8 @@ describe('selectRecommendedRoute', () => {
     totalCost: number | null,
     over: Partial<RankableRoute> = {},
   ): RankableRoute => ({
-    routeId, totalCost,
+    routeId,
+    totalCost,
     cycleTimes: { totalMin: 10 },
     capability: { overallCapable: true },
     dataComplete: true,
@@ -290,111 +370,173 @@ describe('selectRecommendedRoute', () => {
   });
 
   it('recommends the cheapest capable, fully-costed route', () => {
-    expect(selectRecommendedRoute([
-      route('sm-laser', 0.87), route('sm-standard-press', 0.73), route('sm-turret', 0.95),
-    ])?.routeId).toBe('sm-standard-press');
+    expect(
+      selectRecommendedRoute([
+        route('sm-laser', 0.87),
+        route('sm-standard-press', 0.73),
+        route('sm-turret', 0.95),
+      ])?.routeId,
+    ).toBe('sm-standard-press');
   });
 
   it('will not recommend a route whose price is an artefact of missing data', () => {
-    expect(selectRecommendedRoute([
-      route('sm-tandem-press', 0.68, { dataComplete: false }),
-      route('sm-standard-press', 0.73),
-      route('sm-laser', 0.87),
-    ])?.routeId).toBe('sm-standard-press');
+    expect(
+      selectRecommendedRoute([
+        route('sm-tandem-press', 0.68, { dataComplete: false }),
+        route('sm-standard-press', 0.73),
+        route('sm-laser', 0.87),
+      ])?.routeId,
+    ).toBe('sm-standard-press');
   });
 
   it('will not recommend a route the machine cannot physically produce', () => {
-    expect(selectRecommendedRoute([
-      route('sm-shear', 0.50, { capability: { overallCapable: false } }),
-      route('sm-laser', 0.87),
-    ])?.routeId).toBe('sm-laser');
+    expect(
+      selectRecommendedRoute([
+        route('sm-shear', 0.5, { capability: { overallCapable: false } }),
+        route('sm-laser', 0.87),
+      ])?.routeId,
+    ).toBe('sm-laser');
   });
 
   it('returns null rather than choosing when nothing qualifies', () => {
-    expect(selectRecommendedRoute([
-      route('a', 0.5, { dataComplete: false }),
-      route('b', 0.6, { capability: { overallCapable: false } }),
-      route('c', null),
-    ])).toBeNull();
+    expect(
+      selectRecommendedRoute([
+        route('a', 0.5, { dataComplete: false }),
+        route('b', 0.6, { capability: { overallCapable: false } }),
+        route('c', null),
+      ]),
+    ).toBeNull();
     expect(selectRecommendedRoute([])).toBeNull();
   });
 
   it('is deterministic on ties — cycle time, then route id', () => {
     const byTime = selectRecommendedRoute([
-      route('sm-b', 0.80, { cycleTimes: { totalMin: 12 } }),
-      route('sm-a', 0.80, { cycleTimes: { totalMin: 9 } }),
+      route('sm-b', 0.8, { cycleTimes: { totalMin: 12 } }),
+      route('sm-a', 0.8, { cycleTimes: { totalMin: 9 } }),
     ]);
     expect(byTime?.routeId).toBe('sm-a');
 
-    const byId = selectRecommendedRoute([route('sm-z', 0.80), route('sm-a', 0.80)]);
+    const byId = selectRecommendedRoute([route('sm-z', 0.8), route('sm-a', 0.8)]);
     expect(byId?.routeId).toBe('sm-a');
-    expect(selectRecommendedRoute([route('sm-a', 0.80), route('sm-z', 0.80)])?.routeId).toBe('sm-a');
+    expect(
+      selectRecommendedRoute([route('sm-a', 0.8), route('sm-z', 0.8)])?.routeId,
+    ).toBe('sm-a');
   });
 
   it('carries no per-process preference — the cheapest eligible route wins whatever it is', () => {
     for (const winner of ['sm-turret', 'sm-progressive-die', 'sm-waterjet', 'sm-laser']) {
-      const routes = ['sm-turret', 'sm-progressive-die', 'sm-waterjet', 'sm-laser']
-        .map((id) => route(id, id === winner ? 0.10 : 0.90));
+      const routes = ['sm-turret', 'sm-progressive-die', 'sm-waterjet', 'sm-laser'].map(
+        (id) => route(id, id === winner ? 0.1 : 0.9),
+      );
       expect(selectRecommendedRoute(routes)?.routeId).toBe(winner);
     }
   });
 
   it('will not recommend a route the route-level feasibility check rejected', () => {
-    expect(selectRecommendedRoute([
-      route('sm-roll-bending-3', 0.31, { isFeasible: false }),
-      route('sm-laser', 0.87),
-    ])?.routeId).toBe('sm-laser');
+    expect(
+      selectRecommendedRoute([
+        route('sm-roll-bending-3', 0.31, { isFeasible: false }),
+        route('sm-laser', 0.87),
+      ])?.routeId,
+    ).toBe('sm-laser');
   });
 
   it('will not recommend a route that never produces the blank', () => {
-    expect(selectRecommendedRoute([
-      route('sm-roll-bending-3', 0.31, { producesBlank: false }),
-      route('sm-laser', 0.87),
-    ])?.routeId).toBe('sm-laser');
+    expect(
+      selectRecommendedRoute([
+        route('sm-roll-bending-3', 0.31, { producesBlank: false }),
+        route('sm-laser', 0.87),
+      ])?.routeId,
+    ).toBe('sm-laser');
   });
 
   it('treats an unset producesBlank as no evidence against the route', () => {
-    expect(selectRecommendedRoute([route('3_axis_mill', 4.20)])?.routeId).toBe('3_axis_mill');
+    expect(selectRecommendedRoute([route('3_axis_mill', 4.2)])?.routeId).toBe(
+      '3_axis_mill',
+    );
   });
 });
 
 describe('ranking routes on their cost with tooling', () => {
-  const route = (routeId: string, totalCost: number | null, costPerPartWithTooling?: number | null, over: Partial<RankableRoute> = {}): RankableRoute => ({
-    routeId, totalCost, cycleTimes: { totalMin: 10 }, capability: { overallCapable: true }, dataComplete: true, isFeasible: true,
-    ...(costPerPartWithTooling !== undefined ? { costPerPartWithTooling } : {}), ...over,
+  const route = (
+    routeId: string,
+    totalCost: number | null,
+    costPerPartWithTooling?: number | null,
+    over: Partial<RankableRoute> = {},
+  ): RankableRoute => ({
+    routeId,
+    totalCost,
+    cycleTimes: { totalMin: 10 },
+    capability: { overallCapable: true },
+    dataComplete: true,
+    isFeasible: true,
+    ...(costPerPartWithTooling !== undefined ? { costPerPartWithTooling } : {}),
+    ...over,
   });
 
   it('weighs the cost with tooling when every route states one: the cheap piece with the dear mold loses at a small quantity', () => {
-    const routes = [route('im-standard-200t', 2.10, 602.10), route('im-vacuum-casting', 19.33, 37.47)];
+    const routes = [
+      route('im-standard-200t', 2.1, 602.1),
+      route('im-vacuum-casting', 19.33, 37.47),
+    ];
     expect(rankedWithTooling(routes)).toBe(true);
     expect(selectRecommendedRoute(routes)?.routeId).toBe('im-vacuum-casting');
-    expect(selectRecommendedRoute([route('im-standard-200t', 2.10, 3.30), route('im-vacuum-casting', 12.07, 17.17)])?.routeId).toBe('im-standard-200t');
+    expect(
+      selectRecommendedRoute([
+        route('im-standard-200t', 2.1, 3.3),
+        route('im-vacuum-casting', 12.07, 17.17),
+      ])?.routeId,
+    ).toBe('im-standard-200t');
   });
 
   it('weighs the piece cost for all when one route states no cost with tooling: the two cannot be compared', () => {
-    const routes = [route('im-standard-200t', 2.10), route('im-vacuum-casting', 19.33, 37.47)];
+    const routes = [
+      route('im-standard-200t', 2.1),
+      route('im-vacuum-casting', 19.33, 37.47),
+    ];
     expect(rankedWithTooling(routes)).toBe(false);
     expect(selectRecommendedRoute(routes)?.routeId).toBe('im-standard-200t');
-    expect(selectRecommendedRoute([route('a', 2.10, null), route('b', 19.33, 37.47)])?.routeId).toBe('a');
+    expect(
+      selectRecommendedRoute([route('a', 2.1, null), route('b', 19.33, 37.47)])?.routeId,
+    ).toBe('a');
   });
 
   it('asks only the routes the choice is made from: one that is not feasible or not costed does not decide the basis', () => {
-    const routes = [route('gap', null), route('infeasible', 1, undefined, { isFeasible: false }), route('im-standard-200t', 2.10, 602.10), route('im-vacuum-casting', 19.33, 37.47)];
-    expect(recommendableRoutes(routes).map((r) => r.routeId)).toEqual(['im-standard-200t', 'im-vacuum-casting']);
+    const routes = [
+      route('gap', null),
+      route('infeasible', 1, undefined, { isFeasible: false }),
+      route('im-standard-200t', 2.1, 602.1),
+      route('im-vacuum-casting', 19.33, 37.47),
+    ];
+    expect(recommendableRoutes(routes).map((r) => r.routeId)).toEqual([
+      'im-standard-200t',
+      'im-vacuum-casting',
+    ]);
     expect(selectRecommendedRoute(routes)?.routeId).toBe('im-vacuum-casting');
   });
 
   it('ranks a family that never states it exactly as before, ties included', () => {
-    expect(rankedWithTooling([route('sm-laser', 0.8), route('sm-turret', 0.9)])).toBe(false);
+    expect(rankedWithTooling([route('sm-laser', 0.8), route('sm-turret', 0.9)])).toBe(
+      false,
+    );
     expect(rankedWithTooling([])).toBe(false);
-    expect(selectRecommendedRoute([route('sm-z', 0.8), route('sm-a', 0.8)])?.routeId).toBe('sm-a');
-    expect(selectRecommendedRoute([route('z', 1, 5, { cycleTimes: { totalMin: 3 } }), route('a', 2, 5)])?.routeId).toBe('z');
-    expect(selectRecommendedRoute([route('z', 1, 5), route('a', 2, 5)])?.routeId).toBe('a');
+    expect(
+      selectRecommendedRoute([route('sm-z', 0.8), route('sm-a', 0.8)])?.routeId,
+    ).toBe('sm-a');
+    expect(
+      selectRecommendedRoute([
+        route('z', 1, 5, { cycleTimes: { totalMin: 3 } }),
+        route('a', 2, 5),
+      ])?.routeId,
+    ).toBe('z');
+    expect(selectRecommendedRoute([route('z', 1, 5), route('a', 2, 5)])?.routeId).toBe(
+      'a',
+    );
   });
 
   it('gives the figure each basis ranks on', () => {
-    expect(rankingCost(route('a', 2.10, 602.10), true)).toBe(602.10);
-    expect(rankingCost(route('a', 2.10, 602.10), false)).toBe(2.10);
+    expect(rankingCost(route('a', 2.1, 602.1), true)).toBe(602.1);
+    expect(rankingCost(route('a', 2.1, 602.1), false)).toBe(2.1);
   });
 });
 
@@ -425,7 +567,12 @@ describe('rollBendingGeometryCapability', () => {
   });
 
   it('never constrains a class that does not form by rolling', () => {
-    for (const cls of ['press_brake', 'fiber_laser', 'progressive_die_press', 'standard_press']) {
+    for (const cls of [
+      'press_brake',
+      'fiber_laser',
+      'progressive_die_press',
+      'standard_press',
+    ]) {
       expect(rollBendingGeometryCapability(cls, 4).capable).toBe(true);
     }
   });
@@ -433,13 +580,30 @@ describe('rollBendingGeometryCapability', () => {
 
 describe('routeProducesBlank', () => {
   const blankCapable = new Set([
-    'fiber_laser', 'co2_laser', 'laser_punch', 'turret_punch', 'waterjet',
-    'plasma_cut', 'plasma_punch', 'oxyfuel_cut', 'shear', 'router_2axis',
-    'standard_press', 'tandem_press', 'progressive_die_press',
+    'fiber_laser',
+    'co2_laser',
+    'laser_punch',
+    'turret_punch',
+    'waterjet',
+    'plasma_cut',
+    'plasma_punch',
+    'oxyfuel_cut',
+    'shear',
+    'router_2axis',
+    'standard_press',
+    'tandem_press',
+    'progressive_die_press',
   ]);
 
   it('confirms every cutting class that really has a //Blank operation on file', () => {
-    for (const cls of ['fiber_laser', 'turret_punch', 'waterjet', 'shear', 'plasma_cut', 'oxyfuel_cut']) {
+    for (const cls of [
+      'fiber_laser',
+      'turret_punch',
+      'waterjet',
+      'shear',
+      'plasma_cut',
+      'oxyfuel_cut',
+    ]) {
       expect(routeProducesBlank(cls, blankCapable)).toBe(true);
     }
   });
@@ -501,27 +665,47 @@ describe('rolledFormNeedsRollBender — the mirror of that gate', () => {
   });
 
   it('pluralises honestly', () => {
-    expect(rolledFormNeedsRollBender('cutting', 'waterjet', 3)).toContain('3 continuous rolled forms');
+    expect(rolledFormNeedsRollBender('cutting', 'waterjet', 3)).toContain(
+      '3 continuous rolled forms',
+    );
   });
 });
 
 describe('preferRealRate', () => {
   function rate(overrides: Partial<MHRRateInput> = {}): MHRRateInput {
-    return { rate: 100, source: 'mhr_database', machineClass: 'x', machineName: null, commodityCode: null, ...overrides };
+    return {
+      rate: 100,
+      source: 'mhr_database',
+      machineClass: 'x',
+      machineName: null,
+      commodityCode: null,
+      ...overrides,
+    };
   }
 
   it('prefers the specific rate when it is a real DB-backed resolution', () => {
-    const specific = rate({ rate: 14.14, machineClass: 'manual_deburr', source: 'mhr_database' });
-    const generic = rate({ rate: 14.13, machineClass: 'deburring', source: 'mhr_database' });
+    const specific = rate({
+      rate: 14.14,
+      machineClass: 'manual_deburr',
+      source: 'mhr_database',
+    });
+    const generic = rate({
+      rate: 14.13,
+      machineClass: 'deburring',
+      source: 'mhr_database',
+    });
     expect(preferRealRate(specific, generic)).toBe(specific);
   });
 
   it('falls through to the generic rate when the specific one has no real DB row', () => {
-    const specific = rate({ machineClass: 'manual_deburr', source: 'no_db_rate', rate: 0 });
+    const specific = rate({
+      machineClass: 'manual_deburr',
+      source: 'no_db_rate',
+      rate: 0,
+    });
     const generic = rate({ machineClass: 'deburring', source: 'mhr_database' });
     expect(preferRealRate(specific, generic)).toBe(generic);
   });
-
 });
 
 import { hardToolingVolumeCapability } from '../../../../../../modules/bom-items/costing/shared/core/engine-kernel';
@@ -536,11 +720,15 @@ describe('hardToolingVolumeCapability', () => {
   });
 
   it('at exactly the limit the die is economical (boundary is inclusive)', () => {
-    expect(hardToolingVolumeCapability('progressive_die_press', 15000, limits)).toMatchObject({ capable: true, reason: null });
+    expect(
+      hardToolingVolumeCapability('progressive_die_press', 15000, limits),
+    ).toMatchObject({ capable: true, reason: null });
   });
 
   it('just below the limit is not', () => {
-    expect(hardToolingVolumeCapability('progressive_die_press', 14999, limits).capable).toBe(false);
+    expect(
+      hardToolingVolumeCapability('progressive_die_press', 14999, limits).capable,
+    ).toBe(false);
   });
 
   it('tandem press uses the stage tooling limit', () => {
@@ -550,7 +738,12 @@ describe('hardToolingVolumeCapability', () => {
 
   it('tool-less routes are never gated by volume', () => {
     for (const cls of ['fiber_laser', 'turret_punch', 'press_brake', 'standard_press']) {
-      expect(hardToolingVolumeCapability(cls, 1, limits)).toEqual({ capable: true, reason: null, note: null, volumeChecked: false });
+      expect(hardToolingVolumeCapability(cls, 1, limits)).toEqual({
+        capable: true,
+        reason: null,
+        note: null,
+        volumeChecked: false,
+      });
     }
   });
 
@@ -561,7 +754,10 @@ describe('hardToolingVolumeCapability', () => {
   });
 
   it('no limit on file is disclosed, never a guessed one', () => {
-    const r = hardToolingVolumeCapability('progressive_die_press', 100, { progressiveDie: null, stageTooling: null });
+    const r = hardToolingVolumeCapability('progressive_die_press', 100, {
+      progressiveDie: null,
+      stageTooling: null,
+    });
     expect(r.capable).toBe(true);
     expect(r.note).toContain('No minimum annual volume on file');
   });
@@ -569,7 +765,12 @@ describe('hardToolingVolumeCapability', () => {
 
 describe('volume gate end to end through route ranking', () => {
   const limits = { progressiveDie: 15000, stageTooling: 10000 };
-  const route = (routeId: string, cls: string, totalCost: number, annualVolume: number): RankableRoute => ({
+  const route = (
+    routeId: string,
+    cls: string,
+    totalCost: number,
+    annualVolume: number,
+  ): RankableRoute => ({
     routeId,
     totalCost,
     cycleTimes: { totalMin: 1 },
@@ -580,12 +781,18 @@ describe('volume gate end to end through route ranking', () => {
   });
 
   it('5,000/yr: the cheaper progressive die is not recommended — the laser route is', () => {
-    const r = selectRecommendedRoute([route('prog-die', 'progressive_die_press', 0.8, 5000), route('laser', 'fiber_laser', 2.1, 5000)]);
+    const r = selectRecommendedRoute([
+      route('prog-die', 'progressive_die_press', 0.8, 5000),
+      route('laser', 'fiber_laser', 2.1, 5000),
+    ]);
     expect(r?.routeId).toBe('laser');
   });
 
   it('50,000/yr: the progressive die is recommended when it is cheapest', () => {
-    const r = selectRecommendedRoute([route('prog-die', 'progressive_die_press', 0.8, 50000), route('laser', 'fiber_laser', 2.1, 50000)]);
+    const r = selectRecommendedRoute([
+      route('prog-die', 'progressive_die_press', 0.8, 50000),
+      route('laser', 'fiber_laser', 2.1, 50000),
+    ]);
     expect(r?.routeId).toBe('prog-die');
   });
 });
@@ -596,84 +803,178 @@ describe('isAutoRoutable', () => {
   const limits = { progressiveDie: 15000, stageTooling: 10000 };
   it.each([
     ['cutting route, any volume', 'cutting' as const, 'fiber_laser', 100, true],
-    ['progressive die at/above its minimum', 'forming' as const, 'progressive_die_press', 15000, true],
-    ['progressive die below its minimum', 'forming' as const, 'progressive_die_press', 14999, false],
+    [
+      'progressive die at/above its minimum',
+      'forming' as const,
+      'progressive_die_press',
+      15000,
+      true,
+    ],
+    [
+      'progressive die below its minimum',
+      'forming' as const,
+      'progressive_die_press',
+      14999,
+      false,
+    ],
     ['tandem press above its minimum', 'forming' as const, 'tandem_press', 20000, true],
-    ['standard press (no sourced minimum, no die cost) — never auto', 'forming' as const, 'standard_press', 1_000_000, false],
+    [
+      'standard press (no sourced minimum, no die cost) — never auto',
+      'forming' as const,
+      'standard_press',
+      1_000_000,
+      false,
+    ],
     ['roll bending — never auto', 'forming' as const, 'roll_bending_3', 1_000_000, false],
   ])('%s', (_l, family, cls, vol, expected) => {
-    expect(isAutoRoutable(family, hardToolingVolumeCapability(cls, vol, limits))).toBe(expected);
+    expect(isAutoRoutable(family, hardToolingVolumeCapability(cls, vol, limits))).toBe(
+      expected,
+    );
   });
 
   it('hard tooling with unknown annual volume is not auto-picked', () => {
-    expect(isAutoRoutable('forming', hardToolingVolumeCapability('progressive_die_press', null, limits))).toBe(false);
+    expect(
+      isAutoRoutable(
+        'forming',
+        hardToolingVolumeCapability('progressive_die_press', null, limits),
+      ),
+    ).toBe(false);
   });
 });
 
 describe('selectAppliableRoute: the route Apply writes when none is recommended', () => {
-  const route = (routeId: string, totalCost: number | null, over: Partial<RankableRoute> & { dataGaps?: unknown[] } = {}) => ({
-    routeId, totalCost, cycleTimes: { totalMin: 10 }, capability: { overallCapable: true }, dataComplete: false, isFeasible: true, dataGaps: [{}], ...over,
+  const route = (
+    routeId: string,
+    totalCost: number | null,
+    over: Partial<RankableRoute> & { dataGaps?: unknown[] } = {},
+  ) => ({
+    routeId,
+    totalCost,
+    cycleTimes: { totalMin: 10 },
+    capability: { overallCapable: true },
+    dataComplete: false,
+    isFeasible: true,
+    dataGaps: [{}],
+    ...over,
   });
 
   it('feasible and compatible before anything else, then the fewest operations not costed, then the cheapest', () => {
-    expect(selectAppliableRoute([route('infeasible', 1, { isFeasible: false }), route('feasible', 9)])?.routeId).toBe('feasible');
-    expect(selectAppliableRoute([route('incompatible', 1, { compatibility: { status: 'incompatible' } }), route('compatible', 9)])?.routeId).toBe('compatible');
-    expect(selectAppliableRoute([route('two-gaps', 1, { dataGaps: [{}, {}] }), route('one-gap', 9)])?.routeId).toBe('one-gap');
-    expect(selectAppliableRoute([route('dear', 9), route('cheap', 1)])?.routeId).toBe('cheap');
+    expect(
+      selectAppliableRoute([
+        route('infeasible', 1, { isFeasible: false }),
+        route('feasible', 9),
+      ])?.routeId,
+    ).toBe('feasible');
+    expect(
+      selectAppliableRoute([
+        route('incompatible', 1, { compatibility: { status: 'incompatible' } }),
+        route('compatible', 9),
+      ])?.routeId,
+    ).toBe('compatible');
+    expect(
+      selectAppliableRoute([
+        route('two-gaps', 1, { dataGaps: [{}, {}] }),
+        route('one-gap', 9),
+      ])?.routeId,
+    ).toBe('one-gap');
+    expect(selectAppliableRoute([route('dear', 9), route('cheap', 1)])?.routeId).toBe(
+      'cheap',
+    );
   });
 
   it('a route with no price ranks after a priced one, and the same inputs always give the same route', () => {
-    expect(selectAppliableRoute([route('unpriced', null), route('priced', 50)])?.routeId).toBe('priced');
+    expect(
+      selectAppliableRoute([route('unpriced', null), route('priced', 50)])?.routeId,
+    ).toBe('priced');
     expect(selectAppliableRoute([route('b', 1), route('a', 1)])?.routeId).toBe('a');
   });
 
   it('a route with no lines (one the part does not have, such as robotic welding for laser seams only) ranks after every route with lines', () => {
-    const missing = route('partassembly-robotic', null, { isFeasible: false, dataGaps: [], processLines: [] } as never);
-    const real = route('partassembly-manual', 12, { isFeasible: false, dataGaps: [{}], processLines: [{}] } as never);
+    const missing = route('partassembly-robotic', null, {
+      isFeasible: false,
+      dataGaps: [],
+      processLines: [],
+    } as never);
+    const real = route('partassembly-manual', 12, {
+      isFeasible: false,
+      dataGaps: [{}],
+      processLines: [{}],
+    } as never);
     expect(selectAppliableRoute([missing, real])?.routeId).toBe('partassembly-manual');
     expect(selectAppliableRoute([real, missing])?.routeId).toBe('partassembly-manual');
-    expect(selectAppliableRoute([route('two-gaps', 1, { dataGaps: [{}, {}] }), route('one-gap', 9)])?.routeId).toBe('one-gap');
+    expect(
+      selectAppliableRoute([
+        route('two-gaps', 1, { dataGaps: [{}, {}] }),
+        route('one-gap', 9),
+      ])?.routeId,
+    ).toBe('one-gap');
   });
 
-  it('a route whose cutting the part\'s CAM programs time comes before a cheaper one they do not time', () => {
-    const lathe = route('2_axis_lathe', 10, { dataGaps: [{}, {}], processLines: [{ process: 'Part Setup' }, { process: '3 Axis Mill' }] } as never);
-    const mill = route('3_axis_mill', 90, { dataGaps: [{}, {}], processLines: [{ process: '3 Axis Mill', camTime: { totalMin: 17 } }] } as never);
+  it("a route whose cutting the part's CAM programs time comes before a cheaper one they do not time", () => {
+    const lathe = route('2_axis_lathe', 10, {
+      dataGaps: [{}, {}],
+      processLines: [{ process: 'Part Setup' }, { process: '3 Axis Mill' }],
+    } as never);
+    const mill = route('3_axis_mill', 90, {
+      dataGaps: [{}, {}],
+      processLines: [{ process: '3 Axis Mill', camTime: { totalMin: 17 } }],
+    } as never);
     expect(selectAppliableRoute([lathe, mill])?.routeId).toBe('3_axis_mill');
     expect(selectAppliableRoute([mill, lathe])?.routeId).toBe('3_axis_mill');
     const millThreeGaps = { ...mill, dataGaps: [{}, {}, {}] };
     expect(selectAppliableRoute([lathe, millThreeGaps])?.routeId).toBe('3_axis_mill');
-    expect(selectAppliableRoute([lathe, { ...mill, isFeasible: false }])?.routeId).toBe('2_axis_lathe');
+    expect(selectAppliableRoute([lathe, { ...mill, isFeasible: false }])?.routeId).toBe(
+      '2_axis_lathe',
+    );
     const untimedMill = { ...mill, processLines: [{ process: '3 Axis Mill' }] };
     expect(selectAppliableRoute([lathe, untimedMill])?.routeId).toBe('2_axis_lathe');
   });
 
   it('every route ruled out still gives one (only no routes at all gives none)', () => {
-    expect(selectAppliableRoute([route('x', null, { isFeasible: false, capability: { overallCapable: false } })])?.routeId).toBe('x');
+    expect(
+      selectAppliableRoute([
+        route('x', null, { isFeasible: false, capability: { overallCapable: false } }),
+      ])?.routeId,
+    ).toBe('x');
     expect(selectAppliableRoute([])).toBeNull();
   });
 });
 
-describe('routesTakingSecondary: the routes a part\'s secondary operations go on', () => {
-  const route = (lines: number) => ({ processLines: Array.from({ length: lines }, () => ({})) });
+describe("routesTakingSecondary: the routes a part's secondary operations go on", () => {
+  const route = (lines: number) => ({
+    processLines: Array.from({ length: lines }, () => ({})),
+  });
 
   it('every route the part has; a route with no lines of its own stays empty, so it is never applied for a real one', () => {
     const routes = [route(3), route(0), route(1)];
     expect(routes.map(routesTakingSecondary(routes))).toEqual([true, false, true]);
   });
 
-  it('all of them when none has lines of its own: nothing else would carry the part\'s secondary operations', () => {
+  it("all of them when none has lines of its own: nothing else would carry the part's secondary operations", () => {
     const routes = [route(0), route(0)];
     expect(routes.map(routesTakingSecondary(routes))).toEqual([true, true]);
   });
 });
 
 describe('lineDataGap: the one rule for an operation that cannot be costed', () => {
-  const line = (over: Partial<RouteDataGapLine>): RouteDataGapLine => ({ process: 'Saw', machineClass: 'saw', cycleTimeMin: 1, setupTimeMin: 5, ...over });
+  const line = (over: Partial<RouteDataGapLine>): RouteDataGapLine => ({
+    process: 'Saw',
+    machineClass: 'saw',
+    cycleTimeMin: 1,
+    setupTimeMin: 5,
+    ...over,
+  });
 
   it('is findRouteDataGaps for one line: a costed line has none, and each kind of gap says why', () => {
     expect(lineDataGap(line({}))).toBeNull();
-    expect(lineDataGap(line({ cycleTimeMin: 0 }))?.reason).toBe('no cycle time was resolved for this operation, so it cannot be costed or persisted');
-    expect(lineDataGap(line({ physicsGap: { gapType: 'unsupported_operation', reason: 'not a bar' } }))).toEqual({ process: 'Saw', machineClass: 'saw', reason: 'not a bar' });
+    expect(lineDataGap(line({ cycleTimeMin: 0 }))?.reason).toBe(
+      'no cycle time was resolved for this operation, so it cannot be costed or persisted',
+    );
+    expect(
+      lineDataGap(
+        line({ physicsGap: { gapType: 'unsupported_operation', reason: 'not a bar' } }),
+      ),
+    ).toEqual({ process: 'Saw', machineClass: 'saw', reason: 'not a bar' });
     const lines = [line({}), line({ process: 'Punch', setupTimeMin: null })];
     expect(findRouteDataGaps(lines)).toEqual(lines.map(lineDataGap).filter(Boolean));
   });

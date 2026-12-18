@@ -1,6 +1,6 @@
-import { castingWorkerAvailable } from "./casting-config";
-import { CASTING_SOURCE_COLUMNS, castingSourcePath } from "./casting-source";
-import { createHash } from "node:crypto";
+import { castingWorkerAvailable } from './casting-config';
+import { CASTING_SOURCE_COLUMNS, castingSourcePath } from './casting-source';
+import { createHash } from 'node:crypto';
 
 import {
   Inject,
@@ -8,11 +8,11 @@ import {
   Logger,
   OnModuleDestroy,
   OnModuleInit,
-} from "@nestjs/common";
+} from '@nestjs/common';
 
-import { AuditService } from "../../common/audit/audit.service";
-import { DatabaseService } from "../../common/database/database.service";
-import { OBJECT_STORE, type ObjectStore } from "../../common/storage/object-store";
+import { AuditService } from '../../common/audit/audit.service';
+import { DatabaseService } from '../../common/database/database.service';
+import { OBJECT_STORE, type ObjectStore } from '../../common/storage/object-store';
 import {
   CASTING_SCHEMA_VERSION,
   CASTING_SOURCE_BUCKET,
@@ -20,10 +20,10 @@ import {
   type CastingAnalysisConfig,
   type CastingAnalysisRow,
   parseCastingConfig,
-} from "./casting-analysis.types";
-import { drawDirectionMismatch, workerInputs } from "./casting-config";
-import { parseCastingResult } from "./casting-result";
-import { WorkerHostClient, WorkerRunError } from "./worker-host-client";
+} from './casting-analysis.types';
+import { drawDirectionMismatch, workerInputs } from './casting-config';
+import { parseCastingResult } from './casting-result';
+import { WorkerHostClient, WorkerRunError } from './worker-host-client';
 
 const POLL_MS = 30_000;
 const STALE_SECONDS = 900;
@@ -44,7 +44,7 @@ class PermanentFailure extends Error {
 @Injectable()
 export class CastingAnalysisRunner implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(CastingAnalysisRunner.name);
-  private readonly socket = process.env.CASTING_WORKER_SOCKET || "";
+  private readonly socket = process.env.CASTING_WORKER_SOCKET || '';
   private readonly host = this.socket
     ? new WorkerHostClient(this.socket, {
         deadlineMs: DEADLINE_MS,
@@ -69,14 +69,14 @@ export class CastingAnalysisRunner implements OnModuleInit, OnModuleDestroy {
 
   private get admin() {
     return this.database.getPrivilegedClient(
-      "casting analysis runner: claim and finish its own queue, and read the part file it was asked to analyse",
+      'casting analysis runner: claim and finish its own queue, and read the part file it was asked to analyse',
     );
   }
 
   onModuleInit(): void {
     if (!this.enabled) {
       this.logger.log(
-        "casting analysis runner is off (CASTING_WORKER_SOCKET is not set, or CASTING_ANALYSIS_RUNNER=off): requests stay queued",
+        'casting analysis runner is off (CASTING_WORKER_SOCKET is not set, or CASTING_ANALYSIS_RUNNER=off): requests stay queued',
       );
       return;
     }
@@ -117,7 +117,7 @@ export class CastingAnalysisRunner implements OnModuleInit, OnModuleDestroy {
   }
 
   private async runNext(): Promise<boolean> {
-    const { data, error } = await this.admin.rpc("claim_next_casting_analysis", {
+    const { data, error } = await this.admin.rpc('claim_next_casting_analysis', {
       p_stale_seconds: STALE_SECONDS,
       p_max_attempts: MAX_ATTEMPTS,
     });
@@ -138,49 +138,58 @@ export class CastingAnalysisRunner implements OnModuleInit, OnModuleDestroy {
 
   private async process(row: CastingAnalysisRow): Promise<void> {
     const { data: item, error } = await this.admin
-      .from("bom_items")
+      .from('bom_items')
       .select(CASTING_SOURCE_COLUMNS)
-      .eq("id", row.bom_item_id)
+      .eq('id', row.bom_item_id)
       .maybeSingle();
     if (error) throw new Error(`could not read the BOM item: ${error.message}`);
-    const path = item ? castingSourcePath(item as { file_3d_path: string | null; file_step_path: string | null }) : null;
+    const path = item
+      ? castingSourcePath(
+          item as { file_3d_path: string | null; file_step_path: string | null },
+        )
+      : null;
     if (!path)
-      throw new PermanentFailure("no_cad_file", "The BOM item no longer has a 3D file.");
+      throw new PermanentFailure('no_cad_file', 'The BOM item no longer has a 3D file.');
     const bytes = await this.objects.get(CASTING_SOURCE_BUCKET, path);
     if (!bytes)
       throw new PermanentFailure(
-        "cad_file_missing",
-        "The stored 3D file could not be read.",
+        'cad_file_missing',
+        'The stored 3D file could not be read.',
       );
-    if (createHash("sha256").update(bytes).digest("hex") !== row.input_sha256) {
+    if (createHash('sha256').update(bytes).digest('hex') !== row.input_sha256) {
       throw new PermanentFailure(
-        "input_changed",
+        'input_changed',
         "The BOM item's 3D file changed after the analysis was requested.",
       );
     }
 
     const config = parseCastingConfig(row.config);
     if (!config)
-      throw new PermanentFailure("invalid_config", "The analysis has a configuration this backend does not know.");
+      throw new PermanentFailure(
+        'invalid_config',
+        'The analysis has a configuration this backend does not know.',
+      );
     const twin = await this.finishedTwin(row);
     if (twin) {
       await this.adopt(row, twin);
-      this.logger.log(`casting analysis ${row.id} reused ${twin.id} (same file, worker and configuration)`);
+      this.logger.log(
+        `casting analysis ${row.id} reused ${twin.id} (same file, worker and configuration)`,
+      );
       return;
     }
     const output = await this.runWorker(bytes, config);
     if (!output.result)
       throw new WorkerRunError(
-        "no_result",
-        "the worker finished without a result.json",
+        'no_result',
+        'the worker finished without a result.json',
         false,
       );
     let json: unknown;
     try {
-      json = JSON.parse(output.result.toString("utf8"));
+      json = JSON.parse(output.result.toString('utf8'));
     } catch {
       throw new WorkerRunError(
-        "invalid_result",
+        'invalid_result',
         "the worker's result.json is not JSON",
         false,
       );
@@ -190,7 +199,7 @@ export class CastingAnalysisRunner implements OnModuleInit, OnModuleDestroy {
       result = parseCastingResult(json);
     } catch (e) {
       throw new WorkerRunError(
-        "invalid_result",
+        'invalid_result',
         e instanceof Error ? e.message : String(e),
         false,
       );
@@ -200,13 +209,13 @@ export class CastingAnalysisRunner implements OnModuleInit, OnModuleDestroy {
       result.schema_version !== CASTING_SCHEMA_VERSION
     ) {
       throw new PermanentFailure(
-        "worker_version_mismatch",
+        'worker_version_mismatch',
         `expected worker ${CASTING_WORKER_VERSION} (schema ${CASTING_SCHEMA_VERSION}), got ${result.diagnostics.worker_version} (schema ${result.schema_version})`,
       );
     }
 
     const mismatch = drawDirectionMismatch(result, config);
-    if (mismatch) throw new PermanentFailure("draw_direction_mismatch", mismatch);
+    if (mismatch) throw new PermanentFailure('draw_direction_mismatch', mismatch);
 
     const prefix = `casting-analyses/${row.organization_id}/${row.id}`;
     for (const [name, content] of output.parts)
@@ -215,31 +224,33 @@ export class CastingAnalysisRunner implements OnModuleInit, OnModuleDestroy {
       });
 
     const { error: saveError } = await this.admin
-      .from("casting_analyses")
+      .from('casting_analyses')
       .update({
-        status: result.status === "complete" ? "succeeded" : "partial",
+        status: result.status === 'complete' ? 'succeeded' : 'partial',
         result: json,
         output_prefix: prefix,
         error_code: null,
         error_detail: null,
         finished_at: new Date().toISOString(),
       })
-      .eq("id", row.id)
-      .eq("status", "running");
+      .eq('id', row.id)
+      .eq('status', 'running');
     if (saveError) throw new Error(`could not save the result: ${saveError.message}`);
   }
 
-  private async finishedTwin(row: CastingAnalysisRow): Promise<CastingAnalysisRow | null> {
+  private async finishedTwin(
+    row: CastingAnalysisRow,
+  ): Promise<CastingAnalysisRow | null> {
     const { data, error } = await this.admin
-      .from("casting_analyses")
-      .select("*")
-      .eq("organization_id", row.organization_id)
-      .eq("input_sha256", row.input_sha256)
-      .eq("worker_version", row.worker_version)
-      .eq("schema_version", row.schema_version)
-      .eq("config_hash", row.config_hash)
-      .in("status", ["succeeded", "partial"])
-      .neq("id", row.id)
+      .from('casting_analyses')
+      .select('*')
+      .eq('organization_id', row.organization_id)
+      .eq('input_sha256', row.input_sha256)
+      .eq('worker_version', row.worker_version)
+      .eq('schema_version', row.schema_version)
+      .eq('config_hash', row.config_hash)
+      .in('status', ['succeeded', 'partial'])
+      .neq('id', row.id)
       .limit(1);
     if (error) return null;
     const twin = ((data as CastingAnalysisRow[] | null) ?? [])[0];
@@ -248,7 +259,7 @@ export class CastingAnalysisRunner implements OnModuleInit, OnModuleDestroy {
 
   private async adopt(row: CastingAnalysisRow, twin: CastingAnalysisRow): Promise<void> {
     const { error } = await this.admin
-      .from("casting_analyses")
+      .from('casting_analyses')
       .update({
         status: twin.status,
         result: twin.result,
@@ -257,8 +268,8 @@ export class CastingAnalysisRunner implements OnModuleInit, OnModuleDestroy {
         error_detail: null,
         finished_at: new Date().toISOString(),
       })
-      .eq("id", row.id)
-      .eq("status", "running");
+      .eq('id', row.id)
+      .eq('status', 'running');
     if (error) throw new Error(`could not save the reused result: ${error.message}`);
   }
 
@@ -273,34 +284,34 @@ export class CastingAnalysisRunner implements OnModuleInit, OnModuleDestroy {
     const code =
       error instanceof PermanentFailure || error instanceof WorkerRunError
         ? error.code
-        : "analysis_failed";
+        : 'analysis_failed';
     const detail = (error instanceof Error ? error.message : String(error)).slice(0, 500);
     const retry = !permanent && row.attempts < MAX_ATTEMPTS;
     this.logger.warn(
-      `casting analysis ${row.id} ${retry ? "will be retried" : "failed"} (${code}): ${detail}`,
+      `casting analysis ${row.id} ${retry ? 'will be retried' : 'failed'} (${code}): ${detail}`,
     );
     const { error: saveError } = await this.admin
-      .from("casting_analyses")
+      .from('casting_analyses')
       .update(
         retry
-          ? { status: "queued", error_code: code, error_detail: detail }
+          ? { status: 'queued', error_code: code, error_detail: detail }
           : {
-              status: "failed",
+              status: 'failed',
               error_code: code,
               error_detail: detail,
               finished_at: new Date().toISOString(),
             },
       )
-      .eq("id", row.id)
-      .eq("status", "running");
+      .eq('id', row.id)
+      .eq('status', 'running');
     if (saveError) throw new Error(`could not record the failure: ${saveError.message}`);
     if (!retry) {
       await this.audit.recordBestEffort({
-        action: "casting_analysis.failed",
-        targetType: "casting_analysis",
+        action: 'casting_analysis.failed',
+        targetType: 'casting_analysis',
         targetId: row.id,
         organizationId: row.organization_id,
-        actor: { kind: "system" },
+        actor: { kind: 'system' },
         meta: { errorCode: code },
       });
     }

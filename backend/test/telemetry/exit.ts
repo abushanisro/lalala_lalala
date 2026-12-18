@@ -6,7 +6,9 @@ export async function finish(code = 0, failsafeMs = 15_000): Promise<void> {
   http.globalAgent.destroy();
   https.globalAgent.destroy();
   try {
-    const dispatcher = (globalThis as Record<symbol, { close?: () => Promise<void> } | undefined>)[Symbol.for('undici.globalDispatcher.1')];
+    const dispatcher = (
+      globalThis as Record<symbol, { close?: () => Promise<void> } | undefined>
+    )[Symbol.for('undici.globalDispatcher.1')];
     await dispatcher?.close?.();
   } catch {
     // nothing left to close

@@ -24,7 +24,9 @@ function engineIndexOf(
   }
   if (name) {
     const lowered = name.trim().toLowerCase();
-    const byName = engineLines.findIndex((l) => l.process.trim().toLowerCase() === lowered);
+    const byName = engineLines.findIndex(
+      (l) => l.process.trim().toLowerCase() === lowered,
+    );
     if (byName >= 0) return byName;
   }
   return -1;
@@ -32,7 +34,10 @@ function engineIndexOf(
 
 const STORED_STRIDE = 1000;
 
-export function sequenceProcessRows<S extends SequencedStoredRow, L extends SequencedEngineLine>(
+export function sequenceProcessRows<
+  S extends SequencedStoredRow,
+  L extends SequencedEngineLine,
+>(
   stored: readonly S[],
   missing: readonly L[],
   engineLines: readonly SequencedEngineLine[],

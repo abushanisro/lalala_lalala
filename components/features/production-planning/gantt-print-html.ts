@@ -57,7 +57,11 @@ function dateLabel(viewMode: GanttViewMode, today: Date, i: number): string {
   return `${d.toLocaleDateString('en-US', { month: 'short' })} (Month ${i + 1})`;
 }
 
-function timelineCells(columns: number, fontSize: string, active: (i: number) => { cls: string; text: string } | null): SafeHtml[] {
+function timelineCells(
+  columns: number,
+  fontSize: string,
+  active: (i: number) => { cls: string; text: string } | null,
+): SafeHtml[] {
   return Array.from({ length: columns }, (_, i) => {
     const a = active(i);
     return html`<td class="${a?.cls ?? ''}" style="${CELL} ${a ? '' : IDLE} font-size: ${fontSize};">${a?.text ?? ''}</td>`;
@@ -70,7 +74,9 @@ function bomRow(bom: GanttPrintBomItem, index: number, columns: number): SafeHtm
   const pct = required > 0 ? Math.min(100, (consumed / required) * 100) : 0;
   const cls = BOM_STATUS_CLASS.get(bom.status ?? '') ?? 'bom-available';
   const cells = timelineCells(columns, '9px', (i) =>
-    i < Math.ceil((pct / 100) * columns) || i < 2 ? { cls, text: i === 0 ? (bom.partNumber ?? '') : `${consumed}/${required}` } : null,
+    i < Math.ceil((pct / 100) * columns) || i < 2
+      ? { cls, text: i === 0 ? (bom.partNumber ?? '') : `${consumed}/${required}` }
+      : null,
   );
   return html`
     <tr>
@@ -89,10 +95,23 @@ function bomRow(bom: GanttPrintBomItem, index: number, columns: number): SafeHtm
     </tr>`;
 }
 
-function subTaskRows(task: GanttPrintSubTask, index: number, columns: number, showBom: boolean): SafeHtml {
-  const pct = task.actualDuration && task.estimatedDuration ? (task.actualDuration / task.estimatedDuration) * 100 : 0;
+function subTaskRows(
+  task: GanttPrintSubTask,
+  index: number,
+  columns: number,
+  showBom: boolean,
+): SafeHtml {
+  const pct =
+    task.actualDuration && task.estimatedDuration
+      ? (task.actualDuration / task.estimatedDuration) * 100
+      : 0;
   const cells = timelineCells(columns, '10px', (i) =>
-    i < Math.ceil((pct / 100) * columns) || i < 3 ? { cls: 'subtask-cell', text: i === 0 ? task.name : `${task.actualDuration ?? 0}h` } : null,
+    i < Math.ceil((pct / 100) * columns) || i < 3
+      ? {
+          cls: 'subtask-cell',
+          text: i === 0 ? task.name : `${task.actualDuration ?? 0}h`,
+        }
+      : null,
   );
   const boms = task.bomRequirements ?? [];
   return html`
@@ -113,10 +132,21 @@ function subTaskRows(task: GanttPrintSubTask, index: number, columns: number, sh
     ${showBom ? boms.map((b, i) => bomRow(b, i, columns)) : []}`;
 }
 
-function sectionRows(section: GanttPrintInput['sections'][number], index: number, columns: number, showBom: boolean): SafeHtml {
-  const title = section.subTasks.length === 0 ? `${section.name} (No tasks)` : section.name;
-  const bomParts = section.subTasks.reduce((total, t) => total + (t.bomRequirements?.length ?? 0), 0);
-  const cells = timelineCells(columns, '10px', (i) => (i < 3 ? { cls: 'process-cell', text: `Wk ${i + 1}` } : null));
+function sectionRows(
+  section: GanttPrintInput['sections'][number],
+  index: number,
+  columns: number,
+  showBom: boolean,
+): SafeHtml {
+  const title =
+    section.subTasks.length === 0 ? `${section.name} (No tasks)` : section.name;
+  const bomParts = section.subTasks.reduce(
+    (total, t) => total + (t.bomRequirements?.length ?? 0),
+    0,
+  );
+  const cells = timelineCells(columns, '10px', (i) =>
+    i < 3 ? { cls: 'process-cell', text: `Wk ${i + 1}` } : null,
+  );
   return html`
     <tr style="background: #f8fafc;">
       <td style="border: 1px solid #e5e7eb; padding: 8px; font-weight: 600;">
@@ -137,7 +167,8 @@ export function buildGanttPrintHtml(input: GanttPrintInput): string {
   const columns = COLUMN_COUNT[input.viewMode];
   const headers = Array.from(
     { length: columns },
-    (_, i) => html`<th style="border: 1px solid #e5e7eb; padding: 8px; font-size: 11px; text-align: center; background: #f9fafb;">${dateLabel(input.viewMode, input.now, i)}</th>`,
+    (_, i) =>
+      html`<th style="border: 1px solid #e5e7eb; padding: 8px; font-size: 11px; text-align: center; background: #f9fafb;">${dateLabel(input.viewMode, input.now, i)}</th>`,
   );
   const rows = input.hasProcesses
     ? input.sections.map((s, i) => sectionRows(s, i, columns, input.showBom))

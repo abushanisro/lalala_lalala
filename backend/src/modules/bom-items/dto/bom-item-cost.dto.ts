@@ -14,29 +14,29 @@ export class BomItemCostDto {
   @IsUUID()
   userId: string;
 
-  @ApiProperty({ description: 'Raw material cost', example: 125.50 })
+  @ApiProperty({ description: 'Raw material cost', example: 125.5 })
   @IsNumber()
   rawMaterialCost: number;
 
-@ApiProperty({ description: 'Process/manufacturing cost', example: 75.25 })
+  @ApiProperty({ description: 'Process/manufacturing cost', example: 75.25 })
   @IsNumber()
   processCost: number;
 
-  @ApiProperty({ description: 'Tooling and fixture cost', example: 15.50 })
+  @ApiProperty({ description: 'Tooling and fixture cost', example: 15.5 })
   @IsNumber()
   toolingCost: number;
 
-  @ApiProperty({ description: 'Packaging and logistics cost', example: 25.00 })
+  @ApiProperty({ description: 'Packaging and logistics cost', example: 25.0 })
   @IsNumber()
   @IsOptional()
   packagingLogisticsCost?: number;
 
-  @ApiProperty({ description: 'Procured parts cost', example: 50.00 })
+  @ApiProperty({ description: 'Procured parts cost', example: 50.0 })
   @IsNumber()
   @IsOptional()
   procuredPartsCost?: number;
 
-  @ApiProperty({ description: 'Sum of immediate children costs', example: 200.00 })
+  @ApiProperty({ description: 'Sum of immediate children costs', example: 200.0 })
   @IsNumber()
   directChildrenCost: number;
 
@@ -52,7 +52,7 @@ export class BomItemCostDto {
   @IsNumber()
   unitCost: number;
 
-  @ApiProperty({ description: 'Extended cost (unit cost × quantity)', example: 4007.50 })
+  @ApiProperty({ description: 'Extended cost (unit cost × quantity)', example: 4007.5 })
   @IsNumber()
   extendedCost: number;
 
@@ -66,11 +66,15 @@ export class BomItemCostDto {
   @IsOptional()
   profitPercentage?: number;
 
-  @ApiProperty({ description: 'Final selling price', example: 542.00 })
+  @ApiProperty({ description: 'Final selling price', example: 542.0 })
   @IsNumber()
   sellingPrice: number;
 
-  @ApiProperty({ description: 'Detailed cost breakdown', type: 'object', additionalProperties: true })
+  @ApiProperty({
+    description: 'Detailed cost breakdown',
+    type: 'object',
+    additionalProperties: true,
+  })
   @IsObject()
   @IsOptional()
   costBreakdown?: Record<string, any>;
@@ -95,7 +99,7 @@ export class UpdateBomItemCostDto {
   @IsOptional()
   rawMaterialCost?: number;
 
-@ApiProperty({ description: 'Process cost', required: false })
+  @ApiProperty({ description: 'Process cost', required: false })
   @IsNumber()
   @IsOptional()
   processCost?: number;

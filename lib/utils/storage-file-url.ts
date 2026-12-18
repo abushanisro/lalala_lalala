@@ -4,7 +4,11 @@ import { settingWithDevDefault } from '@/lib/utils/required-setting';
 export { isTrustedStorageUrl };
 
 const backendUrl = () =>
-  settingWithDevDefault(process.env.API_URL ?? process.env.NEXT_PUBLIC_API_URL, 'API_URL', 'http://localhost:4000/api/v1');
+  settingWithDevDefault(
+    process.env.API_URL ?? process.env.NEXT_PUBLIC_API_URL,
+    'API_URL',
+    'http://localhost:4000/api/v1',
+  );
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -39,20 +43,22 @@ export async function resolveBomItemFileUrl(
   if (!UUID.test(bomItemId)) {
     return { ok: false, status: 400, error: 'itemId must be a UUID' };
   }
-  const res = await fetch(
-    `${backendUrl()}/bom-items/${bomItemId}/file-url/${fileType}`,
-    {
-      headers: {
-        Authorization: authorization,
-        'Content-Type': 'application/json',
-      },
-      redirect: 'error',
+  const res = await fetch(`${backendUrl()}/bom-items/${bomItemId}/file-url/${fileType}`, {
+    headers: {
+      Authorization: authorization,
+      'Content-Type': 'application/json',
     },
-  );
+    redirect: 'error',
+  });
 
   if (!res.ok) {
     const details = await res.text().catch(() => res.statusText);
-    return { ok: false, status: res.status, error: `Backend returned ${String(res.status)}`, details };
+    return {
+      ok: false,
+      status: res.status,
+      error: `Backend returned ${String(res.status)}`,
+      details,
+    };
   }
 
   const data = (await res.json()) as SignedUrlResponse | null;

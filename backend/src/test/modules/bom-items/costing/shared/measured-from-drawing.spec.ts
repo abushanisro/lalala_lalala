@@ -1,22 +1,37 @@
 import { measuredFromDrawing } from '../../../../../modules/bom-items/costing/shared/core/measured-from-drawing';
 
-describe("a part costed from its drawing names the drawing, not CAD, as where its sizes were read", () => {
+describe('a part costed from its drawing names the drawing, not CAD, as where its sizes were read', () => {
   it('rewords every source line, wherever it sits in the summary', () => {
     const summary = {
-      processLines: [{
-        process: 'Drilling',
-        calculatorRun: { inputs: {
-          Holes: { value: 4, source: 'CAD: holes of this diameter' },
-          Threads: { value: 2, source: 'CAD/drawing: threads of this size' },
-          Setups: { value: 3, source: "CAD and the machine's axes: 3 sides to cut" },
-        } },
-        steps: [
-          { label: 'Stock length', source: 'CAD: the stock envelope the cad-engine measured round the part: its length along the stock' },
-          { label: 'Removed', source: 'Stock volume less the CAD part volume' },
-          { label: 'Depth', source: "The stock around the part over the part's surface area (CAD)" },
-          { label: 'Edges', source: 'CAD: total length of sharp B-Rep edges (seams and tangent edges excluded)' },
-        ],
-      }],
+      processLines: [
+        {
+          process: 'Drilling',
+          calculatorRun: {
+            inputs: {
+              Holes: { value: 4, source: 'CAD: holes of this diameter' },
+              Threads: { value: 2, source: 'CAD/drawing: threads of this size' },
+              Setups: { value: 3, source: "CAD and the machine's axes: 3 sides to cut" },
+            },
+          },
+          steps: [
+            {
+              label: 'Stock length',
+              source:
+                'CAD: the stock envelope the cad-engine measured round the part: its length along the stock',
+            },
+            { label: 'Removed', source: 'Stock volume less the CAD part volume' },
+            {
+              label: 'Depth',
+              source: "The stock around the part over the part's surface area (CAD)",
+            },
+            {
+              label: 'Edges',
+              source:
+                'CAD: total length of sharp B-Rep edges (seams and tangent edges excluded)',
+            },
+          ],
+        },
+      ],
     };
     const said = measuredFromDrawing(summary);
     const text = JSON.stringify(said);
@@ -34,7 +49,18 @@ describe("a part costed from its drawing names the drawing, not CAD, as where it
   });
 
   it('changes no number, no other text, and not the summary it was given', () => {
-    const summary = { total: 12.5, lines: [{ process: 'CAD Review', minutes: 3, note: 'A CADENCE of cuts', none: null, on: true }] };
+    const summary = {
+      total: 12.5,
+      lines: [
+        {
+          process: 'CAD Review',
+          minutes: 3,
+          note: 'A CADENCE of cuts',
+          none: null,
+          on: true,
+        },
+      ],
+    };
     const frozen = JSON.stringify(summary);
     expect(measuredFromDrawing(summary)).toEqual(summary);
     expect(JSON.stringify(summary)).toBe(frozen);

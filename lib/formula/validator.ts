@@ -47,10 +47,7 @@ export function extractFunctions(formula: string): string[] {
   return Array.from(functions);
 }
 
-function validateFields(
-  formula: string,
-  availableFields: string[]
-): ValidationError[] {
+function validateFields(formula: string, availableFields: string[]): ValidationError[] {
   const errors: ValidationError[] = [];
   const usedFields = extractFields(formula);
 
@@ -113,7 +110,9 @@ function validateParentheses(formula: string): ValidationError[] {
     errors.push({
       type: 'syntax',
       message: `${openCount} unclosed parenthesis${openCount > 1 ? 'es' : ''}`,
-      ...(openPositions[openPositions.length - 1] !== undefined ? { position: openPositions[openPositions.length - 1] } : {}),
+      ...(openPositions[openPositions.length - 1] !== undefined
+        ? { position: openPositions[openPositions.length - 1] }
+        : {}),
     });
   }
 
@@ -148,7 +147,9 @@ function validateBraces(formula: string): ValidationError[] {
     errors.push({
       type: 'syntax',
       message: `${openCount} unclosed brace${openCount > 1 ? 's' : ''}`,
-      ...(openPositions[openPositions.length - 1] !== undefined ? { position: openPositions[openPositions.length - 1] } : {}),
+      ...(openPositions[openPositions.length - 1] !== undefined
+        ? { position: openPositions[openPositions.length - 1] }
+        : {}),
     });
   }
 
@@ -193,7 +194,8 @@ function generateWarnings(formula: string): ValidationWarning[] {
   if (formula.length > 500) {
     warnings.push({
       type: 'performance',
-      message: 'Formula is very long. Consider breaking it into multiple fields for better readability.',
+      message:
+        'Formula is very long. Consider breaking it into multiple fields for better readability.',
     });
   }
 
@@ -226,7 +228,7 @@ function getMaxNestingLevel(formula: string): number {
 
 export function validateFormula(
   formula: string,
-  availableFields: string[] = []
+  availableFields: string[] = [],
 ): ValidationResult {
   if (!formula || formula.trim() === '') {
     return {
@@ -259,13 +261,16 @@ export function validateFormula(
   };
 }
 
-
 export function getAutocompleteSuggestions(
   formula: string,
   cursorPosition: number,
-  availableFields: string[]
+  availableFields: string[],
 ): Array<{ type: 'field' | 'function'; value: string; description?: string }> {
-  const suggestions: Array<{ type: 'field' | 'function'; value: string; description?: string }> = [];
+  const suggestions: Array<{
+    type: 'field' | 'function';
+    value: string;
+    description?: string;
+  }> = [];
 
   const beforeCursor = formula.substring(0, cursorPosition);
 
@@ -295,7 +300,9 @@ export function getAutocompleteSuggestions(
           suggestions.push({
             type: 'function',
             value: func,
-            ...(funcDef?.description !== undefined ? { description: funcDef.description } : {}),
+            ...(funcDef?.description !== undefined
+              ? { description: funcDef.description }
+              : {}),
           });
         }
       }
@@ -307,7 +314,9 @@ export function getAutocompleteSuggestions(
         suggestions.push({
           type: 'function',
           value: func,
-          ...(funcDef?.description !== undefined ? { description: funcDef.description } : {}),
+          ...(funcDef?.description !== undefined
+            ? { description: funcDef.description }
+            : {}),
         });
       }
 

@@ -12,11 +12,28 @@ import { WorkflowNavigation } from '@/components/features/workflow/WorkflowNavig
 import { PageHeader } from '@/components/layout/PageHeader';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { Plus, Factory, Calendar, TrendingUp, Clock, Package, ArrowLeft } from '@/components/ui/icons';
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from '@/components/ui/card';
+import {
+  Plus,
+  Factory,
+  Calendar,
+  TrendingUp,
+  Clock,
+  Package,
+  ArrowLeft,
+} from '@/components/ui/icons';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useBOMs } from '@/lib/api/hooks/useBOM';
-import { useProductionLots, useProductionDashboard } from '@/lib/api/hooks/useProductionPlanning';
+import {
+  useProductionLots,
+  useProductionDashboard,
+} from '@/lib/api/hooks/useProductionPlanning';
 import { useProject } from '@/lib/api/hooks/useProjects';
 
 interface ProductionLot {
@@ -40,8 +57,8 @@ export default function ProjectProductionPlanningPage() {
   const { data: project } = useProject(projectId);
 
   const { data: bomsData } = useBOMs();
-  const projectBOMs = bomsData?.boms?.filter(bom => bom.projectId === projectId) || [];
-  const projectBOMIds = projectBOMs.map(bom => bom.id);
+  const projectBOMs = bomsData?.boms?.filter((bom) => bom.projectId === projectId) || [];
+  const projectBOMIds = projectBOMs.map((bom) => bom.id);
 
   const { data: allLots = [], isLoading } = useProductionLots({
     ...(statusFilter !== 'all' ? { status: statusFilter } : {}),
@@ -54,7 +71,8 @@ export default function ProjectProductionPlanningPage() {
 
   const statusCounts = {
     planned: lots.filter((lot: ProductionLot) => lot.status === 'planned').length,
-    in_production: lots.filter((lot: ProductionLot) => lot.status === 'in_production').length,
+    in_production: lots.filter((lot: ProductionLot) => lot.status === 'in_production')
+      .length,
     completed: lots.filter((lot: ProductionLot) => lot.status === 'completed').length,
     on_hold: lots.filter((lot: ProductionLot) => lot.status === 'on_hold').length,
   };
@@ -63,7 +81,13 @@ export default function ProjectProductionPlanningPage() {
     <div className="animate-fade-in">
       <div className="space-y-6">
         <div className="flex items-start gap-3">
-          <Button variant="outline" size="icon" className="mt-0.5 h-8 w-8 shrink-0" aria-label="Back to project" asChild>
+          <Button
+            variant="outline"
+            size="icon"
+            className="mt-0.5 h-8 w-8 shrink-0"
+            aria-label="Back to project"
+            asChild
+          >
             <Link href={`/projects/${projectId}`}>
               <ArrowLeft className="h-4 w-4" />
             </Link>
@@ -73,7 +97,10 @@ export default function ProjectProductionPlanningPage() {
               title={`Production Planning - ${project?.name || 'Project'}`}
               description={`Manage production lots for ${project?.name || 'this project'}`}
             >
-              <Button onClick={() => setCreateDialogOpen(true)} className="flex items-center gap-2">
+              <Button
+                onClick={() => setCreateDialogOpen(true)}
+                className="flex items-center gap-2"
+              >
                 <Plus className="h-4 w-4" />
                 Create Production Lot
               </Button>
@@ -87,7 +114,9 @@ export default function ProjectProductionPlanningPage() {
           <Card className="border-l-4 border-l-primary">
             <CardHeader>
               <CardTitle className="text-lg">Project Information</CardTitle>
-              <CardDescription>Production planning context for this project</CardDescription>
+              <CardDescription>
+                Production planning context for this project
+              </CardDescription>
             </CardHeader>
             <CardContent>
               <div className="grid grid-cols-1 md:grid-cols-4 gap-6">
@@ -106,8 +135,9 @@ export default function ProjectProductionPlanningPage() {
                 <div>
                   <p className="text-sm text-muted-foreground mb-1">Location</p>
                   <p className="text-sm font-semibold">
-                    {project.city && project.state ? `${project.city}, ${project.state}` :
-                      project.country || 'Not specified'}
+                    {project.city && project.state
+                      ? `${project.city}, ${project.state}`
+                      : project.country || 'Not specified'}
                   </p>
                 </div>
               </div>
@@ -137,7 +167,10 @@ export default function ProjectProductionPlanningPage() {
             <CardContent>
               <div className="text-2xl font-bold">{statusCounts.in_production}</div>
               <p className="text-xs text-muted-foreground">
-                {lots.length > 0 ? Math.round((statusCounts.in_production / lots.length) * 100) : 0}% of project lots
+                {lots.length > 0
+                  ? Math.round((statusCounts.in_production / lots.length) * 100)
+                  : 0}
+                % of project lots
               </p>
             </CardContent>
           </Card>
@@ -150,7 +183,10 @@ export default function ProjectProductionPlanningPage() {
             <CardContent>
               <div className="text-2xl font-bold">{statusCounts.completed}</div>
               <p className="text-xs text-muted-foreground">
-                {lots.length > 0 ? Math.round((statusCounts.completed / lots.length) * 100) : 0}% completion rate
+                {lots.length > 0
+                  ? Math.round((statusCounts.completed / lots.length) * 100)
+                  : 0}
+                % completion rate
               </p>
             </CardContent>
           </Card>
@@ -162,11 +198,15 @@ export default function ProjectProductionPlanningPage() {
             </CardHeader>
             <CardContent>
               <div className="text-2xl font-bold">
-                ${lots.reduce((sum: number, lot: ProductionLot) => sum + lot.totalEstimatedCost, 0).toLocaleString()}
+                $
+                {lots
+                  .reduce(
+                    (sum: number, lot: ProductionLot) => sum + lot.totalEstimatedCost,
+                    0,
+                  )
+                  .toLocaleString()}
               </div>
-              <p className="text-xs text-muted-foreground">
-                Estimated production value
-              </p>
+              <p className="text-xs text-muted-foreground">Estimated production value</p>
             </CardContent>
           </Card>
         </div>
@@ -193,10 +233,26 @@ export default function ProjectProductionPlanningPage() {
                     <div className="flex gap-2">
                       {[
                         { value: 'all', label: 'All', count: lots.length },
-                        { value: 'planned', label: 'Planned', count: statusCounts.planned },
-                        { value: 'in_production', label: 'In Production', count: statusCounts.in_production },
-                        { value: 'completed', label: 'Completed', count: statusCounts.completed },
-                        { value: 'on_hold', label: 'On Hold', count: statusCounts.on_hold },
+                        {
+                          value: 'planned',
+                          label: 'Planned',
+                          count: statusCounts.planned,
+                        },
+                        {
+                          value: 'in_production',
+                          label: 'In Production',
+                          count: statusCounts.in_production,
+                        },
+                        {
+                          value: 'completed',
+                          label: 'Completed',
+                          count: statusCounts.completed,
+                        },
+                        {
+                          value: 'on_hold',
+                          label: 'On Hold',
+                          count: statusCounts.on_hold,
+                        },
                       ].map((status) => (
                         <Badge
                           key={status.value}
@@ -222,7 +278,9 @@ export default function ProjectProductionPlanningPage() {
                       ].map((priority) => (
                         <Badge
                           key={priority.value}
-                          variant={priorityFilter === priority.value ? 'default' : 'outline'}
+                          variant={
+                            priorityFilter === priority.value ? 'default' : 'outline'
+                          }
                           className="cursor-pointer hover:bg-primary/80"
                           onClick={() => setPriorityFilter(priority.value)}
                         >
@@ -246,9 +304,12 @@ export default function ProjectProductionPlanningPage() {
                 {projectBOMs.length === 0 ? (
                   <div className="text-center py-12">
                     <Package className="h-16 w-16 mx-auto text-muted-foreground mb-4 opacity-50" />
-                    <h3 className="text-lg font-semibold text-muted-foreground mb-2">No BOMs Available</h3>
+                    <h3 className="text-lg font-semibold text-muted-foreground mb-2">
+                      No BOMs Available
+                    </h3>
                     <p className="text-sm text-muted-foreground mb-4">
-                      This project doesn't have any BOMs yet. Create a BOM first to start production planning.
+                      This project doesn't have any BOMs yet. Create a BOM first to start
+                      production planning.
                     </p>
                     <Link href={`/bom?projectId=${projectId}`}>
                       <Button>Manage BOMs</Button>
@@ -271,23 +332,32 @@ export default function ProjectProductionPlanningPage() {
               </CardHeader>
               <CardContent>
                 {lots.length > 0 ? (
-                  <ProductionDashboard dashboardData={{
-                    summary: {
-                      totalLots: lots.length,
-                      activeLots: statusCounts.in_production,
-                      completedLots: statusCounts.completed,
-                      plannedLots: statusCounts.planned,
-                      overallProduction: lots.reduce((sum: number, lot: ProductionLot) => sum + lot.productionQuantity, 0),
-                      averageEfficiency: 85,
-                    },
-                    lots: lots.slice(0, 5)
-                  }} />
+                  <ProductionDashboard
+                    dashboardData={{
+                      summary: {
+                        totalLots: lots.length,
+                        activeLots: statusCounts.in_production,
+                        completedLots: statusCounts.completed,
+                        plannedLots: statusCounts.planned,
+                        overallProduction: lots.reduce(
+                          (sum: number, lot: ProductionLot) =>
+                            sum + lot.productionQuantity,
+                          0,
+                        ),
+                        averageEfficiency: 85,
+                      },
+                      lots: lots.slice(0, 5),
+                    }}
+                  />
                 ) : (
                   <div className="text-center py-12">
                     <TrendingUp className="h-16 w-16 mx-auto text-muted-foreground mb-4 opacity-50" />
-                    <h3 className="text-lg font-semibold text-muted-foreground mb-2">No Production Data</h3>
+                    <h3 className="text-lg font-semibold text-muted-foreground mb-2">
+                      No Production Data
+                    </h3>
                     <p className="text-sm text-muted-foreground">
-                      Create some production lots to see analytics and performance metrics.
+                      Create some production lots to see analytics and performance
+                      metrics.
                     </p>
                   </div>
                 )}
@@ -300,7 +370,8 @@ export default function ProjectProductionPlanningPage() {
               <CardHeader>
                 <CardTitle className="text-lg">Production Schedule</CardTitle>
                 <CardDescription>
-                  Timeline view of production activities for {project?.name || 'this project'}
+                  Timeline view of production activities for{' '}
+                  {project?.name || 'this project'}
                 </CardDescription>
               </CardHeader>
               <CardContent>
@@ -308,7 +379,9 @@ export default function ProjectProductionPlanningPage() {
                   <div className="text-center space-y-2">
                     <Calendar className="h-16 w-16 mx-auto opacity-50" />
                     <p>Project Production Timeline</p>
-                    <p className="text-sm">Coming Soon - Gantt Chart and Project Schedule View</p>
+                    <p className="text-sm">
+                      Coming Soon - Gantt Chart and Project Schedule View
+                    </p>
                   </div>
                 </div>
               </CardContent>
@@ -322,10 +395,7 @@ export default function ProjectProductionPlanningPage() {
           projectId={projectId}
         />
 
-        <WorkflowNavigation
-          currentModuleId="production-planning"
-          projectId={projectId}
-        />
+        <WorkflowNavigation currentModuleId="production-planning" projectId={projectId} />
       </div>
     </div>
   );

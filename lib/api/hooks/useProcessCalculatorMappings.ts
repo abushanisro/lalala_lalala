@@ -7,7 +7,11 @@ export interface ProcessTaxonomyHint {
   defaultToolShopName: string | null;
   roadmapStatus: string;
   aliases: string[];
-  operations: { operationCategory: string | null; featureType: string | null; raw: string }[];
+  operations: {
+    operationCategory: string | null;
+    featureType: string | null;
+    raw: string;
+  }[];
 }
 
 export interface ProcessCalculatorMapping {
@@ -52,15 +56,25 @@ export interface CreateProcessCalculatorMappingDto {
 export interface UpdateProcessCalculatorMappingDto extends Partial<CreateProcessCalculatorMappingDto> {}
 
 const QUERY_KEYS = {
-  mappings: (params?: QueryProcessCalculatorMappingsParams) => ['process-calculator-mappings', params],
+  mappings: (params?: QueryProcessCalculatorMappingsParams) => [
+    'process-calculator-mappings',
+    params,
+  ],
   mapping: (id: string) => ['process-calculator-mapping', id],
 };
 
 const processCalculatorMappingsApi = {
   getAll: async (params?: QueryProcessCalculatorMappingsParams) => {
-    type Page = { mappings: ProcessCalculatorMapping[]; count: number; page: number; limit: number };
+    type Page = {
+      mappings: ProcessCalculatorMapping[];
+      count: number;
+      page: number;
+      limit: number;
+    };
     const fetchPage = (p?: QueryProcessCalculatorMappingsParams) =>
-      apiClient.get<Page>('/processes/calculator-mappings', { ...(p !== undefined ? { params: p } : {}) });
+      apiClient.get<Page>('/processes/calculator-mappings', {
+        ...(p !== undefined ? { params: p } : {}),
+      });
     const first = await fetchPage(params);
     if (params?.page !== undefined || !first?.mappings) return first;
     const mappings = [...first.mappings];
@@ -73,11 +87,17 @@ const processCalculatorMappingsApi = {
   },
 
   create: async (data: CreateProcessCalculatorMappingDto) => {
-    return apiClient.post<ProcessCalculatorMapping>('/processes/calculator-mappings', data);
+    return apiClient.post<ProcessCalculatorMapping>(
+      '/processes/calculator-mappings',
+      data,
+    );
   },
 
   update: async (id: string, data: UpdateProcessCalculatorMappingDto) => {
-    return apiClient.put<ProcessCalculatorMapping>(`/processes/calculator-mappings/${id}`, data);
+    return apiClient.put<ProcessCalculatorMapping>(
+      `/processes/calculator-mappings/${id}`,
+      data,
+    );
   },
 
   delete: async (id: string) => {
@@ -95,13 +115,15 @@ const processCalculatorMappingsApi = {
   },
 
   clearAll: async () => {
-    return apiClient.delete<{ deleted: number }>('/processes/calculator-mappings?confirm=delete-all');
+    return apiClient.delete<{ deleted: number }>(
+      '/processes/calculator-mappings?confirm=delete-all',
+    );
   },
 };
 
 export function useProcessCalculatorMappings(
   params?: QueryProcessCalculatorMappingsParams | string,
-  options?: { enabled?: boolean }
+  options?: { enabled?: boolean },
 ) {
   const queryParams = typeof params === 'string' ? { operation: params } : params;
 
@@ -119,7 +141,8 @@ export function useCreateProcessCalculatorMapping() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: (data: CreateProcessCalculatorMappingDto) => processCalculatorMappingsApi.create(data),
+    mutationFn: (data: CreateProcessCalculatorMappingDto) =>
+      processCalculatorMappingsApi.create(data),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['process-calculator-mappings'] });
     },

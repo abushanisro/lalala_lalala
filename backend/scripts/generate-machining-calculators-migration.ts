@@ -1,6 +1,9 @@
 import { writeFileSync } from 'fs';
 import { join } from 'path';
-import { buildMachiningCalculatorMigrationSql, buildMachiningCalculatorsMigrationSql } from '../src/modules/bom-items/costing/machining/calculators/machining-calculators-migration';
+import {
+  buildMachiningCalculatorMigrationSql,
+  buildMachiningCalculatorsMigrationSql,
+} from '../src/modules/bom-items/costing/machining/calculators/machining-calculators-migration';
 
 const OUT = join(__dirname, '../migrations/804_machining_calculators.sql');
 writeFileSync(OUT, buildMachiningCalculatorsMigrationSql());
@@ -45,6 +48,9 @@ const LATER: Record<number, string> = {
   1270: '1270_machining_inspection_by_dimensions.sql',
 };
 for (const [n, file] of Object.entries(LATER)) {
-  writeFileSync(join(__dirname, '../migrations', file), buildMachiningCalculatorMigrationSql(Number(n)));
+  writeFileSync(
+    join(__dirname, '../migrations', file),
+    buildMachiningCalculatorMigrationSql(Number(n)),
+  );
   console.log(`wrote ${file}`);
 }

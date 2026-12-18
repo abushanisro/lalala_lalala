@@ -13,13 +13,20 @@ export type AuthzPolicy =
 
 export const AUTHZ_POLICY_KEY = 'authzPolicy';
 
-export const Authenticated = () => SetMetadata(AUTHZ_POLICY_KEY, { kind: 'authenticated' } satisfies AuthzPolicy);
-export const OrgRole = (role: RequiredOrgRole) => SetMetadata(AUTHZ_POLICY_KEY, { kind: 'org', role } satisfies AuthzPolicy);
-export const PlatformAdmin = () => SetMetadata(AUTHZ_POLICY_KEY, { kind: 'platform_admin' } satisfies AuthzPolicy);
+export const Authenticated = () =>
+  SetMetadata(AUTHZ_POLICY_KEY, { kind: 'authenticated' } satisfies AuthzPolicy);
+export const OrgRole = (role: RequiredOrgRole) =>
+  SetMetadata(AUTHZ_POLICY_KEY, { kind: 'org', role } satisfies AuthzPolicy);
+export const PlatformAdmin = () =>
+  SetMetadata(AUTHZ_POLICY_KEY, { kind: 'platform_admin' } satisfies AuthzPolicy);
 
 type DecoratedTarget = Parameters<Reflector['get']>[1];
 
-export function resolveAuthzPolicy(reflector: Reflector, handler: DecoratedTarget, controller: DecoratedTarget): AuthzPolicy | null {
+export function resolveAuthzPolicy(
+  reflector: Reflector,
+  handler: DecoratedTarget,
+  controller: DecoratedTarget,
+): AuthzPolicy | null {
   for (const target of [handler, controller]) {
     if (reflector.get<boolean>(IS_PUBLIC_KEY, target)) return { kind: 'public' };
     const policy = reflector.get<AuthzPolicy | undefined>(AUTHZ_POLICY_KEY, target);

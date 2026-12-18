@@ -25,7 +25,9 @@ describe('freshWorldBoundsOf', () => {
     expect(stale.getCenter(new THREE.Vector3())).toEqual(new THREE.Vector3(0, 0, 0));
 
     const fresh = freshWorldBoundsOf(scene, (obj) => !!obj.userData.isPrimaryModel);
-    expect(fresh.getCenter(new THREE.Vector3())).toEqual(new THREE.Vector3(1000, 2000, 3000));
+    expect(fresh.getCenter(new THREE.Vector3())).toEqual(
+      new THREE.Vector3(1000, 2000, 3000),
+    );
   });
 
   it('measures only tagged objects, never an untagged sibling of any size', () => {

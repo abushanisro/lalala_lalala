@@ -2,18 +2,29 @@ import { NextResponse } from 'next/server';
 
 import { MAX_REQUEST_BODY_BYTES } from '@/lib/server/body-limits';
 
-export type BodyResult<T> = { ok: true; value: T } | { ok: false; response: NextResponse };
+export type BodyResult<T> =
+  { ok: true; value: T } | { ok: false; response: NextResponse };
 
 const tooLarge = (maxBytes: number): BodyResult<never> => ({
   ok: false,
-  response: NextResponse.json({ error: 'Request body too large', maxBytes }, { status: 413 }),
+  response: NextResponse.json(
+    { error: 'Request body too large', maxBytes },
+    { status: 413 },
+  ),
 });
-const invalid = (error: string): BodyResult<never> => ({ ok: false, response: NextResponse.json({ error }, { status: 400 }) });
+const invalid = (error: string): BodyResult<never> => ({
+  ok: false,
+  response: NextResponse.json({ error }, { status: 400 }),
+});
 
-export async function readBodyBytes(req: Request, maxBytes: number): Promise<BodyResult<Uint8Array<ArrayBuffer>>> {
+export async function readBodyBytes(
+  req: Request,
+  maxBytes: number,
+): Promise<BodyResult<Uint8Array<ArrayBuffer>>> {
   const limit = Math.min(maxBytes, MAX_REQUEST_BODY_BYTES);
   const declared = req.headers.get('content-length');
-  if (declared !== null && (!/^\d+$/.test(declared) || Number(declared) > limit)) return tooLarge(limit);
+  if (declared !== null && (!/^\d+$/.test(declared) || Number(declared) > limit))
+    return tooLarge(limit);
   if (!req.body) return { ok: true, value: new Uint8Array(new ArrayBuffer(0)) };
 
   const reader = req.body.getReader();
@@ -38,7 +49,10 @@ export async function readBodyBytes(req: Request, maxBytes: number): Promise<Bod
   return { ok: true, value: body };
 }
 
-export async function readJsonBody<T = unknown>(req: Request, maxBytes: number): Promise<BodyResult<T>> {
+export async function readJsonBody<T = unknown>(
+  req: Request,
+  maxBytes: number,
+): Promise<BodyResult<T>> {
   const bytes = await readBodyBytes(req, maxBytes);
   if (!bytes.ok) return bytes;
   try {
@@ -48,7 +62,10 @@ export async function readJsonBody<T = unknown>(req: Request, maxBytes: number):
   }
 }
 
-export async function readFormDataBody(req: Request, maxBytes: number): Promise<BodyResult<FormData>> {
+export async function readFormDataBody(
+  req: Request,
+  maxBytes: number,
+): Promise<BodyResult<FormData>> {
   const bytes = await readBodyBytes(req, maxBytes);
   if (!bytes.ok) return bytes;
   try {

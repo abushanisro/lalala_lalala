@@ -1,4 +1,8 @@
-interface User { id: string; email: string; [key: string]: any; }
+interface User {
+  id: string;
+  email: string;
+  [key: string]: any;
+}
 import {
   Controller,
   Get,
@@ -18,7 +22,10 @@ import {
 import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth } from '@nestjs/swagger';
 import { RequestAuthGuard } from '@/common/guards/request-auth.guard';
 import { CurrentUser } from '@/common/decorators/current-user.decorator';
-import { createResponse, ApiResponse as CustomApiResponse } from '@/common/dto/api-response.dto';
+import {
+  createResponse,
+  ApiResponse as CustomApiResponse,
+} from '@/common/dto/api-response.dto';
 import { ProjectReportsService } from './project-reports.service';
 import {
   CreateBalloonDiagramDto,
@@ -62,7 +69,10 @@ export class ProjectReportsController {
       );
       return createResponse(result);
     } catch (error) {
-      this.logger.error(`Failed to create balloon diagram: ${error.message}`, error.stack);
+      this.logger.error(
+        `Failed to create balloon diagram: ${error.message}`,
+        error.stack,
+      );
       throw error;
     }
   }
@@ -83,7 +93,10 @@ export class ProjectReportsController {
       );
       return createResponse(result);
     } catch (error) {
-      this.logger.error(`Failed to fetch balloon diagrams: ${error.message}`, error.stack);
+      this.logger.error(
+        `Failed to fetch balloon diagrams: ${error.message}`,
+        error.stack,
+      );
       throw error;
     }
   }
@@ -154,18 +167,23 @@ export class ProjectReportsController {
       const result = await this.projectReportsService.generateInspectionReport(
         projectId,
         this.getUserId(user),
-        { partName, drawingNumber }
+        { partName, drawingNumber },
       );
       return createResponse(result);
     } catch (error) {
-      this.logger.error(`Failed to generate inspection report: ${error.message}`, error.stack);
+      this.logger.error(
+        `Failed to generate inspection report: ${error.message}`,
+        error.stack,
+      );
       throw error;
     }
   }
 
   @OrgRole('viewer')
   @Get('project-reports/projects/:projectId/full-report')
-  @ApiOperation({ summary: 'Generate complete project report with balloon diagram and inspection' })
+  @ApiOperation({
+    summary: 'Generate complete project report with balloon diagram and inspection',
+  })
   @ApiResponse({ status: 200, description: 'Complete report generated successfully' })
   async generateCompleteReport(
     @Param('projectId', ParseUUIDPipe) projectId: string,
@@ -179,7 +197,10 @@ export class ProjectReportsController {
       );
       return createResponse(result);
     } catch (error) {
-      this.logger.error(`Failed to generate complete report: ${error.message}`, error.stack);
+      this.logger.error(
+        `Failed to generate complete report: ${error.message}`,
+        error.stack,
+      );
       throw error;
     }
   }

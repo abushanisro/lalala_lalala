@@ -67,12 +67,17 @@ export const productionEntriesApi = {
     return apiClient.get(`/production-lots/${lotId}/production-entries`);
   },
 
-  createEntry: async (data: CreateProductionEntryRequest & { lot_id: string }): Promise<ProductionEntry> => {
+  createEntry: async (
+    data: CreateProductionEntryRequest & { lot_id: string },
+  ): Promise<ProductionEntry> => {
     const { lot_id, ...entryData } = data;
     return apiClient.post(`/production-lots/${lot_id}/production-entries`, entryData);
   },
 
-  updateEntry: async (entryId: string, data: UpdateProductionEntryRequest): Promise<ProductionEntry> => {
+  updateEntry: async (
+    entryId: string,
+    data: UpdateProductionEntryRequest,
+  ): Promise<ProductionEntry> => {
     return apiClient.put(`/production-entries/${entryId}`, data);
   },
 
@@ -80,22 +85,26 @@ export const productionEntriesApi = {
     return apiClient.delete(`/production-entries/${entryId}`);
   },
 
-  getWeeklySummary: async (lotId: string): Promise<{
-    week: string;
-    totalPlanned: number;
-    totalActual: number;
-    totalRejected: number;
-    totalRework: number;
-    efficiency: number;
-    dailyBreakdown: Array<{
-      date: string;
-      planned: number;
-      actual: number;
-      rejected: number;
-      rework: number;
+  getWeeklySummary: async (
+    lotId: string,
+  ): Promise<
+    {
+      week: string;
+      totalPlanned: number;
+      totalActual: number;
+      totalRejected: number;
+      totalRework: number;
       efficiency: number;
-    }>;
-  }[]> => {
+      dailyBreakdown: Array<{
+        date: string;
+        planned: number;
+        actual: number;
+        rejected: number;
+        rework: number;
+        efficiency: number;
+      }>;
+    }[]
+  > => {
     return apiClient.get(`/production-entries/weekly-summary/${lotId}`);
-  }
+  },
 };

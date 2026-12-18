@@ -6,7 +6,24 @@ import React from 'react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
-import { ArrowRight, ArrowLeft, Clock, CheckCircle, Circle, Lock, Package, Cog, DollarSign, Search, UserCheck, FileText, Calendar, Shield, Truck, Sparkles } from '@/components/ui/icons';
+import {
+  ArrowRight,
+  ArrowLeft,
+  Clock,
+  CheckCircle,
+  Circle,
+  Lock,
+  Package,
+  Cog,
+  DollarSign,
+  Search,
+  UserCheck,
+  FileText,
+  Calendar,
+  Shield,
+  Truck,
+  Sparkles,
+} from '@/components/ui/icons';
 import { Progress } from '@/components/ui/progress';
 import {
   getNextModule,
@@ -44,14 +61,15 @@ export const WorkflowNavigation: React.FC<WorkflowNavigationProps> = ({
   showFullWorkflow = false,
 }) => {
   const router = useRouter();
-  
+
   const modules = offeredWorkflow();
   const nextModule = getNextModule(currentModuleId, modules);
   const previousModule = getPreviousModule(currentModuleId, modules);
   const progress = getModuleProgress(currentModuleId, modules);
-  const currentModule = modules.find(m => m.id === currentModuleId);
-  
-  const isWorkflowComplete = !nextModule && progress >= 100 && isLastWorkflowModule(currentModuleId);
+  const currentModule = modules.find((m) => m.id === currentModuleId);
+
+  const isWorkflowComplete =
+    !nextModule && progress >= 100 && isLastWorkflowModule(currentModuleId);
 
   const handleModuleNavigation = (module: WorkflowModule) => {
     const route = module.route.replace('[id]', projectId);
@@ -60,20 +78,29 @@ export const WorkflowNavigation: React.FC<WorkflowNavigationProps> = ({
 
   const getStatusColor = (status: WorkflowModule['status']) => {
     switch (status) {
-      case 'completed': return 'text-green-600 bg-green-100 border-green-200';
-      case 'current': return 'text-primary bg-primary/10 border-primary/40';
-      case 'pending': return 'text-orange-600 bg-orange-100 border-orange-200';
-      case 'locked': return 'text-muted-foreground bg-muted border-border';
-      default: return 'text-muted-foreground bg-muted border-border';
+      case 'completed':
+        return 'text-green-600 bg-green-100 border-green-200';
+      case 'current':
+        return 'text-primary bg-primary/10 border-primary/40';
+      case 'pending':
+        return 'text-orange-600 bg-orange-100 border-orange-200';
+      case 'locked':
+        return 'text-muted-foreground bg-muted border-border';
+      default:
+        return 'text-muted-foreground bg-muted border-border';
     }
   };
 
   const getStatusIcon = (status: WorkflowModule['status']) => {
     switch (status) {
-      case 'completed': return CheckCircle;
-      case 'current': return Circle;
-      case 'locked': return Lock;
-      default: return Circle;
+      case 'completed':
+        return CheckCircle;
+      case 'current':
+        return Circle;
+      case 'locked':
+        return Lock;
+      default:
+        return Circle;
     }
   };
 
@@ -83,7 +110,9 @@ export const WorkflowNavigation: React.FC<WorkflowNavigationProps> = ({
         <CardContent className="p-6">
           <div className="flex items-center justify-between mb-4">
             <div>
-              <h3 className="text-lg font-semibold text-foreground">Manufacturing Workflow</h3>
+              <h3 className="text-lg font-semibold text-foreground">
+                Manufacturing Workflow
+              </h3>
               <p className="text-sm text-muted-foreground">Complete end-to-end process</p>
             </div>
             <div className="text-right">
@@ -91,20 +120,22 @@ export const WorkflowNavigation: React.FC<WorkflowNavigationProps> = ({
               <p className="text-lg font-bold text-primary">{progress.toFixed(0)}%</p>
             </div>
           </div>
-          
+
           <Progress value={progress} className="mb-6" />
-          
+
           <div className="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-5 gap-4">
             {modules.map((module) => {
               const IconComponent = getIcon(module.icon);
               const StatusIcon = getStatusIcon(module.status);
               const isCurrent = module.id === currentModuleId;
-              
+
               return (
-                <div 
+                <div
                   key={module.id}
                   className={`p-4 border rounded-lg transition-all cursor-pointer hover:shadow-md ${
-                    isCurrent ? 'border-primary bg-primary/5' : getStatusColor(module.status)
+                    isCurrent
+                      ? 'border-primary bg-primary/5'
+                      : getStatusColor(module.status)
                   }`}
                   onClick={() => handleModuleNavigation(module)}
                 >
@@ -153,9 +184,12 @@ export const WorkflowNavigation: React.FC<WorkflowNavigationProps> = ({
             <div className="flex-1 mx-6">
               <div className="text-center space-y-4">
                 <div>
-                  <h3 className="mb-2 flex items-center justify-center gap-2 text-xl font-bold text-foreground"><Sparkles className="h-5 w-5" /> Workflow Complete!</h3>
+                  <h3 className="mb-2 flex items-center justify-center gap-2 text-xl font-bold text-foreground">
+                    <Sparkles className="h-5 w-5" /> Workflow Complete!
+                  </h3>
                   <p className="text-muted-foreground">
-                    Congratulations! You have successfully completed the entire manufacturing workflow from BOM to delivery.
+                    Congratulations! You have successfully completed the entire
+                    manufacturing workflow from BOM to delivery.
                   </p>
                 </div>
                 <div className="flex justify-center gap-3">
@@ -163,7 +197,7 @@ export const WorkflowNavigation: React.FC<WorkflowNavigationProps> = ({
                     <FileText className="h-4 w-4" />
                     Export Report
                   </Button>
-                  <Button 
+                  <Button
                     onClick={() => router.push('/projects')}
                     className="flex items-center gap-2"
                   >
@@ -201,11 +235,13 @@ export const WorkflowNavigation: React.FC<WorkflowNavigationProps> = ({
                 {previousModule.name}
               </Button>
             )}
-            
+
             {currentModule && (
               <div className="flex items-center gap-3">
                 <Badge variant="default" className="flex items-center gap-1">
-                  {React.createElement(getIcon(currentModule.icon), { className: "w-3 h-3" })}
+                  {React.createElement(getIcon(currentModule.icon), {
+                    className: 'w-3 h-3',
+                  })}
                   Current: {currentModule.name}
                 </Badge>
                 <div className="hidden md:block">
@@ -225,7 +261,7 @@ export const WorkflowNavigation: React.FC<WorkflowNavigationProps> = ({
                 <p className="text-sm font-medium">{nextModule.name}</p>
               </div>
             )}
-            
+
             {nextModule ? (
               <Button
                 onClick={() => handleModuleNavigation(nextModule)}

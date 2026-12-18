@@ -1,6 +1,12 @@
 import { ApiProperty, ApiPropertyOptional, PartialType } from '@nestjs/swagger';
 import {
-  IsString, IsOptional, IsNumber, IsArray, IsIn, Min, ValidateNested,
+  IsString,
+  IsOptional,
+  IsNumber,
+  IsArray,
+  IsIn,
+  Min,
+  ValidateNested,
 } from 'class-validator';
 import { Type } from 'class-transformer';
 
@@ -14,7 +20,9 @@ export class CreateVaveProjectDto {
   @IsString()
   productFamily?: string;
 
-  @ApiPropertyOptional({ example: 'Q3 2026 cost-reduction initiative targeting 15% savings' })
+  @ApiPropertyOptional({
+    example: 'Q3 2026 cost-reduction initiative targeting 15% savings',
+  })
   @IsOptional()
   @IsString()
   description?: string;
@@ -110,12 +118,17 @@ export class CreateVaveIdeaDto {
   @IsString()
   title: string;
 
-  @ApiPropertyOptional({ example: 'Replace the current steel bracket with die-cast aluminium...' })
+  @ApiPropertyOptional({
+    example: 'Replace the current steel bracket with die-cast aluminium...',
+  })
   @IsOptional()
   @IsString()
   description?: string;
 
-  @ApiPropertyOptional({ example: 'SCAMPER', enum: ['SCAMPER', 'TRIZ', 'FAST', 'Manual'] })
+  @ApiPropertyOptional({
+    example: 'SCAMPER',
+    enum: ['SCAMPER', 'TRIZ', 'FAST', 'Manual'],
+  })
   @IsOptional()
   @IsString()
   @IsIn(['SCAMPER', 'TRIZ', 'FAST', 'Manual'])
@@ -161,13 +174,19 @@ export class CreateVaveIdeaDto {
   @IsIn(['High', 'Medium', 'Low'])
   risk?: string;
 
-  @ApiPropertyOptional({ example: 'QuickWin', enum: ['QuickWin', 'Strategic', 'FillIn', 'Avoid'] })
+  @ApiPropertyOptional({
+    example: 'QuickWin',
+    enum: ['QuickWin', 'Strategic', 'FillIn', 'Avoid'],
+  })
   @IsOptional()
   @IsString()
   @IsIn(['QuickWin', 'Strategic', 'FillIn', 'Avoid'])
   quadrant?: string;
 
-  @ApiPropertyOptional({ example: 'draft', enum: ['draft', 'approved', 'in-progress', 'done'] })
+  @ApiPropertyOptional({
+    example: 'draft',
+    enum: ['draft', 'approved', 'in-progress', 'done'],
+  })
   @IsOptional()
   @IsString()
   @IsIn(['draft', 'approved', 'in-progress', 'done'])

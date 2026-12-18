@@ -1,4 +1,8 @@
-interface User { id: string; email: string; [key: string]: any; }
+interface User {
+  id: string;
+  email: string;
+  [key: string]: any;
+}
 import { Throttle } from '@nestjs/throttler';
 import {
   Controller,
@@ -32,7 +36,10 @@ import { OrgRole } from '../../common/authz/authz-policy';
 @OrgRole('member')
 @Controller({ path: 'labour-rates', version: '1' })
 export class LHRController {
-  constructor(private readonly LHRService: LHRService, private readonly audit: AuditService) { }
+  constructor(
+    private readonly LHRService: LHRService,
+    private readonly audit: AuditService,
+  ) {}
 
   @OrgRole('admin')
   @Post()
@@ -67,19 +74,29 @@ export class LHRController {
     return this.LHRService.count(token);
   }
 
-
   @OrgRole('viewer')
   @Get('benchmark')
-  @ApiOperation({ summary: 'Get global benchmark LHR rates (no auth required beyond JWT)' })
-  @ApiResponse({ status: 200, description: 'Benchmark LHR rates from lhr_benchmark_rates table' })
+  @ApiOperation({
+    summary: 'Get global benchmark LHR rates (no auth required beyond JWT)',
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'Benchmark LHR rates from lhr_benchmark_rates table',
+  })
   async getBenchmarkRates(@Query('location') location?: string) {
     return this.LHRService.getBenchmarkRates(location);
   }
 
   @OrgRole('viewer')
   @Get('effective-rate')
-  @ApiOperation({ summary: 'Preview the real cost-engine-aligned labor rate for a (location, process_group)' })
-  @ApiResponse({ status: 200, description: 'Resolved rate, or null with source "none" if nothing is on file' })
+  @ApiOperation({
+    summary:
+      'Preview the real cost-engine-aligned labor rate for a (location, process_group)',
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'Resolved rate, or null with source "none" if nothing is on file',
+  })
   async getEffectiveRate(
     @Query('location') location: string,
     @Query('processGroup') processGroup: string,
@@ -121,9 +138,16 @@ export class LHRController {
   @OrgRole('admin')
   @HttpCode(HttpStatus.OK)
   @Delete()
-  @ApiOperation({ summary: 'Delete all LHR records for the current user (administrators; needs ?confirm=delete-all)' })
+  @ApiOperation({
+    summary:
+      'Delete all LHR records for the current user (administrators; needs ?confirm=delete-all)',
+  })
   @ApiResponse({ status: 200, description: 'All LHR records deleted' })
-  async removeAll(@CurrentUser() user: User, @AccessToken() token: string, @Query('confirm') confirm?: string) {
+  async removeAll(
+    @CurrentUser() user: User,
+    @AccessToken() token: string,
+    @Query('confirm') confirm?: string,
+  ) {
     requireBulkDeleteConfirmation(confirm);
     return this.audit.purged('lhr', () => this.LHRService.removeAll(user.id, token));
   }
@@ -148,7 +172,8 @@ export class LHRController {
   @ApiOperation({ summary: 'Bulk create LHR records' })
   @ApiResponse({ status: 201, description: 'LHR records created successfully' })
   async bulkCreate(
-    @Body(new ParseArrayPipe({ items: CreateLHRDto, whitelist: true })) data: CreateLHRDto[],
+    @Body(new ParseArrayPipe({ items: CreateLHRDto, whitelist: true }))
+    data: CreateLHRDto[],
     @CurrentUser() user: User,
     @AccessToken() token: string,
   ) {
@@ -158,7 +183,9 @@ export class LHRController {
   @Throttle({ default: { limit: 10, ttl: 60_000 } })
   @OrgRole('admin')
   @Post('imports')
-  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: MAX_XLSX_UPLOAD_BYTES, files: 1 } }))
+  @UseInterceptors(
+    FileInterceptor('file', { limits: { fileSize: MAX_XLSX_UPLOAD_BYTES, files: 1 } }),
+  )
   @ApiOperation({ summary: 'Import LHR records from Excel (.xlsx)' })
   @ApiResponse({ status: 201, description: 'LHR records imported successfully' })
   async importFromExcel(

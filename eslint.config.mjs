@@ -1,36 +1,36 @@
-import js from "@eslint/js";
-import tseslint from "typescript-eslint";
+import js from '@eslint/js';
+import tseslint from 'typescript-eslint';
 
-import nextPlugin from "@next/eslint-plugin-next";
+import nextPlugin from '@next/eslint-plugin-next';
 
-import importPlugin from "eslint-plugin-import";
-import unusedImports from "eslint-plugin-unused-imports";
-import reactHooks from "eslint-plugin-react-hooks";
-import jsxA11y from "eslint-plugin-jsx-a11y";
+import importPlugin from 'eslint-plugin-import';
+import unusedImports from 'eslint-plugin-unused-imports';
+import reactHooks from 'eslint-plugin-react-hooks';
+import jsxA11y from 'eslint-plugin-jsx-a11y';
 
-import globals from "globals";
-import prettier from "eslint-config-prettier";
+import globals from 'globals';
+import prettier from 'eslint-config-prettier';
 
 export default tseslint.config(
   {
     ignores: [
-      "**/.next/**",
-      "**/out/**",
-      "**/build/**",
-      "**/dist/**",
-      "**/coverage/**",
-      "node_modules/**",
+      '**/.next/**',
+      '**/out/**',
+      '**/build/**',
+      '**/dist/**',
+      '**/coverage/**',
+      'node_modules/**',
 
-      "*.config.js",
-      "*.config.mjs",
+      '*.config.js',
+      '*.config.mjs',
 
-      "**/*.generated.*",
-      "**/generated/**",
+      '**/*.generated.*',
+      '**/generated/**',
 
-      "e2e/report/**",
-      "test-results/**",
+      'e2e/report/**',
+      'test-results/**',
 
-      ".claude/**",
+      '.claude/**',
     ],
   },
 
@@ -41,17 +41,17 @@ export default tseslint.config(
 
   {
     plugins: {
-      "@next/next": nextPlugin,
+      '@next/next': nextPlugin,
     },
 
     rules: {
       ...nextPlugin.configs.recommended.rules,
-      ...nextPlugin.configs["core-web-vitals"].rules,
+      ...nextPlugin.configs['core-web-vitals'].rules,
     },
   },
 
   {
-    files: ["**/*.{ts,tsx,js,jsx,mts,cts}"],
+    files: ['**/*.{ts,tsx,js,jsx,mts,cts}'],
 
     languageOptions: {
       parser: tseslint.parser,
@@ -68,145 +68,147 @@ export default tseslint.config(
     },
 
     plugins: {
-      "@typescript-eslint": tseslint.plugin,
+      '@typescript-eslint': tseslint.plugin,
 
       import: importPlugin,
 
-      "unused-imports": unusedImports,
+      'unused-imports': unusedImports,
 
-      "react-hooks": reactHooks,
+      'react-hooks': reactHooks,
 
-      "jsx-a11y": jsxA11y,
+      'jsx-a11y': jsxA11y,
     },
 
     settings: {
       react: {
-        version: "detect",
+        version: 'detect',
       },
 
-      "import/resolver": {
+      'import/resolver': {
         typescript: true,
       },
     },
 
     rules: {
-      "@typescript-eslint/no-unused-vars": "off",
+      '@typescript-eslint/no-unused-vars': 'off',
 
-      "unused-imports/no-unused-imports": "error",
+      'unused-imports/no-unused-imports': 'error',
 
-      "unused-imports/no-unused-vars": [
-        "warn",
+      'unused-imports/no-unused-vars': [
+        'warn',
         {
-          vars: "all",
-          varsIgnorePattern: "^_",
+          vars: 'all',
+          varsIgnorePattern: '^_',
 
-          args: "after-used",
-          argsIgnorePattern: "^_",
+          args: 'after-used',
+          argsIgnorePattern: '^_',
 
           ignoreRestSiblings: true,
         },
       ],
 
-      "@typescript-eslint/no-explicit-any": "warn",
+      '@typescript-eslint/no-explicit-any': 'warn',
 
-      "@typescript-eslint/consistent-type-imports": [
-        "error",
+      '@typescript-eslint/consistent-type-imports': [
+        'error',
         {
-          prefer: "type-imports",
-          fixStyle: "inline-type-imports",
+          prefer: 'type-imports',
+          fixStyle: 'inline-type-imports',
         },
       ],
 
-      "@typescript-eslint/no-floating-promises": "error",
-      "@typescript-eslint/restrict-template-expressions": ["error", {
-        allowNumber: true, allowAny: false, allowBoolean: false, allowNullish: false, allowRegExp: false, allowNever: false,
-      }],
-
-      "@typescript-eslint/await-thenable": "error",
-
-      "@typescript-eslint/prefer-nullish-coalescing": "error",
-
-      "@typescript-eslint/prefer-optional-chain": "error",
-
-      "@typescript-eslint/consistent-type-definitions": [
-        "error",
-        "interface",
+      '@typescript-eslint/no-floating-promises': 'error',
+      '@typescript-eslint/restrict-template-expressions': [
+        'error',
+        {
+          allowNumber: true,
+          allowAny: false,
+          allowBoolean: false,
+          allowNullish: false,
+          allowRegExp: false,
+          allowNever: false,
+        },
       ],
 
-      "react-hooks/rules-of-hooks": "error",
+      '@typescript-eslint/await-thenable': 'error',
 
-      "react-hooks/exhaustive-deps": "warn",
+      '@typescript-eslint/prefer-nullish-coalescing': 'error',
 
-      "import/order": [
-        "error",
+      '@typescript-eslint/prefer-optional-chain': 'error',
+
+      '@typescript-eslint/consistent-type-definitions': ['error', 'interface'],
+
+      'react-hooks/rules-of-hooks': 'error',
+
+      'react-hooks/exhaustive-deps': 'warn',
+
+      'import/order': [
+        'error',
         {
           groups: [
-            "builtin",
-            "external",
-            "internal",
-            ["parent", "sibling", "index"],
-            "type",
+            'builtin',
+            'external',
+            'internal',
+            ['parent', 'sibling', 'index'],
+            'type',
           ],
 
           pathGroups: [
             {
-              pattern: "@/**",
-              group: "internal",
+              pattern: '@/**',
+              group: 'internal',
             },
           ],
 
           alphabetize: {
-            order: "asc",
+            order: 'asc',
             caseInsensitive: true,
           },
 
-          "newlines-between": "always",
+          'newlines-between': 'always',
         },
       ],
 
-      "import/no-duplicates": "error",
+      'import/no-duplicates': 'error',
 
-      "import/newline-after-import": [
-        "error",
+      'import/newline-after-import': [
+        'error',
         {
           count: 1,
         },
       ],
 
-      "jsx-a11y/alt-text": "warn",
+      'jsx-a11y/alt-text': 'warn',
 
-      "jsx-a11y/anchor-is-valid": "error",
+      'jsx-a11y/anchor-is-valid': 'error',
 
-      eqeqeq: ["error", "always", { null: "ignore" }],
+      eqeqeq: ['error', 'always', { null: 'ignore' }],
 
-      curly: ["error", "all"],
+      curly: ['error', 'all'],
 
-      "no-console":
-        process.env.NODE_ENV === "production"
-          ? ["warn", { allow: ["warn", "error"] }]
-          : "off",
+      'no-console':
+        process.env.NODE_ENV === 'production'
+          ? ['warn', { allow: ['warn', 'error'] }]
+          : 'off',
 
-      "no-debugger":
-        process.env.NODE_ENV === "production"
-          ? "error"
-          : "warn",
+      'no-debugger': process.env.NODE_ENV === 'production' ? 'error' : 'warn',
 
-      "prefer-const": "error",
+      'prefer-const': 'error',
 
-      "object-shorthand": ["error", "always"],
+      'object-shorthand': ['error', 'always'],
 
-      "prefer-template": "error",
+      'prefer-template': 'error',
 
-      "arrow-body-style": ["error", "as-needed"],
+      'arrow-body-style': ['error', 'as-needed'],
 
-      "@next/next/no-img-element": "warn",
+      '@next/next/no-img-element': 'warn',
 
-      "@next/next/no-html-link-for-pages": "off",
+      '@next/next/no-html-link-for-pages': 'off',
     },
   },
 
   {
-    files: ["**/*.{mjs,cjs}"],
+    files: ['**/*.{mjs,cjs}'],
     ...tseslint.configs.disableTypeChecked,
     languageOptions: {
       ...tseslint.configs.disableTypeChecked.languageOptions,
@@ -216,10 +218,10 @@ export default tseslint.config(
     },
   },
   {
-    files: ["**/*.cjs"],
-    languageOptions: { sourceType: "commonjs" },
-    rules: { "@typescript-eslint/no-require-imports": "off" },
+    files: ['**/*.cjs'],
+    languageOptions: { sourceType: 'commonjs' },
+    rules: { '@typescript-eslint/no-require-imports': 'off' },
   },
 
-  prettier
+  prettier,
 );

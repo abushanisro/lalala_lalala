@@ -47,7 +47,10 @@ const EVIDENCE_BY_FIELD: Readonly<Record<string, CadEvidenceKey>> = {
 
 const withoutUnit = (name: string) => name.replace(/\s*\([^)]*\)\s*$/, '').trim();
 
-export function cadEvidenceKey(fieldName: string, source: string | undefined): CadEvidenceKey | undefined {
+export function cadEvidenceKey(
+  fieldName: string,
+  source: string | undefined,
+): CadEvidenceKey | undefined {
   if (!source || !/^CAD\b/i.test(source)) return undefined;
   return EVIDENCE_BY_FIELD[fieldName] ?? EVIDENCE_BY_FIELD[withoutUnit(fieldName)];
 }

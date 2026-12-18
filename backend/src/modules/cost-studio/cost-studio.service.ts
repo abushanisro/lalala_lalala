@@ -3,7 +3,12 @@ import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 
 import { aiProviderError, refusedByAiService } from '../../common/ai/ai-service-errors';
-import { AiBudgetExceededException, AiBudgetService, type AiCaller, type AiSession } from '../../common/ai/ai-budget.service';
+import {
+  AiBudgetExceededException,
+  AiBudgetService,
+  type AiCaller,
+  type AiSession,
+} from '../../common/ai/ai-budget.service';
 import { DatabaseService } from '../../common/database/database.service';
 import { BomItemCostingService } from '../bom-items/bom-item-costing.service';
 import { DfmService } from '../dfm/dfm.service';
@@ -28,7 +33,12 @@ import { partFeatures, selectionWords, type PartFeature } from './part-features'
 import { STUDIO_SYSTEM_PROMPT, studioPartCard, studioSelection } from './studio-prompt';
 import { StudioBomTools } from './studio-bom-tools';
 import { STUDIO_TOOLS, TOOL_TITLES, type StudioToolOutcome } from './studio-tools';
-import { MAX_ROUNDS, type StudioErrorCode, type StudioEvent, type StudioUsage } from './studio-turn';
+import {
+  MAX_ROUNDS,
+  type StudioErrorCode,
+  type StudioEvent,
+  type StudioUsage,
+} from './studio-turn';
 
 import type { StudioTurnDto } from './dto/studio-turn.dto';
 import { MhrRegionRatesService } from '../mhr/mhr-region-rates.service';
@@ -36,7 +46,16 @@ import { MhrRegionRatesService } from '../mhr/mhr-region-rates.service';
 const DEFAULT_MODEL = 'claude-sonnet-5-5';
 const TURN_TIMEOUT_MS = 280_000;
 
-export interface PreparedTurn { item: { bomId?: string | null; name?: string | null; partNumber?: string | null; materialGrade?: string | null; scenarioOverrides?: Record<string, unknown> | null }; session: AiSession }
+export interface PreparedTurn {
+  item: {
+    bomId?: string | null;
+    name?: string | null;
+    partNumber?: string | null;
+    materialGrade?: string | null;
+    scenarioOverrides?: Record<string, unknown> | null;
+  };
+  session: AiSession;
+}
 
 @Injectable()
 export class CostStudioService {
@@ -71,43 +90,121 @@ export class CostStudioService {
 
   async prepare(dto: StudioTurnDto, caller: AiCaller): Promise<PreparedTurn> {
     conversationOf(dto);
-    const item = await this.bomItems.findOne(dto.bomItemId, caller.userId, caller.accessToken);
-    const session = await this.ai.open(caller, 'copilot_studio', { bomItemId: dto.bomItemId });
+    const item = await this.bomItems.findOne(
+      dto.bomItemId,
+      caller.userId,
+      caller.accessToken,
+    );
+    const session = await this.ai.open(caller, 'copilot_studio', {
+      bomItemId: dto.bomItemId,
+    });
     return { item, session };
   }
 
-  async features(bomItemId: string, caller: { userId: string; accessToken: string }): Promise<PartFeature[]> {
-    const item = await this.bomItems.findOne(bomItemId, caller.userId, caller.accessToken);
+  async features(
+    bomItemId: string,
+    caller: { userId: string; accessToken: string },
+  ): Promise<PartFeature[]> {
+    const item = await this.bomItems.findOne(
+      bomItemId,
+      caller.userId,
+      caller.accessToken,
+    );
     return partFeatures(item.featureGraph);
   }
 
-  async stream(dto: StudioTurnDto, prepared: PreparedTurn, emit: (event: StudioEvent) => void, signal: AbortSignal): Promise<void> {
+  async stream(
+    dto: StudioTurnDto,
+    prepared: PreparedTurn,
+    emit: (event: StudioEvent) => void,
+    signal: AbortSignal,
+  ): Promise<void> {
     const { session } = prepared;
     const { userId, organizationId, accessToken } = session.caller;
     const messages = conversationOf(dto);
     const said = dto.messages[dto.messages.length - 1]?.content ?? '';
-    const tools = new StudioBomTools(dto.bomItemId, prepared.item.bomId ?? null, {
-      bomItems: this.bomItems, costTables: this.costTables, changes: this.changes, database: this.database, materials: this.materials, costing: this.costing, routes: this.scenarios,
-      quoteRates: this.quoteRates, regions: this.regionRates, machines: this.rates, processes: this.processes, dfm: this.dfm, tolerances: this.tolerances,
-      blankModels: this.blankModels, timeActuals: this.timeActuals, inspection: this.inspection, densities: this.densities,
-      lookups: new IntakeToolRunner({ materials: this.materials, rates: this.rates, vendors: this.vendors, processes: this.processes, calculators: this.calculators }, { userId, accessToken }),
-    }, { userId, organizationId: organizationId ?? '', accessToken }, said);
-    const selected = dto.about ? selectionWords((prepared.item as { featureGraph?: unknown }).featureGraph, dto.about.ids, dto.about.occurrence ?? null, dto.about.label ?? null) : null;
-    const usage: StudioUsage = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, iterations: 0 };
+    const tools = new StudioBomTools(
+      dto.bomItemId,
+      prepared.item.bomId ?? null,
+      {
+        bomItems: this.bomItems,
+        costTables: this.costTables,
+        changes: this.changes,
+        database: this.database,
+        materials: this.materials,
+        costing: this.costing,
+        routes: this.scenarios,
+        quoteRates: this.quoteRates,
+        regions: this.regionRates,
+        machines: this.rates,
+        processes: this.processes,
+        dfm: this.dfm,
+        tolerances: this.tolerances,
+        blankModels: this.blankModels,
+        timeActuals: this.timeActuals,
+        inspection: this.inspection,
+        densities: this.densities,
+        lookups: new IntakeToolRunner(
+          {
+            materials: this.materials,
+            rates: this.rates,
+            vendors: this.vendors,
+            processes: this.processes,
+            calculators: this.calculators,
+          },
+          { userId, accessToken },
+        ),
+      },
+      { userId, organizationId: organizationId ?? '', accessToken },
+      said,
+    );
+    const selected = dto.about
+      ? selectionWords(
+          (prepared.item as { featureGraph?: unknown }).featureGraph,
+          dto.about.ids,
+          dto.about.occurrence ?? null,
+          dto.about.label ?? null,
+        )
+      : null;
+    const usage: StudioUsage = {
+      inputTokens: 0,
+      outputTokens: 0,
+      cacheReadTokens: 0,
+      cacheWriteTokens: 0,
+      iterations: 0,
+    };
     const requestSignal = AbortSignal.any([signal, AbortSignal.timeout(TURN_TIMEOUT_MS)]);
     let steps = 0;
     try {
       for (let round = 0; round < MAX_ROUNDS; round++) {
         usage.iterations++;
         const last = round === MAX_ROUNDS - 1;
-        const message = await session.stream({
-          model: this.model,
-          output_config: { effort: 'medium' },
-          system: [{ type: 'text', text: STUDIO_SYSTEM_PROMPT, cache_control: { type: 'ephemeral' } }, { type: 'text', text: studioPartCard(prepared.item) + (selected ? `\n\n${studioSelection(selected)}` : '') }],
-          tools: STUDIO_TOOLS,
-          ...(last ? { tool_choice: { type: 'none' as const } } : {}),
-          messages,
-        }, delta => { emit({ type: 'text', delta }); }, { signal: requestSignal });
+        const message = await session.stream(
+          {
+            model: this.model,
+            output_config: { effort: 'medium' },
+            system: [
+              {
+                type: 'text',
+                text: STUDIO_SYSTEM_PROMPT,
+                cache_control: { type: 'ephemeral' },
+              },
+              {
+                type: 'text',
+                text:
+                  studioPartCard(prepared.item) +
+                  (selected ? `\n\n${studioSelection(selected)}` : ''),
+              },
+            ],
+            tools: STUDIO_TOOLS,
+            ...(last ? { tool_choice: { type: 'none' as const } } : {}),
+            messages,
+          },
+          (delta) => {
+            emit({ type: 'text', delta });
+          },
+          { signal: requestSignal },
+        );
 
         usage.inputTokens += message.usage.input_tokens;
         usage.outputTokens += message.usage.output_tokens;
@@ -115,21 +212,49 @@ export class CostStudioService {
         usage.cacheWriteTokens += message.usage.cache_creation_input_tokens ?? 0;
         emit({ type: 'usage', usage: { ...usage } });
 
-        if (message.stop_reason === 'refusal') { emit({ type: 'error', code: 'refused' }); return; }
-        if (message.stop_reason === 'max_tokens') { emit({ type: 'error', code: 'cut_short' }); return; }
-        if (message.stop_reason !== 'tool_use') { emit({ type: 'done', usage }); return; }
+        if (message.stop_reason === 'refusal') {
+          emit({ type: 'error', code: 'refused' });
+          return;
+        }
+        if (message.stop_reason === 'max_tokens') {
+          emit({ type: 'error', code: 'cut_short' });
+          return;
+        }
+        if (message.stop_reason !== 'tool_use') {
+          emit({ type: 'done', usage });
+          return;
+        }
 
         messages.push({ role: 'assistant', content: message.content });
         const results: Anthropic.ToolResultBlockParam[] = [];
         let asked = false;
-        for (const call of message.content.filter((b): b is Anthropic.ToolUseBlock => b.type === 'tool_use')) {
-          const id = `s${++steps}`, started = Date.now();
-          const outcome = await this.runStep(tools, call, id, emit, asked || signal.aborted);
-          this.logger.log(`cost studio tool user=${userId} item=${dto.bomItemId} name=${call.name} ms=${Date.now() - started}${outcome.isError ? ' error=true' : ''}`);
-          results.push({ type: 'tool_result', tool_use_id: call.id, content: outcome.content, ...(outcome.isError ? { is_error: true } : {}) });
+        for (const call of message.content.filter(
+          (b): b is Anthropic.ToolUseBlock => b.type === 'tool_use',
+        )) {
+          const id = `s${++steps}`,
+            started = Date.now();
+          const outcome = await this.runStep(
+            tools,
+            call,
+            id,
+            emit,
+            asked || signal.aborted,
+          );
+          this.logger.log(
+            `cost studio tool user=${userId} item=${dto.bomItemId} name=${call.name} ms=${Date.now() - started}${outcome.isError ? ' error=true' : ''}`,
+          );
+          results.push({
+            type: 'tool_result',
+            tool_use_id: call.id,
+            content: outcome.content,
+            ...(outcome.isError ? { is_error: true } : {}),
+          });
           if (outcome.question) asked = true;
         }
-        if (asked) { emit({ type: 'done', usage }); return; }
+        if (asked) {
+          emit({ type: 'done', usage });
+          return;
+        }
         if (signal.aborted) return;
         messages.push({ role: 'user', content: results });
       }
@@ -137,18 +262,47 @@ export class CostStudioService {
     } catch (error) {
       if (signal.aborted) return;
       const code = errorCode(error);
-      this.logger.error(`cost studio failed user=${userId} item=${dto.bomItemId} code=${code} cause=${(error as Error | undefined)?.name ?? ''}: ${(error as Error | undefined)?.message ?? ''}`);
+      this.logger.error(
+        `cost studio failed user=${userId} item=${dto.bomItemId} code=${code} cause=${(error as Error | undefined)?.name ?? ''}: ${(error as Error | undefined)?.message ?? ''}`,
+      );
       emit({ type: 'error', code });
     } finally {
       session.close();
     }
   }
 
-  private async runStep(tools: StudioBomTools, call: Anthropic.ToolUseBlock, id: string, emit: (event: StudioEvent) => void, skip: boolean): Promise<StudioToolOutcome> {
-    if (skip) return { content: JSON.stringify({ skipped: true, error: 'Not run: the turn ended before it.' }), isError: true, title: call.name };
-    emit({ type: 'step', id, tool: call.name, title: titleOf(call.name), state: 'running' });
+  private async runStep(
+    tools: StudioBomTools,
+    call: Anthropic.ToolUseBlock,
+    id: string,
+    emit: (event: StudioEvent) => void,
+    skip: boolean,
+  ): Promise<StudioToolOutcome> {
+    if (skip)
+      return {
+        content: JSON.stringify({
+          skipped: true,
+          error: 'Not run: the turn ended before it.',
+        }),
+        isError: true,
+        title: call.name,
+      };
+    emit({
+      type: 'step',
+      id,
+      tool: call.name,
+      title: titleOf(call.name),
+      state: 'running',
+    });
     const outcome = await tools.run(call.name, call.input);
-    emit({ type: 'step', id, tool: call.name, title: outcome.title, state: outcome.isError ? 'failed' : 'done', ...(outcome.detail ? { detail: outcome.detail } : {}) });
+    emit({
+      type: 'step',
+      id,
+      tool: call.name,
+      title: outcome.title,
+      state: outcome.isError ? 'failed' : 'done',
+      ...(outcome.detail ? { detail: outcome.detail } : {}),
+    });
     if (outcome.change) emit({ type: 'change', ...outcome.change });
     if (outcome.question) emit({ type: 'question', ...outcome.question });
     if (outcome.show) emit({ type: 'show', ...outcome.show });
@@ -169,8 +323,15 @@ function errorCode(error: unknown): StudioErrorCode {
 }
 
 export function conversationOf(dto: StudioTurnDto): Anthropic.MessageParam[] {
-  const turns: Anthropic.MessageParam[] = dto.messages.map(m => ({ role: m.role, content: m.content }));
+  const turns: Anthropic.MessageParam[] = dto.messages.map((m) => ({
+    role: m.role,
+    content: m.content,
+  }));
   while (turns.length > 0 && turns[0]?.role !== 'user') turns.shift();
-  if (turns.length === 0 || turns[turns.length - 1]?.role !== 'user') throw new BadRequestException({ code: 'no_message', message: 'The messages must end with the person\'s message.' });
+  if (turns.length === 0 || turns[turns.length - 1]?.role !== 'user')
+    throw new BadRequestException({
+      code: 'no_message',
+      message: "The messages must end with the person's message.",
+    });
   return turns;
 }

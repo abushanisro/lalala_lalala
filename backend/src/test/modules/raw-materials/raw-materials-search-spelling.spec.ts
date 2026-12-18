@@ -84,6 +84,8 @@ describe('buildMaterialSearchOrClause', () => {
   it('escapes double quotes on every expanded variant, not just the original term', () => {
     const clause = buildMaterialSearchOrClause('"aluminium"');
     const parts = clause.split(',');
-    expect(parts.every((p) => !p.includes('%"aluminium"%') || p.includes('\\"aluminium\\"'))).toBe(true);
+    expect(
+      parts.every((p) => !p.includes('%"aluminium"%') || p.includes('\\"aluminium\\"')),
+    ).toBe(true);
   });
 });

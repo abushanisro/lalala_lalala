@@ -1,30 +1,30 @@
-import type { DfmFinding, DfmSeverity } from "@/lib/api/casting-analyses";
+import type { DfmFinding, DfmSeverity } from '@/lib/api/casting-analyses';
 
-export type OverlayKind = "draft" | "wall";
+export type OverlayKind = 'draft' | 'wall';
 
 export const OVERLAYS: Record<
   OverlayKind,
   { rule: string; label: string; title: string }
 > = {
   draft: {
-    rule: "InsufficientDraftAngle",
-    label: "Draft",
+    rule: 'InsufficientDraftAngle',
+    label: 'Draft',
     title:
-      "Each face coloured by the design check of its draft angle along the draw axis: red Critical (no taper or an undercut), amber Major, green fine.",
+      'Each face coloured by the design check of its draft angle along the draw axis: red Critical (no taper or an undercut), amber Major, green fine.',
   },
   wall: {
-    rule: "ThinSection",
-    label: "Thin walls",
+    rule: 'ThinSection',
+    label: 'Thin walls',
     title:
       "Each face coloured by the design check of the thinnest wall measured from it, against the material's minimum wall: amber too thin, green fine.",
   },
 };
 
-export const OVERLAY_COLORS: Record<DfmSeverity | "ok", string> = {
-  Critical: "#ef4444",
-  Major: "#f59e0b",
-  Minor: "#38bdf8",
-  ok: "#22c55e",
+export const OVERLAY_COLORS: Record<DfmSeverity | 'ok', string> = {
+  Critical: '#ef4444',
+  Major: '#f59e0b',
+  Minor: '#38bdf8',
+  ok: '#22c55e',
 };
 
 const RANK: Record<DfmSeverity, number> = { Critical: 0, Major: 1, Minor: 2 };

@@ -1,9 +1,19 @@
 import { resolveYieldPct } from '../../shared/core/default-rates.constants';
 import type { MHRRateInput } from '../../shared/core/cost-engine';
 import type { ProcessLineCost } from '../../../dto/cost-breakdown.dto';
-import type { CuttingProcessContext, CuttingProcessResult } from '../../shared/core/manufacturing-process.types';
-import { noRateFallback, eMithranTerms, resolveSetupMinutes } from '../../shared/core/engine-kernel';
-import { BaseCuttingEngine, buildCuttingProcessLine } from '../../shared/core/engine-orchestrator';
+import type {
+  CuttingProcessContext,
+  CuttingProcessResult,
+} from '../../shared/core/manufacturing-process.types';
+import {
+  noRateFallback,
+  eMithranTerms,
+  resolveSetupMinutes,
+} from '../../shared/core/engine-kernel';
+import {
+  BaseCuttingEngine,
+  buildCuttingProcessLine,
+} from '../../shared/core/engine-orchestrator';
 
 export interface PlasmaCutInput {
   sheetThicknessMm: number;
@@ -39,7 +49,10 @@ export function computePlasmaCutCost(input: PlasmaCutInput): PlasmaCutResult {
   let cuttingSec = 0;
   let pierceSec = 0;
   if (input.feedRateLargeFeaturesMmPerMin != null && input.pierceTimeSec != null) {
-    cuttingSec = input.cutLengthMm > 0 ? (input.cutLengthMm / input.feedRateLargeFeaturesMmPerMin) * 60 : 0;
+    cuttingSec =
+      input.cutLengthMm > 0
+        ? (input.cutLengthMm / input.feedRateLargeFeaturesMmPerMin) * 60
+        : 0;
     pierceSec = input.pierceCount * input.pierceTimeSec;
   } else if (input.cutLengthMm > 0 || input.pierceCount > 0) {
     warnings.push(
@@ -113,12 +126,17 @@ export class PlasmaCuttingEngine extends BaseCuttingEngine {
       netMatCost: context.netMatCost,
       netWeightKg: context.netWeightKg,
       scrapPricePerKg: context.scrapPricePerKg,
-      ...(context.plasmaCutParams?.dataFound ? {
-        feedRateLargeFeaturesMmPerMin: context.plasmaCutParams.feedRateLargeFeaturesMmPerMin,
-        pierceTimeSec: context.plasmaCutParams.pierceTimeSec,
-      } : {}),
+      ...(context.plasmaCutParams?.dataFound
+        ? {
+            feedRateLargeFeaturesMmPerMin:
+              context.plasmaCutParams.feedRateLargeFeaturesMmPerMin,
+            pierceTimeSec: context.plasmaCutParams.pierceTimeSec,
+          }
+        : {}),
     });
-    const source = context.plasmaCutParams?.dataFound ? context.plasmaCutParams.source : undefined;
+    const source = context.plasmaCutParams?.dataFound
+      ? context.plasmaCutParams.source
+      : undefined;
     return source ? { ...result, warnings: [...result.warnings, source] } : result;
   }
 }

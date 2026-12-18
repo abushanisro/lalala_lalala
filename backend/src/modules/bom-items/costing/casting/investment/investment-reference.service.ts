@@ -12,7 +12,12 @@ export class InvestmentReferenceService {
 
   async get(): Promise<{ reference: SandReference | null; missing: string[] }> {
     if (this.cached) return { reference: this.cached, missing: [] };
-    const read = await readStagedReference(this.database, INVESTMENT_SOURCE_VERSION, 'Investment casting', 874);
+    const read = await readStagedReference(
+      this.database,
+      INVESTMENT_SOURCE_VERSION,
+      'Investment casting',
+      874,
+    );
     if (read.reference) this.cached = read.reference;
     return read;
   }

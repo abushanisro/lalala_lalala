@@ -1,4 +1,10 @@
-import { BadRequestException, Controller, Get, type INestApplication, VERSION_NEUTRAL } from '@nestjs/common';
+import {
+  BadRequestException,
+  Controller,
+  Get,
+  type INestApplication,
+  VERSION_NEUTRAL,
+} from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
 
@@ -42,13 +48,17 @@ class RootController {
 describe('the API prefix', () => {
   let app: INestApplication;
   beforeAll(async () => {
-    const moduleRef = await Test.createTestingModule({ controllers: [RatesController, HealthController, RootController] }).compile();
+    const moduleRef = await Test.createTestingModule({
+      controllers: [RatesController, HealthController, RootController],
+    }).compile();
     app = moduleRef.createNestApplication();
     configureApiPrefix(app);
     app.useGlobalFilters(new GlobalExceptionFilter());
     await app.init();
   });
-  afterAll(async () => { await app.close(); });
+  afterAll(async () => {
+    await app.close();
+  });
 
   it('serves a resource at /api/v1/<resource>', async () => {
     const res = await request(app.getHttpServer()).get('/api/v1/machine-rates/7');
@@ -56,7 +66,13 @@ describe('the API prefix', () => {
     expect(res.body).toEqual({ id: 'rate' });
   });
 
-  it.each(['/v1/api/machine-rates/7', '/machine-rates/7', '/api/machine-rates/7', '/api/v2/machine-rates/7', '/api/v1/mhr/7'])('has no other spelling: %s is 404', async (url) => {
+  it.each([
+    '/v1/api/machine-rates/7',
+    '/machine-rates/7',
+    '/api/machine-rates/7',
+    '/api/v2/machine-rates/7',
+    '/api/v1/mhr/7',
+  ])('has no other spelling: %s is 404', async (url) => {
     expect((await request(app.getHttpServer()).get(url)).status).toBe(404);
   });
 
@@ -71,10 +87,18 @@ describe('the API prefix', () => {
   });
 
   it('answers an API error as RFC 9457 problem details, and never echoes the query string', async () => {
-    const res = await request(app.getHttpServer()).get('/api/v1/machine-rates/bad/input?token=SECRET');
+    const res = await request(app.getHttpServer()).get(
+      '/api/v1/machine-rates/bad/input?token=SECRET',
+    );
     expect(res.status).toBe(400);
     expect(res.headers['content-type']).toMatch(/^application\/problem\+json/);
-    expect(res.body).toMatchObject({ type: 'about:blank', title: 'Bad Request', status: 400, detail: 'The id is not valid', instance: '/api/v1/machine-rates/bad/input' });
+    expect(res.body).toMatchObject({
+      type: 'about:blank',
+      title: 'Bad Request',
+      status: 400,
+      detail: 'The id is not valid',
+      instance: '/api/v1/machine-rates/bad/input',
+    });
     expect(typeof res.body.code).toBe('string');
     expect(JSON.stringify(res.body)).not.toContain('SECRET');
   });

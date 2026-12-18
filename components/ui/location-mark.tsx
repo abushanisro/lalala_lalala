@@ -1,16 +1,16 @@
 import { Factory } from '@/components/ui/icons';
 
 const LOCATION_CODES: Record<string, string> = {
-  'India': 'IN',
-  'USA': 'US',
-  'China': 'CN',
-  'Germany': 'DE',
-  'France': 'FR',
+  India: 'IN',
+  USA: 'US',
+  China: 'CN',
+  Germany: 'DE',
+  France: 'FR',
   'W. Europe': 'EU',
   'E. Europe': 'EU',
-  'UK': 'UK',
-  'Vietnam': 'VN',
-  'Mexico': 'MX',
+  UK: 'UK',
+  Vietnam: 'VN',
+  Mexico: 'MX',
 };
 
 export function LocationMark({ location }: { location: string }) {

@@ -13,19 +13,28 @@ export default function SupplierNominationMainPage() {
   const router = useRouter();
   const projectId = params.id as string;
 
-  const currentView = (searchParams.get('view') || 'dashboard') as 'dashboard' | 'nomination' | 'evaluation';
+  const currentView = (searchParams.get('view') || 'dashboard') as
+    'dashboard' | 'nomination' | 'evaluation';
   const selectedNominationId = searchParams.get('nominationId');
   const selectedEvaluationId = searchParams.get('evaluationId');
 
-  const shouldFetchNomination = (currentView === 'nomination' || currentView === 'evaluation') && selectedNominationId;
-  const { data: nomination } = useSupplierNomination(shouldFetchNomination ? selectedNominationId : '');
+  const shouldFetchNomination =
+    (currentView === 'nomination' || currentView === 'evaluation') &&
+    selectedNominationId;
+  const { data: nomination } = useSupplierNomination(
+    shouldFetchNomination ? selectedNominationId : '',
+  );
 
   const handleSelectNomination = (id: string) => {
-    router.push(`/projects/${projectId}/supplier-nomination?view=nomination&nominationId=${id}`);
+    router.push(
+      `/projects/${projectId}/supplier-nomination?view=nomination&nominationId=${id}`,
+    );
   };
 
   const handleSelectEvaluation = (evaluationId: string) => {
-    router.push(`/projects/${projectId}/supplier-nomination?view=evaluation&nominationId=${selectedNominationId}&evaluationId=${evaluationId}`);
+    router.push(
+      `/projects/${projectId}/supplier-nomination?view=evaluation&nominationId=${selectedNominationId}&evaluationId=${evaluationId}`,
+    );
   };
 
   const handleBackToDashboard = () => {
@@ -33,17 +42,21 @@ export default function SupplierNominationMainPage() {
   };
 
   const handleBackToNomination = () => {
-    router.push(`/projects/${projectId}/supplier-nomination?view=nomination&nominationId=${selectedNominationId}`);
+    router.push(
+      `/projects/${projectId}/supplier-nomination?view=nomination&nominationId=${selectedNominationId}`,
+    );
   };
 
   if (currentView === 'evaluation' && selectedEvaluationId && nomination) {
-    const evaluation = nomination.vendorEvaluations.find(e => e.id === selectedEvaluationId);
+    const evaluation = nomination.vendorEvaluations.find(
+      (e) => e.id === selectedEvaluationId,
+    );
     if (evaluation) {
       const vendor = {
         id: evaluation.vendorId,
-        name: evaluation.vendorName
+        name: evaluation.vendorName,
       };
-      
+
       return (
         <DetailedEvaluationView
           evaluation={evaluation}
@@ -68,7 +81,7 @@ export default function SupplierNominationMainPage() {
   }
 
   const selectedBomId = searchParams.get('bomId');
-  
+
   return (
     <div className="space-y-6">
       <SupplierNominationsDashboard
@@ -77,10 +90,7 @@ export default function SupplierNominationMainPage() {
         onSelectNomination={handleSelectNomination}
       />
 
-      <WorkflowNavigation 
-        currentModuleId="supplier-nomination" 
-        projectId={projectId}
-      />
+      <WorkflowNavigation currentModuleId="supplier-nomination" projectId={projectId} />
     </div>
   );
 }

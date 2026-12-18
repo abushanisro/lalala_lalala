@@ -14,7 +14,10 @@ describe('resolveMachiningCapabilityRules', () => {
   });
 
   it('reads the grinding stock and motion when all are staged, and none of it when one is missing', () => {
-    const base = [{ key: 'finishGrindingDepth', value: '0.1' }, { key: 'jigBoreMaxPosTol', value: '0.0254' }];
+    const base = [
+      { key: 'finishGrindingDepth', value: '0.1' },
+      { key: 'jigBoreMaxPosTol', value: '0.0254' },
+    ];
     const gtol = [
       { Process: 'Turning', GtolCategory: 'roughness', 'Best Achievable': 0.4 },
       { Process: 'Milling Fine', GtolCategory: 'roughness', 'Best Achievable': 0.4 },
@@ -22,19 +25,34 @@ describe('resolveMachiningCapabilityRules', () => {
       { Process: 'Jig Grind', GtolCategory: 'positionTolerance', 'Num Repetitions': 4 },
     ];
     const cam = [
-      { key: 'surfaceGrindingStock', value: '0.2' }, { key: 'internalGrindingStock', value: '0.2' }, { key: 'cylindricalGrindingStock', value: '0.15' },
-      { key: 'grindingOvertravel', value: '10' }, { key: 'grindingSparkOutPasses', value: '2' },
+      { key: 'surfaceGrindingStock', value: '0.2' },
+      { key: 'internalGrindingStock', value: '0.2' },
+      { key: 'cylindricalGrindingStock', value: '0.15' },
+      { key: 'grindingOvertravel', value: '10' },
+      { key: 'grindingSparkOutPasses', value: '2' },
     ];
-    expect(resolveMachiningCapabilityRules([...base, ...cam], gtol).rules?.grindingCam).toEqual({
-      surfaceStockMm: 0.2, internalStockMm: 0.2, cylindricalStockMm: 0.15, overtravelMm: 10, sparkOutPasses: 2,
+    expect(
+      resolveMachiningCapabilityRules([...base, ...cam], gtol).rules?.grindingCam,
+    ).toEqual({
+      surfaceStockMm: 0.2,
+      internalStockMm: 0.2,
+      cylindricalStockMm: 0.15,
+      overtravelMm: 10,
+      sparkOutPasses: 2,
     });
-    const { rules, missing } = resolveMachiningCapabilityRules([...base, ...cam.slice(1)], gtol);
+    const { rules, missing } = resolveMachiningCapabilityRules(
+      [...base, ...cam.slice(1)],
+      gtol,
+    );
     expect(rules?.grindingCam).toBeNull();
     expect(missing).toEqual([]);
   });
 
   it('returns no rule and names each absent value', () => {
-    const { rules, missing } = resolveMachiningCapabilityRules([{ key: 'finishGrindingDepth', value: '0.1' }], []);
+    const { rules, missing } = resolveMachiningCapabilityRules(
+      [{ key: 'finishGrindingDepth', value: '0.1' }],
+      [],
+    );
     expect(rules).toBeNull();
     expect(missing).toEqual([
       'variables: jigBoreMaxPosTol',

@@ -4,9 +4,18 @@ import * as path from 'path';
 import { parseEnv } from 'util';
 import { Client } from 'pg';
 
-import { caCertificate, databaseClientConfig } from '../src/common/migrations/db-connection';
+import {
+  caCertificate,
+  databaseClientConfig,
+} from '../src/common/migrations/db-connection';
 import { targetProblems } from '../src/common/migrations/migration-plan';
-import { cellKey, MIN_SAMPLES, minOrganizationsSetting, planCalibration, type CalibrationPair } from '../src/modules/should-cost/calibration';
+import {
+  cellKey,
+  MIN_SAMPLES,
+  minOrganizationsSetting,
+  planCalibration,
+  type CalibrationPair,
+} from '../src/modules/should-cost/calibration';
 
 const ADVISORY_LOCK = 727_002;
 
@@ -39,10 +48,18 @@ async function main(): Promise<void> {
   const env = option('env') ?? '';
   const settings = loadSettings(env);
   const dryRun = flag('dry-run');
-  const problems = targetProblems({ env, appEnv: settings.APP_ENV, databaseUrl: settings.MIGRATE_DATABASE_URL, confirm: flag('confirm'), dryRun });
+  const problems = targetProblems({
+    env,
+    appEnv: settings.APP_ENV,
+    databaseUrl: settings.MIGRATE_DATABASE_URL,
+    confirm: flag('confirm'),
+    dryRun,
+  });
   let minOrganizations = 0;
   try {
-    minOrganizations = minOrganizationsSetting(settings.SHOULD_COST_CALIBRATION_MIN_ORGANIZATIONS);
+    minOrganizations = minOrganizationsSetting(
+      settings.SHOULD_COST_CALIBRATION_MIN_ORGANIZATIONS,
+    );
   } catch (error) {
     problems.push((error as Error).message);
   }
@@ -52,16 +69,26 @@ async function main(): Promise<void> {
   const client = new Client(databaseClientConfig(databaseUrl, caCertificate(settings)));
   await client.connect();
   try {
-    const missing = (await client.query<{ missing: string }>(
-      `SELECT r.t || '.' || r.c AS missing FROM unnest($1::text[], $2::text[]) AS r(t, c)
+    const missing = (
+      await client.query<{ missing: string }>(
+        `SELECT r.t || '.' || r.c AS missing FROM unnest($1::text[], $2::text[]) AS r(t, c)
         WHERE NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = r.t AND column_name = r.c)`,
-      [REQUIRED_COLUMNS.map(([t]) => t), REQUIRED_COLUMNS.map(([, c]) => c)],
-    )).rows.map((r) => r.missing);
-    if (missing.length > 0) fail([`not in this database (run db:migrate): ${missing.join(', ')}`]);
+        [REQUIRED_COLUMNS.map(([t]) => t), REQUIRED_COLUMNS.map(([, c]) => c)],
+      )
+    ).rows.map((r) => r.missing);
+    if (missing.length > 0)
+      fail([`not in this database (run db:migrate): ${missing.join(', ')}`]);
 
     await client.query('BEGIN');
     await client.query('SELECT pg_advisory_xact_lock($1)', [ADVISORY_LOCK]);
-    const { rows } = await client.query<{ id: string; actual: string | null; predicted: string | null; family: string | null; location: string | null; organization: string | null }>(
+    const { rows } = await client.query<{
+      id: string;
+      actual: string | null;
+      predicted: string | null;
+      family: string | null;
+      location: string | null;
+      organization: string | null;
+    }>(
       `SELECT a.id, a.actual_total_cost_usd AS actual, p.predicted_total_cost_usd AS predicted, p.process_family AS family, p.location,
               p.organization_id AS organization
          FROM public.should_cost_actuals a JOIN public.should_cost_predictions p ON p.id = a.prediction_id
@@ -69,19 +96,32 @@ async function main(): Promise<void> {
         FOR UPDATE OF a`,
     );
     const pairs: CalibrationPair[] = rows.map((r) => ({
-      actualId: r.id, actualTotalCostUsd: r.actual, predictedTotalCostUsd: r.predicted, processFamily: r.family, location: r.location,
-      organizationId: r.organization, consumed: false,
+      actualId: r.id,
+      actualTotalCostUsd: r.actual,
+      predictedTotalCostUsd: r.predicted,
+      processFamily: r.family,
+      location: r.location,
+      organizationId: r.organization,
+      consumed: false,
     }));
     const previous = new Map(
-      (await client.query<{ family: string; location: string; m: string }>(
-        `SELECT DISTINCT ON (process_family, lower(location)) process_family AS family, location, baseline_multiplier AS m
+      (
+        await client.query<{ family: string; location: string; m: string }>(
+          `SELECT DISTINCT ON (process_family, lower(location)) process_family AS family, location, baseline_multiplier AS m
            FROM public.rate_calibration_history
           WHERE baseline_multiplier IS NOT NULL AND process_family IS NOT NULL AND location IS NOT NULL
           ORDER BY process_family, lower(location), calibrated_at DESC`,
-      )).rows.map((r) => [cellKey(r.family, r.location), Number(r.m)] as const),
+        )
+      ).rows.map((r) => [cellKey(r.family, r.location), Number(r.m)] as const),
     );
-    const plan = planCalibration(pairs, { minSamples: MIN_SAMPLES, minOrganizations }, previous);
-    console.log(`${env}: ${pairs.length} unconsumed pairs, ${plan.length} cells, at least ${minOrganizations} organizations per cell${dryRun ? ' (dry run)' : ''}`);
+    const plan = planCalibration(
+      pairs,
+      { minSamples: MIN_SAMPLES, minOrganizations },
+      previous,
+    );
+    console.log(
+      `${env}: ${pairs.length} unconsumed pairs, ${plan.length} cells, at least ${minOrganizations} organizations per cell${dryRun ? ' (dry run)' : ''}`,
+    );
 
     for (const cell of plan) {
       const label = `${cell.processFamily}/${cell.location}`;
@@ -91,8 +131,13 @@ async function main(): Promise<void> {
       }
       const filter = `process_family = $1 AND source_type = 'BENCHMARK' AND lower(location) = lower($2) AND total_machine_hour_rate IS NOT NULL`;
       if (dryRun) {
-        const { rows: count } = await client.query<{ n: string }>(`SELECT count(*) AS n FROM public.mhr_records WHERE ${filter}`, [cell.processFamily, cell.location]);
-        console.log(`  would ×${cell.multiplier.toFixed(4)} (baseline ×${cell.baselineMultiplier.toFixed(4)}) ${label}: ${cell.sampleCount} pairs from ${cell.organizationCount} organizations, ${count[0].n} benchmark rows`);
+        const { rows: count } = await client.query<{ n: string }>(
+          `SELECT count(*) AS n FROM public.mhr_records WHERE ${filter}`,
+          [cell.processFamily, cell.location],
+        );
+        console.log(
+          `  would ×${cell.multiplier.toFixed(4)} (baseline ×${cell.baselineMultiplier.toFixed(4)}) ${label}: ${cell.sampleCount} pairs from ${cell.organizationCount} organizations, ${count[0].n} benchmark rows`,
+        );
         continue;
       }
       const { rows: updated } = await client.query<{ id: string }>(
@@ -109,10 +154,24 @@ async function main(): Promise<void> {
            (process_family, location, correction_multiplier, baseline_multiplier, sample_count, mape_before, mape_after, bias_before, bias_after,
             pct_within_10pct_before, pct_within_10pct_after, method, applied_to_mhr_ids, notes)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 'ridge_regression', $12, $13) RETURNING id, calibrated_at`,
-        [cell.processFamily, cell.location, cell.multiplier, cell.baselineMultiplier, cell.sampleCount, cell.mapeBefore, cell.mapeAfter,
-         cell.biasBefore, cell.biasAfter, cell.pctWithin10Before, cell.pctWithin10After, updated.map((u) => u.id),
-         `${cell.organizationCount} organizations; ridge correction ${cell.rawMultiplier?.toFixed(4)}` +
-           (cell.multiplier.toFixed(4) !== cell.rawMultiplier?.toFixed(4) ? `, clamped to baseline ×${cell.baselineMultiplier.toFixed(4)}` : '')],
+        [
+          cell.processFamily,
+          cell.location,
+          cell.multiplier,
+          cell.baselineMultiplier,
+          cell.sampleCount,
+          cell.mapeBefore,
+          cell.mapeAfter,
+          cell.biasBefore,
+          cell.biasAfter,
+          cell.pctWithin10Before,
+          cell.pctWithin10After,
+          updated.map((u) => u.id),
+          `${cell.organizationCount} organizations; ridge correction ${cell.rawMultiplier?.toFixed(4)}` +
+            (cell.multiplier.toFixed(4) !== cell.rawMultiplier?.toFixed(4)
+              ? `, clamped to baseline ×${cell.baselineMultiplier.toFixed(4)}`
+              : ''),
+        ],
       );
       const consumed = await client.query(
         `UPDATE public.should_cost_actuals SET calibration_consumed_at = $2, calibration_history_id = $3
@@ -120,9 +179,13 @@ async function main(): Promise<void> {
         [cell.consumedActualIds, history[0].calibrated_at, history[0].id],
       );
       if (consumed.rowCount !== cell.consumedActualIds.length) {
-        throw new Error(`${label}: expected to consume ${cell.consumedActualIds.length} pairs, consumed ${consumed.rowCount}`);
+        throw new Error(
+          `${label}: expected to consume ${cell.consumedActualIds.length} pairs, consumed ${consumed.rowCount}`,
+        );
       }
-      console.log(`  ×${cell.multiplier.toFixed(4)} (baseline ×${cell.baselineMultiplier.toFixed(4)}) ${label}: ${cell.sampleCount} pairs from ${cell.organizationCount} organizations consumed, ${updated.length} benchmark rows, MAPE ${cell.mapeBefore}% → ${cell.mapeAfter}%`);
+      console.log(
+        `  ×${cell.multiplier.toFixed(4)} (baseline ×${cell.baselineMultiplier.toFixed(4)}) ${label}: ${cell.sampleCount} pairs from ${cell.organizationCount} organizations consumed, ${updated.length} benchmark rows, MAPE ${cell.mapeBefore}% → ${cell.mapeAfter}%`,
+      );
     }
     await client.query(dryRun ? 'ROLLBACK' : 'COMMIT');
   } catch (error) {
@@ -133,4 +196,6 @@ async function main(): Promise<void> {
   }
 }
 
-main().catch((error: unknown) => fail([error instanceof Error ? error.message : String(error)]));
+main().catch((error: unknown) =>
+  fail([error instanceof Error ? error.message : String(error)]),
+);

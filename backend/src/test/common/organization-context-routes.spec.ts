@@ -4,9 +4,12 @@ import { OrganizationContextGuard } from '../../common/guards/organization-conte
 import { RawMaterialsController } from '../../modules/raw-materials/raw-materials.controller';
 
 const guarded = (controller: { prototype: object }, method: string): unknown[] =>
-  Reflect.getMetadata(GUARDS_METADATA, (controller.prototype as Record<string, any>)[method]) ?? [];
+  Reflect.getMetadata(
+    GUARDS_METADATA,
+    (controller.prototype as Record<string, any>)[method],
+  ) ?? [];
 
-describe('routes that act for the caller\'s organization resolve it', () => {
+describe("routes that act for the caller's organization resolve it", () => {
   it.each([
     [FxController, 'listExchangeRates'],
     [FxController, 'setExchangeRate'],
@@ -17,6 +20,7 @@ describe('routes that act for the caller\'s organization resolve it', () => {
   });
 
   it('the global reference lists and the provider refresh need no organization', () => {
-    for (const method of ['listCurrencies', 'listFactories', 'refresh']) expect(guarded(FxController, method)).toEqual([]);
+    for (const method of ['listCurrencies', 'listFactories', 'refresh'])
+      expect(guarded(FxController, method)).toEqual([]);
   });
 });

@@ -8,21 +8,27 @@ const CREW = ['accounting.number_of_operators', 'accounting.numberOfOperators'];
 const NAME = ['name', 'primary_id.name'];
 
 const q = (s) => `$str$${s}$str$`;
-const crews = readdirSync(DIR).filter((f) => f.endsWith('.csv')).sort().flatMap((file) => {
-  const { columns, rows } = readCsv(join(DIR, file));
-  const crew = CREW.find((c) => columns.includes(c));
-  const name = NAME.find((c) => columns.includes(c));
-  if (!crew) return [];
-  if (!name) throw new Error(`${file}: a crew column but no machine name column`);
-  return rows
-    .map((r) => ({ file, name: String(r[name]).trim(), operators: Number(r[crew]) }))
-    .filter((m) => Number.isFinite(m.operators) && !Number.isInteger(m.operators));
-}).sort((a, b) => a.name.localeCompare(b.name));
+const crews = readdirSync(DIR)
+  .filter((f) => f.endsWith('.csv'))
+  .sort()
+  .flatMap((file) => {
+    const { columns, rows } = readCsv(join(DIR, file));
+    const crew = CREW.find((c) => columns.includes(c));
+    const name = NAME.find((c) => columns.includes(c));
+    if (!crew) return [];
+    if (!name) throw new Error(`${file}: a crew column but no machine name column`);
+    return rows
+      .map((r) => ({ file, name: String(r[name]).trim(), operators: Number(r[crew]) }))
+      .filter((m) => Number.isFinite(m.operators) && !Number.isInteger(m.operators));
+  })
+  .sort((a, b) => a.name.localeCompare(b.name));
 
 const names = crews.map((m) => m.name);
 const twice = names.filter((n, i) => names.indexOf(n) !== i);
-if (twice.length) throw new Error(`a machine name is in more than one file: ${twice.join(', ')}`);
-if (crews.length === 0) throw new Error('no fractional crew in memory/machining/machine: nothing to write');
+if (twice.length)
+  throw new Error(`a machine name is in more than one file: ${twice.join(', ')}`);
+if (crews.length === 0)
+  throw new Error('no fractional crew in memory/machining/machine: nothing to write');
 
 const sql = `-- ============================================================================
 -- Migration 1096: the Machining machines' fractional crews

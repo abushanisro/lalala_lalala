@@ -2,28 +2,54 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { evaluateCalculatorFormulas } from '../../modules/calculators/calculator-formula-evaluator';
 
-const sql = fs.readFileSync(path.resolve(__dirname, '../../../migrations/904_tpp_calculator_cycle_time.sql'), 'utf8');
+const sql = fs.readFileSync(
+  path.resolve(__dirname, '../../../migrations/904_tpp_calculator_cycle_time.sql'),
+  'utf8',
+);
 const formula = /'(\(\{Punch Count\}[^']*)'/.exec(sql)![1]!;
 
-const field = (field_name: string, field_type: string, default_value: string | null = null, display_order = 0) =>
-  ({ id: field_name, field_name, field_type, default_value, display_order } as any);
+const field = (
+  field_name: string,
+  field_type: string,
+  default_value: string | null = null,
+  display_order = 0,
+) => ({ id: field_name, field_name, field_type, default_value, display_order }) as any;
 const fields = [
-  field('Punch Count', 'number'), field('Punch Rate (hits/min)', 'number'), field('Stroke Rate Factor', 'number'),
-  field('Tool Changes', 'number'), field('Tool Change Time (s)', 'number'), field('Nibble Length (mm)', 'number'),
-  field('Nibble Speed (mm/min)', 'number'), field('Lot size', 'number'),
+  field('Punch Count', 'number'),
+  field('Punch Rate (hits/min)', 'number'),
+  field('Stroke Rate Factor', 'number'),
+  field('Tool Changes', 'number'),
+  field('Tool Change Time (s)', 'number'),
+  field('Nibble Length (mm)', 'number'),
+  field('Nibble Speed (mm/min)', 'number'),
+  field('Lot size', 'number'),
   field('Cycle Time (sec)', 'calculated', formula, 15),
 ];
 
 const real = {
-  'Punch Count': 20, 'Punch Rate (hits/min)': 500, 'Stroke Rate Factor': 0.62,
-  'Tool Changes': 3, 'Tool Change Time (s)': 1.5, 'Nibble Length (mm)': 1000, 'Nibble Speed (mm/min)': 2398.5, 'Lot size': 10,
+  'Punch Count': 20,
+  'Punch Rate (hits/min)': 500,
+  'Stroke Rate Factor': 0.62,
+  'Tool Changes': 3,
+  'Tool Change Time (s)': 1.5,
+  'Nibble Length (mm)': 1000,
+  'Nibble Speed (mm/min)': 2398.5,
+  'Lot size': 10,
 };
-const run = (input: Record<string, number>) => evaluateCalculatorFormulas(fields, [], input).results['Cycle Time (sec)'];
+const run = (input: Record<string, number>) =>
+  evaluateCalculatorFormulas(fields, [], input).results['Cycle Time (sec)'];
 const value = (r: any) => (r && typeof r === 'object' && 'value' in r ? r.value : r);
 
 describe('migration 904 — TPP calculator cycle time', () => {
   it('removes the fields nothing reads and the typed-in cycle time', () => {
-    for (const f of ['Process Type', 'Machine Name', 'M/c Automation', 'Direct Labors', 'Skilled Labors', 'Cycle Time (sec)']) {
+    for (const f of [
+      'Process Type',
+      'Machine Name',
+      'M/c Automation',
+      'Direct Labors',
+      'Skilled Labors',
+      'Cycle Time (sec)',
+    ]) {
       expect(sql).toContain(`'${f}'`);
     }
     expect(sql).toMatch(/DELETE FROM calculator_fields/);
@@ -47,6 +73,8 @@ describe('migration 904 — TPP calculator cycle time', () => {
 
   it('is re-runnable and aborts when no TPP calculator exists', () => {
     expect(sql).toContain('WHERE NOT EXISTS');
-    expect(sql).toContain("RAISE EXCEPTION 'no \"Sheet Metal - TPP Manufacturing\" calculator found'");
+    expect(sql).toContain(
+      'RAISE EXCEPTION \'no "Sheet Metal - TPP Manufacturing" calculator found\'',
+    );
   });
 });

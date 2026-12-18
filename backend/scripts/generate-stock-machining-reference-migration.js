@@ -1,7 +1,12 @@
 #!/usr/bin/env node
 const { readdirSync, writeFileSync } = require('fs');
 const { join } = require('path');
-const { readCsv, sqlStr, sqlNum, sqlJsonb } = require('../migrations/scripts/lib/memory-machine-seed.js');
+const {
+  readCsv,
+  sqlStr,
+  sqlNum,
+  sqlJsonb,
+} = require('../migrations/scripts/lib/memory-machine-seed.js');
 
 const MEMORY = join(__dirname, '../../memory');
 const DIR = 'Stock Maching';
@@ -16,104 +21,242 @@ const STOCK_MACHINE = 'Default Material Stock';
 const num = (v, what) => {
   const s = String(v ?? '').replace(/[$\s,]/g, '');
   if (s === '-') return 0;
-  if (s === '' || !Number.isFinite(Number(s))) throw new Error(`not a number: ${what} = "${v}"`);
+  if (s === '' || !Number.isFinite(Number(s)))
+    throw new Error(`not a number: ${what} = "${v}"`);
   return Number(s);
 };
 const same = (a, b) => Math.abs(a - b) < 5e-4;
 
-const wholeSizes = readCsv(join(MEMORY, 'Multi-Spindle Maching/lookup/tblPreferredSizes.csv')).rows
-  .map((r) => ({ sizeMm: num(r.sizeMm, 'sizeMm'), unitSystem: String(r.unitSystem), comment: r.comment == null ? null : String(r.comment) }));
-const partialSizes = readCsv(join(MEMORY, DIR, 'lookup/tblPreferredSizes_PARTIAL.csv')).rows
-  .map((r) => ({ sizeMm: num(r['Size (mm)'], 'Size (mm)'), unitSystem: String(r['Unit System']) }));
+const wholeSizes = readCsv(
+  join(MEMORY, 'Multi-Spindle Maching/lookup/tblPreferredSizes.csv'),
+).rows.map((r) => ({
+  sizeMm: num(r.sizeMm, 'sizeMm'),
+  unitSystem: String(r.unitSystem),
+  comment: r.comment == null ? null : String(r.comment),
+}));
+const partialSizes = readCsv(
+  join(MEMORY, DIR, 'lookup/tblPreferredSizes_PARTIAL.csv'),
+).rows.map((r) => ({
+  sizeMm: num(r['Size (mm)'], 'Size (mm)'),
+  unitSystem: String(r['Unit System']),
+}));
 const sizeKey = (r) => `${r.unitSystem}|${r.sizeMm.toFixed(4)}`;
 const wholeKeys = new Set(wholeSizes.map(sizeKey));
 const stray = partialSizes.filter((r) => !wholeKeys.has(sizeKey(r)));
-if (stray.length) throw new Error(`tblPreferredSizes_PARTIAL lists sizes the whole table does not: ${stray.slice(0, 5).map(sizeKey).join(', ')}`);
-if (new Set(wholeSizes.map((r) => r.unitSystem)).size !== 3) throw new Error('tblPreferredSizes: expected the unit systems US, metric and both');
+if (stray.length)
+  throw new Error(
+    `tblPreferredSizes_PARTIAL lists sizes the whole table does not: ${stray.slice(0, 5).map(sizeKey).join(', ')}`,
+  );
+if (new Set(wholeSizes.map((r) => r.unitSystem)).size !== 3)
+  throw new Error('tblPreferredSizes: expected the unit systems US, metric and both');
 
-const ringsOf = (rows, d, w) => rows.map((r) => ({ diameterMm: num(r[d], d), ringWidthMm: num(r[w], w) }));
-const rings = ringsOf(readCsv(join(MEMORY, DIR, 'lookup/tblPartingRingWidth.csv')).rows, 'Diameter (mm)', 'Ring Width (mm)');
-const ringsWhole = ringsOf(readCsv(join(MEMORY, 'Multi-Spindle Maching/lookup/tblPartingRingWidth.csv')).rows, 'diameterMm', 'ringWidthMm');
-if (JSON.stringify(rings) !== JSON.stringify(ringsWhole)) throw new Error('tblPartingRingWidth differs between memory/Stock Maching and memory/Multi-Spindle Maching');
+const ringsOf = (rows, d, w) =>
+  rows.map((r) => ({ diameterMm: num(r[d], d), ringWidthMm: num(r[w], w) }));
+const rings = ringsOf(
+  readCsv(join(MEMORY, DIR, 'lookup/tblPartingRingWidth.csv')).rows,
+  'Diameter (mm)',
+  'Ring Width (mm)',
+);
+const ringsWhole = ringsOf(
+  readCsv(join(MEMORY, 'Multi-Spindle Maching/lookup/tblPartingRingWidth.csv')).rows,
+  'diameterMm',
+  'ringWidthMm',
+);
+if (JSON.stringify(rings) !== JSON.stringify(ringsWhole))
+  throw new Error(
+    'tblPartingRingWidth differs between memory/Stock Maching and memory/Multi-Spindle Maching',
+  );
 
 const csvTable = (file) => readCsv(join(MEMORY, DIR, 'lookup', file));
 const spacing = csvTable('tblPartSpacing.csv');
 const controls = csvTable('validationDisplayControls.csv');
 
 const lookups = [
-  { name: 'tblPreferredSizes', files: ['Multi-Spindle Maching/lookup/tblPreferredSizes.csv'], columns: ['sizeMm', 'unitSystem', 'comment'], rows: wholeSizes,
-    note: `memory/Multi-Spindle Maching/lookup/tblPreferredSizes.csv, the whole table (memory/${DIR}/lookup/tblPreferredSizes_PARTIAL.csv is ${partialSizes.length} of its ${wholeSizes.length} rows)` },
-  { name: 'tblPartingRingWidth', files: [`${DIR}/lookup/tblPartingRingWidth.csv`], columns: ['diameterMm', 'ringWidthMm'], rows: rings,
-    note: `memory/${DIR}/lookup/tblPartingRingWidth.csv` },
-  { name: 'tblPartSpacing', files: [`${DIR}/lookup/tblPartSpacing.csv`], columns: spacing.columns, rows: spacing.rows, note: `memory/${DIR}/lookup/tblPartSpacing.csv` },
-  { name: 'validationDisplayControls', files: [`${DIR}/lookup/validationDisplayControls.csv`], columns: controls.columns, rows: controls.rows,
-    note: `memory/${DIR}/lookup/validationDisplayControls.csv` },
+  {
+    name: 'tblPreferredSizes',
+    files: ['Multi-Spindle Maching/lookup/tblPreferredSizes.csv'],
+    columns: ['sizeMm', 'unitSystem', 'comment'],
+    rows: wholeSizes,
+    note: `memory/Multi-Spindle Maching/lookup/tblPreferredSizes.csv, the whole table (memory/${DIR}/lookup/tblPreferredSizes_PARTIAL.csv is ${partialSizes.length} of its ${wholeSizes.length} rows)`,
+  },
+  {
+    name: 'tblPartingRingWidth',
+    files: [`${DIR}/lookup/tblPartingRingWidth.csv`],
+    columns: ['diameterMm', 'ringWidthMm'],
+    rows: rings,
+    note: `memory/${DIR}/lookup/tblPartingRingWidth.csv`,
+  },
+  {
+    name: 'tblPartSpacing',
+    files: [`${DIR}/lookup/tblPartSpacing.csv`],
+    columns: spacing.columns,
+    rows: spacing.rows,
+    note: `memory/${DIR}/lookup/tblPartSpacing.csv`,
+  },
+  {
+    name: 'validationDisplayControls',
+    files: [`${DIR}/lookup/validationDisplayControls.csv`],
+    columns: controls.columns,
+    rows: controls.rows,
+    note: `memory/${DIR}/lookup/validationDisplayControls.csv`,
+  },
 ];
 
 const processes = readCsv(join(MEMORY, DIR, 'processes.csv')).rows;
 const operations = readCsv(join(MEMORY, DIR, 'operations.csv')).rows;
-const grades = Object.fromEntries(readCsv(join(MEMORY, DIR, 'wage_grade_associations (3).csv')).rows.map((r) => [r['Process Name'], r['Wage Grade Name']]));
+const grades = Object.fromEntries(
+  readCsv(join(MEMORY, DIR, 'wage_grade_associations (3).csv')).rows.map((r) => [
+    r['Process Name'],
+    r['Wage Grade Name'],
+  ]),
+);
 const processNames = processes.map((p) => String(p['Process Name']));
-if (JSON.stringify(processNames) !== JSON.stringify(['Band Saw', 'Material Stock', 'User-Defined Process'])) throw new Error(`unexpected processes: ${processNames.join(', ')}`);
+if (
+  JSON.stringify(processNames) !==
+  JSON.stringify(['Band Saw', 'Material Stock', 'User-Defined Process'])
+)
+  throw new Error(`unexpected processes: ${processNames.join(', ')}`);
 for (const o of operations) {
-  if (!processNames.includes(String(o['Process Name']).split(':')[0])) throw new Error(`operation of an unknown process: ${o['Process Name']}`);
+  if (!processNames.includes(String(o['Process Name']).split(':')[0]))
+    throw new Error(`operation of an unknown process: ${o['Process Name']}`);
 }
 
 const staged = [
-  ...lookups.map((l) => ['lookup_table', l.name, String(l.rows.length), null, `Staged from ${l.note}`,
-    { table_name: l.name, source_files: l.files, status: 'COMPLETE', columns: l.columns, rows: l.rows }]),
-  ...processes.map((p) => ['process', String(p['Process Name']), p['Default Machine'], null, null, p]),
+  ...lookups.map((l) => [
+    'lookup_table',
+    l.name,
+    String(l.rows.length),
+    null,
+    `Staged from ${l.note}`,
+    {
+      table_name: l.name,
+      source_files: l.files,
+      status: 'COMPLETE',
+      columns: l.columns,
+      rows: l.rows,
+    },
+  ]),
+  ...processes.map((p) => [
+    'process',
+    String(p['Process Name']),
+    p['Default Machine'],
+    null,
+    null,
+    p,
+  ]),
   ...operations.map((o) => ['operation', String(o['Process Name']), null, null, null, o]),
 ];
 const stagedRow = ([category, key, value, unit, notes, raw]) =>
   `  (${sqlStr(category)}, 'USA', ${sqlStr(VERSION)}, ${sqlStr(key)}, ${sqlStr(value)}, ${sqlStr(unit)}, ${sqlStr(notes)}, ${sqlJsonb(raw)})`;
 
 const stockFile = readCsv(join(MEMORY, DIR, 'Machine/machines_material_stock.csv')).rows;
-if (stockFile.length !== 1 || stockFile[0].Name !== STOCK_MACHINE) throw new Error('machines_material_stock.csv: expected the one Default Material Stock machine');
+if (stockFile.length !== 1 || stockFile[0].Name !== STOCK_MACHINE)
+  throw new Error(
+    'machines_material_stock.csv: expected the one Default Material Stock machine',
+  );
 const stock = stockFile[0];
-for (const c of ['Labor Rate (USD / hr)', 'Direct Overhead Rate (USD / hr)', 'Indirect Overhead Rate (USD / hr)', 'Number of Operators', 'Setup Time (hr)']) {
-  if (num(stock[c], c) !== 0) throw new Error(`${STOCK_MACHINE}: ${c} is ${stock[c]}, expected 0 (the stock as supplied)`);
+for (const c of [
+  'Labor Rate (USD / hr)',
+  'Direct Overhead Rate (USD / hr)',
+  'Indirect Overhead Rate (USD / hr)',
+  'Number of Operators',
+  'Setup Time (hr)',
+]) {
+  if (num(stock[c], c) !== 0)
+    throw new Error(
+      `${STOCK_MACHINE}: ${c} is ${stock[c]}, expected 0 (the stock as supplied)`,
+    );
 }
-if (grades['Material Stock'] !== '0 - Metal' || grades['Band Saw'] !== '2 - Metal') throw new Error('unexpected wage grades for Material Stock / Band Saw');
+if (grades['Material Stock'] !== '0 - Metal' || grades['Band Saw'] !== '2 - Metal')
+  throw new Error('unexpected wage grades for Material Stock / Band Saw');
 
 const sawFile = readCsv(join(MEMORY, DIR, 'Machine/machines_band_saw.csv')).rows;
-const SAW_COLUMNS = { setupTime: 'Setup Time (hr)', axialFeedRate: 'Axial Feed Rate (mm / s)', loadTime: 'Load+Unload Time (s)', unloadTime: 'Unload Time (s)',
-  maxCutAngle: 'Max Cut Angle (deg)', maxStockDiameter: 'Max Stock Diameter (mm)', maxStockHeight: 'Max Stock Height (mm)', maxStockWidth: 'Max Stock Width (mm)' };
-const exportFiles = readdirSync(join(MEMORY, COUNTRIES)).filter((f) => f.endsWith('.csv')).sort();
+const SAW_COLUMNS = {
+  setupTime: 'Setup Time (hr)',
+  axialFeedRate: 'Axial Feed Rate (mm / s)',
+  loadTime: 'Load+Unload Time (s)',
+  unloadTime: 'Unload Time (s)',
+  maxCutAngle: 'Max Cut Angle (deg)',
+  maxStockDiameter: 'Max Stock Diameter (mm)',
+  maxStockHeight: 'Max Stock Height (mm)',
+  maxStockWidth: 'Max Stock Width (mm)',
+};
+const exportFiles = readdirSync(join(MEMORY, COUNTRIES))
+  .filter((f) => f.endsWith('.csv'))
+  .sort();
 for (const file of exportFiles) {
   const t = readCsv(join(MEMORY, COUNTRIES, file));
   const col = (name) => t.columns.find((c) => c.trim() === name);
   const rows = t.rows.filter((r) => String(r[col('Commodity')]).trim() === GROUP);
-  const names = (type) => rows.filter((r) => String(r[col('Machine Type')]).trim() === type).map((r) => String(r[col('name')]).trim()).sort();
-  if (JSON.stringify(names('Band Saw')) !== JSON.stringify(sawFile.map((m) => String(m.Name)).sort())) throw new Error(`${file}: its ${GROUP} band saws are not the reference file's`);
-  if (JSON.stringify(names('Material Stock')) !== JSON.stringify([STOCK_MACHINE])) throw new Error(`${file}: expected the one ${STOCK_MACHINE}`);
+  const names = (type) =>
+    rows
+      .filter((r) => String(r[col('Machine Type')]).trim() === type)
+      .map((r) => String(r[col('name')]).trim())
+      .sort();
+  if (
+    JSON.stringify(names('Band Saw')) !==
+    JSON.stringify(sawFile.map((m) => String(m.Name)).sort())
+  )
+    throw new Error(`${file}: its ${GROUP} band saws are not the reference file's`);
+  if (JSON.stringify(names('Material Stock')) !== JSON.stringify([STOCK_MACHINE]))
+    throw new Error(`${file}: expected the one ${STOCK_MACHINE}`);
   for (const m of sawFile) {
     const r = rows.find((x) => String(x[col('name')]).trim() === m.Name);
     for (const [exp, ref] of Object.entries(SAW_COLUMNS)) {
-      if (!same(num(r[col(exp)], `${file} ${m.Name} ${exp}`), num(m[ref], ref))) throw new Error(`${file} ${m.Name}: ${exp} ${r[col(exp)]} differs from the reference file's ${m[ref]}`);
+      if (!same(num(r[col(exp)], `${file} ${m.Name} ${exp}`), num(m[ref], ref)))
+        throw new Error(
+          `${file} ${m.Name}: ${exp} ${r[col(exp)]} differs from the reference file's ${m[ref]}`,
+        );
     }
   }
   const s = rows.find((x) => String(x[col('name')]).trim() === STOCK_MACHINE);
-  for (const c of ['customWorkCenterDirectOverheadRate', 'customWorkCenterIndirectOverheadRate', 'numOperators', 'setupTime']) {
-    if (num(s[col(c)], `${file} ${STOCK_MACHINE} ${c}`) !== 0) throw new Error(`${file} ${STOCK_MACHINE}: ${c} is not 0`);
+  for (const c of [
+    'customWorkCenterDirectOverheadRate',
+    'customWorkCenterIndirectOverheadRate',
+    'numOperators',
+    'setupTime',
+  ]) {
+    if (num(s[col(c)], `${file} ${STOCK_MACHINE} ${c}`) !== 0)
+      throw new Error(`${file} ${STOCK_MACHINE}: ${c} is not 0`);
   }
 }
 
 const BASELINE = 'eMithran Baseline';
-const dataSource = /baseline$/i.test(String(stock['Data Source'] ?? '')) ? BASELINE : stock['Data Source'];
+const dataSource = /baseline$/i.test(String(stock['Data Source'] ?? ''))
+  ? BASELINE
+  : stock['Data Source'];
 const stockSpecs = {
   source: `memory/${DIR}/Machine/machines_material_stock.csv`,
-  standard_stock_length_mm: num(stock['Standard Stock Length (mm)'], 'Standard Stock Length (mm)'),
+  standard_stock_length_mm: num(
+    stock['Standard Stock Length (mm)'],
+    'Standard Stock Length (mm)',
+  ),
   is_preferred: stock['Is Preferred'] === true,
   overhead_multiplier: num(stock['Overhead Multiplier'], 'Overhead Multiplier'),
   data_source: dataSource,
 };
-const stockRow = (location, country, basis) => `  (${[
-  sqlStr(STOCK_CLASS), sqlStr(location), sqlStr(STOCK_MACHINE), sqlStr('USD'), sqlStr(country), sqlStr('BENCHMARK'), sqlStr(GROUP),
-  0, 0, 0, 0, sqlNum(stock['Work Center Labor Rate Factor']), sqlNum(stock['Labor Time Standard']), sqlStr(grades['Material Stock']),
-  sqlNum(stock['Avg Utilization']), sqlNum(stock['Good Part Yield']), sqlStr(stock['Machine Manufacturer Location']),
-  sqlJsonb({ ...stockSpecs, rate_basis: basis }), sqlStr(`Material Stock:${STOCK_MACHINE}${location === 'USA' ? '' : `:${location}`}`),
-].join(', ')})`;
+const stockRow = (location, country, basis) =>
+  `  (${[
+    sqlStr(STOCK_CLASS),
+    sqlStr(location),
+    sqlStr(STOCK_MACHINE),
+    sqlStr('USD'),
+    sqlStr(country),
+    sqlStr('BENCHMARK'),
+    sqlStr(GROUP),
+    0,
+    0,
+    0,
+    0,
+    sqlNum(stock['Work Center Labor Rate Factor']),
+    sqlNum(stock['Labor Time Standard']),
+    sqlStr(grades['Material Stock']),
+    sqlNum(stock['Avg Utilization']),
+    sqlNum(stock['Good Part Yield']),
+    sqlStr(stock['Machine Manufacturer Location']),
+    sqlJsonb({ ...stockSpecs, rate_basis: basis }),
+    sqlStr(`Material Stock:${STOCK_MACHINE}${location === 'USA' ? '' : `:${location}`}`),
+  ].join(', ')})`;
 
 const sql = `-- ============================================================================
 -- Migration 1114: the rest of Stock Machining's reference data
@@ -201,4 +344,6 @@ END $stock_machining_check$;
 NOTIFY pgrst, 'reload schema';
 `;
 writeFileSync(OUT, sql);
-console.log(`wrote ${OUT} (${lookups.map((l) => `${l.name} ${l.rows.length}`).join(', ')}; ${processes.length} processes, ${operations.length} operations; ${STOCK_MACHINE} USA + India; ${exportFiles.length} exports checked)`);
+console.log(
+  `wrote ${OUT} (${lookups.map((l) => `${l.name} ${l.rows.length}`).join(', ')}; ${processes.length} processes, ${operations.length} operations; ${STOCK_MACHINE} USA + India; ${exportFiles.length} exports checked)`,
+);

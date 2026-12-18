@@ -1,4 +1,11 @@
-import { BadRequestException, Injectable, Logger, NotFoundException, Optional, ServiceUnavailableException } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  Logger,
+  NotFoundException,
+  Optional,
+  ServiceUnavailableException,
+} from '@nestjs/common';
 
 import { ANALYSED_MODEL_KEY } from '../analysis-status';
 import { BOMItemsService } from '../bom-items.service';
@@ -10,15 +17,29 @@ import { MaterialResolutionService } from './material-resolution.service';
 import { PartModelFileService } from './part-model-file.service';
 import { PlasticPullDirectionService } from './plastic-pull-direction.service';
 import { convertibleFormatOf } from '../../cad-uploads/check-upload';
-import { drawingAnalysis, familyOfForm, knownWeightOf, measureDrawing, type KnownWeight } from '../../drawing-readings/drawing-measure';
+import {
+  drawingAnalysis,
+  familyOfForm,
+  knownWeightOf,
+  measureDrawing,
+  type KnownWeight,
+} from '../../drawing-readings/drawing-measure';
 import { MACHINED_FAMILY_HINT } from '../costing/shared/core/part-family-process-group';
-import { PcbBoardAnalysisService, type PcbGeometrySummary } from '../costing/pcb/board-graph/pcb-board-analysis.service';
+import {
+  PcbBoardAnalysisService,
+  type PcbGeometrySummary,
+} from '../costing/pcb/board-graph/pcb-board-analysis.service';
 import { BOMItemResponseDto } from '../dto/bom-item-response.dto';
 import { UpdateBOMItemDto } from '../dto/bom-items.dto';
 
-const uploadedName = (path: string): string => (path.split('/').pop() ?? path).replace(/^(\d{10,}_)+/, '');
+const uploadedName = (path: string): string =>
+  (path.split('/').pop() ?? path).replace(/^(\d{10,}_)+/, '');
 
-export interface FittedItems { model: string; part: string; items: FittedItem[] }
+export interface FittedItems {
+  model: string;
+  part: string;
+  items: FittedItem[];
+}
 
 @Injectable()
 export class BomItemReanalysisService {
@@ -35,26 +56,49 @@ export class BomItemReanalysisService {
     @Optional() private readonly materials?: MaterialResolutionService,
   ) {}
 
-  async reanalyze(id: string, userId: string, token: string, runId?: string): Promise<BOMItemResponseDto> {
+  async reanalyze(
+    id: string,
+    userId: string,
+    token: string,
+    runId?: string,
+  ): Promise<BOMItemResponseDto> {
     const bomItem = await this.bomItemsService.findOne(id, userId, token);
 
     if (!bomItem.file3dPath && !bomItem.fileStepPath && !bomItem.fileBoardPath) {
       if (bomItem.file2dPath) return this.storeDrawingOnly(bomItem, userId, token);
-      throw new BadRequestException('No 3D file, drawing or board files found for this item — upload a STEP file, its drawing or the board\'s Gerber set first');
+      throw new BadRequestException(
+        "No 3D file, drawing or board files found for this item — upload a STEP file, its drawing or the board's Gerber set first",
+      );
     }
 
     const board = bomItem.fileBoardPath
-      ? await this.boards.measure(bomItem.fileBoardPath, await this.storedFile(bomItem.fileBoardPath, 'board files'))
+      ? await this.boards.measure(
+          bomItem.fileBoardPath,
+          await this.storedFile(bomItem.fileBoardPath, 'board files'),
+        )
       : null;
-    if (!bomItem.file3dPath && !bomItem.fileStepPath && board) return this.storeBoardOnly(id, board, userId, token);
+    if (!bomItem.file3dPath && !bomItem.fileStepPath && board)
+      return this.storeBoardOnly(id, board, userId, token);
 
     let analysisPath = bomItem.fileStepPath ?? bomItem.file3dPath!;
     let fileBuffer = await this.storedFile(analysisPath, '3D model');
     if (!bomItem.fileStepPath && convertibleFormatOf(uploadedName(analysisPath))) {
-      const projectId = await this.bomItemsService.getProjectIdForBOM(bomItem.bomId, token);
+      const projectId = await this.bomItemsService.getProjectIdForBOM(
+        bomItem.bomId,
+        token,
+      );
       const kept = await this.modelFiles.store(
-        { fieldname: 'file3d', originalname: uploadedName(analysisPath), encoding: '7bit', mimetype: 'application/octet-stream', size: fileBuffer.length, buffer: fileBuffer },
-        userId, projectId, id,
+        {
+          fieldname: 'file3d',
+          originalname: uploadedName(analysisPath),
+          encoding: '7bit',
+          mimetype: 'application/octet-stream',
+          size: fileBuffer.length,
+          buffer: fileBuffer,
+        },
+        userId,
+        projectId,
+        id,
       );
       await this.bomItemsService.update(id, kept, userId, token);
       analysisPath = kept.fileStepPath ?? kept.file3dPath;
@@ -63,41 +107,94 @@ export class BomItemReanalysisService {
 
     let fitted: FittedItems | null = null;
     if (/\.(stp|step)$/i.test(analysisPath)) {
-      const own = await this.modelFiles.partOfAssembly(uploadedName(analysisPath), fileBuffer).catch((failure: unknown) => {
-        this.logger.warn(`The products of ${id}'s model could not be read, so it is analysed as one shape: ${failure instanceof Error ? failure.message : String(failure)}`);
-        return null;
-      });
+      const own = await this.modelFiles
+        .partOfAssembly(uploadedName(analysisPath), fileBuffer)
+        .catch((failure: unknown) => {
+          this.logger.warn(
+            `The products of ${id}'s model could not be read, so it is analysed as one shape: ${failure instanceof Error ? failure.message : String(failure)}`,
+          );
+          return null;
+        });
       if (own) {
-        const projectId = await this.bomItemsService.getProjectIdForBOM(bomItem.bomId, token);
+        const projectId = await this.bomItemsService.getProjectIdForBOM(
+          bomItem.bomId,
+          token,
+        );
         const kept = await this.modelFiles.store(
-          { fieldname: 'file3d', originalname: uploadedName(analysisPath), encoding: '7bit', mimetype: 'application/step', size: own.bytes.length, buffer: own.bytes },
-          userId, projectId, id,
+          {
+            fieldname: 'file3d',
+            originalname: uploadedName(analysisPath),
+            encoding: '7bit',
+            mimetype: 'application/step',
+            size: own.bytes.length,
+            buffer: own.bytes,
+          },
+          userId,
+          projectId,
+          id,
         );
         analysisPath = kept.fileStepPath ?? kept.file3dPath;
         fileBuffer = own.bytes;
         fitted = { model: analysisPath, part: own.name, items: own.fitted };
-        const graph = (bomItem.featureGraph ?? {}) as { summary?: Record<string, unknown> };
-        await this.bomItemsService.update(id, { ...kept, featureGraph: { ...graph, summary: { ...(graph.summary ?? {}), fittedItems: fitted } } }, userId, token);
-        this.logger.log(`${id}'s model was an assembly: it keeps its own part (${own.fitted.reduce((n, item) => n + item.quantity, 0)} fitted items left out)`);
+        const graph = (bomItem.featureGraph ?? {}) as {
+          summary?: Record<string, unknown>;
+        };
+        await this.bomItemsService.update(
+          id,
+          {
+            ...kept,
+            featureGraph: {
+              ...graph,
+              summary: { ...(graph.summary ?? {}), fittedItems: fitted },
+            },
+          },
+          userId,
+          token,
+        );
+        this.logger.log(
+          `${id}'s model was an assembly: it keeps its own part (${own.fitted.reduce((n, item) => n + item.quantity, 0)} fitted items left out)`,
+        );
       }
     }
-    const fittedBefore = (bomItem.featureGraph as { summary?: { fittedItems?: FittedItems } } | null | undefined)?.summary?.fittedItems;
+    const fittedBefore = (
+      bomItem.featureGraph as
+        { summary?: { fittedItems?: FittedItems } } | null | undefined
+    )?.summary?.fittedItems;
     fitted ??= fittedBefore?.model === analysisPath ? fittedBefore : null;
 
     const fileName = analysisPath.split('/').pop() ?? 'model.stp';
-    const chosenProcessGroup = (bomItem.scenarioOverrides as Record<string, unknown> | undefined)?.['processGroup'];
+    const chosenProcessGroup = (
+      bomItem.scenarioOverrides as Record<string, unknown> | undefined
+    )?.['processGroup'];
     const familyHint = this.autoFillService.familyHintForProcessGroup(
       typeof chosenProcessGroup === 'string' ? chosenProcessGroup : undefined,
     );
     const pullDirection = (await this.pullDirections.get(id, token)).axis;
-    const result = await this.autoFillService.analyzeAndSuggest(fileBuffer, fileName, userId, token, undefined, false, familyHint, pullDirection ?? undefined, runId);
+    const result = await this.autoFillService.analyzeAndSuggest(
+      fileBuffer,
+      fileName,
+      userId,
+      token,
+      undefined,
+      false,
+      familyHint,
+      pullDirection ?? undefined,
+      runId,
+    );
 
     const geo = result.geometry;
     const sug = result.suggestions;
 
     const priorNestCache = (bomItem.featureGraph as any)?.summary?.trueNestCostingCache;
-    const featureGraph = { ...(result.featureGraph as any), [ANALYSED_MODEL_KEY]: analysisPath };
-    const carried = { ...(priorNestCache ? { trueNestCostingCache: priorNestCache } : {}), ...(board ? { pcbGeometry: board } : {}), ...(fitted ? { fittedItems: fitted } : {}) };
+    const featureGraph = {
+      ...(result.featureGraph as any),
+      [ANALYSED_MODEL_KEY]: analysisPath,
+    };
+    const carried = {
+      ...(priorNestCache ? { trueNestCostingCache: priorNestCache } : {}),
+      ...(board ? { pcbGeometry: board } : {}),
+      ...(fitted ? { fittedItems: fitted } : {}),
+    };
     const featureGraphWithNestCache = Object.keys(carried).length
       ? { ...featureGraph, summary: { ...(featureGraph?.summary ?? {}), ...carried } }
       : featureGraph;
@@ -123,40 +220,89 @@ export class BomItemReanalysisService {
     return this.bomItemsService.update(id, updateData, userId, token);
   }
 
-  private storeBoardOnly(id: string, board: PcbGeometrySummary, userId: string, token: string): Promise<BOMItemResponseDto> {
-    const outline = (board.graph['outline'] ?? {}) as { lengthMm?: number; widthMm?: number };
+  private storeBoardOnly(
+    id: string,
+    board: PcbGeometrySummary,
+    userId: string,
+    token: string,
+  ): Promise<BOMItemResponseDto> {
+    const outline = (board.graph['outline'] ?? {}) as {
+      lengthMm?: number;
+      widthMm?: number;
+    };
     const [length, width] = [Number(outline.lengthMm), Number(outline.widthMm)];
     const updateData: UpdateBOMItemDto = {
       featureGraph: { summary: { pcbGeometry: board } },
-      ...(length > 0 && width > 0 && { maxLength: Math.max(length, width), maxWidth: Math.min(length, width) }),
+      ...(length > 0 &&
+        width > 0 && {
+          maxLength: Math.max(length, width),
+          maxWidth: Math.min(length, width),
+        }),
     };
     return this.bomItemsService.update(id, updateData, userId, token);
   }
 
-  private async knownWeight(item: BOMItemResponseDto, statedG: number | null, token: string): Promise<KnownWeight | null> {
+  private async knownWeight(
+    item: BOMItemResponseDto,
+    statedG: number | null,
+    token: string,
+  ): Promise<KnownWeight | null> {
     const known = knownWeightOf(item.scenarioOverrides, statedG);
     if (!known) return null;
     const grade = (item.materialGrade ?? '').trim() || null;
-    const density = grade && this.materials
-      ? await this.materials.resolveDensityKgM3(token, grade, item.familyClassification ?? 'unknown').catch(() => null)
-      : null;
-    return { ...known, densityKgM3: density != null && density > 0 ? density : null, materialGrade: grade };
+    const density =
+      grade && this.materials
+        ? await this.materials
+            .resolveDensityKgM3(token, grade, item.familyClassification ?? 'unknown')
+            .catch(() => null)
+        : null;
+    return {
+      ...known,
+      densityKgM3: density != null && density > 0 ? density : null,
+      materialGrade: grade,
+    };
   }
 
-  private async storeDrawingOnly(item: BOMItemResponseDto, userId: string, token: string): Promise<BOMItemResponseDto> {
+  private async storeDrawingOnly(
+    item: BOMItemResponseDto,
+    userId: string,
+    token: string,
+  ): Promise<BOMItemResponseDto> {
     const reading = await this.drawings.drawingReadingView(item.id, token);
     if (!reading) {
-      throw new BadRequestException({ code: 'drawing_not_read', message: "The part has no 3D model and its drawing has not been read, so it cannot be measured. Read the drawing on the New page, or upload the part's STEP file." });
+      throw new BadRequestException({
+        code: 'drawing_not_read',
+        message:
+          "The part has no 3D model and its drawing has not been read, so it cannot be measured. Read the drawing on the New page, or upload the part's STEP file.",
+      });
     }
-    const measure = reading.shape ? measureDrawing(reading.shape, reading.holes, reading.features, await this.knownWeight(item, reading.weightG, token)) : null;
+    const measure = reading.shape
+      ? measureDrawing(
+          reading.shape,
+          reading.holes,
+          reading.features,
+          await this.knownWeight(item, reading.weightG, token),
+        )
+      : null;
     if (!measure) {
-      throw new BadRequestException({ code: 'drawing_not_read', message: "The part has no 3D model and its drawing does not dimension the part's overall form, so its volume and surface area cannot be worked out. Upload the part's STEP file, or a drawing that dimensions it." });
+      throw new BadRequestException({
+        code: 'drawing_not_read',
+        message:
+          "The part has no 3D model and its drawing does not dimension the part's overall form, so its volume and surface area cannot be worked out. Upload the part's STEP file, or a drawing that dimensions it.",
+      });
     }
-    const chosen = (item.scenarioOverrides as Record<string, unknown> | undefined)?.['processGroup'];
-    const hint = this.autoFillService.familyHintForProcessGroup(typeof chosen === 'string' ? chosen : undefined);
-    const family = !hint || hint === MACHINED_FAMILY_HINT || hint === 'two_model'
-      ? (hint && measure.shape.kind !== 'turned' ? 'milled' : familyOfForm(measure.shape))
-      : hint;
+    const chosen = (item.scenarioOverrides as Record<string, unknown> | undefined)?.[
+      'processGroup'
+    ];
+    const hint = this.autoFillService.familyHintForProcessGroup(
+      typeof chosen === 'string' ? chosen : undefined,
+    );
+    const family =
+      !hint || hint === MACHINED_FAMILY_HINT || hint === 'two_model'
+        ? hint && measure.shape.kind !== 'turned'
+          ? 'milled'
+          : familyOfForm(measure.shape)
+        : hint;
     const { featureGraph, holeCount } = drawingAnalysis(measure, family);
     const sheet = measure.shape.kind === 'sheet' ? measure.shape : null;
     const updateData: UpdateBOMItemDto = {
@@ -169,22 +315,37 @@ export class BomItemReanalysisService {
       maxHeight: measure.box.heightMm,
       familyClassification: family,
       familyConfidence: 1,
-      ...(sheet ? {
-        sheetThicknessMm: sheet.thicknessMm, bendCount: 0, pierceCount: holeCount,
-        flatPatternAreaMm2: Number((featureGraph['summary'] as Record<string, unknown>)['flatPatternAreaMm2']),
-        cutLengthMm: Number((featureGraph['summary'] as Record<string, unknown>)['cutLengthMm']),
-      } : {}),
+      ...(sheet
+        ? {
+            sheetThicknessMm: sheet.thicknessMm,
+            bendCount: 0,
+            pierceCount: holeCount,
+            flatPatternAreaMm2: Number(
+              (featureGraph['summary'] as Record<string, unknown>)['flatPatternAreaMm2'],
+            ),
+            cutLengthMm: Number(
+              (featureGraph['summary'] as Record<string, unknown>)['cutLengthMm'],
+            ),
+          }
+        : {}),
     };
     return this.bomItemsService.update(item.id, updateData, userId, token);
   }
 
-  private async storedFile(path: string, what: '3D model' | '2D drawing' | 'board files'): Promise<Buffer> {
+  private async storedFile(
+    path: string,
+    what: '3D model' | '2D drawing' | 'board files',
+  ): Promise<Buffer> {
     let bytes: Buffer | null;
     try {
       bytes = await this.fileStorageService.download(path);
     } catch (err: unknown) {
-      this.logger.error(`[reanalyze] could not read ${path} from storage: ${err instanceof Error ? err.message : String(err)}`);
-      throw new ServiceUnavailableException(`The file storage could not be reached to read this part's ${what}. Try again in a moment.`);
+      this.logger.error(
+        `[reanalyze] could not read ${path} from storage: ${err instanceof Error ? err.message : String(err)}`,
+      );
+      throw new ServiceUnavailableException(
+        `The file storage could not be reached to read this part's ${what}. Try again in a moment.`,
+      );
     }
     if (bytes === null) {
       this.logger.warn(`[reanalyze] ${path} is named by the part but not in storage`);
@@ -195,16 +356,32 @@ export class BomItemReanalysisService {
     return bytes;
   }
 
-  async analyzeDrawing(id: string, userId: string, token: string): Promise<BOMItemResponseDto> {
+  async analyzeDrawing(
+    id: string,
+    userId: string,
+    token: string,
+  ): Promise<BOMItemResponseDto> {
     const bomItem = await this.bomItemsService.findOne(id, userId, token);
     if (!bomItem.file2dPath) {
-      throw new BadRequestException('No 2D drawing found for this item — upload a PDF drawing first');
+      throw new BadRequestException(
+        'No 2D drawing found for this item — upload a PDF drawing first',
+      );
     }
     if (!bomItem.file2dPath.toLowerCase().endsWith('.pdf')) {
-      throw new BadRequestException('Drawing intelligence extraction requires a vector PDF (text extraction, not OCR) — this file is not a PDF');
+      throw new BadRequestException(
+        'Drawing intelligence extraction requires a vector PDF (text extraction, not OCR) — this file is not a PDF',
+      );
     }
     const fileBuffer = await this.storedFile(bomItem.file2dPath, '2D drawing');
-    const drawingResult = await this.autoFillService.analyzeDrawing(fileBuffer, bomItem.partNumber);
-    return this.bomItemsService.update(id, { drawingIntelligence: drawingResult as unknown as Record<string, any> }, userId, token);
+    const drawingResult = await this.autoFillService.analyzeDrawing(
+      fileBuffer,
+      bomItem.partNumber,
+    );
+    return this.bomItemsService.update(
+      id,
+      { drawingIntelligence: drawingResult as unknown as Record<string, any> },
+      userId,
+      token,
+    );
   }
 }

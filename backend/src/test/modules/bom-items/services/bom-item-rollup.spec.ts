@@ -10,14 +10,20 @@ const snapshot = (rates: Record<string, number>) => (from: string) => rates[from
 const usdSnapshot = snapshot({ INR: INR_TO_USD });
 
 const amt = (o: Partial<RollupSourceAmount>): RollupSourceAmount => ({
-  kind: 'raw_material', amount: 0, currency: 'USD', basis: 'local', ...o,
+  kind: 'raw_material',
+  amount: 0,
+  currency: 'USD',
+  basis: 'local',
+  ...o,
 });
 
 describe('computeCurrencyAwareRollup (P1b-iii)', () => {
   it('rolls INR inputs up to INR with no conversion at all', () => {
     const r = computeCurrencyAwareRollup({
       reportingCurrency: 'INR',
-      rateToReporting: () => { throw new Error('must not ask for a rate'); },
+      rateToReporting: () => {
+        throw new Error('must not ask for a rate');
+      },
       now: NOW,
       amounts: [
         amt({ kind: 'process', amount: 603.841886, currency: 'INR' }),
@@ -54,7 +60,10 @@ describe('computeCurrencyAwareRollup (P1b-iii)', () => {
     let calls = 0;
     const r = computeCurrencyAwareRollup({
       reportingCurrency: 'USD',
-      rateToReporting: (from) => { calls++; return from === 'INR' ? INR_TO_USD : null; },
+      rateToReporting: (from) => {
+        calls++;
+        return from === 'INR' ? INR_TO_USD : null;
+      },
       now: NOW,
       amounts: [
         amt({ kind: 'process', amount: 100, currency: 'INR' }),
@@ -75,7 +84,12 @@ describe('computeCurrencyAwareRollup (P1b-iii)', () => {
       now: NOW,
       amounts: [
         amt({ kind: 'raw_material', amount: 5, currency: 'USD', basis: 'local' }),
-        amt({ kind: 'tooling', amount: 10.130435, currency: null, basis: 'legacy_unverified' }),
+        amt({
+          kind: 'tooling',
+          amount: 10.130435,
+          currency: null,
+          basis: 'legacy_unverified',
+        }),
       ],
     });
     expect(r.trusted).toBe(false);
@@ -93,7 +107,12 @@ describe('computeCurrencyAwareRollup (P1b-iii)', () => {
       amounts: [
         amt({ kind: 'process', amount: 603.84, currency: 'INR', basis: 'converted' }),
         amt({ kind: 'raw_material', amount: 5, currency: 'USD', basis: 'local' }),
-        amt({ kind: 'packaging_logistics', amount: 273, currency: null, basis: 'legacy_unverified' }),
+        amt({
+          kind: 'packaging_logistics',
+          amount: 273,
+          currency: null,
+          basis: 'legacy_unverified',
+        }),
       ],
     });
     expect(r.trusted).toBe(false);
@@ -106,7 +125,9 @@ describe('computeCurrencyAwareRollup (P1b-iii)', () => {
       reportingCurrency: 'USD',
       rateToReporting: usdSnapshot,
       now: NOW,
-      amounts: [amt({ kind: 'tooling', amount: 10, currency: null, basis: 'legacy_unverified' })],
+      amounts: [
+        amt({ kind: 'tooling', amount: 10, currency: null, basis: 'legacy_unverified' }),
+      ],
     });
     expect(r.integrity).toBe('unverified');
   });
@@ -139,7 +160,10 @@ describe('computeCurrencyAwareRollup (P1b-iii)', () => {
 
   it('treats a genuinely empty input set as a trusted zero', () => {
     const r = computeCurrencyAwareRollup({
-      reportingCurrency: 'USD', rateToReporting: usdSnapshot, now: NOW, amounts: [],
+      reportingCurrency: 'USD',
+      rateToReporting: usdSnapshot,
+      now: NOW,
+      amounts: [],
     });
     expect(r.trusted).toBe(true);
     expect(r.integrity).toBe('consistent');
@@ -168,7 +192,13 @@ describe('computeCurrencyAwareRollup (P1b-iii)', () => {
       now: NOW,
       amounts: [
         amt({ kind: 'raw_material', amount: 5, currency: 'USD' }),
-        amt({ kind: 'direct_children', amount: 973.6419, currency: 'INR', basis: 'legacy_unverified', ref: 'child-1' }),
+        amt({
+          kind: 'direct_children',
+          amount: 973.6419,
+          currency: 'INR',
+          basis: 'legacy_unverified',
+          ref: 'child-1',
+        }),
       ],
     });
     expect(r.trusted).toBe(false);
@@ -181,21 +211,38 @@ describe('computeCurrencyAwareRollup (P1b-iii)', () => {
       reportingCurrency: 'USD',
       rateToReporting: usdSnapshot,
       now: NOW,
-      amounts: [amt({ kind: 'process', amount: 835, currency: 'INR', basis: 'converted', ref: 'row-1' })],
+      amounts: [
+        amt({
+          kind: 'process',
+          amount: 835,
+          currency: 'INR',
+          basis: 'converted',
+          ref: 'row-1',
+        }),
+      ],
     });
     expect(r.provenance.reportingCurrency).toBe('USD');
     expect(r.provenance.fxRates.INR).toBe(INR_TO_USD);
     expect(r.provenance.computedAt).toBe('2026-09-08T00:00:00.000Z');
     expect(r.provenance.inputs[0]).toMatchObject({
-      kind: 'process', ref: 'row-1', currency: 'INR', basis: 'converted', amountSource: 835,
+      kind: 'process',
+      ref: 'row-1',
+      currency: 'INR',
+      basis: 'converted',
+      amountSource: 835,
     });
   });
 
   it('refuses to run without an ISO reporting currency', () => {
     for (const bad of ['usd', '', 'DOLLAR', null]) {
-      expect(() => computeCurrencyAwareRollup({
-        reportingCurrency: bad as string, rateToReporting: usdSnapshot, amounts: [], now: NOW,
-      })).toThrow(/ISO 4217/);
+      expect(() =>
+        computeCurrencyAwareRollup({
+          reportingCurrency: bad as string,
+          rateToReporting: usdSnapshot,
+          amounts: [],
+          now: NOW,
+        }),
+      ).toThrow(/ISO 4217/);
     }
   });
 

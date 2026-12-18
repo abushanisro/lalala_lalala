@@ -17,7 +17,6 @@ import {
 } from '@/lib/costing/sand-scenario';
 import { NumberField } from '@/components/costing/NumberField';
 
-
 interface Props {
   overrides: Record<string, unknown> | null | undefined;
   onChange: (patch: Record<string, string | number | null>) => void;
@@ -25,127 +24,183 @@ interface Props {
 
 const rowClass = 'flex items-center gap-2 py-0.5';
 const labelClass = 'text-xs text-muted-foreground w-24 shrink-0';
-const controlClass = 'flex-1 min-w-0 text-xs border border-border rounded px-2 py-1 bg-background focus:outline-hidden focus:ring-1 focus:ring-primary/40';
+const controlClass =
+  'flex-1 min-w-0 text-xs border border-border rounded px-2 py-1 bg-background focus:outline-hidden focus:ring-1 focus:ring-primary/40';
 
 export function SandCastingSection({ overrides, onChange }: Props) {
-  const text = (key: string) => (typeof overrides?.[key] === 'string' ? overrides[key] : '');
-  const number = (key: string) => (typeof overrides?.[key] === 'number' ? overrides[key] : null);
+  const text = (key: string) =>
+    typeof overrides?.[key] === 'string' ? overrides[key] : '';
+  const number = (key: string) =>
+    typeof overrides?.[key] === 'number' ? overrides[key] : null;
   const overridden = sandOverrideCount(overrides);
   const [open, setOpen] = useState(overridden > 0);
   return (
     <div className="space-y-1">
-      <details open={open} onToggle={(e) => { setOpen(e.currentTarget.open); }}>
+      <details
+        open={open}
+        onToggle={(e) => {
+          setOpen(e.currentTarget.open);
+        }}
+      >
         <summary
           className="cursor-pointer select-none text-[11px] text-muted-foreground"
           title="Moulding, cores and cavities from the CAD analysis; energy, coating and drying from the plant data; hot box from published values. What was used is on each line of the Cost tab."
         >
-          Sand settings: {overridden > 0 ? `${overridden} overridden` : 'automatic'} · <span className="font-medium text-primary hover:text-primary">Override</span>
+          Sand settings: {overridden > 0 ? `${overridden} overridden` : 'automatic'} ·{' '}
+          <span className="font-medium text-primary hover:text-primary">Override</span>
         </summary>
         <div className="space-y-1 pt-1">
-      <div className={rowClass}>
-        <span className={labelClass}>Moulding</span>
-        <select
-          className={`${controlClass} cursor-pointer`}
-          value={text(SAND_SCENARIO_KEYS.mouldingProcess)}
-          onChange={(e) => { onChange({ [SAND_SCENARIO_KEYS.mouldingProcess]: choiceOf(e.target.value) }); }}
-        >
-          <option value="">Cheapest process</option>
-          {SAND_MOULDING_PROCESSES.map((p) => <option key={p} value={p}>{p}</option>)}
-        </select>
-      </div>
-      <div className={rowClass}>
-        <span className={labelClass}>Cores</span>
-        <select
-          className={`${controlClass} cursor-pointer`}
-          value={text(SAND_SCENARIO_KEYS.coreProcess)}
-          onChange={(e) => { onChange({ [SAND_SCENARIO_KEYS.coreProcess]: choiceOf(e.target.value) }); }}
-        >
-          <option value="">Hot Box when it can, else the cheapest</option>
-          {SAND_CORE_PROCESSES.map((p) => <option key={p} value={p}>{p}</option>)}
-        </select>
-      </div>
-      <NumberField
-        label="Cavities"
-        value={number(SAND_SCENARIO_KEYS.cavities)}
-        placeholder="most that fit"
-        parse={parseCavities}
-        onCommit={(v) => { onChange({ [SAND_SCENARIO_KEYS.cavities]: v }); }}
-        title="Cavities per mould. Empty: the most of a layout that fits the flask (one on manual moulding)."
-      />
-      <NumberField
-        label="Energy, USD/kWh"
-        value={number(SAND_SCENARIO_KEYS.energyPrice)}
-        placeholder="the location's price"
-        parse={parsePositive}
-        onCommit={(v) => { onChange({ [SAND_SCENARIO_KEYS.energyPrice]: v }); }}
-        title="Electricity price for melting, hot-box cores and drying ovens, for this part. Empty: the location's sourced price (reference data, e.g. USA: EIA industrial average); a location with none has its energy not charged, and the lines say so."
-      />
-      <NumberField
-        label="Box temp, °C"
-        value={number(SAND_SCENARIO_KEYS.hotBoxCoreboxTemp)}
-        placeholder="published: 232 (450 °F)"
-        parse={parsePositive}
-        onCommit={(v) => { onChange({ [SAND_SCENARIO_KEYS.hotBoxCoreboxTemp]: v }); }}
-        title={`Hot box core making. ${HOT_BOX_GUIDANCE.coreboxTemp}`}
-      />
-      <NumberField
-        label="Cure temp, °C"
-        value={number(SAND_SCENARIO_KEYS.hotBoxCureTemp)}
-        placeholder="published: 48.9 (120 °F)"
-        parse={parsePositive}
-        onCommit={(v) => { onChange({ [SAND_SCENARIO_KEYS.hotBoxCureTemp]: v }); }}
-        title={`Hot box core making. ${HOT_BOX_GUIDANCE.cureTemp}`}
-      />
-      <NumberField
-        label="Cured depth, mm"
-        value={number(SAND_SCENARIO_KEYS.hotBoxCuredDepth)}
-        placeholder="published: 12.7 (1/2 in skin)"
-        parse={parsePositive}
-        onCommit={(v) => { onChange({ [SAND_SCENARIO_KEYS.hotBoxCuredDepth]: v }); }}
-        title={`Hot box core making. ${HOT_BOX_GUIDANCE.curedDepth}`}
-      />
-      <div className={rowClass} title="Empty: the plant's default (the cores are coated, defaultCoreRefractoryCoatingInclusion; the mould is not). The coating methods, rates, densities and drying times are in the reference data; the coating's price is not.">
-        <span className={labelClass}>Refractory coat</span>
-        <select
-          className={`${controlClass} cursor-pointer`}
-          value={text(SAND_SCENARIO_KEYS.refractoryCoat)}
-          onChange={(e) => { onChange({ [SAND_SCENARIO_KEYS.refractoryCoat]: choiceOf(e.target.value) }); }}
-        >
-          <option value="">Plant default: the cores</option>
-          {REFRACTORY_COAT_CHOICES.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
-        </select>
-      </div>
-      {text(SAND_SCENARIO_KEYS.refractoryCoat) !== 'none' && (
-        <>
-          <div className={rowClass} title="How the coated mould or cores are dried.">
-            <span className={labelClass}>Drying</span>
+          <div className={rowClass}>
+            <span className={labelClass}>Moulding</span>
             <select
               className={`${controlClass} cursor-pointer`}
-              value={text(SAND_SCENARIO_KEYS.refractoryDryMethod)}
-              onChange={(e) => { onChange({ [SAND_SCENARIO_KEYS.refractoryDryMethod]: choiceOf(e.target.value) }); }}
+              value={text(SAND_SCENARIO_KEYS.mouldingProcess)}
+              onChange={(e) => {
+                onChange({
+                  [SAND_SCENARIO_KEYS.mouldingProcess]: choiceOf(e.target.value),
+                });
+              }}
             >
-              <option value="">Cheaper of oven and air</option>
-              {REFRACTORY_DRY_METHODS.map((m) => <option key={m.value} value={m.value}>{m.label}</option>)}
+              <option value="">Cheapest process</option>
+              {SAND_MOULDING_PROCESSES.map((p) => (
+                <option key={p} value={p}>
+                  {p}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className={rowClass}>
+            <span className={labelClass}>Cores</span>
+            <select
+              className={`${controlClass} cursor-pointer`}
+              value={text(SAND_SCENARIO_KEYS.coreProcess)}
+              onChange={(e) => {
+                onChange({ [SAND_SCENARIO_KEYS.coreProcess]: choiceOf(e.target.value) });
+              }}
+            >
+              <option value="">Hot Box when it can, else the cheapest</option>
+              {SAND_CORE_PROCESSES.map((p) => (
+                <option key={p} value={p}>
+                  {p}
+                </option>
+              ))}
             </select>
           </div>
           <NumberField
-            label="Drying, min"
-            value={number(SAND_SCENARIO_KEYS.refractoryDryMinutes)}
-            placeholder="plant: oven 19, air 60"
-            parse={parsePositive}
-            onCommit={(v) => { onChange({ [SAND_SCENARIO_KEYS.refractoryDryMinutes]: v }); }}
-            title={REFRACTORY_GUIDANCE.dryMinutes}
+            label="Cavities"
+            value={number(SAND_SCENARIO_KEYS.cavities)}
+            placeholder="most that fit"
+            parse={parseCavities}
+            onCommit={(v) => {
+              onChange({ [SAND_SCENARIO_KEYS.cavities]: v });
+            }}
+            title="Cavities per mould. Empty: the most of a layout that fits the flask (one on manual moulding)."
           />
           <NumberField
-            label="Coating, USD/kg"
-            value={number(SAND_SCENARIO_KEYS.refractoryCoatPrice)}
-            placeholder="not set: coating not charged"
+            label="Energy, USD/kWh"
+            value={number(SAND_SCENARIO_KEYS.energyPrice)}
+            placeholder="the location's price"
             parse={parsePositive}
-            onCommit={(v) => { onChange({ [SAND_SCENARIO_KEYS.refractoryCoatPrice]: v }); }}
-            title={REFRACTORY_GUIDANCE.price}
+            onCommit={(v) => {
+              onChange({ [SAND_SCENARIO_KEYS.energyPrice]: v });
+            }}
+            title="Electricity price for melting, hot-box cores and drying ovens, for this part. Empty: the location's sourced price (reference data, e.g. USA: EIA industrial average); a location with none has its energy not charged, and the lines say so."
           />
-        </>
-      )}
+          <NumberField
+            label="Box temp, °C"
+            value={number(SAND_SCENARIO_KEYS.hotBoxCoreboxTemp)}
+            placeholder="published: 232 (450 °F)"
+            parse={parsePositive}
+            onCommit={(v) => {
+              onChange({ [SAND_SCENARIO_KEYS.hotBoxCoreboxTemp]: v });
+            }}
+            title={`Hot box core making. ${HOT_BOX_GUIDANCE.coreboxTemp}`}
+          />
+          <NumberField
+            label="Cure temp, °C"
+            value={number(SAND_SCENARIO_KEYS.hotBoxCureTemp)}
+            placeholder="published: 48.9 (120 °F)"
+            parse={parsePositive}
+            onCommit={(v) => {
+              onChange({ [SAND_SCENARIO_KEYS.hotBoxCureTemp]: v });
+            }}
+            title={`Hot box core making. ${HOT_BOX_GUIDANCE.cureTemp}`}
+          />
+          <NumberField
+            label="Cured depth, mm"
+            value={number(SAND_SCENARIO_KEYS.hotBoxCuredDepth)}
+            placeholder="published: 12.7 (1/2 in skin)"
+            parse={parsePositive}
+            onCommit={(v) => {
+              onChange({ [SAND_SCENARIO_KEYS.hotBoxCuredDepth]: v });
+            }}
+            title={`Hot box core making. ${HOT_BOX_GUIDANCE.curedDepth}`}
+          />
+          <div
+            className={rowClass}
+            title="Empty: the plant's default (the cores are coated, defaultCoreRefractoryCoatingInclusion; the mould is not). The coating methods, rates, densities and drying times are in the reference data; the coating's price is not."
+          >
+            <span className={labelClass}>Refractory coat</span>
+            <select
+              className={`${controlClass} cursor-pointer`}
+              value={text(SAND_SCENARIO_KEYS.refractoryCoat)}
+              onChange={(e) => {
+                onChange({
+                  [SAND_SCENARIO_KEYS.refractoryCoat]: choiceOf(e.target.value),
+                });
+              }}
+            >
+              <option value="">Plant default: the cores</option>
+              {REFRACTORY_COAT_CHOICES.map((c) => (
+                <option key={c.value} value={c.value}>
+                  {c.label}
+                </option>
+              ))}
+            </select>
+          </div>
+          {text(SAND_SCENARIO_KEYS.refractoryCoat) !== 'none' && (
+            <>
+              <div className={rowClass} title="How the coated mould or cores are dried.">
+                <span className={labelClass}>Drying</span>
+                <select
+                  className={`${controlClass} cursor-pointer`}
+                  value={text(SAND_SCENARIO_KEYS.refractoryDryMethod)}
+                  onChange={(e) => {
+                    onChange({
+                      [SAND_SCENARIO_KEYS.refractoryDryMethod]: choiceOf(e.target.value),
+                    });
+                  }}
+                >
+                  <option value="">Cheaper of oven and air</option>
+                  {REFRACTORY_DRY_METHODS.map((m) => (
+                    <option key={m.value} value={m.value}>
+                      {m.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <NumberField
+                label="Drying, min"
+                value={number(SAND_SCENARIO_KEYS.refractoryDryMinutes)}
+                placeholder="plant: oven 19, air 60"
+                parse={parsePositive}
+                onCommit={(v) => {
+                  onChange({ [SAND_SCENARIO_KEYS.refractoryDryMinutes]: v });
+                }}
+                title={REFRACTORY_GUIDANCE.dryMinutes}
+              />
+              <NumberField
+                label="Coating, USD/kg"
+                value={number(SAND_SCENARIO_KEYS.refractoryCoatPrice)}
+                placeholder="not set: coating not charged"
+                parse={parsePositive}
+                onCommit={(v) => {
+                  onChange({ [SAND_SCENARIO_KEYS.refractoryCoatPrice]: v });
+                }}
+                title={REFRACTORY_GUIDANCE.price}
+              />
+            </>
+          )}
         </div>
       </details>
     </div>

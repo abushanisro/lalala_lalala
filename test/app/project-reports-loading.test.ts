@@ -6,7 +6,12 @@ const project = vi.hoisted(() => ({ state: { data: undefined, isLoading: true } 
 
 vi.mock('next/navigation', () => ({
   useParams: () => ({ id: 'p1' }),
-  useRouter: () => ({ push: vi.fn(), replace: vi.fn(), back: vi.fn(), prefetch: vi.fn() }),
+  useRouter: () => ({
+    push: vi.fn(),
+    replace: vi.fn(),
+    back: vi.fn(),
+    prefetch: vi.fn(),
+  }),
   usePathname: () => '/projects/p1/reports',
   useSearchParams: () => new URLSearchParams(),
 }));
@@ -25,11 +30,14 @@ vi.mock('@/lib/api/hooks/useProjectReports', () => {
   };
 });
 
-const { default: ProjectReportPage } = await import('@/app/(dashboard)/projects/[id]/reports/page');
+const { default: ProjectReportPage } =
+  await import('@/app/(dashboard)/projects/[id]/reports/page');
 const render = () => renderToStaticMarkup(createElement(ProjectReportPage));
 
 describe('Project Reports page', () => {
-  beforeEach(() => { project.state = { data: undefined, isLoading: true }; });
+  beforeEach(() => {
+    project.state = { data: undefined, isLoading: true };
+  });
 
   it('shows a loading skeleton, not "Project Not Found", while the project loads', () => {
     const html = render();

@@ -11,7 +11,9 @@ const KNOWN = new Set([
 ]);
 
 describe('the licensed source is not named in the repository', () => {
-  const files = execFileSync('git', ['ls-files', '-z'], { cwd: ROOT, encoding: 'utf8' }).split('\0').filter(Boolean);
+  const files = execFileSync('git', ['ls-files', '-z'], { cwd: ROOT, encoding: 'utf8' })
+    .split('\0')
+    .filter(Boolean);
 
   it('no tracked file name contains it', () => {
     expect(files.filter((f) => NAME.test(f))).toEqual([]);
@@ -19,7 +21,8 @@ describe('the licensed source is not named in the repository', () => {
 
   it('no tracked text file contains it, except the two known files', () => {
     const hits = files.filter((f) => {
-      if (/\.(png|jpg|jpeg|gif|ico|woff2?|zip|xlsx|docx|pdf|lock)$/i.test(f)) return false;
+      if (/\.(png|jpg|jpeg|gif|ico|woff2?|zip|xlsx|docx|pdf|lock)$/i.test(f))
+        return false;
       try {
         return NAME.test(readFileSync(join(ROOT, f), 'utf8'));
       } catch {

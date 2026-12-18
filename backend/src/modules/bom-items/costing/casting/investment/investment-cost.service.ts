@@ -1,6 +1,9 @@
 import { Injectable } from '@nestjs/common';
 import type { DbClient } from '../../../../../common/db/postgrest-client';
-import { escapeLikePattern, quoteFilterValue } from '../../../../../common/db/postgrest-filter';
+import {
+  escapeLikePattern,
+  quoteFilterValue,
+} from '../../../../../common/db/postgrest-filter';
 import { CalculatorCatalogService } from '../../../services/calculator-catalog.service';
 import { loadLocationElectricity } from '../../shared/location-electricity';
 import type { CostContext } from '../casting-finishing';
@@ -9,15 +12,32 @@ import { SandMachineService } from '../sand/sand-machine.service';
 import type { SandReference } from '../sand/sand-reference';
 import type { SandMaterial } from '../sand/sand-steps';
 import { loadInvestmentCastingCalculatorSpec } from './calculators/investment-casting-calculator-spec';
-import { INVESTMENT_DOMAIN, INVESTMENT_PROCESS_GROUP, INVESTMENT_ROUTE_CLASSES } from './investment-reference';
+import {
+  INVESTMENT_DOMAIN,
+  INVESTMENT_PROCESS_GROUP,
+  INVESTMENT_ROUTE_CLASSES,
+} from './investment-reference';
 import type { SourceRef } from '../../../dto/cost-breakdown.dto';
 import { InvestmentReferenceService } from './investment-reference.service';
-import { buildInvestmentRoute, type InvestmentPart, type InvestmentRoute } from './investment-route';
+import {
+  buildInvestmentRoute,
+  type InvestmentPart,
+  type InvestmentRoute,
+} from './investment-route';
 
-const PROPERTY_KEYS = ['heat_of_fusion', 'specific_heat_rt', 'liquidus_temp', 'pour_temp'] as const;
-const SCENARIO_KEYS = { energyPrice: 'energyPriceUsdPerKwh', cavities: 'cavityCount' } as const;
+const PROPERTY_KEYS = [
+  'heat_of_fusion',
+  'specific_heat_rt',
+  'liquidus_temp',
+  'pour_temp',
+] as const;
+const SCENARIO_KEYS = {
+  energyPrice: 'energyPriceUsdPerKwh',
+  cavities: 'cavityCount',
+} as const;
 
-const num = (v: unknown): number | null => (v == null || v === '' || !Number.isFinite(Number(v)) ? null : Number(v));
+const num = (v: unknown): number | null =>
+  v == null || v === '' || !Number.isFinite(Number(v)) ? null : Number(v);
 const positive = (v: unknown): number | null => {
   const n = num(v);
   return n != null && n > 0 ? n : null;
@@ -28,7 +48,14 @@ export interface InvestmentCostRequest {
   accessToken: string;
   location: string;
   grade: string | null;
-  measurements: { volumeMm3: number | null; surfaceAreaMm2: number | null; bboxMm: readonly number[]; wallMaxMm: number | null; wallNominalMm: number | null; slides: number };
+  measurements: {
+    volumeMm3: number | null;
+    surfaceAreaMm2: number | null;
+    bboxMm: readonly number[];
+    wallMaxMm: number | null;
+    wallNominalMm: number | null;
+    slides: number;
+  };
   overrides: Record<string, unknown> | null | undefined;
   batchSize: number;
   annualVolume: number | null;
@@ -44,34 +71,71 @@ export interface InvestmentCostResult {
   warnings: string[];
 }
 
-export function investmentPart(m: InvestmentCostRequest['measurements']): { part: InvestmentPart | null; missing: string[] } {
+export function investmentPart(m: InvestmentCostRequest['measurements']): {
+  part: InvestmentPart | null;
+  missing: string[];
+} {
   const missing: string[] = [];
   if (!(m.volumeMm3 != null && m.volumeMm3 > 0)) missing.push('the part volume');
-  if (!(m.surfaceAreaMm2 != null && m.surfaceAreaMm2 > 0)) missing.push('the part surface area');
+  if (!(m.surfaceAreaMm2 != null && m.surfaceAreaMm2 > 0))
+    missing.push('the part surface area');
   const box = [...m.bboxMm].filter((v) => v > 0).sort((a, b) => b - a);
   if (box.length < 3) missing.push('the part size');
   if (missing.length) return { part: null, missing };
   return {
     missing: [],
-    part: { volumeMm3: m.volumeMm3!, surfaceAreaMm2: m.surfaceAreaMm2!, dimsMm: [box[0]!, box[1]!, box[2]!], wallMm: positive(m.wallMaxMm) ?? positive(m.wallNominalMm), slides: m.slides },
+    part: {
+      volumeMm3: m.volumeMm3!,
+      surfaceAreaMm2: m.surfaceAreaMm2!,
+      dimsMm: [box[0]!, box[1]!, box[2]!],
+      wallMm: positive(m.wallMaxMm) ?? positive(m.wallNominalMm),
+      slides: m.slides,
+    },
   };
 }
 
-export function alloyPrice(ref: SandReference, material: SandMaterial, location: string): { usdPerKg: number | null; source: string; warning: string | null; ref: SourceRef } {
+export function alloyPrice(
+  ref: SandReference,
+  material: SandMaterial,
+  location: string,
+): { usdPerKg: number | null; source: string; warning: string | null; ref: SourceRef } {
   const usa = material.columns['cost_usa'] ?? null;
-  const usaRef: SourceRef = { kind: 'material', materialId: material.id, materialName: material.name, column: 'cost_usa' };
-  if (location === 'USA') return { usdPerKg: usa, source: 'cost_usa (USA price)', warning: null, ref: usaRef };
+  const usaRef: SourceRef = {
+    kind: 'material',
+    materialId: material.id,
+    materialName: material.name,
+    column: 'cost_usa',
+  };
+  if (location === 'USA')
+    return { usdPerKg: usa, source: 'cost_usa (USA price)', warning: null, ref: usaRef };
   if (location === 'India') {
-    const row = ref.table('raw_material_cost_master').find((r) => String(r['Material Name']).toLowerCase() === material.name.toLowerCase());
+    const row = ref
+      .table('raw_material_cost_master')
+      .find(
+        (r) => String(r['Material Name']).toLowerCase() === material.name.toLowerCase(),
+      );
     const india = positive(row?.['Unit Cost (USD/kg)']);
     if (india != null) {
       return {
-        usdPerKg: india, source: 'India price (raw_material_cost_master)', warning: null,
-        ref: { kind: 'lookup', domain: INVESTMENT_DOMAIN, table: 'raw_material_cost_master', column: 'Unit Cost (USD/kg)', row: { 'Material Name': String(row!['Material Name']) } },
+        usdPerKg: india,
+        source: 'India price (raw_material_cost_master)',
+        warning: null,
+        ref: {
+          kind: 'lookup',
+          domain: INVESTMENT_DOMAIN,
+          table: 'raw_material_cost_master',
+          column: 'Unit Cost (USD/kg)',
+          row: { 'Material Name': String(row!['Material Name']) },
+        },
       };
     }
   }
-  return { usdPerKg: usa, source: 'cost_usa (USA price)', warning: `${material.name} has no ${location} price in the investment casting data: the metal is priced at its USA price.`, ref: usaRef };
+  return {
+    usdPerKg: usa,
+    source: 'cost_usa (USA price)',
+    warning: `${material.name} has no ${location} price in the investment casting data: the metal is priced at its USA price.`,
+    ref: usaRef,
+  };
 }
 
 function routeToLocal(route: InvestmentRoute, usdToLocal: number): InvestmentRoute {
@@ -80,7 +144,10 @@ function routeToLocal(route: InvestmentRoute, usdToLocal: number): InvestmentRou
   return {
     ...route,
     lines: route.lines.map((l) => lineToLocal(l, usdToLocal)),
-    material: { ...route.material, costUsd: route.material.costUsd != null ? k(route.material.costUsd) : null },
+    material: {
+      ...route.material,
+      costUsd: route.material.costUsd != null ? k(route.material.costUsd) : null,
+    },
     totalUsd: route.totalUsd != null ? k(route.totalUsd) : null,
   };
 }
@@ -93,60 +160,136 @@ export class InvestmentCostService {
     private readonly catalog: CalculatorCatalogService,
   ) {}
 
-  async getMaterial(client: DbClient, grade: string | null): Promise<SandMaterial | null> {
+  async getMaterial(
+    client: DbClient,
+    grade: string | null,
+  ): Promise<SandMaterial | null> {
     const g = (grade ?? '').trim();
     if (!g) return null;
-    const { data, error } = await client.from('raw_materials')
+    const { data, error } = await client
+      .from('raw_materials')
       .select('id, name, grade, material_type, density_kg_m3, cost_usa')
       .eq('material_group', INVESTMENT_PROCESS_GROUP)
-      .or(`name.ilike.${quoteFilterValue(escapeLikePattern(g))},grade.ilike.${quoteFilterValue(escapeLikePattern(g))}`)
+      .or(
+        `name.ilike.${quoteFilterValue(escapeLikePattern(g))},grade.ilike.${quoteFilterValue(escapeLikePattern(g))}`,
+      )
       .limit(2);
     if (error || !data || data.length !== 1) return null;
     const row = data[0] as Record<string, any>;
-    const { data: props, error: propsError } = await client.from('raw_material_properties')
-      .select('property_key, value_num').eq('raw_material_id', row.id).in('property_key', [...PROPERTY_KEYS]);
+    const { data: props, error: propsError } = await client
+      .from('raw_material_properties')
+      .select('property_key, value_num')
+      .eq('raw_material_id', row.id)
+      .in('property_key', [...PROPERTY_KEYS]);
     if (propsError) return null;
-    const properties = Object.fromEntries(((props ?? []) as Array<{ property_key: string; value_num: unknown }>).map((p) => [p.property_key, num(p.value_num)]));
+    const properties = Object.fromEntries(
+      ((props ?? []) as Array<{ property_key: string; value_num: unknown }>).map((p) => [
+        p.property_key,
+        num(p.value_num),
+      ]),
+    );
     return {
-      id: String(row.id), name: String(row.name ?? row.grade ?? ''), materialType: row.material_type ? String(row.material_type) : null,
-      columns: { density_kg_m3: num(row.density_kg_m3), cost_usa: num(row.cost_usa), ...Object.fromEntries(PROPERTY_KEYS.map((k) => [k, properties[k] ?? null])) },
+      id: String(row.id),
+      name: String(row.name ?? row.grade ?? ''),
+      materialType: row.material_type ? String(row.material_type) : null,
+      columns: {
+        density_kg_m3: num(row.density_kg_m3),
+        cost_usa: num(row.cost_usa),
+        ...Object.fromEntries(PROPERTY_KEYS.map((k) => [k, properties[k] ?? null])),
+      },
     };
   }
 
   async price(req: InvestmentCostRequest): Promise<InvestmentCostResult> {
     const warnings: string[] = [];
-    const none = (...missing: string[]): InvestmentCostResult => ({ route: null, missing, warnings });
+    const none = (...missing: string[]): InvestmentCostResult => ({
+      route: null,
+      missing,
+      warnings,
+    });
     const { part, missing: partMissing } = investmentPart(req.measurements);
     if (!part) return none(...partMissing);
-    const [{ reference, missing: refMissing }, calculators, machines, alloy, electricity] = await Promise.all([
+    const [
+      { reference, missing: refMissing },
+      calculators,
+      machines,
+      alloy,
+      electricity,
+    ] = await Promise.all([
       this.reference.get(),
       this.catalog.loadInvestmentCastingCalculators(req.accessToken),
-      this.machines.getMachinesByClass(req.client, INVESTMENT_ROUTE_CLASSES, req.location),
+      this.machines.getMachinesByClass(
+        req.client,
+        INVESTMENT_ROUTE_CLASSES,
+        req.location,
+      ),
       this.getMaterial(req.client, req.grade),
       loadLocationElectricity(req.client, req.location),
     ]);
     if (!reference) return none(...refMissing);
-    if (!alloy) return none(`"${req.grade ?? '(no material)'}" is not an investment casting alloy in Raw Materials (material group ${INVESTMENT_PROCESS_GROUP}): choose one in Material Grade`);
+    if (!alloy)
+      return none(
+        `"${req.grade ?? '(no material)'}" is not an investment casting alloy in Raw Materials (material group ${INVESTMENT_PROCESS_GROUP}): choose one in Material Grade`,
+      );
     const spec = loadInvestmentCastingCalculatorSpec();
-    const absent = spec.calculators.filter((c) => !calculators[c.name]).map((c) => c.name);
-    if (absent.length) return none(`the investment casting calculators are not in the database (run migration 1046): ${absent.slice(0, 3).join(', ')}${absent.length > 3 ? ', ...' : ''}`);
-    if (!Object.values(machines).some((m) => m.length > 0)) return none(`HR Rates has no investment casting machines for ${req.location}`);
+    const absent = spec.calculators
+      .filter((c) => !calculators[c.name])
+      .map((c) => c.name);
+    if (absent.length)
+      return none(
+        `the investment casting calculators are not in the database (run migration 1046): ${absent.slice(0, 3).join(', ')}${absent.length > 3 ? ', ...' : ''}`,
+      );
+    if (!Object.values(machines).some((m) => m.length > 0))
+      return none(`HR Rates has no investment casting machines for ${req.location}`);
 
     const price = alloyPrice(reference, alloy, req.location);
     if (price.warning) warnings.push(price.warning);
     const o = req.overrides ?? {};
-    const energy = energyPrice(positive(o[SCENARIO_KEYS.energyPrice]), req.location, electricity, req.toUsd, warnings);
+    const energy = energyPrice(
+      positive(o[SCENARIO_KEYS.energyPrice]),
+      req.location,
+      electricity,
+      req.toUsd,
+      warnings,
+    );
     const cavities = num(o[SCENARIO_KEYS.cavities]);
-    const lifetime = req.annualVolume != null && req.productionLifeYears != null && req.annualVolume > 0 && req.productionLifeYears > 0 ? req.annualVolume * req.productionLifeYears : null;
+    const lifetime =
+      req.annualVolume != null &&
+      req.productionLifeYears != null &&
+      req.annualVolume > 0 &&
+      req.productionLifeYears > 0
+        ? req.annualVolume * req.productionLifeYears
+        : null;
     const { route, missing } = buildInvestmentRoute({
-      ref: reference, spec, calculators, part, machinesByClass: machines, costContext: req.costContext,
-      material: { ...alloy, columns: { ...alloy.columns, price_usd_per_kg: price.usdPerKg } }, priceSource: price.source, priceRef: price.ref,
+      ref: reference,
+      spec,
+      calculators,
+      part,
+      machinesByClass: machines,
+      costContext: req.costContext,
+      material: {
+        ...alloy,
+        columns: { ...alloy.columns, price_usd_per_kg: price.usdPerKg },
+      },
+      priceSource: price.source,
+      priceRef: price.ref,
       scenario: {
-        batchSize: req.batchSize, cavities: cavities != null && Number.isInteger(cavities) && cavities > 0 ? cavities : null,
-        energyPricePerKwh: energy?.usdPerKwh ?? null, energyPriceSource: energy?.source ?? null, energyPriceRef: energy?.ref ?? null, lifetimeVolume: lifetime,
+        batchSize: req.batchSize,
+        cavities:
+          cavities != null && Number.isInteger(cavities) && cavities > 0
+            ? cavities
+            : null,
+        energyPricePerKwh: energy?.usdPerKwh ?? null,
+        energyPriceSource: energy?.source ?? null,
+        energyPriceRef: energy?.ref ?? null,
+        lifetimeVolume: lifetime,
       },
     });
     if (!route) return none(...missing);
-    return { route: routeToLocal(route, req.usdToLocal), missing: [], warnings: [...warnings, ...route.warnings] };
+    return {
+      route: routeToLocal(route, req.usdToLocal),
+      missing: [],
+      warnings: [...warnings, ...route.warnings],
+    };
   }
 }

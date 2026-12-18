@@ -4,20 +4,37 @@ import { useRouter } from 'next/navigation';
 import { useState, useEffect } from 'react';
 
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { ArrowLeft, Save, Eye, Plus, Trash2, Pencil, X} from '@/components/ui/icons';
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from '@/components/ui/card';
+import { ArrowLeft, Save, Eye, Plus, Trash2, Pencil, X } from '@/components/ui/icons';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { PageSkeleton } from '@/components/ui/loading-skeleton';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
-import type { Calculator, CalculatorField, FieldType, DataSource } from '@/lib/api/calculators';
+import type {
+  Calculator,
+  CalculatorField,
+  FieldType,
+  DataSource,
+} from '@/lib/api/calculators';
 import {
   useCalculator,
   useUpdateCalculator,
   useCreateField,
   useUpdateField,
-  useDeleteField
+  useDeleteField,
 } from '@/lib/api/hooks';
 import { processesApi, type Process } from '@/lib/api/processes';
 import { cn } from '@/lib/utils';
@@ -29,7 +46,9 @@ type CalculatorBuilderProps = {
   calculatorId: string;
 };
 
-type CalculatorFieldUpdate = Partial<Omit<CalculatorField, 'dataSource' | 'sourceTable' | 'sourceField'>> & {
+type CalculatorFieldUpdate = Partial<
+  Omit<CalculatorField, 'dataSource' | 'sourceTable' | 'sourceField'>
+> & {
   dataSource?: DataSource | undefined;
   sourceTable?: string | undefined;
   sourceField?: string | undefined;
@@ -63,7 +82,7 @@ export function CalculatorBuilder({ calculatorId }: CalculatorBuilderProps) {
   }>({
     fieldIndex: null,
     isOpen: false,
-    selectedFields: new Set()
+    selectedFields: new Set(),
   });
 
   const currentData = draftCalculator || calculator;
@@ -73,8 +92,8 @@ export function CalculatorBuilder({ calculatorId }: CalculatorBuilderProps) {
   useEffect(() => {
     if (calculator?.fields && isInitialLoad) {
       const existingFieldIds = calculator.fields
-        .map(f => f.id)
-        .filter(id => !id.startsWith('temp-'));
+        .map((f) => f.id)
+        .filter((id) => !id.startsWith('temp-'));
       setSavedFieldIds(new Set(existingFieldIds));
       setIsInitialLoad(false);
     }
@@ -96,7 +115,10 @@ export function CalculatorBuilder({ calculatorId }: CalculatorBuilderProps) {
     fetchProcesses();
   }, []);
 
-  const handleMetadataChange = <K extends keyof Calculator>(key: K, value: Calculator[K]) => {
+  const handleMetadataChange = <K extends keyof Calculator>(
+    key: K,
+    value: Calculator[K],
+  ) => {
     if (!currentData) return;
 
     setDraftCalculator({
@@ -130,7 +152,7 @@ export function CalculatorBuilder({ calculatorId }: CalculatorBuilderProps) {
       fields: [...(currentData.fields || []), newField as CalculatorField],
     });
 
-    setEditingFieldIds(prev => new Set(prev).add(newFieldId));
+    setEditingFieldIds((prev) => new Set(prev).add(newFieldId));
   };
 
   const handleUpdateField = (index: number, updates: CalculatorFieldUpdate) => {
@@ -152,8 +174,8 @@ export function CalculatorBuilder({ calculatorId }: CalculatorBuilderProps) {
     });
 
     if (savedFieldIds.has(fieldId)) {
-      setEditingFieldIds(prev => new Set(prev).add(fieldId));
-      setSavedFieldIds(prev => {
+      setEditingFieldIds((prev) => new Set(prev).add(fieldId));
+      setSavedFieldIds((prev) => {
         const newSet = new Set(prev);
         newSet.delete(fieldId);
         return newSet;
@@ -186,12 +208,12 @@ export function CalculatorBuilder({ calculatorId }: CalculatorBuilderProps) {
       fields: fields.filter((_, i) => i !== index),
     });
 
-    setSavedFieldIds(prev => {
+    setSavedFieldIds((prev) => {
       const newSet = new Set(prev);
       newSet.delete(fieldId);
       return newSet;
     });
-    setEditingFieldIds(prev => {
+    setEditingFieldIds((prev) => {
       const newSet = new Set(prev);
       newSet.delete(fieldId);
       return newSet;
@@ -204,62 +226,62 @@ export function CalculatorBuilder({ calculatorId }: CalculatorBuilderProps) {
       key: 'weight',
       displayLabel: 'Weight',
       unit: 'kg',
-      description: 'Total weight of the component'
+      description: 'Total weight of the component',
     },
     {
       key: 'surfaceArea',
       displayLabel: 'Surface Area',
       unit: 'mm²',
-      description: 'Total surface area'
+      description: 'Total surface area',
     },
     {
       key: 'maxLength',
       displayLabel: 'Max Length',
       unit: 'mm',
-      description: 'Maximum length dimension'
+      description: 'Maximum length dimension',
     },
     {
       key: 'maxWidth',
       displayLabel: 'Max Width',
       unit: 'mm',
-      description: 'Maximum width dimension'
+      description: 'Maximum width dimension',
     },
     {
       key: 'maxHeight',
       displayLabel: 'Max Height',
       unit: 'mm',
-      description: 'Maximum height dimension'
+      description: 'Maximum height dimension',
     },
     {
       key: 'volume',
       displayLabel: 'Volume',
       unit: 'mm³',
-      description: 'Total volume of the component'
+      description: 'Total volume of the component',
     },
     {
       key: 'material',
       displayLabel: 'Material',
       unit: '',
-      description: 'Material specification'
+      description: 'Material specification',
     },
     {
       key: 'quantity',
       displayLabel: 'Quantity',
       unit: 'pcs',
-      description: 'Number of components'
-    }
+      description: 'Number of components',
+    },
   ];
 
   const handleOpenBOMSelector = (fieldIndex: number) => {
     setBomFieldSelection({
       fieldIndex,
       isOpen: true,
-      selectedFields: new Set()
+      selectedFields: new Set(),
     });
   };
 
   const handleBOMFieldToggle = (fieldKey: string) => {
-    setBomFieldSelection(prev => {
+    setBomFieldSelection((prev) => {
       const newSelectedFields = new Set(prev.selectedFields);
       if (newSelectedFields.has(fieldKey)) {
         newSelectedFields.delete(fieldKey);
@@ -268,7 +290,7 @@ export function CalculatorBuilder({ calculatorId }: CalculatorBuilderProps) {
       }
       return {
         ...prev,
-        selectedFields: newSelectedFields
+        selectedFields: newSelectedFields,
       };
     });
   };
@@ -278,60 +300,71 @@ export function CalculatorBuilder({ calculatorId }: CalculatorBuilderProps) {
 
     const replaceIndex = bomFieldSelection.fieldIndex;
     const selectedFieldKeys = Array.from(bomFieldSelection.selectedFields);
-    
+
     if (selectedFieldKeys.length === 0) {
-      setBomFieldSelection({ fieldIndex: null, isOpen: false, selectedFields: new Set() });
+      setBomFieldSelection({
+        fieldIndex: null,
+        isOpen: false,
+        selectedFields: new Set(),
+      });
       return;
     }
 
     const currentFields = currentData.fields || [];
-    
-    const fieldsWithoutOriginal = currentFields.filter((_, i) => i !== replaceIndex);
-    
-    const bomFields = selectedFieldKeys.map(fieldKey => {
-      const fieldConfig = AVAILABLE_BOM_FIELDS.find(f => f.key === fieldKey);
-      if (!fieldConfig) return null;
-      
-      return {
-        displayLabel: fieldConfig.displayLabel,
-        fieldType: fieldConfig.key === 'material' ? 'text' as FieldType : 'number' as FieldType,
-        unit: fieldConfig.unit,
-        defaultValue: '',
-        displayOrder: replaceIndex
-      };
-    }).filter(Boolean);
 
-    const newFields = bomFields.map((bomField, idx) => {
-      if (!bomField) return null;
-      
-      const newFieldId = `temp-bom-${Date.now()}-${idx}`;
-      const nowIso = new Date().toISOString();
-      return {
-        id: newFieldId,
-        calculatorId: currentData.id,
-        fieldName: bomField.displayLabel,
-        displayLabel: bomField.displayLabel,
-        fieldType: bomField.fieldType,
-        isRequired: false,
-        displayOrder: bomField.displayOrder + idx,
-        ...(bomField.unit !== undefined ? { unit: bomField.unit } : {}),
-        defaultValue: bomField.defaultValue,
-        sourceField: '',
-        lookupConfig: {},
-        validationRules: {},
-        inputConfig: { decimalPlaces: 2 },
-        createdAt: nowIso,
-        updatedAt: nowIso,
-      } as CalculatorField;
-    }).filter(Boolean) as CalculatorField[];
+    const fieldsWithoutOriginal = currentFields.filter((_, i) => i !== replaceIndex);
+
+    const bomFields = selectedFieldKeys
+      .map((fieldKey) => {
+        const fieldConfig = AVAILABLE_BOM_FIELDS.find((f) => f.key === fieldKey);
+        if (!fieldConfig) return null;
+
+        return {
+          displayLabel: fieldConfig.displayLabel,
+          fieldType:
+            fieldConfig.key === 'material'
+              ? ('text' as FieldType)
+              : ('number' as FieldType),
+          unit: fieldConfig.unit,
+          defaultValue: '',
+          displayOrder: replaceIndex,
+        };
+      })
+      .filter(Boolean);
+
+    const newFields = bomFields
+      .map((bomField, idx) => {
+        if (!bomField) return null;
+
+        const newFieldId = `temp-bom-${Date.now()}-${idx}`;
+        const nowIso = new Date().toISOString();
+        return {
+          id: newFieldId,
+          calculatorId: currentData.id,
+          fieldName: bomField.displayLabel,
+          displayLabel: bomField.displayLabel,
+          fieldType: bomField.fieldType,
+          isRequired: false,
+          displayOrder: bomField.displayOrder + idx,
+          ...(bomField.unit !== undefined ? { unit: bomField.unit } : {}),
+          defaultValue: bomField.defaultValue,
+          sourceField: '',
+          lookupConfig: {},
+          validationRules: {},
+          inputConfig: { decimalPlaces: 2 },
+          createdAt: nowIso,
+          updatedAt: nowIso,
+        } as CalculatorField;
+      })
+      .filter(Boolean) as CalculatorField[];
 
     const updatedFields = [
       ...fieldsWithoutOriginal.slice(0, replaceIndex),
       ...newFields,
-      ...fieldsWithoutOriginal.slice(replaceIndex).map(field => ({
+      ...fieldsWithoutOriginal.slice(replaceIndex).map((field) => ({
         ...field,
-        displayOrder: field.displayOrder + newFields.length - 1
-      }))
+        displayOrder: field.displayOrder + newFields.length - 1,
+      })),
     ];
 
     setDraftCalculator({
@@ -339,10 +372,10 @@ export function CalculatorBuilder({ calculatorId }: CalculatorBuilderProps) {
       fields: updatedFields,
     });
 
-    const newFieldIds = newFields.map(f => f.id);
-    setEditingFieldIds(prev => {
+    const newFieldIds = newFields.map((f) => f.id);
+    setEditingFieldIds((prev) => {
       const newSet = new Set(prev);
-      newFieldIds.forEach(id => newSet.add(id));
+      newFieldIds.forEach((id) => newSet.add(id));
       return newSet;
     });
 
@@ -352,7 +385,7 @@ export function CalculatorBuilder({ calculatorId }: CalculatorBuilderProps) {
   const handleSaveField = async (fieldId: string) => {
     if (!currentData || !currentData.fields) return;
 
-    const fieldIndex = currentData.fields.findIndex(f => f.id === fieldId);
+    const fieldIndex = currentData.fields.findIndex((f) => f.id === fieldId);
     if (fieldIndex === -1) return;
     const field = currentData.fields[fieldIndex];
     if (!field) return;
@@ -385,31 +418,30 @@ export function CalculatorBuilder({ calculatorId }: CalculatorBuilderProps) {
       if (fieldId.startsWith('temp-')) {
         savedField = await createField.mutateAsync({
           calculatorId,
-          ...fieldData
+          ...fieldData,
         });
       } else {
         savedField = await updateField.mutateAsync({
           calculatorId,
           fieldId,
-          data: fieldData
+          data: fieldData,
         });
       }
 
-      setDraftCalculator(prev => {
+      setDraftCalculator((prev) => {
         if (!prev || !prev.fields) return prev;
         const updatedFields = [...prev.fields];
         updatedFields[fieldIndex] = savedField;
         return { ...prev, fields: updatedFields };
       });
 
-      setSavedFieldIds(prev => new Set(prev).add(savedField.id));
-      setEditingFieldIds(prev => {
+      setSavedFieldIds((prev) => new Set(prev).add(savedField.id));
+      setEditingFieldIds((prev) => {
         const newSet = new Set(prev);
         newSet.delete(fieldId);
         newSet.delete(savedField.id);
         return newSet;
       });
-
     } catch (err) {
       console.error('Field save failed:', err);
     } finally {
@@ -418,8 +450,8 @@ export function CalculatorBuilder({ calculatorId }: CalculatorBuilderProps) {
   };
 
   const handleEditField = (fieldId: string) => {
-    setEditingFieldIds(prev => new Set(prev).add(fieldId));
-    setSavedFieldIds(prev => {
+    setEditingFieldIds((prev) => new Set(prev).add(fieldId));
+    setSavedFieldIds((prev) => {
       const newSet = new Set(prev);
       newSet.delete(fieldId);
       return newSet;
@@ -434,47 +466,59 @@ export function CalculatorBuilder({ calculatorId }: CalculatorBuilderProps) {
         id: calculatorId,
         data: {
           name: currentData.name,
-          ...(currentData.description !== undefined ? { description: currentData.description } : {}),
+          ...(currentData.description !== undefined
+            ? { description: currentData.description }
+            : {}),
           ...(currentData.calcCategory ? { calcCategory: currentData.calcCategory } : {}),
           calculatorType: currentData.calculatorType,
           isTemplate: currentData.isTemplate,
           isPublic: currentData.isPublic,
           displayConfig: currentData.displayConfig,
-          ...(currentData.fields ? { fields: currentData.fields.map(f => ({
-            fieldName: (f.fieldName || f.displayLabel || '').trim(),
-            displayLabel: (f.displayLabel || '').trim(),
-            fieldType: f.fieldType,
-            ...(f.dataSource !== undefined ? { dataSource: f.dataSource } : {}),
-            ...(f.sourceTable !== undefined ? { sourceTable: f.sourceTable } : {}),
-            ...(f.sourceField !== undefined ? { sourceField: f.sourceField } : {}),
-            lookupConfig: f.lookupConfig,
-            ...(f.defaultValue !== undefined ? { defaultValue: f.defaultValue } : {}),
-            ...(f.unit !== undefined ? { unit: f.unit } : {}),
-            ...(f.minValue !== undefined ? { minValue: f.minValue } : {}),
-            ...(f.maxValue !== undefined ? { maxValue: f.maxValue } : {}),
-            isRequired: f.isRequired,
-            validationRules: f.validationRules,
-            inputConfig: f.inputConfig,
-            displayOrder: f.displayOrder,
-            ...(f.fieldGroup !== undefined ? { fieldGroup: f.fieldGroup } : {}),
-          })) } : {}),
-          ...(currentData.formulas ? { formulas: currentData.formulas.map(f => ({
-            formulaName: f.formulaName || f.displayLabel || '',
-            displayLabel: f.displayLabel || '',
-            ...(f.description !== undefined ? { description: f.description } : {}),
-            formulaType: f.formulaType || 'expression',
-            formulaExpression: f.formulaExpression || '',
-            visualFormula: f.visualFormula,
-            dependsOnFields: f.dependsOnFields,
-            dependsOnFormulas: f.dependsOnFormulas,
-            ...(f.outputUnit !== undefined ? { outputUnit: f.outputUnit } : {}),
-            decimalPlaces: f.decimalPlaces,
-            displayFormat: f.displayFormat,
-            executionOrder: f.executionOrder,
-            displayInResults: f.displayInResults,
-            isPrimaryResult: f.isPrimaryResult,
-            ...(f.resultGroup !== undefined ? { resultGroup: f.resultGroup } : {}),
-          })) } : {}),
+          ...(currentData.fields
+            ? {
+                fields: currentData.fields.map((f) => ({
+                  fieldName: (f.fieldName || f.displayLabel || '').trim(),
+                  displayLabel: (f.displayLabel || '').trim(),
+                  fieldType: f.fieldType,
+                  ...(f.dataSource !== undefined ? { dataSource: f.dataSource } : {}),
+                  ...(f.sourceTable !== undefined ? { sourceTable: f.sourceTable } : {}),
+                  ...(f.sourceField !== undefined ? { sourceField: f.sourceField } : {}),
+                  lookupConfig: f.lookupConfig,
+                  ...(f.defaultValue !== undefined
+                    ? { defaultValue: f.defaultValue }
+                    : {}),
+                  ...(f.unit !== undefined ? { unit: f.unit } : {}),
+                  ...(f.minValue !== undefined ? { minValue: f.minValue } : {}),
+                  ...(f.maxValue !== undefined ? { maxValue: f.maxValue } : {}),
+                  isRequired: f.isRequired,
+                  validationRules: f.validationRules,
+                  inputConfig: f.inputConfig,
+                  displayOrder: f.displayOrder,
+                  ...(f.fieldGroup !== undefined ? { fieldGroup: f.fieldGroup } : {}),
+                })),
+              }
+            : {}),
+          ...(currentData.formulas
+            ? {
+                formulas: currentData.formulas.map((f) => ({
+                  formulaName: f.formulaName || f.displayLabel || '',
+                  displayLabel: f.displayLabel || '',
+                  ...(f.description !== undefined ? { description: f.description } : {}),
+                  formulaType: f.formulaType || 'expression',
+                  formulaExpression: f.formulaExpression || '',
+                  visualFormula: f.visualFormula,
+                  dependsOnFields: f.dependsOnFields,
+                  dependsOnFormulas: f.dependsOnFormulas,
+                  ...(f.outputUnit !== undefined ? { outputUnit: f.outputUnit } : {}),
+                  decimalPlaces: f.decimalPlaces,
+                  displayFormat: f.displayFormat,
+                  executionOrder: f.executionOrder,
+                  displayInResults: f.displayInResults,
+                  isPrimaryResult: f.isPrimaryResult,
+                  ...(f.resultGroup !== undefined ? { resultGroup: f.resultGroup } : {}),
+                })),
+              }
+            : {}),
         },
       });
 
@@ -493,16 +537,16 @@ export function CalculatorBuilder({ calculatorId }: CalculatorBuilderProps) {
   };
 
   if (isLoading) {
-    return (
-      <PageSkeleton label="Loading calculator..." />
-    );
+    return <PageSkeleton label="Loading calculator..." />;
   }
 
   if (error) {
     return (
       <div className="flex items-center justify-center h-64">
         <div className="text-center space-y-4">
-          <p className="text-lg font-medium text-destructive">Failed to load calculator</p>
+          <p className="text-lg font-medium text-destructive">
+            Failed to load calculator
+          </p>
           <Button onClick={() => router.push('/calculators')} variant="outline">
             <ArrowLeft className="h-4 w-4 mr-2" />
             Back to Calculators
@@ -573,16 +617,22 @@ export function CalculatorBuilder({ calculatorId }: CalculatorBuilderProps) {
                 <Label htmlFor="process">Associated Process</Label>
                 <Select
                   value={currentData.associatedProcessId || ''}
-                  onValueChange={(value) => handleMetadataChange('associatedProcessId', value)}
+                  onValueChange={(value) =>
+                    handleMetadataChange('associatedProcessId', value)
+                  }
                 >
                   <SelectTrigger id="process" className="bg-primary/5 border-primary/10">
                     <SelectValue placeholder="Select process..." />
                   </SelectTrigger>
                   <SelectContent>
                     {processesLoading ? (
-                      <div className="text-sm text-muted-foreground px-2 py-1">Loading processes...</div>
+                      <div className="text-sm text-muted-foreground px-2 py-1">
+                        Loading processes...
+                      </div>
                     ) : processes.length === 0 ? (
-                      <div className="text-sm text-muted-foreground px-2 py-1">No processes available</div>
+                      <div className="text-sm text-muted-foreground px-2 py-1">
+                        No processes available
+                      </div>
                     ) : (
                       processes.map((process) => (
                         <SelectItem key={process.id} value={process.id}>
@@ -627,16 +677,18 @@ export function CalculatorBuilder({ calculatorId }: CalculatorBuilderProps) {
           {currentData.fields && currentData.fields.length > 0 ? (
             <div className="space-y-3">
               {currentData.fields.map((field, index) => {
-                const isFieldSaved = savedFieldIds.has(field.id) && !editingFieldIds.has(field.id);
-                const isFieldEditing = editingFieldIds.has(field.id) || !savedFieldIds.has(field.id);
+                const isFieldSaved =
+                  savedFieldIds.has(field.id) && !editingFieldIds.has(field.id);
+                const isFieldEditing =
+                  editingFieldIds.has(field.id) || !savedFieldIds.has(field.id);
 
                 return (
                   <div
                     key={field.id || index}
                     className={cn(
-                      "p-4 border rounded-lg space-y-3 transition-all",
-                      isFieldSaved && "bg-success/5 border-success/20",
-                      isFieldEditing && "bg-primary/5 border-primary/20"
+                      'p-4 border rounded-lg space-y-3 transition-all',
+                      isFieldSaved && 'bg-success/5 border-success/20',
+                      isFieldEditing && 'bg-primary/5 border-primary/20',
                     )}
                   >
                     <div className="flex items-center justify-end mb-2 h-6">
@@ -653,9 +705,15 @@ export function CalculatorBuilder({ calculatorId }: CalculatorBuilderProps) {
                           <Input
                             placeholder="Display Label "
                             value={field.displayLabel || ''}
-                            onChange={(e) => handleUpdateField(index, { displayLabel: e.target.value })}
+                            onChange={(e) =>
+                              handleUpdateField(index, { displayLabel: e.target.value })
+                            }
                             disabled={isFieldSaved}
-                            className={cn(isFieldSaved ? "bg-secondary/20" : "bg-primary/5 border-primary/10 pr-4")}
+                            className={cn(
+                              isFieldSaved
+                                ? 'bg-secondary/20'
+                                : 'bg-primary/5 border-primary/10 pr-4',
+                            )}
                           />
                           <Select
                             value={field.fieldType}
@@ -665,25 +723,31 @@ export function CalculatorBuilder({ calculatorId }: CalculatorBuilderProps) {
                                 handleOpenBOMSelector(index);
                                 return;
                               }
-                              
+
                               if (value !== 'database_lookup') {
                                 handleUpdateField(index, {
                                   fieldType: value,
                                   dataSource: undefined,
                                   sourceTable: undefined,
                                   sourceField: undefined,
-                                  lookupConfig: {}
+                                  lookupConfig: {},
                                 });
                               } else {
                                 handleUpdateField(index, {
                                   fieldType: value,
                                   dataSource: 'raw_materials',
-                                  lookupConfig: {}
+                                  lookupConfig: {},
                                 });
                               }
                             }}
                           >
-                            <SelectTrigger className={cn(isFieldSaved ? "bg-secondary/20" : "bg-primary/5 border-primary/10")}>
+                            <SelectTrigger
+                              className={cn(
+                                isFieldSaved
+                                  ? 'bg-secondary/20'
+                                  : 'bg-primary/5 border-primary/10',
+                              )}
+                            >
                               <SelectValue />
                             </SelectTrigger>
                             <SelectContent>
@@ -697,21 +761,36 @@ export function CalculatorBuilder({ calculatorId }: CalculatorBuilderProps) {
                           <Input
                             placeholder="Unit (optional)"
                             value={field.unit || ''}
-                            onChange={(e) => handleUpdateField(index, { unit: e.target.value })}
+                            onChange={(e) =>
+                              handleUpdateField(index, { unit: e.target.value })
+                            }
                             disabled={isFieldSaved}
-                            className={cn(isFieldSaved ? "bg-secondary/20" : "bg-primary/5 border-primary/10")}
+                            className={cn(
+                              isFieldSaved
+                                ? 'bg-secondary/20'
+                                : 'bg-primary/5 border-primary/10',
+                            )}
                           />
                         </div>
 
                         {field.fieldType === 'number' && (
                           <div className="space-y-2">
-                            <Label className="text-xs">Default/Constant Value (Optional)</Label>
+                            <Label className="text-xs">
+                              Default/Constant Value (Optional)
+                            </Label>
                             <Input
                               type="number"
                               placeholder="e.g., 3.14159 for Pi"
                               value={field.defaultValue || ''}
-                              onChange={(e) => handleUpdateField(index, { defaultValue: e.target.value })}
-                              className={cn("font-mono", isFieldSaved ? "bg-secondary/20" : "bg-primary/5 border-primary/10")}
+                              onChange={(e) =>
+                                handleUpdateField(index, { defaultValue: e.target.value })
+                              }
+                              className={cn(
+                                'font-mono',
+                                isFieldSaved
+                                  ? 'bg-secondary/20'
+                                  : 'bg-primary/5 border-primary/10',
+                              )}
                               disabled={isFieldSaved}
                             />
                           </div>
@@ -721,11 +800,11 @@ export function CalculatorBuilder({ calculatorId }: CalculatorBuilderProps) {
                           <div className="space-y-2 p-3 bg-secondary/20 border border-primary/10 rounded-md">
                             <Label className="text-xs font-semibold">User Input</Label>
                             <p className="text-[10px] text-muted-foreground">
-                              This field will accept user input during process planning calculations
+                              This field will accept user input during process planning
+                              calculations
                             </p>
                           </div>
                         )}
-
                       </div>
                       <div className="flex gap-2">
                         {isFieldEditing ? (
@@ -733,7 +812,11 @@ export function CalculatorBuilder({ calculatorId }: CalculatorBuilderProps) {
                             variant="default"
                             size="sm"
                             onClick={() => handleSaveField(field.id)}
-                            disabled={savingFieldId === field.id || deletingFieldId === field.id || !field.displayLabel}
+                            disabled={
+                              savingFieldId === field.id ||
+                              deletingFieldId === field.id ||
+                              !field.displayLabel
+                            }
                             title="Save this field"
                             className="gap-2"
                           >
@@ -766,7 +849,9 @@ export function CalculatorBuilder({ calculatorId }: CalculatorBuilderProps) {
                           size="sm"
                           onClick={() => handleDeleteField(index)}
                           className="text-destructive gap-2"
-                          disabled={savingFieldId === field.id || deletingFieldId === field.id}
+                          disabled={
+                            savingFieldId === field.id || deletingFieldId === field.id
+                          }
                         >
                           {deletingFieldId === field.id ? (
                             <>
@@ -783,93 +868,111 @@ export function CalculatorBuilder({ calculatorId }: CalculatorBuilderProps) {
                       </div>
                     </div>
 
-                    {
-                      field.fieldType === 'database_lookup' && (
-                        <div className="pl-4 border-l-2 border-primary/20 space-y-3">
-                          <div className="grid grid-cols-2 gap-3">
-                            <div className="space-y-2">
-                              <Label className="text-xs">Data Source *</Label>
-                              <Select
-                                value={field.dataSource || 'raw_materials'}
-                                disabled={isFieldSaved}
-                                onValueChange={(value: DataSource) => {
-                                  handleUpdateField(index, {
-                                    dataSource: value,
-                                    lookupConfig: {}
-                                  });
-                                }}
-                              >
-                                <SelectTrigger className={cn(isFieldSaved ? "bg-secondary/20" : "bg-primary/5 border-primary/10")}>
-                                  <SelectValue placeholder="Select data source..." />
-                                </SelectTrigger>
-                                <SelectContent>
-                                  <SelectItem value="raw_materials">Raw Materials</SelectItem>
-                                  <SelectItem value="mhr">Machine Hour Rate (MHR)</SelectItem>
-                                  <SelectItem value="lhr">Labor Hour Rate (LHR)</SelectItem>
-                                  <SelectItem value="processes">Processes</SelectItem>
-                                </SelectContent>
-                              </Select>
-                            </div>
-                          </div>
-
-                          {field.dataSource && field.dataSource !== 'manual' && (
-                            <DatabaseFieldExtractor
-                              dataSource={field.dataSource as DataSource}
-                              {...(field.sourceField !== undefined ? { selectedField: field.sourceField } : {})}
-                              lookupConfig={field.lookupConfig || {}}
-                              {...(currentData.associatedProcessId !== undefined ? { associatedProcessId: currentData.associatedProcessId } : {})}
-                              onFieldSelect={(selectedField) => {
+                    {field.fieldType === 'database_lookup' && (
+                      <div className="pl-4 border-l-2 border-primary/20 space-y-3">
+                        <div className="grid grid-cols-2 gap-3">
+                          <div className="space-y-2">
+                            <Label className="text-xs">Data Source *</Label>
+                            <Select
+                              value={field.dataSource || 'raw_materials'}
+                              disabled={isFieldSaved}
+                              onValueChange={(value: DataSource) => {
                                 handleUpdateField(index, {
-                                  sourceField: selectedField,
-                                  sourceProperty: selectedField,
-                                  lookupConfig: {}
+                                  dataSource: value,
+                                  lookupConfig: {},
                                 });
                               }}
-                              onLookupConfigChange={(config) => {
-                                handleUpdateField(index, { lookupConfig: config });
-                              }}
-                              disabled={isFieldSaved}
-                            />
-                          )}
+                            >
+                              <SelectTrigger
+                                className={cn(
+                                  isFieldSaved
+                                    ? 'bg-secondary/20'
+                                    : 'bg-primary/5 border-primary/10',
+                                )}
+                              >
+                                <SelectValue placeholder="Select data source..." />
+                              </SelectTrigger>
+                              <SelectContent>
+                                <SelectItem value="raw_materials">
+                                  Raw Materials
+                                </SelectItem>
+                                <SelectItem value="mhr">
+                                  Machine Hour Rate (MHR)
+                                </SelectItem>
+                                <SelectItem value="lhr">Labor Hour Rate (LHR)</SelectItem>
+                                <SelectItem value="processes">Processes</SelectItem>
+                              </SelectContent>
+                            </Select>
+                          </div>
                         </div>
-                      )
-                    }
 
-                    {
-                      field.fieldType === 'calculated' && (
-                        <div className="pl-4 border-l-2 border-primary/20 space-y-3">
-                          <FormulaEditor
-                            value={field.defaultValue || ''}
-                            onChange={(value) => handleUpdateField(index, { defaultValue: value })}
-                            availableFields={
-                              (currentData.fields || [])
-                                .filter((f, i) => {
-                                  if (i === index) return false;
-                                  if (f.fieldType === 'calculated' && i >= index) return false;
-                                  return f.displayLabel || f.fieldName;
-                                })
-                                .map((f) => ({
-                                  id: f.id,
-                                  name: f.fieldName || f.displayLabel || '',
-                                  type: f.fieldType,
-                                  label: f.displayLabel || f.fieldName || '',
-                                }))
-                            }
+                        {field.dataSource && field.dataSource !== 'manual' && (
+                          <DatabaseFieldExtractor
+                            dataSource={field.dataSource as DataSource}
+                            {...(field.sourceField !== undefined
+                              ? { selectedField: field.sourceField }
+                              : {})}
+                            lookupConfig={field.lookupConfig || {}}
+                            {...(currentData.associatedProcessId !== undefined
+                              ? { associatedProcessId: currentData.associatedProcessId }
+                              : {})}
+                            onFieldSelect={(selectedField) => {
+                              handleUpdateField(index, {
+                                sourceField: selectedField,
+                                sourceProperty: selectedField,
+                                lookupConfig: {},
+                              });
+                            }}
+                            onLookupConfigChange={(config) => {
+                              handleUpdateField(index, { lookupConfig: config });
+                            }}
                             disabled={isFieldSaved}
                           />
-                        </div>
-                      )
-                    }
+                        )}
+                      </div>
+                    )}
+
+                    {field.fieldType === 'calculated' && (
+                      <div className="pl-4 border-l-2 border-primary/20 space-y-3">
+                        <FormulaEditor
+                          value={field.defaultValue || ''}
+                          onChange={(value) =>
+                            handleUpdateField(index, { defaultValue: value })
+                          }
+                          availableFields={(currentData.fields || [])
+                            .filter((f, i) => {
+                              if (i === index) return false;
+                              if (f.fieldType === 'calculated' && i >= index)
+                                return false;
+                              return f.displayLabel || f.fieldName;
+                            })
+                            .map((f) => ({
+                              id: f.id,
+                              name: f.fieldName || f.displayLabel || '',
+                              type: f.fieldType,
+                              label: f.displayLabel || f.fieldName || '',
+                            }))}
+                          disabled={isFieldSaved}
+                        />
+                      </div>
+                    )}
                   </div>
                 );
               })}
             </div>
           ) : (
-            <p className="text-center text-muted-foreground py-8">No fields yet. Add one to get started.</p>
+            <p className="text-center text-muted-foreground py-8">
+              No fields yet. Add one to get started.
+            </p>
           )}
 
           <div className="mt-4 pt-4 border-t">
-            <Button onClick={handleAddField} variant="outline" size="sm" className="w-full">
+            <Button
+              onClick={handleAddField}
+              variant="outline"
+              size="sm"
+              className="w-full"
+            >
               <Plus className="h-4 w-4 mr-2" />
               Add Field
             </Button>
@@ -878,7 +981,10 @@ export function CalculatorBuilder({ calculatorId }: CalculatorBuilderProps) {
       </Card>
 
       <div className="flex justify-end gap-2 sticky bottom-0 bg-background py-4 border-t">
-        <Button variant="outline" onClick={() => router.push(`/calculators/${calculatorId}`)}>
+        <Button
+          variant="outline"
+          onClick={() => router.push(`/calculators/${calculatorId}`)}
+        >
           <Eye className="h-4 w-4 mr-2" />
           Preview
         </Button>
@@ -893,31 +999,39 @@ export function CalculatorBuilder({ calculatorId }: CalculatorBuilderProps) {
           <div className="bg-card border border-border rounded-lg max-w-2xl w-full max-h-[80vh] overflow-hidden shadow-lg">
             <div className="p-6">
               <div className="flex items-center justify-between mb-4">
-                <h2 className="text-xl font-semibold text-foreground">Select BOM Fields</h2>
-                <Button 
-                  variant="ghost" 
+                <h2 className="text-xl font-semibold text-foreground">
+                  Select BOM Fields
+                </h2>
+                <Button
+                  variant="ghost"
                   size="sm"
-                  onClick={() => setBomFieldSelection({ fieldIndex: null, isOpen: false, selectedFields: new Set() })}
+                  onClick={() =>
+                    setBomFieldSelection({
+                      fieldIndex: null,
+                      isOpen: false,
+                      selectedFields: new Set(),
+                    })
+                  }
                   className="text-muted-foreground hover:text-foreground"
                 >
                   <X className="h-3.5 w-3.5" />
                 </Button>
               </div>
-              
+
               <p className="text-sm text-muted-foreground mb-4">
                 Choose which Bill of Materials fields you want to add to your calculator:
               </p>
 
               <div className="space-y-3 max-h-64 overflow-y-auto">
                 {AVAILABLE_BOM_FIELDS.map((bomField) => (
-                  <div 
+                  <div
                     key={bomField.key}
                     className={cn(
-                      "flex items-start gap-3 p-3 border rounded-lg cursor-pointer transition-all",
-                      "hover:bg-primary/5 hover:border-primary/20",
-                      bomFieldSelection.selectedFields.has(bomField.key) 
-                        ? "bg-primary/10 border-primary/30" 
-                        : "bg-card border-border"
+                      'flex items-start gap-3 p-3 border rounded-lg cursor-pointer transition-all',
+                      'hover:bg-primary/5 hover:border-primary/20',
+                      bomFieldSelection.selectedFields.has(bomField.key)
+                        ? 'bg-primary/10 border-primary/30'
+                        : 'bg-card border-border',
                     )}
                     onClick={() => handleBOMFieldToggle(bomField.key)}
                   >
@@ -929,7 +1043,9 @@ export function CalculatorBuilder({ calculatorId }: CalculatorBuilderProps) {
                     />
                     <div className="flex-1">
                       <div className="flex items-center gap-2">
-                        <span className="font-medium text-foreground">{bomField.displayLabel}</span>
+                        <span className="font-medium text-foreground">
+                          {bomField.displayLabel}
+                        </span>
                         {bomField.unit && (
                           <span className="text-xs bg-primary/10 text-primary px-2 py-1 rounded border border-primary/20">
                             {bomField.unit}
@@ -946,16 +1062,23 @@ export function CalculatorBuilder({ calculatorId }: CalculatorBuilderProps) {
 
               <div className="flex justify-between items-center mt-6 pt-4 border-t border-border">
                 <div className="text-sm text-muted-foreground">
-                  {bomFieldSelection.selectedFields.size} field{bomFieldSelection.selectedFields.size !== 1 ? 's' : ''} selected
+                  {bomFieldSelection.selectedFields.size} field
+                  {bomFieldSelection.selectedFields.size !== 1 ? 's' : ''} selected
                 </div>
                 <div className="flex gap-2">
-                  <Button 
+                  <Button
                     variant="outline"
-                    onClick={() => setBomFieldSelection({ fieldIndex: null, isOpen: false, selectedFields: new Set() })}
+                    onClick={() =>
+                      setBomFieldSelection({
+                        fieldIndex: null,
+                        isOpen: false,
+                        selectedFields: new Set(),
+                      })
+                    }
                   >
                     Cancel
                   </Button>
-                  <Button 
+                  <Button
                     onClick={handleCreateBOMFields}
                     disabled={bomFieldSelection.selectedFields.size === 0}
                   >

@@ -8,21 +8,21 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { useUpdateSupplierNomination } from '@/lib/api/hooks/useSupplierNominations';
-import { NominationType, type SupplierNominationSummary } from '@/lib/api/supplier-nominations';
+import {
+  NominationType,
+  type SupplierNominationSummary,
+} from '@/lib/api/supplier-nominations';
 
 interface EditNominationDialogProps {
   nomination: SupplierNominationSummary | null;
   onClose: () => void;
 }
 
-export function EditNominationDialog({
-  nomination,
-  onClose
-}: EditNominationDialogProps) {
+export function EditNominationDialog({ nomination, onClose }: EditNominationDialogProps) {
   const [formData, setFormData] = useState({
     nominationName: '',
     description: '',
-    nominationType: NominationType.OEM
+    nominationType: NominationType.OEM,
   });
 
   const updateNominationMutation = useUpdateSupplierNomination();
@@ -32,7 +32,7 @@ export function EditNominationDialog({
       setFormData({
         nominationName: nomination.nominationName,
         description: '',
-        nominationType: nomination.nominationType
+        nominationType: nomination.nominationType,
       });
     }
   }, [nomination]);
@@ -41,20 +41,23 @@ export function EditNominationDialog({
     e.preventDefault();
     if (!nomination) return;
 
-    updateNominationMutation.mutate({
-      nominationId: nomination.id,
-      data: formData
-    }, {
-      onSuccess: () => {
-        onClose();
-      }
-    });
+    updateNominationMutation.mutate(
+      {
+        nominationId: nomination.id,
+        data: formData,
+      },
+      {
+        onSuccess: () => {
+          onClose();
+        },
+      },
+    );
   };
 
   const handleChange = (field: string, value: string) => {
-    setFormData(prev => ({
+    setFormData((prev) => ({
       ...prev,
-      [field]: value
+      [field]: value,
     }));
   };
 
@@ -77,7 +80,10 @@ export function EditNominationDialog({
 
         <form onSubmit={handleSubmit} className="p-6 space-y-4">
           <div>
-            <Label htmlFor="nominationName" className="text-sm font-medium text-foreground/80">
+            <Label
+              htmlFor="nominationName"
+              className="text-sm font-medium text-foreground/80"
+            >
               Nomination Name *
             </Label>
             <Input
@@ -90,7 +96,10 @@ export function EditNominationDialog({
           </div>
 
           <div>
-            <Label htmlFor="description" className="text-sm font-medium text-foreground/80">
+            <Label
+              htmlFor="description"
+              className="text-sm font-medium text-foreground/80"
+            >
               Description
             </Label>
             <Textarea
@@ -103,7 +112,10 @@ export function EditNominationDialog({
           </div>
 
           <div>
-            <Label htmlFor="nominationType" className="text-sm font-medium text-foreground/80">
+            <Label
+              htmlFor="nominationType"
+              className="text-sm font-medium text-foreground/80"
+            >
               Nomination Type *
             </Label>
             <select

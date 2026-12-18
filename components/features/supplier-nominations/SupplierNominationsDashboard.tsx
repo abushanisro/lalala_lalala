@@ -8,7 +8,13 @@ import { PageHeader } from '@/components/layout/PageHeader';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import { EmptyState } from '@/components/ui/empty-state';
 import {
   Plus,
@@ -26,9 +32,19 @@ import {
 } from '@/components/ui/icons';
 import { Input } from '@/components/ui/input';
 import { TableSkeleton } from '@/components/ui/loading-skeleton';
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table';
 import { useBOMs } from '@/lib/api/hooks/useBOM';
-import { useSupplierNominations, useDeleteSupplierNomination } from '@/lib/api/hooks/useSupplierNominations';
+import {
+  useSupplierNominations,
+  useDeleteSupplierNomination,
+} from '@/lib/api/hooks/useSupplierNominations';
 import {
   getStatusColor,
   getStatusText,
@@ -59,9 +75,13 @@ export function SupplierNominationsDashboard({
   const [searchTerm, setSearchTerm] = useState('');
   const [createDialogOpen, setCreateDialogOpen] = useState(false);
   const [selectedType, setSelectedType] = useState<NominationType | 'all'>('all');
-  const [editingNomination, setEditingNomination] = useState<SupplierNominationSummary | null>(null);
+  const [editingNomination, setEditingNomination] =
+    useState<SupplierNominationSummary | null>(null);
 
-  const { data: rawNominations = [], isLoading } = useSupplierNominations(projectId) as { data: SupplierNominationSummary[], isLoading: boolean };
+  const { data: rawNominations = [], isLoading } = useSupplierNominations(projectId) as {
+    data: SupplierNominationSummary[];
+    isLoading: boolean;
+  };
   const deleteNominationMutation = useDeleteSupplierNomination();
 
   const { data: bomsData } = useBOMs({ projectId });
@@ -80,18 +100,32 @@ export function SupplierNominationsDashboard({
 
   const filteredNominations = useMemo(() => {
     return nominations.filter((nomination: SupplierNominationSummary) => {
-      const matchesSearch = nomination.nominationName?.toLowerCase().includes(searchTerm.toLowerCase());
-      const matchesType = selectedType === 'all' || nomination.nominationType === selectedType;
+      const matchesSearch = nomination.nominationName
+        ?.toLowerCase()
+        .includes(searchTerm.toLowerCase());
+      const matchesType =
+        selectedType === 'all' || nomination.nominationType === selectedType;
       return matchesSearch && matchesType;
     });
   }, [nominations, searchTerm, selectedType]);
 
   const stats = useMemo(() => {
     const total = nominations.length;
-    const completed = nominations.filter(n => n.status === NominationStatus.COMPLETED || n.status === NominationStatus.APPROVED).length;
-    const inProgress = nominations.filter(n => n.status === NominationStatus.IN_PROGRESS).length;
-    const totalVendors = nominations.reduce((sum: number, n: SupplierNominationSummary) => sum + (n.vendorCount || 0), 0);
-    const totalBomParts = nominations.reduce((sum: number, n: SupplierNominationSummary) => sum + (n.bomPartsCount || 0), 0);
+    const completed = nominations.filter(
+      (n) =>
+        n.status === NominationStatus.COMPLETED || n.status === NominationStatus.APPROVED,
+    ).length;
+    const inProgress = nominations.filter(
+      (n) => n.status === NominationStatus.IN_PROGRESS,
+    ).length;
+    const totalVendors = nominations.reduce(
+      (sum: number, n: SupplierNominationSummary) => sum + (n.vendorCount || 0),
+      0,
+    );
+    const totalBomParts = nominations.reduce(
+      (sum: number, n: SupplierNominationSummary) => sum + (n.bomPartsCount || 0),
+      0,
+    );
     return { total, completed, inProgress, totalVendors, totalBomParts };
   }, [nominations]);
 
@@ -99,14 +133,24 @@ export function SupplierNominationsDashboard({
     onSelectNomination?.(nominationId);
   };
 
-  const handleDeleteNomination = (nomination: SupplierNominationSummary, e: React.MouseEvent) => {
+  const handleDeleteNomination = (
+    nomination: SupplierNominationSummary,
+    e: React.MouseEvent,
+  ) => {
     e.stopPropagation();
-    if (confirm(`Are you sure you want to delete "${nomination.nominationName}"? This action cannot be undone.`)) {
+    if (
+      confirm(
+        `Are you sure you want to delete "${nomination.nominationName}"? This action cannot be undone.`,
+      )
+    ) {
       deleteNominationMutation.mutate(nomination.id);
     }
   };
 
-  const handleEditNomination = (nomination: SupplierNominationSummary, e: React.MouseEvent) => {
+  const handleEditNomination = (
+    nomination: SupplierNominationSummary,
+    e: React.MouseEvent,
+  ) => {
     e.stopPropagation();
     setEditingNomination(nomination);
   };
@@ -130,9 +174,24 @@ export function SupplierNominationsDashboard({
       value: stats.total,
       hint: stats.inProgress > 0 ? `${stats.inProgress} active` : undefined,
     },
-    { label: 'Vendors Nominated', icon: Users, value: stats.totalVendors, hint: 'suppliers' },
-    { label: 'Completed / Approved', icon: CheckCircle2, value: stats.completed, hint: 'groups' },
-    { label: 'BOM Parts Nominated', icon: Package, value: stats.totalBomParts, hint: 'parts' },
+    {
+      label: 'Vendors Nominated',
+      icon: Users,
+      value: stats.totalVendors,
+      hint: 'suppliers',
+    },
+    {
+      label: 'Completed / Approved',
+      icon: CheckCircle2,
+      value: stats.completed,
+      hint: 'groups',
+    },
+    {
+      label: 'BOM Parts Nominated',
+      icon: Package,
+      value: stats.totalBomParts,
+      hint: 'parts',
+    },
   ];
 
   return (
@@ -168,15 +227,20 @@ export function SupplierNominationsDashboard({
             <Package className="h-4 w-4 text-primary" aria-hidden="true" />
             <div>
               <h4 className="text-sm font-medium text-foreground">
-                BOM Selected: {boms.find(b => b.id === selectedBomId)?.name || 'Unknown BOM'}
+                BOM Selected:{' '}
+                {boms.find((b) => b.id === selectedBomId)?.name || 'Unknown BOM'}
               </h4>
-              <p className="text-xs text-muted-foreground">Ready for part-wise nominations</p>
+              <p className="text-xs text-muted-foreground">
+                Ready for part-wise nominations
+              </p>
             </div>
           </div>
           <Button
             variant="ghost"
             size="sm"
-            onClick={() => { window.location.href = window.location.pathname; }}
+            onClick={() => {
+              window.location.href = window.location.pathname;
+            }}
             className="text-xs text-muted-foreground hover:text-foreground"
           >
             Clear Selection
@@ -191,9 +255,13 @@ export function SupplierNominationsDashboard({
               <div className="min-w-0">
                 <p className="text-xs font-medium text-muted-foreground">{label}</p>
                 <p className="mt-1 flex items-baseline gap-2">
-                  <span className="text-2xl font-semibold tabular-nums tracking-tight">{value}</span>
+                  <span className="text-2xl font-semibold tabular-nums tracking-tight">
+                    {value}
+                  </span>
                   {hint && (
-                    <span className={`text-xs ${label === 'Total Nominations' ? 'font-medium text-warning' : 'text-muted-foreground'}`}>
+                    <span
+                      className={`text-xs ${label === 'Total Nominations' ? 'font-medium text-warning' : 'text-muted-foreground'}`}
+                    >
                       {hint}
                     </span>
                   )}
@@ -209,25 +277,46 @@ export function SupplierNominationsDashboard({
 
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
         <div className="relative w-full sm:max-w-sm">
-          <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+          <Search
+            className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
+            aria-hidden="true"
+          />
           <Input
             aria-label="Search nominations"
             placeholder="Search nominations by name or scope..."
             value={searchTerm}
-            onChange={(e) => { setSearchTerm(e.target.value); }}
+            onChange={(e) => {
+              setSearchTerm(e.target.value);
+            }}
             className="h-9 pl-9"
           />
         </div>
 
-        <div role="group" aria-label="Filter by category" className="flex items-center gap-1 overflow-x-auto rounded-md border bg-muted/40 p-0.5">
-          {(['all', NominationType.OEM, NominationType.MANUFACTURER, NominationType.HYBRID] as const).map((type) => {
+        <div
+          role="group"
+          aria-label="Filter by category"
+          className="flex items-center gap-1 overflow-x-auto rounded-md border bg-muted/40 p-0.5"
+        >
+          {(
+            [
+              'all',
+              NominationType.OEM,
+              NominationType.MANUFACTURER,
+              NominationType.HYBRID,
+            ] as const
+          ).map((type) => {
             const isActive = selectedType === type;
-            const label = type === 'all' ? 'All Groups' : getNominationTypeLabel(type as NominationType);
+            const label =
+              type === 'all'
+                ? 'All Groups'
+                : getNominationTypeLabel(type as NominationType);
             return (
               <button
                 key={type}
                 type="button"
-                onClick={() => { setSelectedType(type); }}
+                onClick={() => {
+                  setSelectedType(type);
+                }}
                 aria-pressed={isActive}
                 className={`whitespace-nowrap rounded px-3 py-1 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
                   isActive
@@ -247,7 +336,11 @@ export function SupplierNominationsDashboard({
           <CardContent>
             <EmptyState
               icon={Award}
-              title={searchTerm || selectedType !== 'all' ? 'No matching supplier nominations' : 'No supplier nominations yet'}
+              title={
+                searchTerm || selectedType !== 'all'
+                  ? 'No matching supplier nominations'
+                  : 'No supplier nominations yet'
+              }
               description={
                 searchTerm || selectedType !== 'all'
                   ? 'Try adjusting your search query or category filter.'
@@ -267,7 +360,9 @@ export function SupplierNominationsDashboard({
         <Card className="overflow-hidden rounded-xl shadow-sm">
           <CardHeader className="flex flex-row items-center justify-between space-y-0 border-b px-6 py-4">
             <CardTitle className="text-lg font-semibold">All Nominations</CardTitle>
-            <span className="text-sm text-muted-foreground tabular-nums">{filteredNominations.length}</span>
+            <span className="text-sm text-muted-foreground tabular-nums">
+              {filteredNominations.length}
+            </span>
           </CardHeader>
           <CardContent className="p-0">
             <Table>
@@ -288,8 +383,12 @@ export function SupplierNominationsDashboard({
                     key={nomination.id}
                     nomination={nomination}
                     onClick={() => onSelectNomination?.(nomination.id)}
-                    onEdit={(n) => handleEditNomination(n, { stopPropagation: () => {} } as any)}
-                    onDelete={(n) => handleDeleteNomination(n, { stopPropagation: () => {} } as any)}
+                    onEdit={(n) =>
+                      handleEditNomination(n, { stopPropagation: () => {} } as any)
+                    }
+                    onDelete={(n) =>
+                      handleDeleteNomination(n, { stopPropagation: () => {} } as any)
+                    }
                   />
                 ))}
               </TableBody>
@@ -321,7 +420,12 @@ interface OEMNominationRowProps {
   onDelete: (nomination: SupplierNominationSummary) => void;
 }
 
-function OEMNominationRow({ nomination, onClick, onEdit, onDelete }: OEMNominationRowProps) {
+function OEMNominationRow({
+  nomination,
+  onClick,
+  onEdit,
+  onDelete,
+}: OEMNominationRowProps) {
   const statusText = getStatusText(nomination.status);
   const typeLabel = getNominationTypeLabel(nomination.nominationType);
 
@@ -343,7 +447,10 @@ function OEMNominationRow({ nomination, onClick, onEdit, onDelete }: OEMNominati
                 {typeLabel}
               </Badge>
               {(nomination.bomPartsCount ?? 0) > 0 && (
-                <Badge variant="outline" className="border-primary/40 bg-primary/5 text-[11px] text-primary">
+                <Badge
+                  variant="outline"
+                  className="border-primary/40 bg-primary/5 text-[11px] text-primary"
+                >
                   BOM-Based
                 </Badge>
               )}
@@ -363,18 +470,44 @@ function OEMNominationRow({ nomination, onClick, onEdit, onDelete }: OEMNominati
       <TableCell data-numeric>{nomination.bomPartsCount || 0}</TableCell>
       <TableCell>
         <div className="flex items-center gap-2">
-          <div className="h-1.5 w-28 overflow-hidden rounded-full bg-muted" role="progressbar" aria-label="Allocation Progress" aria-valuenow={completion} aria-valuemin={0} aria-valuemax={100}>
-            <div className="h-1.5 rounded-full bg-primary transition-all duration-500" style={{ width: `${completion}%` }} />
+          <div
+            className="h-1.5 w-28 overflow-hidden rounded-full bg-muted"
+            role="progressbar"
+            aria-label="Allocation Progress"
+            aria-valuenow={completion}
+            aria-valuemin={0}
+            aria-valuemax={100}
+          >
+            <div
+              className="h-1.5 rounded-full bg-primary transition-all duration-500"
+              style={{ width: `${completion}%` }}
+            />
           </div>
-          <span className="text-xs font-semibold tabular-nums text-foreground">{nomination.completionPercentage || 0}%</span>
+          <span className="text-xs font-semibold tabular-nums text-foreground">
+            {nomination.completionPercentage || 0}%
+          </span>
         </div>
       </TableCell>
       <TableCell className="whitespace-nowrap text-muted-foreground">
-        {new Date(nomination.createdAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}
+        {new Date(nomination.createdAt).toLocaleDateString(undefined, {
+          month: 'short',
+          day: 'numeric',
+          year: 'numeric',
+        })}
       </TableCell>
-      <TableCell className="pr-6 text-right" onClick={(e) => { e.stopPropagation(); }}>
+      <TableCell
+        className="pr-6 text-right"
+        onClick={(e) => {
+          e.stopPropagation();
+        }}
+      >
         <div className="flex items-center justify-end gap-2">
-          <Button size="sm" variant="outline" className="h-8 gap-1 whitespace-nowrap text-xs" onClick={onClick}>
+          <Button
+            size="sm"
+            variant="outline"
+            className="h-8 gap-1 whitespace-nowrap text-xs"
+            onClick={onClick}
+          >
             Open Nomination
             <ArrowUpRight className="h-3.5 w-3.5" />
           </Button>
@@ -394,14 +527,20 @@ function OEMNominationRow({ nomination, onClick, onEdit, onDelete }: OEMNominati
                 <ArrowUpRight className="mr-2 h-4 w-4" />
                 Open Nomination
               </DropdownMenuItem>
-              <DropdownMenuItem onSelect={() => { onEdit(nomination); }}>
+              <DropdownMenuItem
+                onSelect={() => {
+                  onEdit(nomination);
+                }}
+              >
                 <Edit2 className="mr-2 h-4 w-4" />
                 Edit nomination
               </DropdownMenuItem>
               <DropdownMenuSeparator />
               <DropdownMenuItem
                 className="text-destructive focus:text-destructive"
-                onSelect={() => { onDelete(nomination); }}
+                onSelect={() => {
+                  onDelete(nomination);
+                }}
               >
                 <Trash2 className="mr-2 h-4 w-4" />
                 Delete nomination

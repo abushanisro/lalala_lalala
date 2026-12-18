@@ -16,16 +16,28 @@ describe('[e2e] Phase 2 laser selection — real DB, no mocks', () => {
 
   beforeAll(async () => {
     const moduleRef = await Test.createTestingModule({
-      imports: [ConfigModule.forRoot({ isGlobal: true, envFilePath: path.resolve(__dirname, '../../.env') })],
+      imports: [
+        ConfigModule.forRoot({
+          isGlobal: true,
+          envFilePath: path.resolve(__dirname, '../../.env'),
+        }),
+      ],
       providers: [DatabaseService, SheetMetalLookupService],
     }).compile();
     database = moduleRef.get(DatabaseService);
     lookup = moduleRef.get(SheetMetalLookupService);
-    const { data, error } = await database.getPrivilegedClient(REASON).from('sm_lookup_laser_cut')
+    const { data, error } = await database
+      .getPrivilegedClient(REASON)
+      .from('sm_lookup_laser_cut')
       .select('material, thickness_mm, laser_power_w, cutting_speed_m_per_min')
-      .eq('laser_technology', 'fiber').not('cutting_speed_m_per_min', 'is', null);
+      .eq('laser_technology', 'fiber')
+      .not('cutting_speed_m_per_min', 'is', null);
     expect(error).toBeNull();
-    table = data!.map((r) => ({ material: r.material, t: Number(r.thickness_mm), w: Number(r.laser_power_w) }));
+    table = data!.map((r) => ({
+      material: r.material,
+      t: Number(r.thickness_mm),
+      w: Number(r.laser_power_w),
+    }));
   });
 
   const expectedFor = (material: string, thicknessMm: number) => {
@@ -33,7 +45,11 @@ describe('[e2e] Phase 2 laser selection — real DB, no mocks', () => {
     const up = rows.filter((r) => r.t >= thicknessMm).map((r) => r.t);
     if (!up.length) return { material, tableThicknessMm: null, requiredW: null };
     const t = Math.min(...up);
-    return { material, tableThicknessMm: t, requiredW: Math.min(...rows.filter((r) => r.t === t).map((r) => r.w)) };
+    return {
+      material,
+      tableThicknessMm: t,
+      requiredW: Math.min(...rows.filter((r) => r.t === t).map((r) => r.w)),
+    };
   };
 
   it.each([
@@ -43,38 +59,63 @@ describe('[e2e] Phase 2 laser selection — real DB, no mocks', () => {
     ['AL6061', 3, 'Aluminium'],
     ['Brass CuZn39Pb3', 8, 'Brass'],
   ])('minimum power: %s %s mm', async (grade, t, material) => {
-    expect(await lookup.getMinLaserPowerRequirement(grade, t, 'fiber')).toEqual(expectedFor(material, t));
+    expect(await lookup.getMinLaserPowerRequirement(grade, t, 'fiber')).toEqual(
+      expectedFor(material, t),
+    );
   });
 
   it('minimum power: a part thicker than every row has no laser that cuts it', async () => {
-    const maxCs = Math.max(...table.filter((r) => r.material === 'Carbon Steel').map((r) => r.t));
-    expect(await lookup.getMinLaserPowerRequirement('SECC', maxCs + 10, 'fiber'))
-      .toEqual({ material: 'Carbon Steel', tableThicknessMm: null, requiredW: null });
+    const maxCs = Math.max(
+      ...table.filter((r) => r.material === 'Carbon Steel').map((r) => r.t),
+    );
+    expect(await lookup.getMinLaserPowerRequirement('SECC', maxCs + 10, 'fiber')).toEqual(
+      { material: 'Carbon Steel', tableThicknessMm: null, requiredW: null },
+    );
   });
 
-  it.each([['Copper C110'], ['Titanium Grade 5'], [null]])('not in table: %s gets no requirement (never defaulted to Carbon Steel)', async (grade) => {
-    expect(await lookup.getMinLaserPowerRequirement(grade, 2, 'fiber')).toBeNull();
-  });
+  it.each([['Copper C110'], ['Titanium Grade 5'], [null]])(
+    'not in table: %s gets no requirement (never defaulted to Carbon Steel)',
+    async (grade) => {
+      expect(await lookup.getMinLaserPowerRequirement(grade, 2, 'fiber')).toBeNull();
+    },
+  );
 
   it('power on file: every fiber/CO2 laser row has a source power', async () => {
-    const { data, error } = await database.getPrivilegedClient(REASON).from('mhr_records')
-      .select('machine_name, power_kw').in('machine_class', ['fiber_laser', 'co2_laser']);
+    const { data, error } = await database
+      .getPrivilegedClient(REASON)
+      .from('mhr_records')
+      .select('machine_name, power_kw')
+      .in('machine_class', ['fiber_laser', 'co2_laser']);
     expect(error).toBeNull();
-    expect(data!.filter((r) => !(Number(r.power_kw) > 0)).map((r) => r.machine_name)).toEqual([]);
+    expect(
+      data!.filter((r) => !(Number(r.power_kw) > 0)).map((r) => r.machine_name),
+    ).toEqual([]);
   });
 
   it('bed backfill: every fiber/CO2 laser row carries its library bed size', async () => {
-    const csv = fs.readFileSync(path.resolve(__dirname, '../../memory/Sheetmetal/machine/machine_library.csv'), 'utf8').replace(/^﻿/, '');
+    const csv = fs
+      .readFileSync(
+        path.resolve(__dirname, '../../memory/Sheetmetal/machine/machine_library.csv'),
+        'utf8',
+      )
+      .replace(/^﻿/, '');
     const [header, ...lines] = csv.split(/\r?\n/).filter(Boolean);
     const cols = header.split(',');
     const lib = new Map<string, { len: number; wid: number }>();
     for (const c of lines.map((l) => l.split(','))) {
       const cat = c[cols.indexOf('machine_category')];
-      if (cat !== 'Fiber Laser Cutting Machine' && cat !== 'Laser Cutting Machine') continue;
-      lib.set(norm(c[cols.indexOf('name')]), { len: Number(c[cols.indexOf('bed_length_mm')]), wid: Number(c[cols.indexOf('bed_width_mm')]) });
+      if (cat !== 'Fiber Laser Cutting Machine' && cat !== 'Laser Cutting Machine')
+        continue;
+      lib.set(norm(c[cols.indexOf('name')]), {
+        len: Number(c[cols.indexOf('bed_length_mm')]),
+        wid: Number(c[cols.indexOf('bed_width_mm')]),
+      });
     }
-    const { data, error } = await database.getPrivilegedClient(REASON).from('mhr_records')
-      .select('machine_name, max_x_mm, max_y_mm').in('machine_class', ['fiber_laser', 'co2_laser']);
+    const { data, error } = await database
+      .getPrivilegedClient(REASON)
+      .from('mhr_records')
+      .select('machine_name, max_x_mm, max_y_mm')
+      .in('machine_class', ['fiber_laser', 'co2_laser']);
     expect(error).toBeNull();
     const wrong = data!.filter((r) => {
       const m = lib.get(norm(r.machine_name));

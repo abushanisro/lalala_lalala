@@ -2,7 +2,6 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiClient } from '../client';
 import { toast } from 'sonner';
 
-
 export interface CreateProcuredPartsCostDto {
   bomItemId: string;
   partName: string;
@@ -94,7 +93,7 @@ export function useProcuredPartsCosts(params?: {
     queryFn: async () => {
       const response = await apiClient.get<ProcuredPartsCostListResponse>(
         '/procured-parts-costs',
-        { ...(params !== undefined ? { params } : {}), silent: true }
+        { ...(params !== undefined ? { params } : {}), silent: true },
       );
 
       if (!response) {
@@ -120,7 +119,10 @@ export function useCreateProcuredPartsCost() {
 
   return useMutation<ProcuredPartsCostRecord, Error, CreateProcuredPartsCostDto>({
     mutationFn: async (data: CreateProcuredPartsCostDto) => {
-      const response = await apiClient.post<ProcuredPartsCostRecord>('/procured-parts-costs', data);
+      const response = await apiClient.post<ProcuredPartsCostRecord>(
+        '/procured-parts-costs',
+        data,
+      );
 
       if (!response) {
         throw new Error('Failed to create procured part cost');
@@ -142,9 +144,16 @@ export function useCreateProcuredPartsCost() {
 export function useUpdateProcuredPartsCost() {
   const queryClient = useQueryClient();
 
-  return useMutation<ProcuredPartsCostRecord, Error, { id: string; data: UpdateProcuredPartsCostDto }>({
+  return useMutation<
+    ProcuredPartsCostRecord,
+    Error,
+    { id: string; data: UpdateProcuredPartsCostDto }
+  >({
     mutationFn: async ({ id, data }) => {
-      const response = await apiClient.put<ProcuredPartsCostRecord>(`/procured-parts-costs/${id}`, data);
+      const response = await apiClient.put<ProcuredPartsCostRecord>(
+        `/procured-parts-costs/${id}`,
+        data,
+      );
 
       if (!response) {
         throw new Error('Failed to update procured part cost');
@@ -168,7 +177,9 @@ export function useDeleteProcuredPartsCost() {
 
   return useMutation<{ message: string }, Error, string>({
     mutationFn: async (id: string) => {
-      const response = await apiClient.delete<{ message: string }>(`/procured-parts-costs/${id}`);
+      const response = await apiClient.delete<{ message: string }>(
+        `/procured-parts-costs/${id}`,
+      );
 
       if (!response) {
         throw new Error('Failed to delete procured part cost');

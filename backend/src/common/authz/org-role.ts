@@ -11,6 +11,9 @@ export function effectiveOrgRole(roles: readonly string[]): OrgRoleName | null {
   return roles.reduce((low, r) => (rank(r) < rank(low) ? r : low)) as OrgRoleName;
 }
 
-export function satisfiesOrgRole(actual: OrgRoleName | null, required: RequiredOrgRole): boolean {
+export function satisfiesOrgRole(
+  actual: OrgRoleName | null,
+  required: RequiredOrgRole,
+): boolean {
   return actual !== null && rank(actual) >= rank(required);
 }

@@ -1,17 +1,24 @@
 import { applyDecorators } from '@nestjs/common';
 import { Transform } from 'class-transformer';
-import { IsNotEmpty, IsString, IsDateString, IsOptional, MaxLength, Matches } from 'class-validator';
+import {
+  IsNotEmpty,
+  IsString,
+  IsDateString,
+  IsOptional,
+  MaxLength,
+  Matches,
+} from 'class-validator';
 
 export const SanitizedDate = (options?: { required?: boolean }) => {
   const decorators = [
     Transform(({ value }) => {
       if (!value) return value;
-      
+
       const date = new Date(value);
       if (isNaN(date.getTime())) {
         return value;
       }
-      
+
       return date.toISOString().split('T')[0];
     }),
   ];
@@ -35,8 +42,8 @@ export const SanitizedLotNumber = () => {
     }),
     IsString({ message: 'Lot number must be a string' }),
     MaxLength(50, { message: 'Lot number must be no longer than 50 characters' }),
-    Matches(/^[A-Z0-9\-_]+$/, { 
-      message: 'Lot number can only contain letters, numbers, hyphens, and underscores' 
+    Matches(/^[A-Z0-9\-_]+$/, {
+      message: 'Lot number can only contain letters, numbers, hyphens, and underscores',
     }),
   );
 };

@@ -41,7 +41,7 @@ export const exportMHRToPDF = ({
   const dateStr = new Date().toLocaleDateString('en-US', {
     year: 'numeric',
     month: 'long',
-    day: 'numeric'
+    day: 'numeric',
   });
   doc.text(`Date: ${dateStr}`, pageWidth - 15, 18, { align: 'right' });
   doc.text(`Total Records: ${records.length}`, pageWidth - 15, 24, { align: 'right' });
@@ -54,9 +54,14 @@ export const exportMHRToPDF = ({
   doc.text(companyAddress, 15, currentY);
   currentY += 10;
 
-  const totalAnnualCost = records.reduce((sum, r) => sum + r.calculations.totalAnnualCost, 0);
-  const avgMHR = records.reduce((sum, r) => sum + r.calculations.totalMachineHourRate, 0) / records.length;
-  const totalLocations = new Set(records.map(r => r.location)).size;
+  const totalAnnualCost = records.reduce(
+    (sum, r) => sum + r.calculations.totalAnnualCost,
+    0,
+  );
+  const avgMHR =
+    records.reduce((sum, r) => sum + r.calculations.totalMachineHourRate, 0) /
+    records.length;
+  const totalLocations = new Set(records.map((r) => r.location)).size;
 
   doc.setFillColor(...lightGray);
   doc.rect(15, currentY, pageWidth - 30, 25, 'F');
@@ -85,7 +90,11 @@ export const exportMHRToPDF = ({
   doc.text('TOTAL ANNUAL COST', 20 + statSpacing * 2, statsY);
   doc.setFontSize(16);
   doc.setTextColor(...primaryColor);
-  doc.text(`$${totalAnnualCost.toLocaleString('en-US')}`, 20 + statSpacing * 2, statsY + 10);
+  doc.text(
+    `$${totalAnnualCost.toLocaleString('en-US')}`,
+    20 + statSpacing * 2,
+    statsY + 10,
+  );
 
   doc.setFontSize(10);
   doc.setTextColor(...secondaryColor);
@@ -102,7 +111,7 @@ export const exportMHRToPDF = ({
   doc.text('Machine Hour Rate Details', 15, currentY);
   currentY += 8;
 
-  const tableData = records.map(record => [
+  const tableData = records.map((record) => [
     record.machineName,
     record.location,
     getCommodityLabel(record.commodityCode),
@@ -116,17 +125,19 @@ export const exportMHRToPDF = ({
 
   autoTable(doc, {
     startY: currentY,
-    head: [[
-      'Machine Name',
-      'Location',
-      'Commodity',
-      'Manufacturer',
-      'Model',
-      'MHR ($/hr)',
-      'Fixed Cost',
-      'Variable Cost',
-      'Annual Cost',
-    ]],
+    head: [
+      [
+        'Machine Name',
+        'Location',
+        'Commodity',
+        'Manufacturer',
+        'Model',
+        'MHR ($/hr)',
+        'Fixed Cost',
+        'Variable Cost',
+        'Annual Cost',
+      ],
+    ],
     body: tableData,
     theme: 'striped',
     headStyles: {
@@ -167,23 +178,13 @@ export const exportMHRToPDF = ({
 
     doc.setFontSize(8);
     doc.setTextColor(128, 128, 128);
-    doc.text(
-      `Machine Hour Rate Report - ${companyName}`,
-      15,
-      pageHeight - 10
-    );
-    doc.text(
-      `Page ${i} of ${totalPages}`,
-      pageWidth - 15,
-      pageHeight - 10,
-      { align: 'right' }
-    );
-    doc.text(
-      `Generated on ${dateStr}`,
-      pageWidth / 2,
-      pageHeight - 10,
-      { align: 'center' }
-    );
+    doc.text(`Machine Hour Rate Report - ${companyName}`, 15, pageHeight - 10);
+    doc.text(`Page ${i} of ${totalPages}`, pageWidth - 15, pageHeight - 10, {
+      align: 'right',
+    });
+    doc.text(`Generated on ${dateStr}`, pageWidth / 2, pageHeight - 10, {
+      align: 'center',
+    });
   }
 
   const fileName = `MHR-Report-${new Date().toISOString().split('T')[0]}.pdf`;
@@ -193,7 +194,7 @@ export const exportMHRToPDF = ({
 export const exportSingleMHRToPDF = (
   record: MHRRecord,
   companyName = 'Your Company Name',
-  companyAddress = 'Company Address'
+  companyAddress = 'Company Address',
 ) => {
   const doc = new jsPDF('portrait', 'mm', 'a4');
   const pageWidth = doc.internal.pageSize.getWidth();
@@ -221,7 +222,7 @@ export const exportSingleMHRToPDF = (
   const dateStr = new Date().toLocaleDateString('en-US', {
     year: 'numeric',
     month: 'long',
-    day: 'numeric'
+    day: 'numeric',
   });
   doc.text(`Date: ${dateStr}`, pageWidth - 15, 18, { align: 'right' });
   doc.text(`MHR ID: ${record.id.slice(0, 8)}`, pageWidth - 15, 24, { align: 'right' });
@@ -291,7 +292,11 @@ export const exportSingleMHRToPDF = (
   doc.text('Machine Hour Rate', col1X, metricsY + 5);
 
   doc.setFontSize(18);
-  doc.text(`$${record.calculations.totalAnnualCost.toLocaleString('en-US')}`, col2X, metricsY);
+  doc.text(
+    `$${record.calculations.totalAnnualCost.toLocaleString('en-US')}`,
+    col2X,
+    metricsY,
+  );
   doc.setFontSize(9);
   doc.text('Total Annual Cost', col2X, metricsY + 5);
 
@@ -307,16 +312,46 @@ export const exportSingleMHRToPDF = (
     startY: currentY,
     head: [['Cost Component', 'Per Hour ($)', 'Per Annum ($)']],
     body: [
-      ['Depreciation', `${record.calculations.depreciationPerHour.toFixed(2)}`, `${record.calculations.depreciationPerAnnum.toLocaleString('en-US')}`],
-      ['Interest', `${record.calculations.interestPerHour.toFixed(2)}`, `${record.calculations.interestPerAnnum.toLocaleString('en-US')}`],
-      ['Insurance', `${record.calculations.insurancePerHour.toFixed(2)}`, `${record.calculations.insurancePerAnnum.toLocaleString('en-US')}`],
-      ['Rent', `${record.calculations.rentPerHour.toFixed(2)}`, `${record.calculations.rentPerAnnum.toLocaleString('en-US')}`],
-      ['Maintenance', `${record.calculations.maintenancePerHour.toFixed(2)}`, `${record.calculations.maintenancePerAnnum.toLocaleString('en-US')}`],
-      ['Electricity', `${record.calculations.electricityPerHour.toFixed(2)}`, `${record.calculations.electricityPerAnnum.toLocaleString('en-US')}`],
+      [
+        'Depreciation',
+        `${record.calculations.depreciationPerHour.toFixed(2)}`,
+        `${record.calculations.depreciationPerAnnum.toLocaleString('en-US')}`,
+      ],
+      [
+        'Interest',
+        `${record.calculations.interestPerHour.toFixed(2)}`,
+        `${record.calculations.interestPerAnnum.toLocaleString('en-US')}`,
+      ],
+      [
+        'Insurance',
+        `${record.calculations.insurancePerHour.toFixed(2)}`,
+        `${record.calculations.insurancePerAnnum.toLocaleString('en-US')}`,
+      ],
+      [
+        'Rent',
+        `${record.calculations.rentPerHour.toFixed(2)}`,
+        `${record.calculations.rentPerAnnum.toLocaleString('en-US')}`,
+      ],
+      [
+        'Maintenance',
+        `${record.calculations.maintenancePerHour.toFixed(2)}`,
+        `${record.calculations.maintenancePerAnnum.toLocaleString('en-US')}`,
+      ],
+      [
+        'Electricity',
+        `${record.calculations.electricityPerHour.toFixed(2)}`,
+        `${record.calculations.electricityPerAnnum.toLocaleString('en-US')}`,
+      ],
       ['Admin Overhead', `${record.calculations.adminOverheadPerHour.toFixed(2)}`, '-'],
       ['Profit Margin', `${record.calculations.profitMarginPerHour.toFixed(2)}`, '-'],
     ],
-    foot: [['TOTAL', `$${record.calculations.totalMachineHourRate.toFixed(2)}`, `$${record.calculations.totalAnnualCost.toLocaleString('en-US')}`]],
+    foot: [
+      [
+        'TOTAL',
+        `$${record.calculations.totalMachineHourRate.toFixed(2)}`,
+        `$${record.calculations.totalAnnualCost.toLocaleString('en-US')}`,
+      ],
+    ],
     theme: 'striped',
     headStyles: {
       fillColor: primaryColor,
@@ -347,7 +382,9 @@ export const exportSingleMHRToPDF = (
   doc.setFontSize(8);
   doc.setTextColor(128, 128, 128);
   doc.text(`${companyName} - MHR Calculation Report`, 15, pageHeight - 10);
-  doc.text(`Generated on ${dateStr}`, pageWidth - 15, pageHeight - 10, { align: 'right' });
+  doc.text(`Generated on ${dateStr}`, pageWidth - 15, pageHeight - 10, {
+    align: 'right',
+  });
 
   const fileName = `MHR-${record.machineName.replace(/[^a-z0-9]/gi, '-')}-${new Date().toISOString().split('T')[0]}.pdf`;
   doc.save(fileName);

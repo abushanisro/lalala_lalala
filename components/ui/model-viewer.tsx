@@ -6,11 +6,22 @@ import { Suspense, useState, useEffect, useCallback, Component } from 'react';
 import { toast } from 'sonner';
 
 import { Button } from '@/components/ui/button';
-import { Loader2, Download, RotateCcw, AlertTriangle, FileText, Upload } from '@/components/ui/icons';
+import {
+  Loader2,
+  Download,
+  RotateCcw,
+  AlertTriangle,
+  FileText,
+  Upload,
+} from '@/components/ui/icons';
 import { OriginalDownloadLink } from '@/components/ui/original-download-link';
 import type { PmiReviewProps } from '@/components/viewer/pmi-review-list';
 import { apiClient, ApiError } from '@/lib/api/client';
-import { modelPreviewApi, modelPreviewKey, useModelPreview } from '@/lib/api/model-preview';
+import {
+  modelPreviewApi,
+  modelPreviewKey,
+  useModelPreview,
+} from '@/lib/api/model-preview';
 import type { ToolpathOverlay } from '@/lib/cam/nc-programs';
 import type { AnnotationSource } from '@/lib/features/dimension-annotations';
 import { modelFileKind } from '@/lib/models/model-view';
@@ -18,7 +29,6 @@ import type { FlatPatternBlank } from '@/lib/types/manufacturing';
 import { isWebGLAvailable } from '@/lib/utils/webgl';
 
 import type { ReactNode } from 'react';
-
 
 class ErrorBoundary extends Component<
   { children: ReactNode; onError: (error: string) => void },
@@ -35,7 +45,7 @@ class ErrorBoundary extends Component<
 
   override componentDidCatch(error: Error) {
     console.error('WebGL Error:', error);
-    const message = error.message.includes('WebGL') 
+    const message = error.message.includes('WebGL')
       ? 'WebGL context lost. Your graphics card may be experiencing issues.'
       : `3D rendering error: ${error.message}`;
     this.props.onError(message);
@@ -62,7 +72,7 @@ const EDrawingsViewer = dynamic(
         </div>
       </div>
     ),
-  }
+  },
 );
 
 function ModelPoster({ url, name, gone }: { url: string; name: string; gone: boolean }) {
@@ -72,7 +82,12 @@ function ModelPoster({ url, name, gone }: { url: string; name: string; gone: boo
       className={`absolute inset-0 z-10 flex flex-col items-center justify-center gap-4 bg-[#e6f0e7] pointer-events-none transition-opacity duration-300 ${gone ? 'opacity-0' : 'opacity-100'}`}
     >
       {/* eslint-disable-next-line @next/next/no-img-element -- a signed link to the store: next/image cannot optimise it */}
-      <img src={url} alt={`Picture of ${name}`} className="max-h-[62%] max-w-[78%] object-contain" draggable={false} />
+      <img
+        src={url}
+        alt={`Picture of ${name}`}
+        className="max-h-[62%] max-w-[78%] object-contain"
+        draggable={false}
+      />
       <div className="flex items-center gap-2 rounded-full border border-[#c4cfc6] bg-white/80 px-3 py-1 text-xs font-medium text-[#1f2d3a]">
         <Loader2 className="h-3.5 w-3.5 animate-spin" />
         Loading 3D model...
@@ -85,7 +100,8 @@ const POSTER_LONGEST_MS = 45_000;
 
 interface ManufacturingFeature {
   id: string;
-  type: 'hole' | 'pocket' | 'slot' | 'boss' | 'rib' | 'thin_wall' | 'overhang' | 'undercut';
+  type:
+    'hole' | 'pocket' | 'slot' | 'boss' | 'rib' | 'thin_wall' | 'overhang' | 'undercut';
   position: { x: number; y: number; z: number };
   dimensions: { length?: number; width?: number; diameter?: number; depth?: number };
   manufacturingProcess: string;
@@ -159,13 +175,15 @@ interface ModelViewerProps {
   nestKerfSource?: string | undefined;
   nestEdgeMarginMm?: number | undefined;
   nestSheetSource?: string | undefined;
-  nestCandidateSheets?: { widthMm: number; lengthMm: number; source: string }[] | undefined;
+  nestCandidateSheets?:
+    { widthMm: number; lengthMm: number; source: string }[] | undefined;
   nestMaterialLabel?: string | undefined;
   nestGradeLabel?: string | undefined;
   processConflict?: string | null | undefined;
   flatPatternPartName?: string | undefined;
   flatPatternOutlinePointsMm?: number[][] | undefined;
-  flatPatternHolesMm?: { cx_mm: number; cy_mm: number; diameter_mm: number }[] | undefined;
+  flatPatternHolesMm?:
+    { cx_mm: number; cy_mm: number; diameter_mm: number }[] | undefined;
   flatPatternOutlineSource?: 'wire_walk' | 'unavailable' | undefined;
   flatPatternBoundingLengthMm?: number | undefined;
   flatPatternBoundingWidthMm?: number | undefined;
@@ -254,35 +272,52 @@ export function ModelViewer({
 
   const isSTL = fileExt === 'stl' || actualFileExt === 'stl';
   const isOBJ = fileExt === 'obj' || actualFileExt === 'obj';
-  const isInteractiveSupported = ['stl', 'obj'].includes(actualFileExt) || ['stl', 'obj'].includes(fileExt);
+  const isInteractiveSupported =
+    ['stl', 'obj'].includes(actualFileExt) || ['stl', 'obj'].includes(fileExt);
   const isOriginalSTEP = ['step', 'stp', 'iges', 'igs', 'sldprt'].includes(fileExt);
   const isConvertedToSTL = isOriginalSTEP && actualFileExt === 'stl';
   const isSTLFromFilename = fileName.toLowerCase().includes('.stl');
   const isSTLFromFileType = fileType.toLowerCase().includes('stl');
-  const isMeshFile = isSTL || isOBJ || isConvertedToSTL || isSTLFromFilename || isSTLFromFileType;
+  const isMeshFile =
+    isSTL || isOBJ || isConvertedToSTL || isSTLFromFilename || isSTLFromFileType;
 
   const preview = useModelPreview(bomItemId).data;
-  const awaitingMesh = !isMeshFile && (isOriginalSTEP || modelFileKind(urlPath) === 'cad');
-  const preparedUrl = awaitingMesh && preview?.status === 'ready' ? preview.modelUrl : undefined;
+  const awaitingMesh =
+    !isMeshFile && (isOriginalSTEP || modelFileKind(urlPath) === 'cad');
+  const preparedUrl =
+    awaitingMesh && preview?.status === 'ready' ? preview.modelUrl : undefined;
   const viewerUrl = preparedUrl ?? fileUrl;
   const viewerName = preparedUrl ? (preview?.fileName ?? fileName) : fileName;
   const shouldShow3DViewer = isMeshFile || !!preparedUrl;
   const posterUrl = preview?.status === 'ready' ? preview.posterUrl : undefined;
 
-  const onModelSettled = useCallback(() => { setModelSettled(true); }, []);
+  const onModelSettled = useCallback(() => {
+    setModelSettled(true);
+  }, []);
   useEffect(() => {
     setModelSettled(false);
-    const latest = setTimeout(() => { setModelSettled(true); }, POSTER_LONGEST_MS);
-    return () => { clearTimeout(latest); };
+    const latest = setTimeout(() => {
+      setModelSettled(true);
+    }, POSTER_LONGEST_MS);
+    return () => {
+      clearTimeout(latest);
+    };
   }, [viewerUrl, viewerKey]);
 
   const handleRetryPreparing = async () => {
     if (!bomItemId) return;
     setIsRetrying(true);
     try {
-      queryClient.setQueryData(modelPreviewKey(bomItemId), await modelPreviewApi.retry(bomItemId));
+      queryClient.setQueryData(
+        modelPreviewKey(bomItemId),
+        await modelPreviewApi.retry(bomItemId),
+      );
     } catch (retryError) {
-      toast.error(retryError instanceof ApiError ? retryError.getUserMessage() : 'The model could not be queued again. Try once more in a moment.');
+      toast.error(
+        retryError instanceof ApiError
+          ? retryError.getUserMessage()
+          : 'The model could not be queued again. Try once more in a moment.',
+      );
     } finally {
       setIsRetrying(false);
     }
@@ -298,7 +333,11 @@ export function ModelViewer({
       void queryClient.invalidateQueries({ queryKey: ['bom-items'] });
       toast.success(`${file.name} is kept with this entry. Open its 2D tab to see it.`);
     } catch (addError) {
-      toast.error(addError instanceof ApiError ? addError.getUserMessage() : 'The document could not be added. Try once more in a moment.');
+      toast.error(
+        addError instanceof ApiError
+          ? addError.getUserMessage()
+          : 'The document could not be added. Try once more in a moment.',
+      );
     } finally {
       setIsAdding2d(false);
     }
@@ -306,7 +345,7 @@ export function ModelViewer({
 
   const handleRetry = () => {
     setError(null);
-    setViewerKey(prev => prev + 1);
+    setViewerKey((prev) => prev + 1);
   };
 
   const renderWebGLUnavailable = () => (
@@ -318,8 +357,8 @@ export function ModelViewer({
         <h3 className="text-lg font-semibold mb-2">3D preview unavailable</h3>
         <p className="text-sm text-muted-foreground mb-4">
           This browser or environment can&apos;t create a WebGL context (hardware
-          acceleration may be disabled, or you&apos;re on a sandboxed/remote
-          session). Download the file to view it in CAD software instead.
+          acceleration may be disabled, or you&apos;re on a sandboxed/remote session).
+          Download the file to view it in CAD software instead.
         </p>
         <Button asChild>
           <OriginalDownloadLink fileUrl={fileUrl} bomItemId={bomItemId}>
@@ -337,14 +376,16 @@ export function ModelViewer({
     }
     return (
       <div className="h-full relative overflow-hidden">
-        <Suspense fallback={
-          <div className="h-full w-full flex items-center justify-center bg-[#4a4a4a]">
-            <div className="text-center text-white">
-              <Loader2 className="h-12 w-12 mx-auto mb-3 animate-spin" />
-              <p className="text-sm font-medium">Loading 3D model...</p>
+        <Suspense
+          fallback={
+            <div className="h-full w-full flex items-center justify-center bg-[#4a4a4a]">
+              <div className="text-center text-white">
+                <Loader2 className="h-12 w-12 mx-auto mb-3 animate-spin" />
+                <p className="text-sm font-medium">Loading 3D model...</p>
+              </div>
             </div>
-          </div>
-        }>
+          }
+        >
           <ErrorBoundary onError={setError}>
             <EDrawingsViewer
               key={viewerKey}
@@ -366,7 +407,9 @@ export function ModelViewer({
               {...(cameraPreset !== undefined ? { cameraPreset } : {})}
               {...(onScreenshotReady ? { onScreenshotReady } : {})}
               {...(highlightOccurrences !== undefined ? { highlightOccurrences } : {})}
-              {...(selectedOccurrenceIndex !== undefined ? { selectedOccurrenceIndex } : {})}
+              {...(selectedOccurrenceIndex !== undefined
+                ? { selectedOccurrenceIndex }
+                : {})}
               {...(selectionDetail !== undefined ? { selectionDetail } : {})}
               {...(onModelPickWithoutFaces ? { onModelPickWithoutFaces } : {})}
               {...(onOccurrenceSelect ? { onOccurrenceSelect } : {})}
@@ -393,22 +436,36 @@ export function ModelViewer({
               {...(nestGradeLabel !== undefined ? { nestGradeLabel } : {})}
               {...(processConflict !== undefined ? { processConflict } : {})}
               {...(flatPatternPartName !== undefined ? { flatPatternPartName } : {})}
-              {...(flatPatternOutlinePointsMm !== undefined ? { flatPatternOutlinePointsMm } : {})}
+              {...(flatPatternOutlinePointsMm !== undefined
+                ? { flatPatternOutlinePointsMm }
+                : {})}
               {...(flatPatternHolesMm !== undefined ? { flatPatternHolesMm } : {})}
-              {...(flatPatternOutlineSource !== undefined ? { flatPatternOutlineSource } : {})}
-              {...(flatPatternBoundingLengthMm !== undefined ? { flatPatternBoundingLengthMm } : {})}
-              {...(flatPatternBoundingWidthMm !== undefined ? { flatPatternBoundingWidthMm } : {})}
-              {...(flatPatternCutLengthMm !== undefined ? { flatPatternCutLengthMm } : {})}
+              {...(flatPatternOutlineSource !== undefined
+                ? { flatPatternOutlineSource }
+                : {})}
+              {...(flatPatternBoundingLengthMm !== undefined
+                ? { flatPatternBoundingLengthMm }
+                : {})}
+              {...(flatPatternBoundingWidthMm !== undefined
+                ? { flatPatternBoundingWidthMm }
+                : {})}
+              {...(flatPatternCutLengthMm !== undefined
+                ? { flatPatternCutLengthMm }
+                : {})}
               {...(flatPatternBendCount !== undefined ? { flatPatternBendCount } : {})}
               {...(flatPatternHoleCount !== undefined ? { flatPatternHoleCount } : {})}
-              {...(flatPatternPierceCount !== undefined ? { flatPatternPierceCount } : {})}
+              {...(flatPatternPierceCount !== undefined
+                ? { flatPatternPierceCount }
+                : {})}
               {...(flatPatternBlanks !== undefined ? { flatPatternBlanks } : {})}
               {...(flatPatternAreaMm2 !== undefined ? { flatPatternAreaMm2 } : {})}
             />
           </ErrorBoundary>
         </Suspense>
 
-        {posterUrl && !error && <ModelPoster url={posterUrl} name={viewerName} gone={modelSettled} />}
+        {posterUrl && !error && (
+          <ModelPoster url={posterUrl} name={viewerName} gone={modelSettled} />
+        )}
 
         {error && (
           <div className="absolute inset-0 bg-background/95 backdrop-blur-xs flex items-center justify-center p-6 z-50">
@@ -446,7 +503,9 @@ export function ModelViewer({
         <div className="absolute inset-0 flex flex-col items-center justify-center p-8 text-center">
           <div className="mb-6 space-y-2">
             <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-primary/10 border border-primary/20">
-              <span className="text-xs font-mono font-semibold text-primary uppercase">{fileExt}</span>
+              <span className="text-xs font-mono font-semibold text-primary uppercase">
+                {fileExt}
+              </span>
               <span className="text-xs text-muted-foreground">CAD File</span>
             </div>
             <h3 className="text-lg font-semibold text-foreground max-w-md truncate">
@@ -457,53 +516,78 @@ export function ModelViewer({
           {noShape ? (
             <div role="status" className="mb-5 flex max-w-md flex-col items-center gap-2">
               <FileText className="h-6 w-6 text-primary" />
-              <p className="text-sm font-medium text-foreground">Specification · no 3D model</p>
+              <p className="text-sm font-medium text-foreground">
+                Specification · no 3D model
+              </p>
               <p className="text-sm text-muted-foreground">{preview.message}</p>
             </div>
           ) : failed ? (
             <div role="alert" className="mb-5 flex max-w-md flex-col items-center gap-2">
               <AlertTriangle className="h-6 w-6 text-warning" />
-              <p className="text-sm font-medium text-foreground">The 3D view could not be prepared</p>
+              <p className="text-sm font-medium text-foreground">
+                The 3D view could not be prepared
+              </p>
               <p className="text-sm text-muted-foreground">{preview.message}</p>
             </div>
-          ) : !downloadOnly && (
-            <div role="status" aria-live="polite" className="mb-5 flex max-w-md flex-col items-center gap-2">
-              <Loader2 className="h-6 w-6 animate-spin text-primary" />
-              <p className="text-sm font-medium text-foreground">Preparing the 3D view</p>
-              <p className="text-sm text-muted-foreground">
-                This happens by itself. The model opens here as soon as it is ready.
-              </p>
-            </div>
+          ) : (
+            !downloadOnly && (
+              <div
+                role="status"
+                aria-live="polite"
+                className="mb-5 flex max-w-md flex-col items-center gap-2"
+              >
+                <Loader2 className="h-6 w-6 animate-spin text-primary" />
+                <p className="text-sm font-medium text-foreground">
+                  Preparing the 3D view
+                </p>
+                <p className="text-sm text-muted-foreground">
+                  This happens by itself. The model opens here as soon as it is ready.
+                </p>
+              </div>
+            )
           )}
 
           <div className="flex gap-3">
             {noShape && bomItemId && (
               <Button size="lg" className="gap-2" asChild disabled={isAdding2d}>
                 <label className="cursor-pointer">
-                  {isAdding2d ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />}
+                  {isAdding2d ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <Upload className="h-4 w-4" />
+                  )}
                   Add 2D document
                   <input
                     type="file"
                     className="sr-only"
                     accept=".pdf,.png,.jpg,.jpeg"
                     disabled={isAdding2d}
-                    onChange={(e) => { void handleAdd2d(e.target.files?.[0]); e.target.value = ''; }}
+                    onChange={(e) => {
+                      void handleAdd2d(e.target.files?.[0]);
+                      e.target.value = '';
+                    }}
                   />
                 </label>
               </Button>
             )}
             {failed && !noShape && bomItemId && (
-              <Button size="lg" className="gap-2" onClick={() => { void handleRetryPreparing(); }} disabled={isRetrying}>
-                {isRetrying ? <Loader2 className="h-4 w-4 animate-spin" /> : <RotateCcw className="h-4 w-4" />}
+              <Button
+                size="lg"
+                className="gap-2"
+                onClick={() => {
+                  void handleRetryPreparing();
+                }}
+                disabled={isRetrying}
+              >
+                {isRetrying ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <RotateCcw className="h-4 w-4" />
+                )}
                 Try again
               </Button>
             )}
-            <Button
-              size="lg"
-              variant="outline"
-              className="gap-2"
-              asChild
-            >
+            <Button size="lg" variant="outline" className="gap-2" asChild>
               <OriginalDownloadLink fileUrl={fileUrl} bomItemId={bomItemId}>
                 <Download className="h-4 w-4" />
                 Download {fileExt.toUpperCase()}
@@ -527,14 +611,16 @@ export function ModelViewer({
     }
     return (
       <div className="h-full relative overflow-hidden">
-        <Suspense fallback={
-          <div className="h-full w-full flex items-center justify-center bg-[#4a4a4a]">
-            <div className="text-center text-white">
-              <Loader2 className="h-12 w-12 mx-auto mb-3 animate-spin" />
-              <p className="text-sm font-medium">Loading 3D model...</p>
+        <Suspense
+          fallback={
+            <div className="h-full w-full flex items-center justify-center bg-[#4a4a4a]">
+              <div className="text-center text-white">
+                <Loader2 className="h-12 w-12 mx-auto mb-3 animate-spin" />
+                <p className="text-sm font-medium">Loading 3D model...</p>
+              </div>
             </div>
-          </div>
-        }>
+          }
+        >
           <ErrorBoundary onError={setError}>
             <EDrawingsViewer
               key={viewerKey}
@@ -556,7 +642,9 @@ export function ModelViewer({
               {...(cameraPreset !== undefined ? { cameraPreset } : {})}
               {...(onScreenshotReady ? { onScreenshotReady } : {})}
               {...(highlightOccurrences !== undefined ? { highlightOccurrences } : {})}
-              {...(selectedOccurrenceIndex !== undefined ? { selectedOccurrenceIndex } : {})}
+              {...(selectedOccurrenceIndex !== undefined
+                ? { selectedOccurrenceIndex }
+                : {})}
               {...(selectionDetail !== undefined ? { selectionDetail } : {})}
               {...(onModelPickWithoutFaces ? { onModelPickWithoutFaces } : {})}
               {...(onOccurrenceSelect ? { onOccurrenceSelect } : {})}
@@ -583,22 +671,36 @@ export function ModelViewer({
               {...(nestGradeLabel !== undefined ? { nestGradeLabel } : {})}
               {...(processConflict !== undefined ? { processConflict } : {})}
               {...(flatPatternPartName !== undefined ? { flatPatternPartName } : {})}
-              {...(flatPatternOutlinePointsMm !== undefined ? { flatPatternOutlinePointsMm } : {})}
+              {...(flatPatternOutlinePointsMm !== undefined
+                ? { flatPatternOutlinePointsMm }
+                : {})}
               {...(flatPatternHolesMm !== undefined ? { flatPatternHolesMm } : {})}
-              {...(flatPatternOutlineSource !== undefined ? { flatPatternOutlineSource } : {})}
-              {...(flatPatternBoundingLengthMm !== undefined ? { flatPatternBoundingLengthMm } : {})}
-              {...(flatPatternBoundingWidthMm !== undefined ? { flatPatternBoundingWidthMm } : {})}
-              {...(flatPatternCutLengthMm !== undefined ? { flatPatternCutLengthMm } : {})}
+              {...(flatPatternOutlineSource !== undefined
+                ? { flatPatternOutlineSource }
+                : {})}
+              {...(flatPatternBoundingLengthMm !== undefined
+                ? { flatPatternBoundingLengthMm }
+                : {})}
+              {...(flatPatternBoundingWidthMm !== undefined
+                ? { flatPatternBoundingWidthMm }
+                : {})}
+              {...(flatPatternCutLengthMm !== undefined
+                ? { flatPatternCutLengthMm }
+                : {})}
               {...(flatPatternBendCount !== undefined ? { flatPatternBendCount } : {})}
               {...(flatPatternHoleCount !== undefined ? { flatPatternHoleCount } : {})}
-              {...(flatPatternPierceCount !== undefined ? { flatPatternPierceCount } : {})}
+              {...(flatPatternPierceCount !== undefined
+                ? { flatPatternPierceCount }
+                : {})}
               {...(flatPatternBlanks !== undefined ? { flatPatternBlanks } : {})}
               {...(flatPatternAreaMm2 !== undefined ? { flatPatternAreaMm2 } : {})}
             />
           </ErrorBoundary>
         </Suspense>
 
-        {posterUrl && !error && <ModelPoster url={posterUrl} name={viewerName} gone={modelSettled} />}
+        {posterUrl && !error && (
+          <ModelPoster url={posterUrl} name={viewerName} gone={modelSettled} />
+        )}
 
         {error && (
           <div className="absolute inset-0 bg-background/95 backdrop-blur-xs flex items-center justify-center p-6 z-50">

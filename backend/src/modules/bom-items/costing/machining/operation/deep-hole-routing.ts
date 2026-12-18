@@ -31,7 +31,10 @@ interface DeepHoleRules {
 }
 
 export function resolveDeepHoleRules(
-  rows: ReadonlyArray<{ OperationName?: string; LowerBound?: number; Comment?: string }> | null | undefined,
+  rows:
+    | ReadonlyArray<{ OperationName?: string; LowerBound?: number; Comment?: string }>
+    | null
+    | undefined,
 ): { rules: DeepHoleRules | null; missing: string[] } {
   const lower = (op: string, comment: string): number | null => {
     const r = (rows ?? []).find((x) => x.OperationName === op && x.Comment === comment);
@@ -47,7 +50,14 @@ export function resolveDeepHoleRules(
     deepBoreMinDiameterMm == null ? 'Deep Boring minimum diameter' : null,
   ].filter((m): m is string => m != null);
   if (missing.length > 0) return { rules: null, missing };
-  return { rules: { gunDrillMinLd: gunDrillMinLd!, deepBoreMinLd: deepBoreMinLd!, deepBoreMinDiameterMm: deepBoreMinDiameterMm! }, missing };
+  return {
+    rules: {
+      gunDrillMinLd: gunDrillMinLd!,
+      deepBoreMinLd: deepBoreMinLd!,
+      deepBoreMinDiameterMm: deepBoreMinDiameterMm!,
+    },
+    missing,
+  };
 }
 
 const PLAIN_HOLE_VARIANTS = new Set(['through', 'blind']);
@@ -57,7 +67,11 @@ export function splitDeepHoleOccurrences(
   rules: DeepHoleRules | null,
 ): DeepHoleSplitResult {
   if (!rules || !Array.isArray(fgv2Features) || fgv2Features.length === 0) {
-    return { filteredFeatures: fgv2Features ?? [], gunDrillCandidates: [], deepBoreCandidates: [] };
+    return {
+      filteredFeatures: fgv2Features ?? [],
+      gunDrillCandidates: [],
+      deepBoreCandidates: [],
+    };
   }
 
   const gunDrillCandidates: DeepHoleCandidate[] = [];
@@ -66,7 +80,8 @@ export function splitDeepHoleOccurrences(
 
   for (const raw of fgv2Features) {
     const f = raw as HoleFeatureLike;
-    const isPlainHole = f.feature_type === 'SimpleHole' && PLAIN_HOLE_VARIANTS.has(f.variant ?? '');
+    const isPlainHole =
+      f.feature_type === 'SimpleHole' && PLAIN_HOLE_VARIANTS.has(f.variant ?? '');
     const diamMm = typeof f.diameter_mm === 'number' ? f.diameter_mm : 0;
     const occurrences = Array.isArray(f.occurrences) ? f.occurrences : [];
 
@@ -83,16 +98,28 @@ export function splitDeepHoleOccurrences(
       const depthMm = typeof occ.depth_mm === 'number' ? occ.depth_mm : 0;
       const ld = depthMm > 0 ? depthMm / diamMm : 0;
       if (diamMm >= rules.deepBoreMinDiameterMm && ld >= rules.deepBoreMinLd) {
-        bore.count += 1; bore.depthSum += depthMm;
+        bore.count += 1;
+        bore.depthSum += depthMm;
       } else if (ld >= rules.gunDrillMinLd) {
-        gun.count += 1; gun.depthSum += depthMm;
+        gun.count += 1;
+        gun.depthSum += depthMm;
       } else {
         kept.push(occ);
       }
     }
 
-    if (gun.count > 0) gunDrillCandidates.push({ diameterMm: diamMm, depthMm: gun.depthSum / gun.count, count: gun.count });
-    if (bore.count > 0) deepBoreCandidates.push({ diameterMm: diamMm, depthMm: bore.depthSum / bore.count, count: bore.count });
+    if (gun.count > 0)
+      gunDrillCandidates.push({
+        diameterMm: diamMm,
+        depthMm: gun.depthSum / gun.count,
+        count: gun.count,
+      });
+    if (bore.count > 0)
+      deepBoreCandidates.push({
+        diameterMm: diamMm,
+        depthMm: bore.depthSum / bore.count,
+        count: bore.count,
+      });
 
     if (kept.length > 0) {
       filteredFeatures.push({ ...f, occurrences: kept });

@@ -6,7 +6,9 @@ export function settingWithDevDefault(
 ): string {
   if (value !== undefined && value.trim() !== '') return value;
   if (nodeEnv !== 'production') return devDefault;
-  throw new Error(`${name} is not set. It is required in production (no localhost default).`);
+  throw new Error(
+    `${name} is not set. It is required in production (no localhost default).`,
+  );
 }
 
 export function requiredSetting(value: string | undefined, name: string): string {

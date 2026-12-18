@@ -42,81 +42,127 @@ export class CreateSupplierEvaluationDto {
   bomItemId?: string;
 
   @ApiProperty({
-    description: 'Process ID - Manufacturing process being evaluated (REQUIRED for process-aware evaluation)',
+    description:
+      'Process ID - Manufacturing process being evaluated (REQUIRED for process-aware evaluation)',
     example: 'uuid',
   })
   @IsUUID()
   processId: string;
 
-  @ApiPropertyOptional({ description: 'Material availability score (0-100)', example: 85, minimum: 0, maximum: 100 })
+  @ApiPropertyOptional({
+    description: 'Material availability score (0-100)',
+    example: 85,
+    minimum: 0,
+    maximum: 100,
+  })
   @IsOptional()
   @IsNumber()
   @Min(0)
   @Max(100)
   materialAvailabilityScore?: number;
 
-  @ApiPropertyOptional({ description: 'Equipment capability score (0-100)', example: 90, minimum: 0, maximum: 100 })
+  @ApiPropertyOptional({
+    description: 'Equipment capability score (0-100)',
+    example: 90,
+    minimum: 0,
+    maximum: 100,
+  })
   @IsOptional()
   @IsNumber()
   @Min(0)
   @Max(100)
   equipmentCapabilityScore?: number;
 
-  @ApiPropertyOptional({ description: 'Process feasibility score (0-100)', example: 80, minimum: 0, maximum: 100 })
+  @ApiPropertyOptional({
+    description: 'Process feasibility score (0-100)',
+    example: 80,
+    minimum: 0,
+    maximum: 100,
+  })
   @IsOptional()
   @IsNumber()
   @Min(0)
   @Max(100)
   processFeasibilityScore?: number;
 
-  @ApiPropertyOptional({ description: 'Quality certification score (0-100)', example: 95, minimum: 0, maximum: 100 })
+  @ApiPropertyOptional({
+    description: 'Quality certification score (0-100)',
+    example: 95,
+    minimum: 0,
+    maximum: 100,
+  })
   @IsOptional()
   @IsNumber()
   @Min(0)
   @Max(100)
   qualityCertificationScore?: number;
 
-  @ApiPropertyOptional({ description: 'Financial stability score (0-100)', example: 75, minimum: 0, maximum: 100 })
+  @ApiPropertyOptional({
+    description: 'Financial stability score (0-100)',
+    example: 75,
+    minimum: 0,
+    maximum: 100,
+  })
   @IsOptional()
   @IsNumber()
   @Min(0)
   @Max(100)
   financialStabilityScore?: number;
 
-  @ApiPropertyOptional({ description: 'Capacity score (0-100)', example: 85, minimum: 0, maximum: 100 })
+  @ApiPropertyOptional({
+    description: 'Capacity score (0-100)',
+    example: 85,
+    minimum: 0,
+    maximum: 100,
+  })
   @IsOptional()
   @IsNumber()
   @Min(0)
   @Max(100)
   capacityScore?: number;
 
-  @ApiPropertyOptional({ description: 'Lead time score (0-100)', example: 70, minimum: 0, maximum: 100 })
+  @ApiPropertyOptional({
+    description: 'Lead time score (0-100)',
+    example: 70,
+    minimum: 0,
+    maximum: 100,
+  })
   @IsOptional()
   @IsNumber()
   @Min(0)
   @Max(100)
   leadTimeScore?: number;
 
-  @ApiPropertyOptional({ description: 'Quoted cost from supplier', example: 125.50 })
+  @ApiPropertyOptional({ description: 'Quoted cost from supplier', example: 125.5 })
   @IsOptional()
   @IsNumber()
   @Min(0)
   quotedCost?: number;
 
-  @ApiPropertyOptional({ description: 'Market average cost', example: 150.00 })
+  @ApiPropertyOptional({ description: 'Market average cost', example: 150.0 })
   @IsOptional()
   @IsNumber()
   @Min(0)
   marketAverageCost?: number;
 
-  @ApiPropertyOptional({ description: 'Cost competitiveness score (0-100)', example: 85, minimum: 0, maximum: 100 })
+  @ApiPropertyOptional({
+    description: 'Cost competitiveness score (0-100)',
+    example: 85,
+    minimum: 0,
+    maximum: 100,
+  })
   @IsOptional()
   @IsNumber()
   @Min(0)
   @Max(100)
   costCompetitivenessScore?: number;
 
-  @ApiPropertyOptional({ description: 'Vendor rating score (0-100)', example: 80, minimum: 0, maximum: 100 })
+  @ApiPropertyOptional({
+    description: 'Vendor rating score (0-100)',
+    example: 80,
+    minimum: 0,
+    maximum: 100,
+  })
   @IsOptional()
   @IsNumber()
   @Min(0)
@@ -129,13 +175,17 @@ export class CreateSupplierEvaluationDto {
   @Min(1)
   evaluationRound?: number;
 
-  @ApiPropertyOptional({ description: 'Evaluator notes', example: 'Vendor shows strong technical capability' })
+  @ApiPropertyOptional({
+    description: 'Evaluator notes',
+    example: 'Vendor shows strong technical capability',
+  })
   @IsOptional()
   @IsString()
   evaluatorNotes?: string;
 
   @ApiPropertyOptional({
-    description: 'Recommendation status (guarded by service layer - can only be set when status >= completed)',
+    description:
+      'Recommendation status (guarded by service layer - can only be set when status >= completed)',
     enum: RecommendationStatus,
   })
   @IsOptional()
@@ -144,49 +194,77 @@ export class CreateSupplierEvaluationDto {
 }
 
 export class UpdateSupplierEvaluationDto {
-  @ApiPropertyOptional({ description: 'Material availability score (0-100)', minimum: 0, maximum: 100 })
+  @ApiPropertyOptional({
+    description: 'Material availability score (0-100)',
+    minimum: 0,
+    maximum: 100,
+  })
   @IsOptional()
   @IsNumber()
   @Min(0)
   @Max(100)
   materialAvailabilityScore?: number;
 
-  @ApiPropertyOptional({ description: 'Equipment capability score (0-100)', minimum: 0, maximum: 100 })
+  @ApiPropertyOptional({
+    description: 'Equipment capability score (0-100)',
+    minimum: 0,
+    maximum: 100,
+  })
   @IsOptional()
   @IsNumber()
   @Min(0)
   @Max(100)
   equipmentCapabilityScore?: number;
 
-  @ApiPropertyOptional({ description: 'Process feasibility score (0-100)', minimum: 0, maximum: 100 })
+  @ApiPropertyOptional({
+    description: 'Process feasibility score (0-100)',
+    minimum: 0,
+    maximum: 100,
+  })
   @IsOptional()
   @IsNumber()
   @Min(0)
   @Max(100)
   processFeasibilityScore?: number;
 
-  @ApiPropertyOptional({ description: 'Quality certification score (0-100)', minimum: 0, maximum: 100 })
+  @ApiPropertyOptional({
+    description: 'Quality certification score (0-100)',
+    minimum: 0,
+    maximum: 100,
+  })
   @IsOptional()
   @IsNumber()
   @Min(0)
   @Max(100)
   qualityCertificationScore?: number;
 
-  @ApiPropertyOptional({ description: 'Financial stability score (0-100)', minimum: 0, maximum: 100 })
+  @ApiPropertyOptional({
+    description: 'Financial stability score (0-100)',
+    minimum: 0,
+    maximum: 100,
+  })
   @IsOptional()
   @IsNumber()
   @Min(0)
   @Max(100)
   financialStabilityScore?: number;
 
-  @ApiPropertyOptional({ description: 'Capacity score (0-100)', minimum: 0, maximum: 100 })
+  @ApiPropertyOptional({
+    description: 'Capacity score (0-100)',
+    minimum: 0,
+    maximum: 100,
+  })
   @IsOptional()
   @IsNumber()
   @Min(0)
   @Max(100)
   capacityScore?: number;
 
-  @ApiPropertyOptional({ description: 'Lead time score (0-100)', minimum: 0, maximum: 100 })
+  @ApiPropertyOptional({
+    description: 'Lead time score (0-100)',
+    minimum: 0,
+    maximum: 100,
+  })
   @IsOptional()
   @IsNumber()
   @Min(0)
@@ -205,14 +283,22 @@ export class UpdateSupplierEvaluationDto {
   @Min(0)
   marketAverageCost?: number;
 
-  @ApiPropertyOptional({ description: 'Cost competitiveness score (0-100)', minimum: 0, maximum: 100 })
+  @ApiPropertyOptional({
+    description: 'Cost competitiveness score (0-100)',
+    minimum: 0,
+    maximum: 100,
+  })
   @IsOptional()
   @IsNumber()
   @Min(0)
   @Max(100)
   costCompetitivenessScore?: number;
 
-  @ApiPropertyOptional({ description: 'Vendor rating score (0-100)', minimum: 0, maximum: 100 })
+  @ApiPropertyOptional({
+    description: 'Vendor rating score (0-100)',
+    minimum: 0,
+    maximum: 100,
+  })
   @IsOptional()
   @IsNumber()
   @Min(0)
@@ -225,13 +311,13 @@ export class UpdateSupplierEvaluationDto {
   evaluatorNotes?: string;
 
   @ApiPropertyOptional({
-    description: 'Recommendation status (guarded by service layer - cannot change after frozen)',
+    description:
+      'Recommendation status (guarded by service layer - cannot change after frozen)',
     enum: RecommendationStatus,
   })
   @IsOptional()
   @IsEnum(RecommendationStatus)
   recommendationStatus?: RecommendationStatus;
-
 }
 
 export class QuerySupplierEvaluationDto {
@@ -260,7 +346,10 @@ export class QuerySupplierEvaluationDto {
   @IsEnum(EvaluationStatus)
   status?: EvaluationStatus;
 
-  @ApiPropertyOptional({ description: 'Filter by recommendation status', enum: RecommendationStatus })
+  @ApiPropertyOptional({
+    description: 'Filter by recommendation status',
+    enum: RecommendationStatus,
+  })
   @IsOptional()
   @IsEnum(RecommendationStatus)
   recommendationStatus?: RecommendationStatus;
@@ -346,7 +435,8 @@ export class SupplierEvaluationResponseDto {
   overallWeightedScore?: number;
 
   @ApiPropertyOptional({
-    description: 'Defaults the weighted score used (no weights row on file, no technical max score); absent when every input was stored',
+    description:
+      'Defaults the weighted score used (no weights row on file, no technical max score); absent when every input was stored',
     type: [String],
   })
   weightedScoreAssumptions?: string[];
@@ -360,7 +450,10 @@ export class SupplierEvaluationResponseDto {
   @ApiPropertyOptional({ description: 'Evaluator notes' })
   evaluatorNotes?: string;
 
-  @ApiPropertyOptional({ description: 'Recommendation status', enum: RecommendationStatus })
+  @ApiPropertyOptional({
+    description: 'Recommendation status',
+    enum: RecommendationStatus,
+  })
   recommendationStatus?: RecommendationStatus;
 
   @ApiProperty({ description: 'Is frozen (immutable)' })

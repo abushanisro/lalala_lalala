@@ -36,8 +36,7 @@ export interface UpdateBenchmarkSession {
 }
 
 export const benchmarkSessionsApi = {
-  getSessions: () =>
-    apiClient.get<BenchmarkSession[]>('/benchmark-sessions'),
+  getSessions: () => apiClient.get<BenchmarkSession[]>('/benchmark-sessions'),
 
   getSession: (id: string) =>
     apiClient.get<BenchmarkSession>(`/benchmark-sessions/${id}`),
@@ -48,6 +47,5 @@ export const benchmarkSessionsApi = {
   updateSession: (id: string, data: UpdateBenchmarkSession) =>
     apiClient.put<BenchmarkSession>(`/benchmark-sessions/${id}`, data),
 
-  deleteSession: (id: string) =>
-    apiClient.delete(`/benchmark-sessions/${id}`),
+  deleteSession: (id: string) => apiClient.delete(`/benchmark-sessions/${id}`),
 };

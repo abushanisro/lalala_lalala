@@ -7,13 +7,26 @@ export interface TreeRow<T> {
 }
 
 export function visibleTreeRows<T extends { id: string; children: T[] }>(
-  nodes: readonly T[], expanded: ReadonlySet<string>, depth = 0, guides: boolean[] = [], path: T[] = [],
+  nodes: readonly T[],
+  expanded: ReadonlySet<string>,
+  depth = 0,
+  guides: boolean[] = [],
+  path: T[] = [],
 ): TreeRow<T>[] {
   return nodes.flatMap((node, i) => {
     const isLast = i === nodes.length - 1;
     const row: TreeRow<T> = { node, depth, guides, isLast, path };
     if (!expanded.has(node.id) || node.children.length === 0) return [row];
-    return [row, ...visibleTreeRows(node.children, expanded, depth + 1, depth === 0 ? [] : [...guides, !isLast], [...path, node])];
+    return [
+      row,
+      ...visibleTreeRows(
+        node.children,
+        expanded,
+        depth + 1,
+        depth === 0 ? [] : [...guides, !isLast],
+        [...path, node],
+      ),
+    ];
   });
 }
 
@@ -23,24 +36,31 @@ export interface FilteredTree<T> {
   expand: Set<string>;
 }
 
-export function filterTree<T extends { id: string; children: T[] }>(nodes: readonly T[], matches: (node: T) => boolean): FilteredTree<T> {
+export function filterTree<T extends { id: string; children: T[] }>(
+  nodes: readonly T[],
+  matches: (node: T) => boolean,
+): FilteredTree<T> {
   const found = new Set<string>();
   const expand = new Set<string>();
-  const walk = (list: readonly T[]): T[] => list.flatMap((node) => {
-    if (matches(node)) {
-      found.add(node.id);
-      if (walk(node.children).length) expand.add(node.id);
-      return [node];
-    }
-    const kept = walk(node.children);
-    if (!kept.length) return [];
-    expand.add(node.id);
-    return [{ ...node, children: kept }];
-  });
+  const walk = (list: readonly T[]): T[] =>
+    list.flatMap((node) => {
+      if (matches(node)) {
+        found.add(node.id);
+        if (walk(node.children).length) expand.add(node.id);
+        return [node];
+      }
+      const kept = walk(node.children);
+      if (!kept.length) return [];
+      expand.add(node.id);
+      return [{ ...node, children: kept }];
+    });
   return { nodes: walk(nodes), matches: found, expand };
 }
 
-export function matchesQuery(query: string, ...fields: (string | null | undefined)[]): boolean {
+export function matchesQuery(
+  query: string,
+  ...fields: (string | null | undefined)[]
+): boolean {
   const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
   if (!words.length) return true;
   const text = fields.filter(Boolean).join(' ').toLowerCase();
@@ -53,7 +73,8 @@ export function highlightParts(text: string, query: string): [string, boolean][]
   const lower = text.toLowerCase();
   const marked = new Array<boolean>(text.length).fill(false);
   for (const w of words) {
-    for (let i = lower.indexOf(w); i >= 0; i = lower.indexOf(w, i + 1)) marked.fill(true, i, i + w.length);
+    for (let i = lower.indexOf(w); i >= 0; i = lower.indexOf(w, i + 1))
+      marked.fill(true, i, i + w.length);
   }
   const out: [string, boolean][] = [];
   for (let i = 0; i < text.length; i++) {

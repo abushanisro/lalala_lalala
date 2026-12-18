@@ -4,8 +4,18 @@ import * as path from 'path';
 import { parseEnv } from 'util';
 import { Client } from 'pg';
 
-import { caCertificate, databaseClientConfig } from '../src/common/migrations/db-connection';
-import { checksumOf, migrationNumber, planMigrations, targetProblems, trackingTableProblem, type Baseline } from '../src/common/migrations/migration-plan';
+import {
+  caCertificate,
+  databaseClientConfig,
+} from '../src/common/migrations/db-connection';
+import {
+  checksumOf,
+  migrationNumber,
+  planMigrations,
+  targetProblems,
+  trackingTableProblem,
+  type Baseline,
+} from '../src/common/migrations/migration-plan';
 
 const ADVISORY_LOCK = 727_001;
 const RESYNC_ID_SEQUENCES = 'resync-id-sequences.sql';
@@ -31,7 +41,6 @@ function loadSettings(env: string): Record<string, string | undefined> {
   return { ...parseEnv(fs.readFileSync(file, 'utf8')) };
 }
 
-
 async function main(): Promise<void> {
   const env = option('env') ?? '';
   const settings = loadSettings(env);
@@ -46,11 +55,16 @@ async function main(): Promise<void> {
   if (problems.length > 0) fail(problems);
 
   const dir = path.resolve(option('dir') ?? path.join(__dirname, '../migrations'));
-  const baseline = JSON.parse(fs.readFileSync(option('baseline') ?? path.join(dir, 'BASELINE.json'), 'utf8')) as Baseline;
+  const baseline = JSON.parse(
+    fs.readFileSync(option('baseline') ?? path.join(dir, 'BASELINE.json'), 'utf8'),
+  ) as Baseline;
   const files = fs
     .readdirSync(dir)
     .filter((name) => migrationNumber(name) !== null)
-    .map((name) => ({ name, checksum: checksumOf(fs.readFileSync(path.join(dir, name), 'utf8')) }));
+    .map((name) => ({
+      name,
+      checksum: checksumOf(fs.readFileSync(path.join(dir, name), 'utf8')),
+    }));
 
   const databaseUrl = settings.MIGRATE_DATABASE_URL as string;
   const client = new Client(databaseClientConfig(databaseUrl, caCertificate(settings)));
@@ -67,21 +81,32 @@ async function main(): Promise<void> {
     if (columns.length === 0 && !dryRun) {
       await client.query(`CREATE TABLE public.schema_migrations (
         name text PRIMARY KEY, checksum text NOT NULL, applied_at timestamptz NOT NULL DEFAULT now())`);
-      await client.query('ALTER TABLE public.schema_migrations ENABLE ROW LEVEL SECURITY');
+      await client.query(
+        'ALTER TABLE public.schema_migrations ENABLE ROW LEVEL SECURITY',
+      );
     }
     const applied =
       columns.length === 0
         ? []
-        : (await client.query<{ name: string; checksum: string }>('SELECT name, checksum FROM public.schema_migrations')).rows;
+        : (
+            await client.query<{ name: string; checksum: string }>(
+              'SELECT name, checksum FROM public.schema_migrations',
+            )
+          ).rows;
 
     const plan = planMigrations(files, applied, baseline);
     for (const w of plan.warnings) console.warn(`  ! ${w}`);
     if (plan.problems.length > 0) fail(plan.problems);
 
-    console.log(`${env}: ${applied.length} applied, ${plan.pending.length} pending${dryRun ? ' (dry run)' : ''}`);
-    for (const m of plan.pending) console.log(`  ${dryRun ? 'would apply' : 'applying'} ${m.name}`);
+    console.log(
+      `${env}: ${applied.length} applied, ${plan.pending.length} pending${dryRun ? ' (dry run)' : ''}`,
+    );
+    for (const m of plan.pending)
+      console.log(`  ${dryRun ? 'would apply' : 'applying'} ${m.name}`);
     if (dryRun) return;
-    client.on('notice', (n) => { if (n.message?.startsWith('resync-id-sequences:')) console.log(`  ${n.message}`); });
+    client.on('notice', (n) => {
+      if (n.message?.startsWith('resync-id-sequences:')) console.log(`  ${n.message}`);
+    });
     await client.query(fs.readFileSync(path.join(dir, RESYNC_ID_SEQUENCES), 'utf8'));
     if (plan.pending.length === 0) return;
 
@@ -91,13 +116,18 @@ async function main(): Promise<void> {
       try {
         if (transactional) await client.query('BEGIN');
         await client.query(sql);
-        await client.query('INSERT INTO public.schema_migrations (name, checksum) VALUES ($1, $2)', [m.name, m.checksum]);
+        await client.query(
+          'INSERT INTO public.schema_migrations (name, checksum) VALUES ($1, $2)',
+          [m.name, m.checksum],
+        );
         if (transactional) await client.query('COMMIT');
         await client.query("NOTIFY pgrst, 'reload schema'");
         console.log(`  applied ${m.name}`);
       } catch (error) {
         if (transactional) await client.query('ROLLBACK');
-        fail([`${m.name} failed and was rolled back: ${error instanceof Error ? error.message : String(error)}`]);
+        fail([
+          `${m.name} failed and was rolled back: ${error instanceof Error ? error.message : String(error)}`,
+        ]);
       }
     }
   } finally {
@@ -105,4 +135,6 @@ async function main(): Promise<void> {
   }
 }
 
-main().catch((error: unknown) => fail([error instanceof Error ? error.message : String(error)]));
+main().catch((error: unknown) =>
+  fail([error instanceof Error ? error.message : String(error)]),
+);

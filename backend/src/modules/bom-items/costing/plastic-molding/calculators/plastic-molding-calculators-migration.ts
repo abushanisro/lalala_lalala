@@ -1,30 +1,42 @@
-import { buildDomainCalculatorsMigrationSql, type DomainMigrationText } from '../../shared/calculators/domain-calculators-migration';
+import {
+  buildDomainCalculatorsMigrationSql,
+  type DomainMigrationText,
+} from '../../shared/calculators/domain-calculators-migration';
 import { loadPlasticMoldingCalculatorSpec } from './plastic-molding-calculator-spec';
 
-export const PLASTIC_MOLDING_CALCULATOR_MIGRATIONS = [976, 1008, 1010, 1021, 1023, 1024, 1082, 1083, 1084, 1161] as const;
-export type PlasticMoldingCalculatorMigration = (typeof PLASTIC_MOLDING_CALCULATOR_MIGRATIONS)[number];
+export const PLASTIC_MOLDING_CALCULATOR_MIGRATIONS = [
+  976, 1008, 1010, 1021, 1023, 1024, 1082, 1083, 1084, 1161,
+] as const;
+export type PlasticMoldingCalculatorMigration =
+  (typeof PLASTIC_MOLDING_CALCULATOR_MIGRATIONS)[number];
 
 const GENERATOR = 'scripts/generate-plastic-molding-calculators-migration.ts';
-const SPEC = 'src/modules/bom-items/costing/plastic-molding/calculators/plastic-molding-calculators.json';
+const SPEC =
+  'src/modules/bom-items/costing/plastic-molding/calculators/plastic-molding-calculators.json';
 
-const TEXT: Record<PlasticMoldingCalculatorMigration, Pick<DomainMigrationText, 'title' | 'rootCause'>> = {
+const TEXT: Record<
+  PlasticMoldingCalculatorMigration,
+  Pick<DomainMigrationText, 'title' | 'rootCause'>
+> = {
   1161: {
-    title: 'Injection and structural foam calculators, version 4, and the LSR calculator, version 2 -- the pack and cure constants from stated sources.',
+    title:
+      'Injection and structural foam calculators, version 4, and the LSR calculator, version 2 -- the pack and cure constants from stated sources.',
     rootCause: [
       'The pack phase was 35 % of the cooling time with a 2 s floor, called the Menges gate-freeze rule; no published source gives either number (research',
-      'of 2026-11-25). The floor is now Moldflow\'s default hold time, the greater of 2 x the injection time and 1 s (patent US 7,037,452 B1), and the ratio',
+      "of 2026-11-25). The floor is now Moldflow's default hold time, the greater of 2 x the injection time and 1 s (patent US 7,037,452 B1), and the ratio",
       'the closest published figure, 0.20: holding 10 % and cooling 50 % of the cycle (Priamus patent US 7,931,837 B2). The liquid silicone cure was',
       '0.008 x exp(3500 / T) x wall, 18.1 s per mm at 180 C, cited to "Ossipov et al., Polymer Engineering 2002", which could not be found anywhere; Dow',
       'gives 3-5 s per mm as the standard vulcanization time (XIAMETER LSR injection molding guide, p. 13), so A is 0.0022 (5 s per mm at 180 C) with',
-      'Ea/R kept. Each constant\'s source is in the spec (its note). A part that cools long holds for less (20 % of cooling, not 35 %); one that fills',
+      "Ea/R kept. Each constant's source is in the spec (its note). A part that cools long holds for less (20 % of cooling, not 35 %); one that fills",
       'slowly holds for 2 x its fill time (the worked mirror cover: 2 s -> 5.38 s); an LSR part cures in about a quarter of the time.',
       'Replaced under a new version (a calculator in use is not edited in place).',
     ].join('\n'),
   },
   1084: {
-    title: 'Injection molding insert pull test calculator -- a destructive AQL sample pulled to failure.',
+    title:
+      'Injection molding insert pull test calculator -- a destructive AQL sample pulled to failure.',
     rootCause: [
-      'An insert-molded part is routed an insert pull test, but it was reported as having no sourced data. The costing engineer\'s research found no',
+      "An insert-molded part is routed an insert pull test, but it was reported as having no sourced data. The costing engineer's research found no",
       'published standard time or frequency, so the test is modelled from what is sourced: the AQL special inspection sample sizes of memory/Secondary',
       'process (CMMInspection at defaultCMMInspection; ISO 2859-1 uses special levels for destructive tests), the published pull-out test speed (5 mm/min),',
       'the Mark-10 2026 list price of a pull-test station (rate by the machine-hour pattern of migration 580), with the handling, seating, approach and',
@@ -32,7 +44,8 @@ const TEXT: Record<PlasticMoldingCalculatorMigration, Pick<DomainMigrationText, 
     ].join('\n'),
   },
   1083: {
-    title: 'Injection molding gate trimming calculator -- each gate cut at the manual trim rate.',
+    title:
+      'Injection molding gate trimming calculator -- each gate cut at the manual trim rate.',
     rootCause: [
       'A cold-runner edge-gated part is routed gate trimming, but it was reported as not costed: the reference stages manualTrimRate (12.7, mm/s in',
       'memory/Roto & blow molding) but no gate size. This calculator sizes the edge gate by the standard rule w = n x sqrt(A) / 30 (Pye, Injection Mould',
@@ -51,12 +64,13 @@ const TEXT: Record<PlasticMoldingCalculatorMigration, Pick<DomainMigrationText, 
     ].join('\n'),
   },
   1024: {
-    title: 'Injection molding material drying calculator -- a machine-mounted desiccant dryer running with the press.',
+    title:
+      'Injection molding material drying calculator -- a machine-mounted desiccant dryer running with the press.',
     rootCause: [
       'Material drying is routed for a hygroscopic resin but was reported as having no sourced data. The reference package now holds manufacturer drying',
       'conditions (BASF, Covestro, Celanese, Lotte, Arkema), Bry-Air dryer throughput and rated power, a published (used) dryer price, and the press',
-      'economics of memory/. This calculator charges the dryer\'s hour, ownership by the machine-hour rate pattern of migration 580 plus rated power at',
-      'the location\'s electricity price, with the press time per part (the costing engineer\'s throughput model; formula registry F-36, ASSUMED).',
+      "economics of memory/. This calculator charges the dryer's hour, ownership by the machine-hour rate pattern of migration 580 plus rated power at",
+      "the location's electricity price, with the press time per part (the costing engineer's throughput model; formula registry F-36, ASSUMED).",
     ].join('\n'),
   },
   1023: {
@@ -66,21 +80,23 @@ const TEXT: Record<PlasticMoldingCalculatorMigration, Pick<DomainMigrationText, 
       'Secondary process (2026-Secondary): visualInspectTimeStandard, 5 min per square metre of part surface, and defaultPercentToBeTested, 100 %.',
       'This calculator times the inspection as the surface area x that rate x the share inspected, per part (formula registry F-34). A helper: the',
       'injection engine runs it for the routed visual inspection and charges it at the bench rate. The weight check calculator times one check of 10 s',
-      'every 1,000 parts by the press operator (the costing engineer\'s defaults) and derives the bench scale\'s hourly rate from its price (OHAUS',
+      "every 1,000 parts by the press operator (the costing engineer's defaults) and derives the bench scale's hourly rate from its price (OHAUS",
       'Defender 3000) with the machine-hour rate pattern of migration 580 (formula registry F-35).',
     ].join('\n'),
   },
   1021: {
-    title: 'Injection molding slide movement calculator -- the hydraulic slides\' movement in each shot.',
+    title:
+      "Injection molding slide movement calculator -- the hydraulic slides' movement in each shot.",
     rootCause: [
       'A part with a slide is routed a side action, but its time was not costed: the engine read no slide speed. The reference stages slideCycleRate',
-      '(100, Velocity) and the CAD engine measures each slide bundle\'s stroke. This calculator times the slides moving out and back once per shot, all',
+      "(100, Velocity) and the CAD engine measures each slide bundle's stroke. This calculator times the slides moving out and back once per shot, all",
       'together, as 2 x the longest stroke / slideCycleRate (read as mm/s), per part (formula registry F-32, ASSUMED). A helper: no catalog operation',
       'maps to it; the injection engine runs it for the routed side action and charges it at the press rate. Lifters add no time.',
     ].join('\n'),
   },
   976: {
-    title: 'Reaction injection molding calculator, version 2 -- the fill time (part volume over the staged machine injection rate).',
+    title:
+      'Reaction injection molding calculator, version 2 -- the fill time (part volume over the staged machine injection rate).',
     rootCause: [
       'The reaction injection cycle time (migration 975) was the machine dry cycle plus the material cure time: the staged machine injection rate',
       '(rates.injectionRateMm3PerS) was not used, so a larger part filled in no time. The approved fill time is the total shot volume (mm3) over the',
@@ -89,7 +105,8 @@ const TEXT: Record<PlasticMoldingCalculatorMigration, Pick<DomainMigrationText, 
     ].join('\n'),
   },
   1008: {
-    title: 'Injection and structural foam calculators, version 3 -- the version-1 cycle again (reverts 1007).',
+    title:
+      'Injection and structural foam calculators, version 3 -- the version-1 cycle again (reverts 1007).',
     rootCause: [
       'Migration 1007 replaced the injection and structural foam cycle (fill + pack + cooling + mold open/close) with version 2 (injection + cooling +',
       'plasticizing beyond cooling + ejection). That change is reverted by decision: the cycle stays as it was. A migration that has run is never',
@@ -98,7 +115,8 @@ const TEXT: Record<PlasticMoldingCalculatorMigration, Pick<DomainMigrationText, 
     ].join('\n'),
   },
   1010: {
-    title: 'Injection molding deflashing calculator -- the parting line length over the manual flash trimming rate.',
+    title:
+      'Injection molding deflashing calculator -- the parting line length over the manual flash trimming rate.',
     rootCause: [
       'Deflashing is routed for an injection-molded part with a complex parting line, but it was not costed: the engine knew of no rate. The reference stages',
       'cmManualFlashTrimmingRate (75, Length/Time) for compression molding, and the CAD engine measures the parting line length. This calculator times',
@@ -108,7 +126,9 @@ const TEXT: Record<PlasticMoldingCalculatorMigration, Pick<DomainMigrationText, 
   },
 };
 
-export function buildPlasticMoldingCalculatorsMigrationSql(number: PlasticMoldingCalculatorMigration): string {
+export function buildPlasticMoldingCalculatorsMigrationSql(
+  number: PlasticMoldingCalculatorMigration,
+): string {
   return buildDomainCalculatorsMigrationSql(
     loadPlasticMoldingCalculatorSpec({ includeSuperseded: true }),
     { number, generator: GENERATOR, specPath: SPEC, ...TEXT[number] },
@@ -116,7 +136,10 @@ export function buildPlasticMoldingCalculatorsMigrationSql(number: PlasticMoldin
   );
 }
 
-export const PLASTIC_MOLDING_CALCULATOR_MIGRATION_FILES: Record<PlasticMoldingCalculatorMigration, string> = {
+export const PLASTIC_MOLDING_CALCULATOR_MIGRATION_FILES: Record<
+  PlasticMoldingCalculatorMigration,
+  string
+> = {
   976: '976_plastic_rim_fill_time_calculator.sql',
   1008: '1008_plastic_injection_cycle_restore_v1.sql',
   1010: '1010_plastic_deflashing_calculator.sql',

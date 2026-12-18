@@ -44,7 +44,7 @@ function BalloonDrawingSection({ report }: { report: InspectionReport }) {
         <h2 className="text-lg font-semibold">1.3 BALLOON DRAWING</h2>
         <Badge variant="outline">Technical Drawing</Badge>
       </div>
-      
+
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
         <div className="space-y-3">
           <div className="grid grid-cols-2 gap-2">
@@ -53,7 +53,9 @@ function BalloonDrawingSection({ report }: { report: InspectionReport }) {
           </div>
           <div className="grid grid-cols-2 gap-2">
             <span className="text-muted-foreground">Surface Treatment:</span>
-            <span className="text-primary font-semibold">{orDash(report.surface_treatment)}</span>
+            <span className="text-primary font-semibold">
+              {orDash(report.surface_treatment)}
+            </span>
           </div>
           <div className="grid grid-cols-2 gap-2">
             <span className="text-muted-foreground">Part Name:</span>
@@ -61,10 +63,12 @@ function BalloonDrawingSection({ report }: { report: InspectionReport }) {
           </div>
           <div className="grid grid-cols-2 gap-2">
             <span className="text-muted-foreground">Drawing No.:</span>
-            <span className="text-primary font-semibold">{orDash(report.drawing_no)}</span>
+            <span className="text-primary font-semibold">
+              {orDash(report.drawing_no)}
+            </span>
           </div>
         </div>
-        
+
         <div className="space-y-3">
           <h4 className="font-medium text-foreground">General Notes:</h4>
           {report.general_notes.length > 0 ? (
@@ -88,11 +92,11 @@ function BalloonDrawingSection({ report }: { report: InspectionReport }) {
   );
 }
 
-function InspectionDetailsTable({ 
-  inspectionDetails, 
+function InspectionDetailsTable({
+  inspectionDetails,
   onUpdateDetail,
-  isEditable 
-}: { 
+  isEditable,
+}: {
   inspectionDetails: InspectionDetail[];
   onUpdateDetail?: (index: number, detail: InspectionDetail) => void;
   isEditable?: boolean;
@@ -113,16 +117,21 @@ function InspectionDetailsTable({
     }
   };
 
-  const getStatusColor = (measurements: number[], gt: number, lt: number, specification: string) => {
+  const getStatusColor = (
+    measurements: number[],
+    gt: number,
+    lt: number,
+    specification: string,
+  ) => {
     if (measurements.length === 0) return 'yellow';
-    
+
     const specMatch = specification.match(/(\d+(?:\.\d+)?)/);
     const target = specMatch && specMatch[1] !== undefined ? parseFloat(specMatch[1]) : 0;
-    
-    const allInTolerance = measurements.every(value => 
-      value >= (target + lt) && value <= (target + gt)
+
+    const allInTolerance = measurements.every(
+      (value) => value >= target + lt && value <= target + gt,
     );
-    
+
     return allInTolerance ? 'green' : 'red';
   };
 
@@ -133,7 +142,9 @@ function InspectionDetailsTable({
           <TableRow className="bg-muted/40 hover:bg-transparent">
             <TableHead className="text-center font-semibold">S.No</TableHead>
             <TableHead className="font-semibold">Description</TableHead>
-            <TableHead className="text-center font-semibold">Specification (mm)</TableHead>
+            <TableHead className="text-center font-semibold">
+              Specification (mm)
+            </TableHead>
             <TableHead className="text-center font-semibold">GT</TableHead>
             <TableHead className="text-center font-semibold">LT</TableHead>
             <TableHead className="text-center font-semibold">UOM</TableHead>
@@ -143,16 +154,23 @@ function InspectionDetailsTable({
             <TableHead className="text-center font-semibold">4</TableHead>
             <TableHead className="text-center font-semibold">5</TableHead>
             <TableHead className="text-center font-semibold">Remarks</TableHead>
-            {isEditable && <TableHead className="text-center font-semibold">Actions</TableHead>}
+            {isEditable && (
+              <TableHead className="text-center font-semibold">Actions</TableHead>
+            )}
           </TableRow>
         </TableHeader>
         <TableBody>
           {inspectionDetails.map((detail, index) => {
-            const statusColor = getStatusColor(detail.measurements, detail.gt, detail.lt, detail.specification);
+            const statusColor = getStatusColor(
+              detail.measurements,
+              detail.gt,
+              detail.lt,
+              detail.specification,
+            );
             const isEditing = editingIndex === index;
-            
+
             return (
-              <TableRow 
+              <TableRow
                 key={index}
                 className={`
                   ${statusColor === 'green' ? 'bg-success/5 hover:bg-success/10' : ''}
@@ -166,16 +184,18 @@ function InspectionDetailsTable({
                 <TableCell className="text-center">+{detail.gt}</TableCell>
                 <TableCell className="text-center">{detail.lt}</TableCell>
                 <TableCell className="text-center">{detail.uom}</TableCell>
-                
+
                 {Array.from({ length: 5 }, (_, i) => (
                   <TableCell key={i} className="text-center">
                     {detail.measurements[i] ? (
-                      <span className={`
+                      <span
+                        className={`
                         inline-block px-2 py-1 rounded text-sm font-medium
                         ${statusColor === 'green' ? 'bg-success/15 text-success' : ''}
                         ${statusColor === 'red' ? 'bg-destructive/15 text-destructive' : ''}
                         ${statusColor === 'yellow' ? 'bg-warning/15 text-warning' : ''}
-                      `}>
+                      `}
+                      >
                         {detail.measurements[i].toFixed(2)}
                       </span>
                     ) : (
@@ -183,9 +203,9 @@ function InspectionDetailsTable({
                     )}
                   </TableCell>
                 ))}
-                
+
                 <TableCell className="text-center">
-                  <Badge 
+                  <Badge
                     variant="outline"
                     className={`
                       ${statusColor === 'green' ? 'bg-success/15 text-success hover:bg-success/20' : ''}
@@ -196,13 +216,13 @@ function InspectionDetailsTable({
                     {detail.remarks || (statusColor === 'green' ? 'OK' : 'CHECK')}
                   </Badge>
                 </TableCell>
-                
+
                 {isEditable && (
                   <TableCell className="text-center">
                     <Dialog>
                       <DialogTrigger asChild>
-                        <Button 
-                          size="sm" 
+                        <Button
+                          size="sm"
                           variant="ghost"
                           onClick={() => handleEdit(index, detail)}
                         >
@@ -219,18 +239,26 @@ function InspectionDetailsTable({
                               <Label>Description</Label>
                               <Input
                                 value={editingDetail.description}
-                                onChange={(e) => setEditingDetail(prev => 
-                                  prev ? { ...prev, description: e.target.value } : null
-                                )}
+                                onChange={(e) =>
+                                  setEditingDetail((prev) =>
+                                    prev
+                                      ? { ...prev, description: e.target.value }
+                                      : null,
+                                  )
+                                }
                               />
                             </div>
                             <div>
                               <Label>Specification</Label>
                               <Input
                                 value={editingDetail.specification}
-                                onChange={(e) => setEditingDetail(prev => 
-                                  prev ? { ...prev, specification: e.target.value } : null
-                                )}
+                                onChange={(e) =>
+                                  setEditingDetail((prev) =>
+                                    prev
+                                      ? { ...prev, specification: e.target.value }
+                                      : null,
+                                  )
+                                }
                               />
                             </div>
                             <div className="grid grid-cols-2 gap-4">
@@ -240,9 +268,13 @@ function InspectionDetailsTable({
                                   type="number"
                                   step="0.01"
                                   value={editingDetail.gt}
-                                  onChange={(e) => setEditingDetail(prev => 
-                                    prev ? { ...prev, gt: parseFloat(e.target.value) || 0 } : null
-                                  )}
+                                  onChange={(e) =>
+                                    setEditingDetail((prev) =>
+                                      prev
+                                        ? { ...prev, gt: parseFloat(e.target.value) || 0 }
+                                        : null,
+                                    )
+                                  }
                                 />
                               </div>
                               <div>
@@ -251,9 +283,13 @@ function InspectionDetailsTable({
                                   type="number"
                                   step="0.01"
                                   value={editingDetail.lt}
-                                  onChange={(e) => setEditingDetail(prev => 
-                                    prev ? { ...prev, lt: parseFloat(e.target.value) || 0 } : null
-                                  )}
+                                  onChange={(e) =>
+                                    setEditingDetail((prev) =>
+                                      prev
+                                        ? { ...prev, lt: parseFloat(e.target.value) || 0 }
+                                        : null,
+                                    )
+                                  }
                                 />
                               </div>
                             </div>
@@ -262,9 +298,12 @@ function InspectionDetailsTable({
                               <Input
                                 value={editingDetail.measurements.join(', ')}
                                 onChange={(e) => {
-                                  const values = e.target.value.split(',').map(v => parseFloat(v.trim())).filter(v => !isNaN(v));
-                                  setEditingDetail(prev => 
-                                    prev ? { ...prev, measurements: values } : null
+                                  const values = e.target.value
+                                    .split(',')
+                                    .map((v) => parseFloat(v.trim()))
+                                    .filter((v) => !isNaN(v));
+                                  setEditingDetail((prev) =>
+                                    prev ? { ...prev, measurements: values } : null,
                                   );
                                 }}
                               />
@@ -273,9 +312,11 @@ function InspectionDetailsTable({
                               <Label>Remarks</Label>
                               <Input
                                 value={editingDetail.remarks || ''}
-                                onChange={(e) => setEditingDetail(prev => 
-                                  prev ? { ...prev, remarks: e.target.value } : null
-                                )}
+                                onChange={(e) =>
+                                  setEditingDetail((prev) =>
+                                    prev ? { ...prev, remarks: e.target.value } : null,
+                                  )
+                                }
                               />
                             </div>
                             <Button onClick={handleSave} className="w-full">
@@ -303,10 +344,10 @@ export default function InspectionReportTable({
 }: InspectionReportTableProps) {
   const handleUpdateDetail = (index: number, updatedDetail: InspectionDetail) => {
     if (!onUpdateReport) return;
-    
+
     const updatedDetails = [...report.inspection_details];
     updatedDetails[index] = updatedDetail;
-    
+
     onUpdateReport({
       inspection_details: updatedDetails,
     });
@@ -329,7 +370,7 @@ export default function InspectionReportTable({
   return (
     <div className="space-y-6">
       <BalloonDrawingSection report={report} />
-      
+
       <Card className="p-6">
         <div className="flex items-center justify-between mb-6">
           <h2 className="text-lg font-semibold">1.4 FINAL INSPECTION REPORT</h2>
@@ -344,12 +385,14 @@ export default function InspectionReportTable({
             </Button>
           </div>
         </div>
-        
+
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-6">
           <div className="space-y-3">
             <div className="flex justify-between">
               <span className="text-muted-foreground">Company Name:</span>
-              <span className="text-primary font-semibold">{orDash(report.company_name)}</span>
+              <span className="text-primary font-semibold">
+                {orDash(report.company_name)}
+              </span>
             </div>
             <div className="flex justify-between">
               <span className="text-muted-foreground">Part Name:</span>
@@ -364,11 +407,13 @@ export default function InspectionReportTable({
               <span>{orDash(report.revision)}</span>
             </div>
           </div>
-          
+
           <div className="space-y-3">
             <div className="flex justify-between">
               <span className="text-muted-foreground">Inspection Date:</span>
-              <span className="text-success font-semibold">{orDash(report.inspection_date)}</span>
+              <span className="text-success font-semibold">
+                {orDash(report.inspection_date)}
+              </span>
             </div>
             <div className="flex justify-between">
               <span className="text-muted-foreground">Raw Material:</span>
@@ -376,17 +421,21 @@ export default function InspectionReportTable({
             </div>
             <div className="flex justify-between">
               <span className="text-muted-foreground">Inspected by:</span>
-              <span className="text-primary font-semibold">{orDash(report.inspected_by)}</span>
+              <span className="text-primary font-semibold">
+                {orDash(report.inspected_by)}
+              </span>
             </div>
             <div className="flex justify-between">
               <span className="text-muted-foreground">Approved by:</span>
-              <span className="text-success font-semibold">{orDash(report.approved_by)}</span>
+              <span className="text-success font-semibold">
+                {orDash(report.approved_by)}
+              </span>
             </div>
           </div>
         </div>
-        
+
         <Separator className="my-6" />
-        
+
         <div className="mb-4">
           <h3 className="mb-3 text-base font-semibold">Inspection Details Table</h3>
           {report.inspection_details.length > 0 ? (
@@ -405,12 +454,15 @@ export default function InspectionReportTable({
             </div>
           )}
         </div>
-        
+
         <div className="mt-6 p-4 bg-muted rounded-lg">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-4">
               {report.approved_by.trim() !== '' && (
-                <Badge variant="outline" className="border-success/30 bg-success/10 text-success">
+                <Badge
+                  variant="outline"
+                  className="border-success/30 bg-success/10 text-success"
+                >
                   <FileText className="h-3 w-3 mr-1" />
                   Approved
                 </Badge>
@@ -419,10 +471,12 @@ export default function InspectionReportTable({
                 Report generated on {report.inspection_date}
               </span>
             </div>
-            
+
             <div className="text-sm text-muted-foreground">
-              Total measurements: {report.inspection_details.reduce((acc, detail) => 
-                acc + detail.measurements.filter(m => m > 0).length, 0
+              Total measurements:{' '}
+              {report.inspection_details.reduce(
+                (acc, detail) => acc + detail.measurements.filter((m) => m > 0).length,
+                0,
               )}
             </div>
           </div>

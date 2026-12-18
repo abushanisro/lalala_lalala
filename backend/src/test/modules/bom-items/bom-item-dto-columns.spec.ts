@@ -1,6 +1,9 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { BOM_ITEM_DTO_COLUMNS, BOMItemResponseDto } from '../../../modules/bom-items/dto/bom-item-response.dto';
+import {
+  BOM_ITEM_DTO_COLUMNS,
+  BOMItemResponseDto,
+} from '../../../modules/bom-items/dto/bom-item-response.dto';
 
 describe('BOM_ITEM_DTO_COLUMNS', () => {
   const selected = BOM_ITEM_DTO_COLUMNS.split(',');
@@ -10,7 +13,10 @@ describe('BOM_ITEM_DTO_COLUMNS', () => {
     'utf8',
   );
   const body = source.slice(source.indexOf('static fromDatabase'));
-  const fnBody = body.slice(0, body.indexOf('\n  }\n') > 0 ? body.indexOf('\n  }\n') : body.indexOf('\r\n  }\r\n'));
+  const fnBody = body.slice(
+    0,
+    body.indexOf('\n  }\n') > 0 ? body.indexOf('\n  }\n') : body.indexOf('\r\n  }\r\n'),
+  );
   const read = new Set([...fnBody.matchAll(/row\.([a-z0-9_]+)/g)].map((m) => m[1]));
 
   it('selects every column fromDatabase reads', () => {
@@ -28,7 +34,14 @@ describe('BOM_ITEM_DTO_COLUMNS', () => {
 
   it('still builds a DTO from a row holding only those columns', () => {
     const row = Object.fromEntries(selected.map((c) => [c, null]));
-    Object.assign(row, { id: 'i1', bom_id: 'b1', name: 'Part', part_number: 'P-1', item_type: 'part', quantity: 1 });
+    Object.assign(row, {
+      id: 'i1',
+      bom_id: 'b1',
+      name: 'Part',
+      part_number: 'P-1',
+      item_type: 'part',
+      quantity: 1,
+    });
     expect(() => BOMItemResponseDto.fromDatabase(row)).not.toThrow();
   });
 });

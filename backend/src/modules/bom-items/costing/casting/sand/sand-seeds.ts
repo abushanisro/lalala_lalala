@@ -17,13 +17,21 @@ function refOf(kind: SourceKind, key: string, seed: CalcSeed): SourceRef | undef
   if (kind === 'lookup') {
     const dot = key.indexOf('.');
     if (dot < 0) return undefined;
-    return { kind: 'lookup', domain: SAND_DOMAIN, table: stagedLookupKey(key.slice(0, dot)), column: key.slice(dot + 1), row: seed.match?.row ?? null };
+    return {
+      kind: 'lookup',
+      domain: SAND_DOMAIN,
+      table: stagedLookupKey(key.slice(0, dot)),
+      column: key.slice(dot + 1),
+      row: seed.match?.row ?? null,
+    };
   }
-  if (kind === 'cad' && CAD_EVIDENCE[key]) return { kind: 'cad', evidence: CAD_EVIDENCE[key] };
+  if (kind === 'cad' && CAD_EVIDENCE[key])
+    return { kind: 'cad', evidence: CAD_EVIDENCE[key] };
   return undefined;
 }
 
-export type SourceKind = 'cad' | 'material' | 'machine' | 'variable' | 'lookup' | 'scenario' | 'engine';
+export type SourceKind =
+  'cad' | 'material' | 'machine' | 'variable' | 'lookup' | 'scenario' | 'engine';
 
 export type SeedProvider = (key: string) => CalcSeed | null | undefined;
 export type SeedProviders = Partial<Record<SourceKind, SeedProvider>>;
@@ -31,7 +39,10 @@ export type SeedProviders = Partial<Record<SourceKind, SeedProvider>>;
 const kindOf = (source: object): SourceKind => Object.keys(source)[0] as SourceKind;
 const keyOf = (source: object): string => Object.values(source)[0] as string;
 
-export function seedsFor(calc: DomainSpecCalculator, providers: SeedProviders): { seeds: Record<string, CalcSeed>; missing: string[] } {
+export function seedsFor(
+  calc: DomainSpecCalculator,
+  providers: SeedProviders,
+): { seeds: Record<string, CalcSeed>; missing: string[] } {
   const seeds: Record<string, CalcSeed> = {};
   const missing: string[] = [];
   for (const f of calc.fields) {
@@ -42,8 +53,7 @@ export function seedsFor(calc: DomainSpecCalculator, providers: SeedProviders): 
     if (seed && Number.isFinite(seed.value)) {
       const ref = seed.ref ?? refOf(kind, key, seed);
       seeds[f.name] = ref ? { ...seed, ref } : seed;
-    }
-    else missing.push(`${f.name} (${kind}: ${key})`);
+    } else missing.push(`${f.name} (${kind}: ${key})`);
   }
   return { seeds, missing };
 }
@@ -59,11 +69,22 @@ export function variableProvider(ref: SandReference): SeedProvider {
   };
 }
 
-export function sandVariableSeed(ref: SandReference, name: string, value: number = ref.number(name) ?? NaN, note = ''): CalcSeed {
+export function sandVariableSeed(
+  ref: SandReference,
+  name: string,
+  value: number = ref.number(name) ?? NaN,
+  note = '',
+): CalcSeed {
   const seed = variableProvider(ref)(name);
-  return { value, source: `${seed?.source ?? `Sand casting variable ${name}`}${note}`, ref: { kind: 'variable', domain: SAND_DOMAIN, name } };
+  return {
+    value,
+    source: `${seed?.source ?? `Sand casting variable ${name}`}${note}`,
+    ref: { kind: 'variable', domain: SAND_DOMAIN, name },
+  };
 }
 
-export function valuesProvider(values: Readonly<Record<string, CalcSeed | undefined>>): SeedProvider {
+export function valuesProvider(
+  values: Readonly<Record<string, CalcSeed | undefined>>,
+): SeedProvider {
   return (key) => values[key] ?? null;
 }

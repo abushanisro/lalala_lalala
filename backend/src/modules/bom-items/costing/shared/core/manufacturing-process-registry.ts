@@ -1,5 +1,9 @@
 import type { ManufacturingProcessEngine } from './manufacturing-process.types';
-import { LaserCuttingEngine, Co2LaserCuttingEngine, ThreeDLaserCuttingEngine } from '../../sheet-metal/process/laser-cutting-engine';
+import {
+  LaserCuttingEngine,
+  Co2LaserCuttingEngine,
+  ThreeDLaserCuttingEngine,
+} from '../../sheet-metal/process/laser-cutting-engine';
 import { TurretPunchEngine } from '../../sheet-metal/process/turret-punch-engine';
 import { WaterjetEngine } from '../../sheet-metal/process/waterjet-engine';
 import { OxyfuelCuttingEngine } from '../../sheet-metal/process/oxyfuel-cutting-engine';
@@ -25,7 +29,12 @@ import { InjectionMoldingEngine } from '../../plastic-molding/process/injection-
 import { InspectionRegistryEngine } from '../process/inspection-registry-engine';
 import { SurfaceTreatmentEngine } from '../process/surface-treatment-registry-engine';
 
-export const MANUFACTURING_PROCESS_REGISTRY: ManufacturingProcessEngine<any, any, any, any>[] = [
+export const MANUFACTURING_PROCESS_REGISTRY: ManufacturingProcessEngine<
+  any,
+  any,
+  any,
+  any
+>[] = [
   new LaserCuttingEngine(),
   new Co2LaserCuttingEngine(),
   new ThreeDLaserCuttingEngine(),
@@ -65,7 +74,9 @@ export const MANUFACTURING_PROCESS_REGISTRY: ManufacturingProcessEngine<any, any
   new SurfaceTreatmentEngine(),
 ];
 
-export function getEnginesForFamily(processFamily: string): ManufacturingProcessEngine<any, any, any, any>[] {
+export function getEnginesForFamily(
+  processFamily: string,
+): ManufacturingProcessEngine<any, any, any, any>[] {
   return MANUFACTURING_PROCESS_REGISTRY.filter((e) => e.processFamily === processFamily);
 }
 
@@ -111,17 +122,22 @@ export const ROUTE_LABEL_FOR_CLASS: Record<string, string> = {
 };
 
 export function getCuttingRouteIds(): string[] {
-  return getEnginesForFamily('sheet_metal_cutting').map((e) => ROUTE_ID_FOR_CLASS[e.machineClass] ?? e.machineClass);
+  return getEnginesForFamily('sheet_metal_cutting').map(
+    (e) => ROUTE_ID_FOR_CLASS[e.machineClass] ?? e.machineClass,
+  );
 }
 
 export function getMachiningRouteIds(): string[] {
-  return [...getEnginesForFamily('milling'), ...getEnginesForFamily('turning')].map((e) => e.machineClass as string);
+  return [...getEnginesForFamily('milling'), ...getEnginesForFamily('turning')].map(
+    (e) => e.machineClass as string,
+  );
 }
 
 export function getFormingRouteIds(): string[] {
-  return getEnginesForFamily('sheet_metal_forming').map((e) => ROUTE_ID_FOR_CLASS[e.machineClass] ?? e.machineClass);
+  return getEnginesForFamily('sheet_metal_forming').map(
+    (e) => ROUTE_ID_FOR_CLASS[e.machineClass] ?? e.machineClass,
+  );
 }
-
 
 export function getProcessLabelForClass(): Record<string, string> {
   const map: Record<string, string> = {};

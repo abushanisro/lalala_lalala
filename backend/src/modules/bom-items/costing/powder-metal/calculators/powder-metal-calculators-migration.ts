@@ -6,9 +6,11 @@ export const POWDER_METAL_CALCULATORS_MIGRATION = 1060;
 export function buildPowderMetalCalculatorsMigrationSql(): string {
   return buildDomainCalculatorsMigrationSql(loadPowderMetalCalculatorSpec(), {
     number: POWDER_METAL_CALCULATORS_MIGRATION,
-    title: 'Powder metal calculators -- compaction pressing and belt sintering as real database calculators.',
+    title:
+      'Powder metal calculators -- compaction pressing and belt sintering as real database calculators.',
     generator: 'scripts/generate-powder-metal-calculators-migration.ts',
-    specPath: 'src/modules/bom-items/costing/powder-metal/calculators/powder-metal-calculators.json',
+    specPath:
+      'src/modules/bom-items/costing/powder-metal/calculators/powder-metal-calculators.json',
     rootCause: [
       'Powder Metal was staged (reference data 2026-PowderMetal, 16 HR Rates machines, 7 powders with their compaction curves)',
       'but had no cost engine: its two catalog operations had no calculator, and a part whose Process is Powder Metal was not',

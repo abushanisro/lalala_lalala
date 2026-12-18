@@ -1,9 +1,16 @@
-import { AutoFillService, hydroformGeometry } from '../../../../modules/bom-items/services/auto-fill.service';
+import {
+  AutoFillService,
+  hydroformGeometry,
+} from '../../../../modules/bom-items/services/auto-fill.service';
 
 interface Priv {
   extractGeometryFromCADResult: (cad: unknown) => unknown;
   sanitizeGeometry: (geo: unknown) => unknown;
-  buildFeatureGraph: (geo: unknown, family: { family: string | null; confidence: number | null }, cad: unknown) => { summary: Record<string, unknown> };
+  buildFeatureGraph: (
+    geo: unknown,
+    family: { family: string | null; confidence: number | null },
+    cad: unknown,
+  ) => { summary: Record<string, unknown> };
 }
 interface Stored {
   drawn: unknown;
@@ -14,31 +21,100 @@ interface Stored {
 const svc = new AutoFillService({} as never, {} as never) as unknown as Priv;
 
 const cup = {
-  version: 'hf_v1', normal: [0, 0, 1], forming_depth_mm: 50, plan: { length_mm: 80, width_mm: 79.99, min_width_mm: 79.99 },
-  projected_area_mm2: 5018.5, developed_area_mm2: 16589.1, main_surface: { area_mm2: 3631.7, perimeter_mm: 213.63 },
-  drawn: { depth_mm: 50, opening_width_mm: 79.9, form_projected_area_mm2: 5018.2, form_developed_area_mm2: 12957.4 },
-  blank: {
-    method: 'drawn_equal_area', area_mm2: 16589.1, perimeter_mm: 456.58, length_mm: 145.33, width_mm: 145.33, circumscribed_diameter_mm: 145.33,
-    outline_points_mm: [[72.667, 0], [0, 72.667], [-72.667, 0], [0, -72.667], [72.667, 0]], pierced_hole_area_mm2: 0, pierced_hole_perimeter_mm: 0,
+  version: 'hf_v1',
+  normal: [0, 0, 1],
+  forming_depth_mm: 50,
+  plan: { length_mm: 80, width_mm: 79.99, min_width_mm: 79.99 },
+  projected_area_mm2: 5018.5,
+  developed_area_mm2: 16589.1,
+  main_surface: { area_mm2: 3631.7, perimeter_mm: 213.63 },
+  drawn: {
+    depth_mm: 50,
+    opening_width_mm: 79.9,
+    form_projected_area_mm2: 5018.2,
+    form_developed_area_mm2: 12957.4,
   },
-  flanges: [], holes: [],
+  blank: {
+    method: 'drawn_equal_area',
+    area_mm2: 16589.1,
+    perimeter_mm: 456.58,
+    length_mm: 145.33,
+    width_mm: 145.33,
+    circumscribed_diameter_mm: 145.33,
+    outline_points_mm: [
+      [72.667, 0],
+      [0, 72.667],
+      [-72.667, 0],
+      [0, -72.667],
+      [72.667, 0],
+    ],
+    pierced_hole_area_mm2: 0,
+    pierced_hole_perimeter_mm: 0,
+  },
+  flanges: [],
+  holes: [],
 };
 const flanged = {
-  version: 'hf_v1', normal: [0, 0, -1], forming_depth_mm: 30, plan: { length_mm: 200, width_mm: 100, min_width_mm: 100 },
-  projected_area_mm2: 20000, developed_area_mm2: 25256.6, main_surface: { area_mm2: 19000, perimeter_mm: 580 }, drawn: null,
+  version: 'hf_v1',
+  normal: [0, 0, -1],
+  forming_depth_mm: 30,
+  plan: { length_mm: 200, width_mm: 100, min_width_mm: 100 },
+  projected_area_mm2: 20000,
+  developed_area_mm2: 25256.6,
+  main_surface: { area_mm2: 19000, perimeter_mm: 580 },
+  drawn: null,
   blank: {
-    method: 'true_unfold', area_mm2: 25149.8, perimeter_mm: 703, length_mm: 251.5, width_mm: 100, circumscribed_diameter_mm: 270.65,
-    outline_points_mm: null, pierced_hole_area_mm2: 0, pierced_hole_perimeter_mm: 0,
+    method: 'true_unfold',
+    area_mm2: 25149.8,
+    perimeter_mm: 703,
+    length_mm: 251.5,
+    width_mm: 100,
+    circumscribed_diameter_mm: 270.65,
+    outline_points_mm: null,
+    pierced_hole_area_mm2: 0,
+    pierced_hole_perimeter_mm: 0,
   },
   flanges: [
-    { kind: 'straight', angle_deg: 90, length_mm: 100, height_mm: 25, edge_radius_mm: null, face_ids: [1, 9] },
-    { kind: 'straight', angle_deg: 90, length_mm: 100, height_mm: 25, edge_radius_mm: null, face_ids: [3, 7] },
+    {
+      kind: 'straight',
+      angle_deg: 90,
+      length_mm: 100,
+      height_mm: 25,
+      edge_radius_mm: null,
+      face_ids: [1, 9],
+    },
+    {
+      kind: 'straight',
+      angle_deg: 90,
+      length_mm: 100,
+      height_mm: 25,
+      edge_radius_mm: null,
+      face_ids: [3, 7],
+    },
   ],
-  holes: [{ feature_type: 'SimpleHole', diameter_mm: 6, perimeter_mm: 18.85, area_mm2: 28.3, in_flat: true, on_main_surface: true, edge_distance_mm: 2, face_ids: [12] }],
+  holes: [
+    {
+      feature_type: 'SimpleHole',
+      diameter_mm: 6,
+      perimeter_mm: 18.85,
+      area_mm2: 28.3,
+      in_flat: true,
+      on_main_surface: true,
+      edge_distance_mm: 2,
+      face_ids: [12],
+    },
+  ],
 };
 
 const cadResult = (family: string, features: Record<string, unknown>) => ({
-  geometry_features: { manufacturing_features: { manufacturing_intelligence: { detected_family: family, features: { sheet_thickness_mm: 1, ...features } } } },
+  geometry_features: {
+    manufacturing_features: {
+      manufacturing_intelligence: {
+        detected_family: family,
+        features: { sheet_thickness_mm: 1, ...features },
+      },
+    },
+  },
 });
 const summaryOf = (family: string, features: Record<string, unknown>) => {
   const cad = cadResult(family, features);
@@ -56,7 +132,12 @@ describe('feature_graph.summary.hydroformGeometry', () => {
       projectedAreaMm2: 5018.5,
       developedAreaMm2: 16589.1,
       mainSurface: { area_mm2: 3631.7, perimeter_mm: 213.63 },
-      drawn: { depth_mm: 50, opening_width_mm: 79.9, form_projected_area_mm2: 5018.2, form_developed_area_mm2: 12957.4 },
+      drawn: {
+        depth_mm: 50,
+        opening_width_mm: 79.9,
+        form_projected_area_mm2: 5018.2,
+        form_developed_area_mm2: 12957.4,
+      },
       blank: cup.blank,
       flanges: [],
       holes: [],
@@ -64,11 +145,16 @@ describe('feature_graph.summary.hydroformGeometry', () => {
   });
 
   it('carries the flanged plate: no drawn form, its straight flanges and holes', () => {
-    const g = summaryOf('sheet_metal', { hydroform: flanged }).hydroformGeometry as Stored;
+    const g = summaryOf('sheet_metal', { hydroform: flanged })
+      .hydroformGeometry as Stored;
     expect(g.drawn).toBeNull();
     expect(g.blank.method).toBe('true_unfold');
     expect(g.flanges).toEqual(flanged.flanges);
-    expect(g.holes[0]).toMatchObject({ feature_type: 'SimpleHole', in_flat: true, edge_distance_mm: 2 });
+    expect(g.holes[0]).toMatchObject({
+      feature_type: 'SimpleHole',
+      in_flat: true,
+      edge_distance_mm: 2,
+    });
   });
 
   it('is null when the engine did not measure the part (an analysis from before hf_v1)', () => {

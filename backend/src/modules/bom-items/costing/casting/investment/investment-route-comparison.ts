@@ -9,10 +9,14 @@ export function investmentCastingRoute(summary: CostSummaryResponseDto): RouteRe
   const unpriced = unpricedReason(summary);
   const feasible = !unpriced && tree?.complete === true && summary.totalCost != null;
   const gaps = findRouteDataGaps(summary.processLines);
-  const why = tree ? 'the investment casting route is incomplete: a step has no capable machine or data' : gaps[0]?.reason ?? 'the part could not be costed';
+  const why = tree
+    ? 'the investment casting route is incomplete: a step has no capable machine or data'
+    : (gaps[0]?.reason ?? 'the part could not be costed');
   return {
     routeId: INVESTMENT_CASTING_ROUTE_ID,
-    routeLabel: tree ? `Investment casting · ${tree.patternsPerTree} per tree` : 'Investment casting',
+    routeLabel: tree
+      ? `Investment casting · ${tree.patternsPerTree} per tree`
+      : 'Investment casting',
     processFamily: 'cutting',
     toolingVolumeNote: null,
     autoRoutable: true,
@@ -24,11 +28,22 @@ export function investmentCastingRoute(summary: CostSummaryResponseDto): RouteRe
     isFeasible: feasible,
     dataComplete: gaps.length === 0,
     dataGaps: gaps,
-    cycleTimes: { cuttingMin: 0, pressBrakeMin: 0, tappingMin: 0, deburrMin: 0, totalMin: summary.cycleTimes.totalMin },
+    cycleTimes: {
+      cuttingMin: 0,
+      pressBrakeMin: 0,
+      tappingMin: 0,
+      deburrMin: 0,
+      totalMin: summary.cycleTimes.totalMin,
+    },
     badges: { lowestCost: feasible, fastest: false, bestQuality: false },
     capability: {
-      cuttingCapable: feasible, pressBrakeCapable: feasible, overallCapable: feasible, confidence: 'high',
-      estimatedTonnage: null, reasonCodes: unpriced ? ['INPUT_MISSING'] : [], warnings: feasible ? [] : [unpriced ?? why],
+      cuttingCapable: feasible,
+      pressBrakeCapable: feasible,
+      overallCapable: feasible,
+      confidence: 'high',
+      estimatedTonnage: null,
+      reasonCodes: unpriced ? ['INPUT_MISSING'] : [],
+      warnings: feasible ? [] : [unpriced ?? why],
     },
     warnings: summary.warnings,
     ratesSource: summary.ratesSource,

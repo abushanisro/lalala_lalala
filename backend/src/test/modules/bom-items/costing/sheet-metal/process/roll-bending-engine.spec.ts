@@ -1,4 +1,7 @@
-import { computeRollBendingCost, RollBendingEngine } from '../../../../../../modules/bom-items/costing/sheet-metal/process/roll-bending-engine';
+import {
+  computeRollBendingCost,
+  RollBendingEngine,
+} from '../../../../../../modules/bom-items/costing/sheet-metal/process/roll-bending-engine';
 import type { MHRRateInput } from '../../../../../../modules/bom-items/costing/shared/core/cost-engine';
 
 function realRoll2Rate(overrides: Partial<MHRRateInput> = {}): MHRRateInput {
@@ -27,13 +30,14 @@ describe('computeRollBendingCost — real rolling-speed-derived cycle time', () 
   it('computes cycle time as rollFeedLengthMm / real rollingSpeedMmPerSec for a 2-Roll machine (no prebend step)', () => {
     const result = computeRollBendingCost('2 Roll Bending', 'roll_bending_2', {
       rollFeedLengthMm: 2200,
-      batchSize: 5, yieldPct: 0.98,
+      batchSize: 5,
+      yieldPct: 0.98,
       rollBendingRate: realRoll2Rate(),
       rollingSpeedMmPerSec: 110,
       setupMin: 30,
     });
 
-    const expectedMin = (2200 / 110) / 60;
+    const expectedMin = 2200 / 110 / 60;
     expect(result.cuttingMin).toBeCloseTo(expectedMin, 6);
     expect(result.abrasiveCost).toBe(0);
     expect(result.warnings).toHaveLength(0);
@@ -49,7 +53,7 @@ describe('computeRollBendingCost — real rolling-speed-derived cycle time', () 
       setupMin: 30,
     });
 
-    const expectedMin = ((3000 / 75) + 90) / 60;
+    const expectedMin = (3000 / 75 + 90) / 60;
     expect(result.cuttingMin).toBeCloseTo(expectedMin, 6);
   });
 
@@ -62,14 +66,19 @@ describe('computeRollBendingCost — real rolling-speed-derived cycle time', () 
     });
 
     expect(result.cuttingMin).toBe(0);
-    expect(result.warnings.some((w) => w.includes('no real rolling-speed data on file'))).toBe(true);
-    expect(result.warnings.some((w) => w.includes('Unclassified Roll Bender'))).toBe(true);
+    expect(
+      result.warnings.some((w) => w.includes('no real rolling-speed data on file')),
+    ).toBe(true);
+    expect(result.warnings.some((w) => w.includes('Unclassified Roll Bender'))).toBe(
+      true,
+    );
   });
 
   it('does not warn about missing rolling-speed data when there is no real feed length at all', () => {
     const result = computeRollBendingCost('2 Roll Bending', 'roll_bending_2', {
       rollFeedLengthMm: 0,
-      batchSize: 5, yieldPct: 0.98,
+      batchSize: 5,
+      yieldPct: 0.98,
       rollBendingRate: realRoll2Rate(),
       setupMin: 30,
     });
@@ -154,11 +163,15 @@ describe('RollBendingEngine — ManufacturingProcessEngine wrapper', () => {
       rate: realRoll2Rate(),
       opSetupMin: 30,
       flatPatternLengthMm: 2200,
-      rollBendingParams: { rollingSpeedMmPerSec: 110, prebendTimeSec: 0, dataFound: true },
+      rollBendingParams: {
+        rollingSpeedMmPerSec: 110,
+        prebendTimeSec: 0,
+        dataFound: true,
+      },
     });
 
     expect(result.processLines[0]!.process).toBe('2 Roll Bending');
-    const expectedMin = (2200 / 110) / 60;
+    const expectedMin = 2200 / 110 / 60;
     expect(result.cuttingMin).toBeCloseTo(expectedMin, 6);
   });
 
@@ -173,7 +186,11 @@ describe('RollBendingEngine — ManufacturingProcessEngine wrapper', () => {
       grade: 'SECC',
       rate: realRoll2Rate(),
       opSetupMin: 30,
-      rollBendingParams: { rollingSpeedMmPerSec: 110, prebendTimeSec: 0, dataFound: true },
+      rollBendingParams: {
+        rollingSpeedMmPerSec: 110,
+        prebendTimeSec: 0,
+        dataFound: true,
+      },
     });
 
     expect(result.cuttingMin).toBe(0);

@@ -47,7 +47,7 @@ export class CreateChildPartCostDto {
 
   @ApiPropertyOptional({
     description: 'Unit cost for purchased parts (INR)',
-    example: 125.50,
+    example: 125.5,
   })
   @IsOptional()
   @IsNumber()
@@ -96,7 +96,7 @@ export class CreateChildPartCostDto {
 
   @ApiPropertyOptional({
     description: 'Process cost for manufactured parts (INR)',
-    example: 50.00,
+    example: 50.0,
   })
   @IsOptional()
   @IsNumber()
@@ -186,7 +186,7 @@ export class CreateChildPartCostDto {
   isActive?: boolean;
 }
 
-export class UpdateChildPartCostDto extends PartialType(CreateChildPartCostDto) { }
+export class UpdateChildPartCostDto extends PartialType(CreateChildPartCostDto) {}
 
 export class QueryChildPartCostsDto {
   @ApiPropertyOptional({ description: 'BOM item ID to filter by' })
@@ -294,7 +294,11 @@ export class ChildPartCostResponseDto {
   @ApiProperty({ description: 'Extended cost for MOQ' })
   moqExtendedCost: number;
 
-  @ApiProperty({ description: 'Complete calculation breakdown', type: 'object', additionalProperties: true })
+  @ApiProperty({
+    description: 'Complete calculation breakdown',
+    type: 'object',
+    additionalProperties: true,
+  })
   calculationBreakdown: Record<string, any>;
 
   @ApiProperty({ description: 'Is record active' })
@@ -356,7 +360,10 @@ export class ChildPartCostResponseDto {
 }
 
 export class ChildPartCostListResponseDto {
-  @ApiProperty({ description: 'Child part cost records', type: [ChildPartCostResponseDto] })
+  @ApiProperty({
+    description: 'Child part cost records',
+    type: [ChildPartCostResponseDto],
+  })
   childPartCosts: ChildPartCostResponseDto[];
 
   @ApiProperty({ description: 'Total count' })

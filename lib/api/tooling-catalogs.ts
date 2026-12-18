@@ -1,4 +1,4 @@
-import { apiClient } from "./client";
+import { apiClient } from './client';
 
 export interface ToolingCatalogItem {
   id: string;
@@ -6,7 +6,7 @@ export interface ToolingCatalogItem {
   name: string;
   details: string;
   unitCostUsd: number;
-  unit: "each" | "kg" | "cavity";
+  unit: 'each' | 'kg' | 'cavity';
   typicalQuantity: number | null;
   source: { dataset: string; table: string; row: number };
   listPrice?: { amount: number; currency: string };
@@ -27,7 +27,7 @@ export interface ToolingCatalog {
 
 export const toolingCatalogsApi = {
   domains(): Promise<ToolingCatalogDomain[]> {
-    return apiClient.get("/tooling-catalogs");
+    return apiClient.get('/tooling-catalogs');
   },
   get(domain: string): Promise<ToolingCatalog> {
     return apiClient.get(`/tooling-catalogs/${encodeURIComponent(domain)}`);

@@ -32,16 +32,25 @@ export async function readAllRowsConcurrent<T>(
   if (first.error) return { data: [], error: first.error, count: null };
   const data: T[] = [...(first.data ?? [])];
   const count = first.count ?? null;
-  if (data.length < POSTGREST_MAX_ROWS) return { data, error: null, count: count ?? data.length };
+  if (data.length < POSTGREST_MAX_ROWS)
+    return { data, error: null, count: count ?? data.length };
   if (count == null) {
-    const rest = await readAllRows(page, { from: POSTGREST_MAX_ROWS, to: Number.MAX_SAFE_INTEGER });
+    const rest = await readAllRows(page, {
+      from: POSTGREST_MAX_ROWS,
+      to: Number.MAX_SAFE_INTEGER,
+    });
     return { data: [...data, ...rest.data], error: rest.error, count: null };
   }
   const starts: number[] = [];
-  for (let start = POSTGREST_MAX_ROWS; start < count; start += POSTGREST_MAX_ROWS) starts.push(start);
+  for (let start = POSTGREST_MAX_ROWS; start < count; start += POSTGREST_MAX_ROWS)
+    starts.push(start);
   for (let i = 0; i < starts.length; i += concurrency) {
     const batch = starts.slice(i, i + concurrency);
-    const results = await Promise.all(batch.map((start) => page(start, Math.min(start + POSTGREST_MAX_ROWS - 1, count - 1))));
+    const results = await Promise.all(
+      batch.map((start) =>
+        page(start, Math.min(start + POSTGREST_MAX_ROWS - 1, count - 1)),
+      ),
+    );
     for (const res of results) {
       if (res.error) return { data, error: res.error, count };
       data.push(...(res.data ?? []));

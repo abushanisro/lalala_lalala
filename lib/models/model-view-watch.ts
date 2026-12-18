@@ -14,16 +14,31 @@ export interface ListedModel {
   thumbnailUrl?: string | undefined;
 }
 
-export function mergeModelViews<T extends ListedModel>(items: readonly T[], rows: readonly ModelViewRow[]): readonly T[] {
+export function mergeModelViews<T extends ListedModel>(
+  items: readonly T[],
+  rows: readonly ModelViewRow[],
+): readonly T[] {
   const byId = new Map(rows.map((row) => [row.id, row]));
   let changed = false;
   const merged = items.map((item) => {
     const row = byId.get(item.id);
     if (!row) return item;
-    const file3dPath = row.file3dPath ?? undefined, fileStepPath = row.fileStepPath ?? undefined, thumbnailUrl = row.thumbnailUrl ?? undefined;
-    if (item.file3dPath === file3dPath && item.fileStepPath === fileStepPath && item.thumbnailUrl === thumbnailUrl) return item;
+    const file3dPath = row.file3dPath ?? undefined,
+      fileStepPath = row.fileStepPath ?? undefined,
+      thumbnailUrl = row.thumbnailUrl ?? undefined;
+    if (
+      item.file3dPath === file3dPath &&
+      item.fileStepPath === fileStepPath &&
+      item.thumbnailUrl === thumbnailUrl
+    )
+      return item;
     changed = true;
-    const { file3dPath: _shown, fileStepPath: _analysed, thumbnailUrl: _picture, ...rest } = item;
+    const {
+      file3dPath: _shown,
+      fileStepPath: _analysed,
+      thumbnailUrl: _picture,
+      ...rest
+    } = item;
     return {
       ...rest,
       ...(file3dPath !== undefined ? { file3dPath } : {}),
@@ -53,12 +68,17 @@ export class ModelViewWatcher {
 
   constructor(private readonly deps: WatcherDeps) {
     this.schedule = deps.schedule ?? ((run, ms) => setTimeout(run, ms));
-    this.cancel = deps.cancel ?? ((handle) => { clearTimeout(handle as ReturnType<typeof setTimeout>); });
+    this.cancel =
+      deps.cancel ??
+      ((handle) => {
+        clearTimeout(handle as ReturnType<typeof setTimeout>);
+      });
   }
 
   watch(itemId: string): () => void {
     this.watched.set(itemId, (this.watched.get(itemId) ?? 0) + 1);
-    if (this.handle === null) this.handle = this.schedule(() => void this.tick(), WATCH_EVERY_MS);
+    if (this.handle === null)
+      this.handle = this.schedule(() => void this.tick(), WATCH_EVERY_MS);
     let stopped = false;
     return () => {
       if (stopped) return;
@@ -90,6 +110,10 @@ export class ModelViewWatcher {
       failed = true;
     }
     this.failures = failed ? this.failures + 1 : 0;
-    if (this.watched.size > 0 && this.handle === null) this.handle = this.schedule(() => void this.tick(), pollDelay(WATCH_EVERY_MS, failed, this.failures));
+    if (this.watched.size > 0 && this.handle === null)
+      this.handle = this.schedule(
+        () => void this.tick(),
+        pollDelay(WATCH_EVERY_MS, failed, this.failures),
+      );
   }
 }

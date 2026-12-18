@@ -44,7 +44,9 @@ export class GeometryStore {
     } else {
       let pending = this.loading.get(key);
       if (!pending) {
-        pending = this.load(url).finally(() => { this.loading.delete(key); });
+        pending = this.load(url).finally(() => {
+          this.loading.delete(key);
+        });
         this.loading.set(key, pending);
       }
       entry = await pending;
@@ -71,7 +73,11 @@ export class GeometryStore {
   private async load(url: string): Promise<Entry> {
     const buffer = await this.opts.fetchBuffer(url);
     const positions = await this.opts.parse(buffer);
-    return { mesh: { positions, triTotal: positions.length / 9 }, bytes: positions.byteLength, holders: 0 };
+    return {
+      mesh: { positions, triTotal: positions.length / 9 },
+      bytes: positions.byteLength,
+      holders: 0,
+    };
   }
 
   private evict(keep?: string): void {

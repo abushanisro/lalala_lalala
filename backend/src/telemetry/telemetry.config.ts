@@ -19,15 +19,22 @@ export interface TelemetryConfigResult {
 
 const DEFAULT_SAMPLER_RATIO = 0.1;
 
-export function readTelemetryConfig(env: NodeJS.ProcessEnv = process.env): TelemetryConfigResult {
+export function readTelemetryConfig(
+  env: NodeJS.ProcessEnv = process.env,
+): TelemetryConfigResult {
   const endpoint = env.OTEL_EXPORTER_OTLP_ENDPOINT?.trim();
   if (!endpoint) return { config: null };
 
   try {
     const url = new URL(endpoint);
-    if (url.protocol !== 'http:' && url.protocol !== 'https:') throw new Error('not http(s)');
+    if (url.protocol !== 'http:' && url.protocol !== 'https:')
+      throw new Error('not http(s)');
   } catch {
-    return { config: null, warning: 'OTEL_EXPORTER_OTLP_ENDPOINT is not an http(s) URL; telemetry is disabled.' };
+    return {
+      config: null,
+      warning:
+        'OTEL_EXPORTER_OTLP_ENDPOINT is not an http(s) URL; telemetry is disabled.',
+    };
   }
 
   const rawMetrics = env.OTEL_EXPORTER_OTLP_METRICS_ENDPOINT?.trim();
@@ -35,10 +42,15 @@ export function readTelemetryConfig(env: NodeJS.ProcessEnv = process.env): Telem
   if (rawMetrics) {
     try {
       const url = new URL(rawMetrics);
-      if (url.protocol !== 'http:' && url.protocol !== 'https:') throw new Error('not http(s)');
+      if (url.protocol !== 'http:' && url.protocol !== 'https:')
+        throw new Error('not http(s)');
       metricsEndpoint = rawMetrics;
     } catch {
-      return { config: null, warning: 'OTEL_EXPORTER_OTLP_METRICS_ENDPOINT is not an http(s) URL; telemetry is disabled.' };
+      return {
+        config: null,
+        warning:
+          'OTEL_EXPORTER_OTLP_METRICS_ENDPOINT is not an http(s) URL; telemetry is disabled.',
+      };
     }
   }
 
@@ -47,7 +59,11 @@ export function readTelemetryConfig(env: NodeJS.ProcessEnv = process.env): Telem
   if (rawRatio) {
     const parsed = Number(rawRatio);
     if (!Number.isFinite(parsed) || parsed < 0 || parsed > 1) {
-      return { config: null, warning: 'OTEL_TRACES_SAMPLER_ARG must be a number between 0 and 1; telemetry is disabled.' };
+      return {
+        config: null,
+        warning:
+          'OTEL_TRACES_SAMPLER_ARG must be a number between 0 and 1; telemetry is disabled.',
+      };
     }
     samplerRatio = parsed;
   }

@@ -1,4 +1,9 @@
-import { computeLaserCuttingCost, Co2LaserCuttingEngine, ThreeDLaserCuttingEngine, type LaserCuttingInput } from '../../../../../../modules/bom-items/costing/sheet-metal/process/laser-cutting-engine';
+import {
+  computeLaserCuttingCost,
+  Co2LaserCuttingEngine,
+  ThreeDLaserCuttingEngine,
+  type LaserCuttingInput,
+} from '../../../../../../modules/bom-items/costing/sheet-metal/process/laser-cutting-engine';
 import type { UnsupportedOperationGap } from '../../../../../../modules/bom-items/dto/cost-breakdown.dto';
 import type { MHRRateInput } from '../../../../../../modules/bom-items/costing/shared/core/cost-engine';
 
@@ -31,39 +36,55 @@ describe('computeLaserCuttingCost — direct-labor cost (Track B Phase 1 bug fix
 
     const cuttingMin = input.cuttingSecFromCalculator! / 60;
     const dlrMin = rateWithLabor.labourRate! / 60;
-    const expectedSetupCost = (20 / 60) * rateWithLabor.rate / input.batchSize + dlrMin * 20 / input.batchSize;
-    const expectedRunCost = (input.cuttingSecFromCalculator! / 3600) * rateWithLabor.rate + dlrMin * cuttingMin;
+    const expectedSetupCost =
+      ((20 / 60) * rateWithLabor.rate) / input.batchSize +
+      (dlrMin * 20) / input.batchSize;
+    const expectedRunCost =
+      (input.cuttingSecFromCalculator! / 3600) * rateWithLabor.rate + dlrMin * cuttingMin;
 
     expect(line.setupCost).toBeCloseTo(expectedSetupCost, 5);
     expect(line.runCost).toBeCloseTo(expectedRunCost, 5);
     expect(line.labourRate).toBe(rateWithLabor.labourRate);
-    const machineOnlyRunCost = Math.round(((input.cuttingSecFromCalculator! / 3600) * rateWithLabor.rate) * 100) / 100;
+    const machineOnlyRunCost =
+      Math.round((input.cuttingSecFromCalculator! / 3600) * rateWithLabor.rate * 100) /
+      100;
     expect(line.runCost).toBeGreaterThan(machineOnlyRunCost);
   });
 
   it('excludes labor cost (never a guessed number) when no labourRate resolved', () => {
     const rateNoLabor: MHRRateInput = {
-      rate: 60, source: 'mhr_database', machineClass: 'fiber_laser', machineName: 'Trumpf TruLaser 3030', commodityCode: null,
+      rate: 60,
+      source: 'mhr_database',
+      machineClass: 'fiber_laser',
+      machineName: 'Trumpf TruLaser 3030',
+      commodityCode: null,
     };
     const input = baseInput({ laserRate: rateNoLabor, setupMin: 20 });
     const result = computeLaserCuttingCost(input);
     const line = result.processLines[0];
 
     expect(line.labourRate).toBeNull();
-    expect(line.runCost).toBeCloseTo(((input.cuttingSecFromCalculator! / 3600) * rateNoLabor.rate), 5);
+    expect(line.runCost).toBeCloseTo(
+      (input.cuttingSecFromCalculator! / 3600) * rateNoLabor.rate,
+      5,
+    );
   });
 
   it('does not cost setup, and says so, when no real setup time resolved', () => {
     const input = baseInput({ laserRate: rateWithLabor, setupMin: undefined });
     const result = computeLaserCuttingCost(input);
-    expect(result.warnings.some((w) => w.startsWith('Laser Cutting: setup not costed'))).toBe(true);
+    expect(
+      result.warnings.some((w) => w.startsWith('Laser Cutting: setup not costed')),
+    ).toBe(true);
     expect(result.processLines[0]!.setupTimeMin).toBe(0);
     expect(result.processLines[0]!.setupTimeSource).toBe('none');
     expect(result.processLines[0].setupCost).toBe(0);
   });
 
   it('returns no process lines when there is nothing to cut', () => {
-    const result = computeLaserCuttingCost(baseInput({ cutLengthMm: 0, pierceCount: 0, cuttingSecFromCalculator: undefined }));
+    const result = computeLaserCuttingCost(
+      baseInput({ cutLengthMm: 0, pierceCount: 0, cuttingSecFromCalculator: undefined }),
+    );
     expect(result.processLines).toHaveLength(0);
   });
 });
@@ -83,23 +104,27 @@ describe('Co2LaserCuttingEngine — reports the real CO2 data gap, never a phant
     process: 'Laser Cutting',
     machineClass: 'co2_laser',
     reason:
-      'no CO2 cutting-speed/pierce-time data exists for any material or thickness -- '
-      + 'sm_lookup_laser_cut is fiber-only by design (migration 457, which found no '
-      + 'published CO2 table meeting the sourcing bar). CO2 cycle time stays '
-      + 'unavailable until real CO2 cutting conditions are sourced; fiber data is '
-      + 'never substituted for it.',
+      'no CO2 cutting-speed/pierce-time data exists for any material or thickness -- ' +
+      'sm_lookup_laser_cut is fiber-only by design (migration 457, which found no ' +
+      'published CO2 table meeting the sourcing bar). CO2 cycle time stays ' +
+      'unavailable until real CO2 cutting conditions are sourced; fiber data is ' +
+      'never substituted for it.',
     requiredCapability: 'sm_lookup_laser_cut rows with laser_technology = co2',
   };
 
   it('names the CO2 data gap and does not blame resolvePhysicsQuantity', () => {
-    const result = computeLaserCuttingCost(baseInput({
-      laserRate: co2Rate,
-      setupMin: 20,
-      cuttingSecFromCalculator: undefined,
-      physicsGap: co2Gap,
-    }));
+    const result = computeLaserCuttingCost(
+      baseInput({
+        laserRate: co2Rate,
+        setupMin: 20,
+        cuttingSecFromCalculator: undefined,
+        physicsGap: co2Gap,
+      }),
+    );
 
-    const gapWarning = result.warnings.find((w) => w.startsWith('Laser cutting cycle time unavailable'));
+    const gapWarning = result.warnings.find((w) =>
+      w.startsWith('Laser cutting cycle time unavailable'),
+    );
     expect(gapWarning).toBeDefined();
     expect(gapWarning).toContain('sm_lookup_laser_cut is fiber-only by design');
     expect(gapWarning).toContain('migration 457');
@@ -108,12 +133,14 @@ describe('Co2LaserCuttingEngine — reports the real CO2 data gap, never a phant
   });
 
   it('costs no cutting time rather than substituting fiber cycle time', () => {
-    const result = computeLaserCuttingCost(baseInput({
-      laserRate: co2Rate,
-      setupMin: 20,
-      cuttingSecFromCalculator: undefined,
-      physicsGap: co2Gap,
-    }));
+    const result = computeLaserCuttingCost(
+      baseInput({
+        laserRate: co2Rate,
+        setupMin: 20,
+        cuttingSecFromCalculator: undefined,
+        physicsGap: co2Gap,
+      }),
+    );
     expect(result.cuttingMin).toBe(0);
     expect(result.processLines[0]!.cycleTimeMin).toBe(0);
   });
@@ -134,7 +161,9 @@ describe('Co2LaserCuttingEngine — reports the real CO2 data gap, never a phant
       opSetupMin: 20,
     } as unknown as Parameters<Co2LaserCuttingEngine['computeCost']>[0]);
 
-    const gapWarning = result.warnings.find((w) => w.startsWith('Laser cutting cycle time unavailable'));
+    const gapWarning = result.warnings.find((w) =>
+      w.startsWith('Laser cutting cycle time unavailable'),
+    );
     expect(gapWarning).toContain('fiber-only by design');
     expect(gapWarning).not.toContain('unexpected');
   });
@@ -142,17 +171,26 @@ describe('Co2LaserCuttingEngine — reports the real CO2 data gap, never a phant
 
 describe('computeLaserCuttingCost — profile and through-holes in one operation', () => {
   it('emits a single Laser Cutting line covering profile plus pierces', () => {
-    const result = computeLaserCuttingCost(baseInput({
-      laserRate: rateWithLabor, setupMin: 20, cutLengthMm: 1000, pierceCount: 14,
-    }));
+    const result = computeLaserCuttingCost(
+      baseInput({
+        laserRate: rateWithLabor,
+        setupMin: 20,
+        cutLengthMm: 1000,
+        pierceCount: 14,
+      }),
+    );
     expect(result.processLines).toHaveLength(1);
     expect(result.processLines[0].process).toBe('Laser Cutting');
   });
 
   it('still emits one line when the part has no holes at all', () => {
-    const result = computeLaserCuttingCost(baseInput({
-      laserRate: rateWithLabor, setupMin: 20, pierceCount: 0,
-    }));
+    const result = computeLaserCuttingCost(
+      baseInput({
+        laserRate: rateWithLabor,
+        setupMin: 20,
+        pierceCount: 0,
+      }),
+    );
     expect(result.processLines).toHaveLength(1);
   });
 });
@@ -166,13 +204,23 @@ describe('ThreeDLaserCuttingEngine — real, separate machine class', () => {
 
   it('ThreeDLaserCuttingEngine prices a real "3D Laser Cutting Machine" the same real formula', () => {
     const laser3dRate: MHRRateInput = {
-      rate: 55.0, source: 'mhr_database', machineClass: 'laser_3d',
-      machineName: '3D Laser - 3300 Watts', commodityCode: null, labourRate: 9,
+      rate: 55.0,
+      source: 'mhr_database',
+      machineClass: 'laser_3d',
+      machineName: '3D Laser - 3300 Watts',
+      commodityCode: null,
+      labourRate: 9,
     };
     const engine = new ThreeDLaserCuttingEngine();
     const result = engine.computeCost({
-      cutLengthMm: 500, pierceCount: 2, batchSize: 10, grade: 'SS304', sheetThicknessMm: 2,
-      rate: laser3dRate, cuttingSecFromCalculator: 60, opSetupMin: 20,
+      cutLengthMm: 500,
+      pierceCount: 2,
+      batchSize: 10,
+      grade: 'SS304',
+      sheetThicknessMm: 2,
+      rate: laser3dRate,
+      cuttingSecFromCalculator: 60,
+      opSetupMin: 20,
     } as unknown as Parameters<ThreeDLaserCuttingEngine['computeCost']>[0]);
 
     expect(result.processLines).toHaveLength(1);

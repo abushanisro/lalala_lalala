@@ -13,7 +13,9 @@ function getWorker(): Worker | null {
   if (worker !== undefined) return worker;
   try {
     const w = new Worker(new URL('./stl-parse.worker.ts', import.meta.url));
-    w.onmessage = (e: MessageEvent<{ id: number; positions?: Float32Array; error?: string }>) => {
+    w.onmessage = (
+      e: MessageEvent<{ id: number; positions?: Float32Array; error?: string }>,
+    ) => {
       const p = pending.get(e.data.id);
       if (!p) return;
       pending.delete(e.data.id);

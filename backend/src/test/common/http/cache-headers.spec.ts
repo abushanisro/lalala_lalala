@@ -1,4 +1,13 @@
-import { Controller, Delete, Get, HttpCode, HttpStatus, type INestApplication, Post, Res } from '@nestjs/common';
+import {
+  Controller,
+  Delete,
+  Get,
+  HttpCode,
+  HttpStatus,
+  type INestApplication,
+  Post,
+  Res,
+} from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import type { Response } from 'express';
 import request from 'supertest';
@@ -33,13 +42,19 @@ class RatesController {
 describe('cache headers', () => {
   let app: INestApplication;
   beforeAll(async () => {
-    const moduleRef = await Test.createTestingModule({ controllers: [RatesController] }).compile();
+    const moduleRef = await Test.createTestingModule({
+      controllers: [RatesController],
+    }).compile();
     app = moduleRef.createNestApplication();
     app.useGlobalInterceptors(new TransformInterceptor());
     await app.init();
   });
-  afterAll(async () => { await app.close(); });
-  beforeEach(() => { version = 1; });
+  afterAll(async () => {
+    await app.close();
+  });
+  beforeEach(() => {
+    version = 1;
+  });
 
   it('a read is private and must be revalidated, and carries an ETag', async () => {
     const res = await request(app.getHttpServer()).get('/api/rates');
@@ -50,7 +65,9 @@ describe('cache headers', () => {
   it('answers 304 with no body when the data is unchanged, although the timestamp in the envelope is new', async () => {
     const first = await request(app.getHttpServer()).get('/api/rates');
     await new Promise((r) => setTimeout(r, 5));
-    const second = await request(app.getHttpServer()).get('/api/rates').set('If-None-Match', first.headers.etag);
+    const second = await request(app.getHttpServer())
+      .get('/api/rates')
+      .set('If-None-Match', first.headers.etag);
     expect(second.status).toBe(304);
     expect(second.text).toBe('');
   });
@@ -58,7 +75,9 @@ describe('cache headers', () => {
   it('answers 200 with the new data once the data has changed', async () => {
     const first = await request(app.getHttpServer()).get('/api/rates');
     version = 2;
-    const second = await request(app.getHttpServer()).get('/api/rates').set('If-None-Match', first.headers.etag);
+    const second = await request(app.getHttpServer())
+      .get('/api/rates')
+      .set('If-None-Match', first.headers.etag);
     expect(second.status).toBe(200);
     expect(second.body.data).toEqual([{ code: 'EUR', rate: 2 }]);
     expect(second.headers.etag).not.toBe(first.headers.etag);
@@ -71,7 +90,7 @@ describe('cache headers', () => {
     expect(removed.headers['cache-control']).toBe('no-store');
   });
 
-  it('leaves a handler\'s own Cache-Control alone (the stream)', async () => {
+  it("leaves a handler's own Cache-Control alone (the stream)", async () => {
     const res = await request(app.getHttpServer()).get('/api/rates/stream');
     expect(res.headers['cache-control']).toBe('no-cache, no-transform');
   });

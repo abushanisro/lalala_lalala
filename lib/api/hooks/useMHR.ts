@@ -47,7 +47,10 @@ export function useMHRPickerRows(location?: string, options?: { enabled?: boolea
   });
 }
 
-export function useMHRRecord(id: string, options?: { enabled?: boolean; retry?: boolean }) {
+export function useMHRRecord(
+  id: string,
+  options?: { enabled?: boolean; retry?: boolean },
+) {
   return useQuery({
     queryKey: mhrKeys.detail(id),
     queryFn: () => mhrApi.getById(id),
@@ -68,7 +71,10 @@ export function useMHRRecord(id: string, options?: { enabled?: boolean; retry?: 
   });
 }
 
-export function useMHRReferenceDetail(id: string | undefined | null, options?: { enabled?: boolean }) {
+export function useMHRReferenceDetail(
+  id: string | undefined | null,
+  options?: { enabled?: boolean },
+) {
   return useQuery<MHRReferenceDetail>({
     queryKey: [...mhrKeys.all, 'reference-detail', id ?? '__none__'],
     queryFn: () => mhrApi.getReferenceDetail(id as string),
@@ -154,7 +160,6 @@ export function useMHRWageGrades() {
   });
 }
 
-
 export function useMHRRegions(location: string) {
   return useQuery({
     queryKey: [...mhrKeys.all, 'regions', location],
@@ -236,18 +241,26 @@ export function useUpdateMHR() {
       await queryClient.cancelQueries({ queryKey: mhrKeys.lists() });
       await queryClient.cancelQueries({ queryKey: mhrKeys.detail(id) });
 
-      const previousLists = queryClient.getQueriesData<MHRListResponse>({ queryKey: mhrKeys.lists() });
+      const previousLists = queryClient.getQueriesData<MHRListResponse>({
+        queryKey: mhrKeys.lists(),
+      });
       const previousDetail = queryClient.getQueryData<MHRRecord>(mhrKeys.detail(id));
 
-      queryClient.setQueriesData<MHRListResponse | undefined>({ queryKey: mhrKeys.lists() }, (old) => {
-        if (!old) return old;
-        return {
-          ...old,
-          records: old.records.map((r) => (r.id === id ? { ...r, ...data } : r)),
-        };
-      });
+      queryClient.setQueriesData<MHRListResponse | undefined>(
+        { queryKey: mhrKeys.lists() },
+        (old) => {
+          if (!old) return old;
+          return {
+            ...old,
+            records: old.records.map((r) => (r.id === id ? { ...r, ...data } : r)),
+          };
+        },
+      );
       if (previousDetail) {
-        queryClient.setQueryData<MHRRecord>(mhrKeys.detail(id), { ...previousDetail, ...data });
+        queryClient.setQueryData<MHRRecord>(mhrKeys.detail(id), {
+          ...previousDetail,
+          ...data,
+        });
       }
 
       return { previousLists, previousDetail };
@@ -268,7 +281,9 @@ export function useUpdateMHR() {
       } else if (error.status === 404) {
         toast.error('This MHR record no longer exists. It may have been deleted.');
       } else if (error.status === 409) {
-        toast.error('Another user is editing this MHR record. Please refresh and try again.');
+        toast.error(
+          'Another user is editing this MHR record. Please refresh and try again.',
+        );
       } else if (error.status === 403) {
         toast.error('You do not have permission to edit this MHR record.');
       } else if (error.status === 422) {
@@ -300,7 +315,9 @@ export function useDeleteMHR() {
       if (error.status === 404) {
         toast.error('This MHR record has already been deleted.');
       } else if (error.status === 409) {
-        toast.error('Cannot delete MHR record because it is being used in process calculations.');
+        toast.error(
+          'Cannot delete MHR record because it is being used in process calculations.',
+        );
       } else if (error.status === 403) {
         toast.error('You do not have permission to delete this MHR record.');
       } else {
@@ -309,7 +326,6 @@ export function useDeleteMHR() {
     },
   });
 }
-
 
 export function useImportMHRFromExcel() {
   const queryClient = useQueryClient();
@@ -322,9 +338,13 @@ export function useImportMHRFromExcel() {
       } else if (result.errors?.length) {
         toast.error(`Import failed: ${result.errors[0]}`);
       } else if (result.skipped > 0) {
-        toast.info(`MHR: all ${result.skipped} records already exist — nothing new imported`);
+        toast.info(
+          `MHR: all ${result.skipped} records already exist — nothing new imported`,
+        );
       } else {
-        toast.warning('MHR: 0 records imported — file may be empty or format not recognised');
+        toast.warning(
+          'MHR: 0 records imported — file may be empty or format not recognised',
+        );
       }
     },
     onError: () => {

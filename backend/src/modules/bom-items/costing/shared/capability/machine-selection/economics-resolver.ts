@@ -1,4 +1,11 @@
-type EconomicsSource = 'shop_override' | 'imported' | 'benchmark' | 'generic_fallback' | 'no_rate' | 'lhr_shop_avg' | 'lhr_benchmark';
+type EconomicsSource =
+  | 'shop_override'
+  | 'imported'
+  | 'benchmark'
+  | 'generic_fallback'
+  | 'no_rate'
+  | 'lhr_shop_avg'
+  | 'lhr_benchmark';
 type EconomicsConfidence = 'high' | 'medium' | 'low';
 
 interface ResolvedRate {
@@ -32,8 +39,15 @@ function num(v: number | string | null | undefined): number | null {
   return Number.isFinite(n) ? n : null;
 }
 
-function isRealSource(s: string | null | undefined): s is 'shop_override' | 'imported' | 'lhr_shop_avg' | 'lhr_benchmark' {
-  return s === 'shop_override' || s === 'imported' || s === 'lhr_shop_avg' || s === 'lhr_benchmark';
+function isRealSource(
+  s: string | null | undefined,
+): s is 'shop_override' | 'imported' | 'lhr_shop_avg' | 'lhr_benchmark' {
+  return (
+    s === 'shop_override' ||
+    s === 'imported' ||
+    s === 'lhr_shop_avg' ||
+    s === 'lhr_benchmark'
+  );
 }
 
 function resolveOneRate(
@@ -65,17 +79,20 @@ function resolveOneRate(
 export function resolveMachineEconomics(row: MachineEconomicsRow): MachineEconomics {
   return {
     directOverheadRate: resolveOneRate(
-      num(row.direct_overhead_rate), row.direct_overhead_source,
+      num(row.direct_overhead_rate),
+      row.direct_overhead_source,
       num(row.benchmark_direct_overhead_rate_usd_hr),
       'Direct overhead rate',
     ),
     indirectOverheadRate: resolveOneRate(
-      num(row.indirect_overhead_rate), row.indirect_overhead_source,
+      num(row.indirect_overhead_rate),
+      row.indirect_overhead_source,
       num(row.benchmark_indirect_overhead_rate_usd_hr),
       'Indirect overhead rate',
     ),
     laborRateUsdHr: resolveOneRate(
-      num(row.usd_lhr_total), row.labor_rate_source,
+      num(row.usd_lhr_total),
+      row.labor_rate_source,
       num(row.benchmark_labor_rate_usd_hr),
       'Labor rate',
     ),

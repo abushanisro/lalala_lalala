@@ -1,10 +1,18 @@
 const { writeFileSync } = require('fs');
 const { join } = require('path');
 const { readCsv } = require('../migrations/scripts/lib/memory-machine-seed.js');
-const { HEAT_CLASS, SURFACE_CLASS, HEAT_PRICED_THROUGH_ANOTHER, USA_NAME } = require('./generate-heat-surface-india-machines-migration.js');
+const {
+  HEAT_CLASS,
+  SURFACE_CLASS,
+  HEAT_PRICED_THROUGH_ANOTHER,
+  USA_NAME,
+} = require('./generate-heat-surface-india-machines-migration.js');
 
 const MEMORY = join(__dirname, '../../memory');
-const OUT = join(__dirname, '../migrations/1193_heat_and_surface_treatment_india_cost_values.sql');
+const OUT = join(
+  __dirname,
+  '../migrations/1193_heat_and_surface_treatment_india_cost_values.sql',
+);
 
 const SPEC_OF = {
   minBatchCost: 'min_batch_cost_usd',
@@ -22,32 +30,57 @@ const SPEC_OF = {
 };
 const TOTAL_OVERHEAD_IN_SPECS = ['Manual Paint', 'Mask-Spray'];
 
-const num = (v) => { const n = Number(v); return v !== '' && v != null && Number.isFinite(n) ? Math.round(n * 10000) / 10000 : null; };
+const num = (v) => {
+  const n = Number(v);
+  return v !== '' && v != null && Number.isFinite(n)
+    ? Math.round(n * 10000) / 10000
+    : null;
+};
 const q = (s) => `$str$${s}$str$`;
 const india = readCsv(join(MEMORY, 'Countries data/India_XML_Data_.csv')).rows;
 
 function family(commodity, classOf, skip = []) {
-  const rows = india.filter((r) => r['Commodity'] === commodity && !skip.includes(r['Machine Type'])).flatMap((r) => {
-    const cls = classOf[r['Machine Type']];
-    if (!cls) throw new Error(`no machine class for ${commodity} process ${r['Machine Type']}`);
-    const patch = {};
-    for (const [column, key] of Object.entries(SPEC_OF)) {
-      const value = num(r[column]);
-      if (value != null) patch[key] = value;
-    }
-    if (TOTAL_OVERHEAD_IN_SPECS.includes(r['Machine Type'])) {
-      const total = num(r['workCenterOverheadRate']);
-      if (total != null) patch.total_overhead_rate_usd_per_hr = Math.round(total * 100) / 100;
-    }
-    return Object.keys(patch).length > 0 ? [{ cls, name: USA_NAME[r['name']] ?? r['name'], patch, process: r['Machine Type'] }] : [];
-  }).sort((a, b) => (a.cls + a.name).localeCompare(b.cls + b.name));
+  const rows = india
+    .filter((r) => r['Commodity'] === commodity && !skip.includes(r['Machine Type']))
+    .flatMap((r) => {
+      const cls = classOf[r['Machine Type']];
+      if (!cls)
+        throw new Error(`no machine class for ${commodity} process ${r['Machine Type']}`);
+      const patch = {};
+      for (const [column, key] of Object.entries(SPEC_OF)) {
+        const value = num(r[column]);
+        if (value != null) patch[key] = value;
+      }
+      if (TOTAL_OVERHEAD_IN_SPECS.includes(r['Machine Type'])) {
+        const total = num(r['workCenterOverheadRate']);
+        if (total != null)
+          patch.total_overhead_rate_usd_per_hr = Math.round(total * 100) / 100;
+      }
+      return Object.keys(patch).length > 0
+        ? [
+            {
+              cls,
+              name: USA_NAME[r['name']] ?? r['name'],
+              patch,
+              process: r['Machine Type'],
+            },
+          ]
+        : [];
+    })
+    .sort((a, b) => (a.cls + a.name).localeCompare(b.cls + b.name));
   return { commodity, rows };
 }
 
-const families = [family('Heat Treatment', HEAT_CLASS, HEAT_PRICED_THROUGH_ANOTHER), family('Surface Treatment', SURFACE_CLASS)];
-const all = families.flatMap((f) => f.rows.map((r) => ({ ...r, commodity: f.commodity })));
+const families = [
+  family('Heat Treatment', HEAT_CLASS, HEAT_PRICED_THROUGH_ANOTHER),
+  family('Surface Treatment', SURFACE_CLASS),
+];
+const all = families.flatMap((f) =>
+  f.rows.map((r) => ({ ...r, commodity: f.commodity })),
+);
 const perKey = {};
-for (const r of all) for (const key of Object.keys(r.patch)) perKey[key] = (perKey[key] ?? 0) + 1;
+for (const r of all)
+  for (const key of Object.keys(r.patch)) perKey[key] = (perKey[key] ?? 0) + 1;
 
 const sql = `-- ============================================================================
 -- Migration 1193: India heat treatment and surface treatment machines carry India's own cost values
@@ -64,7 +97,10 @@ const sql = `-- ================================================================
 -- the one the row already holds under that key and is never added to a row that has no such key: the export also states a price per kg
 -- for the ageing ovens and a paint price for the powder booths, whose USA rows have neither, and adding one would move the machine to
 -- another way of pricing (the engines choose it by the keys a machine has). The export's values, by key:
-${Object.entries(perKey).sort().map(([k, n]) => `--   ${k.padEnd(44)}${n} machine(s)`).join('\n')}
+${Object.entries(perKey)
+  .sort()
+  .map(([k, n]) => `--   ${k.padEnd(44)}${n} machine(s)`)
+  .join('\n')}
 -- ${all.length} machines in all (${families.map((f) => `${f.commodity} ${f.rows.length}`).join(', ')}). Sizes, timings and capability flags stay as cloned.
 --
 -- Idempotent: a row already holding the values is not written. A machine with no India row (migration 1191 not applied) is skipped.
@@ -88,4 +124,8 @@ WHERE m.location = 'India'
 NOTIFY pgrst, 'reload schema';
 `;
 writeFileSync(OUT, sql);
-console.log(`wrote ${OUT} (${all.length} machines; ${Object.entries(perKey).map(([k, n]) => `${k} ${n}`).join(', ')})`);
+console.log(
+  `wrote ${OUT} (${all.length} machines; ${Object.entries(perKey)
+    .map(([k, n]) => `${k} ${n}`)
+    .join(', ')})`,
+);

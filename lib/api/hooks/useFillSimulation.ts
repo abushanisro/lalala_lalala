@@ -1,15 +1,15 @@
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery } from '@tanstack/react-query';
 
-import { fillSimulationApi, type FillSimulationRequest } from "@/lib/api/fill-simulation";
+import { fillSimulationApi, type FillSimulationRequest } from '@/lib/api/fill-simulation';
 
 function required(id: string | undefined): string {
-  if (!id) throw new Error("This needs a BOM item id");
+  if (!id) throw new Error('This needs a BOM item id');
   return id;
 }
 
 export function useFillMesh(bomItemId: string | undefined, enabled: boolean) {
   return useQuery({
-    queryKey: ["bom-items", bomItemId, "fill-mesh"],
+    queryKey: ['bom-items', bomItemId, 'fill-mesh'],
     queryFn: () => fillSimulationApi.run(required(bomItemId), {}),
     enabled: enabled && !!bomItemId,
     staleTime: Infinity,
@@ -20,7 +20,7 @@ export function useFillMesh(bomItemId: string | undefined, enabled: boolean) {
 
 export function useFillSimulationInputs(bomItemId: string | undefined, enabled: boolean) {
   return useQuery({
-    queryKey: ["bom-items", bomItemId, "fill-simulation-inputs"],
+    queryKey: ['bom-items', bomItemId, 'fill-simulation-inputs'],
     queryFn: () => fillSimulationApi.inputs(required(bomItemId)),
     enabled: enabled && !!bomItemId,
     staleTime: 5 * 60_000,
@@ -30,6 +30,7 @@ export function useFillSimulationInputs(bomItemId: string | undefined, enabled: 
 
 export function useRunFillSimulation(bomItemId: string | undefined) {
   return useMutation({
-    mutationFn: (body: FillSimulationRequest) => fillSimulationApi.run(required(bomItemId), body),
+    mutationFn: (body: FillSimulationRequest) =>
+      fillSimulationApi.run(required(bomItemId), body),
   });
 }

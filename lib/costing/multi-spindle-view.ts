@@ -4,13 +4,17 @@ export type MultiSpindleSummary = NonNullable<CostSummaryDto['multiSpindle']>;
 
 export const MULTI_SPINDLE_PROCESS_GROUP = 'Multi-Spindle Machining';
 
-export function isMultiSpindleItem(item: Pick<BOMItem, 'scenarioOverrides'> | null | undefined): boolean {
+export function isMultiSpindleItem(
+  item: Pick<BOMItem, 'scenarioOverrides'> | null | undefined,
+): boolean {
   return item?.scenarioOverrides?.processGroup === MULTI_SPINDLE_PROCESS_GROUP;
 }
 
 export const MULTI_SPINDLE_SCENARIO_KEYS = { route: 'multiSpindleRoute' } as const;
 
-export function multiSpindleRouteOf(overrides: Record<string, unknown> | null | undefined): string | null {
+export function multiSpindleRouteOf(
+  overrides: Record<string, unknown> | null | undefined,
+): string | null {
   const v = overrides?.[MULTI_SPINDLE_SCENARIO_KEYS.route];
   return typeof v === 'string' && v ? v : null;
 }

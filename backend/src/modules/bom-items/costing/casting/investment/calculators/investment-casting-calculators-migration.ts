@@ -6,9 +6,11 @@ export const INVESTMENT_CASTING_CALCULATORS_MIGRATION = 1046;
 export function buildInvestmentCastingCalculatorsMigrationSql(): string {
   return buildDomainCalculatorsMigrationSql(loadInvestmentCastingCalculatorSpec(), {
     number: INVESTMENT_CASTING_CALCULATORS_MIGRATION,
-    title: 'Investment casting calculators -- every step time and sizing rule of the lost wax route as a real database calculator.',
+    title:
+      'Investment casting calculators -- every step time and sizing rule of the lost wax route as a real database calculator.',
     generator: 'scripts/generate-investment-casting-calculators-migration.ts',
-    specPath: 'src/modules/bom-items/costing/casting/investment/calculators/investment-casting-calculators.json',
+    specPath:
+      'src/modules/bom-items/costing/casting/investment/calculators/investment-casting-calculators.json',
     rootCause: [
       'The investment casting process catalog (migration 871) was seeded with calculator_id NULL ("no cost engine built"), and no',
       'calculator held an investment casting formula, so a part whose Process is Casting Investment had one uncosted line.',

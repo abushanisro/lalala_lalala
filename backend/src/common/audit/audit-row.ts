@@ -34,24 +34,37 @@ export interface AuditRowArgs {
 }
 
 const MAX_TEXT = 120;
-const SECRET_SHAPED = /eyJ[\w-]{10,}\.[\w-]{10,}|sb_(secret|publishable)_|\bbearer\s+\S{10,}|sk-ant-|AIza[\w-]{20,}/i;
+const SECRET_SHAPED =
+  /eyJ[\w-]{10,}\.[\w-]{10,}|sb_(secret|publishable)_|\bbearer\s+\S{10,}|sk-ant-|AIza[\w-]{20,}/i;
 
-export function sanitizeMeta(action: AuditAction, meta: Record<string, unknown> | undefined): AuditRowArgs['p_meta'] {
+export function sanitizeMeta(
+  action: AuditAction,
+  meta: Record<string, unknown> | undefined,
+): AuditRowArgs['p_meta'] {
   const allowed: readonly string[] = AUDIT_ACTIONS[action];
   const clean: AuditRowArgs['p_meta'] = {};
   for (const [key, value] of Object.entries(meta ?? {})) {
     if (!allowed.includes(key)) continue;
     if (typeof value === 'boolean') clean[key] = value;
     else if (typeof value === 'number' && Number.isFinite(value)) clean[key] = value;
-    else if (typeof value === 'string' && !SECRET_SHAPED.test(value)) clean[key] = value.slice(0, MAX_TEXT);
+    else if (typeof value === 'string' && !SECRET_SHAPED.test(value))
+      clean[key] = value.slice(0, MAX_TEXT);
   }
   return clean;
 }
 
-export function buildAuditRow(event: AuditEventInput, context: AuditContext | undefined): AuditRowArgs {
-  if (!(event.action in AUDIT_ACTIONS)) throw new Error(`unknown audit action: ${String(event.action)}`);
+export function buildAuditRow(
+  event: AuditEventInput,
+  context: AuditContext | undefined,
+): AuditRowArgs {
+  if (!(event.action in AUDIT_ACTIONS))
+    throw new Error(`unknown audit action: ${String(event.action)}`);
   const kind: AuditActorKind = event.actor?.kind ?? (context?.userId ? 'user' : 'system');
-  const actorId = event.actor ? event.actor.userId : kind === 'user' ? context?.userId : undefined;
+  const actorId = event.actor
+    ? event.actor.userId
+    : kind === 'user'
+      ? context?.userId
+      : undefined;
   return {
     p_org: event.organizationId ?? context?.organizationId ?? null,
     p_actor: actorId ?? null,

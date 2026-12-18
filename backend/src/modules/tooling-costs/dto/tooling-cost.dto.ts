@@ -19,11 +19,17 @@ export class CreateToolingCostDto {
   @IsString()
   toolingType: string;
 
-  @ApiProperty({ description: 'Description of the tooling item', example: 'End Mill - 10mm Carbide' })
+  @ApiProperty({
+    description: 'Description of the tooling item',
+    example: 'End Mill - 10mm Carbide',
+  })
   @IsString()
   description: string;
 
-  @ApiPropertyOptional({ description: 'Technical specifications', example: '4-flute, TiAlN coated, for steel' })
+  @ApiPropertyOptional({
+    description: 'Technical specifications',
+    example: '4-flute, TiAlN coated, for steel',
+  })
   @IsOptional()
   @IsString()
   specifications?: string;
@@ -40,13 +46,19 @@ export class CreateToolingCostDto {
   @Max(1000000)
   quantity: number;
 
-  @ApiProperty({ description: 'Number of parts to amortize tooling cost over', example: 10000 })
+  @ApiProperty({
+    description: 'Number of parts to amortize tooling cost over',
+    example: 10000,
+  })
   @IsNumber()
   @Min(1)
   @Max(100000000)
   amortizationParts: number;
 
-  @ApiProperty({ description: 'Percentage of tooling capacity used (0-100)', example: 100 })
+  @ApiProperty({
+    description: 'Percentage of tooling capacity used (0-100)',
+    example: 100,
+  })
   @IsNumber()
   @Min(0)
   @Max(100)
@@ -56,7 +68,10 @@ export class CreateToolingCostDto {
   @IsBoolean()
   isCustom: boolean;
 
-  @ApiPropertyOptional({ description: 'Supplier information', example: 'Sandvik Coromant' })
+  @ApiPropertyOptional({
+    description: 'Supplier information',
+    example: 'Sandvik Coromant',
+  })
   @IsOptional()
   @IsString()
   supplier?: string;
@@ -73,26 +88,41 @@ export class CreateToolingCostDto {
   @IsString()
   notes?: string;
 
-  @ApiPropertyOptional({ description: 'The tooling catalog domain the item belongs to (GET /tooling-catalogs), e.g. injection_molding', maxLength: 100 })
+  @ApiPropertyOptional({
+    description:
+      'The tooling catalog domain the item belongs to (GET /tooling-catalogs), e.g. injection_molding',
+    maxLength: 100,
+  })
   @IsOptional()
   @IsString()
   @MaxLength(100)
   manufacturingProcess?: string | null;
 
-  @ApiPropertyOptional({ description: 'A Machining operation, when the item is for one', maxLength: 200 })
+  @ApiPropertyOptional({
+    description: 'A Machining operation, when the item is for one',
+    maxLength: 200,
+  })
   @IsOptional()
   @IsString()
   @MaxLength(200)
   subProcess?: string | null;
 
-  @ApiPropertyOptional({ description: 'The catalog item the price came from (dataset:table:row); must be an item of the process catalog. Null for a custom item.', example: '2026-Plastic:cmStandardToolingComponents:0' })
+  @ApiPropertyOptional({
+    description:
+      'The catalog item the price came from (dataset:table:row); must be an item of the process catalog. Null for a custom item.',
+    example: '2026-Plastic:cmStandardToolingComponents:0',
+  })
   @IsOptional()
   @IsString()
   @Matches(/^[^:]+:[^:]+:[0-9]+$/)
   @MaxLength(300)
   catalogSource?: string | null;
 
-  @ApiPropertyOptional({ description: 'Is the record active', example: true, default: true })
+  @ApiPropertyOptional({
+    description: 'Is the record active',
+    example: true,
+    default: true,
+  })
   @IsOptional()
   @IsBoolean()
   isActive?: boolean;
@@ -169,19 +199,30 @@ export class UpdateToolingCostDto {
   @IsString()
   notes?: string;
 
-  @ApiPropertyOptional({ description: 'The tooling catalog domain the item belongs to (GET /tooling-catalogs), e.g. injection_molding', maxLength: 100 })
+  @ApiPropertyOptional({
+    description:
+      'The tooling catalog domain the item belongs to (GET /tooling-catalogs), e.g. injection_molding',
+    maxLength: 100,
+  })
   @IsOptional()
   @IsString()
   @MaxLength(100)
   manufacturingProcess?: string | null;
 
-  @ApiPropertyOptional({ description: 'A Machining operation, when the item is for one', maxLength: 200 })
+  @ApiPropertyOptional({
+    description: 'A Machining operation, when the item is for one',
+    maxLength: 200,
+  })
   @IsOptional()
   @IsString()
   @MaxLength(200)
   subProcess?: string | null;
 
-  @ApiPropertyOptional({ description: 'The catalog item the price came from (dataset:table:row); must be an item of the process catalog. Null for a custom item.', example: '2026-Plastic:cmStandardToolingComponents:0' })
+  @ApiPropertyOptional({
+    description:
+      'The catalog item the price came from (dataset:table:row); must be an item of the process catalog. Null for a custom item.',
+    example: '2026-Plastic:cmStandardToolingComponents:0',
+  })
   @IsOptional()
   @IsString()
   @Matches(/^[^:]+:[^:]+:[0-9]+$/)
@@ -288,23 +329,41 @@ export class ToolingCostResponseDto {
   @ApiProperty({ description: 'Notes or comments' })
   notes: string;
 
-  @ApiProperty({ description: 'The tooling catalog domain the item belongs to; null for rows saved before it was stored', nullable: true, type: String })
+  @ApiProperty({
+    description:
+      'The tooling catalog domain the item belongs to; null for rows saved before it was stored',
+    nullable: true,
+    type: String,
+  })
   manufacturingProcess: string | null;
 
-  @ApiProperty({ description: 'A Machining operation, when the item is for one', nullable: true, type: String })
+  @ApiProperty({
+    description: 'A Machining operation, when the item is for one',
+    nullable: true,
+    type: String,
+  })
   subProcess: string | null;
 
-  @ApiProperty({ description: 'The catalog item the price came from (dataset:table:row); null for a custom item', nullable: true, type: String })
+  @ApiProperty({
+    description:
+      'The catalog item the price came from (dataset:table:row); null for a custom item',
+    nullable: true,
+    type: String,
+  })
   catalogSource: string | null;
 
-  @ApiProperty({ description: "True for a tool an applied route's cost engine priced and wrote; its notes are the engine's own marker, not a reason a person gave" })
+  @ApiProperty({
+    description:
+      "True for a tool an applied route's cost engine priced and wrote; its notes are the engine's own marker, not a reason a person gave",
+  })
   fromAppliedRoute: boolean;
 
   @ApiProperty({ description: 'Is active' })
   isActive: boolean;
 
   @ApiProperty({
-    description: "What the record's money can be trusted as: 'local' or 'converted' when its currency is declared (a tool the cost engines priced), 'legacy_unverified' when it is not (a tool typed in with no currency). Only a declared record is added into the part's total.",
+    description:
+      "What the record's money can be trusted as: 'local' or 'converted' when its currency is declared (a tool the cost engines priced), 'legacy_unverified' when it is not (a tool typed in with no currency). Only a declared record is added into the part's total.",
     enum: ['legacy_unverified', 'converted', 'local'],
   })
   costCurrencyBasis: 'legacy_unverified' | 'converted' | 'local';
@@ -338,7 +397,10 @@ export class ToolingCostResponseDto {
       catalogSource: row.catalog_source ?? null,
       fromAppliedRoute: isRouteToolingNote(row.notes),
       isActive: row.is_active !== false,
-      costCurrencyBasis: row.cost_currency_basis === 'local' || row.cost_currency_basis === 'converted' ? row.cost_currency_basis : 'legacy_unverified',
+      costCurrencyBasis:
+        row.cost_currency_basis === 'local' || row.cost_currency_basis === 'converted'
+          ? row.cost_currency_basis
+          : 'legacy_unverified',
       createdAt: row.created_at,
       updatedAt: row.updated_at,
     };
@@ -346,7 +408,10 @@ export class ToolingCostResponseDto {
 }
 
 export class ToolingCostListResponseDto {
-  @ApiProperty({ description: 'List of tooling cost records', type: [ToolingCostResponseDto] })
+  @ApiProperty({
+    description: 'List of tooling cost records',
+    type: [ToolingCostResponseDto],
+  })
   records: ToolingCostResponseDto[];
 
   @ApiProperty({ description: 'Total count of records' })

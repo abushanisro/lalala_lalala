@@ -1,30 +1,73 @@
-export function getCurrencyForLocation(location: string): { currency: string; symbol: string } {
+export function getCurrencyForLocation(location: string): {
+  currency: string;
+  symbol: string;
+} {
   const loc = (location || '').toLowerCase();
-  if (loc.includes('india') || loc.includes('bangalore') || loc.includes('chennai')
-    || loc.includes('pune') || loc.includes('mumbai') || loc.includes('delhi')
-    || loc.includes('hyderabad') || loc.includes('ahmedabad') || loc.includes('kolkata')) {
+  if (
+    loc.includes('india') ||
+    loc.includes('bangalore') ||
+    loc.includes('chennai') ||
+    loc.includes('pune') ||
+    loc.includes('mumbai') ||
+    loc.includes('delhi') ||
+    loc.includes('hyderabad') ||
+    loc.includes('ahmedabad') ||
+    loc.includes('kolkata')
+  ) {
     return { currency: 'INR', symbol: '₹' };
   }
-  if (loc.includes('china') || loc.includes('shanghai') || loc.includes('beijing')
-    || loc.includes('shenzhen') || loc.includes('guangzhou') || loc.includes('chengdu')) {
+  if (
+    loc.includes('china') ||
+    loc.includes('shanghai') ||
+    loc.includes('beijing') ||
+    loc.includes('shenzhen') ||
+    loc.includes('guangzhou') ||
+    loc.includes('chengdu')
+  ) {
     return { currency: 'CNY', symbol: '¥' };
   }
-  if (loc.includes('germany') || loc.includes('france') || loc.includes('spain')
-    || loc.includes('italy') || loc.includes('netherlands') || loc.includes('europe')
-    || loc.includes('austria') || loc.includes('belgium') || loc.includes('portugal')
-    || loc.includes('finland') || loc.includes('denmark') || loc.includes('sweden')
-    || loc.includes('norway') || loc.includes('poland') || loc.includes('czech')
-    || loc.includes('romania') || loc.includes('hungary') || loc.includes('slovakia')
-    || loc.includes('w. europe') || loc.includes('e. europe') || loc.includes('eastern europe')
-    || loc.includes('western europe')) {
+  if (
+    loc.includes('germany') ||
+    loc.includes('france') ||
+    loc.includes('spain') ||
+    loc.includes('italy') ||
+    loc.includes('netherlands') ||
+    loc.includes('europe') ||
+    loc.includes('austria') ||
+    loc.includes('belgium') ||
+    loc.includes('portugal') ||
+    loc.includes('finland') ||
+    loc.includes('denmark') ||
+    loc.includes('sweden') ||
+    loc.includes('norway') ||
+    loc.includes('poland') ||
+    loc.includes('czech') ||
+    loc.includes('romania') ||
+    loc.includes('hungary') ||
+    loc.includes('slovakia') ||
+    loc.includes('w. europe') ||
+    loc.includes('e. europe') ||
+    loc.includes('eastern europe') ||
+    loc.includes('western europe')
+  ) {
     return { currency: 'EUR', symbol: '€' };
   }
-  if (loc.includes('usa') || loc.includes('united states') || loc.includes('us -')
-    || loc.includes('u.s.') || loc.includes('america')) {
+  if (
+    loc.includes('usa') ||
+    loc.includes('united states') ||
+    loc.includes('us -') ||
+    loc.includes('u.s.') ||
+    loc.includes('america')
+  ) {
     return { currency: 'USD', symbol: '$' };
   }
-  if (loc.includes('uk') || loc.includes('united kingdom') || loc.includes('britain')
-    || loc.includes('england') || loc.includes('scotland')) {
+  if (
+    loc.includes('uk') ||
+    loc.includes('united kingdom') ||
+    loc.includes('britain') ||
+    loc.includes('england') ||
+    loc.includes('scotland')
+  ) {
     return { currency: 'GBP', symbol: '£' };
   }
   if (loc.includes('japan')) return { currency: 'JPY', symbol: '¥' };
@@ -42,8 +85,10 @@ export function getCurrencyForLocation(location: string): { currency: string; sy
   if (loc.includes('malaysia')) return { currency: 'MYR', symbol: 'RM' };
   if (loc.includes('singapore')) return { currency: 'SGD', symbol: 'S$' };
   if (loc.includes('south africa')) return { currency: 'ZAR', symbol: 'R' };
-  if (loc.includes('saudi') || loc.includes('riyadh')) return { currency: 'SAR', symbol: 'SR' };
-  if (loc.includes('uae') || loc.includes('dubai') || loc.includes('abu dhabi')) return { currency: 'AED', symbol: 'AED' };
+  if (loc.includes('saudi') || loc.includes('riyadh'))
+    return { currency: 'SAR', symbol: 'SR' };
+  if (loc.includes('uae') || loc.includes('dubai') || loc.includes('abu dhabi'))
+    return { currency: 'AED', symbol: 'AED' };
   return { currency: 'USD', symbol: '$' };
 }
 
@@ -70,17 +115,61 @@ export const MHR_CALCULATION_CONSTANTS = {
 
   VALIDATION_RANGES: {
     SHIFTS_PER_DAY: { min: 1, max: 3, message: 'Shifts must be between 1 and 3' },
-    HOURS_PER_SHIFT: { min: 4, max: 12, message: 'Hours per shift must be between 4 and 12' },
-    WORKING_DAYS_PER_YEAR: { min: 200, max: 365, message: 'Working days must be between 200 and 365' },
-    CAPACITY_UTILIZATION_RATE: { min: 50, max: 100, message: 'Capacity utilization must be between 50% and 100%' },
-    PAYBACK_PERIOD_YEARS: { min: 3, max: 25, message: 'Payback period must be between 3 and 25 years' },
-    INTEREST_RATE: { min: 0, max: 30, message: 'Interest rate must be between 0% and 30%' },
-    INSURANCE_RATE: { min: 0, max: 5, message: 'Insurance rate must be between 0% and 5%' },
-    ACCESSORIES_COST_PERCENTAGE: { min: 0, max: 20, message: 'Accessories cost must be between 0% and 20%' },
-    INSTALLATION_COST_PERCENTAGE: { min: 0, max: 40, message: 'Installation cost must be between 0% and 40%' },
-    MAINTENANCE_COST_PERCENTAGE: { min: 1, max: 15, message: 'Maintenance cost must be between 1% and 15%' },
-    ADMIN_OVERHEAD_PERCENTAGE: { min: 0, max: 30, message: 'Admin overhead must be between 0% and 30%' },
-    PROFIT_MARGIN_PERCENTAGE: { min: 0, max: 50, message: 'Profit margin must be between 0% and 50%' },
+    HOURS_PER_SHIFT: {
+      min: 4,
+      max: 12,
+      message: 'Hours per shift must be between 4 and 12',
+    },
+    WORKING_DAYS_PER_YEAR: {
+      min: 200,
+      max: 365,
+      message: 'Working days must be between 200 and 365',
+    },
+    CAPACITY_UTILIZATION_RATE: {
+      min: 50,
+      max: 100,
+      message: 'Capacity utilization must be between 50% and 100%',
+    },
+    PAYBACK_PERIOD_YEARS: {
+      min: 3,
+      max: 25,
+      message: 'Payback period must be between 3 and 25 years',
+    },
+    INTEREST_RATE: {
+      min: 0,
+      max: 30,
+      message: 'Interest rate must be between 0% and 30%',
+    },
+    INSURANCE_RATE: {
+      min: 0,
+      max: 5,
+      message: 'Insurance rate must be between 0% and 5%',
+    },
+    ACCESSORIES_COST_PERCENTAGE: {
+      min: 0,
+      max: 20,
+      message: 'Accessories cost must be between 0% and 20%',
+    },
+    INSTALLATION_COST_PERCENTAGE: {
+      min: 0,
+      max: 40,
+      message: 'Installation cost must be between 0% and 40%',
+    },
+    MAINTENANCE_COST_PERCENTAGE: {
+      min: 1,
+      max: 15,
+      message: 'Maintenance cost must be between 1% and 15%',
+    },
+    ADMIN_OVERHEAD_PERCENTAGE: {
+      min: 0,
+      max: 30,
+      message: 'Admin overhead must be between 0% and 30%',
+    },
+    PROFIT_MARGIN_PERCENTAGE: {
+      min: 0,
+      max: 50,
+      message: 'Profit margin must be between 0% and 50%',
+    },
   },
 
   COST_CATEGORIES: {

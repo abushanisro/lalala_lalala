@@ -7,6 +7,9 @@ self.onmessage = (e: MessageEvent<{ id: number; buffer: ArrayBuffer }>) => {
     const positions = parseStl(buffer);
     (self as unknown as Worker).postMessage({ id, positions }, [positions.buffer]);
   } catch (err) {
-    (self as unknown as Worker).postMessage({ id, error: err instanceof Error ? err.message : String(err) });
+    (self as unknown as Worker).postMessage({
+      id,
+      error: err instanceof Error ? err.message : String(err),
+    });
   }
 };

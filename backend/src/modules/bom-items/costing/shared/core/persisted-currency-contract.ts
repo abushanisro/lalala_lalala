@@ -69,7 +69,8 @@ interface CostRecordCurrencyColumns {
   cost_fx_rate_from_local: number | null;
 }
 
-const isIsoCode = (v: unknown): v is string => typeof v === 'string' && /^[A-Z]{3}$/.test(v);
+const isIsoCode = (v: unknown): v is string =>
+  typeof v === 'string' && /^[A-Z]{3}$/.test(v);
 
 export function declareCostRecordCurrency(input: {
   declaredCurrency?: string | null;
@@ -111,4 +112,3 @@ export function declareCostRecordCurrency(input: {
     cost_fx_rate_from_local: null,
   };
 }
-

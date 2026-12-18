@@ -1,4 +1,13 @@
-import { IsString, IsOptional, IsArray, IsEnum, IsDateString, IsUUID, IsObject, ValidateNested } from 'class-validator';
+import {
+  IsString,
+  IsOptional,
+  IsArray,
+  IsEnum,
+  IsDateString,
+  IsUUID,
+  IsObject,
+  ValidateNested,
+} from 'class-validator';
 import { Type } from 'class-transformer';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 
@@ -197,7 +206,6 @@ export class UpdateQualityInspectionDto {
   @IsObject()
   metadata?: Record<string, any>;
 }
-
 
 export class QualityInspectionResponseDto {
   @ApiProperty()

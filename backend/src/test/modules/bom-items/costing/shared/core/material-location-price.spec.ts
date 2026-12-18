@@ -1,4 +1,7 @@
-import { RAW_MATERIAL_PRICE_CURRENCY, rawMaterialPricePerKg } from '../../../../../../modules/bom-items/costing/shared/core/material-location-price';
+import {
+  RAW_MATERIAL_PRICE_CURRENCY,
+  rawMaterialPricePerKg,
+} from '../../../../../../modules/bom-items/costing/shared/core/material-location-price';
 
 function rates(usdPer: Record<string, number>) {
   const per = new Map(Object.entries({ USD: 1, ...usdPer }));
@@ -7,14 +10,15 @@ function rates(usdPer: Record<string, number>) {
       if (from === to) return 1;
       const f = per.get(from);
       const t = per.get(to);
-      if (f == null || t == null) throw new Error(`No exchange rate on file for '${from}' → '${to}'`);
+      if (f == null || t == null)
+        throw new Error(`No exchange rate on file for '${from}' → '${to}'`);
       return f / t;
     },
   };
 }
 const FX = rates({ INR: 1 / 93.93, CNY: 1 / 6.6665, EUR: 1 / 0.90794 });
 
-describe('a raw_materials price is USD per kg, converted to the quote\'s currency', () => {
+describe("a raw_materials price is USD per kg, converted to the quote's currency", () => {
   it('the columns are USD', () => {
     expect(RAW_MATERIAL_PRICE_CURRENCY).toBe('USD');
   });
@@ -34,7 +38,8 @@ describe('a raw_materials price is USD per kg, converted to the quote\'s currenc
   });
 
   it('no price is null, never a zero dressed as a price', () => {
-    for (const v of [null, undefined, '', 0, '0', -1, 'n/a', Number.NaN]) expect(rawMaterialPricePerKg(v, 'INR', FX)).toBeNull();
+    for (const v of [null, undefined, '', 0, '0', -1, 'n/a', Number.NaN])
+      expect(rawMaterialPricePerKg(v, 'INR', FX)).toBeNull();
   });
 
   it('a currency with no rate on file is refused, never assumed (no fixed rupee rate)', () => {

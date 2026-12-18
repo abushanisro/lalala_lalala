@@ -1,5 +1,11 @@
 import { machineText, machineValue, type SandMachine } from './sand-machines';
-import { cavitiesSource, coresSeed, runStep, type SandRouteContext, type StepOutcome } from './sand-steps';
+import {
+  cavitiesSource,
+  coresSeed,
+  runStep,
+  type SandRouteContext,
+  type StepOutcome,
+} from './sand-steps';
 import type { SourceRef } from '../../../dto/cost-breakdown.dto';
 import { calculatedSeed, inputStep, resultStep } from '../casting-source-refs';
 import type { SandReference } from './sand-reference';
@@ -16,8 +22,12 @@ export const INSPECTION = 'Sand Casting - Visual inspection';
 export interface SandFinishContext extends SandRouteContext {
   surfaceAreaMm2: number;
   gates: {
-    ingateAreaMm2: number; ingateWidthMm: number; riserContactMm2: number; riserDiameterMm: number;
-    ingateAreaRef: SourceRef; riserContactRef: SourceRef;
+    ingateAreaMm2: number;
+    ingateWidthMm: number;
+    riserContactMm2: number;
+    riserDiameterMm: number;
+    ingateAreaRef: SourceRef;
+    riserContactRef: SourceRef;
   };
   partingLine: { value: number; source: string; ref: SourceRef };
   coreSandKgPerMould: number;
@@ -25,11 +35,22 @@ export interface SandFinishContext extends SandRouteContext {
 }
 
 const fail = (...reasons: string[]): StepOutcome => ({ ok: false, reasons });
-const done = (r: { run: import('../../shared/calculators/reference-calculator').ReferenceCalcRun } | { reasons: string[] }): StepOutcome =>
-  'run' in r ? { ok: true, sec: r.run.value!, run: r.run, energyCostUsd: 0, notes: [] } : fail(...r.reasons);
+const done = (
+  r:
+    | { run: import('../../shared/calculators/reference-calculator').ReferenceCalcRun }
+    | { reasons: string[] },
+): StepOutcome =>
+  'run' in r
+    ? { ok: true, sec: r.run.value!, run: r.run, energyCostUsd: 0, notes: [] }
+    : fail(...r.reasons);
 
-export function interpolate(points: ReadonlyArray<readonly [number, number]>, x: number): number | null {
-  const t = [...points].filter(([a, b]) => Number.isFinite(a) && Number.isFinite(b)).sort((p, q) => p[0] - q[0]);
+export function interpolate(
+  points: ReadonlyArray<readonly [number, number]>,
+  x: number,
+): number | null {
+  const t = [...points]
+    .filter(([a, b]) => Number.isFinite(a) && Number.isFinite(b))
+    .sort((p, q) => p[0] - q[0]);
   if (t.length === 0) return null;
   if (x <= t[0]![0]) return t[0]![1];
   if (x >= t[t.length - 1]![0]) return t[t.length - 1]![1];
@@ -38,50 +59,111 @@ export function interpolate(points: ReadonlyArray<readonly [number, number]>, x:
   return a[1] + ((b[1] - a[1]) * (x - a[0])) / (b[0] - a[0]);
 }
 
-function weightBand(ref: SandReference, table: string, weightKg: number): Readonly<Record<string, unknown>> | null {
-  const rows = [...ref.table(table)].sort((a, b) => Number(a['Max Weight (kg)']) - Number(b['Max Weight (kg)']));
-  return rows.find((r) => Number(r['Max Weight (kg)']) >= weightKg) ?? rows[rows.length - 1] ?? null;
+function weightBand(
+  ref: SandReference,
+  table: string,
+  weightKg: number,
+): Readonly<Record<string, unknown>> | null {
+  const rows = [...ref.table(table)].sort(
+    (a, b) => Number(a['Max Weight (kg)']) - Number(b['Max Weight (kg)']),
+  );
+  return (
+    rows.find((r) => Number(r['Max Weight (kg)']) >= weightKg) ??
+    rows[rows.length - 1] ??
+    null
+  );
 }
 
-const points = (ref: SandReference, table: string, x: string, y: string) => ref.table(table).map((r) => [Number(r[x]), Number(r[y])] as const);
+const points = (ref: SandReference, table: string, x: string, y: string) =>
+  ref.table(table).map((r) => [Number(r[x]), Number(r[y])] as const);
 
 export function shakeoutStep(ctx: SandFinishContext, m: SandMachine): StepOutcome {
   const capacity = machineValue(m, 'weight_capacity_kg');
   if (capacity == null) return fail(`machine ${m.name}: weight_capacity_kg`);
   const rough = ctx.poured.perMouldKg + ctx.coreSandKgPerMould;
-  if (capacity < rough) return fail(`takes ${capacity.toFixed(0)} kg, one mould holds ${rough.toFixed(1)} kg of metal and cores`);
+  if (capacity < rough)
+    return fail(
+      `takes ${capacity.toFixed(0)} kg, one mould holds ${rough.toFixed(1)} kg of metal and cores`,
+    );
   if (machineText(m, 'shakeout_type') === 'manual') {
-    const minutes = interpolate(points(ctx.ref, 'tblManualShakeoutTime', 'Part Mass (kg)', 'Shakeout Time (min)'), ctx.part.netKg);
+    const minutes = interpolate(
+      points(ctx.ref, 'tblManualShakeoutTime', 'Part Mass (kg)', 'Shakeout Time (min)'),
+      ctx.part.netKg,
+    );
     if (minutes == null) return fail('tblManualShakeoutTime is not staged');
-    return done(runStep(ctx, SHAKEOUT_MANUAL, m, {}, {
-      lookup: valuesProvider({ 'tblManualShakeoutTime.Shakeout Time (min)': { value: minutes, source: `tblManualShakeoutTime for a ${ctx.part.netKg.toFixed(2)} kg part` } }),
-    }));
+    return done(
+      runStep(
+        ctx,
+        SHAKEOUT_MANUAL,
+        m,
+        {},
+        {
+          lookup: valuesProvider({
+            'tblManualShakeoutTime.Shakeout Time (min)': {
+              value: minutes,
+              source: `tblManualShakeoutTime for a ${ctx.part.netKg.toFixed(2)} kg part`,
+            },
+          }),
+        },
+      ),
+    );
   }
   const maxLength = ctx.ref.number('maxAutoShakeoutLength');
   if (maxLength == null) return fail('sand variable maxAutoShakeoutLength');
   const longest = Math.max(...ctx.part.dimsMm);
-  if (longest > maxLength) return fail(`shakes out parts up to ${maxLength} mm automatically (maxAutoShakeoutLength), the part is ${longest.toFixed(0)} mm long`);
-  const minutes = interpolate(points(ctx.ref, 'tblShakeoutTime', 'Rough Mass (kg)', 'Shakeout Time (min)'), rough);
+  if (longest > maxLength)
+    return fail(
+      `shakes out parts up to ${maxLength} mm automatically (maxAutoShakeoutLength), the part is ${longest.toFixed(0)} mm long`,
+    );
+  const minutes = interpolate(
+    points(ctx.ref, 'tblShakeoutTime', 'Rough Mass (kg)', 'Shakeout Time (min)'),
+    rough,
+  );
   if (minutes == null) return fail('tblShakeoutTime is not staged');
-  return done(runStep(ctx, SHAKEOUT, m, { cavities: cavitiesSource(ctx) }, {
-    lookup: valuesProvider({ 'tblShakeoutTime.Shakeout Time (min)': { value: minutes, source: `tblShakeoutTime for ${rough.toFixed(1)} kg of metal and cores per mould` } }),
-  }));
+  return done(
+    runStep(
+      ctx,
+      SHAKEOUT,
+      m,
+      { cavities: cavitiesSource(ctx) },
+      {
+        lookup: valuesProvider({
+          'tblShakeoutTime.Shakeout Time (min)': {
+            value: minutes,
+            source: `tblShakeoutTime for ${rough.toFixed(1)} kg of metal and cores per mould`,
+          },
+        }),
+      },
+    ),
+  );
 }
 
 const gateInputs = (ctx: SandFinishContext) => ({
-  ingate_area_mm2: { value: ctx.gates.ingateAreaMm2, source: 'Sand Casting - Gating system: ingate area', ref: ctx.gates.ingateAreaRef },
-  riser_contact_mm2: { value: ctx.gates.riserContactMm2, source: 'Sand Casting - Risers: riser diameter', ref: ctx.gates.riserContactRef },
+  ingate_area_mm2: {
+    value: ctx.gates.ingateAreaMm2,
+    source: 'Sand Casting - Gating system: ingate area',
+    ref: ctx.gates.ingateAreaRef,
+  },
+  riser_contact_mm2: {
+    value: ctx.gates.riserContactMm2,
+    source: 'Sand Casting - Risers: riser diameter',
+    ref: ctx.gates.riserContactRef,
+  },
 });
 
 export function degateStep(ctx: SandFinishContext, m: SandMachine): StepOutcome {
-  if ((machineValue(m, 'feed_rate_mm2_per_s') ?? 0) <= 0) return fail('breaks gates off (no feed rate): not modelled');
+  if ((machineValue(m, 'feed_rate_mm2_per_s') ?? 0) <= 0)
+    return fail('breaks gates off (no feed rate): not modelled');
   const maxWeight = machineValue(m, 'max_weight_kg');
   const maxCut = machineValue(m, 'max_cut_diameter_mm');
   if (maxWeight == null) return fail(`machine ${m.name}: max_weight_kg`);
   if (maxCut == null) return fail(`machine ${m.name}: max_cut_diameter_mm`);
   if (maxWeight < ctx.part.netKg) return fail(`takes parts up to ${maxWeight} kg`);
   const widest = Math.max(ctx.gates.ingateWidthMm, ctx.gates.riserDiameterMm);
-  if (maxCut < widest) return fail(`cuts up to ${maxCut} mm, a gate or riser is ${widest.toFixed(0)} mm wide`);
+  if (maxCut < widest)
+    return fail(
+      `cuts up to ${maxCut} mm, a gate or riser is ${widest.toFixed(0)} mm wide`,
+    );
   return done(runStep(ctx, DEGATING, m, gateInputs(ctx)));
 }
 
@@ -90,27 +172,80 @@ export function cleanStep(ctx: SandFinishContext, m: SandMachine): StepOutcome {
   if (capacity == null) return fail(`machine ${m.name}: weight_capacity_kg`);
   if (capacity < ctx.part.netKg) return fail(`takes ${capacity} kg a load`);
   const [, width, height] = ctx.part.dimsMm;
-  for (const [key, side] of [['max_height_mm', height], ['max_width_mm', width]] as const) {
+  for (const [key, side] of [
+    ['max_height_mm', height],
+    ['max_width_mm', width],
+  ] as const) {
     const max = machineValue(m, key);
-    if (max != null && max > 0 && max < side) return fail(`${key} ${max.toFixed(0)} mm is less than the part's ${side.toFixed(0)} mm`);
+    if (max != null && max > 0 && max < side)
+      return fail(
+        `${key} ${max.toFixed(0)} mm is less than the part's ${side.toFixed(0)} mm`,
+      );
   }
-  const area = { cad: valuesProvider({ area_mm2: { value: ctx.surfaceAreaMm2, source: 'part surface area (mm²)' } }) };
+  const area = {
+    cad: valuesProvider({
+      area_mm2: { value: ctx.surfaceAreaMm2, source: 'part surface area (mm²)' },
+    }),
+  };
   if ((machineValue(m, 'time_per_load_min') ?? 0) <= 0) {
-    if (!((machineValue(m, 'external_surface_blast_rate_m2_per_min') ?? 0) > 0)) return fail('no time per load and no blast rate');
+    if (!((machineValue(m, 'external_surface_blast_rate_m2_per_min') ?? 0) > 0))
+      return fail('no time per load and no blast rate');
     return done(runStep(ctx, CLEANING_ROOM, m, {}, area));
   }
   const byWeight = Math.max(1, Math.floor(capacity / ctx.part.netKg));
   const most = machineValue(m, 'max_batch_size');
   const perLoad = most != null && most > 0 ? Math.min(byWeight, most) : byWeight;
-  const machineRef = (column: string): SourceRef => ({ kind: 'machine', machineId: m.id, machineName: m.name, machineClass: m.machineClass, location: m.location, column });
-  return done(runStep(ctx, CLEANING_LOADS, m, {
-    parts_per_load: calculatedSeed(perLoad, 'weight capacity / part weight, at most max batch size', 'Parts per Load', [
-      inputStep('Weight capacity', 'kg', capacity, `machine ${m.name}: weight_capacity_kg`, machineRef('weight_capacity_kg')),
-      inputStep('Part weight', 'kg', ctx.part.netKg, 'Part volume x the material density'),
-      ...(most != null && most > 0 ? [inputStep('Max batch size', null, most, `machine ${m.name}: max_batch_size`, machineRef('max_batch_size'))] : []),
-      resultStep('Parts per Load', null, perLoad, most != null && most > 0 ? 'floor({Weight capacity} / {Part weight}), at least 1, at most {Max batch size}' : 'floor({Weight capacity} / {Part weight}), at least 1'),
-    ]),
-  }));
+  const machineRef = (column: string): SourceRef => ({
+    kind: 'machine',
+    machineId: m.id,
+    machineName: m.name,
+    machineClass: m.machineClass,
+    location: m.location,
+    column,
+  });
+  return done(
+    runStep(ctx, CLEANING_LOADS, m, {
+      parts_per_load: calculatedSeed(
+        perLoad,
+        'weight capacity / part weight, at most max batch size',
+        'Parts per Load',
+        [
+          inputStep(
+            'Weight capacity',
+            'kg',
+            capacity,
+            `machine ${m.name}: weight_capacity_kg`,
+            machineRef('weight_capacity_kg'),
+          ),
+          inputStep(
+            'Part weight',
+            'kg',
+            ctx.part.netKg,
+            'Part volume x the material density',
+          ),
+          ...(most != null && most > 0
+            ? [
+                inputStep(
+                  'Max batch size',
+                  null,
+                  most,
+                  `machine ${m.name}: max_batch_size`,
+                  machineRef('max_batch_size'),
+                ),
+              ]
+            : []),
+          resultStep(
+            'Parts per Load',
+            null,
+            perLoad,
+            most != null && most > 0
+              ? 'floor({Weight capacity} / {Part weight}), at least 1, at most {Max batch size}'
+              : 'floor({Weight capacity} / {Part weight}), at least 1',
+          ),
+        ],
+      ),
+    }),
+  );
 }
 
 export function finishStep(ctx: SandFinishContext, m: SandMachine): StepOutcome {
@@ -120,45 +255,83 @@ export function finishStep(ctx: SandFinishContext, m: SandMachine): StepOutcome 
   const dims = weightBand(ctx.ref, 'tblGrindingDimensions', ctx.part.netKg);
   if (!dims) return fail('tblGrindingDimensions is not staged');
   const cutCode = ctx.material.columns['cut_code'];
-  if (cutCode == null) return fail(`${ctx.material.name}: cut_code (which keys the grinding speed factor)`);
-  const factorRow = ctx.ref.table('tblGrindingSpeedMaterialFactor').find((r) => Math.abs(Number(r['Material Cut Code']) - cutCode) < 1e-9);
-  if (!factorRow) return fail(`tblGrindingSpeedMaterialFactor has no row for cut code ${cutCode}`);
+  if (cutCode == null)
+    return fail(`${ctx.material.name}: cut_code (which keys the grinding speed factor)`);
+  const factorRow = ctx.ref
+    .table('tblGrindingSpeedMaterialFactor')
+    .find((r) => Math.abs(Number(r['Material Cut Code']) - cutCode) < 1e-9);
+  if (!factorRow)
+    return fail(`tblGrindingSpeedMaterialFactor has no row for cut code ${cutCode}`);
   const row = `tblGrindingDimensions, parts up to ${dims['Max Weight (kg)']} kg`;
-  const dimsRow = { table: 'tblGrindingDimensions', row: { 'Max Weight (kg)': Number(dims['Max Weight (kg)']) } };
-  const v = (col: string) => ({ value: Number(dims[col]), source: row, lookup: true, match: dimsRow });
-  return done(runStep(
-    ctx, FINISHING, m,
-    { ...gateInputs(ctx), parting_line_mm: ctx.partingLine },
-    {
-      lookup: (key) => ({
-        'tblGrindingDimensions.Ingate Height (mm)': v('Ingate Height (mm)'),
-        'tblGrindingDimensions.Riser Height (mm)': v('Riser Height (mm)'),
-        'tblGrindingDimensions.Parting Line Thickness (mm)': v('Parting Line Thickness (mm)'),
-        'tblGrindingDimensions.Parting Line Height (mm)': v('Parting Line Height (mm)'),
-        'tblGrindingSpeedMaterialFactor.Grinding Speed Material Factor': {
-          value: Number(factorRow['Grinding Speed Material Factor']), source: `tblGrindingSpeedMaterialFactor, cut code ${cutCode}`, lookup: true,
-          match: { table: 'tblGrindingSpeedMaterialFactor', row: { 'Material Cut Code': cutCode } },
-        },
-      }[key] ?? null),
-      cad: valuesProvider({}),
-    },
-  ));
+  const dimsRow = {
+    table: 'tblGrindingDimensions',
+    row: { 'Max Weight (kg)': Number(dims['Max Weight (kg)']) },
+  };
+  const v = (col: string) => ({
+    value: Number(dims[col]),
+    source: row,
+    lookup: true,
+    match: dimsRow,
+  });
+  return done(
+    runStep(
+      ctx,
+      FINISHING,
+      m,
+      { ...gateInputs(ctx), parting_line_mm: ctx.partingLine },
+      {
+        lookup: (key) =>
+          ({
+            'tblGrindingDimensions.Ingate Height (mm)': v('Ingate Height (mm)'),
+            'tblGrindingDimensions.Riser Height (mm)': v('Riser Height (mm)'),
+            'tblGrindingDimensions.Parting Line Thickness (mm)': v(
+              'Parting Line Thickness (mm)',
+            ),
+            'tblGrindingDimensions.Parting Line Height (mm)': v(
+              'Parting Line Height (mm)',
+            ),
+            'tblGrindingSpeedMaterialFactor.Grinding Speed Material Factor': {
+              value: Number(factorRow['Grinding Speed Material Factor']),
+              source: `tblGrindingSpeedMaterialFactor, cut code ${cutCode}`,
+              lookup: true,
+              match: {
+                table: 'tblGrindingSpeedMaterialFactor',
+                row: { 'Material Cut Code': cutCode },
+              },
+            },
+          })[key] ?? null,
+        cad: valuesProvider({}),
+      },
+    ),
+  );
 }
 
 export function inspectStep(ctx: SandFinishContext, m: SandMachine): StepOutcome {
   const band = weightBand(ctx.ref, 'tblVisualInspection', ctx.part.netKg);
   if (!band) return fail('tblVisualInspection is not staged');
-  return done(runStep(
-    ctx, INSPECTION, m,
-    { cores: { ...coresSeed(ctx, 'cores made of sand'), value: ctx.coresCount } },
-    {
-      lookup: (key) => (key === 'tblVisualInspection.External Inspection Rate (min / m^2)'
-        ? {
-          value: Number(band['External Inspection Rate (min / m^2)']), source: `tblVisualInspection, parts up to ${band['Max Weight (kg)']} kg`, lookup: true,
-          match: { table: 'tblVisualInspection', row: { 'Max Weight (kg)': Number(band['Max Weight (kg)']) } },
-        }
-        : null),
-      cad: valuesProvider({ area_mm2: { value: ctx.surfaceAreaMm2, source: 'part surface area (mm²)' } }),
-    },
-  ));
+  return done(
+    runStep(
+      ctx,
+      INSPECTION,
+      m,
+      { cores: { ...coresSeed(ctx, 'cores made of sand'), value: ctx.coresCount } },
+      {
+        lookup: (key) =>
+          key === 'tblVisualInspection.External Inspection Rate (min / m^2)'
+            ? {
+                value: Number(band['External Inspection Rate (min / m^2)']),
+                source: `tblVisualInspection, parts up to ${band['Max Weight (kg)']} kg`,
+                lookup: true,
+                match: {
+                  table: 'tblVisualInspection',
+                  row: { 'Max Weight (kg)': Number(band['Max Weight (kg)']) },
+                },
+              }
+            : null,
+        cad: valuesProvider({
+          area_mm2: { value: ctx.surfaceAreaMm2, source: 'part surface area (mm²)' },
+        }),
+      },
+    ),
+  );
 }

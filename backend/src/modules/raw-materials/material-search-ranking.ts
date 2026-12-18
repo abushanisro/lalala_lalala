@@ -18,12 +18,7 @@ export interface RankableMaterial {
 }
 
 type MaterialMatchTier =
-  | 'exact'
-  | 'alias'
-  | 'designation'
-  | 'standard'
-  | 'partial'
-  | 'descriptive';
+  'exact' | 'alias' | 'designation' | 'standard' | 'partial' | 'descriptive';
 
 export interface RankedMaterial<T extends RankableMaterial> {
   row: T;
@@ -87,7 +82,11 @@ function meaningful(tokens: string[]): string[] {
   return tokens.filter((t) => !FILLER_TOKENS.has(t));
 }
 
-interface Scored { score: number; tier: MaterialMatchTier; reason: string }
+interface Scored {
+  score: number;
+  tier: MaterialMatchTier;
+  reason: string;
+}
 
 function scoreAgainstVariant(variant: string, row: RankableMaterial): Scored | null {
   const qWords = queryWordsOf(variant);
@@ -100,7 +99,10 @@ function scoreAgainstVariant(variant: string, row: RankableMaterial): Scored | n
 
   for (const [, text] of identity) {
     const stripped = text.replace(/^generic\s+/i, '');
-    if (normalizeDesignation(text) === qNorm || normalizeDesignation(stripped) === qNorm) {
+    if (
+      normalizeDesignation(text) === qNorm ||
+      normalizeDesignation(stripped) === qNorm
+    ) {
       return { score: TIER_BASE.exact, tier: 'exact', reason: `exact name "${text}"` };
     }
   }
@@ -108,10 +110,14 @@ function scoreAgainstVariant(variant: string, row: RankableMaterial): Scored | n
 
   const namesDesignation = qWords.some((w) => w.some((t) => /\d/.test(t)));
   const bonus = (candidateTokenCount: number, matched: number) =>
-    namesDesignation ? Math.round((99 * matched) / Math.max(candidateTokenCount, matched, 1)) : 0;
+    namesDesignation
+      ? Math.round((99 * matched) / Math.max(candidateTokenCount, matched, 1))
+      : 0;
 
   let best: Scored | null = null;
-  const consider = (s: Scored) => { if (!best || s.score > best.score) best = s; };
+  const consider = (s: Scored) => {
+    if (!best || s.score > best.score) best = s;
+  };
 
   for (const [field, text] of identity) {
     const fTokens = meaningful(designationTokens(text));
@@ -139,8 +145,10 @@ function scoreAgainstVariant(variant: string, row: RankableMaterial): Scored | n
   }
 
   const standards: Array<[string, string | null | undefined]> = [
-    ['ASTM', row.astmStandard], ['DIN', row.dinStandard],
-    ['EN', row.enStandard], ['JIS', row.jisStandard],
+    ['ASTM', row.astmStandard],
+    ['DIN', row.dinStandard],
+    ['EN', row.enStandard],
+    ['JIS', row.jisStandard],
   ];
   for (const [label, text] of standards) {
     if (!text) continue;
@@ -156,10 +164,16 @@ function scoreAgainstVariant(variant: string, row: RankableMaterial): Scored | n
   }
 
   if (!best) {
-    const desc = designationTokens(`${row.materialGroup ?? ''} ${row.materialDescription ?? ''}`);
+    const desc = designationTokens(
+      `${row.materialGroup ?? ''} ${row.materialDescription ?? ''}`,
+    );
     const m = matchWords(qWords, desc);
     if (m.total > 0 && m.matched === m.total) {
-      consider({ score: TIER_BASE.descriptive, tier: 'descriptive', reason: 'group/description text' });
+      consider({
+        score: TIER_BASE.descriptive,
+        tier: 'descriptive',
+        reason: 'group/description text',
+      });
     }
   }
   return best;
@@ -176,7 +190,11 @@ export function rankMaterialMatches<T extends RankableMaterial>(
   opts: RankOptions = {},
 ): RankedMaterial<T>[] {
   const q = query.trim();
-  const variants = [...new Set([q, ...polymerSymbolVariants(q)].flatMap(expandSearchTermSpellingVariants))].filter(Boolean);
+  const variants = [
+    ...new Set(
+      [q, ...polymerSymbolVariants(q)].flatMap(expandSearchTermSpellingVariants),
+    ),
+  ].filter(Boolean);
   const ranked: RankedMaterial<T>[] = [];
 
   for (const row of rows) {
@@ -198,13 +216,14 @@ export function rankMaterialMatches<T extends RankableMaterial>(
     });
   }
 
-  ranked.sort((a, b) =>
-    b.score - a.score
-    || Number(!!b.row.hasCost) - Number(!!a.row.hasCost)
-    || a.shapeRank - b.shapeRank
-    || Number(b.row.densityKgM3 != null) - Number(a.row.densityKgM3 != null)
-    || (a.row.material ?? '').localeCompare(b.row.material ?? '')
-    || (a.row.id ?? '').localeCompare(b.row.id ?? ''),
+  ranked.sort(
+    (a, b) =>
+      b.score - a.score ||
+      Number(!!b.row.hasCost) - Number(!!a.row.hasCost) ||
+      a.shapeRank - b.shapeRank ||
+      Number(b.row.densityKgM3 != null) - Number(a.row.densityKgM3 != null) ||
+      (a.row.material ?? '').localeCompare(b.row.material ?? '') ||
+      (a.row.id ?? '').localeCompare(b.row.id ?? ''),
   );
   return ranked;
 }
@@ -225,19 +244,24 @@ function densitiesDiverge(a?: number | null, b?: number | null): boolean {
 export function pickUnambiguousBest<T extends RankableMaterial>(
   ranked: readonly RankedMaterial<T>[],
 ): BestPick<T> {
-  if (ranked.length === 0) return { best: null, ambiguous: [], divergentAlternatives: [] };
+  if (ranked.length === 0)
+    return { best: null, ambiguous: [], divergentAlternatives: [] };
   const top = ranked[0];
   const tied = ranked.filter(
-    (r) => r.score === top.score
-      && r.shapeRank === top.shapeRank
-      && !!r.row.hasCost === !!top.row.hasCost,
+    (r) =>
+      r.score === top.score &&
+      r.shapeRank === top.shapeRank &&
+      !!r.row.hasCost === !!top.row.hasCost,
   );
   if (tied.some((r) => densitiesDiverge(r.row.densityKgM3, top.row.densityKgM3))) {
     return { best: null, ambiguous: tied, divergentAlternatives: [] };
   }
   const divergentAlternatives = ranked
     .slice(1)
-    .filter((r) => r.tier === top.tier && densitiesDiverge(r.row.densityKgM3, top.row.densityKgM3))
+    .filter(
+      (r) =>
+        r.tier === top.tier && densitiesDiverge(r.row.densityKgM3, top.row.densityKgM3),
+    )
     .slice(0, 5);
   return { best: top, ambiguous: [], divergentAlternatives };
 }
@@ -265,7 +289,13 @@ export function orderByRelevance<T>(
     out.push({ item: r.row.__item, tier: r.tier, reason: r.reason, isBest: r === best });
   }
   for (const item of items) {
-    if (!seen.has(item)) out.push({ item, tier: 'substring', reason: 'text contains search term', isBest: false });
+    if (!seen.has(item))
+      out.push({
+        item,
+        tier: 'substring',
+        reason: 'text contains search term',
+        isBest: false,
+      });
   }
   return out;
 }
@@ -276,7 +306,9 @@ export function rankableFromDbRow(row: Record<string, unknown>): RankableMateria
     return typeof n === 'number' && Number.isFinite(n) ? n : null;
   };
   const densityG = num(row.density);
-  const cost = [row.cost, row.cost_india, row.cost_usa].map(num).some((c) => c != null && c > 0);
+  const cost = [row.cost, row.cost_india, row.cost_usa]
+    .map(num)
+    .some((c) => c != null && c > 0);
   return {
     id: row.id as string,
     material: (row.grade as string | null) ?? null,

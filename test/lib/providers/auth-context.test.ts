@@ -13,6 +13,8 @@ describe('isOrganizationAdmin', () => {
   });
 
   it('does not treat a platform administrator as an organization admin', () => {
-    expect(isOrganizationAdmin({ id: 'u', organizationRole: 'member', platformAdmin: true })).toBe(false);
+    expect(
+      isOrganizationAdmin({ id: 'u', organizationRole: 'member', platformAdmin: true }),
+    ).toBe(false);
   });
 });

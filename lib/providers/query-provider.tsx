@@ -1,10 +1,15 @@
-'use client'
+'use client';
 
-import { QueryClient, QueryClientProvider, QueryCache, MutationCache } from '@tanstack/react-query'
-import { useState, type ReactNode } from 'react'
-import { ApiError } from '@/lib/api/client'
-import { SESSION_IDLE_TIMEOUT_CODE } from '@/lib/auth/session-idle/policy'
-import { toast } from 'sonner'
+import {
+  QueryClient,
+  QueryClientProvider,
+  QueryCache,
+  MutationCache,
+} from '@tanstack/react-query';
+import { useState, type ReactNode } from 'react';
+import { ApiError } from '@/lib/api/client';
+import { SESSION_IDLE_TIMEOUT_CODE } from '@/lib/auth/session-idle/policy';
+import { toast } from 'sonner';
 
 let hasShownAuthError = false;
 
@@ -39,14 +44,10 @@ export function QueryProvider({ children }: { children: ReactNode }) {
             retryDelay: (attemptIndex) => Math.min(1000 * 2 ** attemptIndex, 30000),
           },
         },
-      })
-  )
+      }),
+  );
 
-  return (
-    <QueryClientProvider client={queryClient}>
-      {children}
-    </QueryClientProvider>
-  )
+  return <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>;
 }
 
 function handleQueryError(error: unknown): void {
@@ -54,7 +55,10 @@ function handleQueryError(error: unknown): void {
     return;
   }
 
-  if (error instanceof ApiError && (error.isUnauthorized() || error.code === 'AUTH_EXPIRED')) {
+  if (
+    error instanceof ApiError &&
+    (error.isUnauthorized() || error.code === 'AUTH_EXPIRED')
+  ) {
     if (hasShownAuthError) {
       return;
     }

@@ -3,9 +3,17 @@ import { toast } from 'sonner';
 import { apiClient } from '../client';
 import { useAuthEnabledWith } from './useAuthEnabled';
 
-export type PmiReviewState = 'verified' | 'awaiting_review' | 'approved' | 'rejected' | 'stale' | 'conflict' | 'unresolved';
+export type PmiReviewState =
+  | 'verified'
+  | 'awaiting_review'
+  | 'approved'
+  | 'rejected'
+  | 'stale'
+  | 'conflict'
+  | 'unresolved';
 export type PmiReviewScope = 'record' | 'datum_refs';
-export type PmiReviewBasis = 'engineering_drawing' | 'cad_model_pmi' | 'customer_specification' | 'other';
+export type PmiReviewBasis =
+  'engineering_drawing' | 'cad_model_pmi' | 'customer_specification' | 'other';
 
 export const PMI_BASIS_LABEL: Record<PmiReviewBasis, string> = {
   engineering_drawing: 'Engineering drawing',
@@ -29,7 +37,12 @@ export interface PmiReviewRow {
   supersededAt: string | null;
 }
 
-export interface PmiLimits { lowerMm: number; upperMm: number; minMm: number; maxMm: number }
+export interface PmiLimits {
+  lowerMm: number;
+  upperMm: number;
+  minMm: number;
+  maxMm: number;
+}
 
 export interface ReviewablePmiRecord {
   id: string;
@@ -51,7 +64,12 @@ export interface ReviewablePmiRecord {
   reasons: string[];
   cadFeature: string | null;
   decodedText: string | null;
-  glyphMatch: { minIou: number | null; minMargin: number | null; ignoredGlyphs: number; ambiguousOrientation: boolean } | null;
+  glyphMatch: {
+    minIou: number | null;
+    minMargin: number | null;
+    ignoredGlyphs: number;
+    ambiguousOrientation: boolean;
+  } | null;
   faceIds: number[];
   association: string;
   fingerprint: string | null;
@@ -94,11 +112,16 @@ export function usePmiRecords(itemId: string | undefined, enabled = true) {
 export function useReviewPmiRecord(itemId: string | undefined) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (request: PmiReviewRequest) => apiClient.post<PmiRecordsView>(`/bom-items/${itemId}/pmi-records/review`, request),
+    mutationFn: (request: PmiReviewRequest) =>
+      apiClient.post<PmiRecordsView>(`/bom-items/${itemId}/pmi-records/review`, request),
     onSuccess: (view, request) => {
       queryClient.setQueryData(key(itemId ?? ''), view);
       queryClient.invalidateQueries({ queryKey: [...key(itemId ?? ''), 'history'] });
-      toast.success(request.decision === 'approved' ? 'Approved: recorded with your name and the source you checked' : 'Rejected: recorded');
+      toast.success(
+        request.decision === 'approved'
+          ? 'Approved: recorded with your name and the source you checked'
+          : 'Rejected: recorded',
+      );
     },
     onError: (error: unknown) => {
       toast.error(error instanceof Error ? error.message : 'The review was not saved');

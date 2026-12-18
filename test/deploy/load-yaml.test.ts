@@ -4,14 +4,22 @@ import { loadYaml } from './load-yaml';
 
 describe('loadYaml', () => {
   it('expands a YAML merge key, so a service inherits the settings it shares', () => {
-    const doc = loadYaml('x-hardened: &hardened\n  read_only: true\n  cap_drop: [ALL]\nservices:\n  api:\n    <<: *hardened\n    image: api\n') as {
+    const doc = loadYaml(
+      'x-hardened: &hardened\n  read_only: true\n  cap_drop: [ALL]\nservices:\n  api:\n    <<: *hardened\n    image: api\n',
+    ) as {
       services: { api: Record<string, unknown> };
     };
-    expect(doc.services.api).toEqual({ read_only: true, cap_drop: ['ALL'], image: 'api' });
+    expect(doc.services.api).toEqual({
+      read_only: true,
+      cap_drop: ['ALL'],
+      image: 'api',
+    });
   });
 
   it('keeps a key the service sets itself over the shared one', () => {
-    const doc = loadYaml('base: &b\n  restart: always\nservices:\n  api:\n    <<: *b\n    restart: "no"\n') as { services: { api: { restart: string } } };
+    const doc = loadYaml(
+      'base: &b\n  restart: always\nservices:\n  api:\n    <<: *b\n    restart: "no"\n',
+    ) as { services: { api: { restart: string } } };
     expect(doc.services.api.restart).toBe('no');
   });
 

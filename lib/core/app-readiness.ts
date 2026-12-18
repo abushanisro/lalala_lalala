@@ -1,10 +1,10 @@
 export enum AppReadinessState {
   BOOTING = 'BOOTING',
-  AUTH_INITIALIZING = 'AUTH_INITIALIZING', 
+  AUTH_INITIALIZING = 'AUTH_INITIALIZING',
   AUTH_READY = 'AUTH_READY',
   BACKEND_READY = 'BACKEND_READY',
   READY = 'READY',
-  ERROR = 'ERROR'
+  ERROR = 'ERROR',
 }
 
 export interface ReadinessCheckpoint {
@@ -13,14 +13,17 @@ export interface ReadinessCheckpoint {
   environment: boolean;
 }
 
-type ReadinessListener = (state: AppReadinessState, checkpoint: ReadinessCheckpoint) => void;
+type ReadinessListener = (
+  state: AppReadinessState,
+  checkpoint: ReadinessCheckpoint,
+) => void;
 
 class AppReadinessManager {
   private currentState: AppReadinessState = AppReadinessState.BOOTING;
   private checkpoint: ReadinessCheckpoint = {
     auth: false,
     backend: false,
-    environment: false
+    environment: false,
   };
   private listeners = new Set<ReadinessListener>();
 
@@ -39,10 +42,12 @@ class AppReadinessManager {
   }
 
   isAuthReady(): boolean {
-    return this.checkpoint.auth && 
-           (this.currentState === AppReadinessState.AUTH_READY || 
-            this.currentState === AppReadinessState.BACKEND_READY ||
-            this.currentState === AppReadinessState.READY);
+    return (
+      this.checkpoint.auth &&
+      (this.currentState === AppReadinessState.AUTH_READY ||
+        this.currentState === AppReadinessState.BACKEND_READY ||
+        this.currentState === AppReadinessState.READY)
+    );
   }
 
   setAuthInitialized(): void {
@@ -82,15 +87,15 @@ class AppReadinessManager {
 
   addListener(listener: ReadinessListener): () => void {
     this.listeners.add(listener);
-    
+
     listener(this.currentState, { ...this.checkpoint });
-    
+
     return () => this.listeners.delete(listener);
   }
 
   private updateState(): void {
     const prev = this.currentState;
-    
+
     if (!this.checkpoint.environment) {
       this.currentState = AppReadinessState.BOOTING;
     } else if (!this.checkpoint.auth) {
@@ -111,7 +116,7 @@ class AppReadinessManager {
       const hasWindow = typeof window !== 'undefined';
       const hasFetch = typeof fetch !== 'undefined';
       const hasConsole = typeof console !== 'undefined';
-      
+
       if (hasWindow && hasFetch && hasConsole) {
         this.setEnvironmentReady();
       }
@@ -121,7 +126,7 @@ class AppReadinessManager {
   }
 
   private notifyListeners(): void {
-    this.listeners.forEach(listener => {
+    this.listeners.forEach((listener) => {
       try {
         listener(this.currentState, { ...this.checkpoint });
       } catch (error) {

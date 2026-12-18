@@ -1,4 +1,4 @@
-import { apiClient } from "./client";
+import { apiClient } from './client';
 
 export interface SandVariableOverride {
   variable: string;
@@ -26,7 +26,10 @@ export const sandVariableOverridesApi = {
       body,
     );
   },
-  clear(bomItemId: string, variable: string): Promise<{ overrides: SandVariableOverride[] }> {
+  clear(
+    bomItemId: string,
+    variable: string,
+  ): Promise<{ overrides: SandVariableOverride[] }> {
     return apiClient.delete(
       `/bom-items/${encodeURIComponent(bomItemId)}/sand-variable-overrides/${encodeURIComponent(variable)}`,
     );

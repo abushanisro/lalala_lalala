@@ -2,7 +2,11 @@ import { Injectable, InternalServerErrorException } from '@nestjs/common';
 import { Logger } from '../../common/logger/logger.service';
 import { DatabaseService } from '../../common/database/database.service';
 import { ExchangeRateService } from '../../common/exchange-rate/exchange-rate.service';
-import { PERSISTED_PROCESS_COST_COLUMNS, processCostRowsInUsd, resolvePersistedProcessCost } from '../bom-items/costing/shared/core/persisted-process-cost';
+import {
+  PERSISTED_PROCESS_COST_COLUMNS,
+  processCostRowsInUsd,
+  resolvePersistedProcessCost,
+} from '../bom-items/costing/shared/core/persisted-process-cost';
 
 export interface CostDriver {
   label: string;
@@ -90,17 +94,34 @@ export class CostAggregationService {
     private readonly exchangeRateService: ExchangeRateService,
   ) {}
 
-  async computeBomItemCost(bomItemId: string, accessToken?: string): Promise<BomItemCostDto> {
-    this.logger.log(`Computing aggregated cost for BOM item: ${bomItemId}`, 'CostAggregationService');
-    const client  = this.databaseService.getUserClient(accessToken);
-    const adminDb = this.databaseService.getPrivilegedClient('reference-data: costing_settings, global sga_pct/profit_pct');
+  async computeBomItemCost(
+    bomItemId: string,
+    accessToken?: string,
+  ): Promise<BomItemCostDto> {
+    this.logger.log(
+      `Computing aggregated cost for BOM item: ${bomItemId}`,
+      'CostAggregationService',
+    );
+    const client = this.databaseService.getUserClient(accessToken);
+    const adminDb = this.databaseService.getPrivilegedClient(
+      'reference-data: costing_settings, global sga_pct/profit_pct',
+    );
 
-    const { data: settingsRows, error: settingsErr } = await adminDb.from('costing_settings').select('key, value');
+    const { data: settingsRows, error: settingsErr } = await adminDb
+      .from('costing_settings')
+      .select('key, value');
     if (settingsErr) {
-      this.logger.error(`costing_settings read failed: ${settingsErr.message}`, 'CostAggregationService');
-      throw new InternalServerErrorException(`Unable to read costing_settings (SG&A and profit): ${settingsErr.message}`);
+      this.logger.error(
+        `costing_settings read failed: ${settingsErr.message}`,
+        'CostAggregationService',
+      );
+      throw new InternalServerErrorException(
+        `Unable to read costing_settings (SG&A and profit): ${settingsErr.message}`,
+      );
     }
-    const { sgaPct, profitPct, pricingGaps } = readSellingPriceSettings(settingsRows ?? []);
+    const { sgaPct, profitPct, pricingGaps } = readSellingPriceSettings(
+      settingsRows ?? [],
+    );
     for (const gap of pricingGaps) this.logger.warn(gap, 'CostAggregationService');
 
     const [
@@ -112,12 +133,16 @@ export class CostAggregationService {
     ] = await Promise.all([
       client
         .from('raw_material_cost_records')
-        .select('material_name, material_description, unit_cost, gross_usage, net_usage, scrap, overhead, reclaim_rate, gross_material_cost, reclaim_value, net_material_cost, scrap_adjustment, overhead_cost, material_utilization_rate, effective_cost_per_unit, total_cost')
+        .select(
+          'material_name, material_description, unit_cost, gross_usage, net_usage, scrap, overhead, reclaim_rate, gross_material_cost, reclaim_value, net_material_cost, scrap_adjustment, overhead_cost, material_utilization_rate, effective_cost_per_unit, total_cost',
+        )
         .eq('bom_item_id', bomItemId)
         .eq('is_active', true),
       client
         .from('process_cost_records')
-        .select(`op_nbr, operation, process_group, process_route, machine_name, machine_class, labor_type, location, mhr_id, lhr_id, feature_type, organization_id, currency, ${PERSISTED_PROCESS_COST_COLUMNS}`)
+        .select(
+          `op_nbr, operation, process_group, process_route, machine_name, machine_class, labor_type, location, mhr_id, lhr_id, feature_type, organization_id, currency, ${PERSISTED_PROCESS_COST_COLUMNS}`,
+        )
         .eq('bom_item_id', bomItemId)
         .eq('is_active', true)
         .order('op_nbr', { ascending: true }),
@@ -144,31 +169,49 @@ export class CostAggregationService {
       ['tooling_cost_records', tcErr],
       ['packaging_logistics_cost_records', pkErr],
       ['procured_parts_cost_records', ppErr],
-    ].filter(([, err]) => err != null).map(([table, err]) => `${table}: ${(err as { message: string }).message}`);
+    ]
+      .filter(([, err]) => err != null)
+      .map(([table, err]) => `${table}: ${(err as { message: string }).message}`);
     if (readErrors.length > 0) {
-      this.logger.error(`Cost aggregation read failed — ${readErrors.join('; ')}`, 'CostAggregationService');
-      throw new InternalServerErrorException(`Unable to read cost records for BOM item ${bomItemId}: ${readErrors.join('; ')}`);
+      this.logger.error(
+        `Cost aggregation read failed — ${readErrors.join('; ')}`,
+        'CostAggregationService',
+      );
+      throw new InternalServerErrorException(
+        `Unable to read cost records for BOM item ${bomItemId}: ${readErrors.join('; ')}`,
+      );
     }
 
-    const materialLines: MaterialLine[] = (rawMatRows ?? []).map(r => {
-      const grossUsage  = parseFloat(r.gross_usage)  || 0;
-      const netUsage    = parseFloat(r.net_usage)    || 0;
-      const unitCost    = parseFloat(r.unit_cost)    || 0;
-      const scrap       = parseFloat(r.scrap)        || 0;
-      const overhead    = parseFloat(r.overhead)     || 0;
+    const materialLines: MaterialLine[] = (rawMatRows ?? []).map((r) => {
+      const grossUsage = parseFloat(r.gross_usage) || 0;
+      const netUsage = parseFloat(r.net_usage) || 0;
+      const unitCost = parseFloat(r.unit_cost) || 0;
+      const scrap = parseFloat(r.scrap) || 0;
+      const overhead = parseFloat(r.overhead) || 0;
       const reclaimRate = parseFloat(r.reclaim_rate) || 0;
 
-      const grossMaterialCost = parseFloat(r.gross_material_cost) || (grossUsage * unitCost);
-      const reclaimValue      = parseFloat(r.reclaim_value)       || ((grossUsage - netUsage) * reclaimRate);
-      const netMaterialCost   = parseFloat(r.net_material_cost)   || (grossMaterialCost - reclaimValue);
-      const scrapAdjustment   = parseFloat(r.scrap_adjustment)    || (netMaterialCost * (scrap / 100));
-      const overheadCost      = parseFloat(r.overhead_cost)       || ((netMaterialCost + scrapAdjustment) * (overhead / 100));
-      const totalCost         = parseFloat(r.total_cost)          || (netMaterialCost + scrapAdjustment + overheadCost);
-      const materialUtilizationRate = parseFloat(r.material_utilization_rate) || (grossUsage > 0 ? (netUsage / grossUsage) * 100 : 0);
-      const effectiveCostPerUnit    = parseFloat(r.effective_cost_per_unit)   || (netUsage > 0 ? totalCost / netUsage : 0);
+      const grossMaterialCost =
+        parseFloat(r.gross_material_cost) || grossUsage * unitCost;
+      const reclaimValue =
+        parseFloat(r.reclaim_value) || (grossUsage - netUsage) * reclaimRate;
+      const netMaterialCost =
+        parseFloat(r.net_material_cost) || grossMaterialCost - reclaimValue;
+      const scrapAdjustment =
+        parseFloat(r.scrap_adjustment) || netMaterialCost * (scrap / 100);
+      const overheadCost =
+        parseFloat(r.overhead_cost) ||
+        (netMaterialCost + scrapAdjustment) * (overhead / 100);
+      const totalCost =
+        parseFloat(r.total_cost) || netMaterialCost + scrapAdjustment + overheadCost;
+      const materialUtilizationRate =
+        parseFloat(r.material_utilization_rate) ||
+        (grossUsage > 0 ? (netUsage / grossUsage) * 100 : 0);
+      const effectiveCostPerUnit =
+        parseFloat(r.effective_cost_per_unit) ||
+        (netUsage > 0 ? totalCost / netUsage : 0);
 
       return {
-        materialName:        r.material_name        || '—',
+        materialName: r.material_name || '—',
         materialDescription: r.material_description ?? null,
         unitCost,
         netUsage,
@@ -188,32 +231,35 @@ export class CostAggregationService {
     });
     const rawMaterialCost = materialLines.reduce((s, m) => s + m.totalCost, 0);
 
-    const processRowsUsd = await processCostRowsInUsd(processRows ?? [], (org) => this.exchangeRateService.getSnapshot(accessToken ?? null, org));
-    const processLines: ProcessLine[] = processRowsUsd.map(r => {
-      const { totalCostPerPart, setupCostPerPart, cycleCostPerPart } = resolvePersistedProcessCost(r);
+    const processRowsUsd = await processCostRowsInUsd(processRows ?? [], (org) =>
+      this.exchangeRateService.getSnapshot(accessToken ?? null, org),
+    );
+    const processLines: ProcessLine[] = processRowsUsd.map((r) => {
+      const { totalCostPerPart, setupCostPerPart, cycleCostPerPart } =
+        resolvePersistedProcessCost(r);
 
       return {
-        opNbr:         parseInt(r.op_nbr)      || 0,
-        operation:     r.operation             ?? null,
-        processGroup:  r.process_group         ?? null,
-        processRoute:  r.process_route         ?? null,
-        machineName:   r.machine_name          ?? null,
-        machineClass:  r.machine_class         ?? null,
-        laborType:     r.labor_type            ?? null,
-        location:      r.location              ?? null,
-        machineRate:   parseFloat(r.machine_rate)    || 0,
-        laborRate:     parseFloat(r.labor_rate)      || 0,
-        cycleTimeSec:  parseFloat(r.cycle_time)      || 0,
-        setupTimeMin:  parseFloat(r.setup_time)      || 0,
-        batchSize:     parseFloat(r.batch_size)      || 1,
-        heads:         parseFloat(r.heads)           || 0,
-        setupManning:  parseFloat(r.setup_manning)   || 0,
+        opNbr: parseInt(r.op_nbr) || 0,
+        operation: r.operation ?? null,
+        processGroup: r.process_group ?? null,
+        processRoute: r.process_route ?? null,
+        machineName: r.machine_name ?? null,
+        machineClass: r.machine_class ?? null,
+        laborType: r.labor_type ?? null,
+        location: r.location ?? null,
+        machineRate: parseFloat(r.machine_rate) || 0,
+        laborRate: parseFloat(r.labor_rate) || 0,
+        cycleTimeSec: parseFloat(r.cycle_time) || 0,
+        setupTimeMin: parseFloat(r.setup_time) || 0,
+        batchSize: parseFloat(r.batch_size) || 1,
+        heads: parseFloat(r.heads) || 0,
+        setupManning: parseFloat(r.setup_manning) || 0,
         partsPerCycle: parseFloat(r.parts_per_cycle) || 1,
-        scrap:         parseFloat(r.scrap)           || 0,
+        scrap: parseFloat(r.scrap) || 0,
         setupCostPerPart,
         cycleCostPerPart,
         totalCostPerPart,
-        featureType:   r.feature_type          ?? null,
+        featureType: r.feature_type ?? null,
       };
     });
     const processCost = processLines.reduce((s, p) => s + p.totalCostPerPart, 0);
@@ -221,8 +267,12 @@ export class CostAggregationService {
     let toolingCost = 0;
     const toolingItems: Array<{ label: string; cost: number }> = [];
     for (const r of toolingRows ?? []) {
-      const cost = ((parseFloat(r.unit_cost) || 0) * (parseFloat(r.quantity) || 1)
-        * (parseFloat(r.usage_percentage) || 100) / 100) / (parseFloat(r.amortization_parts) || 1);
+      const cost =
+        ((parseFloat(r.unit_cost) || 0) *
+          (parseFloat(r.quantity) || 1) *
+          (parseFloat(r.usage_percentage) || 100)) /
+        100 /
+        (parseFloat(r.amortization_parts) || 1);
       toolingCost += cost;
       if (cost > 0) toolingItems.push({ label: r.description || 'Tooling', cost });
     }
@@ -235,14 +285,19 @@ export class CostAggregationService {
     let procuredPartCost = 0;
     const procuredItems: Array<{ label: string; cost: number }> = [];
     for (const r of procuredRows ?? []) {
-      const cost = (parseFloat(r.unit_cost) || 0) * (parseFloat(r.quantity) || 1)
-        * (1 + (parseFloat(r.scrap_percentage) || 0) / 100 + (parseFloat(r.overhead_percentage) || 0) / 100);
+      const cost =
+        (parseFloat(r.unit_cost) || 0) *
+        (parseFloat(r.quantity) || 1) *
+        (1 +
+          (parseFloat(r.scrap_percentage) || 0) / 100 +
+          (parseFloat(r.overhead_percentage) || 0) / 100);
       procuredPartCost += cost;
       if (cost > 0) procuredItems.push({ label: r.part_name || 'Procured Part', cost });
     }
 
-    const manufacturingCost = rawMaterialCost + processCost + toolingCost + packagingCost + procuredPartCost;
-    const sgaCost    = sgaPct    != null ? manufacturingCost * sgaPct    : 0;
+    const manufacturingCost =
+      rawMaterialCost + processCost + toolingCost + packagingCost + procuredPartCost;
+    const sgaCost = sgaPct != null ? manufacturingCost * sgaPct : 0;
     const profitCost = profitPct != null ? manufacturingCost * profitPct : 0;
     const sellingPrice = manufacturingCost + sgaCost + profitCost;
 
@@ -251,8 +306,8 @@ export class CostAggregationService {
     for (const pl of processLines) {
       if (pl.totalCostPerPart > 0) {
         allDrivers.push({
-          label:       pl.operation || pl.processGroup || `Op ${pl.opNbr}`,
-          category:    'process',
+          label: pl.operation || pl.processGroup || `Op ${pl.opNbr}`,
+          category: 'process',
           costPerPart: pl.totalCostPerPart,
           pctOfMfgCost: 0,
         });
@@ -261,50 +316,75 @@ export class CostAggregationService {
     for (const ml of materialLines) {
       if (ml.totalCost > 0) {
         allDrivers.push({
-          label:       ml.materialDescription ? `${ml.materialName} (${ml.materialDescription})` : ml.materialName,
-          category:    'raw_material',
+          label: ml.materialDescription
+            ? `${ml.materialName} (${ml.materialDescription})`
+            : ml.materialName,
+          category: 'raw_material',
           costPerPart: ml.totalCost,
           pctOfMfgCost: 0,
         });
       }
     }
     for (const t of toolingItems) {
-      allDrivers.push({ label: t.label, category: 'tooling', costPerPart: t.cost, pctOfMfgCost: 0 });
+      allDrivers.push({
+        label: t.label,
+        category: 'tooling',
+        costPerPart: t.cost,
+        pctOfMfgCost: 0,
+      });
     }
     for (const p of procuredItems) {
-      allDrivers.push({ label: p.label, category: 'procured_part', costPerPart: p.cost, pctOfMfgCost: 0 });
+      allDrivers.push({
+        label: p.label,
+        category: 'procured_part',
+        costPerPart: p.cost,
+        pctOfMfgCost: 0,
+      });
     }
 
     const costDrivers = allDrivers
       .sort((a, b) => b.costPerPart - a.costPerPart)
       .slice(0, 5)
-      .map(d => ({
+      .map((d) => ({
         ...d,
-        pctOfMfgCost: manufacturingCost > 0 ? (d.costPerPart / manufacturingCost) * 100 : 0,
+        pctOfMfgCost:
+          manufacturingCost > 0 ? (d.costPerPart / manufacturingCost) * 100 : 0,
       }));
 
-    const hasRates    = (processRows ?? []).some(r => r.mhr_id || r.lhr_id);
-    const hasRouting  = (processRows ?? []).length > 0
-      && (processRows ?? []).every(r => r.process_group && r.operation);
+    const hasRates = (processRows ?? []).some((r) => r.mhr_id || r.lhr_id);
+    const hasRouting =
+      (processRows ?? []).length > 0 &&
+      (processRows ?? []).every((r) => r.process_group && r.operation);
 
-    const cycleTimeConf: 'high' | 'medium' | 'low' = hasRates ? 'high' : processLines.length > 0 ? 'medium' : 'low';
-    const routingConf:   'high' | 'medium' | 'low' = hasRouting ? 'high' : processLines.length > 0 ? 'medium' : 'low';
-    const materialConf:  'high' | 'medium' | 'low' = materialLines.length > 0 ? 'high' : 'low';
-    const supplierConf:  'high' | 'medium' | 'low' = procuredPartCost > 0 ? 'high' : 'medium';
+    const cycleTimeConf: 'high' | 'medium' | 'low' = hasRates
+      ? 'high'
+      : processLines.length > 0
+        ? 'medium'
+        : 'low';
+    const routingConf: 'high' | 'medium' | 'low' = hasRouting
+      ? 'high'
+      : processLines.length > 0
+        ? 'medium'
+        : 'low';
+    const materialConf: 'high' | 'medium' | 'low' =
+      materialLines.length > 0 ? 'high' : 'low';
+    const supplierConf: 'high' | 'medium' | 'low' =
+      procuredPartCost > 0 ? 'high' : 'medium';
 
-    const confScore = (c: 'high' | 'medium' | 'low') => c === 'high' ? 100 : c === 'medium' ? 65 : 30;
+    const confScore = (c: 'high' | 'medium' | 'low') =>
+      c === 'high' ? 100 : c === 'medium' ? 65 : 30;
     const overall = Math.round(
-      confScore(materialConf) * 0.3
-      + confScore(routingConf) * 0.3
-      + confScore(cycleTimeConf) * 0.3
-      + confScore(supplierConf) * 0.1,
+      confScore(materialConf) * 0.3 +
+        confScore(routingConf) * 0.3 +
+        confScore(cycleTimeConf) * 0.3 +
+        confScore(supplierConf) * 0.1,
     );
 
     const confidence: CostConfidence = {
-      material:       materialConf,
+      material: materialConf,
       processRouting: routingConf,
-      cycleTime:      cycleTimeConf,
-      supplierCost:   supplierConf,
+      cycleTime: cycleTimeConf,
+      supplierCost: supplierConf,
       overall,
       label: `${overall}%`,
     };
@@ -348,7 +428,13 @@ export function readSellingPriceSettings(rows: { key: unknown; value: unknown }[
   const sgaPct = settings.get('sga_pct') ?? null;
   const profitPct = settings.get('profit_pct') ?? null;
   const pricingGaps: string[] = [];
-  if (sgaPct == null) pricingGaps.push('sga_pct is not set in costing_settings — SG&A is excluded from the selling price (deploy migration 364 or set it).');
-  if (profitPct == null) pricingGaps.push('profit_pct is not set in costing_settings — profit is excluded from the selling price (deploy migration 364 or set it).');
+  if (sgaPct == null)
+    pricingGaps.push(
+      'sga_pct is not set in costing_settings — SG&A is excluded from the selling price (deploy migration 364 or set it).',
+    );
+  if (profitPct == null)
+    pricingGaps.push(
+      'profit_pct is not set in costing_settings — profit is excluded from the selling price (deploy migration 364 or set it).',
+    );
   return { sgaPct, profitPct, pricingGaps };
 }

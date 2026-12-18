@@ -38,13 +38,20 @@ const TURNING_OPERATION_BY_FEATURE: Readonly<Record<string, string>> = {
 for (const table of [MILLING_OPERATION_BY_FEATURE, TURNING_OPERATION_BY_FEATURE]) {
   for (const [key, operation] of Object.entries(table)) {
     const featureType = key.split(':')[0];
-    if (!isReferenceOperation('machining', featureType, operation) && !isReferenceOperation('machining', featureType, `Setup:${operation}`)) {
-      throw new Error(`canonical-operation: "${operation} // ${featureType}" is not in the reference machining catalog`);
+    if (
+      !isReferenceOperation('machining', featureType, operation) &&
+      !isReferenceOperation('machining', featureType, `Setup:${operation}`)
+    ) {
+      throw new Error(
+        `canonical-operation: "${operation} // ${featureType}" is not in the reference machining catalog`,
+      );
     }
   }
 }
 
-export function machiningRouteFamilyOf(cadFamily: string | null | undefined): MachiningRouteFamily {
+export function machiningRouteFamilyOf(
+  cadFamily: string | null | undefined,
+): MachiningRouteFamily {
   return isTurnedFamily(cadFamily) ? 'turning' : 'milling';
 }
 
@@ -53,7 +60,8 @@ export function resolveCanonicalOperation(
   variant: string | null | undefined,
   family: MachiningRouteFamily,
 ): string | null {
-  const table = family === 'turning' ? TURNING_OPERATION_BY_FEATURE : MILLING_OPERATION_BY_FEATURE;
+  const table =
+    family === 'turning' ? TURNING_OPERATION_BY_FEATURE : MILLING_OPERATION_BY_FEATURE;
   const operation = table[`${featureType}:${variant ?? 'default'}`];
   return operation ? `${operation} // ${featureType}` : null;
 }

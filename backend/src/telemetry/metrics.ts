@@ -36,7 +36,8 @@ function createInstruments() {
   return {
     httpServerDuration: meter.createHistogram('emithran.http.server.duration', {
       unit: 's',
-      description: 'Inbound HTTP request duration by route template, method and status class',
+      description:
+        'Inbound HTTP request duration by route template, method and status class',
       advice: { explicitBucketBoundaries: HTTP_BUCKETS },
     }),
     httpActive: meter.createUpDownCounter('emithran.http.server.active_requests', {
@@ -55,16 +56,19 @@ function createInstruments() {
     }),
     cadUploadDuration: meter.createHistogram('emithran.cad_upload.duration', {
       unit: 's',
-      description: 'Duration of one CAD upload processing attempt (STEP/ZIP to BOM items) by outcome',
+      description:
+        'Duration of one CAD upload processing attempt (STEP/ZIP to BOM items) by outcome',
       advice: { explicitBucketBoundaries: JOB_BUCKETS },
     }),
     httpRejections: meter.createCounter('emithran.http.server.rejections', {
       unit: '{request}',
-      description: 'Requests refused for size (413) or rate (429), by route template, method and status code',
+      description:
+        'Requests refused for size (413) or rate (429), by route template, method and status code',
     }),
     privilegedClientCalls: meter.createCounter('emithran.privileged_client.calls', {
       unit: '{call}',
-      description: 'Privileged (RLS-bypassing) database clients handed out, by call-site category',
+      description:
+        'Privileged (RLS-bypassing) database clients handed out, by call-site category',
     }),
   };
 }
@@ -83,9 +87,22 @@ export function statusClassOf(statusCode: number): StatusClass {
   return '1xx';
 }
 
-const KNOWN_METHODS = new Set(['GET', 'HEAD', 'POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS']);
+const KNOWN_METHODS = new Set([
+  'GET',
+  'HEAD',
+  'POST',
+  'PUT',
+  'DELETE',
+  'PATCH',
+  'OPTIONS',
+]);
 
-export function recordHttpServerDuration(seconds: number, method: string, route: string, statusClass: StatusClass): void {
+export function recordHttpServerDuration(
+  seconds: number,
+  method: string,
+  route: string,
+  statusClass: StatusClass,
+): void {
   const attributes: Attributes = {
     'http.request.method': KNOWN_METHODS.has(method) ? method : '_OTHER',
     'http.route': route,
@@ -94,25 +111,46 @@ export function recordHttpServerDuration(seconds: number, method: string, route:
   get().httpServerDuration.record(seconds, attributes);
 }
 
-export function recordCostingDuration(seconds: number, operation: CostingOperation, outcome: Outcome): void {
-  get().costingDuration.record(seconds, { 'emithran.operation': operation, 'emithran.outcome': outcome });
+export function recordCostingDuration(
+  seconds: number,
+  operation: CostingOperation,
+  outcome: Outcome,
+): void {
+  get().costingDuration.record(seconds, {
+    'emithran.operation': operation,
+    'emithran.outcome': outcome,
+  });
 }
 
-export function recordJobDuration(seconds: number, queue: string, outcome: Outcome): void {
-  get().jobDuration.record(seconds, { 'emithran.queue': queue, 'emithran.outcome': outcome });
+export function recordJobDuration(
+  seconds: number,
+  queue: string,
+  outcome: Outcome,
+): void {
+  get().jobDuration.record(seconds, {
+    'emithran.queue': queue,
+    'emithran.outcome': outcome,
+  });
 }
 
 export function addActiveHttpRequests(delta: 1 | -1): void {
   get().httpActive.add(delta);
 }
 
-export function recordCadUploadDuration(seconds: number, outcome: CadUploadOutcome): void {
+export function recordCadUploadDuration(
+  seconds: number,
+  outcome: CadUploadOutcome,
+): void {
   get().cadUploadDuration.record(seconds, { 'emithran.outcome': outcome });
 }
 
 export type RejectionStatus = 413 | 429;
 
-export function recordHttpRejection(method: string, route: string, status: RejectionStatus): void {
+export function recordHttpRejection(
+  method: string,
+  route: string,
+  status: RejectionStatus,
+): void {
   get().httpRejections.add(1, {
     'http.request.method': KNOWN_METHODS.has(method) ? method : '_OTHER',
     'http.route': route,
@@ -121,7 +159,13 @@ export function recordHttpRejection(method: string, route: string, status: Rejec
 }
 
 export function privilegedSite(reason: string): string {
-  const category = reason.split(':', 1)[0].trim().toLowerCase().replace(/[^a-z0-9 -]+/g, '').slice(0, 40).trim();
+  const category = reason
+    .split(':', 1)[0]
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9 -]+/g, '')
+    .slice(0, 40)
+    .trim();
   return category || 'unspecified';
 }
 
@@ -137,18 +181,27 @@ const DEPTH_READ_TIMEOUT_MS = 2_000;
 
 const depthReaders = new Map<string, (queue: string) => Promise<number | null>>();
 
-export function observeQueueDepth(queues: readonly string[], read: (queue: string) => Promise<number | null>): void {
+export function observeQueueDepth(
+  queues: readonly string[],
+  read: (queue: string) => Promise<number | null>,
+): void {
   for (const queue of queues) depthReaders.set(queue, read);
   if (queueDepthRegistered) return;
   queueDepthRegistered = true;
-  const gauge = metrics.getMeter(SCOPE).createObservableGauge('emithran.job.queue.depth', {
-    description: 'Background jobs waiting to run, by queue',
-  });
+  const gauge = metrics
+    .getMeter(SCOPE)
+    .createObservableGauge('emithran.job.queue.depth', {
+      description: 'Background jobs waiting to run, by queue',
+    });
   gauge.addCallback(async (result) => {
     await Promise.all(
       [...depthReaders].map(async ([queue, read]) => {
         try {
-          const depth = await withTimeout(read(queue), DEPTH_READ_TIMEOUT_MS, 'queue depth');
+          const depth = await withTimeout(
+            read(queue),
+            DEPTH_READ_TIMEOUT_MS,
+            'queue depth',
+          );
           if (depth !== null) result.observe(depth, { 'emithran.queue': queue });
         } catch {
           // skip this queue for this interval

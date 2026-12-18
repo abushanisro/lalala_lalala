@@ -21,14 +21,28 @@ import { rotoBlowRouteKeyOf } from '@/lib/routing/roto-blow-route-id';
 import { pcbRouteKeyOf } from '@/lib/routing/pcb-route-id';
 import { isPcbItem } from '@/lib/costing/pcb-view';
 
-
 export type RoutePickKey =
-  | 'dieCastingProcess' | 'forgingRoute' | 'compositesRoute' | 'additiveRoute' | 'barTubeRoute' | 'rotoBlowRoute' | 'assemblyRoute'
-  | 'insertMoldingRoute' | 'multiShotRoute' | 'multiSpindleRoute' | 'partAssemblyRoute' | 'hydroformRoute' | 'rollFormCutOff' | 'pcbRoute';
+  | 'dieCastingProcess'
+  | 'forgingRoute'
+  | 'compositesRoute'
+  | 'additiveRoute'
+  | 'barTubeRoute'
+  | 'rotoBlowRoute'
+  | 'assemblyRoute'
+  | 'insertMoldingRoute'
+  | 'multiShotRoute'
+  | 'multiSpindleRoute'
+  | 'partAssemblyRoute'
+  | 'hydroformRoute'
+  | 'rollFormCutOff'
+  | 'pcbRoute';
 
 export type RoutePicks = Partial<Record<RoutePickKey, string>>;
 
-const BY_ROUTE_ID: readonly (readonly [RoutePickKey, (routeId: string) => string | undefined])[] = [
+const BY_ROUTE_ID: readonly (readonly [
+  RoutePickKey,
+  (routeId: string) => string | undefined,
+])[] = [
   ['forgingRoute', forgingRouteKeyOf],
   ['compositesRoute', compositesRouteKeyOf],
   ['additiveRoute', additiveRouteKeyOf],
@@ -44,7 +58,10 @@ const BY_ROUTE_ID: readonly (readonly [RoutePickKey, (routeId: string) => string
   ['pcbRoute', pcbRouteKeyOf],
 ];
 
-export function routePicksOf(route: { routeId: string; routeLabel: string }, family: string | null | undefined): RoutePicks {
+export function routePicksOf(
+  route: { routeId: string; routeLabel: string },
+  family: string | null | undefined,
+): RoutePicks {
   const picks: RoutePicks = {};
   if (family === 'die_cast') picks.dieCastingProcess = route.routeLabel;
   for (const [key, of] of BY_ROUTE_ID) {
@@ -63,7 +80,10 @@ const KEY_OF_FAMILY: Readonly<Record<string, RoutePickKey>> = {
   roto_blow: 'rotoBlowRoute',
 };
 
-export function routePickKeyOf(item: Pick<BOMItem, 'itemType' | 'scenarioOverrides'> | null | undefined, family: string | null | undefined): RoutePickKey | null {
+export function routePickKeyOf(
+  item: Pick<BOMItem, 'itemType' | 'scenarioOverrides'> | null | undefined,
+  family: string | null | undefined,
+): RoutePickKey | null {
   if (!item) return null;
   if (isPartAssemblyItem(item)) return 'partAssemblyRoute';
   if (isMultiSpindleItem(item)) return 'multiSpindleRoute';
@@ -73,5 +93,5 @@ export function routePickKeyOf(item: Pick<BOMItem, 'itemType' | 'scenarioOverrid
   if (isInsertMoldingItem(item)) return 'insertMoldingRoute';
   if (isAssemblyItem(item)) return 'assemblyRoute';
   if (isPcbItem(item)) return 'pcbRoute';
-  return family ? KEY_OF_FAMILY[family] ?? null : null;
+  return family ? (KEY_OF_FAMILY[family] ?? null) : null;
 }

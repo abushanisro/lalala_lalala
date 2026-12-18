@@ -63,36 +63,50 @@ export class SupplierEvaluationService {
       .single();
 
     if (error) {
-      this.logger.error(`Error creating evaluation: ${error.message}`, 'SupplierEvaluationService');
-      
-      if (error.message.includes('duplicate key') && error.message.includes('supplier_evaluation_records')) {
+      this.logger.error(
+        `Error creating evaluation: ${error.message}`,
+        'SupplierEvaluationService',
+      );
+
+      if (
+        error.message.includes('duplicate key') &&
+        error.message.includes('supplier_evaluation_records')
+      ) {
         if (error.message.includes('vendor_process_evaluation_unique')) {
           throw new ConflictException(
-            'A supplier evaluation for this vendor and process combination already exists. Please update the existing evaluation instead.'
+            'A supplier evaluation for this vendor and process combination already exists. Please update the existing evaluation instead.',
           );
         }
         if (error.message.includes('vendor_bom_item_evaluation_unique')) {
           throw new ConflictException(
-            'A supplier evaluation for this vendor and BOM item already exists. Please update the existing evaluation instead.'
+            'A supplier evaluation for this vendor and BOM item already exists. Please update the existing evaluation instead.',
           );
         }
       }
-      
+
       if (error.message.includes('violates foreign key constraint')) {
         if (error.message.includes('vendor_id')) {
-          throw new BadRequestException('The specified vendor does not exist or you do not have access to it.');
+          throw new BadRequestException(
+            'The specified vendor does not exist or you do not have access to it.',
+          );
         }
         if (error.message.includes('project_id')) {
-          throw new BadRequestException('The specified project does not exist or you do not have access to it.');
+          throw new BadRequestException(
+            'The specified project does not exist or you do not have access to it.',
+          );
         }
         if (error.message.includes('bom_item_id')) {
-          throw new BadRequestException('The specified BOM item does not exist or has been deleted.');
+          throw new BadRequestException(
+            'The specified BOM item does not exist or has been deleted.',
+          );
         }
         if (error.message.includes('process_id')) {
-          throw new BadRequestException('The specified manufacturing process does not exist.');
+          throw new BadRequestException(
+            'The specified manufacturing process does not exist.',
+          );
         }
       }
-      
+
       if (error.message.includes('violates check constraint')) {
         if (error.message.includes('evaluation_scores_range')) {
           throw new BadRequestException('Evaluation scores must be between 0 and 100.');
@@ -104,9 +118,9 @@ export class SupplierEvaluationService {
           throw new BadRequestException('Cost values must be positive numbers.');
         }
       }
-      
+
       throw new InternalServerErrorException(
-        'Failed to create supplier evaluation. Please check your input and try again.'
+        'Failed to create supplier evaluation. Please check your input and try again.',
       );
     }
 
@@ -157,14 +171,19 @@ export class SupplierEvaluationService {
     const { data, error } = await queryBuilder;
 
     if (error) {
-      this.logger.error(`Error fetching evaluations: ${error.message}`, 'SupplierEvaluationService');
-      
+      this.logger.error(
+        `Error fetching evaluations: ${error.message}`,
+        'SupplierEvaluationService',
+      );
+
       if (error.message.includes('row-level security policy')) {
-        throw new ForbiddenException('You do not have permission to access these supplier evaluations.');
+        throw new ForbiddenException(
+          'You do not have permission to access these supplier evaluations.',
+        );
       }
-      
+
       throw new InternalServerErrorException(
-        'Unable to retrieve supplier evaluations. Please try again later.'
+        'Unable to retrieve supplier evaluations. Please try again later.',
       );
     }
 
@@ -187,17 +206,26 @@ export class SupplierEvaluationService {
       .single();
 
     if (error) {
-      this.logger.error(`Error fetching evaluation ${id}: ${error.message}`, 'SupplierEvaluationService');
-      
+      this.logger.error(
+        `Error fetching evaluation ${id}: ${error.message}`,
+        'SupplierEvaluationService',
+      );
+
       if (error.message.includes('row-level security policy')) {
-        throw new ForbiddenException('You do not have permission to access this supplier evaluation.');
+        throw new ForbiddenException(
+          'You do not have permission to access this supplier evaluation.',
+        );
       }
-      
-      throw new InternalServerErrorException('Unable to retrieve the supplier evaluation. Please try again later.');
+
+      throw new InternalServerErrorException(
+        'Unable to retrieve the supplier evaluation. Please try again later.',
+      );
     }
-    
+
     if (!data) {
-      throw new NotFoundException(`Supplier evaluation with ID ${id} was not found or you do not have access to it.`);
+      throw new NotFoundException(
+        `Supplier evaluation with ID ${id} was not found or you do not have access to it.`,
+      );
     }
 
     return this.mapToResponseDto(data);
@@ -214,26 +242,35 @@ export class SupplierEvaluationService {
     const existing = await this.findOne(id, userId, accessToken);
     if (existing.isFrozen) {
       throw new ForbiddenException(
-        'This supplier evaluation has been approved and frozen. No further modifications are allowed. Create a new evaluation if changes are needed.'
+        'This supplier evaluation has been approved and frozen. No further modifications are allowed. Create a new evaluation if changes are needed.',
       );
     }
 
     if (dto.recommendationStatus && existing.status === 'draft') {
       throw new BadRequestException(
-        'Cannot set recommendation status while evaluation is still in draft. Please complete the evaluation first.'
+        'Cannot set recommendation status while evaluation is still in draft. Please complete the evaluation first.',
       );
     }
 
     const scoreFields = [
-      'materialAvailabilityScore', 'equipmentCapabilityScore', 'processFeasibilityScore',
-      'qualityCertificationScore', 'financialStabilityScore', 'capacityScore', 
-      'leadTimeScore', 'costCompetitivenessScore', 'vendorRatingScore'
+      'materialAvailabilityScore',
+      'equipmentCapabilityScore',
+      'processFeasibilityScore',
+      'qualityCertificationScore',
+      'financialStabilityScore',
+      'capacityScore',
+      'leadTimeScore',
+      'costCompetitivenessScore',
+      'vendorRatingScore',
     ];
-    
+
     for (const field of scoreFields) {
       const value = (dto as any)[field];
       if (value !== undefined && (value < 0 || value > 100)) {
-        const fieldName = field.replace(/([A-Z])/g, ' $1').toLowerCase().replace(/^./, str => str.toUpperCase());
+        const fieldName = field
+          .replace(/([A-Z])/g, ' $1')
+          .toLowerCase()
+          .replace(/^./, (str) => str.toUpperCase());
         throw new BadRequestException(`${fieldName} must be between 0 and 100.`);
       }
     }
@@ -249,19 +286,28 @@ export class SupplierEvaluationService {
       updated_at: new Date().toISOString(),
     };
 
-    if (dto.materialAvailabilityScore !== undefined) updates.material_availability_score = dto.materialAvailabilityScore;
-    if (dto.equipmentCapabilityScore !== undefined) updates.equipment_capability_score = dto.equipmentCapabilityScore;
-    if (dto.processFeasibilityScore !== undefined) updates.process_feasibility_score = dto.processFeasibilityScore;
-    if (dto.qualityCertificationScore !== undefined) updates.quality_certification_score = dto.qualityCertificationScore;
-    if (dto.financialStabilityScore !== undefined) updates.financial_stability_score = dto.financialStabilityScore;
+    if (dto.materialAvailabilityScore !== undefined)
+      updates.material_availability_score = dto.materialAvailabilityScore;
+    if (dto.equipmentCapabilityScore !== undefined)
+      updates.equipment_capability_score = dto.equipmentCapabilityScore;
+    if (dto.processFeasibilityScore !== undefined)
+      updates.process_feasibility_score = dto.processFeasibilityScore;
+    if (dto.qualityCertificationScore !== undefined)
+      updates.quality_certification_score = dto.qualityCertificationScore;
+    if (dto.financialStabilityScore !== undefined)
+      updates.financial_stability_score = dto.financialStabilityScore;
     if (dto.capacityScore !== undefined) updates.capacity_score = dto.capacityScore;
     if (dto.leadTimeScore !== undefined) updates.lead_time_score = dto.leadTimeScore;
     if (dto.quotedCost !== undefined) updates.quoted_cost = dto.quotedCost;
-    if (dto.marketAverageCost !== undefined) updates.market_average_cost = dto.marketAverageCost;
-    if (dto.costCompetitivenessScore !== undefined) updates.cost_competitiveness_score = dto.costCompetitivenessScore;
-    if (dto.vendorRatingScore !== undefined) updates.vendor_rating_score = dto.vendorRatingScore;
+    if (dto.marketAverageCost !== undefined)
+      updates.market_average_cost = dto.marketAverageCost;
+    if (dto.costCompetitivenessScore !== undefined)
+      updates.cost_competitiveness_score = dto.costCompetitivenessScore;
+    if (dto.vendorRatingScore !== undefined)
+      updates.vendor_rating_score = dto.vendorRatingScore;
     if (dto.evaluatorNotes !== undefined) updates.evaluator_notes = dto.evaluatorNotes;
-    if (dto.recommendationStatus !== undefined) updates.recommendation_status = dto.recommendationStatus;
+    if (dto.recommendationStatus !== undefined)
+      updates.recommendation_status = dto.recommendationStatus;
 
     const { data, error } = await this.databaseService
       .getClient(accessToken)
@@ -273,25 +319,30 @@ export class SupplierEvaluationService {
       .single();
 
     if (error) {
-      this.logger.error(`Error updating evaluation: ${error.message}`, 'SupplierEvaluationService');
-      
+      this.logger.error(
+        `Error updating evaluation: ${error.message}`,
+        'SupplierEvaluationService',
+      );
+
       if (error.message.includes('row was updated by another user')) {
         throw new ConflictException(
-          'This evaluation has been modified by another user. Please refresh and try again.'
+          'This evaluation has been modified by another user. Please refresh and try again.',
         );
       }
-      
+
       if (error.message.includes('violates check constraint')) {
         if (error.message.includes('evaluation_scores_range')) {
-          throw new BadRequestException('All evaluation scores must be between 0 and 100.');
+          throw new BadRequestException(
+            'All evaluation scores must be between 0 and 100.',
+          );
         }
         if (error.message.includes('cost_values_positive')) {
           throw new BadRequestException('Cost values must be positive numbers.');
         }
       }
-      
+
       throw new InternalServerErrorException(
-        'Failed to update supplier evaluation. Please verify your input and try again.'
+        'Failed to update supplier evaluation. Please verify your input and try again.',
       );
     }
 
@@ -306,7 +357,7 @@ export class SupplierEvaluationService {
     const existing = await this.findOne(id, userId, accessToken);
     if (existing.isFrozen) {
       throw new ForbiddenException(
-        'This supplier evaluation has been approved and frozen. It cannot be deleted to maintain audit trail integrity.'
+        'This supplier evaluation has been approved and frozen. It cannot be deleted to maintain audit trail integrity.',
       );
     }
 
@@ -318,41 +369,53 @@ export class SupplierEvaluationService {
       .eq('user_id', userId);
 
     if (error) {
-      this.logger.error(`Error deleting evaluation: ${error.message}`, 'SupplierEvaluationService');
-      
+      this.logger.error(
+        `Error deleting evaluation: ${error.message}`,
+        'SupplierEvaluationService',
+      );
+
       if (error.message.includes('violates foreign key constraint')) {
         throw new ConflictException(
-          'This supplier evaluation cannot be deleted as it is referenced by other records. Please archive it instead.'
+          'This supplier evaluation cannot be deleted as it is referenced by other records. Please archive it instead.',
         );
       }
-      
+
       throw new InternalServerErrorException(
-        'Failed to delete supplier evaluation. Please try again later.'
+        'Failed to delete supplier evaluation. Please try again later.',
       );
     }
   }
 
-  async complete(id: string, userId: string, accessToken: string): Promise<SupplierEvaluationResponseDto> {
+  async complete(
+    id: string,
+    userId: string,
+    accessToken: string,
+  ): Promise<SupplierEvaluationResponseDto> {
     this.logger.log(`Marking evaluation ${id} as completed`, 'SupplierEvaluationService');
 
     const existing = await this.findOne(id, userId, accessToken);
     if (existing.isFrozen) {
       throw new ForbiddenException(
-        'This supplier evaluation has been approved and frozen. Its status cannot be changed.'
+        'This supplier evaluation has been approved and frozen. Its status cannot be changed.',
       );
     }
-    
+
     if (existing.status === 'completed') {
       throw new BadRequestException(
-        'This supplier evaluation is already marked as completed.'
+        'This supplier evaluation is already marked as completed.',
       );
     }
-    
+
     const requiredFields = [
-      'materialAvailabilityScore', 'equipmentCapabilityScore', 'processFeasibilityScore',
-      'qualityCertificationScore', 'financialStabilityScore', 'capacityScore', 'leadTimeScore'
+      'materialAvailabilityScore',
+      'equipmentCapabilityScore',
+      'processFeasibilityScore',
+      'qualityCertificationScore',
+      'financialStabilityScore',
+      'capacityScore',
+      'leadTimeScore',
     ];
-    
+
     const missingScores = [];
     for (const field of requiredFields) {
       const fieldKey = field.replace(/([A-Z])/g, '_$1').toLowerCase();
@@ -360,10 +423,10 @@ export class SupplierEvaluationService {
         missingScores.push(field.replace(/([A-Z])/g, ' $1').toLowerCase());
       }
     }
-    
+
     if (missingScores.length > 0) {
       throw new BadRequestException(
-        `Cannot complete evaluation. Missing required scores: ${missingScores.join(', ')}. Please provide all evaluation criteria scores.`
+        `Cannot complete evaluation. Missing required scores: ${missingScores.join(', ')}. Please provide all evaluation criteria scores.`,
       );
     }
 
@@ -380,15 +443,17 @@ export class SupplierEvaluationService {
       .single();
 
     if (error) {
-      this.logger.error(`Error completing evaluation: ${error.message}`, 'SupplierEvaluationService');
+      this.logger.error(
+        `Error completing evaluation: ${error.message}`,
+        'SupplierEvaluationService',
+      );
       throw new InternalServerErrorException(
-        'Failed to mark evaluation as completed. Please try again later.'
+        'Failed to mark evaluation as completed. Please try again later.',
       );
     }
 
     return this.mapToResponseDto(data);
   }
-
 
   private async assertVendorHasProcess(
     vendorId: string,
@@ -415,15 +480,15 @@ export class SupplierEvaluationService {
         `Error checking vendor-process capability: ${error.message}`,
         'SupplierEvaluationService',
       );
-      
+
       if (error.message.includes('invalid input syntax for type uuid')) {
         throw new BadRequestException(
-          'Invalid vendor ID or process ID format provided. Please check your selection.'
+          'Invalid vendor ID or process ID format provided. Please check your selection.',
         );
       }
-      
+
       throw new InternalServerErrorException(
-        'Unable to validate vendor process capability. Please try again later.'
+        'Unable to validate vendor process capability. Please try again later.',
       );
     }
 
@@ -434,7 +499,7 @@ export class SupplierEvaluationService {
       );
       throw new BadRequestException(
         'The selected vendor does not have registered capability for the specified manufacturing process. ' +
-        'Please either select a different vendor or ensure the vendor\'s process capabilities are properly configured in the system.'
+          "Please either select a different vendor or ensure the vendor's process capabilities are properly configured in the system.",
       );
     }
 
@@ -459,17 +524,27 @@ export class SupplierEvaluationService {
       queryBuilder = queryBuilder.eq('project_id', evaluation.project_id);
     }
 
-    queryBuilder = queryBuilder.order('project_id', { ascending: false, nullsFirst: false }).limit(1);
+    queryBuilder = queryBuilder
+      .order('project_id', { ascending: false, nullsFirst: false })
+      .limit(1);
 
     const { data: weights, error: weightsError } = await queryBuilder.maybeSingle();
     if (weightsError) {
-      this.logger.error(`Error reading evaluation weights: ${weightsError.message}`, 'SupplierEvaluationService');
-      throw new InternalServerErrorException(`Failed to read evaluation criteria weights: ${weightsError.message}`);
+      this.logger.error(
+        `Error reading evaluation weights: ${weightsError.message}`,
+        'SupplierEvaluationService',
+      );
+      throw new InternalServerErrorException(
+        `Failed to read evaluation criteria weights: ${weightsError.message}`,
+      );
     }
 
     const scoring = computeWeightedScore(evaluation, weights);
     if (scoring.assumptions.length > 0) {
-      this.logger.warn(`Evaluation ${evaluation.id}: ${scoring.assumptions.join('; ')}`, 'SupplierEvaluationService');
+      this.logger.warn(
+        `Evaluation ${evaluation.id}: ${scoring.assumptions.join('; ')}`,
+        'SupplierEvaluationService',
+      );
     }
     const weightedScore = scoring.weightedScore;
 
@@ -484,7 +559,10 @@ export class SupplierEvaluationService {
       .single();
 
     if (error) {
-      this.logger.warn(`Error updating weighted score: ${error.message}`, 'SupplierEvaluationService');
+      this.logger.warn(
+        `Error updating weighted score: ${error.message}`,
+        'SupplierEvaluationService',
+      );
       return evaluation;
     }
 
@@ -512,11 +590,22 @@ export class SupplierEvaluationService {
       technicalMaxScore: Number(record.technical_max_score),
       technicalPercentage: Number(record.technical_percentage),
       quotedCost: record.quoted_cost ? Number(record.quoted_cost) : undefined,
-      marketAverageCost: record.market_average_cost ? Number(record.market_average_cost) : undefined,
-      costCompetitivenessScore: record.cost_competitiveness_score ? Number(record.cost_competitiveness_score) : undefined,
-      vendorRatingScore: record.vendor_rating_score ? Number(record.vendor_rating_score) : undefined,
-      overallWeightedScore: record.overall_weighted_score != null ? Number(record.overall_weighted_score) : undefined,
-      ...(record.weighted_score_assumptions?.length ? { weightedScoreAssumptions: record.weighted_score_assumptions } : {}),
+      marketAverageCost: record.market_average_cost
+        ? Number(record.market_average_cost)
+        : undefined,
+      costCompetitivenessScore: record.cost_competitiveness_score
+        ? Number(record.cost_competitiveness_score)
+        : undefined,
+      vendorRatingScore: record.vendor_rating_score
+        ? Number(record.vendor_rating_score)
+        : undefined,
+      overallWeightedScore:
+        record.overall_weighted_score != null
+          ? Number(record.overall_weighted_score)
+          : undefined,
+      ...(record.weighted_score_assumptions?.length
+        ? { weightedScoreAssumptions: record.weighted_score_assumptions }
+        : {}),
       status: record.status as EvaluationStatus,
       evaluationRound: record.evaluation_round,
       evaluatorNotes: record.evaluator_notes,
@@ -544,7 +633,11 @@ export function computeWeightedScore(
     cost_competitiveness_score?: unknown;
     vendor_rating_score?: unknown;
   },
-  weights: { cost_competency_weight?: unknown; vendor_rating_weight?: unknown; technical_capability_weight?: unknown } | null,
+  weights: {
+    cost_competency_weight?: unknown;
+    vendor_rating_weight?: unknown;
+    technical_capability_weight?: unknown;
+  } | null,
 ): { weightedScore: number | null; assumptions: string[] } {
   const assumptions: string[] = [];
   const num = (v: unknown): number | undefined => {
@@ -553,7 +646,10 @@ export function computeWeightedScore(
     return Number.isFinite(n) ? n : undefined;
   };
   const D = EVALUATION_SCHEMA_DEFAULTS;
-  if (!weights) assumptions.push(`no evaluation_criteria_weights row — default weights cost ${D.costWeight}/vendor ${D.vendorWeight}/technical ${D.technicalWeight} used`);
+  if (!weights)
+    assumptions.push(
+      `no evaluation_criteria_weights row — default weights cost ${D.costWeight}/vendor ${D.vendorWeight}/technical ${D.technicalWeight} used`,
+    );
   const weight = (v: unknown, fallback: number, label: string): number => {
     const n = num(v);
     if (n !== undefined) return n;
@@ -562,7 +658,11 @@ export function computeWeightedScore(
   };
   const costWeight = weight(weights?.cost_competency_weight, D.costWeight, 'cost');
   const vendorWeight = weight(weights?.vendor_rating_weight, D.vendorWeight, 'vendor');
-  const technicalWeight = weight(weights?.technical_capability_weight, D.technicalWeight, 'technical');
+  const technicalWeight = weight(
+    weights?.technical_capability_weight,
+    D.technicalWeight,
+    'technical',
+  );
 
   let maxScore = num(evaluation.technical_max_score);
   if (maxScore === undefined) {
@@ -570,11 +670,14 @@ export function computeWeightedScore(
     maxScore = D.technicalMaxScore;
   }
   if (maxScore <= 0) {
-    assumptions.push(`technical max score is ${maxScore} — no technical percentage, so no weighted score`);
+    assumptions.push(
+      `technical max score is ${maxScore} — no technical percentage, so no weighted score`,
+    );
     return { weightedScore: null, assumptions };
   }
 
-  const technicalPercentage = ((num(evaluation.technical_total_score) ?? 0) / maxScore) * 100;
+  const technicalPercentage =
+    ((num(evaluation.technical_total_score) ?? 0) / maxScore) * 100;
   const costScore = num(evaluation.cost_competitiveness_score) ?? 0;
   const vendorScore = num(evaluation.vendor_rating_score) ?? 0;
   const weightedScore =

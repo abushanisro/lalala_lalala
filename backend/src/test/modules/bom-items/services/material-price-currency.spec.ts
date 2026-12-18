@@ -17,7 +17,14 @@ function snapshot(usdPer: Record<string, number>): RateSnapshot {
     if (r == null) throw new Error(`No exchange rate on file for '${from}' → '${to}'`);
     return r;
   };
-  return { convertOptional, convertStrict, toUsd: (a, from) => a * convertStrict(from, 'USD'), has: (c) => per.has(c), rates: () => Object.fromEntries(per), organizationId: null };
+  return {
+    convertOptional,
+    convertStrict,
+    toUsd: (a, from) => a * convertStrict(from, 'USD'),
+    has: (c) => per.has(c),
+    rates: () => Object.fromEntries(per),
+    organizationId: null,
+  };
 }
 const RATES = snapshot({ INR: 1 / 93.93, CNY: 1 / 6.6665 });
 
@@ -26,30 +33,66 @@ function client(rows: Record<string, unknown>[]) {
     from: (table: string) => {
       const data = table === 'raw_materials' ? rows : [];
       const builder: Record<string, unknown> = {};
-      for (const m of ['select', 'eq', 'neq', 'ilike', 'or', 'not', 'in', 'order', 'limit', 'range']) builder[m] = () => builder;
+      for (const m of [
+        'select',
+        'eq',
+        'neq',
+        'ilike',
+        'or',
+        'not',
+        'in',
+        'order',
+        'limit',
+        'range',
+      ])
+        builder[m] = () => builder;
       builder.maybeSingle = () => Promise.resolve({ data: null, error: null });
-      builder.then = (resolve: (v: unknown) => unknown, reject?: (e: unknown) => unknown) => Promise.resolve({ data, error: null }).then(resolve, reject);
+      builder.then = (
+        resolve: (v: unknown) => unknown,
+        reject?: (e: unknown) => unknown,
+      ) => Promise.resolve({ data, error: null }).then(resolve, reject);
       return builder;
     },
   };
 }
 
 const AA_7003 = {
-  id: 'aa7003', name: 'Aluminum, AA 7003', grade: 'Generic Aluminum, AA 7003', material_group: 'Ferrous & Non-Ferrous', material_type: 'Aluminum',
-  density_kg_m3: 2700, cost_usa: 5.726, cost_india: 2.72, cost: 2.72, cost_china: null,
+  id: 'aa7003',
+  name: 'Aluminum, AA 7003',
+  grade: 'Generic Aluminum, AA 7003',
+  material_group: 'Ferrous & Non-Ferrous',
+  material_type: 'Aluminum',
+  density_kg_m3: 2700,
+  cost_usa: 5.726,
+  cost_india: 2.72,
+  cost: 2.72,
+  cost_china: null,
 };
 
-async function priced(location: string, row: Record<string, unknown> = AA_7003, family = 'sheet_metal') {
-  const service = new MaterialResolutionService({ getClient: () => client([row]) } as never);
+async function priced(
+  location: string,
+  row: Record<string, unknown> = AA_7003,
+  family = 'sheet_metal',
+) {
+  const service = new MaterialResolutionService({
+    getClient: () => client([row]),
+  } as never);
   const info = LOCATION_INFO[location];
   const warnings: string[] = [];
   const r = await service.resolveMaterialForFamily({
-    accessToken: 't', grade: String(row.grade), family, materialCol: info.materialCol, rates: RATES, locCurrencyCode: info.code, location, warnings,
+    accessToken: 't',
+    grade: String(row.grade),
+    family,
+    materialCol: info.materialCol,
+    rates: RATES,
+    locCurrencyCode: info.code,
+    location,
+    warnings,
   });
   return { ...r, warnings };
 }
 
-describe('the material price of a quote: raw_materials USD per kg in the quote\'s currency', () => {
+describe("the material price of a quote: raw_materials USD per kg in the quote's currency", () => {
   it('India: AA 7003 is 2.72 USD/kg, 255.49 INR/kg (was 2.72 INR/kg)', async () => {
     const r = await priced('India');
     expect(r.materialSource).toBe('db');
@@ -60,7 +103,7 @@ describe('the material price of a quote: raw_materials USD per kg in the quote\'
     expect((await priced('USA')).materialCostPerKg).toBe(5.726);
   });
 
-  it('a location without a price of its own falls back to India\'s, as before, now as the dollars it is (China: 2.72 USD, 18.13 CNY)', async () => {
+  it("a location without a price of its own falls back to India's, as before, now as the dollars it is (China: 2.72 USD, 18.13 CNY)", async () => {
     expect((await priced('China')).materialCostPerKg).toBeCloseTo(2.72 * 6.6665, 6);
   });
 
@@ -69,22 +112,35 @@ describe('the material price of a quote: raw_materials USD per kg in the quote\'
     expect(r.materialCostPerKg).toBeCloseTo(1.5 * 93.93, 6);
   });
 
-  it('a machined part with no stock price on file prices every stock form at the material\'s own price, converted the same way', async () => {
+  it("a machined part with no stock price on file prices every stock form at the material's own price, converted the same way", async () => {
     const r = await priced('India', AA_7003, 'milled');
     expect(Object.keys(r.stockFormPricesPerKg).length).toBeGreaterThan(0);
-    for (const price of Object.values(r.stockFormPricesPerKg)) expect(price).toBeCloseTo(2.72 * 93.93, 6);
+    for (const price of Object.values(r.stockFormPricesPerKg))
+      expect(price).toBeCloseTo(2.72 * 93.93, 6);
   });
 
   it('a material with no price is $0 and says so, never a converted zero', async () => {
-    const r = await priced('India', { ...AA_7003, cost_usa: null, cost_india: null, cost: null });
+    const r = await priced('India', {
+      ...AA_7003,
+      cost_usa: null,
+      cost_india: null,
+      cost: null,
+    });
     expect(r.materialCostPerKg).toBe(0);
     expect(r.warnings.join(' ')).toMatch(/no verified cost/);
   });
 });
 
-describe('the sheet-metal scrap price: 30% of cost_india, in the quote\'s currency', () => {
+describe("the sheet-metal scrap price: 30% of cost_india, in the quote's currency", () => {
   const scrap = (rows: Record<string, unknown>[], currency: string) => {
-    const service = Object.create(BomItemCostingService.prototype) as { sheetScrapPricePerKg: (g: string | null, c: string, r: RateSnapshot) => Promise<number>; databaseService: unknown };
+    const service = Object.create(BomItemCostingService.prototype) as {
+      sheetScrapPricePerKg: (
+        g: string | null,
+        c: string,
+        r: RateSnapshot,
+      ) => Promise<number>;
+      databaseService: unknown;
+    };
     service.databaseService = { getUserClient: () => client(rows) };
     return service.sheetScrapPricePerKg('Generic Aluminum, AA 7003', currency, RATES);
   };

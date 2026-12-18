@@ -1,9 +1,19 @@
 import { resolveYieldPct } from '../../shared/core/default-rates.constants';
 import type { MHRRateInput } from '../../shared/core/cost-engine';
 import type { ProcessLineCost } from '../../../dto/cost-breakdown.dto';
-import type { CuttingProcessContext, CuttingProcessResult } from '../../shared/core/manufacturing-process.types';
-import { noRateFallback, eMithranTerms, resolveSetupMinutes } from '../../shared/core/engine-kernel';
-import { BaseCuttingEngine, buildCuttingProcessLine } from '../../shared/core/engine-orchestrator';
+import type {
+  CuttingProcessContext,
+  CuttingProcessResult,
+} from '../../shared/core/manufacturing-process.types';
+import {
+  noRateFallback,
+  eMithranTerms,
+  resolveSetupMinutes,
+} from '../../shared/core/engine-kernel';
+import {
+  BaseCuttingEngine,
+  buildCuttingProcessLine,
+} from '../../shared/core/engine-orchestrator';
 
 export interface OxyfuelInput {
   sheetThicknessMm: number;
@@ -34,12 +44,15 @@ interface OxyfuelResult {
 
 export function computeOxyfuelCost(input: OxyfuelInput): OxyfuelResult {
   const warnings: string[] = [];
-  const rate = input.oxyfuelRate ?? noRateFallback("oxyfuel_cut");
+  const rate = input.oxyfuelRate ?? noRateFallback('oxyfuel_cut');
 
   let cuttingSec = 0;
   let pierceSec = 0;
   if (input.feedRateLargeFeaturesMmPerMin != null && input.pierceTimeSec != null) {
-    cuttingSec = input.cutLengthMm > 0 ? (input.cutLengthMm / input.feedRateLargeFeaturesMmPerMin) * 60 : 0;
+    cuttingSec =
+      input.cutLengthMm > 0
+        ? (input.cutLengthMm / input.feedRateLargeFeaturesMmPerMin) * 60
+        : 0;
     pierceSec = input.pierceCount * input.pierceTimeSec;
   } else if (input.cutLengthMm > 0 || input.pierceCount > 0) {
     warnings.push(
@@ -49,7 +62,7 @@ export function computeOxyfuelCost(input: OxyfuelInput): OxyfuelResult {
   const cuttingMin = (cuttingSec + pierceSec) / 60;
 
   const setup = resolveSetupMinutes({
-    process: "OxyFuel Cut",
+    process: 'OxyFuel Cut',
     machineSetupTimeHr: rate.setupTimeHr,
     operationSetupMin: input.setupMin,
     machineName: rate.machineName,
@@ -75,7 +88,7 @@ export function computeOxyfuelCost(input: OxyfuelInput): OxyfuelResult {
 
   const processLines: ProcessLineCost[] = [
     buildCuttingProcessLine({
-      process: "OxyFuel Cut",
+      process: 'OxyFuel Cut',
       processIdentity: input.processIdentity,
       setupTimeMin: setup.setupMin,
       setupTimeSource: setup.source,
@@ -113,10 +126,13 @@ export class OxyfuelCuttingEngine extends BaseCuttingEngine {
       netMatCost: context.netMatCost,
       netWeightKg: context.netWeightKg,
       scrapPricePerKg: context.scrapPricePerKg,
-      ...(context.oxyfuelParams?.dataFound ? {
-        feedRateLargeFeaturesMmPerMin: context.oxyfuelParams.feedRateLargeFeaturesMmPerMin,
-        pierceTimeSec: context.oxyfuelParams.pierceTimeSec,
-      } : {}),
+      ...(context.oxyfuelParams?.dataFound
+        ? {
+            feedRateLargeFeaturesMmPerMin:
+              context.oxyfuelParams.feedRateLargeFeaturesMmPerMin,
+            pierceTimeSec: context.oxyfuelParams.pierceTimeSec,
+          }
+        : {}),
     });
   }
 }

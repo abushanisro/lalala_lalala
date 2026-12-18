@@ -1,10 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { projectsApi } from '../projects';
-import type {
-  CreateProjectData,
-  UpdateProjectData,
-  ProjectQuery,
-} from '../projects';
+import type { CreateProjectData, UpdateProjectData, ProjectQuery } from '../projects';
 import { ApiError } from '../client';
 import { toast } from 'sonner';
 
@@ -58,7 +54,9 @@ export function useCreateProject() {
     },
     onError: (error: ApiError) => {
       if (error.statusCode === 400) {
-        toast.error(error.message || 'Please check that the project name and dates are valid.');
+        toast.error(
+          error.message || 'Please check that the project name and dates are valid.',
+        );
       } else if (error.statusCode === 409) {
         toast.error('A project with this name already exists.');
       } else if (error.statusCode === 403) {
@@ -83,11 +81,15 @@ export function useUpdateProject() {
     },
     onError: (error: ApiError) => {
       if (error.statusCode === 400) {
-        toast.error(error.message || 'Please check that all project information is valid.');
+        toast.error(
+          error.message || 'Please check that all project information is valid.',
+        );
       } else if (error.statusCode === 404) {
         toast.error('This project no longer exists. It may have been deleted.');
       } else if (error.statusCode === 409) {
-        toast.error('Another user is editing this project. Please refresh and try again.');
+        toast.error(
+          'Another user is editing this project. Please refresh and try again.',
+        );
       } else if (error.statusCode === 403) {
         toast.error('You do not have permission to edit this project.');
       } else {
@@ -110,7 +112,9 @@ export function useDeleteProject() {
       if (error.statusCode === 404) {
         toast.error('This project has already been deleted.');
       } else if (error.statusCode === 409) {
-        toast.error('Cannot delete project because it contains BOMs, team members, or other data.');
+        toast.error(
+          'Cannot delete project because it contains BOMs, team members, or other data.',
+        );
       } else if (error.statusCode === 403) {
         toast.error('You do not have permission to delete this project.');
       } else {

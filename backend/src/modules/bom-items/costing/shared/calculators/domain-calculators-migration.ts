@@ -1,4 +1,8 @@
-import { domainFieldToRow, type DomainCalculatorSpec, type DomainSpecCalculator } from './domain-calculator-spec';
+import {
+  domainFieldToRow,
+  type DomainCalculatorSpec,
+  type DomainSpecCalculator,
+} from './domain-calculator-spec';
 
 export interface DomainMigrationText {
   number: number;
@@ -11,9 +15,17 @@ export interface DomainMigrationText {
 export const ACTIVATES_LINKED_MAPPINGS_FROM = 1056;
 
 const q = (v: string | number | null | undefined) =>
-  v === null || v === undefined ? 'NULL' : typeof v === 'number' ? String(v) : `$q$${v}$q$`;
+  v === null || v === undefined
+    ? 'NULL'
+    : typeof v === 'number'
+      ? String(v)
+      : `$q$${v}$q$`;
 
-export function buildDomainCalculatorsMigrationSql(spec: DomainCalculatorSpec, text: DomainMigrationText, only?: (c: DomainSpecCalculator) => boolean): string {
+export function buildDomainCalculatorsMigrationSql(
+  spec: DomainCalculatorSpec,
+  text: DomainMigrationText,
+  only?: (c: DomainSpecCalculator) => boolean,
+): string {
   const calculators = only ? spec.calculators.filter(only) : spec.calculators;
   const out: string[] = [];
   out.push(`-- ${text.number}: ${text.title}
@@ -24,7 +36,10 @@ export function buildDomainCalculatorsMigrationSql(spec: DomainCalculatorSpec, t
 --
 -- ROOT CAUSE
 --
-${text.rootCause.split('\n').map((l) => `-- ${l}`.trimEnd()).join('\n')}
+${text.rootCause
+  .split('\n')
+  .map((l) => `-- ${l}`.trimEnd())
+  .join('\n')}
 --
 -- This migration creates one global calculator per spec entry (inputs are the
 -- values the cost engine seeds, each shown with its source in the calculation
@@ -59,16 +74,22 @@ BEGIN
     (calculator_id, field_name, display_label, field_type, unit, data_source, source_table, source_field, default_value, display_order, is_required)
   VALUES
 ${rows.map((r) => `    (v_id, ${q(r.field_name)}, ${q(r.display_label)}, ${q(r.field_type)}, ${q(r.unit)}, ${q(r.data_source)}, ${q(r.source_table)}, ${q(r.source_field)}, ${q(r.default_value as string | null)}, ${r.display_order}, ${r.field_type !== 'calculated'})`).join(',\n')};
-${c.operations.length === 0 ? '' : `
+${
+  c.operations.length === 0
+    ? ''
+    : `
   UPDATE public.process_calculator_mappings
   SET calculator_id = v_id, calculator_name = ${q(c.name)}${text.number >= ACTIVATES_LINKED_MAPPINGS_FROM ? ', is_active = is_active OR machine_class IS NOT NULL' : ''}
   WHERE process_group = ${q(spec.processGroup)} AND operation IN (${c.operations.map((o) => q(o)).join(', ')});
-`}END
+`
+}END
 $calc$;
 `);
   }
 
-  const expected = calculators.map((c) => `(${q(c.name)}, ${c.fields.length}, ${c.operations.length})`).join(',\n    ');
+  const expected = calculators
+    .map((c) => `(${q(c.name)}, ${c.fields.length}, ${c.operations.length})`)
+    .join(',\n    ');
   out.push(`
 -- Post-check: every calculator exists once, with all its fields, linked to every operation it computes.
 DO $post$

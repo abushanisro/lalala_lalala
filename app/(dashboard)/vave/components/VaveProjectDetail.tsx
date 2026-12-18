@@ -5,14 +5,30 @@ import { useState } from 'react';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogFooter,
+} from '@/components/ui/dialog';
 import { ArrowLeft, Pencil, Trash2 } from '@/components/ui/icons';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Textarea } from '@/components/ui/textarea';
-import { useVaveProject, useUpdateVaveProject, useDeleteVaveProject } from '@/lib/api/hooks/useVave';
+import {
+  useVaveProject,
+  useUpdateVaveProject,
+  useDeleteVaveProject,
+} from '@/lib/api/hooks/useVave';
 
 import { BOMExplorer } from './BOMExplorer';
 import { BusinessCaseGenerator } from './BusinessCaseGenerator';
@@ -44,7 +60,12 @@ export function VaveProjectDetail({ projectId, sourceProjectId, onBack }: Props)
   const [activeTab, setActiveTab] = useState('bom');
   const [editOpen, setEditOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
-  const [editForm, setEditForm] = useState({ name: '', productFamily: '', description: '', status: '' });
+  const [editForm, setEditForm] = useState({
+    name: '',
+    productFamily: '',
+    description: '',
+    status: '',
+  });
 
   const { data: project, isLoading } = useVaveProject(projectId);
   const updateProject = useUpdateVaveProject();
@@ -103,12 +124,22 @@ export function VaveProjectDetail({ projectId, sourceProjectId, onBack }: Props)
   return (
     <div className="animate-fade-in space-y-4">
       <div className="flex items-start gap-3">
-        <Button variant="outline" size="icon" className="mt-0.5 h-8 w-8 shrink-0" aria-label="Back to projects" onClick={onBack}>
+        <Button
+          variant="outline"
+          size="icon"
+          className="mt-0.5 h-8 w-8 shrink-0"
+          aria-label="Back to projects"
+          onClick={onBack}
+        >
           <ArrowLeft className="h-4 w-4" />
         </Button>
         <div className="min-w-0 flex-1">
           <PageHeader
-            title={project.productFamily ? `${project.name} · ${project.productFamily}` : project.name}
+            title={
+              project.productFamily
+                ? `${project.name} · ${project.productFamily}`
+                : project.name
+            }
             {...(project.description ? { description: project.description } : {})}
           >
             <Badge
@@ -117,11 +148,21 @@ export function VaveProjectDetail({ projectId, sourceProjectId, onBack }: Props)
             >
               {STATUS_LABELS[project.status] ?? project.status}
             </Badge>
-            <Button variant="outline" size="sm" onClick={handleEditOpen} className="gap-1.5">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={handleEditOpen}
+              className="gap-1.5"
+            >
               <Pencil className="h-3.5 w-3.5" />
               Edit
             </Button>
-            <Button variant="outline" size="sm" className="gap-1.5 text-destructive hover:text-destructive" onClick={() => setDeleteOpen(true)}>
+            <Button
+              variant="outline"
+              size="sm"
+              className="gap-1.5 text-destructive hover:text-destructive"
+              onClick={() => setDeleteOpen(true)}
+            >
               <Trash2 className="h-3.5 w-3.5" />
               Delete
             </Button>
@@ -130,9 +171,15 @@ export function VaveProjectDetail({ projectId, sourceProjectId, onBack }: Props)
       </div>
 
       <div className="flex items-center gap-6 text-sm border rounded-lg px-4 py-3 bg-muted/30">
-        <div><span className="font-semibold">{project.bomCount ?? 0}</span> <span className="text-muted-foreground">parts</span></div>
+        <div>
+          <span className="font-semibold">{project.bomCount ?? 0}</span>{' '}
+          <span className="text-muted-foreground">parts</span>
+        </div>
         <div className="w-px h-4 bg-border" />
-        <div><span className="font-semibold">{project.ideaCount ?? 0}</span> <span className="text-muted-foreground">ideas</span></div>
+        <div>
+          <span className="font-semibold">{project.ideaCount ?? 0}</span>{' '}
+          <span className="text-muted-foreground">ideas</span>
+        </div>
         <div className="w-px h-4 bg-border" />
         <div>
           <span className="font-semibold text-success">
@@ -185,13 +232,20 @@ export function VaveProjectDetail({ projectId, sourceProjectId, onBack }: Props)
               <Label>Product Family</Label>
               <Input
                 value={editForm.productFamily}
-                onChange={(e) => setEditForm((f) => ({ ...f, productFamily: e.target.value }))}
+                onChange={(e) =>
+                  setEditForm((f) => ({ ...f, productFamily: e.target.value }))
+                }
               />
             </div>
             <div className="space-y-1.5">
               <Label>Status</Label>
-              <Select value={editForm.status} onValueChange={(v) => setEditForm((f) => ({ ...f, status: v }))}>
-                <SelectTrigger><SelectValue /></SelectTrigger>
+              <Select
+                value={editForm.status}
+                onValueChange={(v) => setEditForm((f) => ({ ...f, status: v }))}
+              >
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="phase1">Phase 1: Data</SelectItem>
                   <SelectItem value="phase2">Phase 2: Analysis</SelectItem>
@@ -204,14 +258,21 @@ export function VaveProjectDetail({ projectId, sourceProjectId, onBack }: Props)
               <Label>Description</Label>
               <Textarea
                 value={editForm.description}
-                onChange={(e) => setEditForm((f) => ({ ...f, description: e.target.value }))}
+                onChange={(e) =>
+                  setEditForm((f) => ({ ...f, description: e.target.value }))
+                }
                 rows={3}
               />
             </div>
           </div>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setEditOpen(false)}>Cancel</Button>
-            <Button onClick={handleEditSave} disabled={!editForm.name.trim() || updateProject.isPending}>
+            <Button variant="outline" onClick={() => setEditOpen(false)}>
+              Cancel
+            </Button>
+            <Button
+              onClick={handleEditSave}
+              disabled={!editForm.name.trim() || updateProject.isPending}
+            >
               {updateProject.isPending ? 'Saving…' : 'Save Changes'}
             </Button>
           </DialogFooter>
@@ -224,11 +285,18 @@ export function VaveProjectDetail({ projectId, sourceProjectId, onBack }: Props)
             <DialogTitle>Delete Project?</DialogTitle>
           </DialogHeader>
           <p className="text-sm text-muted-foreground">
-            This will permanently delete <strong>{project.name}</strong> and all its BOM items, ideas, and cost records.
+            This will permanently delete <strong>{project.name}</strong> and all its BOM
+            items, ideas, and cost records.
           </p>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setDeleteOpen(false)}>Cancel</Button>
-            <Button variant="destructive" onClick={handleDelete} disabled={deleteProject.isPending}>
+            <Button variant="outline" onClick={() => setDeleteOpen(false)}>
+              Cancel
+            </Button>
+            <Button
+              variant="destructive"
+              onClick={handleDelete}
+              disabled={deleteProject.isPending}
+            >
               {deleteProject.isPending ? 'Deleting…' : 'Delete Project'}
             </Button>
           </DialogFooter>

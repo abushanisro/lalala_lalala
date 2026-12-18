@@ -1,4 +1,8 @@
-import { Injectable, NotFoundException, InternalServerErrorException } from '@nestjs/common';
+import {
+  Injectable,
+  NotFoundException,
+  InternalServerErrorException,
+} from '@nestjs/common';
 import { Logger } from '../../common/logger/logger.service';
 import { DatabaseService } from '../../common/database/database.service';
 import { declareCostRecordCurrency } from '../bom-items/costing/shared/core/persisted-currency-contract';
@@ -22,7 +26,10 @@ export class PackagingLogisticsCostService {
     userId: string,
     accessToken?: string,
   ): Promise<PackagingLogisticsCostListResponseDto> {
-    this.logger.log('Fetching packaging/logistics costs', 'PackagingLogisticsCostService');
+    this.logger.log(
+      'Fetching packaging/logistics costs',
+      'PackagingLogisticsCostService',
+    );
 
     try {
       const page = query.page || 1;
@@ -30,7 +37,7 @@ export class PackagingLogisticsCostService {
       const from = (page - 1) * limit;
       const to = from + limit - 1;
 
-let queryBuilder = this.databaseService
+      let queryBuilder = this.databaseService
         .getUserClient(accessToken)
         .from('packaging_logistics_cost_records')
         .select('*', { count: 'exact' })
@@ -56,8 +63,13 @@ let queryBuilder = this.databaseService
       const { data, error, count } = await queryBuilder;
 
       if (error) {
-        this.logger.error(`Database error: ${error.message}`, 'PackagingLogisticsCostService');
-        throw new InternalServerErrorException('Failed to fetch packaging/logistics costs');
+        this.logger.error(
+          `Database error: ${error.message}`,
+          'PackagingLogisticsCostService',
+        );
+        throw new InternalServerErrorException(
+          'Failed to fetch packaging/logistics costs',
+        );
       }
 
       return {
@@ -67,7 +79,10 @@ let queryBuilder = this.databaseService
         limit,
       };
     } catch (error) {
-      this.logger.error(`Error in findAll: ${error.message}`, 'PackagingLogisticsCostService');
+      this.logger.error(
+        `Error in findAll: ${error.message}`,
+        'PackagingLogisticsCostService',
+      );
       throw error;
     }
   }
@@ -77,7 +92,10 @@ let queryBuilder = this.databaseService
     userId: string,
     accessToken?: string,
   ): Promise<PackagingLogisticsCostResponseDto> {
-    this.logger.log(`Fetching packaging/logistics cost: ${id}`, 'PackagingLogisticsCostService');
+    this.logger.log(
+      `Fetching packaging/logistics cost: ${id}`,
+      'PackagingLogisticsCostService',
+    );
 
     const { data, error } = await this.databaseService
       .getUserClient(accessToken)
@@ -130,14 +148,22 @@ let queryBuilder = this.databaseService
         .single();
 
       if (error) {
-        this.logger.error(`Insert error: ${error.message}`, 'PackagingLogisticsCostService');
-        throw new InternalServerErrorException('Failed to create packaging/logistics cost');
+        this.logger.error(
+          `Insert error: ${error.message}`,
+          'PackagingLogisticsCostService',
+        );
+        throw new InternalServerErrorException(
+          'Failed to create packaging/logistics cost',
+        );
       }
 
       this.logger.log(`Created cost record: ${data.id}`, 'PackagingLogisticsCostService');
       return data;
     } catch (error) {
-      this.logger.error(`Error creating: ${error.message}`, 'PackagingLogisticsCostService');
+      this.logger.error(
+        `Error creating: ${error.message}`,
+        'PackagingLogisticsCostService',
+      );
       throw error;
     }
   }
@@ -148,7 +174,10 @@ let queryBuilder = this.databaseService
     userId: string,
     accessToken?: string,
   ): Promise<PackagingLogisticsCostResponseDto> {
-    this.logger.log(`Updating packaging/logistics cost: ${id}`, 'PackagingLogisticsCostService');
+    this.logger.log(
+      `Updating packaging/logistics cost: ${id}`,
+      'PackagingLogisticsCostService',
+    );
 
     await this.findOne(id, userId, accessToken);
 
@@ -156,7 +185,8 @@ let queryBuilder = this.databaseService
 
     if (dto.costName !== undefined) updateData.cost_name = dto.costName;
     if (dto.logisticsType !== undefined) updateData.logistics_type = dto.logisticsType;
-    if (dto.modeOfTransport !== undefined) updateData.mode_of_transport = dto.modeOfTransport;
+    if (dto.modeOfTransport !== undefined)
+      updateData.mode_of_transport = dto.modeOfTransport;
     if (dto.calculatorId !== undefined) updateData.calculator_id = dto.calculatorId;
     if (dto.calculatorName !== undefined) updateData.calculator_name = dto.calculatorName;
     if (dto.costBasis !== undefined) updateData.cost_basis = dto.costBasis;
@@ -176,15 +206,25 @@ let queryBuilder = this.databaseService
       .single();
 
     if (error) {
-      this.logger.error(`Update error: ${error.message}`, 'PackagingLogisticsCostService');
+      this.logger.error(
+        `Update error: ${error.message}`,
+        'PackagingLogisticsCostService',
+      );
       throw new InternalServerErrorException('Failed to update packaging/logistics cost');
     }
 
     return data;
   }
 
-  async delete(id: string, userId: string, accessToken?: string): Promise<{ message: string }> {
-    this.logger.log(`Deleting packaging/logistics cost: ${id}`, 'PackagingLogisticsCostService');
+  async delete(
+    id: string,
+    userId: string,
+    accessToken?: string,
+  ): Promise<{ message: string }> {
+    this.logger.log(
+      `Deleting packaging/logistics cost: ${id}`,
+      'PackagingLogisticsCostService',
+    );
 
     await this.findOne(id, userId, accessToken);
 
@@ -195,7 +235,10 @@ let queryBuilder = this.databaseService
       .eq('id', id);
 
     if (error) {
-      this.logger.error(`Delete error: ${error.message}`, 'PackagingLogisticsCostService');
+      this.logger.error(
+        `Delete error: ${error.message}`,
+        'PackagingLogisticsCostService',
+      );
       throw new InternalServerErrorException('Failed to delete packaging/logistics cost');
     }
 
@@ -212,8 +255,13 @@ let queryBuilder = this.databaseService
       .order('rate_type');
 
     if (error) {
-      this.logger.error(`Error fetching freight rate benchmarks: ${error.message}`, 'PackagingLogisticsCostService');
-      throw new InternalServerErrorException(`Failed to fetch freight rate benchmarks: ${error.message}`);
+      this.logger.error(
+        `Error fetching freight rate benchmarks: ${error.message}`,
+        'PackagingLogisticsCostService',
+      );
+      throw new InternalServerErrorException(
+        `Failed to fetch freight rate benchmarks: ${error.message}`,
+      );
     }
 
     return (data ?? []).map((row) => ({

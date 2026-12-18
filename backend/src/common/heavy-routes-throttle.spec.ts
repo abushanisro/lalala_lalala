@@ -4,7 +4,10 @@ import { BomItemPullDirectionController } from '../modules/bom-items/bom-item-pu
 import { BOMItemsController } from '../modules/bom-items/bom-items.controller';
 
 const limitOf = (proto: object, method: string): number | undefined =>
-  Reflect.getMetadata('THROTTLER:LIMITdefault', (proto as Record<string, object>)[method]);
+  Reflect.getMetadata(
+    'THROTTLER:LIMITdefault',
+    (proto as Record<string, object>)[method],
+  );
 
 describe('routes that start heavy work are throttled', () => {
   it.each([

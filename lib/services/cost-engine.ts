@@ -71,7 +71,10 @@ export interface AggregatedBomCosts {
   itemCount: number;
 }
 
-const sumOf = (items: CostCalculationResult[], key: keyof CostBreakdown): number | null => {
+const sumOf = (
+  items: CostCalculationResult[],
+  key: keyof CostBreakdown,
+): number | null => {
   let total = 0;
   for (const item of items) {
     const v = item.breakdown[key];
@@ -84,7 +87,9 @@ const sumOf = (items: CostCalculationResult[], key: keyof CostBreakdown): number
 const ratioPct = (part: number | null, whole: number | null): number | null =>
   part === null || whole === null || whole === 0 ? null : (part / whole) * 100;
 
-export function aggregateBomCosts(itemCosts: CostCalculationResult[]): AggregatedBomCosts {
+export function aggregateBomCosts(
+  itemCosts: CostCalculationResult[],
+): AggregatedBomCosts {
   const totalCost = sumOf(itemCosts, 'totalCost');
   const totalSellingPrice = sumOf(itemCosts, 'sellingPrice');
   const totalSgaCost = sumOf(itemCosts, 'sgaCost');
@@ -102,7 +107,9 @@ export function aggregateBomCosts(itemCosts: CostCalculationResult[]): Aggregate
     averageSgaPercentage: ratioPct(totalSgaCost, totalCost),
     averageProfitPercentage: ratioPct(totalProfitAmount, totalSellingPrice),
     totalMargin:
-      totalSellingPrice === null || totalCost === null ? null : totalSellingPrice - totalCost,
+      totalSellingPrice === null || totalCost === null
+        ? null
+        : totalSellingPrice - totalCost,
     itemCount: itemCosts.length,
   };
 }

@@ -3,27 +3,27 @@ import type {
   CastingDrawDirection,
   DrawAxis,
   DrawDirection,
-} from "@/lib/api/casting-analyses";
+} from '@/lib/api/casting-analyses';
 
-export const DRAW_AXES: readonly DrawAxis[] = ["x", "y", "z"];
+export const DRAW_AXES: readonly DrawAxis[] = ['x', 'y', 'z'];
 export const REASON_MIN = 3;
 export const REASON_MAX = 500;
 
 export function analysesForDirection<
-  T extends Pick<CastingAnalysisSummary, "drawDirection">,
+  T extends Pick<CastingAnalysisSummary, 'drawDirection'>,
 >(list: readonly T[], direction: DrawDirection): T[] {
   return list.filter((a) => a.drawDirection === direction);
 }
 
 export const directionOf = (d: CastingDrawDirection | undefined): DrawDirection =>
-  d?.axis ?? "auto";
+  d?.axis ?? 'auto';
 
 export function drawDirectionError(
   input: { axis: string; reason: string },
   current: DrawAxis | null,
 ): string | null {
   if (!DRAW_AXES.includes(input.axis as DrawAxis))
-    return "Choose the axis the mould opens along: X, Y or Z.";
+    return 'Choose the axis the mould opens along: X, Y or Z.';
   if (input.axis === current)
     return `The draw direction is already ${input.axis.toUpperCase()}.`;
   const reason = input.reason.trim();
@@ -37,11 +37,11 @@ export function drawDirectionError(
 export function heldBack(
   d: CastingDrawDirection | undefined,
 ): { axis: DrawAxis; notice: string; pending: boolean } | null {
-  if (!d?.declaredAxis || !d.status || d.status === "in_force") return null;
+  if (!d?.declaredAxis || !d.status || d.status === 'in_force') return null;
   return {
     axis: d.declaredAxis,
-    notice: d.notice ?? "The draw direction is not applied.",
-    pending: d.status === "pending",
+    notice: d.notice ?? 'The draw direction is not applied.',
+    pending: d.status === 'pending',
   };
 }
 
@@ -55,5 +55,5 @@ export function describeDrawDirection(
     return `Automatic for now: the draw direction ${held.axis.toUpperCase()} is held back`;
   return autoAxis
     ? `Automatic: the worker chose ${autoAxis.toUpperCase()} (fewest hidden regions, then shallowest)`
-    : "Automatic: the worker chooses (fewest hidden regions, then shallowest)";
+    : 'Automatic: the worker chooses (fewest hidden regions, then shallowest)';
 }

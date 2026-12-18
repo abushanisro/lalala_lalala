@@ -1,6 +1,15 @@
 import { Type } from 'class-transformer';
 import {
-  IsString, IsNumber, IsArray, IsOptional, ValidateNested, Min, Max, Matches, IsBoolean, IsIn,
+  IsString,
+  IsNumber,
+  IsArray,
+  IsOptional,
+  ValidateNested,
+  Min,
+  Max,
+  Matches,
+  IsBoolean,
+  IsIn,
 } from 'class-validator';
 
 export class ThreadCalloutDto {

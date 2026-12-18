@@ -12,7 +12,9 @@ export interface MachiningTypeGroup {
   occurrenceCount: number;
 }
 
-export function groupFeaturesByType(features: readonly FeatureNodeV2[]): MachiningTypeGroup[] {
+export function groupFeaturesByType(
+  features: readonly FeatureNodeV2[],
+): MachiningTypeGroup[] {
   const byType = new Map<string, Map<string, FeatureNodeV2[]>>();
   for (const f of features) {
     const type = String(f.feature_type);
@@ -53,10 +55,19 @@ export function resolveFeatureSelection(
   features: readonly FeatureNodeV2[],
   unclaimedFaceIds: readonly number[] | null | undefined,
 ): FeatureNodeV2 | null {
-  const merge = (id: string, fs: readonly FeatureNodeV2[], occurrences?: FeatureOccurrence[]): FeatureNodeV2 | null => {
+  const merge = (
+    id: string,
+    fs: readonly FeatureNodeV2[],
+    occurrences?: FeatureOccurrence[],
+  ): FeatureNodeV2 | null => {
     const occ = occurrences ?? fs.flatMap((f) => f.occurrences);
     if (occ.length === 0) return null;
-    return { id, feature_type: fs[0]?.feature_type ?? ('SimpleHole' as FeatureNodeV2['feature_type']), occurrences: occ };
+    return {
+      id,
+      feature_type:
+        fs[0]?.feature_type ?? ('SimpleHole' as FeatureNodeV2['feature_type']),
+      occurrences: occ,
+    };
   };
 
   if (key === featureSelectionKey.all) return merge(key, features);
@@ -70,18 +81,29 @@ export function resolveFeatureSelection(
   }
   if (key.startsWith('v2:type:')) {
     const type = key.slice('v2:type:'.length);
-    return merge(key, features.filter((f) => String(f.feature_type) === type));
+    return merge(
+      key,
+      features.filter((f) => String(f.feature_type) === type),
+    );
   }
   if (key.startsWith('v2:variant:')) {
     const rest = key.slice('v2:variant:'.length);
     const sep = rest.indexOf(':');
     const type = rest.slice(0, sep);
     const variant = rest.slice(sep + 1);
-    return merge(key, features.filter((f) => String(f.feature_type) === type && (f.variant ?? 'default') === variant));
+    return merge(
+      key,
+      features.filter(
+        (f) => String(f.feature_type) === type && (f.variant ?? 'default') === variant,
+      ),
+    );
   }
   if (key.startsWith('v2:feature:')) {
     const id = key.slice('v2:feature:'.length);
-    return merge(key, features.filter((f) => f.id === id));
+    return merge(
+      key,
+      features.filter((f) => f.id === id),
+    );
   }
   if (key.startsWith('v2:occ:')) {
     const rest = key.slice('v2:occ:'.length);
@@ -100,7 +122,9 @@ export function findFeatureByFaceId(
   features: readonly FeatureNodeV2[],
 ): { feature: FeatureNodeV2; occurrenceIndex: number } | null {
   for (const feature of features) {
-    const occurrenceIndex = feature.occurrences.findIndex((o) => o.face_ids?.includes(faceId));
+    const occurrenceIndex = feature.occurrences.findIndex((o) =>
+      o.face_ids?.includes(faceId),
+    );
     if (occurrenceIndex >= 0) return { feature, occurrenceIndex };
   }
   return null;

@@ -1,5 +1,8 @@
 import { Injectable, UnprocessableEntityException } from '@nestjs/common';
-import { ANCHOR_CURRENCY, ExchangeRateService } from '../exchange-rate/exchange-rate.service';
+import {
+  ANCHOR_CURRENCY,
+  ExchangeRateService,
+} from '../exchange-rate/exchange-rate.service';
 import {
   CURRENCY_SYMBOLS,
   LOCATION_INFO,
@@ -38,9 +41,15 @@ export class FxService {
     return listFactoryLocations();
   }
 
-  async listCurrencies(accessToken: string | null): Promise<Array<{ code: string; symbol: string; name: string }>> {
+  async listCurrencies(
+    accessToken: string | null,
+  ): Promise<Array<{ code: string; symbol: string; name: string }>> {
     const currencies = await this.exchangeRateService.listCurrencies(accessToken);
-    return currencies.map(({ code, name }) => ({ code, name, symbol: CURRENCY_SYMBOLS[code] ?? isoSymbol(code) }));
+    return currencies.map(({ code, name }) => ({
+      code,
+      name,
+      symbol: CURRENCY_SYMBOLS[code] ?? isoSymbol(code),
+    }));
   }
 
   async getRate(params: {
@@ -58,51 +67,81 @@ export class FxService {
 
     if (base === quote) {
       return {
-        rate: 1, base, quote, rateType: params.rateType,
-        provider: null, source: 'identity', rateDate: todayIso(), retrievedAt, stale: false,
+        rate: 1,
+        base,
+        quote,
+        rateType: params.rateType,
+        provider: null,
+        source: 'identity',
+        rateDate: todayIso(),
+        retrievedAt,
+        stale: false,
       };
     }
 
     if (params.rateType === 'custom') {
       if (params.customRate == null || !(params.customRate > 0)) {
-        throw new UnprocessableEntityException('A custom FX rate requires a positive rate value.');
+        throw new UnprocessableEntityException(
+          'A custom FX rate requires a positive rate value.',
+        );
       }
       if (!params.customReason?.trim()) {
         throw new UnprocessableEntityException('A custom FX rate requires a reason.');
       }
       return {
-        rate: params.customRate, base, quote, rateType: 'custom',
-        provider: null, source: 'user-entered', rateDate: todayIso(), retrievedAt, stale: false,
+        rate: params.customRate,
+        base,
+        quote,
+        rateType: 'custom',
+        provider: null,
+        source: 'user-entered',
+        rateDate: todayIso(),
+        retrievedAt,
+        stale: false,
         customReason: params.customReason.trim(),
       };
     }
 
     if (params.rateType === 'budget') {
-      const rates = await this.exchangeRateService.getSnapshot(params.accessToken, params.organizationId);
+      const rates = await this.exchangeRateService.getSnapshot(
+        params.accessToken,
+        params.organizationId,
+      );
       const missing = [base, quote].filter((c) => c !== ANCHOR_CURRENCY && !rates.has(c));
       if (missing.length > 0) {
         throw new UnprocessableEntityException(
           `Budget FX rate unavailable: no exchange_rates row for ${ANCHOR_CURRENCY} → ${missing.join(' and ')}. ` +
-          `Add one via the exchange_rates table/admin settings, or select Reference or Custom instead.`,
+            `Add one via the exchange_rates table/admin settings, or select Reference or Custom instead.`,
         );
       }
       const rate = rates.convertStrict(base, quote);
       const viaPivot = base !== ANCHOR_CURRENCY && quote !== ANCHOR_CURRENCY;
       return {
-        rate, base, quote, rateType: 'budget',
+        rate,
+        base,
+        quote,
+        rateType: 'budget',
         provider: null,
         source: viaPivot
           ? `exchange_rates (budget rate, ${ANCHOR_CURRENCY}→${base} and ${ANCHOR_CURRENCY}→${quote} cross-rate)`
           : 'exchange_rates (budget rate)',
-        rateDate: null, retrievedAt, stale: false,
+        rateDate: null,
+        retrievedAt,
+        stale: false,
       };
     }
 
     const cached = await this.fxRateCacheService.getCachedOrFetch(base, quote);
     return {
-      rate: cached.rate, base, quote, rateType: 'reference',
-      provider: cached.provider, source: cached.providerSource,
-      rateDate: cached.rateDate, retrievedAt: cached.retrievedAt, stale: cached.stale,
+      rate: cached.rate,
+      base,
+      quote,
+      rateType: 'reference',
+      provider: cached.provider,
+      source: cached.providerSource,
+      rateDate: cached.rateDate,
+      retrievedAt: cached.retrievedAt,
+      stale: cached.stale,
     };
   }
 
@@ -111,21 +150,38 @@ export class FxService {
     const to = quote.toUpperCase();
     if (from === to) {
       return {
-        rate: 1, base: from, quote: to, rateType: 'reference',
-        provider: null, source: 'identity', rateDate: todayIso(), retrievedAt: new Date().toISOString(), stale: false,
+        rate: 1,
+        base: from,
+        quote: to,
+        rateType: 'reference',
+        provider: null,
+        source: 'identity',
+        rateDate: todayIso(),
+        retrievedAt: new Date().toISOString(),
+        stale: false,
       };
     }
     const cached = await this.fxRateCacheService.refresh(from, to);
     return {
-      rate: cached.rate, base: from, quote: to, rateType: 'reference',
-      provider: cached.provider, source: cached.providerSource,
-      rateDate: cached.rateDate, retrievedAt: cached.retrievedAt, stale: cached.stale,
+      rate: cached.rate,
+      base: from,
+      quote: to,
+      rateType: 'reference',
+      provider: cached.provider,
+      source: cached.providerSource,
+      rateDate: cached.rateDate,
+      retrievedAt: cached.retrievedAt,
+      stale: cached.stale,
     };
   }
 }
 
 function isoSymbol(code: string): string {
-  const part = new Intl.NumberFormat('en', { style: 'currency', currency: code, currencyDisplay: 'narrowSymbol' })
+  const part = new Intl.NumberFormat('en', {
+    style: 'currency',
+    currency: code,
+    currencyDisplay: 'narrowSymbol',
+  })
     .formatToParts(0)
     .find((p) => p.type === 'currency');
   return part?.value ?? code;

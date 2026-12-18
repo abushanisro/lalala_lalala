@@ -14,7 +14,8 @@ export const isPlainHole = (f: FeatureGraphEntryLike): boolean =>
 export const isExtrudedHole = (f: FeatureGraphEntryLike): boolean =>
   f.feature_type === 'SimpleHole' && f.variant === 'extruded';
 
-export const isBend = (f: FeatureGraphEntryLike): boolean => f.feature_type === 'StraightBend';
+export const isBend = (f: FeatureGraphEntryLike): boolean =>
+  f.feature_type === 'StraightBend';
 
-export const isBlankProfile = (f: FeatureGraphEntryLike): boolean => f.feature_type === 'Blank';
-
+export const isBlankProfile = (f: FeatureGraphEntryLike): boolean =>
+  f.feature_type === 'Blank';

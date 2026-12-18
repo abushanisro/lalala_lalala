@@ -2,9 +2,20 @@ import { describe, expect, it } from 'vitest';
 
 import { columnShares, type ReferenceColumn } from '@/lib/calculators/reference-table';
 
-const columns: ReferenceColumn[] = [{ name: 'key', label: 'Variable' }, { name: 'unit', label: 'Unit' }, { name: 'notes', label: 'Notes' }, { name: 'value', label: 'Value' }];
+const columns: ReferenceColumn[] = [
+  { name: 'key', label: 'Variable' },
+  { name: 'unit', label: 'Unit' },
+  { name: 'notes', label: 'Notes' },
+  { name: 'value', label: 'Value' },
+];
 const rows = [
-  { key: 'ingateGap', unit: 'Length', notes: 'Average distance between the ingate and the edge of the mold, measured along the runner.', value: 152.4 },
+  {
+    key: 'ingateGap',
+    unit: 'Length',
+    notes:
+      'Average distance between the ingate and the edge of the mold, measured along the runner.',
+    value: 152.4,
+  },
   { key: 'ladlePourRateGravityDieCasting', unit: 'Volume/Time', notes: null, value: 10 },
 ];
 const cell = (row: Record<string, unknown>, column: string) => row[column];
@@ -25,7 +36,14 @@ describe('columnShares', () => {
   });
 
   it('a header with its unit is room the column needs even when its cells are short', () => {
-    const [only] = columnShares([{ name: 'a', label: 'Cutting Speed', unit: 'm/min' }, { name: 'b', label: 'B' }], [{ a: 1, b: 2 }], cell);
+    const [only] = columnShares(
+      [
+        { name: 'a', label: 'Cutting Speed', unit: 'm/min' },
+        { name: 'b', label: 'B' },
+      ],
+      [{ a: 1, b: 2 }],
+      cell,
+    );
     expect(only).toBeCloseTo((100 * 21) / 27, 6);
   });
 });

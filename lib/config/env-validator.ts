@@ -40,7 +40,6 @@ class EnvironmentValidator {
       errors.push('Invalid API_URL format');
     }
 
-
     if (process.env.NODE_ENV === 'production') {
       if (apiUrl?.includes('localhost')) {
         errors.push('Production cannot use localhost API');
@@ -86,10 +85,13 @@ class EnvironmentValidator {
       const controller = new AbortController();
       const timeoutId = setTimeout(() => controller.abort(), 2000);
 
-      const response = await fetch(`${apiUrl.replace('/v1/api', '').replace('/api/v1', '')}/ping`, {
-        method: 'GET',
-        signal: controller.signal,
-      });
+      const response = await fetch(
+        `${apiUrl.replace('/v1/api', '').replace('/api/v1', '')}/ping`,
+        {
+          method: 'GET',
+          signal: controller.signal,
+        },
+      );
 
       clearTimeout(timeoutId);
       const isReachable = response.ok;
@@ -115,9 +117,10 @@ class EnvironmentValidator {
   }
 
   private getEnvVar(key: string): string {
-    const value = process.env[key] || 
-                  (typeof window !== 'undefined' ? (window as any)?.ENV?.[key] : '') || 
-                  '';
+    const value =
+      process.env[key] ||
+      (typeof window !== 'undefined' ? (window as any)?.ENV?.[key] : '') ||
+      '';
     return value;
   }
 

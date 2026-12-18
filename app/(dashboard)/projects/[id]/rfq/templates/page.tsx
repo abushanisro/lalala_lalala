@@ -17,13 +17,22 @@ export default function RFQTemplatesPage() {
   return (
     <div className="animate-fade-in space-y-6">
       <div className="flex items-start gap-3">
-        <Button variant="outline" size="icon" className="mt-0.5 h-8 w-8 shrink-0" aria-label="Back to RFQ management" asChild>
+        <Button
+          variant="outline"
+          size="icon"
+          className="mt-0.5 h-8 w-8 shrink-0"
+          aria-label="Back to RFQ management"
+          asChild
+        >
           <Link href={`/projects/${projectId}/rfq`}>
             <ArrowLeft className="h-4 w-4" />
           </Link>
         </Button>
         <div className="min-w-0 flex-1">
-          <PageHeader title="RFQ Templates" description="Standard templates for RFQ requests" />
+          <PageHeader
+            title="RFQ Templates"
+            description="Standard templates for RFQ requests"
+          />
         </div>
       </div>
 

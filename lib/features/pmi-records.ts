@@ -1,4 +1,5 @@
-export type PmiRecordStatus = 'verified' | 'decoded_cross_checked' | 'decoded_unverified' | 'conflict' | 'unresolved';
+export type PmiRecordStatus =
+  'verified' | 'decoded_cross_checked' | 'decoded_unverified' | 'conflict' | 'unresolved';
 
 export interface PmiRecordView {
   annotation_ref: string;
@@ -6,7 +7,10 @@ export interface PmiRecordView {
   dimension_type?: string | null | undefined;
   characteristic?: string | null | undefined;
   nominal?: { value?: number | null | undefined } | null | undefined;
-  tolerance?: { lower_mm: number; upper_mm: number; min_mm: number; max_mm: number } | null | undefined;
+  tolerance?:
+    | { lower_mm: number; upper_mm: number; min_mm: number; max_mm: number }
+    | null
+    | undefined;
   zone?: { value?: number | null | undefined } | null | undefined;
   datum_refs?: readonly string[] | null | undefined;
   letter?: string | null | undefined;
@@ -34,8 +38,12 @@ export function describeRecord(r: PmiRecordView): string {
     const n = r.nominal?.value;
     if (n == null) return 'value not read';
     const t = r.tolerance;
-    if (!t) return `${trim(n)}${r.dimension_type === 'width' ? '' : ''} (no tolerance read)`;
-    const tol = Math.abs(t.upper_mm + t.lower_mm) < 1e-9 ? `±${trim(t.upper_mm)}` : `+${trim(t.upper_mm)}/${trim(t.lower_mm)}`;
+    if (!t)
+      return `${trim(n)}${r.dimension_type === 'width' ? '' : ''} (no tolerance read)`;
+    const tol =
+      Math.abs(t.upper_mm + t.lower_mm) < 1e-9
+        ? `±${trim(t.upper_mm)}`
+        : `+${trim(t.upper_mm)}/${trim(t.lower_mm)}`;
     return `${trim(n)} ${tol} (${trim(t.min_mm)}–${trim(t.max_mm)} mm)`;
   }
   if (r.record_type === 'gdt') {
@@ -45,12 +53,27 @@ export function describeRecord(r: PmiRecordView): string {
   return `datum ${r.letter ?? '?'}`;
 }
 
-export function recordsNeedingReview(records: readonly PmiRecordView[] | null | undefined): PmiRecordView[] {
-  return (records ?? []).filter((r) => r.validation.status !== 'verified' && !(r.record_type === 'datum' && r.validation.status === 'decoded_cross_checked'));
+export function recordsNeedingReview(
+  records: readonly PmiRecordView[] | null | undefined,
+): PmiRecordView[] {
+  return (records ?? []).filter(
+    (r) =>
+      r.validation.status !== 'verified' &&
+      !(r.record_type === 'datum' && r.validation.status === 'decoded_cross_checked'),
+  );
 }
 
-export function widthRecordOfSlot(records: readonly PmiRecordView[] | null | undefined, slotFaceIds: readonly number[]): PmiRecordView | null {
+export function widthRecordOfSlot(
+  records: readonly PmiRecordView[] | null | undefined,
+  slotFaceIds: readonly number[],
+): PmiRecordView | null {
   const faces = new Set(slotFaceIds);
-  return (records ?? []).find((r) => r.record_type === 'dimension' && r.dimension_type === 'width'
-    && (r.feature_ref?.face_ids ?? []).some((f) => faces.has(f))) ?? null;
+  return (
+    (records ?? []).find(
+      (r) =>
+        r.record_type === 'dimension' &&
+        r.dimension_type === 'width' &&
+        (r.feature_ref?.face_ids ?? []).some((f) => faces.has(f)),
+    ) ?? null
+  );
 }

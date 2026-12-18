@@ -7,66 +7,94 @@ import { ProjectNav } from '@/components/features/projects/ProjectNav';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from '@/components/ui/card';
 import { EmptyState } from '@/components/ui/empty-state';
-import { ArrowLeft, DollarSign, TrendingUp, TrendingDown, Clock, CheckCircle, AlertCircle } from '@/components/ui/icons';
+import {
+  ArrowLeft,
+  DollarSign,
+  TrendingUp,
+  TrendingDown,
+  Clock,
+  CheckCircle,
+  AlertCircle,
+} from '@/components/ui/icons';
 import { PageSkeleton } from '@/components/ui/loading-skeleton';
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table';
 import { useRfqTrackingRecords } from '@/lib/api/hooks/useRfqTracking';
 import { useVendors } from '@/lib/api/hooks/useVendors';
 
 export default function QuoteComparisonPage() {
   const params = useParams();
   const projectId = params.id as string;
-  
-  const { data: trackingRecords, isLoading: trackingLoading } = useRfqTrackingRecords(projectId);
+
+  const { data: trackingRecords, isLoading: trackingLoading } =
+    useRfqTrackingRecords(projectId);
   const { isLoading: vendorsLoading } = useVendors();
 
-  const quotesData = trackingRecords?.flatMap(record => 
-    record.vendors?.filter(vendor => vendor.responded && vendor.quoteAmount).map(vendor => ({
-      rfqId: record.id,
-      rfqName: record.rfqName,
-      rfqNumber: record.rfqNumber,
-      vendorId: vendor.id,
-      vendorName: vendor.name,
-      quoteAmount: vendor.quoteAmount!,
-      leadTimeDays: vendor.leadTimeDays,
-      responseDate: vendor.responseReceivedAt,
-      partCount: record.partCount,
-      sentDate: record.sentAt
-    })) || []
-  ) || [];
+  const quotesData =
+    trackingRecords?.flatMap(
+      (record) =>
+        record.vendors
+          ?.filter((vendor) => vendor.responded && vendor.quoteAmount)
+          .map((vendor) => ({
+            rfqId: record.id,
+            rfqName: record.rfqName,
+            rfqNumber: record.rfqNumber,
+            vendorId: vendor.id,
+            vendorName: vendor.name,
+            quoteAmount: vendor.quoteAmount!,
+            leadTimeDays: vendor.leadTimeDays,
+            responseDate: vendor.responseReceivedAt,
+            partCount: record.partCount,
+            sentDate: record.sentAt,
+          })) || [],
+    ) || [];
 
-  const quotesByRfq = quotesData.reduce((acc, quote) => {
-    if (!acc[quote.rfqId]) {
-      acc[quote.rfqId] = {
-        rfqName: quote.rfqName,
-        rfqNumber: quote.rfqNumber,
-        partCount: quote.partCount,
-        sentDate: quote.sentDate,
-        quotes: []
-      };
-    }
-    acc[quote.rfqId].quotes.push(quote);
-    return acc;
-  }, {} as Record<string, any>);
+  const quotesByRfq = quotesData.reduce(
+    (acc, quote) => {
+      if (!acc[quote.rfqId]) {
+        acc[quote.rfqId] = {
+          rfqName: quote.rfqName,
+          rfqNumber: quote.rfqNumber,
+          partCount: quote.partCount,
+          sentDate: quote.sentDate,
+          quotes: [],
+        };
+      }
+      acc[quote.rfqId].quotes.push(quote);
+      return acc;
+    },
+    {} as Record<string, any>,
+  );
 
   const totalQuotes = quotesData.length;
-  const averageQuote = quotesData.length > 0 
-    ? quotesData.reduce((sum, q) => sum + q.quoteAmount, 0) / quotesData.length 
-    : 0;
-  const lowestQuote = quotesData.length > 0 
-    ? Math.min(...quotesData.map(q => q.quoteAmount)) 
-    : 0;
-  const highestQuote = quotesData.length > 0 
-    ? Math.max(...quotesData.map(q => q.quoteAmount)) 
-    : 0;
+  const averageQuote =
+    quotesData.length > 0
+      ? quotesData.reduce((sum, q) => sum + q.quoteAmount, 0) / quotesData.length
+      : 0;
+  const lowestQuote =
+    quotesData.length > 0 ? Math.min(...quotesData.map((q) => q.quoteAmount)) : 0;
+  const highestQuote =
+    quotesData.length > 0 ? Math.max(...quotesData.map((q) => q.quoteAmount)) : 0;
 
-  const formatCurrency = (amount: number) => 
-    new Intl.NumberFormat('en-IN', { 
-      style: 'currency', 
-      currency: 'INR', 
-      maximumFractionDigits: 0 
+  const formatCurrency = (amount: number) =>
+    new Intl.NumberFormat('en-IN', {
+      style: 'currency',
+      currency: 'INR',
+      maximumFractionDigits: 0,
     }).format(amount);
 
   const getResponseTime = (sentDate: Date, responseDate: Date) => {
@@ -76,27 +104,48 @@ export default function QuoteComparisonPage() {
   };
 
   const getBestQuoteIndex = (quotes: any[]) => {
-    return quotes.findIndex(q => q.quoteAmount === Math.min(...quotes.map(quote => quote.quoteAmount)));
+    return quotes.findIndex(
+      (q) => q.quoteAmount === Math.min(...quotes.map((quote) => quote.quoteAmount)),
+    );
   };
 
   if (trackingLoading || vendorsLoading) {
-    return (
-      <PageSkeleton label="Loading quotes…" />
-    );
+    return <PageSkeleton label="Loading quotes…" />;
   }
 
   const stats = [
     { label: 'Total Quotes', icon: DollarSign, value: String(totalQuotes), tone: '' },
-    { label: 'Average Quote', icon: TrendingUp, value: formatCurrency(averageQuote), tone: '' },
-    { label: 'Lowest Quote', icon: TrendingDown, value: formatCurrency(lowestQuote), tone: 'text-success' },
-    { label: 'Highest Quote', icon: TrendingUp, value: formatCurrency(highestQuote), tone: 'text-destructive' },
+    {
+      label: 'Average Quote',
+      icon: TrendingUp,
+      value: formatCurrency(averageQuote),
+      tone: '',
+    },
+    {
+      label: 'Lowest Quote',
+      icon: TrendingDown,
+      value: formatCurrency(lowestQuote),
+      tone: 'text-success',
+    },
+    {
+      label: 'Highest Quote',
+      icon: TrendingUp,
+      value: formatCurrency(highestQuote),
+      tone: 'text-destructive',
+    },
   ];
 
   return (
     <div className="animate-fade-in">
       <div className="space-y-6">
         <div className="flex items-start gap-3">
-          <Button variant="outline" size="icon" className="mt-0.5 h-8 w-8 shrink-0" aria-label="Back to RFQ management" asChild>
+          <Button
+            variant="outline"
+            size="icon"
+            className="mt-0.5 h-8 w-8 shrink-0"
+            aria-label="Back to RFQ management"
+            asChild
+          >
             <Link href={`/projects/${projectId}/rfq`}>
               <ArrowLeft className="h-4 w-4" />
             </Link>
@@ -117,7 +166,11 @@ export default function QuoteComparisonPage() {
               <CardContent className="flex items-center justify-between gap-3 p-4">
                 <div className="min-w-0">
                   <p className="text-xs font-medium text-muted-foreground">{label}</p>
-                  <p className={`mt-1 truncate text-2xl font-semibold tabular-nums tracking-tight ${tone}`}>{value}</p>
+                  <p
+                    className={`mt-1 truncate text-2xl font-semibold tabular-nums tracking-tight ${tone}`}
+                  >
+                    {value}
+                  </p>
                 </div>
                 <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary">
                   <Icon className="h-4 w-4" aria-hidden="true" />
@@ -130,7 +183,7 @@ export default function QuoteComparisonPage() {
         <div className="space-y-6">
           {Object.entries(quotesByRfq).map(([rfqId, rfqData]: [string, any]) => {
             const bestQuoteIndex = getBestQuoteIndex(rfqData.quotes);
-            
+
             return (
               <Card key={rfqId} className="overflow-hidden">
                 <CardHeader className="border-b">
@@ -141,7 +194,8 @@ export default function QuoteComparisonPage() {
                         <Badge variant="outline">{rfqData.rfqNumber}</Badge>
                       </CardTitle>
                       <CardDescription>
-                        {rfqData.partCount} parts • {rfqData.quotes.length} quotes received
+                        {rfqData.partCount} parts • {rfqData.quotes.length} quotes
+                        received
                       </CardDescription>
                     </div>
                     <div className="text-right">
@@ -169,7 +223,10 @@ export default function QuoteComparisonPage() {
                     <TableBody>
                       {rfqData.quotes.map((quote: any, index: number) => {
                         const isBest = index === bestQuoteIndex;
-                        const responseTime = getResponseTime(rfqData.sentDate, quote.responseDate);
+                        const responseTime = getResponseTime(
+                          rfqData.sentDate,
+                          quote.responseDate,
+                        );
 
                         return (
                           <TableRow
@@ -187,11 +244,15 @@ export default function QuoteComparisonPage() {
                                 )}
                               </div>
                             </TableCell>
-                            <TableCell className={`text-right font-semibold tabular-nums ${isBest ? 'text-success' : ''}`}>
+                            <TableCell
+                              className={`text-right font-semibold tabular-nums ${isBest ? 'text-success' : ''}`}
+                            >
                               {formatCurrency(quote.quoteAmount)}
                             </TableCell>
                             <TableCell className="text-right tabular-nums">
-                              {quote.leadTimeDays ? `${String(quote.leadTimeDays)} days` : '—'}
+                              {quote.leadTimeDays
+                                ? `${String(quote.leadTimeDays)} days`
+                                : '—'}
                             </TableCell>
                             <TableCell className="text-right tabular-nums">
                               <span className="inline-flex items-center gap-1">
@@ -199,7 +260,9 @@ export default function QuoteComparisonPage() {
                                 {responseTime} days
                               </span>
                             </TableCell>
-                            <TableCell>{new Date(quote.responseDate).toLocaleDateString()}</TableCell>
+                            <TableCell>
+                              {new Date(quote.responseDate).toLocaleDateString()}
+                            </TableCell>
                             <TableCell className="pr-6 text-right">
                               <Button size="sm" variant={isBest ? 'default' : 'outline'}>
                                 View Details
@@ -217,25 +280,44 @@ export default function QuoteComparisonPage() {
                       <div>
                         <dt className="text-xs text-muted-foreground">Price Range</dt>
                         <dd className="mt-0.5 font-medium tabular-nums">
-                          {formatCurrency(Math.min(...rfqData.quotes.map((q: any) => q.quoteAmount)))} - {formatCurrency(Math.max(...rfqData.quotes.map((q: any) => q.quoteAmount)))}
+                          {formatCurrency(
+                            Math.min(...rfqData.quotes.map((q: any) => q.quoteAmount)),
+                          )}{' '}
+                          -{' '}
+                          {formatCurrency(
+                            Math.max(...rfqData.quotes.map((q: any) => q.quoteAmount)),
+                          )}
                         </dd>
                       </div>
                       <div>
                         <dt className="text-xs text-muted-foreground">Average Quote</dt>
                         <dd className="mt-0.5 font-medium tabular-nums">
-                          {formatCurrency(rfqData.quotes.reduce((sum: number, q: any) => sum + q.quoteAmount, 0) / rfqData.quotes.length)}
+                          {formatCurrency(
+                            rfqData.quotes.reduce(
+                              (sum: number, q: any) => sum + q.quoteAmount,
+                              0,
+                            ) / rfqData.quotes.length,
+                          )}
                         </dd>
                       </div>
                       <div>
-                        <dt className="text-xs text-muted-foreground">Savings Potential</dt>
+                        <dt className="text-xs text-muted-foreground">
+                          Savings Potential
+                        </dt>
                         <dd className="mt-0.5 font-medium tabular-nums text-success">
-                          {formatCurrency(Math.max(...rfqData.quotes.map((q: any) => q.quoteAmount)) - Math.min(...rfqData.quotes.map((q: any) => q.quoteAmount)))}
+                          {formatCurrency(
+                            Math.max(...rfqData.quotes.map((q: any) => q.quoteAmount)) -
+                              Math.min(...rfqData.quotes.map((q: any) => q.quoteAmount)),
+                          )}
                         </dd>
                       </div>
                       <div>
                         <dt className="text-xs text-muted-foreground">Cost per Part</dt>
                         <dd className="mt-0.5 font-medium tabular-nums">
-                          {formatCurrency(Math.min(...rfqData.quotes.map((q: any) => q.quoteAmount)) / rfqData.partCount)}
+                          {formatCurrency(
+                            Math.min(...rfqData.quotes.map((q: any) => q.quoteAmount)) /
+                              rfqData.partCount,
+                          )}
                         </dd>
                       </div>
                     </dl>

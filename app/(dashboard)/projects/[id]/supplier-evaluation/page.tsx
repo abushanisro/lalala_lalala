@@ -7,30 +7,39 @@ import { ProjectNav } from '@/components/features/projects/ProjectNav';
 import {
   NewEvaluationDialog,
   SupplierEvaluationDashboard,
-  EvaluationGroupView
+  EvaluationGroupView,
 } from '@/components/features/supplier-evaluation';
 import { WorkflowNavigation } from '@/components/features/workflow/WorkflowNavigation';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { Button } from '@/components/ui/button';
 import { ArrowLeft } from '@/components/ui/icons';
 import { TableSkeleton } from '@/components/ui/loading-skeleton';
-import { useSupplierEvaluationGroups, useSupplierEvaluationGroup } from '@/lib/api/hooks/useSupplierEvaluationGroups';
+import {
+  useSupplierEvaluationGroups,
+  useSupplierEvaluationGroup,
+} from '@/lib/api/hooks/useSupplierEvaluationGroups';
 
 export default function SupplierEvaluationPage() {
   const params = useParams<{ id: string }>();
   const router = useRouter();
   const projectId = params?.id || '';
 
-  const [currentView, setCurrentView] = useState<'dashboard' | 'evaluation' | 'legacy'>('dashboard');
-  const [selectedEvaluationGroupId, setSelectedEvaluationGroupId] = useState<string | null>(null);
+  const [currentView, setCurrentView] = useState<'dashboard' | 'evaluation' | 'legacy'>(
+    'dashboard',
+  );
+  const [selectedEvaluationGroupId, setSelectedEvaluationGroupId] = useState<
+    string | null
+  >(null);
   const [newEvaluationDialogOpen, setNewEvaluationDialogOpen] = useState(false);
 
-  const { data: evaluationGroupsData, isLoading: isLoadingGroups } = useSupplierEvaluationGroups(projectId);
+  const { data: evaluationGroupsData, isLoading: isLoadingGroups } =
+    useSupplierEvaluationGroups(projectId);
   const evaluationGroups = evaluationGroupsData || [];
 
-  const { data: selectedEvaluationGroupData, isLoading: isLoadingEvaluationGroup } = useSupplierEvaluationGroup(
-    currentView === 'evaluation' ? selectedEvaluationGroupId || undefined : undefined
-  );
+  const { data: selectedEvaluationGroupData, isLoading: isLoadingEvaluationGroup } =
+    useSupplierEvaluationGroup(
+      currentView === 'evaluation' ? selectedEvaluationGroupId || undefined : undefined,
+    );
 
   const handleSelectEvaluationGroup = useCallback((groupId: string) => {
     setSelectedEvaluationGroupId(groupId);
@@ -59,19 +68,27 @@ export default function SupplierEvaluationPage() {
   }, []);
 
   if (currentView === 'evaluation' && selectedEvaluationGroupId) {
-    const selectedEvaluationGroup = evaluationGroups.find(group => group.id === selectedEvaluationGroupId);
+    const selectedEvaluationGroup = evaluationGroups.find(
+      (group) => group.id === selectedEvaluationGroupId,
+    );
 
     if (isLoadingEvaluationGroup) {
       return (
         <div className="space-y-6">
           <div className="flex items-start gap-3">
-            <Button variant="outline" size="icon" className="mt-0.5 h-8 w-8 shrink-0" aria-label="Back to evaluations" onClick={() => setCurrentView('dashboard')}>
+            <Button
+              variant="outline"
+              size="icon"
+              className="mt-0.5 h-8 w-8 shrink-0"
+              aria-label="Back to evaluations"
+              onClick={() => setCurrentView('dashboard')}
+            >
               <ArrowLeft className="h-4 w-4" />
             </Button>
             <div className="min-w-0 flex-1">
               <PageHeader
-              title="Loading Evaluation Group..."
-              description="Fetching BOM parts and evaluation data"
+                title="Loading Evaluation Group..."
+                description="Fetching BOM parts and evaluation data"
               />
             </div>
           </div>
@@ -80,7 +97,7 @@ export default function SupplierEvaluationPage() {
       );
     }
 
-    const bomParts = (selectedEvaluationGroupData?.bomItems || []).map(item => ({
+    const bomParts = (selectedEvaluationGroupData?.bomItems || []).map((item) => ({
       id: item.id,
       partNumber: item.partNumber || item.name,
       description: item.name,
@@ -89,7 +106,8 @@ export default function SupplierEvaluationPage() {
       quantity: item.quantity,
     }));
 
-    const evaluationGroupName = selectedEvaluationGroup?.name || selectedEvaluationGroupData?.name;
+    const evaluationGroupName =
+      selectedEvaluationGroup?.name || selectedEvaluationGroupData?.name;
 
     return (
       <EvaluationGroupView
@@ -106,13 +124,19 @@ export default function SupplierEvaluationPage() {
     return (
       <div className="space-y-6">
         <div className="flex items-start gap-3">
-          <Button variant="outline" size="icon" className="mt-0.5 h-8 w-8 shrink-0" aria-label="Back to project" onClick={() => router.push(`/projects/${projectId}`)}>
+          <Button
+            variant="outline"
+            size="icon"
+            className="mt-0.5 h-8 w-8 shrink-0"
+            aria-label="Back to project"
+            onClick={() => router.push(`/projects/${projectId}`)}
+          >
             <ArrowLeft className="h-4 w-4" />
           </Button>
           <div className="min-w-0 flex-1">
             <PageHeader
-            title="Supplier Evaluation"
-            description="Process-based supplier matching and evaluation groups"
+              title="Supplier Evaluation"
+              description="Process-based supplier matching and evaluation groups"
             />
           </div>
         </div>
@@ -133,10 +157,7 @@ export default function SupplierEvaluationPage() {
           onSuccess={handleEvaluationSuccess}
         />
 
-        <WorkflowNavigation 
-          currentModuleId="supplier-evaluation" 
-          projectId={projectId}
-        />
+        <WorkflowNavigation currentModuleId="supplier-evaluation" projectId={projectId} />
       </div>
     );
   }
@@ -144,14 +165,17 @@ export default function SupplierEvaluationPage() {
   return (
     <div className="space-y-6">
       <div className="flex items-start gap-3">
-        <Button variant="outline" size="icon" className="mt-0.5 h-8 w-8 shrink-0" aria-label="Back to project" onClick={() => router.push(`/projects/${projectId}`)}>
+        <Button
+          variant="outline"
+          size="icon"
+          className="mt-0.5 h-8 w-8 shrink-0"
+          aria-label="Back to project"
+          onClick={() => router.push(`/projects/${projectId}`)}
+        >
           <ArrowLeft className="h-4 w-4" />
         </Button>
         <div className="min-w-0 flex-1">
-          <PageHeader
-          title="Supplier Evaluation"
-          description="Something went wrong"
-          />
+          <PageHeader title="Supplier Evaluation" description="Something went wrong" />
         </div>
       </div>
       <div className="text-center py-12">

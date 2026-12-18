@@ -7,27 +7,39 @@ import { effectiveOrgRole, type OrgRoleName } from './org-role';
 export class AccessService {
   constructor(private readonly database: DatabaseService) {}
 
-  async organizationRole(userId: string, accessToken: string): Promise<OrgRoleName | null> {
+  async organizationRole(
+    userId: string,
+    accessToken: string,
+  ): Promise<OrgRoleName | null> {
     return (await this.organizationAccess(userId, accessToken)).role;
   }
 
-  async organizationAccess(userId: string, accessToken: string): Promise<{ role: OrgRoleName | null; organizationId?: string }> {
+  async organizationAccess(
+    userId: string,
+    accessToken: string,
+  ): Promise<{ role: OrgRoleName | null; organizationId?: string }> {
     const { data, error } = await this.database
       .getUserClient(accessToken)
       .from('organization_members')
       .select('role, organization_id')
       .eq('user_id', userId)
       .eq('status', 'active');
-    if (error) throw new ServiceUnavailableException('Unable to resolve organization role.');
+    if (error)
+      throw new ServiceUnavailableException('Unable to resolve organization role.');
     const rows = (data ?? []) as Array<{ role: string; organization_id?: string | null }>;
     const role = effectiveOrgRole(rows.map((m) => m.role));
-    const limiting = role ? rows.find((m) => m.role === role)?.organization_id : undefined;
+    const limiting = role
+      ? rows.find((m) => m.role === role)?.organization_id
+      : undefined;
     return { role, ...(limiting ? { organizationId: limiting } : {}) };
   }
 
   async isPlatformAdmin(userId: string, accessToken: string): Promise<boolean> {
-    const { data, error } = await this.database.getUserClient(accessToken).rpc('is_platform_admin', { p_user_id: userId });
-    if (error) throw new ServiceUnavailableException('Unable to resolve platform admin status.');
+    const { data, error } = await this.database
+      .getUserClient(accessToken)
+      .rpc('is_platform_admin', { p_user_id: userId });
+    if (error)
+      throw new ServiceUnavailableException('Unable to resolve platform admin status.');
     return data === true;
   }
 }

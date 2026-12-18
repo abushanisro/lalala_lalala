@@ -1,4 +1,11 @@
-import type { ProcessLineCost, ResolvedCostingInputsDto, RouteMachineSetups, RouteResultSustainability, ToolingCostDto, VacuumCastingBreakdown } from "./cost-breakdown.dto";
+import type {
+  ProcessLineCost,
+  ResolvedCostingInputsDto,
+  RouteMachineSetups,
+  RouteResultSustainability,
+  ToolingCostDto,
+  VacuumCastingBreakdown,
+} from './cost-breakdown.dto';
 import type { CapabilityReasonCode } from '../costing/shared/capability/machine-capability';
 import type { RouteDataGap } from '../costing/shared/core/engine-kernel';
 import type { FactMismatch } from '../costing/shared/physics/drawing-cad-consistency';
@@ -11,7 +18,7 @@ export interface RouteCapability {
   cuttingCapable: boolean;
   pressBrakeCapable: boolean;
   overallCapable: boolean;
-  confidence: "high" | "medium" | "low";
+  confidence: 'high' | 'medium' | 'low';
   estimatedTonnage: number | null;
   reasonCodes: CapabilityReasonCode[];
   warnings: string[];
@@ -78,10 +85,19 @@ export interface RouteComparisonDto {
   materialGrade: string;
   grossWeightKg: number;
   materialCostPerKg: number;
-  materialSource: "db" | "default";
+  materialSource: 'db' | 'default';
   routes: RouteResultDto[];
   comparisonWarnings: string[];
-  materialNote?: { kind: 'metal' | 'additive_feedstock' | 'casting_resin' | 'not_molding_feedstock' | 'no_injection_data'; reason: string; missing: string[] } | null;
+  materialNote?: {
+    kind:
+      | 'metal'
+      | 'additive_feedstock'
+      | 'casting_resin'
+      | 'not_molding_feedstock'
+      | 'no_injection_data';
+    reason: string;
+    missing: string[];
+  } | null;
   drawingCadConsistency?: FactMismatch[];
   currency: string;
   currencySymbol: string;

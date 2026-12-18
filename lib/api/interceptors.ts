@@ -12,12 +12,13 @@ const secureLogger = createSecureLogger('API');
 
 const requestLoggerInterceptor = (config: RequestConfig): RequestConfig => {
   const isHealthCheck = config.url.includes('/health');
-  const isFrequentPolling = config.url.includes('/status') || config.url.includes('/tracking');
-  
+  const isFrequentPolling =
+    config.url.includes('/status') || config.url.includes('/tracking');
+
   if (!isHealthCheck && !isFrequentPolling) {
     secureLogger.logRequest(config.method, config.url, {
       headers: config.headers,
-      body: config.body
+      body: config.body,
     });
   }
   return config;
@@ -25,15 +26,11 @@ const requestLoggerInterceptor = (config: RequestConfig): RequestConfig => {
 
 const responseLoggerInterceptor = (response: any): any => {
   const isHealthCheck = response?.config?.url?.includes('/health');
-  
+
   if (!isHealthCheck) {
-    secureLogger.logResponse(
-      response?.status || 0,
-      response?.config?.url || '',
-      {
-        data: response?.data
-      }
-    );
+    secureLogger.logResponse(response?.status || 0, response?.config?.url || '', {
+      data: response?.data,
+    });
   }
   return response;
 };
@@ -44,7 +41,8 @@ export const correlationIdInterceptor = (config: RequestConfig): RequestConfig =
     context = generateCorrelationContext();
   }
 
-  const { 'x-correlation-id': correlationId, 'x-session-id': sessionId } = correlationManager.getHeaders();
+  const { 'x-correlation-id': correlationId, 'x-session-id': sessionId } =
+    correlationManager.getHeaders();
   if (correlationId) config.headers['x-correlation-id'] = correlationId;
   if (sessionId) config.headers['x-session-id'] = sessionId;
 

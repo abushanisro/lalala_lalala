@@ -6,7 +6,8 @@ import { apiClient } from '../client';
 
 const POLL_MS = 1500;
 
-export const analysisStatusKey = (bomItemId: string | undefined) => ['bom-items', bomItemId, 'analysis-status'] as const;
+export const analysisStatusKey = (bomItemId: string | undefined) =>
+  ['bom-items', bomItemId, 'analysis-status'] as const;
 
 export function useAnalysisStatus(bomItemId: string | undefined) {
   return useQuery({

@@ -7,7 +7,10 @@ interface FeatureLike {
   occurrences?: readonly { tapped?: boolean | null }[] | null;
 }
 
-export function featureOperations(f: FeatureLike, tapped: boolean = (f.occurrences ?? []).some((o) => o.tapped === true)): string[] {
+export function featureOperations(
+  f: FeatureLike,
+  tapped: boolean = (f.occurrences ?? []).some((o) => o.tapped === true),
+): string[] {
   if (!f.canonical_operation) return [];
   if (f.feature_type === 'SimpleHole' && tapped) return [DRILL, TAP];
   return [f.canonical_operation];

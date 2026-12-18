@@ -14,12 +14,21 @@ export interface MachineSpecPanelProps {
   defaultOpen?: boolean;
 }
 
-export function MachineSpecPanel({ mhrId, machineName, alreadyShown, defaultOpen = false }: MachineSpecPanelProps) {
+export function MachineSpecPanel({
+  mhrId,
+  machineName,
+  alreadyShown,
+  defaultOpen = false,
+}: MachineSpecPanelProps) {
   const [open, setOpen] = useState(defaultOpen);
 
-  const { data, isLoading, error } = useMHRReferenceDetail(mhrId, { enabled: open && !!mhrId });
+  const { data, isLoading, error } = useMHRReferenceDetail(mhrId, {
+    enabled: open && !!mhrId,
+  });
 
-  const groups = open ? groupMachineLibraryDetail(data?.raw, alreadyShown, { includeCoreFields: true }) : [];
+  const groups = open
+    ? groupMachineLibraryDetail(data?.raw, alreadyShown, { includeCoreFields: true })
+    : [];
   const fieldCount = groups.reduce((n, g) => n + g.entries.length, 0);
 
   if (!mhrId) {
@@ -34,29 +43,44 @@ export function MachineSpecPanel({ mhrId, machineName, alreadyShown, defaultOpen
     <div className="pl-[26px]">
       <button
         type="button"
-        onClick={() => { setOpen((v) => !v); }}
+        onClick={() => {
+          setOpen((v) => !v);
+        }}
         aria-expanded={open}
         className="flex min-h-6 items-center gap-1 text-[11px] font-medium text-muted-foreground transition-colors hover:text-foreground"
       >
-        {open ? <ChevronDown className="h-3 w-3" /> : <ChevronRight className="h-3 w-3" />}
+        {open ? (
+          <ChevronDown className="h-3 w-3" />
+        ) : (
+          <ChevronRight className="h-3 w-3" />
+        )}
         Machine specification
         {open && fieldCount > 0 && (
-          <span className="font-normal text-muted-foreground/60">· {fieldCount} fields</span>
+          <span className="font-normal text-muted-foreground/60">
+            · {fieldCount} fields
+          </span>
         )}
       </button>
 
       {open && (
         <div className="mt-1.5 space-y-2">
-          {isLoading && <p className="text-[11px] text-muted-foreground/60">Loading machine specification…</p>}
+          {isLoading && (
+            <p className="text-[11px] text-muted-foreground/60">
+              Loading machine specification…
+            </p>
+          )}
 
           {!isLoading && !error && data && !data.found && (
             <p className="text-[11px] leading-snug text-amber-500/90">
-              No staged machine-library record matches {machineName ?? 'this machine'}, so only the rate on file is known for it.
+              No staged machine-library record matches {machineName ?? 'this machine'}, so
+              only the rate on file is known for it.
             </p>
           )}
 
           {!isLoading && Boolean(error) && (
-            <p className="text-[11px] text-red-400/90">Machine specification could not be loaded.</p>
+            <p className="text-[11px] text-red-400/90">
+              Machine specification could not be loaded.
+            </p>
           )}
 
           {data?.found && data.sourceKey && (
@@ -74,9 +98,16 @@ export function MachineSpecPanel({ mhrId, machineName, alreadyShown, defaultOpen
                 {group.entries.map((entry) => (
                   <div
                     key={entry.key}
-                    className={cn('flex items-baseline justify-between gap-2 border-b border-dashed border-border/30 py-0.5')}
+                    className={cn(
+                      'flex items-baseline justify-between gap-2 border-b border-dashed border-border/30 py-0.5',
+                    )}
                   >
-                    <dt className="truncate text-[11px] text-muted-foreground" title={entry.key}>{entry.label}</dt>
+                    <dt
+                      className="truncate text-[11px] text-muted-foreground"
+                      title={entry.key}
+                    >
+                      {entry.label}
+                    </dt>
                     <dd className="shrink-0 text-[11px] tabular-nums">{entry.value}</dd>
                   </div>
                 ))}

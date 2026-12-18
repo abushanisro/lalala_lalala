@@ -16,7 +16,9 @@ export interface IdleSnapshot {
   jobRunning: boolean;
 }
 
-export type ServerResult = { ok: true; policy?: unknown; enforced?: boolean | undefined } | { ok: false; idle: boolean };
+export type ServerResult =
+  | { ok: true; policy?: unknown; enforced?: boolean | undefined }
+  | { ok: false; idle: boolean };
 
 export interface IdleControllerDeps {
   now: () => number;
@@ -65,7 +67,9 @@ export class SessionIdleController {
     }
     const first = this.tick();
     if (first.phase === 'active') this.recordActivity();
-    void this.deps.status().then((r) => { this.handle(r); });
+    void this.deps.status().then((r) => {
+      this.handle(r);
+    });
     return first;
   }
 
@@ -116,12 +120,23 @@ export class SessionIdleController {
 
   private snapshot(now: number): IdleSnapshot {
     if (this.expired) return { phase: 'expired', remainingMs: 0, jobRunning: false };
-    if (!this.owns()) return { phase: 'active', remainingMs: this.policy.idleTimeoutMs, jobRunning: false };
+    if (!this.owns())
+      return {
+        phase: 'active',
+        remainingMs: this.policy.idleTimeoutMs,
+        jobRunning: false,
+      };
     const remainingMs = Math.max(0, this.deadline() - now);
     const jobBeat = getNumber(this.deps.storage, 'jobBeatSentAt');
     const jobRunning =
-      this.deps.localJobCount() > 0 || (jobBeat !== null && now - jobBeat < JOB_HEARTBEAT_INTERVAL_MS + 30_000);
-    const phase: IdlePhase = remainingMs <= 0 ? 'expired' : remainingMs <= this.policy.warningMs ? 'warning' : 'active';
+      this.deps.localJobCount() > 0 ||
+      (jobBeat !== null && now - jobBeat < JOB_HEARTBEAT_INTERVAL_MS + 30_000);
+    const phase: IdlePhase =
+      remainingMs <= 0
+        ? 'expired'
+        : remainingMs <= this.policy.warningMs
+          ? 'warning'
+          : 'active';
     return { phase, remainingMs, jobRunning };
   }
 
@@ -136,7 +151,10 @@ export class SessionIdleController {
       lastActivityAt = now();
       storage.set('lastActivityAt', String(lastActivityAt));
     }
-    return sessionDeadline({ lastActivityAt, lastJobAt: getNumber(storage, 'lastJobAt') }, this.policy);
+    return sessionDeadline(
+      { lastActivityAt, lastJobAt: getNumber(storage, 'lastJobAt') },
+      this.policy,
+    );
   }
 
   private maybeBeat(now: number): void {
@@ -148,7 +166,10 @@ export class SessionIdleController {
     ) {
       void this.sendUserBeat(now);
     }
-    if (this.deps.localJobCount() > 0 && now - (getNumber(s, 'jobBeatSentAt') ?? 0) >= JOB_HEARTBEAT_INTERVAL_MS) {
+    if (
+      this.deps.localJobCount() > 0 &&
+      now - (getNumber(s, 'jobBeatSentAt') ?? 0) >= JOB_HEARTBEAT_INTERVAL_MS
+    ) {
       void this.sendJobBeat(now);
     }
   }

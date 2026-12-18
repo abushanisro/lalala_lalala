@@ -7,7 +7,8 @@ export function hasOperationDetail(
 ): boolean {
   const t = op.taxonomy;
   if (!t) return false;
-  const hasContent = t.operations.length > 0 || t.aliases.length > 0 || !!t.defaultMachineName;
+  const hasContent =
+    t.operations.length > 0 || t.aliases.length > 0 || !!t.defaultMachineName;
   if (!hasContent) return false;
   if (op.isActive !== false) return true;
   return !!t.processName && norm(t.processName) === norm(op.operation);

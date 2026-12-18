@@ -18,7 +18,9 @@ describe('isMatchedLookupRow', () => {
   });
 
   it('outlines only the exact row for an exact match', () => {
-    expect(rows.map((r) => isMatchedLookupRow(r, { thickness_mm: 3, tonnage: 100 }))).toEqual([false, false, true]);
+    expect(
+      rows.map((r) => isMatchedLookupRow(r, { thickness_mm: 3, tonnage: 100 })),
+    ).toEqual([false, false, true]);
   });
 
   it('outlines nothing when no row is in use (machine own cycle time)', () => {
@@ -31,8 +33,15 @@ describe('isMatchedLookupRow', () => {
   });
 
   it('matches when the API camelCases keys and the matcher holds the database spelling', () => {
-    const apiRows = rows.map((r) => ({ thicknessMm: r.thickness_mm, tonnage: r.tonnage, complexity: r.complexity, strokeTimeSec: r.stroke_time_sec }));
-    expect(apiRows.map((r) => isMatchedLookupRow(r, { thickness_mm: 2, tonnage: 100 }))).toEqual([false, true, false]);
+    const apiRows = rows.map((r) => ({
+      thicknessMm: r.thickness_mm,
+      tonnage: r.tonnage,
+      complexity: r.complexity,
+      strokeTimeSec: r.stroke_time_sec,
+    }));
+    expect(
+      apiRows.map((r) => isMatchedLookupRow(r, { thickness_mm: 2, tonnage: 100 })),
+    ).toEqual([false, true, false]);
   });
 
   it('never outlines every row when no column is shared (spelling or shape mismatch)', () => {

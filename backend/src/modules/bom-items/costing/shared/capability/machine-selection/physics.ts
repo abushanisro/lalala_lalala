@@ -1,4 +1,8 @@
-import { recommendedBendTonnage, estimateBurlTonnage, estimateTurretPunchTonnage } from '../../core/default-rates.constants';
+import {
+  recommendedBendTonnage,
+  estimateBurlTonnage,
+  estimateTurretPunchTonnage,
+} from '../../core/default-rates.constants';
 import type { SourceRef } from '../../../../dto/cost-breakdown.dto';
 
 export const MATERIAL_MRR_CM3_MIN: Record<string, number> = {
@@ -17,7 +21,8 @@ export const TONNAGE_MARGIN = 1.15;
 
 const IM_TIEBAR_RUNNER_ALLOWANCE_MM = 20;
 const IM_TIEBAR_PLATEN_CLEARANCE_MM = 25;
-export const IM_TIEBAR_ADDEND_MM = IM_TIEBAR_RUNNER_ALLOWANCE_MM + IM_TIEBAR_PLATEN_CLEARANCE_MM;
+export const IM_TIEBAR_ADDEND_MM =
+  IM_TIEBAR_RUNNER_ALLOWANCE_MM + IM_TIEBAR_PLATEN_CLEARANCE_MM;
 
 export function classifyLaserMaterial(grade: string | null): LaserMaterialFamily {
   if (!grade) return 'OTHER';
@@ -35,14 +40,53 @@ export function classifyLaserMaterial(grade: string | null): LaserMaterialFamily
   if (has('BRONZE', 'BRASS')) return 'CU';
   // metals have no laser family of their own: the grade falls through to OTHER.
   const aluminiumAt = firstOf('AL', 'ALU', 'ALUMINIUM', 'ALUMINUM');
-  const otherBaseAt = firstOf('TI', 'TITANIUM', 'MG', 'MAGNESIUM', 'NI', 'NICKEL', 'ZN', 'ZINC');
-  const aluminiumIsAnAddition = aluminiumAt >= 0 && otherBaseAt >= 0 && otherBaseAt < aluminiumAt;
-  if (!aluminiumIsAnAddition && (aluminiumAt >= 0 || has('6061', '6063', '5052', '7075', '2024'))) return 'AL';
-  if (has('CU', 'CUZN', 'COPPER', 'BRASS', 'BRONZE')
-      || /C\s?(110|260)|CU\s?ZN|CW\s?\d{3}/.test(grade.toUpperCase())) return 'CU';
-  if (has('MS', 'CRCA', 'HRC', 'HR', 'CR', 'MILD', 'STEEL', '2062', '513',
-          'SPCC', 'SPCD', 'SPCE', 'SECC', 'SECD', 'SECE', 'SGCC', 'SGCD') ||
-      /IS\s?(2062|513)|EN\s?(8|1A)|Q\s?235|S\s?(235|355)|DC\s?0[1-6]|E\s?(250|350)/.test(grade.toUpperCase())) return 'MS';
+  const otherBaseAt = firstOf(
+    'TI',
+    'TITANIUM',
+    'MG',
+    'MAGNESIUM',
+    'NI',
+    'NICKEL',
+    'ZN',
+    'ZINC',
+  );
+  const aluminiumIsAnAddition =
+    aluminiumAt >= 0 && otherBaseAt >= 0 && otherBaseAt < aluminiumAt;
+  if (
+    !aluminiumIsAnAddition &&
+    (aluminiumAt >= 0 || has('6061', '6063', '5052', '7075', '2024'))
+  )
+    return 'AL';
+  if (
+    has('CU', 'CUZN', 'COPPER', 'BRASS', 'BRONZE') ||
+    /C\s?(110|260)|CU\s?ZN|CW\s?\d{3}/.test(grade.toUpperCase())
+  )
+    return 'CU';
+  if (
+    has(
+      'MS',
+      'CRCA',
+      'HRC',
+      'HR',
+      'CR',
+      'MILD',
+      'STEEL',
+      '2062',
+      '513',
+      'SPCC',
+      'SPCD',
+      'SPCE',
+      'SECC',
+      'SECD',
+      'SECE',
+      'SGCC',
+      'SGCD',
+    ) ||
+    /IS\s?(2062|513)|EN\s?(8|1A)|Q\s?235|S\s?(235|355)|DC\s?0[1-6]|E\s?(250|350)/.test(
+      grade.toUpperCase(),
+    )
+  )
+    return 'MS';
   return 'OTHER';
 }
 
@@ -192,9 +236,13 @@ export function deburrSecPerMm(
   req: DeburrRequirement,
 ): { secPerMm: number; source: string } | null {
   if (candidate.machineClass === 'manual_deburr') return req.manualDeburr;
-  const s = req.deslagSecPerMmByMachine[(candidate.machineName ?? '').trim().toLowerCase()];
+  const s =
+    req.deslagSecPerMmByMachine[(candidate.machineName ?? '').trim().toLowerCase()];
   return s != null && s > 0
-    ? { secPerMm: s, source: `"${candidate.machineName}" perimeter allowance (machine library)` }
+    ? {
+        secPerMm: s,
+        source: `"${candidate.machineName}" perimeter allowance (machine library)`,
+      }
     : null;
 }
 
@@ -246,8 +294,13 @@ export function laserRequirement(input: {
   };
 }
 
-export function largestPunchHitPerimeterMm(holeDiametersMm: readonly number[] | null | undefined): number {
-  const largest = Math.max(0, ...(holeDiametersMm ?? []).filter((d) => Number.isFinite(d) && d > 0));
+export function largestPunchHitPerimeterMm(
+  holeDiametersMm: readonly number[] | null | undefined,
+): number {
+  const largest = Math.max(
+    0,
+    ...(holeDiametersMm ?? []).filter((d) => Number.isFinite(d) && d > 0),
+  );
   return Math.PI * largest;
 }
 
@@ -259,7 +312,12 @@ export function punchingRequirement(input: {
   bedWidthMm: number;
 }): PunchingRequirement {
   const t = Math.max(input.thicknessMm, 0);
-  const tonnage = estimateTurretPunchTonnage(input.materialShearStrengthMpa, t, Math.max(input.cutLengthMm, 0)) ?? 0;
+  const tonnage =
+    estimateTurretPunchTonnage(
+      input.materialShearStrengthMpa,
+      t,
+      Math.max(input.cutLengthMm, 0),
+    ) ?? 0;
   return {
     kind: 'turret_punch',
     tonnage,
@@ -305,7 +363,12 @@ export function laserPunchRequirement(input: {
   bedWidthMm: number;
 }): LaserPunchRequirement {
   const t = Math.max(input.thicknessMm, 0);
-  const tonnage = estimateTurretPunchTonnage(input.materialShearStrengthMpa, t, Math.max(input.cutLengthMm, 0)) ?? 0;
+  const tonnage =
+    estimateTurretPunchTonnage(
+      input.materialShearStrengthMpa,
+      t,
+      Math.max(input.cutLengthMm, 0),
+    ) ?? 0;
   return {
     kind: 'laser_punch',
     tonnage,
@@ -337,7 +400,12 @@ export function pressFormingRequirement(input: {
   bedWidthMm: number;
 }): PressRequirement {
   const t = Math.max(input.thicknessMm, 0);
-  const tonnage = estimateTurretPunchTonnage(input.materialShearStrengthMpa, t, Math.max(input.cutLengthMm, 0)) ?? 0;
+  const tonnage =
+    estimateTurretPunchTonnage(
+      input.materialShearStrengthMpa,
+      t,
+      Math.max(input.cutLengthMm, 0),
+    ) ?? 0;
   return {
     kind: 'press_forming',
     tonnage,
@@ -367,7 +435,10 @@ export function vmcRequirement(input: {
   finishedWeightKg: number;
   materialMrrCm3PerMin: number;
 }): VmcRequirement {
-  const [x, y] = [Math.max(input.bboxXMm, input.bboxYMm), Math.min(input.bboxXMm, input.bboxYMm)];
+  const [x, y] = [
+    Math.max(input.bboxXMm, input.bboxYMm),
+    Math.min(input.bboxXMm, input.bboxYMm),
+  ];
   return {
     kind: 'vmc',
     xMm: Math.max(x, 0),

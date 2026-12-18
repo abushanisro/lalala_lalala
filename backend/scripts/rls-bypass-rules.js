@@ -21,56 +21,106 @@ function scanSource(relPath, text) {
 
   for (const m of text.matchAll(/\b\w*[dD]atabase\w*\.client\b/g)) {
     if (isService) continue;
-    add('dot-client', m.index, `".client" returns the service-role client unnamed; use getUserClient() or getPrivilegedClient('<reason>')`);
+    add(
+      'dot-client',
+      m.index,
+      `".client" returns the service-role client unnamed; use getUserClient() or getPrivilegedClient('<reason>')`,
+    );
   }
 
   for (const m of text.matchAll(/\bgetAdminClient\s*\(/g)) {
     if (isService) continue;
-    add('get-admin-client', m.index, "getAdminClient() was removed; use getPrivilegedClient('<reason>')");
+    add(
+      'get-admin-client',
+      m.index,
+      "getAdminClient() was removed; use getPrivilegedClient('<reason>')",
+    );
   }
 
   if (!isService) {
     for (const m of text.matchAll(/getPrivilegedClient\s*\(/g)) {
       const rest = text.slice(m.index + m[0].length);
-      const lit = rest.match(/^\s*(['"])([^'"\n]*)\1/);
+      const lit = rest.match(/^\s*(['"])((?:\\.|(?!\1)[^\\\n])*)\1/);
       if (!lit) {
-        add('privileged-reason', m.index, 'getPrivilegedClient needs a plain string-literal reason (no variables or template strings) so every bypass is greppable');
+        add(
+          'privileged-reason',
+          m.index,
+          'getPrivilegedClient needs a plain string-literal reason (no variables or template strings) so every bypass is greppable',
+        );
       } else if (lit[2].trim().length < MIN_REASON_LENGTH) {
-        add('privileged-reason', m.index, `getPrivilegedClient reason "${lit[2]}" is too short to explain the bypass`);
+        add(
+          'privileged-reason',
+          m.index,
+          `getPrivilegedClient reason "${lit[2]}" is too short to explain the bypass`,
+        );
       }
     }
   }
 
   for (const m of text.matchAll(/\.getClient\s*\(\s*\)/g)) {
-    add('getclient-no-token', m.index, 'getClient() without a token; use getUserClient()');
+    add(
+      'getclient-no-token',
+      m.index,
+      'getClient() without a token; use getUserClient()',
+    );
   }
-  for (const m of text.matchAll(/\.getClient\s*\([^)\n]*(\?\?|\|\|)\s*(undefined|null)/g)) {
-    add('getclient-optional-token', m.index, 'getClient() must not receive a possibly-missing token; use getUserClient(token)');
+  for (const m of text.matchAll(
+    /\.getClient\s*\([^)\n]*(\?\?|\|\|)\s*(undefined|null)/g,
+  )) {
+    add(
+      'getclient-optional-token',
+      m.index,
+      'getClient() must not receive a possibly-missing token; use getUserClient(token)',
+    );
   }
 
-  for (const m of text.matchAll(/(?:from\s+|require\(\s*)['"](typeorm|knex|nestjs-knex|pg|kysely|@nestjs\/typeorm)['"]/g)) {
+  for (const m of text.matchAll(
+    /(?:from\s+|require\(\s*)['"](typeorm|knex|nestjs-knex|pg|kysely|@nestjs\/typeorm)['"]/g,
+  )) {
     if (path.startsWith(PLATFORM_DB) && PLATFORM_DRIVERS.has(m[1])) continue;
-    add('second-db-path', m.index, `importing "${m[1]}" adds a second database path that bypasses RLS`);
+    add(
+      'second-db-path',
+      m.index,
+      `importing "${m[1]}" adds a second database path that bypasses RLS`,
+    );
   }
 
   if (!isService) {
     for (const m of text.matchAll(/\bcreateClient\s*\(/g)) {
-      add('own-database-client', m.index, 'building a database client outside DatabaseService; use getUserClient()/getPrivilegedClient()');
+      add(
+        'own-database-client',
+        m.index,
+        'building a database client outside DatabaseService; use getUserClient()/getPrivilegedClient()',
+      );
     }
     if (!path.startsWith('src/config/')) {
       for (const m of text.matchAll(/SUPABASE_SERVICE_KEY|SUPABASE_SERVICE_ROLE/g)) {
-        add('service-key-outside-boundary', m.index, `${m[0]} read outside DatabaseService`);
+        add(
+          'service-key-outside-boundary',
+          m.index,
+          `${m[0]} read outside DatabaseService`,
+        );
       }
     }
   }
 
-  for (const m of text.matchAll(/eyJ[A-Za-z0-9_-]{15,}\.eyJ[A-Za-z0-9_-]{15,}\.[A-Za-z0-9_-]{10,}/g)) {
-    add('hardcoded-jwt', m.index, 'a JWT literal is committed in source; remove it and rotate the key');
+  for (const m of text.matchAll(
+    /eyJ[A-Za-z0-9_-]{15,}\.eyJ[A-Za-z0-9_-]{15,}\.[A-Za-z0-9_-]{10,}/g,
+  )) {
+    add(
+      'hardcoded-jwt',
+      m.index,
+      'a JWT literal is committed in source; remove it and rotate the key',
+    );
   }
 
   if (path.endsWith('.controller.ts')) {
     for (const m of text.matchAll(/getPrivilegedClient\s*\(/g)) {
-      add('privileged-in-controller', m.index, 'getPrivilegedClient in a controller; move the privileged access into a service');
+      add(
+        'privileged-in-controller',
+        m.index,
+        'getPrivilegedClient in a controller; move the privileged access into a service',
+      );
     }
   }
 
@@ -83,7 +133,9 @@ function scanRepoJwt(relPath, text) {
   for (const m of text.matchAll(re)) {
     let role;
     try {
-      role = JSON.parse(Buffer.from(m[0].split('.')[1], 'base64url').toString('utf8')).role;
+      role = JSON.parse(
+        Buffer.from(m[0].split('.')[1], 'base64url').toString('utf8'),
+      ).role;
     } catch {
       role = undefined;
     }
@@ -111,7 +163,11 @@ function countPrivilegedCalls(text) {
  */
 function compareToBaseline(counts, baseline) {
   const files = [...new Set([...Object.keys(counts), ...Object.keys(baseline)])].sort();
-  const rows = files.map((file) => ({ file, baseline: baseline[file] ?? 0, now: counts[file] ?? 0 }));
+  const rows = files.map((file) => ({
+    file,
+    baseline: baseline[file] ?? 0,
+    now: counts[file] ?? 0,
+  }));
   return {
     increased: rows.filter((r) => r.now > r.baseline),
     decreased: rows.filter((r) => r.now < r.baseline),
@@ -134,9 +190,18 @@ function parseBaseline(text) {
     throw new Error('baseline must be a JSON object of "file": count');
   }
   for (const [file, count] of Object.entries(parsed)) {
-    if (!Number.isInteger(count) || count < 1) throw new Error(`baseline entry ${file} must be a positive integer`);
+    if (!Number.isInteger(count) || count < 1)
+      throw new Error(`baseline entry ${file} must be a positive integer`);
   }
   return parsed;
 }
 
-module.exports = { scanSource, scanRepoJwt, countPrivilegedCalls, compareToBaseline, lowerBaseline, parseBaseline, DATABASE_SERVICE };
+module.exports = {
+  scanSource,
+  scanRepoJwt,
+  countPrivilegedCalls,
+  compareToBaseline,
+  lowerBaseline,
+  parseBaseline,
+  DATABASE_SERVICE,
+};

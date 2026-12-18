@@ -182,15 +182,14 @@ class HealthCheckManager {
     if (this.health.lastCheck > 0) {
       const totalTime = now - this.health.lastCheck;
       const healthyTime = result.status === ServiceStatus.HEALTHY ? totalTime : 0;
-      this.health.uptime =
-        (this.health.uptime * 0.95) + (healthyTime / totalTime) * 0.05;
+      this.health.uptime = this.health.uptime * 0.95 + (healthyTime / totalTime) * 0.05;
     }
 
     if (this.health.averageResponseTime === 0) {
       this.health.averageResponseTime = result.responseTime;
     } else {
       this.health.averageResponseTime =
-        (this.health.averageResponseTime * 0.8) + (result.responseTime * 0.2);
+        this.health.averageResponseTime * 0.8 + result.responseTime * 0.2;
     }
 
     if (this.health.consecutiveFailures >= this.MAX_CONSECUTIVE_FAILURES) {
@@ -211,8 +210,10 @@ class HealthCheckManager {
   }
 
   isAvailable(): boolean {
-    return this.health.status === ServiceStatus.HEALTHY ||
-           this.health.status === ServiceStatus.DEGRADED;
+    return (
+      this.health.status === ServiceStatus.HEALTHY ||
+      this.health.status === ServiceStatus.DEGRADED
+    );
   }
 
   isHealthy(): boolean {
@@ -224,11 +225,11 @@ class HealthCheckManager {
   }
 
   removeListener(listener: HealthCheckListener): void {
-    this.listeners = this.listeners.filter(l => l !== listener);
+    this.listeners = this.listeners.filter((l) => l !== listener);
   }
 
   private notifyListeners(): void {
-    this.listeners.forEach(listener => {
+    this.listeners.forEach((listener) => {
       try {
         listener(this.getHealth());
       } catch (error) {

@@ -20,7 +20,12 @@ export interface NcOperation {
   rpm?: number | null;
 }
 
-export interface NcWarning { code: string; count: number; firstLine: number | null; text: string }
+export interface NcWarning {
+  code: string;
+  count: number;
+  firstLine: number | null;
+  text: string;
+}
 
 export interface NcTime {
   version: string;
@@ -38,7 +43,14 @@ export interface NcTime {
   nominalS: number;
   cuttingMm: number;
   rapidMm: number;
-  counts: { blocks: number; moves: number; arcs: number; toolChanges: number; holes: number; tableTurns?: number };
+  counts: {
+    blocks: number;
+    moves: number;
+    arcs: number;
+    toolChanges: number;
+    holes: number;
+    tableTurns?: number;
+  };
   operations: NcOperation[];
   assumptions: string[];
   warnings: NcWarning[];
@@ -46,7 +58,9 @@ export interface NcTime {
 }
 
 export const SUPERSEDED_PLANNERS: ReadonlySet<string> = new Set(['cam-turn-1']);
-export const isCurrentGenerated = (p: { result: { generated?: { version?: string } | null } }): boolean =>
+export const isCurrentGenerated = (p: {
+  result: { generated?: { version?: string } | null };
+}): boolean =>
   !!p.result.generated && !SUPERSEDED_PLANNERS.has(p.result.generated.version ?? '');
 
 export interface NcGenerated {
@@ -56,15 +70,42 @@ export interface NcGenerated {
   setupIndex: number;
   setups: number;
   materialGroup: string;
-  cuttingSources?: { value: string; figure: string; basis: string; source: string; check?: boolean }[];
-  tools: { number: number; kind: string; diameterMm: number | null; teeth: number | null; label: string; rpm: number; rpmTo?: number; feedMmMin: number; vc?: number; fz?: number; ap?: number; ae?: number; pitch?: number }[];
+  cuttingSources?: {
+    value: string;
+    figure: string;
+    basis: string;
+    source: string;
+    check?: boolean;
+  }[];
+  tools: {
+    number: number;
+    kind: string;
+    diameterMm: number | null;
+    teeth: number | null;
+    label: string;
+    rpm: number;
+    rpmTo?: number;
+    feedMmMin: number;
+    vc?: number;
+    fz?: number;
+    ap?: number;
+    ae?: number;
+    pitch?: number;
+  }[];
   stockMm: number[];
   unreachedPct: number;
   holes: { drilled: number; found: number };
   assumptions: string[];
   warnings: string[];
   wire?: {
-    operations: { slot: string; label: string; closed: boolean; pathMm: number; thicknessMm: number; passes: { name: string; feedMmMin: number }[] }[];
+    operations: {
+      slot: string;
+      label: string;
+      closed: boolean;
+      pathMm: number;
+      thicknessMm: number;
+      passes: { name: string; feedMmMin: number }[];
+    }[];
     notGenerated: { slot: string; label: string; reason: string }[];
   };
   source?: 'drawing';
@@ -73,16 +114,25 @@ export interface NcGenerated {
 
 export const GENERATED_PREFIX = 'model-setup-';
 export const DRAWING_PREFIX = 'drawing-setup-';
-export const isGeneratedProgram = (fileName: string): boolean => fileName.startsWith(GENERATED_PREFIX) || fileName.startsWith(DRAWING_PREFIX);
+export const isGeneratedProgram = (fileName: string): boolean =>
+  fileName.startsWith(GENERATED_PREFIX) || fileName.startsWith(DRAWING_PREFIX);
 
-export function programOnRoute(setup: string, routeMachines?: readonly { label: string }[] | null): { title: string; madeOn: string | null } {
+export function programOnRoute(
+  setup: string,
+  routeMachines?: readonly { label: string }[] | null,
+): { title: string; madeOn: string | null } {
   const live = /^LIVE TOOL (\d+)(.*)$/i.exec(setup);
   const second = routeMachines?.length === 2 ? routeMachines[1] : undefined;
   if (!live || !second) return { title: setup, madeOn: null };
-  return { title: `${second.label.toUpperCase()} SETUP ${live[1] ?? ''}${live[2] ?? ''}`, madeOn: second.label };
+  return {
+    title: `${second.label.toUpperCase()} SETUP ${live[1] ?? ''}${live[2] ?? ''}`,
+    madeOn: second.label,
+  };
 }
 
-export function generatedTotal(programs: readonly NcProgram[]): { setups: number; totalS: number; unreachedPct: number; fromDrawing: boolean } | null {
+export function generatedTotal(
+  programs: readonly NcProgram[],
+): { setups: number; totalS: number; unreachedPct: number; fromDrawing: boolean } | null {
   const generated = programs.filter((p) => p.result.generated);
   if (generated.length === 0) return null;
   return {
@@ -93,16 +143,28 @@ export function generatedTotal(programs: readonly NcProgram[]): { setups: number
   };
 }
 
-export const isSetup = (p: NcProgram): p is NcSetup => typeof (p as Partial<NcSetup>).number === 'number' && Array.isArray((p as Partial<NcSetup>).sides);
+export const isSetup = (p: NcProgram): p is NcSetup =>
+  typeof (p as Partial<NcSetup>).number === 'number' &&
+  Array.isArray((p as Partial<NcSetup>).sides);
 
 export function setupsFollow(
-  kept: readonly Pick<NcProgram, 'id'>[] | null | undefined, routeMachines: readonly { label: string }[] | null | undefined, plan: CamSetupPlan | null | undefined,
+  kept: readonly Pick<NcProgram, 'id'>[] | null | undefined,
+  routeMachines: readonly { label: string }[] | null | undefined,
+  plan: CamSetupPlan | null | undefined,
 ): string {
   return `${(kept ?? []).map((p) => p.id.slice(0, 8)).join('')}|${(routeMachines ?? []).map((m) => m.label).join('+')}|${(plan?.setups ?? []).map((x) => x.sides.toString()).join(',')}`;
 }
 
-export const hasModelMillPlan = (kept: readonly NcProgram[] | null | undefined): boolean =>
-  !!kept && kept.some((p) => p.kind === 'mill' && !!p.result.generated && p.result.generated.source !== 'drawing');
+export const hasModelMillPlan = (
+  kept: readonly NcProgram[] | null | undefined,
+): boolean =>
+  !!kept &&
+  kept.some(
+    (p) =>
+      p.kind === 'mill' &&
+      !!p.result.generated &&
+      p.result.generated.source !== 'drawing',
+  );
 
 export interface SetupEntry {
   program: NcProgram;
@@ -110,27 +172,50 @@ export interface SetupEntry {
   ops: ReadonlyMap<number, number>;
 }
 
-export function allSetups(programs: readonly NcProgram[], routeMachines?: readonly { label: string }[] | null): { result: NcTime; setups: SetupEntry[] } | null {
-  const generated = programs.filter((p) => p.result.generated)
-    .sort((a, b) => (a.result.generated?.setupIndex ?? 0) - (b.result.generated?.setupIndex ?? 0));
+export function allSetups(
+  programs: readonly NcProgram[],
+  routeMachines?: readonly { label: string }[] | null,
+): { result: NcTime; setups: SetupEntry[] } | null {
+  const generated = programs
+    .filter((p) => p.result.generated)
+    .sort(
+      (a, b) =>
+        (a.result.generated?.setupIndex ?? 0) - (b.result.generated?.setupIndex ?? 0),
+    );
   const first = generated[0]?.result;
   if (!first?.generated) return null;
   const setups: SetupEntry[] = [];
   const operations: NcOperation[] = [];
   const tools = new Map<number, NcGenerated['tools'][number]>();
   for (const p of generated) {
-    const title = isSetup(p) ? setupTitle(p.number, p.of) : programOnRoute(p.result.generated?.setup ?? p.fileName, routeMachines).title;
+    const title = isSetup(p)
+      ? setupTitle(p.number, p.of)
+      : programOnRoute(p.result.generated?.setup ?? p.fileName, routeMachines).title;
     const ops = new Map<number, number>();
     for (const o of p.result.operations) {
       ops.set(o.index, operations.length);
       operations.push({ ...o, index: operations.length, setup: title });
     }
-    for (const t of p.result.generated?.tools ?? []) if (!tools.has(t.number)) tools.set(t.number, t);
+    for (const t of p.result.generated?.tools ?? [])
+      if (!tools.has(t.number)) tools.set(t.number, t);
     setups.push({ program: p, title, ops });
   }
-  const sum = (key: 'totalS' | 'cuttingS' | 'rapidS' | 'retractS' | 'toolChangeS' | 'dwellS' | 'spindleS' | 'indexS' | 'nominalS' | 'cuttingMm' | 'rapidMm') =>
-    generated.reduce((n, p) => n + (p.result[key] ?? 0), 0);
-  const count = (key: keyof NcTime['counts']) => generated.reduce((n, p) => n + (p.result.counts[key] ?? 0), 0);
+  const sum = (
+    key:
+      | 'totalS'
+      | 'cuttingS'
+      | 'rapidS'
+      | 'retractS'
+      | 'toolChangeS'
+      | 'dwellS'
+      | 'spindleS'
+      | 'indexS'
+      | 'nominalS'
+      | 'cuttingMm'
+      | 'rapidMm',
+  ) => generated.reduce((n, p) => n + (p.result[key] ?? 0), 0);
+  const count = (key: keyof NcTime['counts']) =>
+    generated.reduce((n, p) => n + (p.result.counts[key] ?? 0), 0);
   const turns = generated.some((p) => p.result.indexS !== undefined);
   const travel = generated.some((p) => p.result.retractS !== undefined);
   const unique = (lists: readonly (readonly string[])[]) => [...new Set(lists.flat())];
@@ -140,10 +225,23 @@ export function allSetups(programs: readonly NcProgram[], routeMachines?: readon
       version: first.version,
       complete: generated.every((p) => p.result.complete),
       units: first.units,
-      totalS: sum('totalS'), cuttingS: sum('cuttingS'), rapidS: sum('rapidS'), toolChangeS: sum('toolChangeS'), dwellS: sum('dwellS'),
-      spindleS: sum('spindleS'), ...(turns ? { indexS: sum('indexS') } : {}), ...(travel ? { retractS: sum('retractS') } : {}), nominalS: sum('nominalS'), cuttingMm: sum('cuttingMm'), rapidMm: sum('rapidMm'),
+      totalS: sum('totalS'),
+      cuttingS: sum('cuttingS'),
+      rapidS: sum('rapidS'),
+      toolChangeS: sum('toolChangeS'),
+      dwellS: sum('dwellS'),
+      spindleS: sum('spindleS'),
+      ...(turns ? { indexS: sum('indexS') } : {}),
+      ...(travel ? { retractS: sum('retractS') } : {}),
+      nominalS: sum('nominalS'),
+      cuttingMm: sum('cuttingMm'),
+      rapidMm: sum('rapidMm'),
       counts: {
-        blocks: count('blocks'), moves: count('moves'), arcs: count('arcs'), toolChanges: count('toolChanges'), holes: count('holes'),
+        blocks: count('blocks'),
+        moves: count('moves'),
+        arcs: count('arcs'),
+        toolChanges: count('toolChanges'),
+        holes: count('holes'),
         ...(turns ? { tableTurns: count('tableTurns') } : {}),
       },
       operations,
@@ -170,8 +268,14 @@ export interface CamSetupPlan {
   maxTiltDeg: number | null;
 }
 
-export function camPlanOf(machines: readonly { plan?: CamSetupPlan | null }[] | null | undefined): CamSetupPlan | null {
-  return (machines ?? []).map((m) => m.plan).find((plan): plan is CamSetupPlan => plan?.from === 'cam') ?? null;
+export function camPlanOf(
+  machines: readonly { plan?: CamSetupPlan | null }[] | null | undefined,
+): CamSetupPlan | null {
+  return (
+    (machines ?? [])
+      .map((m) => m.plan)
+      .find((plan): plan is CamSetupPlan => plan?.from === 'cam') ?? null
+  );
 }
 
 export function workPlaneName(title: string): string {
@@ -192,43 +296,84 @@ export interface SetupGroup {
   job: { result: NcTime; setups: SetupEntry[] };
 }
 
-export function setupJobs(setups: readonly NcSetup[], plan?: CamSetupPlan | null): SetupGroup[] {
+export function setupJobs(
+  setups: readonly NcSetup[],
+  plan?: CamSetupPlan | null,
+): SetupGroup[] {
   const same = plan?.setups.length === setups.length ? plan : null;
-  return [...setups].sort((a, b) => a.number - b.number).map((setup) => ({
-    id: setup.id,
-    index: setup.number,
-    oblique: same?.setups[setup.number - 1]?.oblique ?? false,
-    sides: setup.sides.length,
-    job: { result: setup.result, setups: [{ program: setup, title: setupTitle(setup.number, setup.of), ops: new Map(setup.result.operations.map((o) => [o.index, o.index])) }] },
-  }));
+  return [...setups]
+    .sort((a, b) => a.number - b.number)
+    .map((setup) => ({
+      id: setup.id,
+      index: setup.number,
+      oblique: same?.setups[setup.number - 1]?.oblique ?? false,
+      sides: setup.sides.length,
+      job: {
+        result: setup.result,
+        setups: [
+          {
+            program: setup,
+            title: setupTitle(setup.number, setup.of),
+            ops: new Map(setup.result.operations.map((o) => [o.index, o.index])),
+          },
+        ],
+      },
+    }));
 }
 
-export const setupTitle = (number: number, of: number): string => `Setup ${number.toString()} of ${of.toString()}`;
+export const setupTitle = (number: number, of: number): string =>
+  `Setup ${number.toString()} of ${of.toString()}`;
 
-export function joinToolpaths(parts: readonly { toolpath: Toolpath; ops: ReadonlyMap<number, number> }[], operations: readonly Pick<NcOperation, 'index' | 'tool' | 'label' | 'setup'>[]): Toolpath | null {
+export function joinToolpaths(
+  parts: readonly { toolpath: Toolpath; ops: ReadonlyMap<number, number> }[],
+  operations: readonly Pick<NcOperation, 'index' | 'tool' | 'label' | 'setup'>[],
+): Toolpath | null {
   const first = parts[0]?.toolpath;
-  if (!first || parts.some((p) => p.toolpath.frame !== 'model' || p.toolpath.revolve)) return null;
+  if (!first || parts.some((p) => p.toolpath.frame !== 'model' || p.toolpath.revolve))
+    return null;
   const runs: ToolpathRun[] = [];
   let offset = 0;
-  let min: [number, number, number] | null = null, max: [number, number, number] | null = null;
+  let min: [number, number, number] | null = null,
+    max: [number, number, number] | null = null;
   for (const { toolpath: tp, ops } of parts) {
     for (const r of tp.runs) {
       runs.push({
-        ...r, op: ops.get(r.op) ?? r.op, tStart: r.tStart + offset, tEnd: r.tEnd + offset, times: r.times.map((t) => t + offset),
+        ...r,
+        op: ops.get(r.op) ?? r.op,
+        tStart: r.tStart + offset,
+        tEnd: r.tEnd + offset,
+        times: r.times.map((t) => t + offset),
         toolAxis: r.toolAxis ?? tp.toolAxis ?? [0, 0, 1],
       });
     }
     offset += tp.totalS;
     if (tp.bounds) {
-      min = min ? [Math.min(min[0], tp.bounds.min[0]), Math.min(min[1], tp.bounds.min[1]), Math.min(min[2], tp.bounds.min[2])] : [...tp.bounds.min];
-      max = max ? [Math.max(max[0], tp.bounds.max[0]), Math.max(max[1], tp.bounds.max[1]), Math.max(max[2], tp.bounds.max[2])] : [...tp.bounds.max];
+      min = min
+        ? [
+            Math.min(min[0], tp.bounds.min[0]),
+            Math.min(min[1], tp.bounds.min[1]),
+            Math.min(min[2], tp.bounds.min[2]),
+          ]
+        : [...tp.bounds.min];
+      max = max
+        ? [
+            Math.max(max[0], tp.bounds.max[0]),
+            Math.max(max[1], tp.bounds.max[1]),
+            Math.max(max[2], tp.bounds.max[2]),
+          ]
+        : [...tp.bounds.max];
     }
   }
   return {
     version: first.version,
     frame: 'model',
     totalS: offset,
-    operations: operations.map((o) => ({ index: o.index, tool: o.tool, label: o.label, ...(o.setup ? { setup: o.setup } : {}) })),
+    operations: operations.map((o) => ({
+      index: o.index,
+      tool: o.tool,
+      label: o.label,
+      ...(o.setup ? { setup: o.setup } : {}),
+    })),
     runs,
     points: parts.reduce((n, p) => n + p.toolpath.points, 0),
     thinned: parts.some((p) => p.toolpath.thinned),
@@ -238,20 +383,43 @@ export function joinToolpaths(parts: readonly { toolpath: Toolpath; ops: Readonl
   };
 }
 
-export function partSetupSeconds(lines: readonly { process: string; cycleTimeMin: number | null | undefined }[] | null | undefined): number | null {
-  const setup = (lines ?? []).filter((l) => l.process === 'Part Setup' && Number.isFinite(l.cycleTimeMin) && (l.cycleTimeMin ?? 0) > 0);
-  return setup.length > 0 ? setup.reduce((s, l) => s + (l.cycleTimeMin ?? 0) * 60, 0) : null;
+export function partSetupSeconds(
+  lines:
+    | readonly { process: string; cycleTimeMin: number | null | undefined }[]
+    | null
+    | undefined,
+): number | null {
+  const setup = (lines ?? []).filter(
+    (l) =>
+      l.process === 'Part Setup' &&
+      Number.isFinite(l.cycleTimeMin) &&
+      (l.cycleTimeMin ?? 0) > 0,
+  );
+  return setup.length > 0
+    ? setup.reduce((s, l) => s + (l.cycleTimeMin ?? 0) * 60, 0)
+    : null;
 }
 
-export type NcMachineValueBasis = 'machine_data' | 'manufacturer' | 'assumption' | 'calculated';
+export type NcMachineValueBasis =
+  'machine_data' | 'manufacturer' | 'assumption' | 'calculated';
 
-export interface NcMachineValue { value: number | null; source: string; assumed: boolean; basis?: NcMachineValueBasis }
+export interface NcMachineValue {
+  value: number | null;
+  source: string;
+  assumed: boolean;
+  basis?: NcMachineValueBasis;
+}
 
 export interface NcProgram {
   id: string;
   fileName: string;
   kind: 'mill' | 'lathe' | 'wire';
-  machine: { name: string; machineClass: string; location: string | null; sources: Record<string, NcMachineValue> };
+  machine: {
+    name: string;
+    machineClass: string;
+    location: string | null;
+    sources: Record<string, NcMachineValue>;
+  };
   result: NcTime;
   totalSeconds: number;
   createdAt: string;
@@ -295,20 +463,41 @@ export function machineOverCam(t: Pick<NcTime, 'totalS' | 'nominalS'>): number |
   return t.nominalS > 0 ? Math.round(((t.totalS - t.nominalS) / t.nominalS) * 100) : null;
 }
 
-const MACHINE_VALUE_NAMES: Readonly<Record<string, readonly [name: string, unit: string]>> = {
-  rapidMmMin: ['Rapid rate', 'mm/min'], maxFeedMmMin: ['Top feed', 'mm/min'], accelMmS2: ['Acceleration', 'mm/s²'],
-  jerkMmS3: ['Jerk limit', 'mm/s³'], junctionDeviationMm: ['Cornering tolerance', 'mm'], toolChangeS: ['Tool change', 's'],
-  indexS: ['Table turn', 's'], changeTravelMm: ['Way to tool change', 'mm'], spindleStartS: ['Spindle run-up', 's'],
+const MACHINE_VALUE_NAMES: Readonly<
+  Record<string, readonly [name: string, unit: string]>
+> = {
+  rapidMmMin: ['Rapid rate', 'mm/min'],
+  maxFeedMmMin: ['Top feed', 'mm/min'],
+  accelMmS2: ['Acceleration', 'mm/s²'],
+  jerkMmS3: ['Jerk limit', 'mm/s³'],
+  junctionDeviationMm: ['Cornering tolerance', 'mm'],
+  toolChangeS: ['Tool change', 's'],
+  indexS: ['Table turn', 's'],
+  changeTravelMm: ['Way to tool change', 'mm'],
+  spindleStartS: ['Spindle run-up', 's'],
   blockRatePerS: ['Block rate', '/s'],
 };
 const BASIS_NAMES: Readonly<Record<NcMachineValueBasis, string>> = {
-  machine_data: 'Machine data', manufacturer: "Maker's figure", assumption: 'Assumption', calculated: 'Calculated',
+  machine_data: 'Machine data',
+  manufacturer: "Maker's figure",
+  assumption: 'Assumption',
+  calculated: 'Calculated',
 };
 
-export interface MachineValueRow { key: string; name: string; value: string; basis: string; source: string; assumed: boolean }
+export interface MachineValueRow {
+  key: string;
+  name: string;
+  value: string;
+  basis: string;
+  source: string;
+  assumed: boolean;
+}
 
 const CUTTING_BASIS_NAMES: Readonly<Record<string, string>> = {
-  manufacturer: "Maker's figure", machine_data: 'Machine data', assumption: 'Assumption', calculated: 'Calculated',
+  manufacturer: "Maker's figure",
+  machine_data: 'Machine data',
+  assumption: 'Assumption',
+  calculated: 'Calculated',
 };
 
 export function cuttingBasisName(basis: string): string {
@@ -319,48 +508,97 @@ export function machineValueRows(p: Pick<NcProgram, 'machine'>): MachineValueRow
   return Object.entries(p.machine.sources).map(([key, v]) => {
     const [name, unit] = MACHINE_VALUE_NAMES[key] ?? [key, ''];
     return {
-      key, name, source: v.source, assumed: v.assumed,
-      value: v.value == null ? 'none' : `${v.value.toLocaleString('en-US', { maximumFractionDigits: 2 })}${unit ? ` ${unit}` : ''}`,
+      key,
+      name,
+      source: v.source,
+      assumed: v.assumed,
+      value:
+        v.value == null
+          ? 'none'
+          : `${v.value.toLocaleString('en-US', { maximumFractionDigits: 2 })}${unit ? ` ${unit}` : ''}`,
       basis: BASIS_NAMES[v.basis ?? (v.assumed ? 'assumption' : 'machine_data')],
     };
   });
 }
 
 export function assumedValues(p: Pick<NcProgram, 'machine'>): string[] {
-  return Object.entries(p.machine.sources).filter(([, v]) => v.assumed).map(([k]) => k);
+  return Object.entries(p.machine.sources)
+    .filter(([, v]) => v.assumed)
+    .map(([k]) => k);
 }
 
-export const OPERATION_COLOURS = ['#2563eb', '#16a34a', '#d97706', '#9333ea', '#dc2626', '#0891b2', '#65a30d', '#db2777'] as const;
-export const operationColour = (op: number): string => OPERATION_COLOURS[((op % OPERATION_COLOURS.length) + OPERATION_COLOURS.length) % OPERATION_COLOURS.length] ?? '#2563eb';
+export const OPERATION_COLOURS = [
+  '#2563eb',
+  '#16a34a',
+  '#d97706',
+  '#9333ea',
+  '#dc2626',
+  '#0891b2',
+  '#65a30d',
+  '#db2777',
+] as const;
+export const operationColour = (op: number): string =>
+  OPERATION_COLOURS[
+    ((op % OPERATION_COLOURS.length) + OPERATION_COLOURS.length) %
+      OPERATION_COLOURS.length
+  ] ?? '#2563eb';
 
-export function toolAt(tp: Pick<Toolpath, 'runs'>, t: number): { position: [number, number, number]; run: number } | null {
+export function toolAt(
+  tp: Pick<Toolpath, 'runs'>,
+  t: number,
+): { position: [number, number, number]; run: number } | null {
   const runs = tp.runs;
   if (runs.length === 0) return null;
-  const pointOf = (r: ToolpathRun, i: number): [number, number, number] => [r.points[3 * i] ?? 0, r.points[3 * i + 1] ?? 0, r.points[3 * i + 2] ?? 0];
-  let lo = 0, hi = runs.length - 1;
+  const pointOf = (r: ToolpathRun, i: number): [number, number, number] => [
+    r.points[3 * i] ?? 0,
+    r.points[3 * i + 1] ?? 0,
+    r.points[3 * i + 2] ?? 0,
+  ];
+  let lo = 0,
+    hi = runs.length - 1;
   while (lo < hi) {
     const mid = (lo + hi + 1) >> 1;
-    if ((runs[mid]?.tStart ?? 0) <= t) lo = mid; else hi = mid - 1;
+    if ((runs[mid]?.tStart ?? 0) <= t) lo = mid;
+    else hi = mid - 1;
   }
   const r = runs[lo];
   if (!r) return null;
   if (t <= r.tStart || r.times.length === 0) return { position: pointOf(r, 0), run: lo };
   const times = r.times;
-  if (t >= (times[times.length - 1] ?? r.tEnd)) return { position: pointOf(r, times.length), run: lo };
-  let a = 0, b = times.length - 1;
+  if (t >= (times[times.length - 1] ?? r.tEnd))
+    return { position: pointOf(r, times.length), run: lo };
+  let a = 0,
+    b = times.length - 1;
   while (a < b) {
     const m = (a + b) >> 1;
-    if ((times[m] ?? 0) < t) a = m + 1; else b = m;
+    if ((times[m] ?? 0) < t) a = m + 1;
+    else b = m;
   }
   const t1 = times[a] ?? t;
   const t0 = a === 0 ? r.tStart : (times[a - 1] ?? r.tStart);
   const f = t1 > t0 ? (t - t0) / (t1 - t0) : 1;
-  const p0 = pointOf(r, a), p1 = pointOf(r, a + 1);
-  return { position: [p0[0] + (p1[0] - p0[0]) * f, p0[1] + (p1[1] - p0[1]) * f, p0[2] + (p1[2] - p0[2]) * f], run: lo };
+  const p0 = pointOf(r, a),
+    p1 = pointOf(r, a + 1);
+  return {
+    position: [
+      p0[0] + (p1[0] - p0[0]) * f,
+      p0[1] + (p1[1] - p0[1]) * f,
+      p0[2] + (p1[2] - p0[2]) * f,
+    ],
+    run: lo,
+  };
 }
 
-export function toViewer(p: readonly [number, number, number], modelCentre: readonly [number, number, number], shift: readonly [number, number, number]): [number, number, number] {
-  return [p[0] - modelCentre[0] + shift[0], p[1] - modelCentre[1] + shift[1], p[2] - modelCentre[2] + shift[2]];
+export function toViewer(
+  p: readonly [number, number, number],
+  modelCentre: readonly [number, number, number],
+  shift: readonly [number, number, number],
+): [number, number, number] {
+  return [
+    p[0] - modelCentre[0] + shift[0],
+    p[1] - modelCentre[1] + shift[1],
+    p[2] - modelCentre[2] + shift[2],
+  ];
 }
 
 export interface ToolpathOverlay {
@@ -377,10 +615,16 @@ export function operationStart(tp: Pick<Toolpath, 'runs'>, op: number): number |
 
 export function operationName(o: Pick<NcOperation, 'index' | 'label' | 'holes'>): string {
   const name = o.label || `Operation ${(o.index + 1).toString()}`;
-  return o.holes != null && o.holes > 0 ? `${name} · ${o.holes.toString()} hole${o.holes === 1 ? '' : 's'}` : name;
+  return o.holes != null && o.holes > 0
+    ? `${name} · ${o.holes.toString()} hole${o.holes === 1 ? '' : 's'}`
+    : name;
 }
 
-export function sweptRings(tp: Pick<Toolpath, 'runs' | 'revolve'>, maxRings = 1200, segments = 48): { positions: number[]; ends: number[] } {
+export function sweptRings(
+  tp: Pick<Toolpath, 'runs' | 'revolve'>,
+  maxRings = 1200,
+  segments = 48,
+): { positions: number[]; ends: number[] } {
   const positions: number[] = [];
   const ends: number[] = [];
   const rev = tp.revolve;
@@ -396,19 +640,32 @@ export function sweptRings(tp: Pick<Toolpath, 'runs' | 'revolve'>, maxRings = 12
     const n = run.points.length / 3;
     for (let i = 0; i < n; i++, k++) {
       if (k % stride !== 0) continue;
-      const px = run.points[3 * i] ?? 0, py = run.points[3 * i + 1] ?? 0, pz = run.points[3 * i + 2] ?? 0;
+      const px = run.points[3 * i] ?? 0,
+        py = run.points[3 * i + 1] ?? 0,
+        pz = run.points[3 * i + 2] ?? 0;
       const along = (px - ox) * ax + (py - oy) * ay + (pz - oz) * az;
-      const cx = ox + ax * along, cy = oy + ay * along, cz = oz + az * along;
-      const ux = px - cx, uy = py - cy, uz = pz - cz;
+      const cx = ox + ax * along,
+        cy = oy + ay * along,
+        cz = oz + az * along;
+      const ux = px - cx,
+        uy = py - cy,
+        uz = pz - cz;
       const r = Math.hypot(ux, uy, uz);
       if (r < 0.05) continue;
-      const wx = ay * uz - az * uy, wy = az * ux - ax * uz, wz = ax * uy - ay * ux;
+      const wx = ay * uz - az * uy,
+        wy = az * ux - ax * uz,
+        wz = ax * uy - ay * ux;
       const time = i === 0 ? run.tStart : (run.times[i - 1] ?? run.tEnd);
       for (let s = 0; s < segments; s++) {
-        const a0 = (2 * Math.PI * s) / segments, a1 = (2 * Math.PI * (s + 1)) / segments;
+        const a0 = (2 * Math.PI * s) / segments,
+          a1 = (2 * Math.PI * (s + 1)) / segments;
         positions.push(
-          cx + ux * Math.cos(a0) + wx * Math.sin(a0), cy + uy * Math.cos(a0) + wy * Math.sin(a0), cz + uz * Math.cos(a0) + wz * Math.sin(a0),
-          cx + ux * Math.cos(a1) + wx * Math.sin(a1), cy + uy * Math.cos(a1) + wy * Math.sin(a1), cz + uz * Math.cos(a1) + wz * Math.sin(a1),
+          cx + ux * Math.cos(a0) + wx * Math.sin(a0),
+          cy + uy * Math.cos(a0) + wy * Math.sin(a0),
+          cz + uz * Math.cos(a0) + wz * Math.sin(a0),
+          cx + ux * Math.cos(a1) + wx * Math.sin(a1),
+          cy + uy * Math.cos(a1) + wy * Math.sin(a1),
+          cz + uz * Math.cos(a1) + wz * Math.sin(a1),
         );
         ends.push(time);
       }
@@ -417,17 +674,27 @@ export function sweptRings(tp: Pick<Toolpath, 'runs' | 'revolve'>, maxRings = 12
   return { positions, ends };
 }
 
-export interface ToolShape { cutter: 'face' | 'end' | 'drill' | 'turn' | 'bore' | 'wire'; diameterMm: number }
+export interface ToolShape {
+  cutter: 'face' | 'end' | 'drill' | 'turn' | 'bore' | 'wire';
+  diameterMm: number;
+}
 
 export function toolShape(label: string, lathe: boolean): ToolShape {
   const text = label.toUpperCase();
-  const size = /(?:\bD|Ø|DIA\.?\s*|\bM)\s*(\d+(?:\.\d+)?)/.exec(text) ?? /(\d+(?:\.\d+)?)\s*MM/.exec(text);
+  const size =
+    /(?:\bD|Ø|DIA\.?\s*|\bM)\s*(\d+(?:\.\d+)?)/.exec(text) ??
+    /(\d+(?:\.\d+)?)\s*MM/.exec(text);
   const d = size ? Number(size[1]) : 10;
   const diameterMm = Number.isFinite(d) && d > 0 && d < 400 ? d : 10;
-  if (/^WIRE\b/.test(text)) return { cutter: 'wire', diameterMm: /^WIRE\s+D\s*\d/.test(text) ? diameterMm : 0.25 };
+  if (/^WIRE\b/.test(text))
+    return {
+      cutter: 'wire',
+      diameterMm: /^WIRE\s+D\s*\d/.test(text) ? diameterMm : 0.25,
+    };
   if (/DRILL|TAP|REAM/.test(text)) return { cutter: 'drill', diameterMm };
   if (lathe) return { cutter: /BORE|\bID\b/.test(text) ? 'bore' : 'turn', diameterMm };
-  if (text.includes('FACE') && !text.includes('END')) return { cutter: 'face', diameterMm };
+  if (text.includes('FACE') && !text.includes('END'))
+    return { cutter: 'face', diameterMm };
   return { cutter: 'end', diameterMm };
 }
 
@@ -438,7 +705,10 @@ export interface PointReadout {
   speedMmMin: number;
 }
 
-export function pointReadout(tp: Pick<Toolpath, 'runs' | 'operations'>, t: number): PointReadout | null {
+export function pointReadout(
+  tp: Pick<Toolpath, 'runs' | 'operations'>,
+  t: number,
+): PointReadout | null {
   const at = toolAt(tp, t);
   if (!at) return null;
   const run = tp.runs[at.run];
@@ -449,7 +719,13 @@ export function pointReadout(tp: Pick<Toolpath, 'runs' | 'operations'>, t: numbe
   const behind = stuck ? toolAt(tp, Math.max(0, t - dt)) : null;
   const other = behind ?? ahead;
   const span = behind ? Math.min(dt, t) : dt;
-  const dist = other ? Math.hypot(other.position[0] - at.position[0], other.position[1] - at.position[1], other.position[2] - at.position[2]) : 0;
+  const dist = other
+    ? Math.hypot(
+        other.position[0] - at.position[0],
+        other.position[1] - at.position[1],
+        other.position[2] - at.position[2],
+      )
+    : 0;
   return {
     position: at.position,
     kind: run.kind,
@@ -477,11 +753,30 @@ export interface ToolSheetRow {
   totalS: number;
 }
 
-export function toolSheet(result: Pick<NcTime, 'operations' | 'generated'>): ToolSheetRow[] {
+export function toolSheet(
+  result: Pick<NcTime, 'operations' | 'generated'>,
+): ToolSheetRow[] {
   const rows = new Map<string, ToolSheetRow>();
   for (const o of result.operations) {
     const key = o.tool ?? '—';
-    const row = rows.get(key) ?? { tool: key, label: null, kind: null, diameterMm: null, teeth: null, rpm: null, rpmTo: null, feedMmMin: null, vc: null, fz: null, ap: null, ae: null, operations: 0, cuttingMm: 0, cuttingS: 0, totalS: 0 };
+    const row = rows.get(key) ?? {
+      tool: key,
+      label: null,
+      kind: null,
+      diameterMm: null,
+      teeth: null,
+      rpm: null,
+      rpmTo: null,
+      feedMmMin: null,
+      vc: null,
+      fz: null,
+      ap: null,
+      ae: null,
+      operations: 0,
+      cuttingMm: 0,
+      cuttingS: 0,
+      totalS: 0,
+    };
     row.operations += 1;
     row.cuttingMm += o.cuttingMm;
     row.cuttingS += o.cuttingS;
@@ -491,21 +786,44 @@ export function toolSheet(result: Pick<NcTime, 'operations' | 'generated'>): Too
   for (const t of result.generated?.tools ?? []) {
     const row = rows.get(String(t.number));
     if (row) {
-      Object.assign(row, { label: t.label, kind: t.kind, diameterMm: t.diameterMm, teeth: t.teeth, rpm: t.rpm, feedMmMin: t.feedMmMin });
+      Object.assign(row, {
+        label: t.label,
+        kind: t.kind,
+        diameterMm: t.diameterMm,
+        teeth: t.teeth,
+        rpm: t.rpm,
+        feedMmMin: t.feedMmMin,
+      });
       row.rpmTo = t.rpmTo != null && t.rpmTo !== t.rpm ? t.rpmTo : null;
-      const positive = (v: number | undefined): number | null => (v != null && v > 0 ? v : null);
-      Object.assign(row, { vc: t.vc ?? null, fz: t.fz ?? null, ap: positive(t.ap), ae: positive(t.ae) });
+      const positive = (v: number | undefined): number | null =>
+        v != null && v > 0 ? v : null;
+      Object.assign(row, {
+        vc: t.vc ?? null,
+        fz: t.fz ?? null,
+        ap: positive(t.ap),
+        ae: positive(t.ae),
+      });
     }
   }
-  return [...rows.values()].sort((a, b) => Number(a.tool) - Number(b.tool) || a.tool.localeCompare(b.tool));
+  return [...rows.values()].sort(
+    (a, b) => Number(a.tool) - Number(b.tool) || a.tool.localeCompare(b.tool),
+  );
 }
 
-export function toolSpeedText(row: Pick<ToolSheetRow, 'rpm' | 'rpmTo' | 'feedMmMin'>): { rpm: string; feed: string } {
+export function toolSpeedText(row: Pick<ToolSheetRow, 'rpm' | 'rpmTo' | 'feedMmMin'>): {
+  rpm: string;
+  feed: string;
+} {
   const n = (v: number) => Math.round(v).toLocaleString();
-  if (row.rpm == null) return { rpm: '—', feed: row.feedMmMin != null ? n(row.feedMmMin) : '—' };
-  if (row.rpmTo == null) return { rpm: n(row.rpm), feed: row.feedMmMin != null ? n(row.feedMmMin) : '—' };
+  if (row.rpm == null)
+    return { rpm: '—', feed: row.feedMmMin != null ? n(row.feedMmMin) : '—' };
+  if (row.rpmTo == null)
+    return { rpm: n(row.rpm), feed: row.feedMmMin != null ? n(row.feedMmMin) : '—' };
   return {
     rpm: `${n(row.rpm)}–${n(row.rpmTo)}`,
-    feed: row.feedMmMin != null && row.rpm > 0 ? `${n(row.feedMmMin)}–${n((row.feedMmMin * row.rpmTo) / row.rpm)}` : '—',
+    feed:
+      row.feedMmMin != null && row.rpm > 0
+        ? `${n(row.feedMmMin)}–${n((row.feedMmMin * row.rpmTo) / row.rpm)}`
+        : '—',
   };
 }

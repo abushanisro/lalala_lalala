@@ -67,9 +67,7 @@ export function EditableValue({
 
   if (!isEditable) {
     return (
-      <span className={className}>
-        {formatDisplay ? formatDisplay(value) : value}
-      </span>
+      <span className={className}>{formatDisplay ? formatDisplay(value) : value}</span>
     );
   }
 
@@ -95,7 +93,7 @@ export function EditableValue({
       onClick={() => setIsEditing(true)}
       className={cn(
         'group inline-flex items-center gap-1 hover:bg-accent hover:text-accent-foreground rounded px-1 -mx-1 transition-colors',
-        className
+        className,
       )}
     >
       <span>{formatDisplay ? formatDisplay(value) : value}</span>

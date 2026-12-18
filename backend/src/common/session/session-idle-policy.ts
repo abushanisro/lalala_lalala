@@ -22,6 +22,9 @@ export function sessionDeadline(
 ): number {
   const idleDeadline = lastActivityAt + policy.idleTimeoutMs;
   if (lastJobAt === null) return idleDeadline;
-  const jobDeadline = Math.min(lastJobAt + policy.jobGraceMs, idleDeadline + policy.jobExtensionMaxMs);
+  const jobDeadline = Math.min(
+    lastJobAt + policy.jobGraceMs,
+    idleDeadline + policy.jobExtensionMaxMs,
+  );
   return Math.max(idleDeadline, jobDeadline);
 }

@@ -90,7 +90,8 @@ export const CHILD_PART_COST_ERROR_MESSAGES = {
   INVALID_DEFECT_RATE: 'Invalid defect rate',
   INVALID_LEAD_TIME: 'Invalid lead time',
   INVALID_MOQ: 'Invalid minimum order quantity',
-  MISSING_COST_INPUT: 'Either unitCost (for purchased parts) or rawMaterialCost + processCost (for manufactured parts) must be provided',
+  MISSING_COST_INPUT:
+    'Either unitCost (for purchased parts) or rawMaterialCost + processCost (for manufactured parts) must be provided',
   NEGATIVE_COST: 'Calculated cost cannot be negative',
 } as const;
 

@@ -43,4 +43,5 @@ export class RefusedSignIns {
   }
 }
 
-const digest = (token: string): string => createHash('sha256').update(token).digest('hex');
+const digest = (token: string): string =>
+  createHash('sha256').update(token).digest('hex');

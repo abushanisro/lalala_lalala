@@ -32,7 +32,7 @@ export interface CreateRawMaterialCostDto extends RawMaterialCostInput {
   bomItemId: string;
 }
 
-export interface UpdateRawMaterialCostDto extends Partial<RawMaterialCostInput> { }
+export interface UpdateRawMaterialCostDto extends Partial<RawMaterialCostInput> {}
 
 export interface RawMaterialCostRecord {
   id: string;
@@ -105,7 +105,7 @@ export function useRawMaterialCosts(options: UseRawMaterialCostsOptions = {}) {
       params.append('limit', String(limit));
 
       const data = await apiClient.get<RawMaterialCostListResponse>(
-        `/raw-material-costs?${params.toString()}`
+        `/raw-material-costs?${params.toString()}`,
       );
       return data;
     },
@@ -119,7 +119,10 @@ export function useCreateRawMaterialCost() {
 
   return useMutation({
     mutationFn: async (data: CreateRawMaterialCostDto) => {
-      const result = await apiClient.post<RawMaterialCostRecord>('/raw-material-costs', data);
+      const result = await apiClient.post<RawMaterialCostRecord>(
+        '/raw-material-costs',
+        data,
+      );
       return result;
     },
     onSuccess: () => {
@@ -132,7 +135,9 @@ export function useCreateRawMaterialCost() {
     onError: (error: any) => {
       const status = error?.status || error?.response?.status;
       if (status === 400) {
-        toast.error('Please check all raw material cost details are filled out correctly.');
+        toast.error(
+          'Please check all raw material cost details are filled out correctly.',
+        );
       } else if (status === 404) {
         toast.error('The selected BOM item or material no longer exists.');
       } else if (status === 409) {
@@ -142,7 +147,9 @@ export function useCreateRawMaterialCost() {
       } else if (status === 422) {
         toast.error('Please ensure unit cost and usage quantities are valid numbers.');
       } else {
-        toast.error('Unable to add raw material cost. Please try again or contact support.');
+        toast.error(
+          'Unable to add raw material cost. Please try again or contact support.',
+        );
       }
     },
   });
@@ -153,7 +160,10 @@ export function useUpdateRawMaterialCost() {
 
   return useMutation({
     mutationFn: async ({ id, data }: { id: string; data: UpdateRawMaterialCostDto }) => {
-      const result = await apiClient.put<RawMaterialCostRecord>(`/raw-material-costs/${id}`, data);
+      const result = await apiClient.put<RawMaterialCostRecord>(
+        `/raw-material-costs/${id}`,
+        data,
+      );
       return result;
     },
     onSuccess: (data) => {
@@ -169,15 +179,21 @@ export function useUpdateRawMaterialCost() {
       if (status === 400) {
         toast.error('Please check that all raw material cost information is valid.');
       } else if (status === 404) {
-        toast.error('This raw material cost record no longer exists. It may have been deleted.');
+        toast.error(
+          'This raw material cost record no longer exists. It may have been deleted.',
+        );
       } else if (status === 409) {
-        toast.error('Another user is editing this raw material cost. Please refresh and try again.');
+        toast.error(
+          'Another user is editing this raw material cost. Please refresh and try again.',
+        );
       } else if (status === 403) {
         toast.error('You do not have permission to edit this raw material cost.');
       } else if (status === 422) {
         toast.error('Please ensure unit cost and usage quantities are valid numbers.');
       } else {
-        toast.error('Unable to update raw material cost. Please try again or contact support.');
+        toast.error(
+          'Unable to update raw material cost. Please try again or contact support.',
+        );
       }
     },
   });
@@ -193,8 +209,14 @@ export function useDeleteRawMaterialCost() {
     },
     onSuccess: (_data, { bomItemId }) => {
       queryClient.invalidateQueries({ queryKey: ['raw-material-costs'], exact: false });
-      queryClient.invalidateQueries({ queryKey: ['bom-items', bomItemId, 'cost-summary'], exact: false });
-      queryClient.invalidateQueries({ queryKey: ['bom-items', bomItemId, 'route-comparison'], exact: false });
+      queryClient.invalidateQueries({
+        queryKey: ['bom-items', bomItemId, 'cost-summary'],
+        exact: false,
+      });
+      queryClient.invalidateQueries({
+        queryKey: ['bom-items', bomItemId, 'route-comparison'],
+        exact: false,
+      });
       toast.success('Raw material cost deleted successfully');
     },
     onError: (error: any) => {
@@ -202,11 +224,15 @@ export function useDeleteRawMaterialCost() {
       if (status === 404) {
         toast.error('This raw material cost record has already been deleted.');
       } else if (status === 409) {
-        toast.error('Cannot delete raw material cost because it is being used in calculations.');
+        toast.error(
+          'Cannot delete raw material cost because it is being used in calculations.',
+        );
       } else if (status === 403) {
         toast.error('You do not have permission to delete this raw material cost.');
       } else {
-        toast.error('Unable to delete raw material cost. Please try again or contact support.');
+        toast.error(
+          'Unable to delete raw material cost. Please try again or contact support.',
+        );
       }
     },
   });

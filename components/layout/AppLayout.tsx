@@ -81,9 +81,13 @@ export function AppLayout({ children }: AppLayoutProps) {
 
   const userInitials =
     (profile?.displayName || (user as any)?.user_metadata?.full_name)
-      ?.split(' ').map((n: string) => n[0]).join('').toUpperCase().slice(0, 2)
-    || user?.email?.[0]?.toUpperCase()
-    || 'U';
+      ?.split(' ')
+      .map((n: string) => n[0])
+      .join('')
+      .toUpperCase()
+      .slice(0, 2) ||
+    user?.email?.[0]?.toUpperCase() ||
+    'U';
 
   if (loading || (!user && !shouldRedirect)) {
     return (
@@ -121,7 +125,9 @@ export function AppLayout({ children }: AppLayoutProps) {
         <div className="min-h-screen flex w-full max-w-full bg-background overflow-x-hidden">
           <AppSidebar />
           <SidebarInset className="flex-1 flex flex-col">
-            {isFullscreen ? children : (
+            {isFullscreen ? (
+              children
+            ) : (
               <>
                 <header className="h-14 border-b border-border bg-card flex items-center gap-2 px-4 sticky top-0 z-10">
                   <div className="flex min-w-0 flex-1 items-center gap-2 overflow-hidden">
@@ -136,7 +142,11 @@ export function AppLayout({ children }: AppLayoutProps) {
                     <MithranAICreditsBar />
                     <CommandSearch />
                     <SessionCountdown />
-                    <Button variant="ghost" size="icon" className="text-muted-foreground hover:text-foreground relative">
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className="text-muted-foreground hover:text-foreground relative"
+                    >
                       <Bell className="h-5 w-5" />
                       <span className="absolute top-1.5 right-1.5 h-2 w-2 bg-primary rounded-full"></span>
                     </Button>
@@ -145,7 +155,10 @@ export function AppLayout({ children }: AppLayoutProps) {
                       <DropdownMenuTrigger asChild>
                         <button className="flex items-center gap-1.5 rounded-full pl-1 pr-1 py-1 hover:bg-secondary/60 transition-colors outline-hidden">
                           <Avatar className="h-7 w-7 border border-border">
-                            <AvatarImage src={profile?.avatarUrl ?? undefined} alt={getUserDisplayName()} />
+                            <AvatarImage
+                              src={profile?.avatarUrl ?? undefined}
+                              alt={getUserDisplayName()}
+                            />
                             <AvatarFallback className="bg-primary/10 text-primary text-xs font-medium">
                               {userInitials}
                             </AvatarFallback>
@@ -159,8 +172,12 @@ export function AppLayout({ children }: AppLayoutProps) {
                         className="w-60 rounded-xl border border-border bg-popover shadow-xl shadow-black/15 p-1"
                       >
                         <DropdownMenuLabel className="px-3 py-2 font-normal">
-                          <p className="text-sm font-medium text-foreground truncate leading-tight">{getUserDisplayName()}</p>
-                          <p className="text-xs text-muted-foreground truncate">{user?.email}</p>
+                          <p className="text-sm font-medium text-foreground truncate leading-tight">
+                            {getUserDisplayName()}
+                          </p>
+                          <p className="text-xs text-muted-foreground truncate">
+                            {user?.email}
+                          </p>
                         </DropdownMenuLabel>
 
                         <DropdownMenuSeparator />

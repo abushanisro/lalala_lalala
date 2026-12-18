@@ -5,7 +5,11 @@ import { describe, expect, it } from 'vitest';
 import { BatchSizeField } from '@/components/features/intake/BatchSizeField';
 
 const shown = (batchSize: number | null, annualVolume: number | null) =>
-  / value="([^"]*)"/.exec(renderToStaticMarkup(createElement(BatchSizeField, { batchSize, annualVolume, onType: () => undefined })))?.[1];
+  / value="([^"]*)"/.exec(
+    renderToStaticMarkup(
+      createElement(BatchSizeField, { batchSize, annualVolume, onType: () => undefined }),
+    ),
+  )?.[1];
 
 describe("a plan's batch size field", () => {
   it('is never blank: with none set it shows the batch the cost will use', () => {

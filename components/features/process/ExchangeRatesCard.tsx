@@ -5,12 +5,38 @@ import { toast } from 'sonner';
 
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { ChevronDown, ChevronRight, Edit2, Loader2, Save, XCircle, Coins } from '@/components/ui/icons';
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from '@/components/ui/card';
+import {
+  ChevronDown,
+  ChevronRight,
+  Edit2,
+  Loader2,
+  Save,
+  XCircle,
+  Coins,
+} from '@/components/ui/icons';
 import { Input } from '@/components/ui/input';
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table';
 import { ApiError } from '@/lib/api/client';
-import { FX_RATE_CHANGE_NEEDS_CONFIRMATION, useExchangeRates, useSetExchangeRate, type ExchangeRateRow } from '@/lib/api/hooks/useFx';
+import {
+  FX_RATE_CHANGE_NEEDS_CONFIRMATION,
+  useExchangeRates,
+  useSetExchangeRate,
+  type ExchangeRateRow,
+} from '@/lib/api/hooks/useFx';
 import { isOrganizationAdmin, useAuth } from '@/lib/providers/auth-context';
 
 export function ExchangeRatesCard() {
@@ -39,7 +65,11 @@ export function ExchangeRatesCard() {
   };
 
   const parsedRate = Number(rateDraft);
-  const canSave = rateDraft.trim() !== '' && parsedRate > 0 && reasonDraft.trim() !== '' && !setRate.isPending;
+  const canSave =
+    rateDraft.trim() !== '' &&
+    parsedRate > 0 &&
+    reasonDraft.trim() !== '' &&
+    !setRate.isPending;
 
   const save = (currency: string, confirm = false) => {
     setRate.mutate(
@@ -54,7 +84,11 @@ export function ExchangeRatesCard() {
             setNeedsConfirmation(err.message);
             return;
           }
-          toast.error(err instanceof ApiError ? err.message : `Could not update the ${currency} rate`);
+          toast.error(
+            err instanceof ApiError
+              ? err.message
+              : `Could not update the ${currency} rate`,
+          );
         },
       },
     );
@@ -70,13 +104,24 @@ export function ExchangeRatesCard() {
         >
           <div>
             <CardTitle className="flex items-center gap-2">
-              {expanded ? <ChevronDown className="h-5 w-5" /> : <ChevronRight className="h-5 w-5" />}
+              {expanded ? (
+                <ChevronDown className="h-5 w-5" />
+              ) : (
+                <ChevronRight className="h-5 w-5" />
+              )}
               <Coins className="h-5 w-5" />
               Your organization&apos;s budget rates
-              {rates && <Badge variant="secondary" className="ml-1">{rates.length}</Badge>}
+              {rates && (
+                <Badge variant="secondary" className="ml-1">
+                  {rates.length}
+                </Badge>
+              )}
             </CardTitle>
             <CardDescription>
-              Your organization&apos;s budget rates (1 USD = rate) used by the Budget rate type in your costing — organization admins can edit them; editing changes your organization&apos;s rate only, needs a reason, and every change is kept as history
+              Your organization&apos;s budget rates (1 USD = rate) used by the Budget rate
+              type in your costing — organization admins can edit them; editing changes
+              your organization&apos;s rate only, needs a reason, and every change is kept
+              as history
             </CardDescription>
           </div>
         </button>
@@ -90,10 +135,14 @@ export function ExchangeRatesCard() {
             </div>
           ) : error ? (
             <div className="py-6 text-sm text-red-500">
-              {error instanceof ApiError ? error.message : 'Exchange rates could not be loaded.'}
+              {error instanceof ApiError
+                ? error.message
+                : 'Exchange rates could not be loaded.'}
             </div>
           ) : !rates || rates.length === 0 ? (
-            <div className="text-center py-8 text-muted-foreground text-sm">No exchange rates on file.</div>
+            <div className="text-center py-8 text-muted-foreground text-sm">
+              No exchange rates on file.
+            </div>
           ) : (
             <div className="border rounded-md overflow-x-auto">
               <Table>
@@ -114,7 +163,11 @@ export function ExchangeRatesCard() {
                       <TableRow key={row.currency}>
                         <TableCell>
                           <div className="font-medium">{row.currency}</div>
-                          {row.name && <div className="text-xs text-muted-foreground">{row.name}</div>}
+                          {row.name && (
+                            <div className="text-xs text-muted-foreground">
+                              {row.name}
+                            </div>
+                          )}
                         </TableCell>
                         <TableCell className="text-right font-mono">
                           {isEditing ? (
@@ -123,7 +176,10 @@ export function ExchangeRatesCard() {
                               min="0"
                               step="any"
                               value={rateDraft}
-                              onChange={(e) => { setRateDraft(e.target.value); setNeedsConfirmation(null); }}
+                              onChange={(e) => {
+                                setRateDraft(e.target.value);
+                                setNeedsConfirmation(null);
+                              }}
                               className="h-8 w-32 ml-auto text-right"
                               autoFocus
                             />
@@ -131,7 +187,9 @@ export function ExchangeRatesCard() {
                             <>
                               {row.rate} {row.currency}
                               {row.source === 'organization' && (
-                                <div className="text-[10px] text-muted-foreground">default {row.defaultRate}</div>
+                                <div className="text-[10px] text-muted-foreground">
+                                  default {row.defaultRate}
+                                </div>
                               )}
                             </>
                           )}
@@ -143,13 +201,19 @@ export function ExchangeRatesCard() {
                               placeholder="Reason (required)"
                               value={reasonDraft}
                               onChange={(e) => setReasonDraft(e.target.value)}
-                              onKeyDown={(e) => { if (e.key === 'Enter' && canSave) save(row.currency); }}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter' && canSave) save(row.currency);
+                              }}
                               className="h-8 min-w-[220px]"
                             />
                           ) : row.editedBy ? (
                             <>
                               <div>{row.editedBy}</div>
-                              {row.editReason && <div className="text-muted-foreground">{row.editReason}</div>}
+                              {row.editReason && (
+                                <div className="text-muted-foreground">
+                                  {row.editReason}
+                                </div>
+                              )}
                             </>
                           ) : (
                             <span className="text-muted-foreground">Global default</span>
@@ -171,27 +235,46 @@ export function ExchangeRatesCard() {
                                 <Button
                                   size="sm"
                                   variant={needsConfirmation ? 'destructive' : 'default'}
-                                  onClick={() => save(row.currency, needsConfirmation !== null)}
+                                  onClick={() =>
+                                    save(row.currency, needsConfirmation !== null)
+                                  }
                                   disabled={!canSave}
                                 >
-                                  {setRate.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : needsConfirmation ? 'Apply anyway' : <Save className="h-4 w-4" />}
+                                  {setRate.isPending ? (
+                                    <Loader2 className="h-4 w-4 animate-spin" />
+                                  ) : needsConfirmation ? (
+                                    'Apply anyway'
+                                  ) : (
+                                    <Save className="h-4 w-4" />
+                                  )}
                                 </Button>
-                                <Button size="sm" variant="ghost" onClick={cancelEdit} disabled={setRate.isPending}>
+                                <Button
+                                  size="sm"
+                                  variant="ghost"
+                                  onClick={cancelEdit}
+                                  disabled={setRate.isPending}
+                                >
                                   <XCircle className="h-4 w-4" />
                                 </Button>
                               </div>
-                              {needsConfirmation && <p className="max-w-[260px] text-xs text-amber-600">{needsConfirmation}</p>}
+                              {needsConfirmation && (
+                                <p className="max-w-[260px] text-xs text-amber-600">
+                                  {needsConfirmation}
+                                </p>
+                              )}
                             </div>
-                          ) : canEdit && (
-                            <Button
-                              size="sm"
-                              variant="ghost"
-                              onClick={() => startEdit(row)}
-                              disabled={editing !== null}
-                              aria-label={`Edit ${row.currency} rate`}
-                            >
-                              <Edit2 className="h-4 w-4" />
-                            </Button>
+                          ) : (
+                            canEdit && (
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                onClick={() => startEdit(row)}
+                                disabled={editing !== null}
+                                aria-label={`Edit ${row.currency} rate`}
+                              >
+                                <Edit2 className="h-4 w-4" />
+                              </Button>
+                            )
                           )}
                         </TableCell>
                       </TableRow>

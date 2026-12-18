@@ -19,7 +19,10 @@ export interface SandGatingLayout {
 
 export type GatingSolid =
   | { name: string; box: { min: Xyz; max: Xyz } }
-  | { name: string; cylinder: { base: Xyz; axis: 0 | 1 | 2; radius: number; length: number } };
+  | {
+      name: string;
+      cylinder: { base: Xyz; axis: 0 | 1 | 2; radius: number; length: number };
+    };
 
 export function gatingSolids(
   g: SandGatingLayout,
@@ -39,7 +42,10 @@ export function gatingSolids(
     p[a] = up;
     return p;
   };
-  const box = (name: string, lo: Xyz, hi: Xyz): GatingSolid => ({ name, box: { min: lo, max: hi } });
+  const box = (name: string, lo: Xyz, hi: Xyz): GatingSolid => ({
+    name,
+    box: { min: lo, max: hi },
+  });
   const li = g.ingateLengthMm;
   const length = max[l] - min[l];
   const runnerStart = min[l] - li;
@@ -47,7 +53,11 @@ export function gatingSolids(
   const sprueAt = runnerStart + g.sprueDiameterMm / 2;
   const along = (k: number, n: number) => min[l] + ((k + 0.5) * length) / n;
   return [
-    box('Runner', at(runnerStart, max[w] + li, h - g.runnerHeightMm), at(max[l], max[w] + li + g.runnerWidthMm, h)),
+    box(
+      'Runner',
+      at(runnerStart, max[w] + li, h - g.runnerHeightMm),
+      at(max[l], max[w] + li + g.runnerWidthMm, h),
+    ),
     ...Array.from({ length: g.ingates }, (_, k) =>
       box(
         `Ingate ${k + 1}`,
@@ -55,20 +65,52 @@ export function gatingSolids(
         at(along(k, g.ingates) + g.ingateWidthMm / 2, max[w] + li, h),
       ),
     ),
-    { name: 'Sprue', cylinder: { base: at(sprueAt, runnerMiddle, h), axis: a, radius: g.sprueDiameterMm / 2, length: g.sprueHeightMm } },
-    { name: 'Sprue well', cylinder: { base: at(sprueAt, runnerMiddle, h - g.wellDepthMm), axis: a, radius: g.wellDiameterMm / 2, length: g.wellDepthMm } },
+    {
+      name: 'Sprue',
+      cylinder: {
+        base: at(sprueAt, runnerMiddle, h),
+        axis: a,
+        radius: g.sprueDiameterMm / 2,
+        length: g.sprueHeightMm,
+      },
+    },
+    {
+      name: 'Sprue well',
+      cylinder: {
+        base: at(sprueAt, runnerMiddle, h - g.wellDepthMm),
+        axis: a,
+        radius: g.wellDiameterMm / 2,
+        length: g.wellDepthMm,
+      },
+    },
     ...Array.from({ length: g.risers }, (_, k): GatingSolid => ({
       name: `Riser ${k + 1}`,
-      cylinder: { base: at(along(k, g.risers), (min[w] + max[w]) / 2, max[a]), axis: a, radius: g.riserDiameterMm / 2, length: g.riserHeightMm },
+      cylinder: {
+        base: at(along(k, g.risers), (min[w] + max[w]) / 2, max[a]),
+        axis: a,
+        radius: g.riserDiameterMm / 2,
+        length: g.riserHeightMm,
+      },
     })),
   ];
 }
 
 export type GlbShape =
   | { name: string; kind: 'box'; center: Xyz; size: Xyz }
-  | { name: string; kind: 'cylinder'; center: Xyz; direction: Xyz; radius: number; length: number };
+  | {
+      name: string;
+      kind: 'cylinder';
+      center: Xyz;
+      direction: Xyz;
+      radius: number;
+      length: number;
+    };
 
-const AXIS_IN_GLB: readonly Xyz[] = [[1, 0, 0], [0, 0, -1], [0, 1, 0]];
+const AXIS_IN_GLB: readonly Xyz[] = [
+  [1, 0, 0],
+  [0, 0, -1],
+  [0, 1, 0],
+];
 
 export function toGlbShape(solid: GatingSolid): GlbShape {
   if ('box' in solid) {
@@ -76,7 +118,12 @@ export function toGlbShape(solid: GatingSolid): GlbShape {
     const [x1, y1, z1] = solid.box.max;
     const lo: Xyz = [x0 / 1000, z0 / 1000, -y1 / 1000];
     const hi: Xyz = [x1 / 1000, z1 / 1000, -y0 / 1000];
-    return { name: solid.name, kind: 'box', center: [(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2], size: [hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]] };
+    return {
+      name: solid.name,
+      kind: 'box',
+      center: [(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2],
+      size: [hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]],
+    };
   }
   const { base, axis, radius, length } = solid.cylinder;
   const direction = AXIS_IN_GLB[axis]!;
@@ -86,7 +133,11 @@ export function toGlbShape(solid: GatingSolid): GlbShape {
   return {
     name: solid.name,
     kind: 'cylinder',
-    center: [start[0] + direction[0] * half, start[1] + direction[1] * half, start[2] + direction[2] * half],
+    center: [
+      start[0] + direction[0] * half,
+      start[1] + direction[1] * half,
+      start[2] + direction[2] * half,
+    ],
     direction,
     radius: radius / 1000,
     length: length / 1000,

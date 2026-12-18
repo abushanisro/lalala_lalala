@@ -1,4 +1,9 @@
-export const TIME_SOURCES = ['time_study', 'machine_log', 'operator_report', 'cam_simulation'] as const;
+export const TIME_SOURCES = [
+  'time_study',
+  'machine_log',
+  'operator_report',
+  'cam_simulation',
+] as const;
 export type TimeSource = (typeof TIME_SOURCES)[number];
 
 export const TIME_SOURCE_LABELS: Record<TimeSource, string> = {
@@ -46,7 +51,9 @@ export interface TimeAccuracy {
   actualSec: number;
 }
 
-export interface TimeAccuracyGroup extends TimeAccuracy { key: string }
+export interface TimeAccuracyGroup extends TimeAccuracy {
+  key: string;
+}
 
 export interface ItemTimeActuals {
   lines: LineTimes[];
@@ -72,14 +79,18 @@ export interface RecordTimeActual {
   note?: string;
 }
 
-const trim = (value: number, digits: number) => String(Math.round(value * 10 ** digits) / 10 ** digits);
+const trim = (value: number, digits: number) =>
+  String(Math.round(value * 10 ** digits) / 10 ** digits);
 
 export function fmtCycle(seconds: number): string {
   if (!Number.isFinite(seconds) || seconds <= 0) return '—';
   if (seconds < 120) return `${trim(seconds, 1)} s`;
   const whole = Math.round(seconds);
-  const minutes = Math.floor(whole / 60), rest = whole % 60;
-  return rest === 0 ? `${String(minutes)} min` : `${String(minutes)} min ${String(rest)} s`;
+  const minutes = Math.floor(whole / 60),
+    rest = whole % 60;
+  return rest === 0
+    ? `${String(minutes)} min`
+    : `${String(minutes)} min ${String(rest)} s`;
 }
 
 export interface DeviationLabel {
@@ -94,18 +105,30 @@ export function deviationLabel(pct: number | null | undefined): DeviationLabel |
   const size = Math.abs(rounded);
   return {
     text: rounded === 0 ? '0%' : `${rounded > 0 ? '+' : '-'}${trim(size, 1)}%`,
-    meaning: rounded === 0 ? 'The estimate equals the measured time' : rounded > 0 ? 'The estimate is longer than the measured time' : 'The part took longer than estimated',
+    meaning:
+      rounded === 0
+        ? 'The estimate equals the measured time'
+        : rounded > 0
+          ? 'The estimate is longer than the measured time'
+          : 'The part took longer than estimated',
     band: size <= 10 ? 'close' : size <= 20 ? 'near' : 'far',
   };
 }
 
-export function accuracySentence(accuracy: TimeAccuracy | null | undefined, parts?: number): string | null {
+export function accuracySentence(
+  accuracy: TimeAccuracy | null | undefined,
+  parts?: number,
+): string | null {
   if (!accuracy || accuracy.measurements === 0) return null;
   const n = accuracy.measurements;
-  const lean = Math.abs(accuracy.meanDeviationPct) < 0.05
-    ? 'the estimates lean neither way'
-    : `the estimates run ${trim(Math.abs(accuracy.meanDeviationPct), 1)}% ${accuracy.meanDeviationPct > 0 ? 'long' : 'short'} on average`;
-  const over = parts !== undefined && parts > 0 ? ` on ${String(parts)} part${parts === 1 ? '' : 's'}` : '';
+  const lean =
+    Math.abs(accuracy.meanDeviationPct) < 0.05
+      ? 'the estimates lean neither way'
+      : `the estimates run ${trim(Math.abs(accuracy.meanDeviationPct), 1)}% ${accuracy.meanDeviationPct > 0 ? 'long' : 'short'} on average`;
+  const over =
+    parts !== undefined && parts > 0
+      ? ` on ${String(parts)} part${parts === 1 ? '' : 's'}`
+      : '';
   return `${String(n)} measurement${n === 1 ? '' : 's'}${over}: ${lean}, a single estimate is ${trim(accuracy.meanAbsDeviationPct, 1)}% off on average, and ${String(accuracy.within20Pct)} of ${String(n)} ${accuracy.within20Pct === 1 && n === 1 ? 'is' : 'are'} within 20%.`;
 }
 
@@ -113,12 +136,17 @@ export const machineClassLabel = (key: string) => key.replace(/_/g, ' ');
 
 export type TimeUnit = 's' | 'min';
 
-export function readMeasuredTime(text: string, unit: TimeUnit): { seconds: number } | { error: string } {
+export function readMeasuredTime(
+  text: string,
+  unit: TimeUnit,
+): { seconds: number } | { error: string } {
   const value = Number(text.trim().replace(',', '.'));
-  if (text.trim() === '' || !Number.isFinite(value)) return { error: 'Enter the measured time as a number.' };
+  if (text.trim() === '' || !Number.isFinite(value))
+    return { error: 'Enter the measured time as a number.' };
   if (value <= 0) return { error: 'The measured time must be above zero.' };
   const seconds = Math.round((unit === 'min' ? value * 60 : value) * 10_000) / 10_000;
-  if (seconds > 604_800) return { error: 'That is more than a week for one part: check the unit.' };
+  if (seconds > 604_800)
+    return { error: 'That is more than a week for one part: check the unit.' };
   return { seconds };
 }
 

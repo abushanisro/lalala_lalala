@@ -1,9 +1,19 @@
 import { resolveYieldPct } from '../../shared/core/default-rates.constants';
 import type { MHRRateInput } from '../../shared/core/cost-engine';
 import type { ProcessLineCost } from '../../../dto/cost-breakdown.dto';
-import type { CuttingProcessContext, CuttingProcessResult } from '../../shared/core/manufacturing-process.types';
-import { noRateFallback, eMithranTerms, resolveSetupMinutes } from '../../shared/core/engine-kernel';
-import { BaseCuttingEngine, buildCuttingProcessLine } from '../../shared/core/engine-orchestrator';
+import type {
+  CuttingProcessContext,
+  CuttingProcessResult,
+} from '../../shared/core/manufacturing-process.types';
+import {
+  noRateFallback,
+  eMithranTerms,
+  resolveSetupMinutes,
+} from '../../shared/core/engine-kernel';
+import {
+  BaseCuttingEngine,
+  buildCuttingProcessLine,
+} from '../../shared/core/engine-orchestrator';
 
 interface RollBendingInput {
   rollFeedLengthMm: number;
@@ -40,7 +50,10 @@ export function computeRollBendingCost(
 
   let cycleSec = 0;
   if (input.rollingSpeedMmPerSec != null && input.rollingSpeedMmPerSec > 0) {
-    const rollingSec = input.rollFeedLengthMm > 0 ? input.rollFeedLengthMm / input.rollingSpeedMmPerSec : 0;
+    const rollingSec =
+      input.rollFeedLengthMm > 0
+        ? input.rollFeedLengthMm / input.rollingSpeedMmPerSec
+        : 0;
     const prebendSec = input.prebendTimeSec ?? 0;
     cycleSec = rollingSec + prebendSec;
   } else if (input.rollFeedLengthMm > 0) {
@@ -98,7 +111,10 @@ export class RollBendingEngine extends BaseCuttingEngine {
   readonly processFamily = 'sheet_metal_forming';
   readonly processLabel: string;
 
-  constructor(machineClass: 'roll_bending_2' | 'roll_bending_3' | 'roll_bending_4', processLabel: string) {
+  constructor(
+    machineClass: 'roll_bending_2' | 'roll_bending_3' | 'roll_bending_4',
+    processLabel: string,
+  ) {
     super();
     this.machineClass = machineClass;
     this.processLabel = processLabel;
@@ -119,10 +135,12 @@ export class RollBendingEngine extends BaseCuttingEngine {
       netMatCost: context.netMatCost,
       netWeightKg: context.netWeightKg,
       scrapPricePerKg: context.scrapPricePerKg,
-      ...(context.rollBendingParams?.dataFound ? {
-        rollingSpeedMmPerSec: context.rollBendingParams.rollingSpeedMmPerSec,
-        prebendTimeSec: context.rollBendingParams.prebendTimeSec,
-      } : {}),
+      ...(context.rollBendingParams?.dataFound
+        ? {
+            rollingSpeedMmPerSec: context.rollBendingParams.rollingSpeedMmPerSec,
+            prebendTimeSec: context.rollBendingParams.prebendTimeSec,
+          }
+        : {}),
     });
   }
 }

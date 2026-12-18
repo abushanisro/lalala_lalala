@@ -37,19 +37,25 @@ describe('[e2e] dev auth bypass OFF — real app, real auth', () => {
   });
 
   it.each(ROUTES)('%s %s: 401 with a forged token', async (method, url) => {
-    const res = await request(app.getHttpServer())[method](url).set('Authorization', 'Bearer not-a-real-token');
+    const res = await request(app.getHttpServer())
+      [method](url)
+      .set('Authorization', 'Bearer not-a-real-token');
     expect(res.status).toBe(401);
   });
 
   it('401 for a structurally valid JWT that Auth0 never issued', async () => {
     const b64 = (o: object) => Buffer.from(JSON.stringify(o)).toString('base64url');
     const forged = `${b64({ alg: 'HS256', typ: 'JWT' })}.${b64({ sub: GHOST, role: 'authenticated', exp: 4102444800 })}.signature`;
-    const res = await request(app.getHttpServer()).get('/api/v1/electronic-coverage-reports').set('Authorization', `Bearer ${forged}`);
+    const res = await request(app.getHttpServer())
+      .get('/api/v1/electronic-coverage-reports')
+      .set('Authorization', `Bearer ${forged}`);
     expect(res.status).toBe(401);
   });
 
   it('the query-string token path is also verified, not trusted', async () => {
-    const res = await request(app.getHttpServer()).get('/api/v1/electronic-coverage-reports?token=not-a-real-token');
+    const res = await request(app.getHttpServer()).get(
+      '/api/v1/electronic-coverage-reports?token=not-a-real-token',
+    );
     expect(res.status).toBe(401);
   });
 });

@@ -1,9 +1,22 @@
 import { Injectable } from '@nestjs/common';
 
-import { ASSEMBLY_JOINTS_KEY, componentOf, deriveJoints, mergeJoints, type AssemblyComponent, type AssemblyJoint } from './assembly-joints';
 import {
-  ASSEMBLY_ROUTE_CLASSES, ASSEMBLY_ROUTES, buildAssemblyRoutes, chooseAssemblyRoute, mechanicalOperationTimes,
-  type AssemblyRoute, type AssemblyRouteGap, type AssemblyRouteKey,
+  ASSEMBLY_JOINTS_KEY,
+  componentOf,
+  deriveJoints,
+  mergeJoints,
+  type AssemblyComponent,
+  type AssemblyJoint,
+} from './assembly-joints';
+import {
+  ASSEMBLY_ROUTE_CLASSES,
+  ASSEMBLY_ROUTES,
+  buildAssemblyRoutes,
+  chooseAssemblyRoute,
+  mechanicalOperationTimes,
+  type AssemblyRoute,
+  type AssemblyRouteGap,
+  type AssemblyRouteKey,
 } from './assembly-route';
 import { loadAssemblyCalculatorSpec } from './calculators/assembly-calculator-spec';
 import { DatabaseService } from '../../../../common/database/database.service';
@@ -18,7 +31,6 @@ import type { CostContext } from '../casting/casting-finishing';
 import type { SandReference } from '../casting/sand/sand-reference';
 import { withRolledUpMass, type RollupItem } from './assembly-rollup';
 
-
 const SOURCE_VERSION = '2026-Assembly';
 
 export const ASSEMBLY_ROUTE_KEY = 'assemblyRoute';
@@ -27,7 +39,18 @@ export interface AssemblyCostRequest {
   client: DbClient;
   accessToken: string;
   location: string;
-  item: Pick<BOMItemResponseDto, 'id' | 'name' | 'maxLength' | 'maxWidth' | 'maxHeight' | 'weight' | 'volume' | 'materialGrade' | 'featureGraph'>;
+  item: Pick<
+    BOMItemResponseDto,
+    | 'id'
+    | 'name'
+    | 'maxLength'
+    | 'maxWidth'
+    | 'maxHeight'
+    | 'weight'
+    | 'volume'
+    | 'materialGrade'
+    | 'featureGraph'
+  >;
   children: readonly BOMItemResponseDto[];
   densityOf?: (grade: string) => Promise<number | null>;
   forceRoute?: string;
@@ -56,32 +79,68 @@ function routeToLocal(route: AssemblyRoute, usdToLocal: number): AssemblyRoute {
     ...route,
     lines: route.lines.map((l) => lineToLocal(l, usdToLocal)),
     consumablesUsd: route.consumablesUsd * usdToLocal,
-    joints: route.joints.map((j) => ({ ...j, consumablesUsd: j.consumablesUsd * usdToLocal })),
-    totalUsd: route.totalUsd != null ? Math.round(route.totalUsd * usdToLocal * 100) / 100 : null,
+    joints: route.joints.map((j) => ({
+      ...j,
+      consumablesUsd: j.consumablesUsd * usdToLocal,
+    })),
+    totalUsd:
+      route.totalUsd != null ? Math.round(route.totalUsd * usdToLocal * 100) / 100 : null,
   };
 }
 
 export async function componentsOf(
-  parts: ReadonlyArray<Parameters<typeof componentOf>[0]>, densityOf?: (grade: string) => Promise<number | null>,
+  parts: ReadonlyArray<Parameters<typeof componentOf>[0]>,
+  densityOf?: (grade: string) => Promise<number | null>,
 ): Promise<AssemblyComponent[]> {
   const density = new Map<string, number | null>();
-  for (const g of new Set(parts.filter((p) => !(Number(p.weight) > 0) && Number(p.volume) > 0 && p.materialGrade).map((p) => p.materialGrade!))) {
+  for (const g of new Set(
+    parts
+      .filter((p) => !(Number(p.weight) > 0) && Number(p.volume) > 0 && p.materialGrade)
+      .map((p) => p.materialGrade!),
+  )) {
     density.set(g, densityOf ? await densityOf(g) : null);
   }
-  return parts.map((p) => componentOf(p, p.materialGrade ? density.get(p.materialGrade) ?? null : null));
+  return parts.map((p) =>
+    componentOf(p, p.materialGrade ? (density.get(p.materialGrade) ?? null) : null),
+  );
 }
 
-export function finishedAssembly(item: AssemblyCostRequest['item'], components: readonly AssemblyComponent[]): {
-  massKg: number | null; massRangeKg: [number, number] | null; maxDimensionMm: number | null; sizeSource: string;
+export function finishedAssembly(
+  item: AssemblyCostRequest['item'],
+  components: readonly AssemblyComponent[],
+): {
+  massKg: number | null;
+  massRangeKg: [number, number] | null;
+  maxDimensionMm: number | null;
+  sizeSource: string;
 } {
-  const massKg = components.every((c) => c.massKg != null) ? components.reduce((s, c) => s + c.massKg! * c.quantity, 0) : null;
-  const massRangeKg: [number, number] | null = massKg == null && components.every((c) => c.massKg != null || c.massAtMostKg != null)
-    ? [components.reduce((s, c) => s + (c.massKg ?? 0) * c.quantity, 0), components.reduce((s, c) => s + (c.massKg ?? c.massAtMostKg!) * c.quantity, 0)]
+  const massKg = components.every((c) => c.massKg != null)
+    ? components.reduce((s, c) => s + c.massKg! * c.quantity, 0)
     : null;
-  const own = [item.maxLength, item.maxWidth, item.maxHeight].map(Number).filter((d) => Number.isFinite(d) && d > 0);
-  if (own.length) return { massKg, massRangeKg, maxDimensionMm: Math.max(...own), sizeSource: `its size in the BOM, ${Math.max(...own)} mm` };
+  const massRangeKg: [number, number] | null =
+    massKg == null && components.every((c) => c.massKg != null || c.massAtMostKg != null)
+      ? [
+          components.reduce((s, c) => s + (c.massKg ?? 0) * c.quantity, 0),
+          components.reduce((s, c) => s + (c.massKg ?? c.massAtMostKg!) * c.quantity, 0),
+        ]
+      : null;
+  const own = [item.maxLength, item.maxWidth, item.maxHeight]
+    .map(Number)
+    .filter((d) => Number.isFinite(d) && d > 0);
+  if (own.length)
+    return {
+      massKg,
+      massRangeKg,
+      maxDimensionMm: Math.max(...own),
+      sizeSource: `its size in the BOM, ${Math.max(...own)} mm`,
+    };
   const largest = Math.max(0, ...components.map((c) => c.maxDimensionMm ?? 0));
-  return { massKg, massRangeKg, maxDimensionMm: largest > 0 ? largest : null, sizeSource: `no size of its own in the BOM: its largest component's, ${largest} mm` };
+  return {
+    massKg,
+    massRangeKg,
+    maxDimensionMm: largest > 0 ? largest : null,
+    sizeSource: `no size of its own in the BOM: its largest component's, ${largest} mm`,
+  };
 }
 
 @Injectable()
@@ -96,53 +155,123 @@ export class AssemblyCostService {
 
   async reference(): Promise<{ reference: SandReference | null; missing: string[] }> {
     if (this.cached) return { reference: this.cached, missing: [] };
-    const read = await readStagedReference(this.database, SOURCE_VERSION, 'Assembly', 823);
+    const read = await readStagedReference(
+      this.database,
+      SOURCE_VERSION,
+      'Assembly',
+      823,
+    );
     if (read.reference) this.cached = read.reference;
     return read;
   }
 
   private async itemsBelow(client: DbClient, parentId: string): Promise<RollupItem[]> {
-    const { data, error } = await client.from('bom_items')
-      .select('id, item_type, quantity, weight, max_length, max_width, max_height').eq('parent_item_id', parentId);
-    if (error) throw new Error(`the parts below ${parentId} could not be read: ${error.message}`);
+    const { data, error } = await client
+      .from('bom_items')
+      .select('id, item_type, quantity, weight, max_length, max_width, max_height')
+      .eq('parent_item_id', parentId);
+    if (error)
+      throw new Error(`the parts below ${parentId} could not be read: ${error.message}`);
     const n = (v: unknown): number | null => (v == null ? null : Number(v));
     return (data ?? []).map((r: Record<string, unknown>) => ({
-      id: String(r.id), itemType: String(r.item_type), quantity: n(r.quantity), weight: n(r.weight),
-      maxLength: n(r.max_length), maxWidth: n(r.max_width), maxHeight: n(r.max_height),
+      id: String(r.id),
+      itemType: String(r.item_type),
+      quantity: n(r.quantity),
+      weight: n(r.weight),
+      maxLength: n(r.max_length),
+      maxWidth: n(r.max_width),
+      maxHeight: n(r.max_height),
     }));
   }
 
   async price(req: AssemblyCostRequest): Promise<AssemblyCostResult> {
     const o = req.overrides ?? {};
     const self = req.children.length === 0;
-    const parts = self ? [{ ...req.item, quantity: 1 }] : await withRolledUpMass(req.children, (id) => this.itemsBelow(req.client, id));
+    const parts = self
+      ? [{ ...req.item, quantity: 1 }]
+      : await withRolledUpMass(req.children, (id) => this.itemsBelow(req.client, id));
     const components = await componentsOf(parts, req.densityOf);
-    const { joints, ignored } = mergeJoints(deriveJoints(components), o[ASSEMBLY_JOINTS_KEY]);
-    const warnings = [...ignored, ...(self ? [`${req.item.name} has no parts under it in the BOM: it is costed as the one component, loaded and screwed into its own threaded holes.`] : [])];
-    const uncosted = (...missing: string[]): AssemblyCostResult => ({ materialOfParts: !self, route: null, routes: [], gaps: [], components, joints, note: null, missing, warnings });
-    const [{ reference, missing: refMissing }, calculators, machines] = await Promise.all([
-      this.reference(),
-      this.catalog.loadAssemblyCalculators(req.accessToken),
-      this.machines.getMachinesByClass(req.client, ASSEMBLY_ROUTE_CLASSES, req.location),
-    ]);
+    const { joints, ignored } = mergeJoints(
+      deriveJoints(components),
+      o[ASSEMBLY_JOINTS_KEY],
+    );
+    const warnings = [
+      ...ignored,
+      ...(self
+        ? [
+            `${req.item.name} has no parts under it in the BOM: it is costed as the one component, loaded and screwed into its own threaded holes.`,
+          ]
+        : []),
+    ];
+    const uncosted = (...missing: string[]): AssemblyCostResult => ({
+      materialOfParts: !self,
+      route: null,
+      routes: [],
+      gaps: [],
+      components,
+      joints,
+      note: null,
+      missing,
+      warnings,
+    });
+    const [{ reference, missing: refMissing }, calculators, machines] = await Promise.all(
+      [
+        this.reference(),
+        this.catalog.loadAssemblyCalculators(req.accessToken),
+        this.machines.getMachinesByClass(
+          req.client,
+          ASSEMBLY_ROUTE_CLASSES,
+          req.location,
+        ),
+      ],
+    );
     if (!reference) return uncosted(...refMissing);
     const operationTimes = mechanicalOperationTimes(reference);
-    const none = (...missing: string[]): AssemblyCostResult => ({ ...uncosted(...missing), operationTimes });
+    const none = (...missing: string[]): AssemblyCostResult => ({
+      ...uncosted(...missing),
+      operationTimes,
+    });
     const spec = loadAssemblyCalculatorSpec();
-    const absent = spec.calculators.filter((c) => !calculators[c.name]).map((c) => c.name);
-    if (absent.length) return none(`the assembly calculators are not in the database (run migration 1078): ${absent.slice(0, 3).join(', ')}${absent.length > 3 ? ', ...' : ''}`);
-    if (!Object.values(machines).some((m) => m.length > 0)) return none(`HR Rates has no assembly machines for ${req.location}`);
+    const absent = spec.calculators
+      .filter((c) => !calculators[c.name])
+      .map((c) => c.name);
+    if (absent.length)
+      return none(
+        `the assembly calculators are not in the database (run migration 1078): ${absent.slice(0, 3).join(', ')}${absent.length > 3 ? ', ...' : ''}`,
+      );
+    if (!Object.values(machines).some((m) => m.length > 0))
+      return none(`HR Rates has no assembly machines for ${req.location}`);
 
-    const keyOf = (v: unknown): AssemblyRouteKey | null => ASSEMBLY_ROUTES.find((r) => r.key === v)?.key ?? null;
+    const keyOf = (v: unknown): AssemblyRouteKey | null =>
+      ASSEMBLY_ROUTES.find((r) => r.key === v)?.key ?? null;
     const chosen = keyOf(req.forceRoute) ?? keyOf(o[ASSEMBLY_ROUTE_KEY]);
     const { routes, gaps, missing } = buildAssemblyRoutes({
-      ref: reference, spec, calculators, components, joints, assembly: finishedAssembly(req.item, components), selfId: self ? req.item.id : null,
-      machinesByClass: machines, batchSize: req.batchSize, costContext: req.costContext,
+      ref: reference,
+      spec,
+      calculators,
+      components,
+      joints,
+      assembly: finishedAssembly(req.item, components),
+      selfId: self ? req.item.id : null,
+      machinesByClass: machines,
+      batchSize: req.batchSize,
+      costContext: req.costContext,
     });
     if (missing.length) return none(...missing);
     const { route, note } = chooseAssemblyRoute(routes, gaps, chosen);
     if (!route) return { ...none(...gaps.map((g) => `${g.label}: ${g.reason}`)), gaps };
     const local = routes.map((r) => routeToLocal(r, req.usdToLocal));
-    return { materialOfParts: !self, route: local[routes.indexOf(route)], routes: local, gaps, components, joints, operationTimes, note, missing: [], warnings: [...warnings, ...route.warnings] };
+    return {
+      materialOfParts: !self,
+      route: local[routes.indexOf(route)],
+      routes: local,
+      gaps,
+      components,
+      joints,
+      operationTimes,
+      note,
+      missing: [],
+      warnings: [...warnings, ...route.warnings],
+    };
   }
 }

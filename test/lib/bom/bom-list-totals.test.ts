@@ -13,15 +13,22 @@ describe('BOM list totals', () => {
   });
 
   it('sums one currency into one amount', () => {
-    expect(bomsTotalLabel([{ totalCost: 1000, totalCostCurrency: 'USD' }, { totalCost: 200.5, totalCostCurrency: 'USD' }])).toBe('$1,200.50');
+    expect(
+      bomsTotalLabel([
+        { totalCost: 1000, totalCostCurrency: 'USD' },
+        { totalCost: 200.5, totalCostCurrency: 'USD' },
+      ]),
+    ).toBe('$1,200.50');
   });
 
   it('never adds rupees to dollars: one sum per currency', () => {
-    expect(bomsTotalLabel([
-      { totalCost: 1200, totalCostCurrency: 'USD' },
-      { totalCost: 496.72067415, totalCostCurrency: 'INR' },
-      { totalCost: null, totalCostCurrency: 'USD' },
-    ])).toBe('$1,200.00 + ₹496.72');
+    expect(
+      bomsTotalLabel([
+        { totalCost: 1200, totalCostCurrency: 'USD' },
+        { totalCost: 496.72067415, totalCostCurrency: 'INR' },
+        { totalCost: null, totalCostCurrency: 'USD' },
+      ]),
+    ).toBe('$1,200.00 + ₹496.72');
   });
 
   it('shows a dollar zero when no BOM has a total', () => {

@@ -12,7 +12,9 @@ export interface DrawingCadConsistencyNode {
   v2FeatureIds?: string[];
 }
 
-export function drawingCadConsistencyNodes(mismatches: readonly FactMismatch[]): DrawingCadConsistencyNode[] {
+export function drawingCadConsistencyNodes(
+  mismatches: readonly FactMismatch[],
+): DrawingCadConsistencyNode[] {
   return mismatches.map((m, i) => ({
     id: `dcc_${m.fact}_${i}`,
     fact: m.fact,

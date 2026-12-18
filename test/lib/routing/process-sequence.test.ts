@@ -16,15 +16,22 @@ const STORED = [
 ];
 
 function labels(rows: ReturnType<typeof sequenceProcessRows>): string[] {
-  return rows.map((r) => (r.kind === 'stored'
-    ? String((r.item as { operation?: string }).operation)
-    : String((r.item as { process: string }).process)));
+  return rows.map((r) =>
+    r.kind === 'stored'
+      ? String((r.item as { operation?: string }).operation)
+      : String((r.item as { process: string }).process),
+  );
 }
 
 describe('sequenceProcessRows', () => {
   it('keeps saved rows in their real persisted op_nbr order', () => {
     const rows = sequenceProcessRows(STORED, [], ENGINE_LINES);
-    expect(labels(rows)).toEqual(['Laser Punch', 'Bend Brake', 'Deslag', 'CMM Inspection']);
+    expect(labels(rows)).toEqual([
+      'Laser Punch',
+      'Bend Brake',
+      'Deslag',
+      'CMM Inspection',
+    ]);
   });
 
   it('reports each saved row real op_nbr rather than its render position', () => {
@@ -33,32 +40,59 @@ describe('sequenceProcessRows', () => {
   });
 
   it('orders a cutting class the ordering model has never seen, purely from persisted data', () => {
-    for (const cls of ['plasma_punch', 'oxyfuel_cut', 'shear', 'router_2axis', 'progressive_die_press', 'roll_bending_3']) {
+    for (const cls of [
+      'plasma_punch',
+      'oxyfuel_cut',
+      'shear',
+      'router_2axis',
+      'progressive_die_press',
+      'roll_bending_3',
+    ]) {
       const stored = [
         { id: '1', opNbr: 10, machineClass: cls, operation: 'Cut' },
         { id: '2', opNbr: 20, machineClass: 'press_brake', operation: 'Bend Brake' },
         { id: '3', opNbr: 30, machineClass: 'cmm', operation: 'CMM Inspection' },
       ];
-      expect(labels(sequenceProcessRows(stored, [], []))).toEqual(['Cut', 'Bend Brake', 'CMM Inspection']);
+      expect(labels(sequenceProcessRows(stored, [], []))).toEqual([
+        'Cut',
+        'Bend Brake',
+        'CMM Inspection',
+      ]);
     }
   });
 
   it('interleaves an unsaved engine line at its real position, not after every saved row', () => {
     const storedTail = STORED.filter((s) => s.machineClass !== 'laser_punch');
     const rows = sequenceProcessRows(storedTail, [ENGINE_LINES[0]!], ENGINE_LINES);
-    expect(labels(rows)).toEqual(['Laser Punch', 'Bend Brake', 'Deslag', 'CMM Inspection']);
+    expect(labels(rows)).toEqual([
+      'Laser Punch',
+      'Bend Brake',
+      'Deslag',
+      'CMM Inspection',
+    ]);
     expect(rows[0]!.kind).toBe('missing');
   });
 
   it('places an unsaved line between the saved rows it really falls between', () => {
     const withoutDeburr = STORED.filter((s) => s.machineClass !== 'deburring');
     const rows = sequenceProcessRows(withoutDeburr, [ENGINE_LINES[2]!], ENGINE_LINES);
-    expect(labels(rows)).toEqual(['Laser Punch', 'Bend Brake', 'Deburring', 'CMM Inspection']);
+    expect(labels(rows)).toEqual([
+      'Laser Punch',
+      'Bend Brake',
+      'Deburring',
+      'CMM Inspection',
+    ]);
   });
 
   it('matches a saved row to its engine line by machine class, not by name', () => {
-    const onlyBend = [{ id: 'b', opNbr: 20, machineClass: 'press_brake', operation: 'Bend Brake' }];
-    const rows = sequenceProcessRows(onlyBend, [ENGINE_LINES[0]!, ENGINE_LINES[3]!], ENGINE_LINES);
+    const onlyBend = [
+      { id: 'b', opNbr: 20, machineClass: 'press_brake', operation: 'Bend Brake' },
+    ];
+    const rows = sequenceProcessRows(
+      onlyBend,
+      [ENGINE_LINES[0]!, ENGINE_LINES[3]!],
+      ENGINE_LINES,
+    );
     expect(labels(rows)).toEqual(['Laser Punch', 'Bend Brake', 'Inspection']);
   });
 
@@ -71,7 +105,12 @@ describe('sequenceProcessRows', () => {
   it('never gives an unsaved line an op number, since it does not have one yet', () => {
     const rows = sequenceProcessRows([], ENGINE_LINES, ENGINE_LINES);
     expect(rows.every((r) => r.opNbr === null)).toBe(true);
-    expect(labels(rows)).toEqual(['Laser Punch', 'Press Brake', 'Deburring', 'Inspection']);
+    expect(labels(rows)).toEqual([
+      'Laser Punch',
+      'Press Brake',
+      'Deburring',
+      'Inspection',
+    ]);
   });
 
   it('appends an operation that belongs to no engine line rather than guessing a position', () => {
@@ -83,11 +122,19 @@ describe('sequenceProcessRows', () => {
   it('keeps a saved row with no op_nbr in its incoming position instead of jumping it to the front', () => {
     const mixed = [
       { id: 'a', opNbr: 10, machineClass: 'laser_punch', operation: 'Laser Punch' },
-      { id: 'z', opNbr: null, machineClass: 'manual_assembly', operation: 'Hand Assembly' },
+      {
+        id: 'z',
+        opNbr: null,
+        machineClass: 'manual_assembly',
+        operation: 'Hand Assembly',
+      },
       { id: 'b', opNbr: 20, machineClass: 'press_brake', operation: 'Bend Brake' },
     ];
-    expect(labels(sequenceProcessRows(mixed, [], ENGINE_LINES)))
-      .toEqual(['Laser Punch', 'Bend Brake', 'Hand Assembly']);
+    expect(labels(sequenceProcessRows(mixed, [], ENGINE_LINES))).toEqual([
+      'Laser Punch',
+      'Bend Brake',
+      'Hand Assembly',
+    ]);
   });
 
   it('handles both lists being empty', () => {

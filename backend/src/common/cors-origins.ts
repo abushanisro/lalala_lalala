@@ -5,7 +5,10 @@ export interface CorsSettings {
 
 const LOCAL_FRONTENDS = ['http://localhost:3000', 'http://127.0.0.1:3000'];
 
-export function isAllowedCorsOrigin(requestOrigin: string | undefined, settings: CorsSettings): boolean {
+export function isAllowedCorsOrigin(
+  requestOrigin: string | undefined,
+  settings: CorsSettings,
+): boolean {
   if (!requestOrigin) return true;
 
   const allowed = [

@@ -18,7 +18,9 @@ describe('[e2e] dev auth bypass ON (explicit opt-in)', () => {
   });
 
   it('serves a request with no token as the configured bypass account', async () => {
-    const res = await request(app.getHttpServer()).get('/api/v1/electronic-coverage-reports');
+    const res = await request(app.getHttpServer()).get(
+      '/api/v1/electronic-coverage-reports',
+    );
     expect(res.status).toBe(200);
   });
 

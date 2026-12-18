@@ -289,7 +289,8 @@ export class MHRResponseDto {
       adminOverheadPercentage: parseFloat(row.admin_overhead_percentage),
       profitMarginPercentage: parseFloat(row.profit_margin_percentage),
       isManualEntry: row.is_manual_entry || false,
-      manualMHRValue: row.manual_mhr_value != null ? parseFloat(row.manual_mhr_value) : undefined,
+      manualMHRValue:
+        row.manual_mhr_value != null ? parseFloat(row.manual_mhr_value) : undefined,
       processGroup: row.process_group ?? undefined,
       processRoute: row.process_route ?? undefined,
       operation: row.operation ?? undefined,
@@ -298,20 +299,34 @@ export class MHRResponseDto {
       automationLevel: row.automation_level ?? undefined,
       operators: row.operators ?? undefined,
       wageGrade: row.wage_grade ?? undefined,
-      machinePriceUsd: row.machine_price_usd != null ? parseFloat(row.machine_price_usd) : undefined,
+      machinePriceUsd:
+        row.machine_price_usd != null ? parseFloat(row.machine_price_usd) : undefined,
       manufacturerCountry: row.manufacturer_country ?? undefined,
       setupTimeHr: row.setup_time_hr != null ? parseFloat(row.setup_time_hr) : undefined,
-      lhrInrPerHr: row.lhr_inr_per_hr != null ? parseFloat(row.lhr_inr_per_hr) : undefined,
-      usdLaborRatePerHr: row.usd_labor_rate_per_hr != null ? parseFloat(row.usd_labor_rate_per_hr) : undefined,
+      lhrInrPerHr:
+        row.lhr_inr_per_hr != null ? parseFloat(row.lhr_inr_per_hr) : undefined,
+      usdLaborRatePerHr:
+        row.usd_labor_rate_per_hr != null
+          ? parseFloat(row.usd_labor_rate_per_hr)
+          : undefined,
       usdLhrBase: row.usd_lhr_base != null ? parseFloat(row.usd_lhr_base) : undefined,
-      usdLhrBurden: row.usd_lhr_burden != null ? parseFloat(row.usd_lhr_burden) : undefined,
+      usdLhrBurden:
+        row.usd_lhr_burden != null ? parseFloat(row.usd_lhr_burden) : undefined,
       usdLhrTotal: resolved.laborRateUsdHr.value ?? undefined,
       currency: row.currency ?? undefined,
       currencySymbol: row.currency_symbol ?? undefined,
-      mhrUsdPerHour: row.mhr_usd_per_hour != null ? parseFloat(row.mhr_usd_per_hour) : undefined,
-      fullyBurdenedLocalPerHr: row.fully_burdened_local_per_hr != null ? parseFloat(row.fully_burdened_local_per_hr) : undefined,
-      fullyBurdenedUsdPerHr: row.fully_burdened_usd_per_hr != null ? parseFloat(row.fully_burdened_usd_per_hr) : undefined,
-      lhrUsdEffective: row.lhr_usd_effective != null ? parseFloat(row.lhr_usd_effective) : undefined,
+      mhrUsdPerHour:
+        row.mhr_usd_per_hour != null ? parseFloat(row.mhr_usd_per_hour) : undefined,
+      fullyBurdenedLocalPerHr:
+        row.fully_burdened_local_per_hr != null
+          ? parseFloat(row.fully_burdened_local_per_hr)
+          : undefined,
+      fullyBurdenedUsdPerHr:
+        row.fully_burdened_usd_per_hr != null
+          ? parseFloat(row.fully_burdened_usd_per_hr)
+          : undefined,
+      lhrUsdEffective:
+        row.lhr_usd_effective != null ? parseFloat(row.lhr_usd_effective) : undefined,
       specs: row.specs ?? undefined,
       directOverheadRate: resolved.directOverheadRate.value ?? undefined,
       indirectOverheadRate: resolved.indirectOverheadRate.value ?? undefined,
@@ -319,46 +334,91 @@ export class MHRResponseDto {
       indirectOverheadSource: resolved.indirectOverheadRate.source,
       laborRateSource: resolved.laborRateUsdHr.source,
       economicsVersion: row.economics_version ?? undefined,
-      benchmarkDirectOverheadRateUsdHr: row.benchmark_direct_overhead_rate_usd_hr != null ? parseFloat(row.benchmark_direct_overhead_rate_usd_hr) : undefined,
-      benchmarkIndirectOverheadRateUsdHr: row.benchmark_indirect_overhead_rate_usd_hr != null ? parseFloat(row.benchmark_indirect_overhead_rate_usd_hr) : undefined,
-      benchmarkLaborRateUsdHr: row.benchmark_labor_rate_usd_hr != null ? parseFloat(row.benchmark_labor_rate_usd_hr) : undefined,
+      benchmarkDirectOverheadRateUsdHr:
+        row.benchmark_direct_overhead_rate_usd_hr != null
+          ? parseFloat(row.benchmark_direct_overhead_rate_usd_hr)
+          : undefined,
+      benchmarkIndirectOverheadRateUsdHr:
+        row.benchmark_indirect_overhead_rate_usd_hr != null
+          ? parseFloat(row.benchmark_indirect_overhead_rate_usd_hr)
+          : undefined,
+      benchmarkLaborRateUsdHr:
+        row.benchmark_labor_rate_usd_hr != null
+          ? parseFloat(row.benchmark_labor_rate_usd_hr)
+          : undefined,
       benchmarkSourceKey: row.benchmark_source_key ?? undefined,
-      calculatedMhrUsdHr: row.calculated_mhr_usd_hr != null ? parseFloat(row.calculated_mhr_usd_hr) : undefined,
-      legacyImportedMhrUsdHr: row.legacy_imported_mhr_usd_hr != null ? parseFloat(row.legacy_imported_mhr_usd_hr) : undefined,
+      calculatedMhrUsdHr:
+        row.calculated_mhr_usd_hr != null
+          ? parseFloat(row.calculated_mhr_usd_hr)
+          : undefined,
+      legacyImportedMhrUsdHr:
+        row.legacy_imported_mhr_usd_hr != null
+          ? parseFloat(row.legacy_imported_mhr_usd_hr)
+          : undefined,
       mhrSource: row.mhr_source ?? undefined,
       maxTonnage: row.max_tonnage != null ? parseFloat(row.max_tonnage) : undefined,
       tieBarXMm: row.tie_bar_x_mm != null ? parseFloat(row.tie_bar_x_mm) : undefined,
       tieBarYMm: row.tie_bar_y_mm != null ? parseFloat(row.tie_bar_y_mm) : undefined,
-      shotCapacityGrams: row.shot_capacity_grams != null ? parseFloat(row.shot_capacity_grams) : undefined,
-      minMoldHeightMm: row.min_mold_height_mm != null ? parseFloat(row.min_mold_height_mm) : undefined,
-      maxMoldHeightMm: row.max_mold_height_mm != null ? parseFloat(row.max_mold_height_mm) : undefined,
-      pressCycleTimeS: row.press_cycle_time_s != null ? parseFloat(row.press_cycle_time_s) : undefined,
+      shotCapacityGrams:
+        row.shot_capacity_grams != null ? parseFloat(row.shot_capacity_grams) : undefined,
+      minMoldHeightMm:
+        row.min_mold_height_mm != null ? parseFloat(row.min_mold_height_mm) : undefined,
+      maxMoldHeightMm:
+        row.max_mold_height_mm != null ? parseFloat(row.max_mold_height_mm) : undefined,
+      pressCycleTimeS:
+        row.press_cycle_time_s != null ? parseFloat(row.press_cycle_time_s) : undefined,
       powerKw: row.power_kw != null ? parseFloat(row.power_kw) : undefined,
       maxXMm: row.max_x_mm != null ? parseFloat(row.max_x_mm) : undefined,
       maxYMm: row.max_y_mm != null ? parseFloat(row.max_y_mm) : undefined,
       maxZMm: row.max_z_mm != null ? parseFloat(row.max_z_mm) : undefined,
-      maxDiameterMm: row.max_diameter_mm != null ? parseFloat(row.max_diameter_mm) : undefined,
+      maxDiameterMm:
+        row.max_diameter_mm != null ? parseFloat(row.max_diameter_mm) : undefined,
       maxLengthMm: row.max_length_mm != null ? parseFloat(row.max_length_mm) : undefined,
-      maxThicknessMm: row.max_thickness_mm != null ? parseFloat(row.max_thickness_mm) : undefined,
-      maxWorkpieceWeightKg: row.max_workpiece_weight_kg != null ? parseFloat(row.max_workpiece_weight_kg) : undefined,
-      maxThicknessMsMm: row.max_thickness_ms_mm != null ? parseFloat(row.max_thickness_ms_mm) : undefined,
-      maxThicknessSsMm: row.max_thickness_ss_mm != null ? parseFloat(row.max_thickness_ss_mm) : undefined,
-      maxThicknessAlMm: row.max_thickness_al_mm != null ? parseFloat(row.max_thickness_al_mm) : undefined,
-      maxThicknessCuMm: row.max_thickness_cu_mm != null ? parseFloat(row.max_thickness_cu_mm) : undefined,
+      maxThicknessMm:
+        row.max_thickness_mm != null ? parseFloat(row.max_thickness_mm) : undefined,
+      maxWorkpieceWeightKg:
+        row.max_workpiece_weight_kg != null
+          ? parseFloat(row.max_workpiece_weight_kg)
+          : undefined,
+      maxThicknessMsMm:
+        row.max_thickness_ms_mm != null ? parseFloat(row.max_thickness_ms_mm) : undefined,
+      maxThicknessSsMm:
+        row.max_thickness_ss_mm != null ? parseFloat(row.max_thickness_ss_mm) : undefined,
+      maxThicknessAlMm:
+        row.max_thickness_al_mm != null ? parseFloat(row.max_thickness_al_mm) : undefined,
+      maxThicknessCuMm:
+        row.max_thickness_cu_mm != null ? parseFloat(row.max_thickness_cu_mm) : undefined,
       cuttableMaterials: row.cuttable_materials ?? undefined,
       capabilityVersion: row.capability_version ?? undefined,
       capabilitySource: row.capability_source ?? undefined,
-      laborTimeStandard: row.labor_time_standard != null ? parseFloat(row.labor_time_standard) : undefined,
-      avgUtilization: row.avg_utilization != null ? parseFloat(row.avg_utilization) : undefined,
-      goodPartYield: row.good_part_yield != null ? parseFloat(row.good_part_yield) : undefined,
-      machineLengthMm: row.machine_length_mm != null ? parseFloat(row.machine_length_mm) : undefined,
-      machineWidthMm: row.machine_width_mm != null ? parseFloat(row.machine_width_mm) : undefined,
-      machineLifeYr: row.machine_life_yr != null ? parseFloat(row.machine_life_yr) : undefined,
-      machinePowerKw: row.machine_power_kw != null ? parseFloat(row.machine_power_kw) : undefined,
-      machineUptimePct: row.machine_uptime_pct != null ? parseFloat(row.machine_uptime_pct) : undefined,
-      annualMaintenanceFactorPct: row.annual_maintenance_factor_pct != null ? parseFloat(row.annual_maintenance_factor_pct) : undefined,
-      footprintAllowanceFactor: row.footprint_allowance_factor != null ? parseFloat(row.footprint_allowance_factor) : undefined,
-      installationFactorPct: row.installation_factor_pct != null ? parseFloat(row.installation_factor_pct) : undefined,
+      laborTimeStandard:
+        row.labor_time_standard != null ? parseFloat(row.labor_time_standard) : undefined,
+      avgUtilization:
+        row.avg_utilization != null ? parseFloat(row.avg_utilization) : undefined,
+      goodPartYield:
+        row.good_part_yield != null ? parseFloat(row.good_part_yield) : undefined,
+      machineLengthMm:
+        row.machine_length_mm != null ? parseFloat(row.machine_length_mm) : undefined,
+      machineWidthMm:
+        row.machine_width_mm != null ? parseFloat(row.machine_width_mm) : undefined,
+      machineLifeYr:
+        row.machine_life_yr != null ? parseFloat(row.machine_life_yr) : undefined,
+      machinePowerKw:
+        row.machine_power_kw != null ? parseFloat(row.machine_power_kw) : undefined,
+      machineUptimePct:
+        row.machine_uptime_pct != null ? parseFloat(row.machine_uptime_pct) : undefined,
+      annualMaintenanceFactorPct:
+        row.annual_maintenance_factor_pct != null
+          ? parseFloat(row.annual_maintenance_factor_pct)
+          : undefined,
+      footprintAllowanceFactor:
+        row.footprint_allowance_factor != null
+          ? parseFloat(row.footprint_allowance_factor)
+          : undefined,
+      installationFactorPct:
+        row.installation_factor_pct != null
+          ? parseFloat(row.installation_factor_pct)
+          : undefined,
       calculations: JSON.parse(row.calculations || '{}'),
       createdAt: row.created_at,
       updatedAt: row.updated_at,
@@ -401,7 +461,10 @@ export class MHRPickerRowDto {
   @ApiProperty({ nullable: true }) commodityCode: string | null;
   @ApiProperty() mhrUsdPerHour: number;
 
-  static fromDatabase(row: MHRPickerDbRow, engineRateUsdPerHour?: number): MHRPickerRowDto {
+  static fromDatabase(
+    row: MHRPickerDbRow,
+    engineRateUsdPerHour?: number,
+  ): MHRPickerRowDto {
     return {
       id: row.id,
       machineName: row.machine_name,
@@ -433,8 +496,15 @@ export interface MHRPickerDbRow {
   is_manual_entry: boolean | null;
 }
 
-export function pickerRateUsdPerHour(row: Pick<MHRPickerDbRow,
-  'mhr_usd_per_hour' | 'total_machine_hour_rate' | 'manual_mhr_value' | 'is_manual_entry'>): number | null {
+export function pickerRateUsdPerHour(
+  row: Pick<
+    MHRPickerDbRow,
+    | 'mhr_usd_per_hour'
+    | 'total_machine_hour_rate'
+    | 'manual_mhr_value'
+    | 'is_manual_entry'
+  >,
+): number | null {
   if (row.mhr_usd_per_hour != null) return Number(row.mhr_usd_per_hour);
   if (row.is_manual_entry && row.manual_mhr_value) return Number(row.manual_mhr_value);
   const total = Number(row.total_machine_hour_rate ?? 0);

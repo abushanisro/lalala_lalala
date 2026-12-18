@@ -1,7 +1,12 @@
 import * as fs from 'fs';
 import * as path from 'path';
 
-import { formulaById, PLASTIC_FORMULAS, weakestState, type FormulaEntry } from '../../../../../modules/bom-items/costing/plastic-molding/formula-registry';
+import {
+  formulaById,
+  PLASTIC_FORMULAS,
+  weakestState,
+  type FormulaEntry,
+} from '../../../../../modules/bom-items/costing/plastic-molding/formula-registry';
 
 const COSTING = path.resolve(__dirname, '../../../../../modules/bom-items/costing');
 const implemented = PLASTIC_FORMULAS.filter((f) => f.state !== 'UNSUPPORTED');
@@ -21,14 +26,22 @@ describe('plastic formula registry', () => {
       expect(f.outputUnit).not.toBe('');
       expect(f.referenceSource).not.toBe('');
       expect(f.inputs.length).toBeGreaterThan(0);
-      for (const i of f.inputs) { expect(i.name).not.toBe(''); expect(i.unit).not.toBe(''); expect(i.source).not.toBe(''); }
+      for (const i of f.inputs) {
+        expect(i.name).not.toBe('');
+        expect(i.unit).not.toBe('');
+        expect(i.source).not.toBe('');
+      }
       expect(Number.isInteger(f.version) && f.version >= 1).toBe(true);
     }
   });
 
   it('VALIDATED has no assumption; ASSUMED states at least one (a silent assumption is the defect this registry exists to prevent)', () => {
     for (const f of PLASTIC_FORMULAS) {
-      if (f.state === 'VALIDATED') expect({ id: f.id, assumptions: f.assumptions }).toEqual({ id: f.id, assumptions: [] });
+      if (f.state === 'VALIDATED')
+        expect({ id: f.id, assumptions: f.assumptions }).toEqual({
+          id: f.id,
+          assumptions: [],
+        });
       if (f.state === 'ASSUMED') expect(f.assumptions.length).toBeGreaterThan(0);
     }
   });
@@ -45,7 +58,11 @@ describe('plastic formula registry', () => {
     for (const f of PLASTIC_FORMULAS) {
       for (const d of f.dependsOn) {
         const dep = formulaById(d);
-        expect({ id: f.id, dep: d, known: !!dep }).toEqual({ id: f.id, dep: d, known: true });
+        expect({ id: f.id, dep: d, known: !!dep }).toEqual({
+          id: f.id,
+          dep: d,
+          known: true,
+        });
         expect(dep!.state).not.toBe('UNSUPPORTED');
       }
     }
@@ -53,7 +70,10 @@ describe('plastic formula registry', () => {
     const done = new Set<string>();
     const visit = (f: FormulaEntry) => {
       if (done.has(f.id)) return;
-      expect({ cycleAt: f.id, inCycle: visiting.has(f.id) }).toEqual({ cycleAt: f.id, inCycle: false });
+      expect({ cycleAt: f.id, inCycle: visiting.has(f.id) }).toEqual({
+        cycleAt: f.id,
+        inCycle: false,
+      });
       visiting.add(f.id);
       f.dependsOn.forEach((d) => visit(formulaById(d)!));
       visiting.delete(f.id);
@@ -66,9 +86,16 @@ describe('plastic formula registry', () => {
     for (const f of implemented) {
       expect(f.implementedIn).toBeTruthy();
       const file = path.resolve(COSTING, 'plastic-molding', f.implementedIn!);
-      expect({ id: f.id, file, exists: fs.existsSync(file) }).toEqual({ id: f.id, file, exists: true });
+      expect({ id: f.id, file, exists: fs.existsSync(file) }).toEqual({
+        id: f.id,
+        file,
+        exists: true,
+      });
       const text = fs.readFileSync(file, 'utf8');
-      expect({ id: f.id, named: new RegExp(`\\b${f.id}\\b`).test(text) }).toEqual({ id: f.id, named: true });
+      expect({ id: f.id, named: new RegExp(`\\b${f.id}\\b`).test(text) }).toEqual({
+        id: f.id,
+        named: true,
+      });
     }
   });
 
@@ -80,6 +107,15 @@ describe('plastic formula registry', () => {
   });
 
   it('records what the model cannot yet compute (the register of README section 8): G-03 to G-11 (G-01 is F-25, G-02 is F-26)', () => {
-    expect(unsupported.map((f) => f.id)).toEqual([ 'G-03', 'G-04', 'G-05', 'G-07', 'G-08', 'G-09', 'G-10', 'G-11']);
+    expect(unsupported.map((f) => f.id)).toEqual([
+      'G-03',
+      'G-04',
+      'G-05',
+      'G-07',
+      'G-08',
+      'G-09',
+      'G-10',
+      'G-11',
+    ]);
   });
 });

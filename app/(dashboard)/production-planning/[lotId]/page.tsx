@@ -19,7 +19,7 @@ import {
   AlertTriangle,
   CheckCircle,
   Clock,
-  DollarSign
+  DollarSign,
 } from '@/components/ui/icons';
 import { PageSkeleton } from '@/components/ui/loading-skeleton';
 import { Progress } from '@/components/ui/progress';
@@ -40,11 +40,14 @@ const LotDetailPage = ({ params }: LotDetailPageProps) => {
 
   const trackTabClick = (tabValue: string, currentLotId: string) => {
     const timestamp = new Date().toISOString();
-    const sessionId = typeof window !== 'undefined' ? window.sessionStorage.getItem('sessionId') || 'anonymous' : 'anonymous';
-    
-    setTabClickCounts(prev => ({
+    const sessionId =
+      typeof window !== 'undefined'
+        ? window.sessionStorage.getItem('sessionId') || 'anonymous'
+        : 'anonymous';
+
+    setTabClickCounts((prev) => ({
       ...prev,
-      [tabValue]: (prev[tabValue] || 0) + 1
+      [tabValue]: (prev[tabValue] || 0) + 1,
     }));
 
     const trackingData = {
@@ -52,18 +55,23 @@ const LotDetailPage = ({ params }: LotDetailPageProps) => {
       tab: tabValue,
       lotId: currentLotId,
       lotNumber: lot?.lotNumber || 'Unknown',
-      scheduleName: tabValue === 'schedule' ? `${lot?.bomName || 'Unknown'}_${lot?.lotNumber || currentLotId}_Schedule` : null,
+      scheduleName:
+        tabValue === 'schedule'
+          ? `${lot?.bomName || 'Unknown'}_${lot?.lotNumber || currentLotId}_Schedule`
+          : null,
       bomName: lot?.bomName || 'Unknown',
       quantity: lot?.quantity || 0,
       status: lot?.status || 'Unknown',
       priority: lot?.priority || 'Unknown',
       timestamp,
       sessionId,
-      userAgent: typeof window !== 'undefined' ? window.navigator.userAgent : 'server'
+      userAgent: typeof window !== 'undefined' ? window.navigator.userAgent : 'server',
     };
 
     if (typeof window !== 'undefined') {
-      const existing = JSON.parse(localStorage.getItem('scheduleTrackingAnalytics') || '[]');
+      const existing = JSON.parse(
+        localStorage.getItem('scheduleTrackingAnalytics') || '[]',
+      );
       existing.push(trackingData);
       if (existing.length > 100) {
         existing.splice(0, existing.length - 100);
@@ -78,36 +86,39 @@ const LotDetailPage = ({ params }: LotDetailPageProps) => {
         scheduleIdentifier: {
           lotId: currentLotId,
           lotNumber: lot?.lotNumber || 'Unknown',
-          bomName: lot?.bomName || 'Unknown', 
+          bomName: lot?.bomName || 'Unknown',
           type: lot?.type || 'unknown',
-          quantity: lot?.quantity || 0
+          quantity: lot?.quantity || 0,
         },
         scheduleContext: {
           startDate: lot?.startDate || null,
           endDate: lot?.endDate || null,
           status: lot?.status || 'Unknown',
           priority: lot?.priority || 'Unknown',
-          progress: lot?.progress || 0
+          progress: lot?.progress || 0,
         },
         clickCount: (tabClickCounts.schedule || 0) + 1,
         timestamp,
-        sessionId
+        sessionId,
       };
 
       if (typeof window !== 'undefined') {
-        const scheduleHistory = JSON.parse(localStorage.getItem('scheduleNameHistory') || '[]');
+        const scheduleHistory = JSON.parse(
+          localStorage.getItem('scheduleNameHistory') || '[]',
+        );
         scheduleHistory.push(scheduleTrackingEvent);
         if (scheduleHistory.length > 50) {
           scheduleHistory.splice(0, scheduleHistory.length - 50);
         }
         localStorage.setItem('scheduleNameHistory', JSON.stringify(scheduleHistory));
-        
-        const uniqueSchedules = JSON.parse(localStorage.getItem('uniqueScheduleNames') || '[]');
+
+        const uniqueSchedules = JSON.parse(
+          localStorage.getItem('uniqueScheduleNames') || '[]',
+        );
         const scheduleName = scheduleTrackingEvent.scheduleName;
         if (!uniqueSchedules.includes(scheduleName)) {
           uniqueSchedules.push(scheduleName);
           localStorage.setItem('uniqueScheduleNames', JSON.stringify(uniqueSchedules));
-          
         }
       }
     }
@@ -118,73 +129,102 @@ const LotDetailPage = ({ params }: LotDetailPageProps) => {
       const resolvedParams = await params;
       setLotId(resolvedParams.lotId);
     };
-    
+
     initializeParams();
   }, [params]);
 
   useEffect(() => {
     if (!lotId) return;
-    
+
     const fetchLotDetails = async () => {
       try {
         setLoading(true);
-        
-        const lotResponse = await productionPlanningApi.getProductionLotById(lotId) as any;
+
+        const lotResponse = (await productionPlanningApi.getProductionLotById(
+          lotId,
+        )) as any;
 
         const processesRaw = await productionPlanningApi.getProcessesByLot(lotId);
         const processesResponse: any[] = Array.isArray(processesRaw) ? processesRaw : [];
 
         const processCount = processesResponse.length;
-        const completedProcesses = processesResponse.filter((p: any) => p.status === 'COMPLETED').length;
-        const inProgressProcesses = processesResponse.filter((p: any) => p.status === 'IN_PROGRESS').length;
-        
+        const completedProcesses = processesResponse.filter(
+          (p: any) => p.status === 'COMPLETED',
+        ).length;
+        const inProgressProcesses = processesResponse.filter(
+          (p: any) => p.status === 'IN_PROGRESS',
+        ).length;
+
         let totalTasks = processCount;
         let completedTasks = completedProcesses;
-        
+
         processesResponse.forEach((process: any) => {
           const subtasks = process.subtasks || [];
           totalTasks += subtasks.length;
-          completedTasks += subtasks.filter((st: any) => st.status === 'COMPLETED').length;
+          completedTasks += subtasks.filter(
+            (st: any) => st.status === 'COMPLETED',
+          ).length;
         });
-        
-        const progress = totalTasks > 0 ? Math.round((completedTasks / totalTasks) * 100) : 0;
-        
-        
-        const totalEstimatedHours = processesResponse.reduce((total: number, process: any) => {
-          const processHours = process.estimated_hours || process.estimatedHours || 0;
-          const subtaskHours = (process.subtasks || []).reduce((subSum: number, subtask: any) => 
-            subSum + (subtask.estimated_hours || subtask.estimatedHours || 0), 0);
-          return total + processHours + subtaskHours;
-        }, 0) || 0;
-        
-        const totalActualHours = processesResponse.reduce((total: number, process: any) => {
-          const processHours = process.actual_hours || process.actualHours || 0;
-          const subtaskHours = (process.subtasks || []).reduce((subSum: number, subtask: any) => 
-            subSum + (subtask.actual_hours || subtask.actualHours || 0), 0);
-          return total + processHours + subtaskHours;
-        }, 0) || 0;
-        
+
+        const progress =
+          totalTasks > 0 ? Math.round((completedTasks / totalTasks) * 100) : 0;
+
+        const totalEstimatedHours =
+          processesResponse.reduce((total: number, process: any) => {
+            const processHours = process.estimated_hours || process.estimatedHours || 0;
+            const subtaskHours = (process.subtasks || []).reduce(
+              (subSum: number, subtask: any) =>
+                subSum + (subtask.estimated_hours || subtask.estimatedHours || 0),
+              0,
+            );
+            return total + processHours + subtaskHours;
+          }, 0) || 0;
+
+        const totalActualHours =
+          processesResponse.reduce((total: number, process: any) => {
+            const processHours = process.actual_hours || process.actualHours || 0;
+            const subtaskHours = (process.subtasks || []).reduce(
+              (subSum: number, subtask: any) =>
+                subSum + (subtask.actual_hours || subtask.actualHours || 0),
+              0,
+            );
+            return total + processHours + subtaskHours;
+          }, 0) || 0;
+
         let totalMaterialCost = 0;
         processesResponse.forEach((process: any) => {
           (process.subtasks || []).forEach((subtask: any) => {
-            (subtask.bom_requirements || subtask.bomRequirements || []).forEach((bomPart: any) => {
-              const quantity = bomPart.required_quantity || bomPart.requiredQuantity || 0;
-              const unitCost = bomPart.unit_cost || bomPart.unitCost || 0;
-              totalMaterialCost += quantity * unitCost;
-            });
+            (subtask.bom_requirements || subtask.bomRequirements || []).forEach(
+              (bomPart: any) => {
+                const quantity =
+                  bomPart.required_quantity || bomPart.requiredQuantity || 0;
+                const unitCost = bomPart.unit_cost || bomPart.unitCost || 0;
+                totalMaterialCost += quantity * unitCost;
+              },
+            );
           });
         });
-        
+
         const realLotData = {
           id: lotResponse?.id || lotId,
-          lotNumber: lotResponse?.lot_number || lotResponse?.lotNumber || `LOT-${lotId.slice(0, 8)}`,
+          lotNumber:
+            lotResponse?.lot_number ||
+            lotResponse?.lotNumber ||
+            `LOT-${lotId.slice(0, 8)}`,
           type: lotResponse?.lot_type || lotResponse?.type || 'production',
           bomName: lotResponse?.bom_name || lotResponse?.bomName,
           quantity: lotResponse?.quantity,
           status: lotResponse?.status?.toUpperCase(),
           priority: lotResponse?.priority?.toUpperCase(),
-          startDate: lotResponse?.start_date || lotResponse?.startDate || new Date().toISOString().split('T')[0],
-          endDate: lotResponse?.due_date || lotResponse?.dueDate || lotResponse?.endDate || new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString().split('T')[0],
+          startDate:
+            lotResponse?.start_date ||
+            lotResponse?.startDate ||
+            new Date().toISOString().split('T')[0],
+          endDate:
+            lotResponse?.due_date ||
+            lotResponse?.dueDate ||
+            lotResponse?.endDate ||
+            new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString().split('T')[0],
           progress: progress,
           totalCost: totalMaterialCost,
           materialCost: totalMaterialCost,
@@ -194,9 +234,9 @@ const LotDetailPage = ({ params }: LotDetailPageProps) => {
           totalTasks: totalTasks,
           completedTasks: completedTasks,
           totalEstimatedHours: totalEstimatedHours,
-          totalActualHours: totalActualHours
+          totalActualHours: totalActualHours,
         };
-        
+
         setLot(realLotData);
         setLoading(false);
       } catch (error) {
@@ -215,7 +255,7 @@ const LotDetailPage = ({ params }: LotDetailPageProps) => {
       PLANNED: 'bg-primary/10 text-primary',
       IN_PROGRESS: 'bg-yellow-100 text-yellow-600',
       COMPLETED: 'bg-green-100 text-green-600',
-      ON_HOLD: 'bg-red-100 text-red-600'
+      ON_HOLD: 'bg-red-100 text-red-600',
     };
     return colors[status as keyof typeof colors] || 'bg-muted text-muted-foreground';
   };
@@ -224,15 +264,13 @@ const LotDetailPage = ({ params }: LotDetailPageProps) => {
     const colors = {
       HIGH: 'bg-red-100 text-red-600',
       MEDIUM: 'bg-yellow-100 text-yellow-600',
-      LOW: 'bg-green-100 text-green-600'
+      LOW: 'bg-green-100 text-green-600',
     };
     return colors[priority as keyof typeof colors] || 'bg-muted text-muted-foreground';
   };
 
   if (loading) {
-    return (
-      <PageSkeleton label="Loading…" />
-    );
+    return <PageSkeleton label="Loading…" />;
   }
 
   if (!lot) {
@@ -240,7 +278,9 @@ const LotDetailPage = ({ params }: LotDetailPageProps) => {
       <div className="flex flex-col items-center justify-center h-96">
         <AlertTriangle className="h-16 w-16 text-muted-foreground mb-4" />
         <h2 className="text-xl font-semibold mb-2">Lot Not Found</h2>
-        <p className="text-muted-foreground mb-4">The requested lot could not be found.</p>
+        <p className="text-muted-foreground mb-4">
+          The requested lot could not be found.
+        </p>
         <Button onClick={() => router.back()}>Go Back</Button>
       </div>
     );
@@ -249,9 +289,9 @@ const LotDetailPage = ({ params }: LotDetailPageProps) => {
   return (
     <div className="space-y-6">
       <div className="flex items-center gap-4">
-        <Button 
-          variant="ghost" 
-          size="sm" 
+        <Button
+          variant="ghost"
+          size="sm"
           onClick={() => router.back()}
           className="flex items-center gap-2"
         >
@@ -309,10 +349,9 @@ const LotDetailPage = ({ params }: LotDetailPageProps) => {
             <div className="space-y-2">
               <Progress value={lot.progress || 0} className="h-2" />
               <p className="text-xs text-muted-foreground">
-                {lot.totalTasks > 0 
+                {lot.totalTasks > 0
                   ? `${lot.completedTasks || 0} / ${lot.totalTasks || 0} tasks (${lot.completedProcesses || 0} / ${lot.processCount || 0} processes)`
-                  : 'Processes are being set up'
-                }
+                  : 'Processes are being set up'}
               </p>
             </div>
           </CardContent>
@@ -325,12 +364,13 @@ const LotDetailPage = ({ params }: LotDetailPageProps) => {
           </CardHeader>
           <CardContent>
             <div className="space-y-1">
-              <div className="text-2xl font-bold">${(lot.totalCost || 0).toLocaleString()}</div>
+              <div className="text-2xl font-bold">
+                ${(lot.totalCost || 0).toLocaleString()}
+              </div>
               <p className="text-xs text-muted-foreground">
-                {lot.totalCost > 0 
+                {lot.totalCost > 0
                   ? `Material: $${(lot.materialCost || 0).toLocaleString()}`
-                  : 'Cost calculation in progress'
-                }
+                  : 'Cost calculation in progress'}
               </p>
             </div>
           </CardContent>
@@ -345,7 +385,8 @@ const LotDetailPage = ({ params }: LotDetailPageProps) => {
             <div className="space-y-1">
               <div className="text-2xl font-bold">{lot.totalEstimatedHours || 0}h</div>
               <p className="text-xs text-muted-foreground">
-                Estimated: {lot.totalEstimatedHours || 0}h | Actual: {lot.totalActualHours || 0}h
+                Estimated: {lot.totalEstimatedHours || 0}h | Actual:{' '}
+                {lot.totalActualHours || 0}h
               </p>
               <p className="text-xs text-primary">
                 View detailed breakdown in Tracking tab
@@ -383,10 +424,17 @@ const LotDetailPage = ({ params }: LotDetailPageProps) => {
 
       <Tabs defaultValue="vendors" className="space-y-6">
         <TabsList className="grid w-full grid-cols-5">
-          <TabsTrigger value="vendors" onClick={() => trackTabClick('vendors', lotId)}>Vendors</TabsTrigger>
-          <TabsTrigger value="processes" onClick={() => trackTabClick('processes', lotId)}>Processes</TabsTrigger>
-          <TabsTrigger 
-            value="schedule" 
+          <TabsTrigger value="vendors" onClick={() => trackTabClick('vendors', lotId)}>
+            Vendors
+          </TabsTrigger>
+          <TabsTrigger
+            value="processes"
+            onClick={() => trackTabClick('processes', lotId)}
+          >
+            Processes
+          </TabsTrigger>
+          <TabsTrigger
+            value="schedule"
             onClick={() => trackTabClick('schedule', lotId)}
             className="relative"
             title={`Tracking: ${lot?.bomName || 'Unknown'}_${lot?.lotNumber || lotId}_Schedule`}
@@ -399,8 +447,15 @@ const LotDetailPage = ({ params }: LotDetailPageProps) => {
               </span>
             )}
           </TabsTrigger>
-          <TabsTrigger value="production" onClick={() => trackTabClick('production', lotId)}>Production</TabsTrigger>
-          <TabsTrigger value="remarks" onClick={() => trackTabClick('remarks', lotId)}>Remarks</TabsTrigger>
+          <TabsTrigger
+            value="production"
+            onClick={() => trackTabClick('production', lotId)}
+          >
+            Production
+          </TabsTrigger>
+          <TabsTrigger value="remarks" onClick={() => trackTabClick('remarks', lotId)}>
+            Remarks
+          </TabsTrigger>
         </TabsList>
 
         <TabsContent value="vendors">

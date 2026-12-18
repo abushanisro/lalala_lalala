@@ -1,10 +1,10 @@
-"use client";
+'use client';
 
-import { useMemo, useState, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from 'react';
 
-import { CastingPartViewer } from "@/components/features/casting-viewer/CastingPartViewer";
-import { DrawDirectionControl } from "@/components/features/casting-viewer/DrawDirectionControl";
-import type { DfmFinding, SandDfmView } from "@/lib/api/casting-analyses";
+import { CastingPartViewer } from '@/components/features/casting-viewer/CastingPartViewer';
+import { DrawDirectionControl } from '@/components/features/casting-viewer/DrawDirectionControl';
+import type { DfmFinding, SandDfmView } from '@/lib/api/casting-analyses';
 import {
   useCastingAnalyses,
   useCastingAnalysisDetail,
@@ -12,32 +12,37 @@ import {
   useDrawDirection,
   useRequestCastingAnalysis,
   useSandDfm,
-} from "@/lib/api/hooks/useCastingAnalyses";
-import { analysisState, isReady } from "@/lib/casting/analysis-view";
+} from '@/lib/api/hooks/useCastingAnalyses';
+import { analysisState, isReady } from '@/lib/casting/analysis-view';
 import {
   OVERLAYS,
   OVERLAY_COLORS,
   overlayFaceColors,
   type OverlayKind,
-} from "@/lib/casting/face-overlay";
-import { castingFeatureProperties, groupCastingFeatures } from "@/lib/casting/features";
+} from '@/lib/casting/face-overlay';
+import { castingFeatureProperties, groupCastingFeatures } from '@/lib/casting/features';
 import {
   gatingSolids,
   toGlbShape,
   type SandGatingLayout,
-} from "@/lib/casting/gating-layout";
-import { gatingWhenOpen, mouldSolids, sectionAxisFor, type FlaskSize } from "@/lib/casting/mould-layout";
-import { processStages, type StageLine } from "@/lib/casting/process-stages";
-import { castingPartView } from "@/lib/casting/result-view";
-import { thicknessField } from "@/lib/casting/thickness-field";
-import { THICKNESS_RAMP_CSS, thicknessMap } from "@/lib/casting/thickness-map";
+} from '@/lib/casting/gating-layout';
+import {
+  gatingWhenOpen,
+  mouldSolids,
+  sectionAxisFor,
+  type FlaskSize,
+} from '@/lib/casting/mould-layout';
+import { processStages, type StageLine } from '@/lib/casting/process-stages';
+import { castingPartView } from '@/lib/casting/result-view';
+import { thicknessField } from '@/lib/casting/thickness-field';
+import { THICKNESS_RAMP_CSS, thicknessMap } from '@/lib/casting/thickness-map';
 
-type ViewOverlay = OverlayKind | "thickness";
+type ViewOverlay = OverlayKind | 'thickness';
 
-const SEVERITY_CLASS: Record<DfmFinding["severity"], string> = {
-  Critical: "bg-red-500/15 text-red-600 border-red-500/30",
-  Major: "bg-amber-500/15 text-amber-600 border-amber-500/30",
-  Minor: "bg-brand-500/15 text-brand-600 border-brand-500/30",
+const SEVERITY_CLASS: Record<DfmFinding['severity'], string> = {
+  Critical: 'bg-red-500/15 text-red-600 border-red-500/30',
+  Major: 'bg-amber-500/15 text-amber-600 border-amber-500/30',
+  Minor: 'bg-brand-500/15 text-brand-600 border-brand-500/30',
 };
 
 export function SandCastingFeaturesPanel({
@@ -64,7 +69,7 @@ export function SandCastingFeaturesPanel({
     () => (detail.data ? castingPartView(detail.data.result) : null),
     [detail.data],
   );
-  const part = view && !("reason" in view) ? view : null;
+  const part = view && !('reason' in view) ? view : null;
   const partMesh = useCastingMeshUrl(ready?.id, part?.glb);
   const coresMesh = useCastingMeshUrl(ready?.id, part?.coresGlb);
   const dfm = useSandDfm(itemId, ready?.id);
@@ -76,7 +81,7 @@ export function SandCastingFeaturesPanel({
   const [mouldOpen, setMouldOpen] = useState(0);
   const [section, setSection] = useState(false);
   const [stageKey, setStageKey] = useState<string | null>(null);
-  const [overlay, setOverlay] = useState<ViewOverlay | "">("");
+  const [overlay, setOverlay] = useState<ViewOverlay | ''>('');
   const [selectedFaces, setSelectedFaces] = useState<number[] | null>(null);
 
   if (!ready || !part) {
@@ -87,7 +92,7 @@ export function SandCastingFeaturesPanel({
           <div className="font-medium text-foreground">
             Casting analysis: {state.label}
           </div>
-          {view && "reason" in view && (
+          {view && 'reason' in view && (
             <div className="text-muted-foreground">{view.reason}</div>
           )}
           {state.detail && <div className="text-muted-foreground">{state.detail}</div>}
@@ -113,7 +118,7 @@ export function SandCastingFeaturesPanel({
               }}
               className="mt-1 rounded border border-border px-2 py-0.5 text-foreground hover:bg-muted/50 disabled:opacity-50"
             >
-              {request.isPending ? "Requesting…" : state.requestLabel}
+              {request.isPending ? 'Requesting…' : state.requestLabel}
             </button>
           )}
         </div>
@@ -125,7 +130,13 @@ export function SandCastingFeaturesPanel({
   const groups = groupCastingFeatures(part.features);
   const gatingPart =
     gating && part.box && part.drawAxis
-      ? gatingSolids(gating, part.box.min, part.box.max, part.drawAxis, part.partingHeight)
+      ? gatingSolids(
+          gating,
+          part.box.min,
+          part.box.max,
+          part.drawAxis,
+          part.partingHeight,
+        )
       : [];
   const stages = processStages(routeLines, mouldingProcess);
   const stage = stages.find((s) => s.key === stageKey) ?? null;
@@ -146,10 +157,12 @@ export function SandCastingFeaturesPanel({
       ? gatingWhenOpen(gatingPart, part.drawAxis, mould.shiftMm)
       : gatingPart
   ).map(toGlbShape);
-  const mouldShapes = mould ? [mould.cope, mould.drag, mould.partingPlane].map(toGlbShape) : [];
+  const mouldShapes = mould
+    ? [mould.cope, mould.drag, mould.partingPlane].map(toGlbShape)
+    : [];
   const selected = part.features.find((f) => f.id === selectedId) ?? null;
   const highlighted =
-    selected ?? (selectedFaces ? { id: "faces", faces: selectedFaces, edges: [] } : null);
+    selected ?? (selectedFaces ? { id: 'faces', faces: selectedFaces, edges: [] } : null);
   const measuredBy: Record<OverlayKind, number[]> = {
     draft: part.draftFaces,
     wall: part.wallFaces,
@@ -159,10 +172,11 @@ export function SandCastingFeaturesPanel({
     ? (Object.keys(OVERLAYS) as OverlayKind[]).filter((k) => measuredBy[k].length > 0)
     : [];
   const thickness = thicknessMap(part.wallThickness);
-  const field = overlay === "thickness" ? thicknessField(part.wallRays, part.wallRange) : null;
+  const field =
+    overlay === 'thickness' ? thicknessField(part.wallRays, part.wallRange) : null;
   const thicknessRange = field?.range ?? thickness?.range ?? null;
   const faceColors =
-    overlay === "thickness"
+    overlay === 'thickness'
       ? (thickness?.colors ?? null)
       : overlay && checkResult
         ? overlayFaceColors(overlay, checkResult.findings, measuredBy[overlay])
@@ -195,8 +209,8 @@ export function SandCastingFeaturesPanel({
         ) : (
           <div className="flex h-full items-center justify-center text-muted-foreground">
             {partMesh.isError
-              ? "The 3D model of the analysis could not be loaded."
-              : "Loading 3D model…"}
+              ? 'The 3D model of the analysis could not be loaded.'
+              : 'Loading 3D model…'}
           </div>
         )}
       </div>
@@ -215,7 +229,7 @@ export function SandCastingFeaturesPanel({
                   setShowGating(s.view.gating);
                   setSection(s.view.section);
                 }}
-                className={`rounded border px-1.5 py-0.5 ${stageKey === s.key ? "border-brand-500 bg-brand-500/10 text-foreground" : "border-border text-muted-foreground hover:bg-muted/50"}`}
+                className={`rounded border px-1.5 py-0.5 ${stageKey === s.key ? 'border-brand-500 bg-brand-500/10 text-foreground' : 'border-border text-muted-foreground hover:bg-muted/50'}`}
               >
                 {i + 1}. {s.label}
               </button>
@@ -226,7 +240,12 @@ export function SandCastingFeaturesPanel({
               <p className="leading-tight text-foreground">{stage.what}</p>
               {stage.lines.length > 0 ? (
                 <p className="leading-tight text-muted-foreground">
-                  {stage.lines.map((l) => `${l.process}: ${Math.round(l.cycleTimeMin * 1000) / 1000} min`).join(" · ")}
+                  {stage.lines
+                    .map(
+                      (l) =>
+                        `${l.process}: ${Math.round(l.cycleTimeMin * 1000) / 1000} min`,
+                    )
+                    .join(' · ')}
                 </p>
               ) : (
                 <p className="leading-tight text-muted-foreground">
@@ -234,7 +253,8 @@ export function SandCastingFeaturesPanel({
                 </p>
               )}
               <p className="leading-tight text-muted-foreground/70">
-                Shows the mould and the parts in it, not the flow or the freezing of the metal: nothing computes those.
+                Shows the mould and the parts in it, not the flow or the freezing of the
+                metal: nothing computes those.
               </p>
             </div>
           )}
@@ -269,18 +289,18 @@ export function SandCastingFeaturesPanel({
           <label
             className="flex items-center gap-1"
             title={
-              overlay === "thickness"
+              overlay === 'thickness'
                 ? "Each face coloured by the thinnest wall measured from it, from the part's thinnest (red) to its thickest (blue) measured face. A measurement, not a design check."
                 : overlay
                   ? OVERLAYS[overlay].title
-                  : "Colour the model face by face: the measured wall thickness, or a design check (draft angle, thin walls)."
+                  : 'Colour the model face by face: the measured wall thickness, or a design check (draft angle, thin walls).'
             }
           >
             Overlay
             <select
               value={overlay}
               onChange={(e) => {
-                setOverlay(e.target.value as ViewOverlay | "");
+                setOverlay(e.target.value as ViewOverlay | '');
               }}
               className="rounded border border-border bg-background px-1 py-0.5"
             >
@@ -292,7 +312,7 @@ export function SandCastingFeaturesPanel({
                 </option>
               ))}
             </select>
-            {overlay === "thickness" && thickness && (
+            {overlay === 'thickness' && thickness && (
               <span className="flex items-center gap-1 text-[9px]">
                 {(thicknessRange ?? thickness.range).min.toFixed(1)} mm
                 <i
@@ -300,24 +320,28 @@ export function SandCastingFeaturesPanel({
                   style={{ background: THICKNESS_RAMP_CSS }}
                 />
                 {(thicknessRange ?? thickness.range).max.toFixed(1)} mm
-                {!field && <span className="text-muted-foreground">(per face: re-run the analysis for the smooth map)</span>}
+                {!field && (
+                  <span className="text-muted-foreground">
+                    (per face: re-run the analysis for the smooth map)
+                  </span>
+                )}
               </span>
             )}
-            {overlay && overlay !== "thickness" && (
+            {overlay && overlay !== 'thickness' && (
               <span className="flex items-center gap-1 text-[9px]">
-                {(overlay === "draft"
-                  ? (["Critical", "Major", "ok"] as const)
-                  : (["Major", "ok"] as const)
+                {(overlay === 'draft'
+                  ? (['Critical', 'Major', 'ok'] as const)
+                  : (['Major', 'ok'] as const)
                 ).map((k) => (
                   <span key={k} className="flex items-center gap-0.5">
                     <i
                       className="inline-block h-2 w-2 rounded-sm"
                       style={{ background: OVERLAY_COLORS[k] }}
                     />
-                    {k === "ok"
-                      ? "fine"
-                      : k === "Major" && overlay === "wall"
-                        ? "too thin"
+                    {k === 'ok'
+                      ? 'fine'
+                      : k === 'Major' && overlay === 'wall'
+                        ? 'too thin'
                         : k.toLowerCase()}
                   </span>
                 ))}
@@ -342,7 +366,10 @@ export function SandCastingFeaturesPanel({
             </label>
             {showMould && (
               <>
-                <label className="flex items-center gap-1" title="Open the mould: the cope, with the sprue and risers, lifts away along the draw axis.">
+                <label
+                  className="flex items-center gap-1"
+                  title="Open the mould: the cope, with the sprue and risers, lifts away along the draw axis."
+                >
                   Open
                   <input
                     type="range"
@@ -354,7 +381,10 @@ export function SandCastingFeaturesPanel({
                     }}
                   />
                 </label>
-                <label className="flex items-center gap-1" title="Cut the mould in half so the part inside shows.">
+                <label
+                  className="flex items-center gap-1"
+                  title="Cut the mould in half so the part inside shows."
+                >
                   <input
                     type="checkbox"
                     checked={section}
@@ -365,7 +395,10 @@ export function SandCastingFeaturesPanel({
                   Section
                 </label>
                 {!mould.fits && (
-                  <span className="text-amber-600" title="The part with its gating is larger than the flask of the moulding machine across the draw axis.">
+                  <span
+                    className="text-amber-600"
+                    title="The part with its gating is larger than the flask of the moulding machine across the draw axis."
+                  >
                     Does not fit the flask
                   </span>
                 )}
@@ -391,7 +424,7 @@ export function SandCastingFeaturesPanel({
         {part.drawAxis && (
           <span className="ml-auto">
             Draw axis: {part.drawAxis.toUpperCase()}
-            {part.drawAxisSource === "requested" ? " (fixed)" : ""}
+            {part.drawAxisSource === 'requested' ? ' (fixed)' : ''}
           </span>
         )}
       </div>
@@ -399,7 +432,7 @@ export function SandCastingFeaturesPanel({
       <DrawDirectionControl
         itemId={itemId}
         direction={direction.data}
-        autoAxis={part.drawAxisSource === "auto" ? part.drawAxis : null}
+        autoAxis={part.drawAxisSource === 'auto' ? part.drawAxis : null}
       />
 
       <Group title="Casting features (exact, from the casting analysis)">
@@ -415,7 +448,7 @@ export function SandCastingFeaturesPanel({
             {c.types.map((t) => (
               <div key={t.type} className="pl-3">
                 <div className="text-foreground">
-                  {t.type}{" "}
+                  {t.type}{' '}
                   <span className="text-muted-foreground">[{t.rows.length}]</span>
                 </div>
                 <div className="space-y-0.5 pl-3">
@@ -427,7 +460,7 @@ export function SandCastingFeaturesPanel({
                         setSelectedFaces(null);
                         setSelectedId(selectedId === r.label ? null : r.label);
                       }}
-                      className={`block w-full truncate rounded px-1 py-0.5 text-left font-mono ${selectedId === r.label ? "bg-primary/10 ring-1 ring-primary/30" : "text-muted-foreground hover:bg-muted/40"}`}
+                      className={`block w-full truncate rounded px-1 py-0.5 text-left font-mono ${selectedId === r.label ? 'bg-primary/10 ring-1 ring-primary/30' : 'text-muted-foreground hover:bg-muted/40'}`}
                     >
                       {r.label}
                     </button>
@@ -516,7 +549,7 @@ function DfmGroup({
   if (!dfm.result)
     return (
       <Group title="Design for casting">
-        <p className="text-muted-foreground">{dfm.reasons.join(" ")}</p>
+        <p className="text-muted-foreground">{dfm.reasons.join(' ')}</p>
       </Group>
     );
   const { findings, passed, notEvaluated, rulesetVersion, materialType } = dfm.result;
@@ -524,10 +557,10 @@ function DfmGroup({
     <Group title="Design for casting">
       <p className="text-muted-foreground">
         {findings.length === 0
-          ? "No rule is violated by what the analysis measured."
-          : `${findings.length} finding${findings.length === 1 ? "" : "s"}`}{" "}
-        · {passed.length} passed · {notEvaluated.length} not evaluated ·{" "}
-        {materialType ?? "no material type"} · rules {rulesetVersion}
+          ? 'No rule is violated by what the analysis measured.'
+          : `${findings.length} finding${findings.length === 1 ? '' : 's'}`}{' '}
+        · {passed.length} passed · {notEvaluated.length} not evaluated ·{' '}
+        {materialType ?? 'no material type'} · rules {rulesetVersion}
       </p>
       {dfm.reasons.map((r) => (
         <p key={r} className="text-amber-600">
@@ -538,10 +571,10 @@ function DfmGroup({
         {findings.map((f, i) => {
           const featureId = f.featureIds[0] ?? null;
           const facesKey =
-            featureId == null && f.faces.length > 0 ? f.faces.join(",") : null;
+            featureId == null && f.faces.length > 0 ? f.faces.join(',') : null;
           const isSelected =
             (featureId != null && selectedId === featureId) ||
-            (facesKey != null && selectedFaces?.join(",") === facesKey);
+            (facesKey != null && selectedFaces?.join(',') === facesKey);
           return (
             <button
               key={`${f.rule}:${featureId ?? facesKey ?? i}`}
@@ -551,13 +584,13 @@ function DfmGroup({
                 if (featureId) onSelect(selectedId === featureId ? null : featureId);
                 else if (facesKey) onSelectFaces(isSelected ? null : f.faces);
               }}
-              className={`block w-full rounded border px-1.5 py-1 text-left ${SEVERITY_CLASS[f.severity]} ${isSelected ? "ring-1 ring-primary/40" : ""}`}
+              className={`block w-full rounded border px-1.5 py-1 text-left ${SEVERITY_CLASS[f.severity]} ${isSelected ? 'ring-1 ring-primary/40' : ''}`}
             >
               <span className="font-semibold">{f.severity}</span> · {f.title || f.rule}
-              {featureId ? ` · ${featureId}` : facesKey ? ` · face ${facesKey}` : ""}
+              {featureId ? ` · ${featureId}` : facesKey ? ` · face ${facesKey}` : ''}
               <span className="block font-mono text-foreground">
                 {fmt(f.measured)} {f.comparison} {fmt(f.threshold)}
-                {f.unit ? ` ${f.unit}` : ""}
+                {f.unit ? ` ${f.unit}` : ''}
               </span>
               {f.note && <span className="block text-muted-foreground">{f.note}</span>}
             </button>
@@ -572,7 +605,7 @@ function DfmGroup({
           <ul className="space-y-0.5 pt-0.5">
             {notEvaluated.map((n) => (
               <li key={n.rule}>
-                <span className="font-mono text-foreground">{n.rule}</span>{" "}
+                <span className="font-mono text-foreground">{n.rule}</span>{' '}
                 <span className="text-muted-foreground">— {n.reason}</span>
               </li>
             ))}

@@ -1,9 +1,19 @@
 import { resolveYieldPct } from '../../shared/core/default-rates.constants';
 import type { MHRRateInput } from '../../shared/core/cost-engine';
 import type { ProcessLineCost } from '../../../dto/cost-breakdown.dto';
-import type { CuttingProcessContext, CuttingProcessResult } from '../../shared/core/manufacturing-process.types';
-import { noRateFallback, eMithranTerms, resolveSetupMinutes } from '../../shared/core/engine-kernel';
-import { BaseCuttingEngine, buildCuttingProcessLine } from '../../shared/core/engine-orchestrator';
+import type {
+  CuttingProcessContext,
+  CuttingProcessResult,
+} from '../../shared/core/manufacturing-process.types';
+import {
+  noRateFallback,
+  eMithranTerms,
+  resolveSetupMinutes,
+} from '../../shared/core/engine-kernel';
+import {
+  BaseCuttingEngine,
+  buildCuttingProcessLine,
+} from '../../shared/core/engine-orchestrator';
 
 export interface CutToLengthInput {
   batchSize: number;
@@ -34,13 +44,15 @@ export function computeCutToLengthCost(input: CutToLengthInput): CutToLengthResu
 
   let cycleMin = 0;
   const hasRealFormula =
-    rate.cutToLengthCycleConstS != null
-    && rate.cutToLengthCycleMassCoeffSPerKg != null
-    && rate.cutToLengthCutSpeedS != null;
+    rate.cutToLengthCycleConstS != null &&
+    rate.cutToLengthCycleMassCoeffSPerKg != null &&
+    rate.cutToLengthCutSpeedS != null;
 
   if (hasRealFormula && netWeightKg > 0) {
     const ownCycleSec =
-      rate.cutToLengthCycleConstS! + rate.cutToLengthCycleMassCoeffSPerKg! * netWeightKg + rate.cutToLengthCutSpeedS!;
+      rate.cutToLengthCycleConstS! +
+      rate.cutToLengthCycleMassCoeffSPerKg! * netWeightKg +
+      rate.cutToLengthCutSpeedS!;
     const handlingSec =
       rate.handlingConstS != null && rate.handlingMassCoeffSPerKg != null
         ? rate.handlingConstS + rate.handlingMassCoeffSPerKg * netWeightKg
@@ -49,19 +61,19 @@ export function computeCutToLengthCost(input: CutToLengthInput): CutToLengthResu
   } else if (rate.machineName == null || rate.rate <= 0) {
     warnings.push(
       'Cut To Length Line: no capable machine on file for this part in this location, so no ' +
-      'machine was selected and no cycle time could be resolved. This is a machine ' +
-      'capability/rate gap, not missing formula data — check the capability limits ' +
-      '(thickness, coil width) on the candidate machines.',
+        'machine was selected and no cycle time could be resolved. This is a machine ' +
+        'capability/rate gap, not missing formula data — check the capability limits ' +
+        '(thickness, coil width) on the candidate machines.',
     );
   } else if (netWeightKg <= 0) {
     warnings.push(
       'Cut To Length Line: no real part weight resolved, so no cycle time could be computed ' +
-      `for ${rate.machineName}.`,
+        `for ${rate.machineName}.`,
     );
   } else {
     warnings.push(
       `Cut To Length Line: no real cut-to-length cycle formula on file for ${rate.machineName} — ` +
-      'cycle time is $0 until real data is added for it, not an estimate.',
+        'cycle time is $0 until real data is added for it, not an estimate.',
     );
   }
 

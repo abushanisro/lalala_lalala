@@ -12,8 +12,12 @@ const PROBE_PATHS = new Set(['/api/health', '/ping']);
 
 export const isProbe = (path: string): boolean => PROBE_PATHS.has(path);
 
-export const accessLogLine = (method: string, path: string, status: number, ms: number): string =>
-  `${method} ${path} ${status} ${ms}ms`;
+export const accessLogLine = (
+  method: string,
+  path: string,
+  status: number,
+  ms: number,
+): string => `${method} ${path} ${status} ${ms}ms`;
 
 @Injectable()
 export class LoggingInterceptor implements NestInterceptor {

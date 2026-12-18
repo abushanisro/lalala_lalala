@@ -9,10 +9,7 @@ import { DatabaseService } from '../../common/database/database.service';
 import { ExchangeRateModule } from '../../common/exchange-rate/exchange-rate.module';
 
 @Module({
-  imports: [
-    LoggerModule,
-    ExchangeRateModule,
-  ],
+  imports: [LoggerModule, ExchangeRateModule],
   controllers: [ProjectsController, CostAnalyticsController],
   providers: [ProjectsService, ProjectsRepository, DatabaseService, CostAnalyticsService],
   exports: [ProjectsService],

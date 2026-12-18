@@ -33,7 +33,9 @@ const REAL_BUILD_HOUR_VARS = {
   progDieAssemblyDial: 1.1,
 };
 
-const baseInput = (over: Partial<Parameters<typeof computeProgressiveDieToolingCost>[0]> = {}) => ({
+const baseInput = (
+  over: Partial<Parameters<typeof computeProgressiveDieToolingCost>[0]> = {},
+) => ({
   machineClass: 'progressive_die_press' as const,
   holeGroupCount: 0,
   threadGroupCount: 0,
@@ -43,9 +45,9 @@ const baseInput = (over: Partial<Parameters<typeof computeProgressiveDieToolingC
   annualVolume: 1000,
   productionLifeYears: 5,
   componentCosts: REAL_CATALOG,
-  markupPct: 0.10,
-  sgAndAPct: 0.10,
-  profitPct: 0.10,
+  markupPct: 0.1,
+  sgAndAPct: 0.1,
+  profitPct: 0.1,
   buildHourVariables: REAL_BUILD_HOUR_VARS,
   ...over,
 });
@@ -98,15 +100,23 @@ describe('computeProgressiveDieToolingCost — thread handling', () => {
 
 describe('computeProgressiveDieToolingCost — real, sourced-data-only behaviour', () => {
   it('takes bendCount/extrudedFlangeCount for build-hours only — never charges a BOM line for them', () => {
-    const flat = computeProgressiveDieToolingCost(baseInput({ holeGroupCount: 3, bendCount: 0, extrudedFlangeCount: 0 }));
-    const withFeatures = computeProgressiveDieToolingCost(baseInput({ holeGroupCount: 3, bendCount: 4, extrudedFlangeCount: 1 }));
+    const flat = computeProgressiveDieToolingCost(
+      baseInput({ holeGroupCount: 3, bendCount: 0, extrudedFlangeCount: 0 }),
+    );
+    const withFeatures = computeProgressiveDieToolingCost(
+      baseInput({ holeGroupCount: 3, bendCount: 4, extrudedFlangeCount: 1 }),
+    );
     expect(withFeatures.bomSubtotalUsd).toBe(flat.bomSubtotalUsd);
     expect(withFeatures.toolingCostUsd).toBe(flat.toolingCostUsd);
-    expect(withFeatures.estimatedToolBuildHours).toBeGreaterThan(flat.estimatedToolBuildHours);
+    expect(withFeatures.estimatedToolBuildHours).toBeGreaterThan(
+      flat.estimatedToolBuildHours,
+    );
   });
 
   it('reports missing components rather than fabricating a cost when the real catalog lacks a needed row', () => {
-    const r = computeProgressiveDieToolingCost(baseInput({ holeGroupCount: 1, componentCosts: [] }));
+    const r = computeProgressiveDieToolingCost(
+      baseInput({ holeGroupCount: 1, componentCosts: [] }),
+    );
     expect(r.bomSubtotalUsd).toBe(0);
     expect(r.missingComponents).toContain('piercePunchStandard');
     expect(r.missingComponents).toContain('guidePinAssy (small)');
@@ -114,25 +124,33 @@ describe('computeProgressiveDieToolingCost — real, sourced-data-only behaviour
   });
 
   it('returns null per-part cost (never a guess) when annual volume is unresolved', () => {
-    const r = computeProgressiveDieToolingCost(baseInput({ holeGroupCount: 3, annualVolume: null }));
+    const r = computeProgressiveDieToolingCost(
+      baseInput({ holeGroupCount: 3, annualVolume: null }),
+    );
     expect(r.toolingCostUsd).toBeGreaterThan(0);
     expect(r.toolingCostPerPartUsd).toBeNull();
   });
 
   it('returns null per-part cost when production life is unresolved', () => {
-    const r = computeProgressiveDieToolingCost(baseInput({ holeGroupCount: 3, productionLifeYears: null }));
+    const r = computeProgressiveDieToolingCost(
+      baseInput({ holeGroupCount: 3, productionLifeYears: null }),
+    );
     expect(r.toolingCostPerPartUsd).toBeNull();
   });
 
   it('treats an unresolved percentage as zero, never a guessed default', () => {
-    const r = computeProgressiveDieToolingCost(baseInput({ holeGroupCount: 3, markupPct: null, sgAndAPct: null, profitPct: null }));
+    const r = computeProgressiveDieToolingCost(
+      baseInput({ holeGroupCount: 3, markupPct: null, sgAndAPct: null, profitPct: null }),
+    );
     expect(r.toolingCostUsd).toBeCloseTo(r.bomSubtotalUsd, 5);
   });
 });
 
 describe('progressiveDieToolingDataGap', () => {
   it('reports a gap when a real, non-zero tooling cost could not be amortised', () => {
-    const r = computeProgressiveDieToolingCost(baseInput({ holeGroupCount: 3, annualVolume: null }));
+    const r = computeProgressiveDieToolingCost(
+      baseInput({ holeGroupCount: 3, annualVolume: null }),
+    );
     const gap = progressiveDieToolingDataGap('progressive_die_press', r);
     expect(gap).not.toBeNull();
     expect(gap!.process).toBe('Progressive Die');
@@ -146,20 +164,28 @@ describe('progressiveDieToolingDataGap', () => {
   });
 
   it('reports no gap when the real reference data itself is entirely unavailable', () => {
-    const noHourData = Object.fromEntries(Object.keys(REAL_BUILD_HOUR_VARS).map((k) => [k, null])) as any;
-    const r = computeProgressiveDieToolingCost(baseInput({ holeGroupCount: 3, buildHourVariables: noHourData }));
+    const noHourData = Object.fromEntries(
+      Object.keys(REAL_BUILD_HOUR_VARS).map((k) => [k, null]),
+    ) as any;
+    const r = computeProgressiveDieToolingCost(
+      baseInput({ holeGroupCount: 3, buildHourVariables: noHourData }),
+    );
     expect(r.estimatedToolBuildHours).toBe(0);
     expect(progressiveDieToolingDataGap('progressive_die_press', r)).toBeNull();
   });
 
   it('reports no gap when there was no real tooling cost to amortise in the first place', () => {
-    const r = computeProgressiveDieToolingCost(baseInput({ holeGroupCount: 0, annualVolume: null, componentCosts: [] }));
+    const r = computeProgressiveDieToolingCost(
+      baseInput({ holeGroupCount: 0, annualVolume: null, componentCosts: [] }),
+    );
     expect(r.bomSubtotalUsd).toBe(0);
     expect(progressiveDieToolingDataGap('progressive_die_press', r)).toBeNull();
   });
 
   it('labels Tandem Press correctly, not just Progressive Die', () => {
-    const r = computeProgressiveDieToolingCost(baseInput({ holeGroupCount: 3, annualVolume: null }));
+    const r = computeProgressiveDieToolingCost(
+      baseInput({ holeGroupCount: 3, annualVolume: null }),
+    );
     expect(progressiveDieToolingDataGap('tandem_press', r)?.process).toBe('Tandem Press');
   });
 });
@@ -171,28 +197,43 @@ describe('estimateToolBuildHours — real per-die-block hour variables, never pr
   });
 
   it('scales with real station count: base + bends + distinct thread groups + extruded flange', () => {
-    const hrs = estimateToolBuildHours(baseInput({ bendCount: 4, threadGroupCount: 2, extrudedFlangeCount: 1 }));
+    const hrs = estimateToolBuildHours(
+      baseInput({ bendCount: 4, threadGroupCount: 2, extrudedFlangeCount: 1 }),
+    );
     const perDieBlockHrs = 8.75;
     const stationCount = 1 + 4 + 2 + 1;
-    expect(hrs).toBeCloseTo(perDieBlockHrs * stationCount * (1 + 0.328 + 0.356 * 1.1 + 0.041 + 0.02), 4);
+    expect(hrs).toBeCloseTo(
+      perDieBlockHrs * stationCount * (1 + 0.328 + 0.356 * 1.1 + 0.041 + 0.02),
+      4,
+    );
   });
 
   it('does not apply the Progressive-Die-only assembly dial to Tandem Press', () => {
-    const progDie = estimateToolBuildHours(baseInput({ machineClass: 'progressive_die_press' }));
+    const progDie = estimateToolBuildHours(
+      baseInput({ machineClass: 'progressive_die_press' }),
+    );
     const tandem = estimateToolBuildHours(baseInput({ machineClass: 'tandem_press' }));
     expect(tandem).toBeLessThan(progDie);
     expect(tandem).toBeCloseTo(8.75 * (1 + 0.328 + 0.356 + 0.041 + 0.02), 4);
   });
 
   it('drops out null variables instead of substituting a guessed value', () => {
-    const hrs = estimateToolBuildHours(baseInput({
-      buildHourVariables: { ...REAL_BUILD_HOUR_VARS, dbWireEdmSetupHrs: null, progDieAssemblyDial: null },
-    }));
+    const hrs = estimateToolBuildHours(
+      baseInput({
+        buildHourVariables: {
+          ...REAL_BUILD_HOUR_VARS,
+          dbWireEdmSetupHrs: null,
+          progDieAssemblyDial: null,
+        },
+      }),
+    );
     expect(hrs).toBeCloseTo(7.75 * (1 + 0.328 + 0.356 + 0.041 + 0.02), 4);
   });
 
   it('returns 0 hours, never a fabricated positive number, when no build-hour data is on file', () => {
-    const noData = Object.fromEntries(Object.keys(REAL_BUILD_HOUR_VARS).map((k) => [k, null])) as any;
+    const noData = Object.fromEntries(
+      Object.keys(REAL_BUILD_HOUR_VARS).map((k) => [k, null]),
+    ) as any;
     expect(estimateToolBuildHours(baseInput({ buildHourVariables: noData }))).toBe(0);
   });
 });

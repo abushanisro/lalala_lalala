@@ -27,7 +27,10 @@ export const PART_ASSEMBLY_FAMILY = 'part_assembly';
 
 export const PCB_FAMILY = 'pcb';
 
-export const NO_CAD_EXTRACTOR_FAMILIES: ReadonlySet<string> = new Set([ASSEMBLY_FAMILY, PART_ASSEMBLY_FAMILY]);
+export const NO_CAD_EXTRACTOR_FAMILIES: ReadonlySet<string> = new Set([
+  ASSEMBLY_FAMILY,
+  PART_ASSEMBLY_FAMILY,
+]);
 
 export const INSERT_MOLDING_PROCESS_GROUP = 'Assembly Molding';
 
@@ -41,18 +44,28 @@ export const STOCK_MACHINING_PROCESS_GROUP = 'Stock Machining';
 
 export const MACHINING_ROUTE_GROUP = 'Machining';
 
-export function isStockMachiningProcess(processGroup: string | null | undefined): boolean {
-  return !processGroup || processGroup === MACHINING_ROUTE_GROUP || processGroup === STOCK_MACHINING_PROCESS_GROUP;
+export function isStockMachiningProcess(
+  processGroup: string | null | undefined,
+): boolean {
+  return (
+    !processGroup ||
+    processGroup === MACHINING_ROUTE_GROUP ||
+    processGroup === STOCK_MACHINING_PROCESS_GROUP
+  );
 }
 
 export function processOfFamily(family: string): string | undefined {
-  return isMachiningFamily(family) ? STOCK_MACHINING_PROCESS_GROUP : CAD_FAMILY_TO_PROCESS_GROUP[family];
+  return isMachiningFamily(family)
+    ? STOCK_MACHINING_PROCESS_GROUP
+    : CAD_FAMILY_TO_PROCESS_GROUP[family];
 }
 
 export const MACHINED_FAMILY_HINT = 'machined';
 
 export function familiesAnalysedForHint(hint: string): readonly string[] {
-  return hint === 'two_model' || hint === MACHINED_FAMILY_HINT ? MACHINING_FAMILIES : [hint];
+  return hint === 'two_model' || hint === MACHINED_FAMILY_HINT
+    ? MACHINING_FAMILIES
+    : [hint];
 }
 
 export const CASTING_PROCESS_GROUP = 'Casting';
@@ -71,27 +84,44 @@ const COSTED_AS_FAMILIES: Readonly<Record<string, readonly string[]>> = {
 };
 
 export function familiesOfProcessGroup(processGroup: string): string[] {
-  const own = Object.keys(CAD_FAMILY_TO_PROCESS_GROUP).filter((family) => CAD_FAMILY_TO_PROCESS_GROUP[family] === processGroup);
+  const own = Object.keys(CAD_FAMILY_TO_PROCESS_GROUP).filter(
+    (family) => CAD_FAMILY_TO_PROCESS_GROUP[family] === processGroup,
+  );
   return own.length > 0 ? own : [...(COSTED_AS_FAMILIES[processGroup] ?? [])];
 }
 
-export function familyHintOfProcessGroup(processGroup: string | null | undefined): string | undefined {
+export function familyHintOfProcessGroup(
+  processGroup: string | null | undefined,
+): string | undefined {
   if (!processGroup) return undefined;
-  const families = familiesOfProcessGroup(processGroup).filter((family) => !NO_CAD_EXTRACTOR_FAMILIES.has(family));
-  if (families.length > 1 && families.every((family) => isMachiningFamily(family))) return MACHINED_FAMILY_HINT;
+  const families = familiesOfProcessGroup(processGroup).filter(
+    (family) => !NO_CAD_EXTRACTOR_FAMILIES.has(family),
+  );
+  if (families.length > 1 && families.every((family) => isMachiningFamily(family)))
+    return MACHINED_FAMILY_HINT;
   return families[0];
 }
 
 export function appliedCastingFamily(appliedGroups: readonly string[]): string | null {
-  return (COSTED_AS_FAMILIES[CASTING_PROCESS_GROUP] ?? []).find((family) => appliedGroups.includes(CAD_FAMILY_TO_PROCESS_GROUP[family]!)) ?? null;
+  return (
+    (COSTED_AS_FAMILIES[CASTING_PROCESS_GROUP] ?? []).find((family) =>
+      appliedGroups.includes(CAD_FAMILY_TO_PROCESS_GROUP[family]!),
+    ) ?? null
+  );
 }
 
 export function costedProcessGroups(): string[] {
-  return [...new Set([...Object.values(CAD_FAMILY_TO_PROCESS_GROUP), ...Object.keys(COSTED_AS_FAMILIES)])].sort();
+  return [
+    ...new Set([
+      ...Object.values(CAD_FAMILY_TO_PROCESS_GROUP),
+      ...Object.keys(COSTED_AS_FAMILIES),
+    ]),
+  ].sort();
 }
 
 export function processChoiceConflict(
-  classification: { family?: string | null; geometricFamily?: string | null } | null | undefined,
+  classification:
+    { family?: string | null; geometricFamily?: string | null } | null | undefined,
 ): string | null {
   const chosen = classification?.family;
   const geometric = classification?.geometricFamily;

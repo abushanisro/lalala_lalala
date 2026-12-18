@@ -1,4 +1,15 @@
-import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Put, Query, UseGuards } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  HttpCode,
+  Param,
+  ParseUUIDPipe,
+  Put,
+  Query,
+  UseGuards,
+} from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiProperty, ApiTags } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
 import { IsNumber, IsPositive, IsString, MaxLength, MinLength } from 'class-validator';
@@ -10,10 +21,15 @@ import { OrganizationContextGuard } from '../../common/guards/organization-conte
 import { OrgRole } from '../../common/authz/authz-policy';
 import { CalculatorFieldOverridesService } from './services/calculator-field-overrides.service';
 
-const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
+const trim = ({ value }: { value: unknown }) =>
+  typeof value === 'string' ? value.trim() : value;
 
 export class CalculatorFieldRefDto {
-  @ApiProperty({ minLength: 1, maxLength: 200, example: 'Injection Molding - Cycle Time' })
+  @ApiProperty({
+    minLength: 1,
+    maxLength: 200,
+    example: 'Injection Molding - Cycle Time',
+  })
   @Transform(trim)
   @IsString()
   @MinLength(1)
@@ -29,12 +45,19 @@ export class CalculatorFieldRefDto {
 }
 
 export class SetCalculatorFieldOverrideDto extends CalculatorFieldRefDto {
-  @ApiProperty({ description: 'The part\'s own value for the field, in the field\'s unit. Positive.' })
+  @ApiProperty({
+    description: "The part's own value for the field, in the field's unit. Positive.",
+  })
   @IsNumber()
   @IsPositive()
   value!: number;
 
-  @ApiProperty({ minLength: 3, maxLength: 500, description: 'Why this part differs from the calculator. Required, and kept in the audit trail.' })
+  @ApiProperty({
+    minLength: 3,
+    maxLength: 500,
+    description:
+      'Why this part differs from the calculator. Required, and kept in the audit trail.',
+  })
   @Transform(trim)
   @IsString()
   @MinLength(3)
@@ -52,13 +75,19 @@ export class CalculatorFieldOverridesController {
 
   @OrgRole('viewer')
   @Get()
-  @ApiOperation({ summary: 'The part\'s own calculator field values, each with the reason, who and when.' })
+  @ApiOperation({
+    summary:
+      "The part's own calculator field values, each with the reason, who and when.",
+  })
   async list(@Param('id', ParseUUIDPipe) id: string, @AccessToken() token: string) {
     return { overrides: await this.overrides.list(id, token) };
   }
 
   @Put()
-  @ApiOperation({ summary: 'Set one calculator field for this part (with the reason). The cost is recalculated with it. Audited.' })
+  @ApiOperation({
+    summary:
+      'Set one calculator field for this part (with the reason). The cost is recalculated with it. Audited.',
+  })
   async set(
     @Param('id', ParseUUIDPipe) id: string,
     @Body() body: SetCalculatorFieldOverrideDto,
@@ -66,12 +95,23 @@ export class CalculatorFieldOverridesController {
     @AccessToken() token: string,
     @CurrentOrganization() organizationId: string,
   ) {
-    return { overrides: await this.overrides.set({ bomItemId: id, userId: user.id, organizationId, token }, body.calculator, body.field, body.value, body.reason) };
+    return {
+      overrides: await this.overrides.set(
+        { bomItemId: id, userId: user.id, organizationId, token },
+        body.calculator,
+        body.field,
+        body.value,
+        body.reason,
+      ),
+    };
   }
 
   @Delete()
   @HttpCode(200)
-  @ApiOperation({ summary: 'Return one calculator field to the calculator for this part (?calculator=&field=). Audited.' })
+  @ApiOperation({
+    summary:
+      'Return one calculator field to the calculator for this part (?calculator=&field=). Audited.',
+  })
   async clear(
     @Param('id', ParseUUIDPipe) id: string,
     @Query() ref: CalculatorFieldRefDto,
@@ -79,6 +119,12 @@ export class CalculatorFieldOverridesController {
     @AccessToken() token: string,
     @CurrentOrganization() organizationId: string,
   ) {
-    return { overrides: await this.overrides.clear({ bomItemId: id, userId: user.id, organizationId, token }, ref.calculator, ref.field) };
+    return {
+      overrides: await this.overrides.clear(
+        { bomItemId: id, userId: user.id, organizationId, token },
+        ref.calculator,
+        ref.field,
+      ),
+    };
   }
 }

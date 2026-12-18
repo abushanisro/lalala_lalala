@@ -16,7 +16,12 @@ export function getReusableSignedUrl(key: string, now = Date.now()): string | un
   return entry.url;
 }
 
-export function rememberSignedUrl(key: string, url: string, ttlSec: number, now = Date.now()): void {
+export function rememberSignedUrl(
+  key: string,
+  url: string,
+  ttlSec: number,
+  now = Date.now(),
+): void {
   const reuseUntil = now + Math.max(0, ttlSec - REUSE_MARGIN_SEC) * 1000;
   if (reuseUntil <= now) return;
   evictOldestIfFull(links, MAX_ENTRIES);

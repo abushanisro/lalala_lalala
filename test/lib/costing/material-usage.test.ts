@@ -1,8 +1,13 @@
 import { describe, expect, it } from 'vitest';
 
-import { grossForScrap, isStockDrivenBlank, scrapPctOf } from '@/lib/costing/material-usage';
+import {
+  grossForScrap,
+  isStockDrivenBlank,
+  scrapPctOf,
+} from '@/lib/costing/material-usage';
 
-const blank = (form: string, grossWeightKg: number, netWeightKg: number) => ({ form, grossWeightKg, netWeightKg }) as Parameters<typeof isStockDrivenBlank>[0];
+const blank = (form: string, grossWeightKg: number, netWeightKg: number) =>
+  ({ form, grossWeightKg, netWeightKg }) as Parameters<typeof isStockDrivenBlank>[0];
 
 describe('isStockDrivenBlank', () => {
   it('a real bar or billet at least as heavy as the part drives Gross Usage', () => {

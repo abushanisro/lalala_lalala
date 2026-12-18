@@ -11,7 +11,9 @@ export class CallerTtlCache {
     const part = accessToken.split('.')[1];
     if (!part) return null;
     try {
-      const sub = (JSON.parse(Buffer.from(part, 'base64url').toString('utf8')) as { sub?: unknown }).sub;
+      const sub = (
+        JSON.parse(Buffer.from(part, 'base64url').toString('utf8')) as { sub?: unknown }
+      ).sub;
       return typeof sub === 'string' && sub.length > 0 ? sub : null;
     } catch {
       return null;
@@ -26,7 +28,8 @@ export class CallerTtlCache {
     if (hit && this.now() - hit.at < this.ttlMs) return hit.value as Promise<T>;
     const value = load();
     this.entries.set(key, { at: this.now(), value });
-    if (this.entries.size > this.maxEntries) this.entries.delete(this.entries.keys().next().value as string);
+    if (this.entries.size > this.maxEntries)
+      this.entries.delete(this.entries.keys().next().value as string);
     try {
       return await value;
     } catch (error) {
@@ -43,7 +46,10 @@ export class CallerTtlCache {
 export function ClearsCallerCache(field: string): MethodDecorator {
   return (_target, _key, descriptor: PropertyDescriptor) => {
     const original = descriptor.value as (...args: unknown[]) => Promise<unknown>;
-    descriptor.value = async function (this: Record<string, CallerTtlCache>, ...args: unknown[]) {
+    descriptor.value = async function (
+      this: Record<string, CallerTtlCache>,
+      ...args: unknown[]
+    ) {
       try {
         return await original.apply(this, args);
       } finally {

@@ -3,17 +3,30 @@ import { isIP } from 'node:net';
 
 import { MAX_REQUEST_BODY_BYTES } from '@/lib/server/body-limits';
 
-export function clientAddressHeaders(req: Request, secret: string | undefined, nowSeconds: number): Record<string, string> {
+export function clientAddressHeaders(
+  req: Request,
+  secret: string | undefined,
+  nowSeconds: number,
+): Record<string, string> {
   const ip = req.headers.get('cf-connecting-ip')?.trim();
   if (!secret || !ip || isIP(ip) === 0) return {};
-  const signature = createHmac('sha256', secret).update(`${nowSeconds}.${ip}`).digest('hex');
-  return { 'x-emithran-client-ip': ip, 'x-emithran-client-ip-signature': `${nowSeconds}.${signature}` };
+  const signature = createHmac('sha256', secret)
+    .update(`${nowSeconds}.${ip}`)
+    .digest('hex');
+  return {
+    'x-emithran-client-ip': ip,
+    'x-emithran-client-ip-signature': `${nowSeconds}.${signature}`,
+  };
 }
 
-export function forwardSecretProblem(env: Record<string, string | undefined> = process.env): string | null {
+export function forwardSecretProblem(
+  env: Record<string, string | undefined> = process.env,
+): string | null {
   if (env.NODE_ENV !== 'production') return null;
   const secret = env.BFF_FORWARD_SECRET;
-  return secret && secret.length >= 32 ? null : 'BFF_FORWARD_SECRET must be set (at least 32 characters, the same value as the API)';
+  return secret && secret.length >= 32
+    ? null
+    : 'BFF_FORWARD_SECRET must be set (at least 32 characters, the same value as the API)';
 }
 
 const FORWARDED_REQUEST_HEADERS = [
@@ -45,10 +58,21 @@ const DROPPED_RESPONSE_HEADERS = new Set([
 const NULL_BODY_STATUSES = new Set([101, 204, 205, 304]);
 
 const bodyTooLarge = () =>
-  Response.json({ success: false, error: { code: 'PAYLOAD_TOO_LARGE', message: 'Request body too large' } }, { status: 413 });
+  Response.json(
+    {
+      success: false,
+      error: { code: 'PAYLOAD_TOO_LARGE', message: 'Request body too large' },
+    },
+    { status: 413 },
+  );
 
-export function upstreamUrl(path: readonly string[], search: string, apiBase: string): URL | null {
-  const unsafe = (segment: string) => segment === '' || segment === '.' || segment === '..' || /[/\\]/.test(segment);
+export function upstreamUrl(
+  path: readonly string[],
+  search: string,
+  apiBase: string,
+): URL | null {
+  const unsafe = (segment: string) =>
+    segment === '' || segment === '.' || segment === '..' || /[/\\]/.test(segment);
   if (path.length === 0 || path.some(unsafe)) return null;
   const base = apiBase.replace(/\/+$/, '');
   return new URL(`${base}/${path.map(encodeURIComponent).join('/')}${search}`);
@@ -73,22 +97,30 @@ export async function forwardRequest(
 
   const hasBody = req.method !== 'GET' && req.method !== 'HEAD';
   const declared = req.headers.get('content-length');
-  if (hasBody && declared !== null && !(/^\d+$/.test(declared) && Number(declared) <= maxBodyBytes)) return bodyTooLarge();
+  if (
+    hasBody &&
+    declared !== null &&
+    !(/^\d+$/.test(declared) && Number(declared) <= maxBodyBytes)
+  )
+    return bodyTooLarge();
   let received = 0;
   const cap = { exceeded: false };
-  const body = hasBody && req.body
-    ? req.body.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({
-      transform(chunk, controller) {
-        received += chunk.byteLength;
-        if (received > maxBodyBytes) {
-          cap.exceeded = true;
-          controller.error(new Error('Request body too large'));
-          return;
-        }
-        controller.enqueue(chunk);
-      },
-    }))
-    : null;
+  const body =
+    hasBody && req.body
+      ? req.body.pipeThrough(
+          new TransformStream<Uint8Array, Uint8Array>({
+            transform(chunk, controller) {
+              received += chunk.byteLength;
+              if (received > maxBodyBytes) {
+                cap.exceeded = true;
+                controller.error(new Error('Request body too large'));
+                return;
+              }
+              controller.enqueue(chunk);
+            },
+          }),
+        )
+      : null;
   const init: RequestInit & { duplex?: 'half' } = {
     method: req.method,
     headers,

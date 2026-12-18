@@ -5,7 +5,8 @@ export interface Remark {
   lotId: string;
   title: string;
   description?: string;
-  remarkType: 'DELAY' | 'QUALITY' | 'SUGGESTION' | 'SAFETY' | 'PROCESS' | 'MATERIAL' | 'OTHER';
+  remarkType:
+    'DELAY' | 'QUALITY' | 'SUGGESTION' | 'SAFETY' | 'PROCESS' | 'MATERIAL' | 'OTHER';
   priority: 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL';
   status: 'OPEN' | 'IN_PROGRESS' | 'RESOLVED' | 'CLOSED';
   appliesTo: 'LOT' | 'PROCESS' | 'SUBTASK' | 'BOM_PART';
@@ -72,5 +73,5 @@ export const RemarksApi = {
 
   deleteRemark: async (remarkId: string): Promise<void> => {
     return apiClient.delete(`/remarks/${remarkId}`);
-  }
+  },
 };

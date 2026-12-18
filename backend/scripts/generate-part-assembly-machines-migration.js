@@ -1,6 +1,12 @@
 const { readFileSync, writeFileSync } = require('fs');
 const { join } = require('path');
-const { readCsv, sqlStr, sqlNum, sqlJsonb, twinMachinesSql } = require('../migrations/scripts/lib/memory-machine-seed.js');
+const {
+  readCsv,
+  sqlStr,
+  sqlNum,
+  sqlJsonb,
+  twinMachinesSql,
+} = require('../migrations/scripts/lib/memory-machine-seed.js');
 
 const MEMORY = join(__dirname, '../../memory');
 const DIR = 'Part Assembly/Machine';
@@ -9,9 +15,14 @@ const OUT = join(__dirname, '../migrations/1098_part_assembly_machines.sql');
 const GROUP = 'Part Assembly';
 
 const CLASS = {
-  'Bevel Cutting': 'bevel_cutting', 'Finish Grinding': 'finish_grinding', Grinding: 'grinding', 'Laser Seam Welding': 'laser_seam_welding',
-  'Manual MIG Welding': 'part_assembly_manual_mig_welding', 'Manual Spot Welding': 'part_assembly_manual_spot_welding',
-  'Robotic MIG Welding': 'part_assembly_robotic_mig_welding', 'Robotic Spot Welding': 'part_assembly_robotic_spot_welding',
+  'Bevel Cutting': 'bevel_cutting',
+  'Finish Grinding': 'finish_grinding',
+  Grinding: 'grinding',
+  'Laser Seam Welding': 'laser_seam_welding',
+  'Manual MIG Welding': 'part_assembly_manual_mig_welding',
+  'Manual Spot Welding': 'part_assembly_manual_spot_welding',
+  'Robotic MIG Welding': 'part_assembly_robotic_mig_welding',
+  'Robotic Spot Welding': 'part_assembly_robotic_spot_welding',
   'Wire Brushing': 'wire_brushing',
 };
 const INDIA_GRADE_RATE = { '2 - Metal': 1.65, '5 - Metal': 2.75, '6 - Metal': 3.52 };
@@ -24,40 +35,68 @@ const num = (v) => {
 const cents = (v) => Math.round(num(v) * 100) / 100;
 
 const grades = Object.fromEntries(
-  readCsv(join(MEMORY, 'Part Assembly/wage_grade_associations_welding_group.csv')).rows.map((r) => [r['Process Name'], r['Wage Grade Name']]),
+  readCsv(
+    join(MEMORY, 'Part Assembly/wage_grade_associations_welding_group.csv'),
+  ).rows.map((r) => [r['Process Name'], r['Wage Grade Name']]),
 );
-const exportRows = readCsv(join(MEMORY, EXPORT)).rows
-  .filter((r) => r['Commodity'] === GROUP)
+const exportRows = readCsv(join(MEMORY, EXPORT))
+  .rows.filter((r) => r['Commodity'] === GROUP)
   .map((r) => ({ ...r, name: EXPORT_NAME_TO_USA[r['name']] ?? r['name'] }));
 
 const WELDERS = [
   {
-    process: 'Manual MIG Welding', file: 'manual_mig_weld_machines.csv',
+    process: 'Manual MIG Welding',
+    file: 'manual_mig_weld_machines.csv',
     usa: {
-      wire_feed_rate_mm_s: 'wire_feed_rate_mm_s', arc_time_std: 'arc_time_std', gun_clean_time_per_arc_s: 'gun_clean', gun_placement_time_s: 'gun_pl',
-      tack_length_mm: 'tack_length_mm', wire_cost_usd_per_kg: 'wire_cost_usd_kg',
+      wire_feed_rate_mm_s: 'wire_feed_rate_mm_s',
+      arc_time_std: 'arc_time_std',
+      gun_clean_time_per_arc_s: 'gun_clean',
+      gun_placement_time_s: 'gun_pl',
+      tack_length_mm: 'tack_length_mm',
+      wire_cost_usd_per_kg: 'wire_cost_usd_kg',
     },
-    exported: { wire_diameter_mm: 'wireDiameter', weld_density_kg_per_m3: 'weldDensity', tack_pitch_mm: 'tackPitch' },
+    exported: {
+      wire_diameter_mm: 'wireDiameter',
+      weld_density_kg_per_m3: 'weldDensity',
+      tack_pitch_mm: 'tackPitch',
+    },
   },
   {
-    process: 'Robotic MIG Welding', file: 'robotic_mig_weld_machines.csv',
+    process: 'Robotic MIG Welding',
+    file: 'robotic_mig_weld_machines.csv',
     usa: {
-      arc_time_std: 'arc_time_std', gun_clean_time_per_arc_s: 'gun_clean_time_per_arc_s', gun_placement_time_s: 'gun_placement_time_s',
-      programming_time_per_weld_s: 'programming_time_per_weld_s', weld_heads: 'number_of_weld_heads', tack_length_mm: 'tack_length_mm',
-      tack_pitch_mm: 'tack_pitch_mm', weld_density_kg_per_m3: 'weld_density_kg_m3', wire_diameter_mm: 'wire_diameter_mm', wire_cost_usd_per_kg: 'wire_cost_usd_kg',
+      arc_time_std: 'arc_time_std',
+      gun_clean_time_per_arc_s: 'gun_clean_time_per_arc_s',
+      gun_placement_time_s: 'gun_placement_time_s',
+      programming_time_per_weld_s: 'programming_time_per_weld_s',
+      weld_heads: 'number_of_weld_heads',
+      tack_length_mm: 'tack_length_mm',
+      tack_pitch_mm: 'tack_pitch_mm',
+      weld_density_kg_per_m3: 'weld_density_kg_m3',
+      wire_diameter_mm: 'wire_diameter_mm',
+      wire_cost_usd_per_kg: 'wire_cost_usd_kg',
     },
     exported: { wire_feed_rate_mm_s: 'wireFeedRate' },
   },
   {
-    process: 'Manual Spot Welding', file: 'manual_spot_weld_machines.csv',
-    usa: { gun_clean_time_per_arc_s: 'gun_clean_time_per_arc_s', gun_placement_time_s: 'gun_placement_time_s', spot_weld_time_s: 'spot_weld_time_s' },
+    process: 'Manual Spot Welding',
+    file: 'manual_spot_weld_machines.csv',
+    usa: {
+      gun_clean_time_per_arc_s: 'gun_clean_time_per_arc_s',
+      gun_placement_time_s: 'gun_placement_time_s',
+      spot_weld_time_s: 'spot_weld_time_s',
+    },
     exported: {},
   },
   {
-    process: 'Robotic Spot Welding', file: 'robotic_spot_weld_machines.csv',
+    process: 'Robotic Spot Welding',
+    file: 'robotic_spot_weld_machines.csv',
     usa: {
-      gun_clean_time_per_arc_s: 'gun_clean_time_per_arc_s', gun_placement_time_s: 'gun_placement_time_s', programming_time_per_weld_s: 'programming_time_per_weld_s',
-      spot_weld_time_s: 'spot_weld_time_s', weld_heads: 'number_of_weld_heads',
+      gun_clean_time_per_arc_s: 'gun_clean_time_per_arc_s',
+      gun_placement_time_s: 'gun_placement_time_s',
+      programming_time_per_weld_s: 'programming_time_per_weld_s',
+      spot_weld_time_s: 'spot_weld_time_s',
+      weld_heads: 'number_of_weld_heads',
     },
     exported: {},
     crew: true,
@@ -76,7 +115,9 @@ for (const w of WELDERS) {
     }
     const keys = Object.keys(w.exported);
     if (keys.length) {
-      const x = exportRows.find((e) => e['Machine Type'] === w.process && e['name'] === name);
+      const x = exportRows.find(
+        (e) => e['Machine Type'] === w.process && e['name'] === name,
+      );
       if (!x) throw new Error(`${w.process} ${name}: not in ${EXPORT}`);
       for (const [key, field] of Object.entries(w.exported)) {
         const v = num(x[field]);
@@ -86,38 +127,68 @@ for (const w of WELDERS) {
       specs.source_export = `${keys.join(', ')}: memory/${EXPORT}, the machine's row`;
     }
     const operators = w.crew ? num(r['number_of_operators']) : null;
-    if (w.crew && !(operators > 0)) throw new Error(`${w.process} ${name}: no crew in ${w.file}`);
+    if (w.crew && !(operators > 0))
+      throw new Error(`${w.process} ${name}: no crew in ${w.file}`);
     specRows.push({ cls: CLASS[w.process], name, specs, operators });
   }
 }
 
 const laser = Object.fromEntries(
-  readFileSync(join(MEMORY, DIR, 'laser_seam_weld_machine.csv'), 'utf8').split(/\r?\n/).slice(1).filter(Boolean)
-    .map((l) => l.split(',')).map(([p, v]) => [p, v]),
+  readFileSync(join(MEMORY, DIR, 'laser_seam_weld_machine.csv'), 'utf8')
+    .split(/\r?\n/)
+    .slice(1)
+    .filter(Boolean)
+    .map((l) => l.split(','))
+    .map(([p, v]) => [p, v]),
 );
 const indexS = num(laser['Index Time']);
 if (indexS == null) throw new Error('laser_seam_weld_machine.csv: no Index Time');
 specRows.push({
-  cls: CLASS['Laser Seam Welding'], name: laser['Name'],
-  specs: { index_time_s: indexS, index_time_unit: 'memory gives no unit; read as seconds, as its Load Time (30 s) and Unload Time (15 s)' }, operators: null,
+  cls: CLASS['Laser Seam Welding'],
+  name: laser['Name'],
+  specs: {
+    index_time_s: indexS,
+    index_time_unit:
+      'memory gives no unit; read as seconds, as its Load Time (30 s) and Unload Time (15 s)',
+  },
+  operators: null,
 });
 const brush = readCsv(join(MEMORY, DIR, 'wire_brushing_machine.csv')).rows[0];
-specRows.push({ cls: CLASS['Wire Brushing'], name: brush['name'], specs: { wire_brushing_speed_mm_per_s: num(brush['wire_brushing_speed_mm_s']) }, operators: null });
+specRows.push({
+  cls: CLASS['Wire Brushing'],
+  name: brush['name'],
+  specs: { wire_brushing_speed_mm_per_s: num(brush['wire_brushing_speed_mm_s']) },
+  operators: null,
+});
 
 const byProcess = {};
-const twins = exportRows.map((r) => {
-  const process = r['Machine Type'];
-  const machineClass = CLASS[process];
-  if (!machineClass) throw new Error(`no machine class for ${process}`);
-  const labour = INDIA_GRADE_RATE[grades[process]];
-  if (labour == null) throw new Error(`no India rate for wage grade ${grades[process]} (${process})`);
-  byProcess[process] = (byProcess[process] ?? 0) + 1;
-  return {
-    location: 'India', countryCode: 'IN', machineClass, machineName: r['name'], labour,
-    direct: cents(r['customWorkCenterDirectOverheadRate']), indirect: cents(r['customWorkCenterIndirectOverheadRate']), sourceKey: `${process}:${r['name']}:India`,
-  };
-}).sort((a, b) => (a.machineClass + a.machineName).localeCompare(b.machineClass + b.machineName));
-if (twins.length !== 25) throw new Error(`expected the 25 Part Assembly machines in ${EXPORT}, found ${twins.length}`);
+const twins = exportRows
+  .map((r) => {
+    const process = r['Machine Type'];
+    const machineClass = CLASS[process];
+    if (!machineClass) throw new Error(`no machine class for ${process}`);
+    const labour = INDIA_GRADE_RATE[grades[process]];
+    if (labour == null)
+      throw new Error(`no India rate for wage grade ${grades[process]} (${process})`);
+    byProcess[process] = (byProcess[process] ?? 0) + 1;
+    return {
+      location: 'India',
+      countryCode: 'IN',
+      machineClass,
+      machineName: r['name'],
+      labour,
+      direct: cents(r['customWorkCenterDirectOverheadRate']),
+      indirect: cents(r['customWorkCenterIndirectOverheadRate']),
+      sourceKey: `${process}:${r['name']}:India`,
+    };
+  })
+  .sort((a, b) =>
+    (a.machineClass + a.machineName).localeCompare(b.machineClass + b.machineName),
+  );
+if (twins.length !== 25)
+  throw new Error(
+    `expected the 25 Part Assembly machines in ${EXPORT}, found ${twins.length}`,
+  );
 
 const sql = `-- ============================================================================
 -- Migration 1098: the Part Assembly machines -- the specs their calculators read, the robotic spot welders' crew, and India
@@ -139,7 +210,10 @@ const sql = `-- ================================================================
 -- cents) on its USA twin (same class, exact name; "PerformArc 52 (Pansonic)" in the export is HR Rates' "PerformArc 52 (Panasonic)").
 -- Labour: the India rate of the process's wage grade (memory/Part Assembly/wage_grade_associations_welding_group.csv), the rate the India
 -- rows of that grade carry (2 - Metal 1.65, 5 - Metal 2.75, 6 - Metal 3.52 USD/hr), as migration 1075 did for Assembly.
-${Object.entries(byProcess).sort().map(([p, k]) => `--   ${p.padEnd(24)}${k} machine(s)`).join('\n')}
+${Object.entries(byProcess)
+  .sort()
+  .map(([p, k]) => `--   ${p.padEnd(24)}${k} machine(s)`)
+  .join('\n')}
 --
 -- Idempotent. Verify:
 --   SELECT location, machine_class, count(*), count(*) FILTER (WHERE specs ? 'gun_placement_time_s') FROM mhr_records
@@ -175,4 +249,6 @@ END $part_assembly_check$;
 NOTIFY pgrst, 'reload schema';
 `;
 writeFileSync(OUT, sql);
-console.log(`wrote ${OUT} (${specRows.length} USA spec rows, ${twins.length} India twins)`);
+console.log(
+  `wrote ${OUT} (${specRows.length} USA spec rows, ${twins.length} India twins)`,
+);

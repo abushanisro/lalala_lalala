@@ -29,36 +29,85 @@ export class AnalysisStatusService {
   ) {}
 
   async programs(itemId: string, token: string): Promise<StoredProgramRef[]> {
-    const { data, error } = await this.database.getUserClient(token).from('bom_item_nc_programs')
-      .select('id, file_name, fingerprint:result->generated->>fingerprint').eq('bom_item_id', itemId);
-    if (error) throw new InternalServerErrorException(`The part's CAM programs could not be read: ${error.message}`);
-    return ((data ?? []) as { id: string; file_name: string; fingerprint: string | null }[])
-      .map((row) => ({ id: row.id, generated: isGeneratedProgram(row.file_name), fingerprint: row.fingerprint ?? null }));
+    const { data, error } = await this.database
+      .getUserClient(token)
+      .from('bom_item_nc_programs')
+      .select('id, file_name, fingerprint:result->generated->>fingerprint')
+      .eq('bom_item_id', itemId);
+    if (error)
+      throw new InternalServerErrorException(
+        `The part's CAM programs could not be read: ${error.message}`,
+      );
+    return (
+      (data ?? []) as { id: string; file_name: string; fingerprint: string | null }[]
+    ).map((row) => ({
+      id: row.id,
+      generated: isGeneratedProgram(row.file_name),
+      fingerprint: row.fingerprint ?? null,
+    }));
   }
 
   async costedFrom(item: BOMItemResponseDto, token: string): Promise<string> {
-    return costedFromFingerprint(item, (await this.programs(item.id, token)).map((p) => p.id), costingBuildId());
+    return costedFromFingerprint(
+      item,
+      (await this.programs(item.id, token)).map((p) => p.id),
+      costingBuildId(),
+    );
   }
 
   async forItem(item: BOMItemResponseDto, token: string): Promise<AnalysisStatus> {
-    const sourcePath = castingSourcePath({ file_3d_path: item.file3dPath, file_step_path: item.fileStepPath });
-    const statuses = sourcePath ? await this.sandCasting.currentStatuses(item.id, sourcePath, token) : [];
-    const group = (item.scenarioOverrides as Record<string, unknown> | null | undefined)?.['processGroup'];
-    const chosenFamilyHint = this.autoFill.familyHintForProcessGroup(typeof group === 'string' ? group : undefined) ?? null;
+    const sourcePath = castingSourcePath({
+      file_3d_path: item.file3dPath,
+      file_step_path: item.fileStepPath,
+    });
+    const statuses = sourcePath
+      ? await this.sandCasting.currentStatuses(item.id, sourcePath, token)
+      : [];
+    const group = (
+      item.scenarioOverrides as Record<string, unknown> | null | undefined
+    )?.['processGroup'];
+    const chosenFamilyHint =
+      this.autoFill.familyHintForProcessGroup(
+        typeof group === 'string' ? group : undefined,
+      ) ?? null;
     const programs = await this.programs(item.id, token);
-    let cost = appliedCostStatusOf(item.scenarioOverrides, costedFromFingerprint(item, programs.map((p) => p.id), costingBuildId()));
-    if (cost === 'stale' && await this.hasHandBuiltRoute(item.id, token)) cost = 'not_required';
+    let cost = appliedCostStatusOf(
+      item.scenarioOverrides,
+      costedFromFingerprint(
+        item,
+        programs.map((p) => p.id),
+        costingBuildId(),
+      ),
+    );
+    if (cost === 'stale' && (await this.hasHandBuiltRoute(item.id, token)))
+      cost = 'not_required';
     return deriveAnalysisStatus(
-      { ...item, chosenFamilyHint, chosenProcessGroup: typeof group === 'string' ? group : null },
-      castingStatusOf(statuses), currentFeatureGraphVersion(), castingWorkerAvailable(),
-      programs.filter((p) => p.generated).map((p) => p.fingerprint), cost,
+      {
+        ...item,
+        chosenFamilyHint,
+        chosenProcessGroup: typeof group === 'string' ? group : null,
+      },
+      castingStatusOf(statuses),
+      currentFeatureGraphVersion(),
+      castingWorkerAvailable(),
+      programs.filter((p) => p.generated).map((p) => p.fingerprint),
+      cost,
     );
   }
 
   private async hasHandBuiltRoute(itemId: string, token: string): Promise<boolean> {
-    const { data, error } = await this.database.getUserClient(token).from('process_cost_records').select('id')
-      .eq('bom_item_id', itemId).eq('is_active', true).like('notes', `${CUSTOM_ROUTE_NOTE}%`).limit(1);
-    if (error) throw new InternalServerErrorException(`The part's applied route could not be read: ${error.message}`);
+    const { data, error } = await this.database
+      .getUserClient(token)
+      .from('process_cost_records')
+      .select('id')
+      .eq('bom_item_id', itemId)
+      .eq('is_active', true)
+      .like('notes', `${CUSTOM_ROUTE_NOTE}%`)
+      .limit(1);
+    if (error)
+      throw new InternalServerErrorException(
+        `The part's applied route could not be read: ${error.message}`,
+      );
     return (data ?? []).length > 0;
   }
 }

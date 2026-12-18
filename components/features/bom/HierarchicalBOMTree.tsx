@@ -27,12 +27,12 @@ interface HierarchicalBOMTreeProps {
   onEditItem: (item: BOMTreeItem) => void;
 }
 
-export function HierarchicalBOMTree({ 
-  items, 
-  selectedItems, 
-  onItemSelect, 
-  onItemHover, 
-  onEditItem 
+export function HierarchicalBOMTree({
+  items,
+  selectedItems,
+  onItemSelect,
+  onItemHover,
+  onEditItem,
 }: HierarchicalBOMTreeProps) {
   const [expandedNodes, setExpandedNodes] = useState<Set<string>>(new Set());
 
@@ -40,13 +40,18 @@ export function HierarchicalBOMTree({
     const itemMap = new Map<string, BOMTreeItem>();
     const rootItems: BOMTreeItem[] = [];
 
-    flatItems.forEach(item => {
-      itemMap.set(item.id, { ...item, children: [], level: 0, expanded: expandedNodes.has(item.id) });
+    flatItems.forEach((item) => {
+      itemMap.set(item.id, {
+        ...item,
+        children: [],
+        level: 0,
+        expanded: expandedNodes.has(item.id),
+      });
     });
 
-    flatItems.forEach(item => {
+    flatItems.forEach((item) => {
       const treeItem = itemMap.get(item.id)!;
-      
+
       if (item.parentItemId && itemMap.has(item.parentItemId)) {
         const parent = itemMap.get(item.parentItemId)!;
         parent.children!.push(treeItem);
@@ -60,7 +65,7 @@ export function HierarchicalBOMTree({
   };
 
   const toggleExpanded = (nodeId: string) => {
-    setExpandedNodes(prev => {
+    setExpandedNodes((prev) => {
       const newSet = new Set(prev);
       if (newSet.has(nodeId)) {
         newSet.delete(nodeId);
@@ -103,17 +108,17 @@ export function HierarchicalBOMTree({
 
   const renderTreeNode = (item: BOMTreeItem): React.ReactNode => {
     const hasChildren = item.children && item.children.length > 0;
-    const isSelected = selectedItems.some(selected => selected.id === item.id);
+    const isSelected = selectedItems.some((selected) => selected.id === item.id);
     const isExpanded = expandedNodes.has(item.id);
     const level = item.level || 0;
     const indentStyle = { paddingLeft: `${level * 20 + 8}px` };
 
     return (
       <div key={item.id}>
-        <div 
+        <div
           className={`group border rounded-lg cursor-pointer transition-all ${
-            isSelected 
-              ? 'bg-primary/10 border-primary/30 shadow-xs ring-1 ring-primary/20' 
+            isSelected
+              ? 'bg-primary/10 border-primary/30 shadow-xs ring-1 ring-primary/20'
               : 'hover:bg-card/80 hover:border-border/60 border-border/20'
           }`}
           onClick={() => onItemSelect(item)}
@@ -126,7 +131,7 @@ export function HierarchicalBOMTree({
                 <div className="w-4 h-px bg-border"></div>
               </div>
             )}
-            
+
             {hasChildren ? (
               <Button
                 size="sm"
@@ -147,7 +152,6 @@ export function HierarchicalBOMTree({
               <div className="w-6" />
             )}
 
-
             <div className="flex-1 min-w-0 flex items-center gap-2">
               <div className="flex-1 min-w-0">
                 <div className="font-medium text-sm">
@@ -155,9 +159,7 @@ export function HierarchicalBOMTree({
                   {item.quantity && ` (Qty: ${item.quantity})`}
                 </div>
                 {item.partNumber && (
-                  <div className="text-xs text-muted-foreground">
-                    #{item.partNumber}
-                  </div>
+                  <div className="text-xs text-muted-foreground">#{item.partNumber}</div>
                 )}
                 {item.material && (
                   <div className="text-xs text-muted-foreground">
@@ -165,18 +167,18 @@ export function HierarchicalBOMTree({
                   </div>
                 )}
               </div>
-              
+
               <div className="flex items-center gap-2">
-                <Badge 
-                  variant="outline" 
+                <Badge
+                  variant="outline"
                   className={`text-[10px] px-1.5 py-0 h-5 ${getTypeColor(item.itemType)}`}
                 >
                   {getTypeLabel(item.itemType)}
                 </Badge>
-                
+
                 <div className="flex items-center gap-1">
-                  <Button 
-                    size="sm" 
+                  <Button
+                    size="sm"
                     variant="ghost"
                     className="h-6 w-6 p-0 opacity-0 group-hover:opacity-100 transition-opacity"
                     onClick={(e) => {
@@ -187,9 +189,9 @@ export function HierarchicalBOMTree({
                   >
                     <Edit2 className="h-3 w-3" />
                   </Button>
-                  
-                  <Button 
-                    size="sm" 
+
+                  <Button
+                    size="sm"
                     variant="ghost"
                     className="h-6 w-6 p-0 opacity-0 group-hover:opacity-100 transition-opacity text-primary hover:text-primary hover:bg-primary/10"
                     onClick={(e) => {
@@ -204,10 +206,10 @@ export function HierarchicalBOMTree({
             </div>
           </div>
         </div>
-        
+
         {hasChildren && isExpanded && (
           <div className="mt-1 space-y-1">
-            {item.children!.map(child => renderTreeNode(child))}
+            {item.children!.map((child) => renderTreeNode(child))}
           </div>
         )}
       </div>
@@ -219,7 +221,7 @@ export function HierarchicalBOMTree({
   return (
     <div className="space-y-1">
       {hierarchicalItems.length > 0 ? (
-        hierarchicalItems.map(item => renderTreeNode(item))
+        hierarchicalItems.map((item) => renderTreeNode(item))
       ) : (
         <div className="text-center text-muted-foreground py-8">
           <Box className="h-12 w-12 mx-auto opacity-50 mb-2" />

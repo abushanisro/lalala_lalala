@@ -13,10 +13,19 @@ export interface PassPlan {
   sparkOutPasses: number;
 }
 
-export function passPlan(stockMm: number, roughCutMm: number, finishCutMm: number, sparkOutPasses: number): PassPlan {
+export function passPlan(
+  stockMm: number,
+  roughCutMm: number,
+  finishCutMm: number,
+  sparkOutPasses: number,
+): PassPlan {
   const finishStockMm = Math.min(finishCutMm, stockMm);
-  const roughPasses = Math.max(0, Math.ceil((stockMm - finishStockMm) / roughCutMm - 1e-9));
-  const finishPasses = finishStockMm > 0 ? Math.max(1, Math.ceil(finishStockMm / finishCutMm - 1e-9)) : 0;
+  const roughPasses = Math.max(
+    0,
+    Math.ceil((stockMm - finishStockMm) / roughCutMm - 1e-9),
+  );
+  const finishPasses =
+    finishStockMm > 0 ? Math.max(1, Math.ceil(finishStockMm / finishCutMm - 1e-9)) : 0;
   return { finishStockMm, roughPasses, finishPasses, sparkOutPasses };
 }
 
@@ -42,10 +51,15 @@ export interface SurfaceGrindTime {
 }
 
 export function surfaceGrindTime(g: SurfaceGrindInput): SurfaceGrindTime {
-  const plan = passPlan(g.stockMm, g.roughDownfeedMm, g.finishDownfeedMm, g.sparkOutPasses);
+  const plan = passPlan(
+    g.stockMm,
+    g.roughDownfeedMm,
+    g.finishDownfeedMm,
+    g.sparkOutPasses,
+  );
   const levels = plan.roughPasses + plan.finishPasses + plan.sparkOutPasses;
   const strokes = Math.ceil((g.widthMm + (g.wheelWidthMm ?? 0)) / g.crossfeedMm - 1e-9);
-  const strokeS = (g.lengthMm + 2 * g.overtravelMm) / (g.tableSpeedMMin * 1000 / 60);
+  const strokeS = (g.lengthMm + 2 * g.overtravelMm) / ((g.tableSpeedMMin * 1000) / 60);
   return { plan, levels, strokes, strokeS, eachS: levels * strokes * strokeS };
 }
 
@@ -74,5 +88,13 @@ export function traverseGrindTime(g: TraverseGrindInput): TraverseGrindTime {
   const rpm = (g.workSpeedMMin * 1000) / (Math.PI * g.diameterMm);
   const roughPassS = (g.lengthMm / (rpm * g.roughAxialFeedMmRev)) * 60;
   const finishPassS = (g.lengthMm / (rpm * g.finishAxialFeedMmRev)) * 60;
-  return { plan, rpm, roughPassS, finishPassS, eachS: plan.roughPasses * roughPassS + (plan.finishPasses + plan.sparkOutPasses) * finishPassS };
+  return {
+    plan,
+    rpm,
+    roughPassS,
+    finishPassS,
+    eachS:
+      plan.roughPasses * roughPassS +
+      (plan.finishPasses + plan.sparkOutPasses) * finishPassS,
+  };
 }

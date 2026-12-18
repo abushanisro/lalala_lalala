@@ -32,7 +32,10 @@ function rankEligible<T extends RankableRoute>(routes: readonly T[]): T[] {
   });
 }
 
-export function selectTopRoutes<T extends RankableRoute>(routes: readonly T[], n: number): T[] {
+export function selectTopRoutes<T extends RankableRoute>(
+  routes: readonly T[],
+  n: number,
+): T[] {
   return rankEligible(routes).slice(0, n);
 }
 
@@ -98,7 +101,8 @@ export function groupRouteNodes(
     },
     forming: formingMetaOverride ?? {
       title: 'Single-operation forming',
-      description: 'Produces the finished part in one press or roll — bending happens in-process, so there is no separate Press Brake step.',
+      description:
+        'Produces the finished part in one press or roll — bending happens in-process, so there is no separate Press Brake step.',
     },
   };
 
@@ -115,6 +119,8 @@ export function groupRouteNodes(
 }
 
 export function maxRouteCost(nodes: RouteNode[]): number | null {
-  const costs = nodes.map((n) => n.cost).filter((c): c is number => c !== null && Number.isFinite(c));
+  const costs = nodes
+    .map((n) => n.cost)
+    .filter((c): c is number => c !== null && Number.isFinite(c));
   return costs.length > 0 ? Math.max(...costs) : null;
 }

@@ -68,21 +68,43 @@ export function splitStatements(sql: string): string[] {
 }
 
 const IDENT = String.raw`((?:"[^"]+"|[A-Za-z_][\w$]*)(?:\s*\.\s*(?:"[^"]+"|[A-Za-z_][\w$]*))?)`;
-const normalise = (name: string) => name.replace(/"/g, '').replace(/\s+/g, '').toLowerCase();
+const normalise = (name: string) =>
+  name.replace(/"/g, '').replace(/\s+/g, '').toLowerCase();
 
 export function classifyStatement(statement: string): Statement {
-  const text = statement.replace(/^\s*with\s+[\s\S]*?\)\s*(?=(insert|update|delete)\b)/i, '');
+  const text = statement.replace(
+    /^\s*with\s+[\s\S]*?\)\s*(?=(insert|update|delete)\b)/i,
+    '',
+  );
   let m: RegExpExecArray | null;
   if ((m = new RegExp(String.raw`^insert\s+into\s+${IDENT}`, 'i').exec(text))) {
     const values = /\bvalues\b([\s\S]*)$/i.exec(text);
-    return { kind: 'data', verb: 'INSERT', table: normalise(m[1]!), rows: values ? countTuples(values[1]!) : 0 };
+    return {
+      kind: 'data',
+      verb: 'INSERT',
+      table: normalise(m[1]!),
+      rows: values ? countTuples(values[1]!) : 0,
+    };
   }
-  if ((m = new RegExp(String.raw`^copy\s+${IDENT}`, 'i').exec(text))) return { kind: 'data', verb: 'COPY', table: normalise(m[1]!) };
-  if ((m = new RegExp(String.raw`^update\s+(?:only\s+)?${IDENT}`, 'i').exec(text))) return { kind: 'data', verb: 'UPDATE', table: normalise(m[1]!) };
-  if ((m = new RegExp(String.raw`^delete\s+from\s+(?:only\s+)?${IDENT}`, 'i').exec(text))) return { kind: 'data', verb: 'DELETE', table: normalise(m[1]!) };
-  if ((m = new RegExp(String.raw`^truncate\s+(?:table\s+)?(?:only\s+)?${IDENT}`, 'i').exec(text))) return { kind: 'data', verb: 'TRUNCATE', table: normalise(m[1]!) };
+  if ((m = new RegExp(String.raw`^copy\s+${IDENT}`, 'i').exec(text)))
+    return { kind: 'data', verb: 'COPY', table: normalise(m[1]!) };
+  if ((m = new RegExp(String.raw`^update\s+(?:only\s+)?${IDENT}`, 'i').exec(text)))
+    return { kind: 'data', verb: 'UPDATE', table: normalise(m[1]!) };
+  if ((m = new RegExp(String.raw`^delete\s+from\s+(?:only\s+)?${IDENT}`, 'i').exec(text)))
+    return { kind: 'data', verb: 'DELETE', table: normalise(m[1]!) };
+  if (
+    (m = new RegExp(String.raw`^truncate\s+(?:table\s+)?(?:only\s+)?${IDENT}`, 'i').exec(
+      text,
+    ))
+  )
+    return { kind: 'data', verb: 'TRUNCATE', table: normalise(m[1]!) };
   if (/^(do|select|perform|call)\b/i.test(text)) return { kind: 'procedural' };
-  if (/^(create|alter|drop|grant|revoke|comment|reindex|cluster|refresh|security\s+label)\b/i.test(text)) return { kind: 'schema' };
+  if (
+    /^(create|alter|drop|grant|revoke|comment|reindex|cluster|refresh|security\s+label)\b/i.test(
+      text,
+    )
+  )
+    return { kind: 'schema' };
   return { kind: 'other' };
 }
 

@@ -78,7 +78,10 @@ export interface ChildPartCostRecord extends ChildPartCostResult {
 export function useCalculateChildPartCost() {
   return useMutation<ChildPartCostResult, Error, ChildPartCostInput>({
     mutationFn: async (input: ChildPartCostInput) => {
-      const result = await apiClient.post<ChildPartCostResult>('/child-part-costs/calculations', input);
+      const result = await apiClient.post<ChildPartCostResult>(
+        '/child-part-costs/calculations',
+        input,
+      );
       return result;
     },
   });
@@ -102,9 +105,16 @@ export function useCreateChildPartCost() {
 export function useUpdateChildPartCost() {
   const queryClient = useQueryClient();
 
-  return useMutation<ChildPartCostRecord, Error, { id: string; data: Partial<CreateChildPartCostDto> }>({
+  return useMutation<
+    ChildPartCostRecord,
+    Error,
+    { id: string; data: Partial<CreateChildPartCostDto> }
+  >({
     mutationFn: async ({ id, data }) => {
-      const result = await apiClient.put<ChildPartCostRecord>(`/child-part-costs/${id}`, data);
+      const result = await apiClient.put<ChildPartCostRecord>(
+        `/child-part-costs/${id}`,
+        data,
+      );
       return result;
     },
     onSuccess: () => {
@@ -119,7 +129,9 @@ export function useDeleteChildPartCost() {
 
   return useMutation<{ message: string }, Error, string>({
     mutationFn: async (id: string) => {
-      const result = await apiClient.delete<{ message: string }>(`/child-part-costs/${id}`);
+      const result = await apiClient.delete<{ message: string }>(
+        `/child-part-costs/${id}`,
+      );
       return result;
     },
     onSuccess: () => {
@@ -140,10 +152,15 @@ export function useChildPartCosts(params?: {
   return useQuery({
     queryKey: ['child-part-costs', params],
     queryFn: async () => {
-      const result = await apiClient.get<{ childPartCosts: ChildPartCostRecord[]; count: number; page: number; limit: number } | null>(
-        '/child-part-costs',
-        { ...(params !== undefined ? { params } : {}), silent: true }
-      );
+      const result = await apiClient.get<{
+        childPartCosts: ChildPartCostRecord[];
+        count: number;
+        page: number;
+        limit: number;
+      } | null>('/child-part-costs', {
+        ...(params !== undefined ? { params } : {}),
+        silent: true,
+      });
 
       if (!result) {
         return { childPartCosts: [], count: 0, page: 1, limit: 10 };

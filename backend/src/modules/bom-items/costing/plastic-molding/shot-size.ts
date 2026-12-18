@@ -17,5 +17,10 @@ export function shotGppsGramsPerCavity(input: {
 }): number | null {
   const { reference: ref, meltDensityKgM3: melt } = input;
   if (!ref || melt == null || !(melt > 0)) return null;
-  return input.shotWeightKg * 1000 * (ref.cycleModel.gppsMeltDensityKgM3 / melt) * ref.shotSizeSafetyFactor;
+  return (
+    input.shotWeightKg *
+    1000 *
+    (ref.cycleModel.gppsMeltDensityKgM3 / melt) *
+    ref.shotSizeSafetyFactor
+  );
 }

@@ -40,12 +40,20 @@ export interface ResourceLimits {
 
 type Env = Record<string, string | undefined>;
 
-function whole(env: Env, name: string, fallback: number, min: number, max: number): number {
+function whole(
+  env: Env,
+  name: string,
+  fallback: number,
+  min: number,
+  max: number,
+): number {
   const raw = env[name];
   if (raw === undefined || raw.trim() === '') return fallback;
   const value = Number(raw);
   if (!Number.isInteger(value) || value < min || value > max) {
-    throw new Error(`CONFIGURATION ERROR: ${name}=${raw} must be a whole number from ${min} to ${max} (default ${fallback}).`);
+    throw new Error(
+      `CONFIGURATION ERROR: ${name}=${raw} must be a whole number from ${min} to ${max} (default ${fallback}).`,
+    );
   }
   return value;
 }
@@ -58,7 +66,9 @@ export function readResourceLimits(env: Env): ResourceLimits {
     maxHeadersCount: whole(env, 'HTTP_MAX_HEADERS_COUNT', 100, 20, 2_000),
   };
   if (http.headersTimeoutMs > http.requestTimeoutMs) {
-    throw new Error('CONFIGURATION ERROR: HTTP_HEADERS_TIMEOUT_MS must not exceed HTTP_REQUEST_TIMEOUT_MS.');
+    throw new Error(
+      'CONFIGURATION ERROR: HTTP_HEADERS_TIMEOUT_MS must not exceed HTTP_REQUEST_TIMEOUT_MS.',
+    );
   }
   const xlsx: XlsxLimits = {
     maxEntries: whole(env, 'XLSX_MAX_ENTRIES', 5_000, 10, 100_000),
@@ -74,7 +84,14 @@ export function readResourceLimits(env: Env): ResourceLimits {
       maxPerTenant: whole(env, 'ANALYSIS_JOBS_MAX_PER_TENANT', 8, 1, 512),
       retryAfterSeconds: whole(env, 'ANALYSIS_JOBS_RETRY_AFTER_SECONDS', 10, 1, 3_600),
     },
-    multipartTotalBytes: whole(env, 'MULTIPART_MAX_TOTAL_MB', Math.max(1, Math.round(Number(env.MAX_UPLOAD_MB ?? 50) || 50)) * 4, 1, 4_096) * MB,
+    multipartTotalBytes:
+      whole(
+        env,
+        'MULTIPART_MAX_TOTAL_MB',
+        Math.max(1, Math.round(Number(env.MAX_UPLOAD_MB ?? 50) || 50)) * 4,
+        1,
+        4_096,
+      ) * MB,
     archiveMaxExpandedBytes: whole(env, 'ARCHIVE_MAX_EXPANDED_MB', 256, 1, 4_096) * MB,
     xlsx,
     heavyWork: {

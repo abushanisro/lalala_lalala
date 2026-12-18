@@ -23,7 +23,10 @@ export function beginProtectedJob(job: ProtectedJob): () => void {
   };
 }
 
-export async function runProtectedJob<T>(job: ProtectedJob, fn: () => Promise<T>): Promise<T> {
+export async function runProtectedJob<T>(
+  job: ProtectedJob,
+  fn: () => Promise<T>,
+): Promise<T> {
   const end = beginProtectedJob(job);
   try {
     return await fn();

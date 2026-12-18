@@ -6,7 +6,11 @@ import { ExchangeRateService } from '../../../common/exchange-rate/exchange-rate
 
 const REFERENCE_CSV = join(__dirname, '../../../../../memory/exchange_rate_table.csv');
 
-interface ReferenceRow { to_currency: string; rate: number; currency_name: string }
+interface ReferenceRow {
+  to_currency: string;
+  rate: number;
+  currency_name: string;
+}
 
 function readReferenceRows(): ReferenceRow[] {
   const [header, ...lines] = readFileSync(REFERENCE_CSV, 'utf-8').trim().split(/\r?\n/);
@@ -14,7 +18,11 @@ function readReferenceRows(): ReferenceRow[] {
   return lines.map((line) => {
     const cells = line.split(',');
     const get = (name: string) => cells[cols.indexOf(name)];
-    return { to_currency: get('currencyCode'), rate: Number(get('rate')), currency_name: get('description') };
+    return {
+      to_currency: get('currencyCode'),
+      rate: Number(get('rate')),
+      currency_name: get('description'),
+    };
   });
 }
 
@@ -26,9 +34,15 @@ function makeExchangeRateService(rows: ReferenceRow[] = REFERENCE): ExchangeRate
   const query: any = {
     select: () => query,
     eq: () => query,
-    then: (resolve: (v: { data: ReferenceRow[]; error: null }) => unknown) => resolve({ data: rows, error: null }),
+    then: (resolve: (v: { data: ReferenceRow[]; error: null }) => unknown) =>
+      resolve({ data: rows, error: null }),
   };
-  const databaseService = { getUserClient: () => ({ from: () => query, rpc: async () => ({ data: [], error: null }) }) } as any;
+  const databaseService = {
+    getUserClient: () => ({
+      from: () => query,
+      rpc: async () => ({ data: [], error: null }),
+    }),
+  } as any;
   return new ExchangeRateService(databaseService, {} as any, {} as any, {} as any);
 }
 
@@ -46,7 +60,13 @@ describe('FxService — budget rate type (reference exchange rate table, USD anc
 
   it('USD → INR is the stored rate itself (direct, not a cross-rate)', async () => {
     const svc = new FxService(makeFakeFxRateCacheService(), makeExchangeRateService());
-    const result = await svc.getRate({ base: 'USD', quote: 'INR', rateType: 'budget', accessToken: null, organizationId: ORG });
+    const result = await svc.getRate({
+      base: 'USD',
+      quote: 'INR',
+      rateType: 'budget',
+      accessToken: null,
+      organizationId: ORG,
+    });
     expect(result.rate).toBeCloseTo(refRate('INR'), 6);
     expect(result.rateType).toBe('budget');
     expect(result.source).toBe('exchange_rates (budget rate)');
@@ -54,13 +74,25 @@ describe('FxService — budget rate type (reference exchange rate table, USD anc
 
   it('INR → USD is the inverse of the stored rate', async () => {
     const svc = new FxService(makeFakeFxRateCacheService(), makeExchangeRateService());
-    const result = await svc.getRate({ base: 'INR', quote: 'USD', rateType: 'budget', accessToken: null, organizationId: ORG });
+    const result = await svc.getRate({
+      base: 'INR',
+      quote: 'USD',
+      rateType: 'budget',
+      accessToken: null,
+      organizationId: ORG,
+    });
     expect(result.rate).toBeCloseTo(1 / refRate('INR'), 9);
   });
 
   it('EUR → GBP — neither side is the USD anchor, so it is a cross-rate through USD', async () => {
     const svc = new FxService(makeFakeFxRateCacheService(), makeExchangeRateService());
-    const result = await svc.getRate({ base: 'EUR', quote: 'GBP', rateType: 'budget', accessToken: null, organizationId: ORG });
+    const result = await svc.getRate({
+      base: 'EUR',
+      quote: 'GBP',
+      rateType: 'budget',
+      accessToken: null,
+      organizationId: ORG,
+    });
     expect(result.rate).toBeCloseTo(refRate('GBP') / refRate('EUR'), 9);
     expect(result.source).toContain('cross-rate');
     expect(result.source).toContain('USD→EUR');
@@ -69,7 +101,13 @@ describe('FxService — budget rate type (reference exchange rate table, USD anc
 
   it('INR → MXN — two factory currencies, derived from their own reference rows', async () => {
     const svc = new FxService(makeFakeFxRateCacheService(), makeExchangeRateService());
-    const result = await svc.getRate({ base: 'INR', quote: 'MXN', rateType: 'budget', accessToken: null, organizationId: ORG });
+    const result = await svc.getRate({
+      base: 'INR',
+      quote: 'MXN',
+      rateType: 'budget',
+      accessToken: null,
+      organizationId: ORG,
+    });
     expect(result.rate).toBeCloseTo(refRate('MXN') / refRate('INR'), 9);
   });
 
@@ -77,7 +115,13 @@ describe('FxService — budget rate type (reference exchange rate table, USD anc
     const exchangeRateService = makeExchangeRateService();
     const getSnapshot = jest.spyOn(exchangeRateService, 'getSnapshot');
     const svc = new FxService(makeFakeFxRateCacheService(), exchangeRateService);
-    const result = await svc.getRate({ base: 'USD', quote: 'USD', rateType: 'budget', accessToken: null, organizationId: ORG });
+    const result = await svc.getRate({
+      base: 'USD',
+      quote: 'USD',
+      rateType: 'budget',
+      accessToken: null,
+      organizationId: ORG,
+    });
     expect(result.rate).toBe(1);
     expect(result.rateType).toBe('budget');
     expect(getSnapshot).not.toHaveBeenCalled();
@@ -87,10 +131,22 @@ describe('FxService — budget rate type (reference exchange rate table, USD anc
     const fxRateCacheService = makeFakeFxRateCacheService();
     const svc = new FxService(fxRateCacheService, makeExchangeRateService());
     await expect(
-      svc.getRate({ base: 'VND', quote: 'EUR', rateType: 'budget', accessToken: null, organizationId: ORG }),
+      svc.getRate({
+        base: 'VND',
+        quote: 'EUR',
+        rateType: 'budget',
+        accessToken: null,
+        organizationId: ORG,
+      }),
     ).rejects.toThrow(UnprocessableEntityException);
     await expect(
-      svc.getRate({ base: 'VND', quote: 'EUR', rateType: 'budget', accessToken: null, organizationId: ORG }),
+      svc.getRate({
+        base: 'VND',
+        quote: 'EUR',
+        rateType: 'budget',
+        accessToken: null,
+        organizationId: ORG,
+      }),
     ).rejects.toThrow(/VND/);
     expect(fxRateCacheService.getCachedOrFetch).not.toHaveBeenCalled();
   });
@@ -98,7 +154,13 @@ describe('FxService — budget rate type (reference exchange rate table, USD anc
   it('budget selection never falls through to reference for a supported pair either', async () => {
     const fxRateCacheService = makeFakeFxRateCacheService();
     const svc = new FxService(fxRateCacheService, makeExchangeRateService());
-    await svc.getRate({ base: 'EUR', quote: 'USD', rateType: 'budget', accessToken: null, organizationId: ORG });
+    await svc.getRate({
+      base: 'EUR',
+      quote: 'USD',
+      rateType: 'budget',
+      accessToken: null,
+      organizationId: ORG,
+    });
     expect(fxRateCacheService.getCachedOrFetch).not.toHaveBeenCalled();
   });
 });
@@ -112,7 +174,10 @@ describe('FxService — factory currency', () => {
     expect(svc.resolveFactoryCurrency('China')).toEqual({ code: 'CNY', symbol: '¥' });
     expect(svc.resolveFactoryCurrency('Mexico')).toEqual({ code: 'MXN', symbol: 'MX$' });
     expect(svc.resolveFactoryCurrency('UK')).toEqual({ code: 'GBP', symbol: '£' });
-    expect(svc.resolveFactoryCurrency('Nowhereland')).toEqual({ code: 'USD', symbol: '$' });
+    expect(svc.resolveFactoryCurrency('Nowhereland')).toEqual({
+      code: 'USD',
+      symbol: '$',
+    });
   });
 });
 
@@ -132,9 +197,21 @@ describe('FxService — listFactories / listCurrencies', () => {
     expect(new Set(codes).size).toBe(codes.length);
     expect(codes).toHaveLength(REFERENCE.length + 1);
     expect(currencies).toContainEqual({ code: 'INR', symbol: '₹', name: 'Indian Rupee' });
-    expect(currencies).toContainEqual({ code: 'MXN', symbol: 'MX$', name: 'Mexican Peso' });
-    expect(currencies).toContainEqual({ code: 'CNY', symbol: '¥', name: 'Chinese Renminbi Yuan' });
-    expect(currencies).toContainEqual({ code: 'KRW', symbol: '₩', name: 'South Korean Won' });
+    expect(currencies).toContainEqual({
+      code: 'MXN',
+      symbol: 'MX$',
+      name: 'Mexican Peso',
+    });
+    expect(currencies).toContainEqual({
+      code: 'CNY',
+      symbol: '¥',
+      name: 'Chinese Renminbi Yuan',
+    });
+    expect(currencies).toContainEqual({
+      code: 'KRW',
+      symbol: '₩',
+      name: 'South Korean Won',
+    });
     expect(currencies).toContainEqual({ code: 'USD', symbol: '$', name: 'US Dollar' });
   });
 });
@@ -143,14 +220,32 @@ describe('FxService — custom rate type', () => {
   it('requires a positive rate and a reason, never derives a value itself', async () => {
     const svc = new FxService(makeFakeFxRateCacheService(), makeExchangeRateService());
     await expect(
-      svc.getRate({ base: 'EUR', quote: 'USD', rateType: 'custom', accessToken: null, organizationId: ORG }),
+      svc.getRate({
+        base: 'EUR',
+        quote: 'USD',
+        rateType: 'custom',
+        accessToken: null,
+        organizationId: ORG,
+      }),
     ).rejects.toThrow(UnprocessableEntityException);
     await expect(
-      svc.getRate({ base: 'EUR', quote: 'USD', rateType: 'custom', accessToken: null, organizationId: ORG, customRate: 1.1 }),
+      svc.getRate({
+        base: 'EUR',
+        quote: 'USD',
+        rateType: 'custom',
+        accessToken: null,
+        organizationId: ORG,
+        customRate: 1.1,
+      }),
     ).rejects.toThrow(/reason/i);
     const result = await svc.getRate({
-      base: 'EUR', quote: 'USD', rateType: 'custom', accessToken: null, organizationId: ORG,
-      customRate: 1.1, customReason: 'Contract-locked rate for Q3 quote',
+      base: 'EUR',
+      quote: 'USD',
+      rateType: 'custom',
+      accessToken: null,
+      organizationId: ORG,
+      customRate: 1.1,
+      customReason: 'Contract-locked rate for Q3 quote',
     });
     expect(result.rate).toBe(1.1);
     expect(result.customReason).toBe('Contract-locked rate for Q3 quote');

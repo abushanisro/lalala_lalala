@@ -1,4 +1,7 @@
-export interface CatalogIdentity { processRoute: string; operation: string }
+export interface CatalogIdentity {
+  processRoute: string;
+  operation: string;
+}
 
 export type LineIdentity =
   | { ok: true; processRoute: string; operation: string; source: 'saved' | 'catalog' }
@@ -13,7 +16,14 @@ export function resolveLineIdentity(input: {
   classCatalog: CatalogIdentity | null | undefined;
   sameMachine?: boolean;
 }): LineIdentity {
-  if (keepsSavedOperation(input.savedMachineClass, input.selectedMachineClass, input.sameMachine) && input.savedProcessRoute) {
+  if (
+    keepsSavedOperation(
+      input.savedMachineClass,
+      input.selectedMachineClass,
+      input.sameMachine,
+    ) &&
+    input.savedProcessRoute
+  ) {
     return {
       ok: true,
       processRoute: input.savedProcessRoute,
@@ -37,17 +47,32 @@ export function resolveLineIdentity(input: {
   };
 }
 
-export function keepsSavedOperation(savedMachineClass: string | null | undefined, selectedMachineClass: string, sameMachine = false): boolean {
-  return (!!savedMachineClass && savedMachineClass === selectedMachineClass) || sameMachine;
+export function keepsSavedOperation(
+  savedMachineClass: string | null | undefined,
+  selectedMachineClass: string,
+  sameMachine = false,
+): boolean {
+  return (
+    (!!savedMachineClass && savedMachineClass === selectedMachineClass) || sameMachine
+  );
 }
 
 export function findDuplicateOperation(
-  existing: ReadonlyArray<{ id?: string | null; opNbr?: number | null; machineClass?: string | null; operation?: string | null }>,
+  existing: ReadonlyArray<{
+    id?: string | null;
+    opNbr?: number | null;
+    machineClass?: string | null;
+    operation?: string | null;
+  }>,
   candidate: { id?: string | null; machineClass: string; operation: string },
 ): { opNbr: number | null } | null {
   const norm = (v: string | null | undefined) => (v ?? '').trim().toLowerCase();
   if (!norm(candidate.machineClass) || !norm(candidate.operation)) return null;
-  const hit = existing.find((p) => p.id !== candidate.id && norm(p.machineClass) === norm(candidate.machineClass) && norm(p.operation) === norm(candidate.operation));
+  const hit = existing.find(
+    (p) =>
+      p.id !== candidate.id &&
+      norm(p.machineClass) === norm(candidate.machineClass) &&
+      norm(p.operation) === norm(candidate.operation),
+  );
   return hit ? { opNbr: hit.opNbr ?? null } : null;
 }
-

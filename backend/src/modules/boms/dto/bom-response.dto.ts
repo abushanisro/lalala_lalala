@@ -22,7 +22,12 @@ export class BOMResponseDto {
   @ApiProperty({ example: 0, required: false })
   totalCost?: number;
 
-  @ApiProperty({ example: 'INR', required: false, description: "The currency totalCost is in: its parts' factory currency, USD where they differ." })
+  @ApiProperty({
+    example: 'INR',
+    required: false,
+    description:
+      "The currency totalCost is in: its parts' factory currency, USD where they differ.",
+  })
   totalCostCurrency?: string;
 
   @ApiProperty({ example: 'uuid' })
