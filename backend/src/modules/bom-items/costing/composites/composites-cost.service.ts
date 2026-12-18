@@ -46,8 +46,16 @@ const NUMBER_KEYS = [
   'deformation_average_angle',
   'deformation_warning_angle',
   'deformation_limit_angle',
+  'fibre_density',
+  'viscosity_mpas',
 ] as const;
-const TEXT_KEYS = ['material_form', 'can_hlu', 'can_atl', 'can_afp'] as const;
+const TEXT_KEYS = [
+  'material_form',
+  'can_hlu',
+  'can_atl',
+  'can_afp',
+  'resin_use',
+] as const;
 
 export const COMPOSITES_ROUTE_KEY = 'compositesRoute';
 export const COMPOSITES_PLY_COUNT_KEY = 'compositesPlyCount';
@@ -99,6 +107,8 @@ interface MaterialRow {
   cost_usa: number | string | null;
   cost_units: string | null;
   base_cost_per_unit_usd?: number | string | null;
+  cost_india?: number | string | null;
+  density_kg_m3?: number | string | null;
 }
 
 interface PropertyRow {
@@ -111,6 +121,7 @@ interface PropertyRow {
 export function compositeMaterialOf(
   row: MaterialRow,
   props: readonly Omit<PropertyRow, 'raw_material_id'>[],
+  location = 'USA',
 ): CompositeMaterial {
   const numbers: Record<string, number | null> = Object.fromEntries(
     props.map((p) => [p.property_key, num(p.value_num)]),
@@ -119,10 +130,13 @@ export function compositeMaterialOf(
     props.map((p) => [p.property_key, p.value_text]),
   );
   const arealKgM2 = (numbers.areal_weight ?? 0) / 1000;
-  const perKg = num(row.cost_usa);
+  const india = location === 'India' ? positive(row.cost_india) : null;
+  const perKg = india ?? num(row.cost_usa);
   const perM2 = /sq\.?\s*m/i.test(row.cost_units ?? '')
-    ? (positive(row.base_cost_per_unit_usd) ??
-      (perKg != null && arealKgM2 > 0 ? perKg * arealKgM2 : null))
+    ? india != null && arealKgM2 > 0
+      ? india * arealKgM2
+      : (positive(row.base_cost_per_unit_usd) ??
+        (perKg != null && arealKgM2 > 0 ? perKg * arealKgM2 : null))
     : null;
   const form = texts.material_form;
   const yes = (v: string | null | undefined) => (v ?? '').trim().toLowerCase() === 'true';
@@ -130,10 +144,16 @@ export function compositeMaterialOf(
     id: row.id,
     name: row.name ?? row.grade ?? '',
     materialType: row.material_type,
-    form: form === 'Ply' || form === 'Core' ? form : null,
+    form:
+      form === 'Ply' || form === 'Core' || form === 'Fabric' || form === 'Resin'
+        ? form
+        : null,
+    resinUse: texts.resin_use ?? null,
     can: { hlu: yes(texts.can_hlu), atl: yes(texts.can_atl), afp: yes(texts.can_afp) },
     columns: {
       cost_per_m2: perM2,
+      cost_per_kg: perKg,
+      density_kg_m3: positive(row.density_kg_m3),
       ...Object.fromEntries(NUMBER_KEYS.map((k) => [k, numbers[k] ?? null])),
     },
   };
@@ -335,13 +355,14 @@ export class CompositesCostService {
   async getMaterial(
     client: DbClient,
     name: string | null,
+    location = 'USA',
   ): Promise<CompositeMaterial | null> {
     const g = (name ?? '').trim();
     if (!g) return null;
     const { data, error } = await client
       .from('raw_materials')
       .select(
-        'id, name, grade, material_type, cost_usa, cost_units, base_cost_per_unit_usd',
+        'id, name, grade, material_type, cost_usa, cost_units, base_cost_per_unit_usd, cost_india, density_kg_m3',
       )
       .eq('material_group', COMPOSITES_PROCESS_GROUP)
       .or(
@@ -350,24 +371,30 @@ export class CompositesCostService {
       .limit(2);
     if (error || !data || data.length !== 1) return null;
     const rows: MaterialRow[] = data;
-    return (await this.withProperties(client, rows)).at(0) ?? null;
+    return (await this.withProperties(client, rows, location)).at(0) ?? null;
   }
 
-  async getPlyMaterials(client: DbClient): Promise<CompositeMaterial[]> {
+  async getPlyMaterials(
+    client: DbClient,
+    location = 'USA',
+  ): Promise<CompositeMaterial[]> {
     const { data, error } = await client
       .from('raw_materials')
       .select(
-        'id, name, grade, material_type, cost_usa, cost_units, base_cost_per_unit_usd',
+        'id, name, grade, material_type, cost_usa, cost_units, base_cost_per_unit_usd, cost_india, density_kg_m3',
       )
       .eq('material_group', COMPOSITES_PROCESS_GROUP);
     if (error) return [];
     const rows: MaterialRow[] = data;
-    return (await this.withProperties(client, rows)).filter((m) => m.form === 'Ply');
+    return (await this.withProperties(client, rows, location)).filter(
+      (m) => m.form === 'Ply' || m.form === 'Fabric' || m.form === 'Resin',
+    );
   }
 
   private async withProperties(
     client: DbClient,
     rows: readonly MaterialRow[],
+    location: string,
   ): Promise<CompositeMaterial[]> {
     if (rows.length === 0) return [];
     const { data: props, error } = await client
@@ -385,7 +412,9 @@ export class CompositesCostService {
         ...(byMaterial.get(p.raw_material_id) ?? []),
         p,
       ]);
-    return rows.map((row) => compositeMaterialOf(row, byMaterial.get(row.id) ?? []));
+    return rows.map((row) =>
+      compositeMaterialOf(row, byMaterial.get(row.id) ?? [], location),
+    );
   }
 
   async price(req: CompositesCostRequest): Promise<CompositesCostResult> {
@@ -410,7 +439,7 @@ export class CompositesCostService {
           COMPOSITES_ROUTE_CLASSES,
           req.location,
         ),
-        this.getMaterial(req.client, req.grade),
+        this.getMaterial(req.client, req.grade, req.location),
       ]);
     if (!reference) return none(...refMissing);
     if (!material)
@@ -422,8 +451,8 @@ export class CompositesCostService {
         (o[COMPOSITES_CORE_MATERIAL_KEY] as string).trim()) ||
       reference.text('defaultCoreMaterial');
     const [coreMaterial, plyMaterials, electricity] = await Promise.all([
-      this.getMaterial(req.client, coreName),
-      this.getPlyMaterials(req.client),
+      this.getMaterial(req.client, coreName, req.location),
+      this.getPlyMaterials(req.client, req.location),
       loadLocationElectricity(req.client, req.location),
     ]);
     const energy = req.toUsd
@@ -463,9 +492,13 @@ export class CompositesCostService {
       );
     if (!Object.values(machines).some((m) => m.length > 0))
       return none(`HR Rates has no composites machines for ${req.location}`);
-    if (req.location !== 'USA')
+    if (req.location === 'India')
       warnings.push(
-        `The prepreg and core prices are the reference's USA prices (cost_usa): it holds none for ${req.location}.`,
+        'India: each material is priced at its India price (cost_india, the researched rupee price in USD/kg) where it holds one, else at its USA price.',
+      );
+    else if (req.location !== 'USA')
+      warnings.push(
+        `The material prices are the reference's USA prices (cost_usa): it holds none for ${req.location}.`,
       );
 
     const keyOf = (v: unknown): CompositesRouteKey | null =>
@@ -482,7 +515,23 @@ export class CompositesCostService {
       spec,
       calculators,
       material,
-      materials: plyMaterials,
+      materials: plyMaterials.filter((m) => m.form === 'Ply' || m.form === 'Fabric'),
+      resins: plyMaterials.filter((m) => m.form === 'Resin'),
+      wetInfusion: Object.fromEntries(
+        reference
+          .table('tblWetLayupInfusion')
+          .flatMap((r) =>
+            Number(r.Value) > 0 ? [[String(r.Key), Number(r.Value)]] : [],
+          ),
+      ),
+      wetInfusionSources: Object.fromEntries(
+        reference
+          .table('tblWetLayupInfusion')
+          .map((r) => [
+            String(r.Key),
+            `${String(r.Source)}${r.URL ? ` (${String(r.URL)})` : ''}`,
+          ]),
+      ),
       coreMaterial: coreMaterial?.form === 'Core' ? coreMaterial : null,
       part,
       machinesByClass: machines,
