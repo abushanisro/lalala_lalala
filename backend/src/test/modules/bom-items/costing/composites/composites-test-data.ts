@@ -142,7 +142,7 @@ export function compositeMaterial(name: string): CompositeMaterial {
     form: form === 'Ply' || form === 'Core' ? form : null,
     can: { hlu: yes(r['Can HLU']), atl: yes(r['Can ATL']), afp: yes(r['Can AFP']) },
     columns: {
-      cost_per_m2: n('Unit Cost (USD / kg)'),
+      cost_per_m2: n('Base Cost Per Unit (USD)'),
       cured_thickness: n('Cured Thickness (mm)'),
       areal_weight: n('Areal Weight (g / m^2)'),
       material_utilization: n('Material Utilization (%)'),
