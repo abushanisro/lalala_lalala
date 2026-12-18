@@ -43,13 +43,16 @@ export function useLineCam(
   const single = play && programIds.length === 1 ? programIds[0] ?? null : null;
   const onePath = useNcToolpath(itemId, single);
   const manyPaths = useNcToolpaths(itemId, play && programIds.length > 1 ? programIds : []);
-  const programPaths = useMemo(() => (single ? { data: onePath.data ? [onePath.data] : undefined, isLoading: onePath.isLoading, error: onePath.error } : manyPaths),
-    [single, onePath.data, onePath.isLoading, onePath.error, manyPaths]);
+  // Only the values are depended on: the object a hook returns is new on every render, and a toolpath rebuilt each render re-draws the model
+  // and sets the page's state again, without end (a playback ticks the page ten times a second).
+  const programData = useMemo(() => (single ? (onePath.data ? [onePath.data] : undefined) : manyPaths.data), [single, onePath.data, manyPaths.data]);
+  const programLoading = single ? onePath.isLoading : manyPaths.isLoading;
+  const programError = single ? onePath.error : manyPaths.error;
   const toolpath = useMemo(() => {
     if (!play) return null;
     const pathOf = new Map<string, Toolpath>();
     setupIds.forEach((id, i) => { const tp = setupPaths.data?.[i]; if (tp) pathOf.set(id, tp); });
-    programIds.forEach((id, i) => { const tp = programPaths.data?.[i]; if (tp) pathOf.set(id, tp); });
+    programIds.forEach((id, i) => { const tp = programData?.[i]; if (tp) pathOf.set(id, tp); });
     const order = [...setupIds, ...programIds];
     const parts = order.flatMap((id) => {
       const tp = pathOf.get(id);
@@ -57,16 +60,16 @@ export function useLineCam(
       return tp && operations.length > 0 ? [{ toolpath: tp, operations }] : [];
     });
     return lineToolpath(parts, rows.map((r) => r.name));
-  }, [play, setupIds, programIds, setupPaths.data, programPaths.data, located, rows]);
+  }, [play, setupIds, programIds, setupPaths.data, programData, located, rows]);
 
   const wanted = (wantsSetups ? 1 : 0) + (play && programIds.length > 0 ? 1 : 0);
-  const read = (wantsSetups && setupPaths.data ? 1 : 0) + (play && programIds.length > 0 && programPaths.data ? 1 : 0);
+  const read = (wantsSetups && setupPaths.data ? 1 : 0) + (play && programIds.length > 0 && programData ? 1 : 0);
   return {
     located,
     locating: programs.isLoading || (inSetups && setups.isLoading),
     toolpath,
-    reading: play && (setupPaths.isLoading || programPaths.isLoading),
-    error: setupPaths.error ?? programPaths.error ?? setups.error ?? null,
+    reading: play && (setupPaths.isLoading || programLoading),
+    error: setupPaths.error ?? programError ?? setups.error ?? null,
     cannotPlay: play && wanted > 0 && read === wanted && toolpath === null,
   };
 }
