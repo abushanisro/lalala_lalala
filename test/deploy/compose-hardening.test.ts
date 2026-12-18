@@ -367,9 +367,17 @@ describe('Dockerfiles', () => {
       );
       for (const from of froms.filter(
         (f) =>
-          !['base', 'deps', 'builder', 'runner', 'build', 'runtime', 'scratch'].includes(
-            f,
-          ),
+          ![
+            'base',
+            'deps',
+            'builder',
+            'runner-base',
+            'runner',
+            'build',
+            'runtime-base',
+            'runtime',
+            'scratch',
+          ].includes(f),
       )) {
         expect(from, `${file}: ${from}`).toMatch(/@sha256:[0-9a-f]{64}$/);
       }
