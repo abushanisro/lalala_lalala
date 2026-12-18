@@ -4,7 +4,7 @@ import { cadEngineHttp } from '../../../common/resilience/engine-http';
 import { DRAWING_READING_SYSTEM } from '../../../modules/drawing-readings/drawing-reading';
 import { DrawingReadingsService, ReaderLeftError } from '../../../modules/drawing-readings/drawing-readings.service';
 import {
-  DRAWING_SHEET_SCHEMA, DRAWING_SHEET_SYSTEM, MAX_SHEETS_READ, SHEET_PICTURE_LIMITS, WHOLE_PAGE_PX_PER_MM, sheetContent, sheetFeaturesGiven, sheetFromAi,
+  DRAWING_SHEET_SCHEMA, DRAWING_SHEET_SYSTEM, MAX_SHEETS_READ, SHEET_PICTURE_LIMITS, WHOLE_PAGE_PX_PER_MM, dimensionsOfSheets, sheetContent, sheetFeaturesGiven, sheetFromAi,
   sheetPicturesOf, sheetsGiven, sheetsToRead, wholePagePxPerMm,
 } from '../../../modules/drawing-readings/drawing-sheet-reading';
 
@@ -27,7 +27,7 @@ const callout = (over: Record<string, unknown> = {}) => ({
   stated: '4X Ø6.6 THRU', mark: '', diameterMm: 6.6, depthMm: 0, through: true, count: 4, thread: '', face: 'top', view: 'TOP VIEW', reference: false, unsure: false, ...over,
 });
 const sheetAnswer = (over: Record<string, unknown> = {}) => ({
-  isDrawing: true, units: 'inch', views: ['TOP VIEW', 'SECTION A-A'], items: [], holes: [callout()], features: [], tolerances: [], generalTolerance: '', notes: [], unsure: [], ...over,
+  isDrawing: true, units: 'inch', views: ['TOP VIEW', 'SECTION A-A'], items: [], holes: [callout()], features: [], tolerances: [], generalTolerance: '', dimensionCount: 9, notes: [], unsure: [], ...over,
 });
 const whole = {
   isDrawing: true, partName: 'Housing', partNumber: 'TEST-200', revision: 'A', material: null, units: 'inch', quantity: null, process: null,
@@ -117,6 +117,33 @@ describe("a sheet's reading", () => {
     expect(sheetFromAi(sheetAnswer({ isDrawing: false }), 1)).toBeNull();
     expect(() => sheetFromAi({ holes: [] }, 1)).toThrow('not a sheet reading');
     expect(() => sheetFromAi('text', 1)).toThrow('not a sheet reading');
+  });
+});
+
+describe('the dimensions of a drawing read sheet by sheet', () => {
+  const sheetWith = (dimensionCount: unknown, page: number) => {
+    const sheet = sheetFromAi(sheetAnswer({ dimensionCount }), page);
+    if (!sheet) throw new Error('the answer is a sheet');
+    return sheet;
+  };
+
+  it('a sheet counts its own: 0 is a sheet that shows none, and what is no count is "not counted"', () => {
+    expect(sheetWith(37, 1).dimensionCount).toBe(37);
+    expect(sheetWith(0, 1).dimensionCount).toBe(0);
+    for (const given of [-1, 4.5, '37', undefined]) expect(sheetWith(given, 1).dimensionCount).toBeNull();
+    expect(DRAWING_SHEET_SYSTEM).toContain('Leave out a dimension marked REF, in brackets, or only pointing at another view');
+  });
+
+  it('are the sheets\' counts added up, a sheet of notes adding none', () => {
+    expect(dimensionsOfSheets([sheetWith(37, 1), sheetWith(12, 2), sheetWith(5, 3)])).toBe(54);
+    expect(dimensionsOfSheets([sheetWith(0, 1), sheetWith(37, 2)])).toBe(37);
+  });
+
+  it('are not known from the sheets when one could not be read apart or counted none: a sum that leaves a sheet out is not the drawing\'s count', () => {
+    expect(dimensionsOfSheets([sheetWith(37, 1), sheetWith(-1, 2)])).toBeNull();
+    expect(dimensionsOfSheets([sheetWith(0, 1), sheetWith(0, 2)])).toBeNull();
+    expect(dimensionsOfSheets([sheetWith(37, 1)], [2])).toBeNull();
+    expect(dimensionsOfSheets([])).toBeNull();
   });
 });
 
@@ -226,6 +253,8 @@ describe('a drawing read sheet by sheet', () => {
     expect(joined.messages[0]?.content[1]?.text).toContain('"sheet":2');
     expect(result.reading.holes).toEqual([{ diameterMm: 6.35, depthMm: null, count: 13, thread: '1/4-20 insert', face: 'top' }]);
     expect(result.sheets?.map(sheet => sheet.page)).toEqual([1, 2]);
+    // Its dimensions are the two sheets' own counts added up: no call of its own counts them again.
+    expect(result.reading.dimensionCount).toBe(18);
     expect(said).toEqual(['Reading sheets 1, 2 of 2 at full sharpness.\n', 'Joining the 2 sheet readings into one reading of the part.\n']);
     expect(s.close).toHaveBeenCalledTimes(1);
   });
@@ -257,7 +286,8 @@ describe('a drawing read sheet by sheet', () => {
   it('when no sheet could be read apart the drawing is read as a whole, as before', async () => {
     const s = setup({ document: document(page(1), page(2)), noPictures: [1, 2] });
     const result = await s.readings.read({ buffer: PDF, originalname: 'housing.pdf' }, caller);
-    expect(s.stream).toHaveBeenCalledTimes(1);
+    // The reading, then the count of its dimensions in a call of its own (no sheet counted them).
+    expect(s.stream).toHaveBeenCalledTimes(2);
     expect(s.joined()!.output_config.effort).toBe('high');
     expect(s.joined()!.messages[0]?.content[1]?.text).toBe('Read this drawing.');
     expect(result.sheets).toBeUndefined();
@@ -270,18 +300,18 @@ describe('a drawing read sheet by sheet', () => {
     expect(s.close).toHaveBeenCalledTimes(1);
   });
 
-  it('a single small sheet, and a file the engine says nothing of, are read as a whole in one call', async () => {
+  it('a single small sheet, and a file the engine says nothing of, are read as a whole in one call, and counted in one more', async () => {
     const small = setup({ document: document(page(1, 'vector', A4)) });
     await small.readings.read({ buffer: PDF, originalname: 'plate.pdf' }, caller);
     expect(small.open).toHaveBeenCalledWith(caller, 'drawing_extraction');
-    expect(small.stream).toHaveBeenCalledTimes(1);
+    expect(small.stream).toHaveBeenCalledTimes(2);   // the reading and the count of its dimensions
     expect(small.joined()!.output_config.effort).toBe('high');
     engine.mockRestore();
 
     const silent = setup({ document: { nonsense: true } });
     await silent.readings.read({ buffer: PDF, originalname: 'plate.pdf' }, caller);
     expect(silent.open).toHaveBeenCalledWith(caller, 'drawing_extraction');
-    expect(silent.stream).toHaveBeenCalledTimes(1);
+    expect(silent.stream).toHaveBeenCalledTimes(2);
   });
 
   it("the machining reading is given the sheets' machined features when the drawing was read sheet by sheet", async () => {

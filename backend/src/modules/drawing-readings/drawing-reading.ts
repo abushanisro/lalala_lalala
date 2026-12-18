@@ -20,8 +20,10 @@
  *    its holes include those marked with an item number, with the thread and quantity of the item list.
  * 7: joining the sheets, a hole called out by an item number (a threaded insert, a pin) is as deep as the item's stated length when its
  *    callout gives none: it was read as a through hole, and drilled through the whole part.
+ * 8: every dimension the drawing shows is counted (dimensionCount): what a first article is measured on. The count is a reading of its
+ *    own (drawing-dimension-count.ts), or the sheets' own counts added up: this reading's answer form has no room for one more field.
  */
-export const DRAWING_READER_VERSION = '7';
+export const DRAWING_READER_VERSION = '8';
 
 export const PROCESS_FAMILIES = ['machining', 'sheet_metal', 'casting', 'forging', 'plastic_molding', 'other'] as const;
 export type ProcessFamily = (typeof PROCESS_FAMILIES)[number];
@@ -134,6 +136,11 @@ export interface DrawingReading {
   tolerances: DrawingTolerance[];
   /** The general tolerance note, as written: "ISO 2768-mK", "unless otherwise stated ±0.1". */
   generalTolerance: string | null;
+  /**
+   * Every dimension the drawing shows, each counted for every feature it applies to (4X is four). Not in this reading's own answer: set
+   * from the count reading (drawing-dimension-count.ts) or the sheets' counts. null when none was counted.
+   */
+  dimensionCount: number | null;
   surfaceFinishRaUm: number | null;
   /** The part's weight as the drawing states it, in grams. Never worked out from its size. */
   weightG: number | null;
@@ -439,13 +446,18 @@ export function drawingStates(kept: unknown): DrawingStates | null {
   return empty ? null : states;
 }
 
+/** A count of dimensions as the reader gives it: a whole number from 1 up to what a drawing can hold; 0 and anything else is "not counted". */
+export function countOfDimensions(given: unknown): number | null {
+  return typeof given === 'number' && Number.isInteger(given) && given >= 1 && given <= 5000 ? given : null;
+}
+
 /** The model's answer as a reading. Throws DrawingReadingError when it is not one at all. */
 export function readingFromAi(raw: unknown): DrawingReading {
   if (!isRecord(raw) || typeof raw.isDrawing !== 'boolean') throw new DrawingReadingError('The AI answer is not a drawing reading.');
   const unsure = words(raw.unsure);
   if (!raw.isDrawing) {
     return { isDrawing: false, partName: null, partNumber: null, revision: null, material: null, units: null, quantity: null, process: null, shape: null,
-      holes: [], features: [], tightestToleranceMm: null, tolerances: [], generalTolerance: null, surfaceFinishRaUm: null, weightG: null, finish: null, notes: [], unsure,
+      holes: [], features: [], tightestToleranceMm: null, tolerances: [], generalTolerance: null, dimensionCount: null, surfaceFinishRaUm: null, weightG: null, finish: null, notes: [], unsure,
       questions: [] };
   }
   const shape = shapeFrom(raw.shape);
@@ -465,6 +477,7 @@ export function readingFromAi(raw: unknown): DrawingReading {
     units: raw.units === 'mm' || raw.units === 'inch' ? raw.units : null,
     quantity, process, shape, holes, features: machined.features,
     tightestToleranceMm: size(raw.tightestToleranceMm, 100), tolerances: read.tolerances, generalTolerance: word(raw.generalTolerance, 120),
+    dimensionCount: countOfDimensions(raw.dimensionCount),
     surfaceFinishRaUm: size(raw.surfaceFinishRaUm, 1000),
     weightG: size(raw.weightG, MAX_WEIGHT_G), finish: word(raw.finish, 120),
     notes: words(raw.notes), unsure, questions: questionsFrom(raw.questions),

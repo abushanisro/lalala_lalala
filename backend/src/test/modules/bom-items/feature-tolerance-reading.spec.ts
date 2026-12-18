@@ -23,8 +23,8 @@ describe("what the reading of a part's drawing states of its tolerances, kept wi
     const update = db.calls.find((call) => call.op === 'update')!;
     expect(update).toMatchObject({ table: 'bom_items', filters: [['id', 'item-1']] });
     expect(update.payload).toEqual({ drawing_reading: {
-      reader: '7', tolerances: [hole], generalTolerance: 'ISO 2768-mK', holes: [], unsure: [], material: null, shape: null, features: [], questions: [],
-      weightG: null, keptAt: expect.any(String) as string,
+      reader: '8', tolerances: [hole], generalTolerance: 'ISO 2768-mK', holes: [], unsure: [], material: null, shape: null, features: [], questions: [],
+      weightG: null, dimensionCount: null, keptAt: expect.any(String) as string,
     } });
   });
 
@@ -49,7 +49,7 @@ describe("what the reading of a part's drawing states of its tolerances, kept wi
       .resolves.toEqual({ features: 1, questions: 1, leftOut: 1 });
     expect(db.calls.find((call) => call.op === 'update')!.payload).toEqual({ drawing_reading: {
       reader: '4', tolerances: [hole], generalTolerance: null, holes: [], unsure: ['x'], material: 'AL 6061', shape: kept.shape,
-      features: [{ ...pocket, cornerRadiusMm: null }], questions: [question], machining: '1', weightG: null, keptAt: expect.any(String) as string,
+      features: [{ ...pocket, cornerRadiusMm: null }], questions: [question], machining: '1', weightG: null, dimensionCount: null, keptAt: expect.any(String) as string,
     } });
   });
 
@@ -59,6 +59,23 @@ describe("what the reading of a part's drawing states of its tolerances, kept wi
     jest.spyOn(tolerances as unknown as { latestReading: () => Promise<null> }, 'latestReading').mockResolvedValue(null);
     await expect(tolerances.keepMachiningReading('item-1', { features: [], questions: [] }, 'their-token')).rejects.toMatchObject({ response: { code: 'drawing_not_read' } });
     expect(db.calls.some((call) => call.op === 'update')).toBe(false);
+  });
+
+  it("keeps the count of the drawing's dimensions, and states it for the part's inspection", async () => {
+    const fresh = service();
+    await fresh.tolerances.keepDrawingReading('item-1', { tolerances: [], dimensionCount: 42 }, 'their-token');
+    expect(fresh.db.calls.find((call) => call.op === 'update')?.payload).toMatchObject({ drawing_reading: { dimensionCount: 42 } });
+    const counted = service({ id: 'item-1', organization_id: 'org-1', drawing_reading: { reader: '8', tolerances: [], keptAt: '2026-12-17T00:00:00Z', dimensionCount: 42 } });
+    await expect(counted.tolerances.drawingInspection('item-1', 'their-token')).resolves.toEqual({ dimensionCount: 42, tolerances: [] });
+    await expect(counted.tolerances.drawingReadingView('item-1', 'their-token')).resolves.toMatchObject({ dimensionCount: 42 });
+  });
+
+  it('a reading made before dimensions were counted states none, and one kept again without its count keeps the count it had', async () => {
+    const earlier = service({ id: 'item-1', organization_id: 'org-1', drawing_reading: { reader: '7', tolerances: [], keptAt: '2026-12-15T00:00:00Z' } });
+    await expect(earlier.tolerances.drawingInspection('item-1', 'their-token')).resolves.toEqual({ dimensionCount: null, tolerances: [] });
+    const counted = service({ id: 'item-1', organization_id: 'org-1', drawing_reading: { reader: '8', tolerances: [], keptAt: '2026-12-17T00:00:00Z', dimensionCount: 42 } });
+    await counted.tolerances.keepDrawingReading('item-1', { tolerances: [] }, 'their-token');
+    expect(counted.db.calls.find((call) => call.op === 'update')?.payload).toMatchObject({ drawing_reading: { dimensionCount: 42 } });
   });
 
   it("keeps the weight the drawing states, and reads it back; what is no weight is none", async () => {
@@ -90,7 +107,7 @@ describe("what the reading of a part's drawing states of its tolerances, kept wi
     const { tolerances } = service({ id: 'item-1', organization_id: 'org-1', drawing_reading: { reader: '3', tolerances: [hole], generalTolerance: 'ISO 2768-mK', keptAt: '2026-12-06T00:00:00Z' } });
     await expect(tolerances.drawingReadingView('item-1', 'their-token')).resolves.toEqual({
       source: 'part', tolerances: [hole], generalTolerance: 'ISO 2768-mK', holes: [], shape: null, features: [], questions: [], reader: '3', machining: null, unsure: [], notes: [],
-      material: null, finish: null, readAt: '2026-12-06T00:00:00Z', weightG: null,
+      material: null, finish: null, readAt: '2026-12-06T00:00:00Z', weightG: null, dimensionCount: null,
     });
   });
 

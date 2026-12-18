@@ -5,6 +5,7 @@ import { recordedWireOf, type RecordedWire } from './costing/cam/wire-program';
 import { buildHydroformingCostSummary } from './costing/hydroforming/hydroforming-cost-summary';
 import { camOperationFeatures } from './costing/machining/operation/cam-operation-features';
 import { measuredFromDrawing } from './costing/shared/core/measured-from-drawing';
+import { characteristicChecks, drawingOnlyChecks, generalInstrument, type InspectionWork } from './costing/shared/inspection/inspection-time';
 import { HydroformingCostService } from './costing/hydroforming/hydroforming-cost.service';
 import { HYDROFORMING_KEYS, HYDROFORMING_ROUTES, type HydroformingRouteKey } from './costing/hydroforming/hydroforming-route';
 import { hydroformingRouteFor, hydroformingRouteId } from './costing/hydroforming/hydroforming-route-comparison';
@@ -2621,6 +2622,33 @@ export class BomItemCostingService {
     return runWithRequestCache(() => this.inCostRegion(args[0], args[2], args[4], () => this.computeCostSummaryInScope(...args)));
   }
 
+  /**
+   * What there is to measure on a part, for its Inspection line (shared/inspection/inspection-time.ts): the dimensions its drawing shows,
+   * its toleranced characteristics each with the instrument the inspection plan chooses for it, and the instruments' check times. A part
+   * whose tolerances cannot be read just now states none: its inspection is then timed by its batch alone, and costing goes on.
+   */
+  private async inspectionWork(id: string, accessToken: string): Promise<InspectionWork> {
+    const reference = await this.machiningLookup.getInspectionReference();
+    const general = generalInstrument(reference.instruments)?.name ?? null;
+    if (!accessToken) return { drawingDimensions: null, checks: [], times: reference.times, general };
+    try {
+      const [resolved, drawing] = await Promise.all([
+        this.featureToleranceService.get(id, accessToken), this.featureToleranceService.drawingInspection(id, accessToken),
+      ]);
+      // The tolerances on the model's features, then those the drawing states that no feature of the model carries.
+      const checks = reference.rule
+        ? [
+            ...characteristicChecks(resolved.instances, reference.instruments, reference.rule),
+            ...drawingOnlyChecks(drawing?.tolerances ?? [], resolved.instances, reference.instruments, reference.rule),
+          ]
+        : [];
+      return { drawingDimensions: drawing?.dimensionCount ?? null, checks, times: reference.times, general };
+    } catch (error) {
+      this.logger.warn(`The tolerances of part ${id} could not be read for its inspection: ${error instanceof Error ? error.message : String(error)}`);
+      return { drawingDimensions: null, checks: [], times: reference.times, general };
+    }
+  }
+
   private async computeCostSummaryInScope(
     id: string,
     userId: string,
@@ -3051,6 +3079,7 @@ export class BomItemCostingService {
         surfaceTreatmentDbRate,
         // memory/Machining inspection (inspection-reference.ts): the reference values and the holes it inspects.
         inspectedFeatures: inspectedOccurrences(fg?.feature_graph_v2?.features as any),
+        inspection: await this.inspectionWork(id, accessToken),
         location,
         machinabilityRating: machinabilityRating ?? undefined,
         millingRemovalRateMm3PerMin: await this.machiningLookup.getMillingRemovalRate(detectMaterialClass(grade)),
@@ -9664,6 +9693,7 @@ export class BomItemCostingService {
       surfaceTreatment:     null,
       surfaceTreatmentDbRate: surfaceTreatmentDbRate ?? null,
       inspectedFeatures:    inspectedOccurrences(fg?.feature_graph_v2?.features as any),
+      inspection:           await this.inspectionWork(id, accessToken),
       location,
       deburrLinearSpeedMmPerSec: deburrLinearSpeedMmPerSec ?? null,
       deburrMatch: (await this.machiningLookup.getDeburrParams(detectMaterialClass(grade))).match ?? null,
@@ -10515,6 +10545,7 @@ export class BomItemCostingService {
       surfaceTreatment:     null,
       surfaceTreatmentDbRate: surfaceTreatmentDbRate ?? null,
       inspectedFeatures:    inspectedOccurrences(fg?.feature_graph_v2?.features as any),
+      inspection:           await this.inspectionWork(id, accessToken),
       location,
       deburrLinearSpeedMmPerSec: deburrLinearSpeedMmPerSec ?? null,
       deburrMatch: (await this.machiningLookup.getDeburrParams(detectMaterialClass(grade))).match ?? null,

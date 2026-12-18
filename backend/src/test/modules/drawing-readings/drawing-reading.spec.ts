@@ -1,5 +1,6 @@
 import { BadGatewayException, PayloadTooLargeException, UnsupportedMediaTypeException } from '@nestjs/common';
 
+import { DRAWING_DIMENSIONS_SCHEMA, DRAWING_DIMENSIONS_SYSTEM } from '../../../modules/drawing-readings/drawing-dimension-count';
 import {
   DRAWING_MACHINING_SCHEMA, DRAWING_MACHINING_SYSTEM, DRAWING_READER_VERSION, DRAWING_READING_SCHEMA, DRAWING_READING_SYSTEM, DrawingReadingError, drawingFileKind, drawingStates,
   featuresFrom, machiningFromAi, questionsFrom, readingFromAi, shapeFrom, tolerancesFrom,
@@ -117,10 +118,16 @@ describe('readingFromAi', () => {
     expect(readingFromAi(bracket({ process: null, quantity: 0, units: 'furlong' }))).toMatchObject({ process: null, quantity: null, units: null });
   });
 
+  it('its own answer carries no dimension count (the form has no room): the count is set from the count reading or the sheets', () => {
+    expect(readingFromAi(bracket({ dimensionCount: 42 })).dimensionCount).toBe(42);
+    expect(readingFromAi(bracket({})).dimensionCount).toBeNull();
+    expect(JSON.stringify(DRAWING_READING_SCHEMA)).not.toContain('dimensionCount');
+  });
+
   it('reads nothing off a file that is not a drawing', () => {
     expect(readingFromAi(bracket({ isDrawing: false, unsure: ['A photograph of a cat.'] }))).toEqual({
       isDrawing: false, partName: null, partNumber: null, revision: null, material: null, units: null, quantity: null, process: null, shape: null,
-      holes: [], features: [], tightestToleranceMm: null, tolerances: [], generalTolerance: null, surfaceFinishRaUm: null, weightG: null, finish: null, notes: [],
+      holes: [], features: [], tightestToleranceMm: null, tolerances: [], generalTolerance: null, dimensionCount: null, surfaceFinishRaUm: null, weightG: null, finish: null, notes: [],
       unsure: ['A photograph of a cat.'], questions: [],
     });
   });
@@ -222,8 +229,8 @@ describe('the machined features, hole faces and open questions a drawing gives (
     kind: 'pocket', face: 'top', lengthMm: 40, widthMm: 30, depthMm: 8, through: false, cornerRadiusMm: 5, count: 2, stated: ' 40 x 30 x 8 DP ', unsure: false, ...over,
   });
 
-  it('is read again by reader 7, once: an insert hole takes its depth from the item list (reader 6: several sheets are read sheet by sheet; reader 5: a geometric tolerance says what it is on, after its frame)', () => {
-    expect(DRAWING_READER_VERSION).toBe('7');
+  it('is read again by reader 8, once: every dimension is counted (reader 7: an insert hole takes its depth from the item list; reader 6: several sheets are read sheet by sheet; reader 5: a geometric tolerance says what it is on, after its frame)', () => {
+    expect(DRAWING_READER_VERSION).toBe('8');
     expect(DRAWING_READING_SYSTEM).toContain('A geometric tolerance is its feature control frame, then in brackets what the frame is on');
     expect(DRAWING_READING_SYSTEM).toContain('"⊥ 0.5 A (side wall, 241 high)"');
   });
@@ -392,10 +399,16 @@ describe('DrawingReadingsService', () => {
     expect(result.reading).toMatchObject({ partName: 'Mounting bracket' });
   });
 
-  it('reads the file in one call: no second call asks how the part is put together, as no model is built from a reading', async () => {
+  it('reads the file, then counts its dimensions in a call of its own: no call asks how the part is put together, as no model is built from a reading', async () => {
     const { readings, create } = service({});
     const result = await readings.read({ buffer: PNG, originalname: 'flange.png' }, caller, 'it is machined');
-    expect(create).toHaveBeenCalledTimes(1);
+    expect(create).toHaveBeenCalledTimes(2);
+    const count = create.mock.calls[1]?.[0] as { system: string; output_config: { effort: string; format: { schema: unknown } }; messages: { content: unknown[] }[] };
+    expect(count.system).toBe(DRAWING_DIMENSIONS_SYSTEM);
+    expect(count.output_config).toEqual({ effort: 'medium', format: { type: 'json_schema', schema: DRAWING_DIMENSIONS_SCHEMA } });
+    // The same file is counted, and an answer that is no count leaves the drawing "not counted": the reading stands either way.
+    expect(count.messages[0]?.content[0]).toEqual({ type: 'image', source: { type: 'base64', media_type: 'image/png', data: PNG.toString('base64') } });
+    expect(result.reading.dimensionCount).toBeNull();
     expect(result.reading).not.toHaveProperty('sketch');
   });
 

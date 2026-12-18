@@ -1,11 +1,12 @@
 import { BadGatewayException, ForbiddenException, HttpException, Injectable, Logger, PayloadTooLargeException, UnsupportedMediaTypeException } from '@nestjs/common';
 
+import { DRAWING_DIMENSIONS_SCHEMA, DRAWING_DIMENSIONS_SYSTEM, dimensionsFromAi } from './drawing-dimension-count';
 import { classedPages, sheetPictures } from './drawing-pages.engine';
 import {
   DRAWING_FILES, DRAWING_MACHINING_SCHEMA, DRAWING_MACHINING_SYSTEM, DRAWING_READING_SCHEMA, DRAWING_READING_SYSTEM, DrawingReadingError, drawingFileKind,
   machiningFromAi, readingFromAi, type DrawingFeature, type DrawingHole, type DrawingQuestion, type DrawingReading, type DrawingShape,
 } from './drawing-reading';
-import { DRAWING_SHEET_SCHEMA, DRAWING_SHEET_SYSTEM, SHEETS_AT_ONCE, sheetContent, sheetFeaturesGiven, sheetFromAi, sheetsGiven, sheetsToRead, type SheetReading, holesWithSources } from './drawing-sheet-reading';
+import { DRAWING_SHEET_SCHEMA, DRAWING_SHEET_SYSTEM, SHEETS_AT_ONCE, sheetContent, sheetFeaturesGiven, sheetFromAi, sheetsGiven, sheetsToRead, type SheetReading, holesWithSources, dimensionsOfSheets } from './drawing-sheet-reading';
 import { DRAWING_SIZE_SCHEMA, DRAWING_SIZE_SYSTEM, sizesFromAi, type DrawingSizeEstimate } from './drawing-size';
 import { AI_FILES_NOT_SENT, AiBudgetService, type AiCaller, type AiSession } from '../../common/ai/ai-budget.service';
 
@@ -104,9 +105,35 @@ export class DrawingReadingsService {
       }
       // Where each hole is called out, from the sheets' own readings: the joined reading's form has no room for it.
       if (apart) reading = { ...reading, holes: holesWithSources(reading.holes, apart.sheets) };
+      // Its dimensions: the sheets' own counts added up, each made from sharp pictures; else counted in a reading of its own.
+      if (reading.isDrawing) {
+        reading = { ...reading, dimensionCount: (apart ? dimensionsOfSheets(apart.sheets, apart.unread) : null) ?? await this.countDimensions(session, drawing, left) };
+      }
       return { fileName: file.originalname, model: DRAWING_READING_MODEL, reading, ...(apart ? { sheets: apart.sheets } : {}) };
     } finally {
       session.close();
+    }
+  }
+
+  /**
+   * The dimensions the drawing shows, counted view by view (drawing-dimension-count.ts). A count that fails does not fail the reading:
+   * the drawing is then "not counted" (null), which its inspection says, and the reason is logged.
+   */
+  private async countDimensions(session: AiSession, drawing: ReturnType<typeof drawingBlock>, left?: AbortSignal): Promise<number | null> {
+    if (left?.aborted) return null;
+    try {
+      const message = await session.stream({
+        model: DRAWING_READING_MODEL,
+        system: DRAWING_DIMENSIONS_SYSTEM,
+        thinking: { type: 'adaptive', display: 'omitted' },
+        output_config: { effort: 'medium', format: { type: 'json_schema', schema: DRAWING_DIMENSIONS_SCHEMA } },
+        messages: [{ role: 'user', content: [drawing, { type: 'text', text: 'Count the dimensions on this drawing, view by view.' }] }],
+      }, () => undefined, { timeout: 180_000, maxRetries: 1 });
+      if (message.stop_reason === 'refusal' || message.stop_reason === 'max_tokens') throw new Error(`the count stopped: ${message.stop_reason}`);
+      return dimensionsFromAi(JSON.parse(message.content.flatMap(block => (block.type === 'text' ? [block.text] : [])).join('')));
+    } catch (error) {
+      this.logger.warn(`The drawing's dimensions were not counted: ${error instanceof Error ? error.message : String(error)}`);
+      return null;
     }
   }
 

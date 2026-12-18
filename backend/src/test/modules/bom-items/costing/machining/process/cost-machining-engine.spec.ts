@@ -322,7 +322,7 @@ describe('Part Setup is the first line of the machine', () => {
   });
 });
 
-describe('inspection line — the machining workbook\'s Inspection sheet (60 s a batch for 5 of every 50 parts)', () => {
+describe('inspection line — by what there is to measure; the workbook\'s Inspection sheet (60 s a batch for 5 of every 50 parts) where nothing is stated', () => {
   const inspOf = (r: ReturnType<typeof computeMillingCostSummary>) => r.processLines.find((l) => l.process === 'Inspection')!;
   const step = (r: ReturnType<typeof computeMillingCostSummary>, field: string) => inspOf(r).calculationTrace!.find((s) => s.fieldName === field)!;
   const atBatch = (batchSize: number) => computeMillingCostSummary(milledInput({ batchSize, workbook: workbookFixture() }), mc('3_axis_mill'));
@@ -387,6 +387,72 @@ describe('inspection line — the machining workbook\'s Inspection sheet (60 s a
     expect(insp.featureBreakdown).toEqual([expect.objectContaining({
       name: 'Feature Inspection ×3', count: 3, featureIds: ['hole_d4', 'step_1'], occurrenceRefs: inspected,
     })]);
+  });
+
+  // What there is to measure (inspection-time.ts): a drawing of 30 dimensions, 6 of them toleranced, with the staged check times.
+  const CHECK_TIMES = [
+    { instrument: 'Digital caliper', seconds: 5.76, status: 'published' as const, basis: 'BasicMOST measure M16', source: null },
+    { instrument: 'Coordinate measuring machine', seconds: 15, status: 'estimate' as const, basis: 'an engineering estimate', source: null },
+  ];
+  const checkOn = (instrument: string | null, n: number) => ({ instrument, label: `SimpleHole:${String(n)}`, featureId: 'hole_d4', occurrenceIndex: n });
+  const WORK = {
+    drawingDimensions: 30, times: CHECK_TIMES, general: 'Digital caliper',
+    checks: [checkOn('Digital caliper', 0), checkOn('Digital caliper', 1), checkOn('Digital caliper', 2), checkOn('Digital caliper', 3), checkOn('Coordinate measuring machine', 4), checkOn('Coordinate measuring machine', 5)],
+  };
+  const stepOf = (line: ReturnType<typeof inspOf>, name: string) => {
+    const found = (line.calculationTrace ?? []).find((st) => st.fieldName === name);
+    if (!found) throw new Error(`no ${name} step`);
+    return found;
+  };
+
+  it('is timed by what there is to measure: every dimension on the first part of a batch, the toleranced ones on each sampled part', () => {
+    const insp = inspOf(computeMillingCostSummary(milledInput({ batchSize: 50, workbook: workbookFixture(), inspection: WORK }), mc('3_axis_mill')));
+    const toleranced = 4 * 5.76 + 2 * 15;                       // 53.04 s: the six toleranced checks of one part
+    const firstArticle = 24 * 5.76 + toleranced;                // the other 24 dimensions with the caliper
+    expect(stepOf(insp, 'Dimensions on the Drawing').value).toBe(30);
+    expect(stepOf(insp, 'Toleranced Characteristics').value).toBe(6);
+    expect(stepOf(insp, 'Toleranced Check Time').value).toBeCloseTo(toleranced, 3);
+    expect(stepOf(insp, 'First Article Time').value).toBeCloseTo(firstArticle, 2);
+    // 5 parts of the batch of 50 are sampled, the first article one of them.
+    expect(Number(stepOf(insp, 'Cycle Time').value)).toBeCloseTo((firstArticle + 4 * toleranced) / 50, 3);
+  });
+
+  it('says its check times are provisional, and opens the row of the table each came from', () => {
+    const insp = inspOf(computeMillingCostSummary(milledInput({ batchSize: 50, workbook: workbookFixture(), inspection: WORK }), mc('3_axis_mill')));
+    const general = stepOf(insp, 'General Check Time');
+    expect(general.source).toMatch(/inspection_check_times: Digital caliper.*provisional, a published work-measurement value/);
+    expect(general.ref).toEqual({ kind: 'lookup', domain: 'machining', table: 'inspection_check_times', column: 'Seconds Per Check', row: { Instrument: 'Digital caliper' } });
+    expect(stepOf(insp, 'Toleranced Check Time').source).toBe('The toleranced checks of one part: 4 × 5.76 s Digital caliper + 2 × 15 s Coordinate measuring machine (inspection_check_times, provisional)');
+  });
+
+  it('lists what is checked by instrument, with the features each instrument checks', () => {
+    const insp = inspOf(computeMillingCostSummary(milledInput({ batchSize: 50, workbook: workbookFixture(), inspection: WORK }), mc('3_axis_mill')));
+    expect(insp.featureBreakdown).toEqual([
+      expect.objectContaining({ name: 'Digital caliper ×4', count: 4, timeSec: 4 * 5.76, featureIds: ['hole_d4'], occurrenceRefs: [0, 1, 2, 3].map((occurrenceIndex) => ({ featureId: 'hole_d4', occurrenceIndex })) }),
+      expect.objectContaining({ name: 'Coordinate measuring machine ×2', count: 2, timeSec: 30 }),
+    ]);
+  });
+
+  it('a check whose instrument has no time on file is named beside the cost, and given no time', () => {
+    const work = { ...WORK, checks: [...WORK.checks, checkOn('Dial bore gauge', 6), checkOn(null, 7)] };
+    const result = computeMillingCostSummary(milledInput({ batchSize: 50, workbook: workbookFixture(), inspection: work }), mc('3_axis_mill'));
+    expect(stepOf(inspOf(result), 'Toleranced Check Time').value).toBeCloseTo(4 * 5.76 + 2 * 15, 3);
+    expect(result.warnings).toContain('Inspection: not timed: 1 check with the Dial bore gauge (no check time on file for it); 1 tolerance no instrument on file is fine enough for.');
+  });
+
+  it('a drawing whose dimensions were not counted: the first part is measured on the toleranced characteristics alone, and the line says so', () => {
+    const insp = inspOf(computeMillingCostSummary(milledInput({ batchSize: 50, workbook: workbookFixture(), inspection: { ...WORK, drawingDimensions: null } }), mc('3_axis_mill')));
+    expect(stepOf(insp, 'Dimensions on the Drawing').value).toBe(6);
+    expect(stepOf(insp, 'Dimensions on the Drawing').source).toBe("The drawing's dimensions are not counted: the first part of a batch is measured on its 6 toleranced characteristics alone");
+    expect(Number(stepOf(insp, 'Cycle Time').value)).toBeCloseTo((5 * (4 * 5.76 + 2 * 15)) / 50, 3);
+  });
+
+  it('a part that states nothing to measure keeps the workbook\'s time: 12 s a sampled part', () => {
+    const stated = inspOf(computeMillingCostSummary(milledInput({ batchSize: 50, workbook: workbookFixture(), inspection: { drawingDimensions: null, checks: [], times: CHECK_TIMES, general: 'Digital caliper' } }), mc('3_axis_mill')));
+    const none = inspOf(atBatch(50));
+    expect(Number(stepOf(stated, 'Cycle Time').value)).toBeCloseTo(1.2, 6);
+    expect(none.cycleTimeMin).toBe(stated.cycleTimeMin);
+    expect(stepOf(stated, 'Time per Sampled Part').value).toBe(12);
   });
 
   it('emits the inspection line on turned parts too', () => {
