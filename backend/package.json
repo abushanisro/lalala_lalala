@@ -133,8 +133,14 @@
     "rootDir": "src",
     "testRegex": ".*\\.spec\\.ts$",
     "transform": {
-      "^.+\\.(t|j)s$": "ts-jest"
+      "^.+\\.(t|j)s$": [
+        "ts-jest",
+        {
+          "tsconfig": "<rootDir>/../tsconfig.jest.json"
+        }
+      ]
     },
+    "maxWorkers": "50%",
     "moduleNameMapper": {
       "^@/(.*)$": "<rootDir>/$1"
     },
