@@ -708,6 +708,37 @@ describe("all the part's setups' toolpaths, read together", () => {
     expect(files.download).toHaveBeenCalledTimes(2);
   });
 
+  it("reads the part's wire EDM programs after its mill setups, in a call of their own as wire programs; a file of reasons has no path", async () => {
+    const kinds: string[] = [];
+    post.mockImplementation((_url: string, form: unknown) => {
+      const text = (form as { getBuffer: () => Buffer }).getBuffer().toString('latin1');
+      kinds.push(/name="kind"\r\n\r\n(\w+)\r\n/.exec(text)?.[1] ?? '');
+      const names = Array.from(text.matchAll(/filename="([^"]+)"/g), (m: RegExpMatchArray) => m[1]);
+      return Promise.resolve({ data: { toolpaths: names.map((n) => ({ frame: 'model', name: n })) } });
+    });
+    const wire = (id: string, file: string, setup: number, totalS: number) => ({ ...row(id, file, setup, 'wire'), result: { total_s: totalS, generated: { setupIndex: setup } } });
+    const { svc } = service({ earlier: [
+      wire('w2', 'wire-edm-2-wire-2.nc', 2, 80), row('p1', `${GENERATED_PREFIX}1-top.nc`, 1), wire('w1', 'wire-edm-1-wire-1.nc', 1, 120),
+      wire('w0', 'wire-edm-1-not-written.nc', 1, 0),
+    ] as never });
+    const out = await svc.toolpaths(input);
+    expect(kinds).toEqual(['mill', 'wire']);
+    expect(out.toolpaths.map((t) => t.programId)).toEqual(['p1', 'w1', 'w2']);
+  });
+
+  it('a part with wire programs and no mill setup still has them read (a lathe part whose route cuts a slot by wire)', async () => {
+    post.mockImplementation((_url: string, form: unknown) => {
+      const names = Array.from((form as { getBuffer: () => Buffer }).getBuffer().toString('latin1').matchAll(/filename="([^"]+)"/g), (m: RegExpMatchArray) => m[1]);
+      return Promise.resolve({ data: { toolpaths: names.map((n) => ({ frame: 'model', name: n })) } });
+    });
+    const { svc } = service({ earlier: [
+      row('l1', `${GENERATED_PREFIX}1-lathe.nc`, 1, 'lathe'),
+      { ...row('w1', 'wire-edm-1-wire-1.nc', 1, 'wire'), result: { total_s: 120, generated: { setupIndex: 1 } } },
+    ] as never });
+    expect((await svc.toolpaths(input)).toolpaths.map((t) => t.programId)).toEqual(['w1']);
+    expect(post).toHaveBeenCalledTimes(1);
+  });
+
   it('says the engine is busy, and nothing more, when it refuses the call', async () => {
     post.mockRejectedValue({ response: { status: 429, data: { detail: 'Rate limit exceeded: 10 per 1 minute' } } });
     const { svc } = service({ earlier: [row('p1', `${GENERATED_PREFIX}1-top.nc`, 1)] as never });

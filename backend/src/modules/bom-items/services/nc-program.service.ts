@@ -35,7 +35,7 @@ const GENERATE_TIMEOUT_MS = 300_000;
 export { GENERATED_PREFIX };
 /** A kept program as the setups' toolpaths are read from it (NcProgramService.toolpaths). */
 interface ToolpathRow {
-  id: string; file_name: string; storage_path: string; kind: 'mill' | 'lathe'; machine: NcMachine;
+  id: string; file_name: string; storage_path: string; kind: ProgramKind; machine: NcMachine;
   /** `setupIndex`: the program's place among the part's generated programs, as it is kept (generateNow). */
   result: { generated?: { setupIndex?: number } | null } | null;
 }
@@ -726,45 +726,50 @@ export class NcProgramService {
   /**
    * The toolpaths of all the part's generated mill programs, in setup order, for the 3D viewer to play one after another: read in one
    * engine call (cad-engine POST /cam/nc-toolpaths, in calls of what it takes), not one a setup. The engine answers a few calls a
-   * minute from the backend in all; a call a setup could be refused there and leave the playback unread.
+   * minute from the backend in all; a call a setup could be refused there and leave the playback unread. The part's wire EDM
+   * programs follow them, read in a call of their own (a wire program is read as its own kind): a cost line cut by wire along two
+   * directions has two programs, and plays both.
    */
   async toolpaths(input: { id: string; userId: string; token: string }): Promise<{ toolpaths: { programId: string; toolpath: Record<string, unknown> }[] }> {
     await this.bomItems.findOne(input.id, input.userId, input.token);
     const { data, error } = await this.database.getUserClient(input.token).from('bom_item_nc_programs')
       .select('id, file_name, storage_path, kind, machine, result').eq('bom_item_id', input.id);
     if (error) throw new InternalServerErrorException(`The part's NC programs could not be read: ${error.message}`);
-    const rows = (data as ToolpathRow[])
-      .filter((r) => r.kind === 'mill' && isGeneratedProgram(r.file_name) && r.result?.generated)
-      .sort((a, b) => (a.result?.generated?.setupIndex ?? 0) - (b.result?.generated?.setupIndex ?? 0));
-    if (rows.length === 0) return { toolpaths: [] };
-    const read: { row: ToolpathRow; bytes: Buffer }[] = [];
-    for (const row of rows) read.push({ row, bytes: await this.download(row.storage_path, 'the NC program') });
+    const bySetup = (a: ToolpathRow, b: ToolpathRow) => (a.result?.generated?.setupIndex ?? 0) - (b.result?.generated?.setupIndex ?? 0);
+    const kept = data as ToolpathRow[];
+    const mill = kept.filter((r) => r.kind === 'mill' && isGeneratedProgram(r.file_name) && r.result?.generated).sort(bySetup);
+    // A file of reasons kept in a wire program's place (no slot written) has no path to read.
+    const wire = kept.filter((r) => r.kind === 'wire' && isWireProgram(r.file_name) && Number((r.result as { total_s?: unknown } | null)?.total_s) > 0).sort(bySetup);
     const out: { programId: string; toolpath: Record<string, unknown> }[] = [];
-    let batch: typeof read = [];
-    let bytes = 0;
-    const flush = async () => {
-      if (batch.length === 0) return;
-      const paths = await this.toolpathBatch(batch.map(({ row, bytes: b }) => ({ name: row.file_name, bytes: b, machine: row.machine })));
-      out.push(...batch.map(({ row }, i) => ({ programId: row.id, toolpath: paths[i] })));
-      batch = [];
-      bytes = 0;
-    };
-    for (const r of read) {
-      if (batch.length >= NC_TIMES_MAX_PROGRAMS || bytes + r.bytes.length > NC_TIMES_MAX_BYTES) await flush();
-      batch.push(r);
-      bytes += r.bytes.length;
+    for (const [kind, rows] of [['mill', mill], ['wire', wire]] as const) {
+      const read: { row: ToolpathRow; bytes: Buffer }[] = [];
+      for (const row of rows) read.push({ row, bytes: await this.download(row.storage_path, 'the NC program') });
+      let batch: typeof read = [];
+      let bytes = 0;
+      const flush = async () => {
+        if (batch.length === 0) return;
+        const paths = await this.toolpathBatch(batch.map(({ row, bytes: b }) => ({ name: row.file_name, bytes: b, machine: row.machine })), kind);
+        out.push(...batch.map(({ row }, i) => ({ programId: row.id, toolpath: paths[i] })));
+        batch = [];
+        bytes = 0;
+      };
+      for (const r of read) {
+        if (batch.length >= NC_TIMES_MAX_PROGRAMS || bytes + r.bytes.length > NC_TIMES_MAX_BYTES) await flush();
+        batch.push(r);
+        bytes += r.bytes.length;
+      }
+      await flush();
     }
-    await flush();
     return { toolpaths: out };
   }
 
-  private async toolpathBatch(programs: readonly { name: string; bytes: Buffer; machine: NcMachine }[]): Promise<Record<string, unknown>[]> {
+  private async toolpathBatch(programs: readonly { name: string; bytes: Buffer; machine: NcMachine }[], kind: ProgramKind = 'mill'): Promise<Record<string, unknown>[]> {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     const FormData = require('form-data') as new () => { append(name: string, value: unknown, options?: unknown): void; getHeaders(): Record<string, string> };
     const form = new FormData();
     for (const p of programs) form.append('programs', p.bytes, { filename: p.name, contentType: 'text/plain' });
     form.append('machines', JSON.stringify(programs.map((p) => p.machine.limits)));
-    form.append('kind', 'mill');
+    form.append('kind', kind);
     try {
       const response = await cadEngineHttp.post<{ toolpaths: Record<string, unknown>[] }>(`${this.cadEngineUrl}/cam/nc-toolpaths`, form, {
         headers: { ...form.getHeaders(), ...(this.cadEngineApiKey && { 'X-API-Key': this.cadEngineApiKey }) },
