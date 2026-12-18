@@ -243,7 +243,7 @@ export const CAM_SETUP_ORDER = 'cam-setup-3';
  */
 export function ncMachineFingerprint(machine: Pick<NcMachine, 'limits' | 'spindleLimitRpm'>, setups: readonly (readonly number[])[] | null = null): string {
   return JSON.stringify({
-    timing: NC_TIMING_VERSION, keeps: 'cutting_s', ...machine.limits, spindleLimitRpm: machine.spindleLimitRpm,
+    timing: NC_TIMING_VERSION, keeps: 'cutting_s+split', ...machine.limits, spindleLimitRpm: machine.spindleLimitRpm,
     ...(setups ? { order: CAM_SETUP_ORDER, setups } : {}),
   });
 }

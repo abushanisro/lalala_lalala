@@ -7,7 +7,7 @@ import { Loader2 } from '@/components/ui/icons';
 import { ApiError } from '@/lib/api/client';
 import { useLineCam } from '@/lib/api/hooks/useLineCam';
 import { formatSeconds, operationStart, type CamSetupPlan, type ToolpathOverlay } from '@/lib/cam/nc-programs';
-import { timeSplit, type LineCamOperation } from '@/lib/cam/operation-playback';
+import { rowSplit, type LineCamOperation } from '@/lib/cam/operation-playback';
 
 /** A process line's CAM time, as the cost summary sends it (ProcessLineCost.camTime). */
 export interface CamLineTime {
@@ -31,7 +31,7 @@ export interface LineCamView {
 }
 
 const NO_SHIFT: [number, number, number] = [0, 0, 0];
-const COLUMNS = [['Cutting', 'cuttingS'], ['Rapid', 'rapidS'], ['To tool change', 'retractS'], ['Tool change', 'toolChangeS'], ['Table turn', 'turnS']] as const;
+const COLUMNS = [['Cutting', 'cuttingS'], ['Rapid', 'rapidS'], ['To tool change', 'retractS'], ['Tool change', 'toolChangeS'], ['Table turn', 'turnS'], ['Other', 'otherS']] as const;
 /** A wire EDM changes no tool and turns no table: its time is its cuts, its positioning and its wire threading. */
 const WIRE_COLUMNS = [['Cutting', 'cuttingS'], ['Positioning', 'rapidS'], ['Wire threading', 'threadS']] as const;
 const part = (seconds: number): string => (seconds > 0 ? formatSeconds(seconds) : '—');
@@ -107,9 +107,10 @@ function Rows({ cam, lineMin, located, locating = false, picked = null, onPick }
   cam: CamLineTime; lineMin: number;
   located?: ReturnType<typeof useLineCam>['located']; locating?: boolean; picked?: number | null; onPick?: (row: number) => void;
 }) {
-  const splits = cam.operations.map((_, i) => { const at = located?.[i]; return at ? timeSplit(at.timed) : null; });
+  const splits = cam.operations.map((o, i) => rowSplit(o, located?.[i]));
   const split = splits.some((s) => s !== null);
-  const columns = splits.some((s) => s !== null && s.threadS > 0) ? WIRE_COLUMNS : COLUMNS;
+  const wire = splits.some((s) => s !== null && s.threadS > 0);
+  const columns = (wire ? WIRE_COLUMNS : COLUMNS).filter(([, key], at) => at < 2 || splits.some((s) => s !== null && s[key] >= 0.05));
   return (
     <div className="overflow-x-auto">
       <table className="w-full text-xs">

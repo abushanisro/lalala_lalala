@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { toolAt, type NcOperation, type NcProgram, type NcSetup, type Toolpath, type ToolpathRun } from '@/lib/cam/nc-programs';
-import { lineToolpath, locateOperations, timeSplit, type LineCamOperation } from '@/lib/cam/operation-playback';
+import { lineToolpath, locateOperations, rowSplit, timeSplit, type LineCamOperation } from '@/lib/cam/operation-playback';
 
 const op = (index: number, o: Partial<NcOperation> = {}): NcOperation => ({
   index, tool: String(index + 1), label: `OP ${String(index)}`, firstLine: 0, lastLine: 0,
@@ -116,5 +116,19 @@ describe("what an operation's seconds are made of", () => {
     const s = timeSplit(op(0));
     expect(s.turnS).toBe(0);
     expect(s.cuttingS + s.rapidS + s.toolChangeS + s.turnS + s.otherS).toBeCloseTo(s.totalS, 9);
+  });
+});
+
+describe('rowSplit', () => {
+  const row: LineCamOperation = { name: 'Pecking', program: 'p.nc', timeSec: 6.9, holes: 1, place: 0 };
+  it('is the split the line\'s own machine kept, with what is in no part as the rest', () => {
+    const s = rowSplit({ ...row, split: { cuttingS: 2.3, rapidS: 1.6, retractS: 1.2, toolChangeS: 1.8, turnS: 0, threadS: 0 } }, null);
+    expect(s).toMatchObject({ cuttingS: 2.3, retractS: 1.2, totalS: 6.9 });
+    expect(s?.otherS).toBeCloseTo(0, 6);
+  });
+  it('falls back to the program\'s own timing for a time kept before the parts were', () => {
+    const located = { programId: 'x', of: 'program' as const, index: 0, timed: op(0, { totalS: 5, cuttingS: 1, rapidS: 1, toolChangeS: 1.8 }) };
+    expect(rowSplit(row, located)?.totalS).toBe(5);
+    expect(rowSplit(row, null)).toBeNull();
   });
 });
