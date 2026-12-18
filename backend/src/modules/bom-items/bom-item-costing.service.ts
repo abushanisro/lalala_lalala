@@ -4820,6 +4820,15 @@ export class BomItemCostingService {
             batchSize,
             usdToLocal,
             costContext: zeroCtx,
+            annualVolume,
+            productionLifeYears,
+            toUsd: (value: number, currency: string) => {
+              try {
+                return value * rates.convertStrict(currency, 'USD');
+              } catch {
+                return null;
+              }
+            },
             camTimes: async (machineIds: string[]) => {
               try {
                 const rows = this.ncProgramService

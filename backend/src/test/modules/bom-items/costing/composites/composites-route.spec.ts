@@ -27,6 +27,10 @@ import {
   MAX_PLIES,
   buildCompositesRoutes,
   chooseCompositesRoute,
+  bagConsumablePrices,
+  bagConsumablesUsd,
+  layupToolMaterialOf,
+  layupToolPerPart,
   plyStack,
   routeMaterial,
   trimSeconds,
@@ -638,6 +642,194 @@ describe('the price of a ply material', () => {
         .cost_per_m2,
     ).toBe(18.49);
     expect(compositeMaterialOf(row, props).columns.cost_per_m2).toBeCloseTo(18.4894, 4);
+  });
+});
+
+describe('the bag consumables and the autoclave energy', () => {
+  const rows = [
+    {
+      Location: 'India',
+      Item: 'Peel Ply',
+      Unit: 'm2',
+      Price: 112,
+      Currency: 'INR',
+      Seller: 'S',
+      Accessed: 'd',
+    },
+    {
+      Location: 'India',
+      Item: 'Release Film',
+      Unit: 'm2',
+      Price: 105,
+      Currency: 'INR',
+      Seller: 'S',
+      Accessed: 'd',
+    },
+    {
+      Location: 'India',
+      Item: 'Breather',
+      Unit: 'm2',
+      Price: 173,
+      Currency: 'INR',
+      Seller: 'S',
+      Accessed: 'd',
+    },
+    {
+      Location: 'India',
+      Item: 'Bag Film',
+      Unit: 'm2',
+      Price: 80,
+      Currency: 'INR',
+      Seller: 'S',
+      Accessed: 'd',
+    },
+    {
+      Location: 'India',
+      Item: 'Sealant Tape',
+      Unit: 'm',
+      Price: 50,
+      Currency: 'INR',
+      Seller: 'S',
+      Accessed: 'd',
+    },
+    {
+      Location: 'USA',
+      Item: 'Peel Ply',
+      Unit: 'm2',
+      Price: 8.86,
+      Currency: 'USD',
+      Seller: 'S',
+      Accessed: 'd',
+    },
+    {
+      Location: 'USA',
+      Item: 'Release Film',
+      Unit: 'm2',
+      Price: 6.2,
+      Currency: 'USD',
+      Seller: 'S',
+      Accessed: 'd',
+    },
+    {
+      Location: 'USA',
+      Item: 'Breather',
+      Unit: 'm2',
+      Price: 5.16,
+      Currency: 'USD',
+      Seller: 'S',
+      Accessed: 'd',
+    },
+    {
+      Location: 'USA',
+      Item: 'Bag Film',
+      Unit: 'm2',
+      Price: 3.07,
+      Currency: 'USD',
+      Seller: 'S',
+      Accessed: 'd',
+    },
+    {
+      Location: 'USA',
+      Item: 'Sealant Tape',
+      Unit: 'm',
+      Price: 0.93,
+      Currency: 'USD',
+      Seller: 'S',
+      Accessed: 'd',
+    },
+  ];
+  const toUsd = (v: number, c: string) =>
+    c === 'USD' ? v : c === 'INR' ? v / 92.3 : null;
+
+  it("an India part uses India's listings in rupees, another location the USA's", () => {
+    const india = bagConsumablePrices(rows, 'India', toUsd).prices;
+    expect(india?.usd['Peel Ply']).toBeCloseTo(112 / 92.3, 6);
+    expect(bagConsumablePrices(rows, 'Germany', toUsd).prices?.usd['Bag Film']).toBe(
+      3.07,
+    );
+    expect(
+      bagConsumablePrices(
+        rows.filter((r) => r.Item !== 'Peel Ply'),
+        'Germany',
+        toUsd,
+      ).prices,
+    ).toBeNull();
+  });
+
+  it('costs the films over the tool area and the sealant over the bag perimeter', () => {
+    const prices = bagConsumablePrices(rows, 'USA', toUsd).prices;
+    if (!prices) throw new Error('no prices');
+    const { usd } = bagConsumablesUsd(prices, 2_000_000, 3000);
+    expect(usd).toBeCloseTo(2 * (8.86 + 6.2 + 5.16 + 3.07) + 3 * 0.93, 6);
+  });
+
+  it('the bag step charges them on its own tool area and bag perimeter, and the cure its energy at the rated power', () => {
+    const prices = bagConsumablePrices(rows, 'USA', toUsd).prices;
+    const r = routeOf('hand_layup', {
+      consumables: prices,
+      energy: { usdPerKwh: 0.15, source: 'test tariff' },
+    });
+    const bag = r.lines.find((l) => l.process === 'Final Vacuum Bag');
+    const toolArea = bag?.calculationTrace?.find(
+      (t) => t.fieldName === 'Tool Area',
+    )?.value;
+    const perimeter = bag?.calculationTrace?.find(
+      (t) => t.fieldName === 'Bag Perimeter',
+    )?.value;
+    expect(typeof toolArea).toBe('number');
+    expect(bag?.otherCostPerPartUsd).toBeGreaterThan(0);
+    const cure = r.lines.find((l) => l.process === 'Autoclave Cure');
+    expect(cure?.otherCostPerPartUsd).toBeGreaterThan(0);
+    expect(cure?.otherCostDetail).toContain('kW rated');
+    expect(Number(perimeter)).toBeGreaterThan(0);
+  });
+});
+
+describe('the layup tool, amortized', () => {
+  const rows = [
+    {
+      Material: 'Aluminium',
+      Default: true,
+      PricePerM3Usd: 20000,
+      PlateThicknessMm: 25,
+      LifeCycles: 500,
+      Source: 'test',
+    },
+    {
+      Material: 'Invar',
+      Default: false,
+      PricePerM3Usd: 250000,
+      PlateThicknessMm: 12,
+      LifeCycles: 2000,
+      Source: 'test',
+    },
+  ];
+
+  it('is the default material unless the Cost Guide names another', () => {
+    expect(layupToolMaterialOf(rows, null)?.material).toBe('Aluminium');
+    expect(layupToolMaterialOf(rows, 'invar')?.material).toBe('Invar');
+    expect(layupToolMaterialOf(rows, 'Steel')?.material).toBe('Aluminium');
+  });
+
+  it('is face area x plate x price per volume, as many tools as the lifetime volume needs, over the lifetime volume', () => {
+    const tool = layupToolMaterialOf(rows, null);
+    if (!tool) throw new Error('no tool');
+    const one = layupToolPerPart(tool, 1_000_000, 5000);
+    expect(one.toolUsd).toBeCloseTo(1 * 0.025 * 20000, 6);
+    expect(one.tools).toBe(10);
+    expect(one.perPartUsd).toBeCloseTo((500 * 10) / 5000, 6);
+    expect(layupToolPerPart(tool, 1_000_000, null).perPartUsd).toBeCloseTo(500 / 500, 6);
+  });
+
+  it('is a tooling line on every route, and the route no longer says the tool is not costed', () => {
+    const tool = layupToolMaterialOf(rows, null);
+    const r = routeOf('hand_layup', {
+      layupTool: tool ? { tool, lifetimeParts: 5000 } : null,
+    });
+    const line = r.lines.find((l) => l.process === 'Layup Tool (amortized)');
+    expect(line?.rateSource).toBe('tooling_amortization');
+    expect(line?.totalCost).toBeGreaterThan(0);
+    expect(r.warnings.some((w) => w.includes('layup tool is not costed'))).toBe(false);
   });
 });
 
