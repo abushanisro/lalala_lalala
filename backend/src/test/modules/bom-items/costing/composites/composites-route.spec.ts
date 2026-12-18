@@ -19,12 +19,14 @@ import {
 } from '../../../../../modules/bom-items/costing/composites/composites-cost.service';
 import {
   COMPOSITE_MACHINING,
+  COMPOSITE_TRIMMING,
   COMPOSITES_CLASS,
   COMPOSITES_EXTRACTION_VERSION,
   MAX_PLIES,
   buildCompositesRoutes,
   chooseCompositesRoute,
   plyStack,
+  trimSeconds,
   type CompositePart,
   type CompositesRoute,
   type CompositesRouteInput,
@@ -159,6 +161,7 @@ describe('the layup routes on the real memory/Composites data', () => {
       'Final Vacuum Bag',
       'Autoclave Cure',
       'Bench Operation',
+      'Composite Trimming',
     ]);
     expect(r.lines.filter((l) => l.physicsGap)).toEqual([]);
     expect(r.complete).toBe(true);
@@ -449,9 +452,16 @@ describe('a thick part laid up as a flat stack and machined', () => {
     expect(compositeLaminateOf({ form: 'flat_stack' })).toBeNull();
   });
 
-  it('a laminate shell has no machining line', () => {
+  it('a laminate shell has no machining line, and is trimmed on a router along its outline', () => {
     const r = routeOf('hand_layup');
     expect(r.lines.some((l) => l.process === 'No Cost Feature')).toBe(false);
+    expect(r.lines.some((l) => l.process === COMPOSITE_MACHINING)).toBe(false);
+    const trim = r.lines.find((l) => l.process === COMPOSITE_TRIMMING);
+    expect(trim?.machineClass).toBe(COMPOSITES_CLASS.router);
+    const { sec, feedMmPerMin } = trimSeconds(1000);
+    expect(feedMmPerMin).toBeCloseTo(((128.4 * 1000) / (Math.PI * 6)) * 4 * 0.072, 6);
+    expect(trim?.cycleTimeMin).toBeCloseTo(sec / 60, 3);
+    expect(trim?.totalCost).toBeGreaterThan(0);
   });
 
   it('a laminate summary with no thickness says the analysis found none, not that it will start', () => {

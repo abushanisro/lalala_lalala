@@ -100,6 +100,22 @@ const fail = (...reasons: string[]): StepOutcome => ({ ok: false, reasons });
 const isGap = (l: ProcessLineCost) => l.physicsGap != null;
 
 export const COMPOSITE_MACHINING = 'Composite Machining';
+export const COMPOSITE_TRIMMING = 'Composite Trimming';
+
+export const TRIM_CUTTER = {
+  diameterMm: 6,
+  flutes: 4,
+  vcMPerMin: 128.4,
+  fzMm: 0.072,
+  source:
+    'cut code 60.0 of tblMilling (128.4 m/min); feed per tooth 0.072 mm for a 6 mm 4-flute carbide router, Harvey Tool speeds and feeds for carbon and glass fibre composites, series 9692xx (accessed 2026-12-18)',
+} as const;
+
+export function trimSeconds(trimLengthMm: number): { sec: number; feedMmPerMin: number } {
+  const rpm = (TRIM_CUTTER.vcMPerMin * 1000) / (Math.PI * TRIM_CUTTER.diameterMm);
+  const feedMmPerMin = rpm * TRIM_CUTTER.flutes * TRIM_CUTTER.fzMm;
+  return { sec: (trimLengthMm / feedMmPerMin) * 60, feedMmPerMin };
+}
 
 type LineCam = NonNullable<ProcessLineCost['camTime']>;
 
@@ -915,6 +931,57 @@ export function buildCompositesRoutes(input: CompositesRouteInput): {
           ),
     ['The bench takes the tool'],
   );
+  const trimming = (() => {
+    if (part.machining || !(part.trimLengthMm > 0)) return null;
+    const { sec, feedMmPerMin } = trimSeconds(part.trimLengthMm);
+    const run: ReferenceCalcRun = {
+      sec,
+      value: sec,
+      outputs: {},
+      trace: [
+        {
+          fieldName: 'Trim Length',
+          displayLabel: 'Trim length',
+          kind: 'input',
+          value: r2(part.trimLengthMm),
+          unit: 'mm',
+          source: 'the laminate outline measured from the CAD',
+          evidence: 'trim_length',
+          ref: { kind: 'cad', evidence: 'trim_length' },
+        },
+        {
+          fieldName: 'Feed Rate',
+          displayLabel: 'Router feed',
+          kind: 'calculated',
+          value: r2(feedMmPerMin),
+          unit: 'mm/min',
+          formula: 'vc x 1000 / (pi x D) x flutes x fz',
+          source: TRIM_CUTTER.source,
+        },
+        {
+          fieldName: 'Cycle Time',
+          displayLabel: 'Trim time',
+          kind: 'calculated',
+          value: r2(sec),
+          unit: 's',
+          formula: 'Trim Length / Feed Rate x 60',
+        },
+      ],
+      missing: [],
+      calculatorId: null,
+      calculatorVersion: null,
+      lookups: {},
+    };
+    const costed = step(
+      COMPOSITE_TRIMMING,
+      COMPOSITES_CLASS.router,
+      () => ({ ok: true, sec, run, energyCostUsd: 0, notes: [] }),
+      [
+        `A ${TRIM_CUTTER.diameterMm} mm router cuts the ${r2(part.trimLengthMm)} mm outline`,
+      ],
+    );
+    return { ...costed.line, actsOnWholePart: true };
+  })();
   const machining = (() => {
     const m = part.machining;
     if (!m || !(m.removedVolumeMm3 > 0)) return null;
@@ -1214,6 +1281,7 @@ export function buildCompositesRoutes(input: CompositesRouteInput): {
       { ...bag.line, actsOnWholePart: true },
       { ...cure.line, actsOnWholePart: true },
       { ...bench.line, actsOnWholePart: true },
+      ...(trimming ? [trimming] : []),
       ...(machining ? [machining] : []),
     ];
     const complete = !lines.some(isGap);
