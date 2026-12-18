@@ -208,6 +208,16 @@ export default tseslint.config(
   },
 
   {
+    files: ['backend/**/*.{ts,js}'],
+    languageOptions: {
+      parserOptions: {
+        project: './backend/tsconfig.eslint.json',
+        tsconfigRootDir: import.meta.dirname,
+      },
+    },
+  },
+
+  {
     files: ['**/*.{mjs,cjs}'],
     ...tseslint.configs.disableTypeChecked,
     languageOptions: {
