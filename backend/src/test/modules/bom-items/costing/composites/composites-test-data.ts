@@ -106,7 +106,7 @@ export const allCompositesMachines = (): Record<string, SandMachine[]> => ({
 
 function referenceRouters(): SandMachine[] {
   const routers: Record<string, unknown>[] = csvRows(
-    join(MEMORY, 'Machining/machine/machiningusa.csv'),
+    join(MEMORY, 'machining/machine/machiningusa.csv'),
   );
   return routers
     .filter((r) => r.categoryName === '3 Axis Router')
