@@ -65,22 +65,18 @@ export interface SetupProgramTiming {
 /** One operation of a program as the engine times it (cad-engine cam/nc_time.py): its tool by number, its machine time, and of that the time at feed. */
 export interface StoredNcOperation {
   label?: string | null; tool?: string | null; total_s?: number | null; cutting_s?: number | null; holes?: number | null;
-  /** What the rest of its machine time is made of on the machine it is kept for (cad-engine cam/nc_time.py): the parts of `total_s` the table shows. */
   rapid_s?: number | null; retract_s?: number | null; tool_change_s?: number | null; index_s?: number | null; thread_s?: number | null;
 }
 
-/** The parts of one operation's machine time, as kept with it: the rest of `total_s` is dwell and spindle start. */
-export function splitOfStored(o: StoredNcOperation): CamOperationSplit | undefined {
-  const parts = { cuttingS: seconds(o.cutting_s), rapidS: seconds(o.rapid_s), retractS: seconds(o.retract_s), toolChangeS: seconds(o.tool_change_s), turnS: seconds(o.index_s), threadS: seconds(o.thread_s) };
-  return o.rapid_s == null && o.tool_change_s == null && o.retract_s == null ? undefined : parts;
+const KEPT_FIELDS = ['label', 'tool', 'total_s', 'cutting_s', 'holes', 'rapid_s', 'retract_s', 'tool_change_s', 'index_s', 'thread_s'] as const;
+
+export function keptOperation(o: StoredNcOperation): StoredNcOperation {
+  return Object.fromEntries(KEPT_FIELDS.map((k) => [k, o[k] ?? null]));
 }
 
-/** The same fields of an engine-timed operation, for keeping with a program's time on a machine. */
-export function keptOperation(o: { label?: string | null; tool?: string | null; total_s?: number | null; cutting_s?: number | null; holes?: number | null; rapid_s?: number | null; retract_s?: number | null; tool_change_s?: number | null; index_s?: number | null; thread_s?: number | null }): StoredNcOperation {
-  return {
-    label: o.label ?? null, tool: o.tool ?? null, total_s: o.total_s ?? null, cutting_s: o.cutting_s ?? null, holes: o.holes ?? null,
-    rapid_s: o.rapid_s ?? null, retract_s: o.retract_s ?? null, tool_change_s: o.tool_change_s ?? null, index_s: o.index_s ?? null, thread_s: o.thread_s ?? null,
-  };
+function splitOfStored(o: StoredNcOperation): CamOperationSplit | undefined {
+  if (o.rapid_s == null && o.tool_change_s == null && o.retract_s == null) return undefined;
+  return { cuttingS: seconds(o.cutting_s), rapidS: seconds(o.rapid_s), retractS: seconds(o.retract_s), toolChangeS: seconds(o.tool_change_s), turnS: seconds(o.index_s), threadS: seconds(o.thread_s) };
 }
 
 /** One NC program as kept (bom_item_nc_programs): the engine's answer is snake case, the generation's own block camel case. */
@@ -144,7 +140,6 @@ export interface CamEstimate {
   wire?: { cuts: { pathMm: number; thicknessMm: number; count: number }[]; starts: number };
 }
 
-/** The parts of an operation's machine time (seconds): what it cuts at feed, its rapids, its way to the tool change and back, the change, the table's turn, a wire's threading. */
 export interface CamOperationSplit { cuttingS: number; rapidS: number; retractS: number; toolChangeS: number; turnS: number; threadS: number }
 
 export interface CamOperation {
@@ -157,7 +152,6 @@ export interface CamOperation {
   timeSec: number;
   /** The holes a drilling or tapping operation makes. */
   holes: number;
-  /** What its machine time is made of on the machine it is timed on; absent for a time kept before the parts were (it is then read from the program). */
   split?: CamOperationSplit;
   /**
    * The machining catalog's operation it is, as its planner states it (CAM_CATALOG_OPERATIONS); null for a program that states none (the
@@ -322,6 +316,8 @@ function wireCutOf(raw: unknown): CamEstimate['wire'] | null {
   return cuts.length > 0 ? { cuts, starts: positive(r.starts) ? r.starts : 1 } : null;
 }
 
+const splitField = (o: StoredNcOperation): { split?: CamOperationSplit } => { const split = splitOfStored(o); return split ? { split } : {}; };
+
 const seconds = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : 0);
 
 /** The part's time by its mill programs, or null when it has none to cost by. */
@@ -352,7 +348,7 @@ export function camTimeOf(rows: readonly StoredNcProgram[]): CamTime | null {
       inOps += timeSec;
       operations.push({
         name, program: p.file_name, place: at, line, timeSec, holes: Math.max(0, Math.round(Number(o.holes) || 0)),
-        ...(splitOfStored(o) ? { split: splitOfStored(o)! } : {}),
+        ...splitField(o),
         ...(said ? { operation: said.operation, faceIds: said.faceIds } : {}),
       });
       if (line === 'tap') tapSec += timeSec;

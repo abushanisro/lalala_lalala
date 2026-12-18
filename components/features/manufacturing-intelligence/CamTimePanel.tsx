@@ -110,7 +110,6 @@ function Rows({ cam, lineMin, located, locating = false, picked = null, onPick }
   const splits = cam.operations.map((o, i) => rowSplit(o, located?.[i]));
   const split = splits.some((s) => s !== null);
   const wire = splits.some((s) => s !== null && s.threadS > 0);
-  // A part no operation has any of is not a column (a single setup turns no table; a lathe goes to no tool change position): it would be blank.
   const columns = (wire ? WIRE_COLUMNS : COLUMNS).filter(([, key], at) => at < 2 || splits.some((s) => s !== null && s[key] >= 0.05));
   return (
     <div className="overflow-x-auto">

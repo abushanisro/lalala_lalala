@@ -237,7 +237,7 @@ export const CAM_SETUP_ORDER = 'cam-setup-3';
 /**
  * What a program's kept time on a machine depends on: the machine's dynamics and top spindle speed, the engine's timing model
  * (cam/nc_time.py), and what of the engine's answer is kept (`keeps`: each operation's seconds at feed since 2026-12-12, which the
- * tools' wear is costed by, and since 2026-12-18 the rest of its split: rapids, way to the tool change, change, turn; a time kept without them is asked again). `setups`: for a part's planned sides run in the machine's setups
+ * tools' wear is costed by; a time kept without them is asked again). `setups`: for a part's planned sides run in the machine's setups
  * (cam-setups.ts), the sides each setup holds: a side's time is its operations' in its setup's program, so it follows from which sides
  * share the setup, and from the rule that orders them.
  */

@@ -560,7 +560,6 @@ export interface ProcessLineCost {
       name: string; program: string; timeSec: number; holes: number;
       operation?: string; faceIds?: number[];
       place?: number; setup?: { number: number; index: number };
-      /** What its machine time is made of on the machine that times it (seconds); absent on a time kept before the parts were. */
       split?: { cuttingS: number; rapidS: number; retractS: number; toolChangeS: number; turnS: number; threadS: number };
     }>;
     /** The calculators' time for the same line, for comparison (min); null when they had none. */

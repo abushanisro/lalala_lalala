@@ -14,7 +14,6 @@ export interface LineCamOperation {
   /** On a mill that cuts the part in setups: the setup (from 1) and its place among that setup's operations in the order they run. */
   setup?: { number: number; index: number };
   faceIds?: number[];
-  /** What its machine time is made of on the machine that times it (the cost summary's camTime split); absent on a time kept before the parts were. */
   split?: { cuttingS: number; rapidS: number; retractS: number; toolChangeS: number; turnS: number; threadS: number };
 }
 
@@ -67,10 +66,6 @@ export function timeSplit(o: Pick<NcOperation, 'totalS' | 'cuttingS' | 'rapidS' 
   };
 }
 
-/**
- * The split a row shows: the one the machine that times the line kept with the operation, else the program's own timing (which may be on
- * another machine, so its parts need not add up to the line's time: the rest is `otherS`).
- */
 export function rowSplit(row: LineCamOperation, located: LocatedOperation | null | undefined): TimeSplit | null {
   if (row.split) {
     const { cuttingS, rapidS, retractS, toolChangeS, turnS, threadS } = row.split;
