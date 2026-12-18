@@ -43,8 +43,6 @@ export function useLineCam(
   const single = play && programIds.length === 1 ? programIds[0] ?? null : null;
   const onePath = useNcToolpath(itemId, single);
   const manyPaths = useNcToolpaths(itemId, play && programIds.length > 1 ? programIds : []);
-  // Only the values are depended on: the object a hook returns is new on every render, and a toolpath rebuilt each render re-draws the model
-  // and sets the page's state again, without end (a playback ticks the page ten times a second).
   const programData = useMemo(() => (single ? (onePath.data ? [onePath.data] : undefined) : manyPaths.data), [single, onePath.data, manyPaths.data]);
   const programLoading = single ? onePath.isLoading : manyPaths.isLoading;
   const programError = single ? onePath.error : manyPaths.error;
