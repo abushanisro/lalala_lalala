@@ -3240,11 +3240,13 @@ function catalogCamLines(args: {
                   faceIds: faces,
                   place,
                   setup: runsIn,
+                  split,
                 }) => ({
                   name,
                   program,
                   timeSec,
                   holes,
+                  ...(split ? { split } : {}),
                   ...(operation ? { operation } : {}),
                   ...(faces?.length ? { faceIds: faces } : {}),
                   place,

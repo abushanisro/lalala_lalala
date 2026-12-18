@@ -14,6 +14,14 @@ export interface LineCamOperation {
   place?: number;
   setup?: { number: number; index: number };
   faceIds?: number[];
+  split?: {
+    cuttingS: number;
+    rapidS: number;
+    retractS: number;
+    toolChangeS: number;
+    turnS: number;
+    threadS: number;
+  };
 }
 
 export interface LocatedOperation {
@@ -80,6 +88,29 @@ export function timeSplit(
     ),
     totalS: o.totalS,
   };
+}
+
+export function rowSplit(
+  row: LineCamOperation,
+  located: LocatedOperation | null | undefined,
+): TimeSplit | null {
+  if (row.split) {
+    const { cuttingS, rapidS, retractS, toolChangeS, turnS, threadS } = row.split;
+    return {
+      cuttingS,
+      rapidS,
+      retractS,
+      toolChangeS,
+      turnS,
+      threadS,
+      otherS: Math.max(
+        0,
+        row.timeSec - cuttingS - rapidS - retractS - toolChangeS - turnS - threadS,
+      ),
+      totalS: row.timeSec,
+    };
+  }
+  return located ? timeSplit(located.timed) : null;
 }
 
 export interface LinePathPart {

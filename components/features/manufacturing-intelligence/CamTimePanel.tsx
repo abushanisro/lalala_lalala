@@ -16,7 +16,7 @@ import {
   type CamSetupPlan,
   type ToolpathOverlay,
 } from '@/lib/cam/nc-programs';
-import { timeSplit, type LineCamOperation } from '@/lib/cam/operation-playback';
+import { rowSplit, type LineCamOperation } from '@/lib/cam/operation-playback';
 
 export interface CamLineTime {
   source: 'uploaded' | 'generated';
@@ -45,6 +45,7 @@ const COLUMNS = [
   ['To tool change', 'retractS'],
   ['Tool change', 'toolChangeS'],
   ['Table turn', 'turnS'],
+  ['Other', 'otherS'],
 ] as const;
 const WIRE_COLUMNS = [
   ['Cutting', 'cuttingS'],
@@ -181,14 +182,12 @@ function Rows({
   picked?: number | null;
   onPick?: (row: number) => void;
 }) {
-  const splits = cam.operations.map((_, i) => {
-    const at = located?.[i];
-    return at ? timeSplit(at.timed) : null;
-  });
+  const splits = cam.operations.map((o, i) => rowSplit(o, located?.[i]));
   const split = splits.some((s) => s !== null);
-  const columns = splits.some((s) => s !== null && s.threadS > 0)
-    ? WIRE_COLUMNS
-    : COLUMNS;
+  const wire = splits.some((s) => s !== null && s.threadS > 0);
+  const columns = (wire ? WIRE_COLUMNS : COLUMNS).filter(
+    ([, key], at) => at < 2 || splits.some((s) => s !== null && s[key] >= 0.05),
+  );
   return (
     <div className="overflow-x-auto">
       <table className="w-full text-xs">

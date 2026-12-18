@@ -285,7 +285,7 @@ export function ncMachineFingerprint(
 ): string {
   return JSON.stringify({
     timing: NC_TIMING_VERSION,
-    keeps: 'cutting_s',
+    keeps: 'cutting_s+split',
     ...machine.limits,
     spindleLimitRpm: machine.spindleLimitRpm,
     ...(setups ? { order: CAM_SETUP_ORDER, setups } : {}),

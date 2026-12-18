@@ -41,6 +41,7 @@ import {
 import {
   GENERATED_PREFIX,
   isGeneratedProgram,
+  keptOperation,
   type MachineTiming,
   type StoredNcProgram,
 } from '../costing/cam/cam-time';
@@ -951,13 +952,7 @@ export class NcProgramService {
           operations: (Array.isArray(timed.operations)
             ? (timed.operations as MachineTiming['operations'])
             : []
-          ).map((o) => ({
-            label: o.label ?? null,
-            tool: o.tool ?? null,
-            total_s: o.total_s ?? null,
-            cutting_s: o.cutting_s ?? null,
-            holes: o.holes ?? null,
-          })),
+          ).map((o) => keptOperation(o)),
         };
       }
       row.result = { ...row.result, byMachine };

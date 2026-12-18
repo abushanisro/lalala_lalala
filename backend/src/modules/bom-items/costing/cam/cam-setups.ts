@@ -3,6 +3,7 @@ import { planSetups, type SetupApproach } from '../machining/setup-axis-rule';
 import {
   camTimeOf,
   GENERATED_PREFIX,
+  keptOperation,
   type CamApproach,
   type MachineTiming,
   type SetupProgramTiming,
@@ -142,13 +143,7 @@ export function sideTimings(
         taken[at]![place]
       )
         return null;
-      taken[at]![place] = {
-        label: o.label ?? null,
-        tool: o.tool ?? null,
-        total_s: o.total_s ?? null,
-        cutting_s: o.cutting_s ?? null,
-        holes: o.holes ?? null,
-      };
+      taken[at]![place] = keptOperation(o);
     }
     const first = held[0]!;
     const head = out[first]!;
