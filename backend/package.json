@@ -141,6 +141,7 @@
       ]
     },
     "maxWorkers": "50%",
+    "workerIdleMemoryLimit": "512MB",
     "moduleNameMapper": {
       "^@/(.*)$": "<rootDir>/$1"
     },

@@ -15,5 +15,5 @@ Several agents often work at once on a 24 GB Mac. Full checks are the main cause
 
 - While working, check only what you changed: `npx eslint <changed files>`, `npx vitest run <test file>`, and for backend work `cd backend && npx jest <spec path>`.
 - Never run `npx eslint` with no files: it runs out of memory on this repo.
-- Run full suites once per branch, before opening a PR: `npm run lint`, backend `npx jest` with no path, `next build`, `docker build` and `cargo build`. Never run them while another agent is running one.
+- Run full suites once per branch, before opening a PR: `npm run lint`, backend `npx jest` with no path, `next build`, `docker build` and `cargo build`. Start each one through `scripts/heavy-check.sh` (for example `scripts/heavy-check.sh npm run lint`, or `../scripts/heavy-check.sh npx jest` from `backend/`): it waits while a check from any worktree is running.
 - Backend jest compiles without type-checking. After changing anything in `backend/`, also run `cd backend && npm run typecheck`.
