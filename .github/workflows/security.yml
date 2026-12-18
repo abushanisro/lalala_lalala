@@ -3,7 +3,7 @@ name: Security
 # Open-source scanners, no paid services. Each job maps to a standard (docs/DEPLOYMENT_SECURITY.md):
 #   secrets       gitleaks   OWASP ASVS V2/V6 (no secrets in source), OpenSSF Scorecard
 #   dependencies  dependency review (PRs) + Trivy on the lock files: OWASP Top 10 A06 (vulnerable components), SLSA
-#   containers    Trivy on the Dockerfiles, compose file and pinned base images: CIS Docker Benchmark
+#   containers    Trivy on the Dockerfiles, compose file, pinned vendor images and built runtime stages: CIS Docker Benchmark
 #   codeql        CodeQL SAST: OWASP Top 10 A03 (injection) and friends
 # The scheduled run catches new advisories on code that has not changed.
 
@@ -83,18 +83,33 @@ jobs:
             --severity HIGH,CRITICAL --exit-code 1 \
             --skip-dirs /w/node_modules,/w/backend/node_modules,/w/memory \
             --skip-files /w/cad-engine/Dockerfile.dev
-      # The base images are read from the Dockerfiles and the compose file, so there is no second list to forget to update.
-      - name: Pinned base images
+      # Vendor images run as they are, so they are scanned as pinned; the list is read from the compose file, so there is no second
+      # list to forget to update. The Dockerfiles' base images are not scanned raw: the stages built from them are, in the steps below.
+      - name: Pinned vendor images
         run: |
-          images=$(grep -hE '^FROM [^ ]+@sha256:|^\s*image: [^ ]+@sha256:' backend/Dockerfile Dockerfile.frontend cad-engine/Dockerfile docker-compose.prod.yml \
-            | sed -E 's/^FROM //; s/^\s*image: //; s/ AS .*//' | sort -u \
-            | grep -vE '^continuumio/miniconda3')  # cad-engine's base: its built image is scanned in the next step instead
+          images=$(grep -hE '^\s*image: [^ ]+@sha256:' docker-compose.prod.yml | sed -E 's/^\s*image: //' | sort -u)
           test -n "$images"
           status=0
           for image in $images; do
             echo "::group::$image"
             docker run --rm -v trivy-cache:/root/.cache -v "$PWD/.trivyignore.yaml":/.trivyignore.yaml:ro "$TRIVY_IMAGE" image \
               --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 --ignorefile /.trivyignore.yaml "$image" || status=1
+            echo "::endgroup::"
+          done
+          exit $status
+      # node:24-alpine is rebuilt upstream only for Node releases, so its raw image carries old Alpine packages and the npm the runtime
+      # images delete. Each Dockerfile's shipped OS layer (apk upgrade, no npm) is built as its own stage and scanned as built.
+      - name: Built backend and frontend runtime bases
+        run: |
+          docker build --target runtime-base -t backend-runtime-base:scan backend
+          docker build --target runner-base -t frontend-runner-base:scan -f Dockerfile.frontend .
+          docker save backend-runtime-base:scan -o "$RUNNER_TEMP/backend-runtime-base.tar"
+          docker save frontend-runner-base:scan -o "$RUNNER_TEMP/frontend-runner-base.tar"
+          status=0
+          for image in backend-runtime-base frontend-runner-base; do
+            echo "::group::$image"
+            docker run --rm -v trivy-cache:/root/.cache -v "$PWD/.trivyignore.yaml":/.trivyignore.yaml:ro -v "$RUNNER_TEMP":/scan:ro "$TRIVY_IMAGE" image \
+              --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 --ignorefile /.trivyignore.yaml --input "/scan/$image.tar" || status=1
             echo "::endgroup::"
           done
           exit $status

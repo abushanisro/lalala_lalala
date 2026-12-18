@@ -36,16 +36,18 @@ ENV NEXT_PUBLIC_PROCESS_GROUPS=${NEXT_PUBLIC_PROCESS_GROUPS}
 # Build the application
 RUN npm run build
 
+# The OS layer that ships, built on its own so the Trivy job scans it (--target runner-base).
+# A runtime image runs `node` and nothing else: no npm or corepack (a package manager is attack surface, and ships its own
+# vulnerable copies of libraries). Patched OS packages are applied at build time.
+FROM base AS runner-base
+RUN apk upgrade --no-cache && rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack
+
 # Production image, copy all the files and run next
-FROM base AS runner
+FROM runner-base AS runner
 WORKDIR /app
 
 ENV NODE_ENV=production
 ENV NEXT_TELEMETRY_DISABLED=1
-
-# A runtime image runs `node` and nothing else: no npm or corepack (a package manager is attack surface, and ships its own
-# vulnerable copies of libraries). Patched OS packages are applied at build time.
-RUN apk upgrade --no-cache && rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack
 
 RUN addgroup --system --gid 1001 nodejs
 RUN adduser --system --uid 1001 nextjs
