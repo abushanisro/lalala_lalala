@@ -32,6 +32,7 @@ import {
   bagConsumablesUsd,
   layupToolMaterialOf,
   layupToolPerPart,
+  plyRollNest,
   plyStack,
   routeMaterial,
   trimSeconds,
@@ -193,15 +194,16 @@ describe('the layup routes on the real memory/Composites data', () => {
     );
   });
 
-  it('the prepreg is the plies with their trim over the utilization at its price per m², 67.89 USD (243.33 USD/kg x 279 g/m²), not its price per kg', () => {
+  it('the prepreg is the roll the batch of blanks is nested on, at the price per m² (67.89 USD), not the material utilization', () => {
     const r = routeOf('hand_layup');
-    const ply = 60000 + 1000 * 25.4 * 0.85;
-    const util =
-      compositeMaterial('Generic Ply Material').columns['material_utilization']!;
-    expect(r.material.plyCostUsd).toBeCloseTo(
-      ((12 * ply) / (util / 100) / 1e6) * 67.89,
-      6,
-    );
+    const blankArea = 60000 + 1000 * 25.4 * 0.85;
+    const rollWidth = 1219.2;
+    const usable = rollWidth - 100;
+    expect(Math.floor(usable / (300 + 50.8))).toBe(3);
+    const rollLength = Math.ceil(10 / 3) * (200 + 50.8);
+    const util = (10 * blankArea) / (rollWidth * rollLength);
+    expect(util).toBeCloseTo(0.667, 3);
+    expect(r.material.plyCostUsd).toBeCloseTo(12 * (blankArea / util / 1e6) * 67.89, 2);
     expect(r.material.plyMassKg).toBeCloseTo(12 * 0.06 * 0.279, 4);
   });
 
@@ -845,6 +847,51 @@ describe('the layup tool, amortized', () => {
     expect(line?.rateSource).toBe('tooling_amortization');
     expect(line?.totalCost).toBeGreaterThan(0);
     expect(r.warnings.some((w) => w.includes('layup tool is not costed'))).toBe(false);
+  });
+});
+
+describe('a ply nested on its roll', () => {
+  const blank = { blankLengthMm: 350.8, blankWidthMm: 250.8, blankAreaMm2: 81590 };
+
+  it('lays the batch across the usable width, turned when that takes less roll', () => {
+    const nest = plyRollNest({
+      ...blank,
+      rollWidthMm: 1219.2,
+      rollAllowanceMm: 100,
+      quantity: 10,
+    });
+    expect(nest).toMatchObject({ acrossRoll: 3, turned: true });
+    expect(nest?.rollLengthMm).toBeCloseTo(4 * 250.8, 6);
+  });
+
+  it('uses more of the roll as the batch grows, never over 100%', () => {
+    const one = plyRollNest({
+      ...blank,
+      rollWidthMm: 1219.2,
+      rollAllowanceMm: 100,
+      quantity: 1,
+    });
+    const many = plyRollNest({
+      ...blank,
+      rollWidthMm: 1219.2,
+      rollAllowanceMm: 100,
+      quantity: 300,
+    });
+    expect(many?.utilizationPct).toBeGreaterThan(one?.utilizationPct ?? 0);
+    expect(many?.utilizationPct).toBeLessThanOrEqual(100);
+  });
+
+  it('is not nested when the blank is wider than the roll either way', () => {
+    expect(
+      plyRollNest({
+        ...blank,
+        blankLengthMm: 1500,
+        blankWidthMm: 1400,
+        rollWidthMm: 1219.2,
+        rollAllowanceMm: 100,
+        quantity: 5,
+      }),
+    ).toBeNull();
   });
 });
 

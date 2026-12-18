@@ -248,6 +248,54 @@ export function layupToolPerPart(
   };
 }
 
+export interface PlyRollNest {
+  utilizationPct: number;
+  acrossRoll: number;
+  rollLengthMm: number;
+  turned: boolean;
+  basis: string;
+}
+
+export function plyRollNest(input: {
+  blankLengthMm: number;
+  blankWidthMm: number;
+  blankAreaMm2: number;
+  rollWidthMm: number;
+  rollAllowanceMm: number;
+  quantity: number;
+}): PlyRollNest | null {
+  const usable = input.rollWidthMm - input.rollAllowanceMm;
+  const quantity = Math.max(1, Math.round(input.quantity));
+  if (!(
+    usable > 0 &&
+    input.blankLengthMm > 0 &&
+    input.blankWidthMm > 0 &&
+    input.blankAreaMm2 > 0
+  ))
+    return null;
+  const lay = (across: number, along: number, turned: boolean) => {
+    const perRow = Math.floor(usable / across);
+    if (perRow < 1) return null;
+    const rows = Math.ceil(quantity / perRow);
+    return { perRow, rollLengthMm: rows * along, turned };
+  };
+  const options = [
+    lay(input.blankWidthMm, input.blankLengthMm, false),
+    lay(input.blankLengthMm, input.blankWidthMm, true),
+  ].flatMap((o) => (o ? [o] : []));
+  const best = options.sort((a, b) => a.rollLengthMm - b.rollLengthMm).at(0);
+  if (!best) return null;
+  const used = input.rollWidthMm * best.rollLengthMm;
+  const utilizationPct = Math.min(100, ((quantity * input.blankAreaMm2) / used) * 100);
+  return {
+    utilizationPct,
+    acrossRoll: best.perRow,
+    rollLengthMm: best.rollLengthMm,
+    turned: best.turned,
+    basis: `nested on the roll: ${quantity} blanks of ${r2(input.blankLengthMm)} x ${r2(input.blankWidthMm)} mm, ${best.perRow} across ${r2(usable)} mm usable of the ${r2(input.rollWidthMm)} mm roll${best.turned ? ' (turned)' : ''}, ${r2(best.rollLengthMm)} mm of roll: ${r2(utilizationPct)}% used`,
+  };
+}
+
 export const COMPOSITE_MACHINING = 'Composite Machining';
 export const COMPOSITE_TRIMMING = 'Composite Trimming';
 
@@ -742,6 +790,7 @@ function routesOfMaterial(
       output?: string;
       lookups?: Record<string, CalcSeed | undefined>;
       material?: CompositeMaterial;
+      materialSeeds?: Record<string, CalcSeed | undefined>;
     } = {},
   ): Run => {
     const calc = input.spec.calculators.find((c) => c.name === calculator);
@@ -752,7 +801,8 @@ function routesOfMaterial(
       engine: valuesProvider(engine),
       lookup: valuesProvider(opts.lookups ?? {}),
       scenario: valuesProvider({}),
-      material: materialProvider(opts.material ?? material),
+      material: (key) =>
+        opts.materialSeeds?.[key] ?? materialProvider(opts.material ?? material)(key),
       machine: (key) => {
         const value = machine ? machineValue(machine, key) : null;
         return value == null || !machine
@@ -958,9 +1008,74 @@ function routesOfMaterial(
       ),
       resultStep(label, 's', sum, 'the sum over the plies'),
     ]);
-  const plyMaterialRuns = stack.plies.map((p) =>
-    run(COMPOSITES_CALC.plyMaterial, null, plySeeds(p)),
-  );
+  const trimWidth = num('defaultTrimWidth') ?? 0;
+  const trimFactor = num('defaultTrimAreaFactor') ?? 1;
+  const nestOf = (p: CompositePly) => {
+    const rollWidth = material.columns.material_width;
+    return rollWidth == null
+      ? null
+      : plyRollNest({
+          blankLengthMm: p.lengthMm + 2 * trimWidth,
+          blankWidthMm: p.widthMm + 2 * trimWidth,
+          blankAreaMm2: p.areaMm2 + p.perimeterMm * trimWidth * trimFactor,
+          rollWidthMm: rollWidth,
+          rollAllowanceMm: num('materialRollWidthAllowance') ?? 0,
+          quantity: scenario.batchSize,
+        });
+  };
+  const plyNests = stack.plies.map(nestOf);
+  const plyMaterialRuns = stack.plies.map((p, i) => {
+    const nest = plyNests[i];
+    return run(COMPOSITES_CALC.plyMaterial, null, plySeeds(p), {
+      ...(nest
+        ? {
+            materialSeeds: {
+              material_utilization: withSeedRef(
+                seed(r3(nest.utilizationPct), `ply ${p.index}: ${nest.basis}`),
+                {
+                  kind: 'calculation',
+                  name: `Ply ${p.index} nested on the roll`,
+                  evidence: null,
+                  steps: [
+                    {
+                      fieldName: 'Blanks',
+                      displayLabel: 'Blanks in the batch',
+                      kind: 'input',
+                      value: scenario.batchSize,
+                    },
+                    {
+                      fieldName: 'Across',
+                      displayLabel: 'Blanks across the roll',
+                      kind: 'calculated',
+                      value: nest.acrossRoll,
+                    },
+                    {
+                      fieldName: 'Roll Length',
+                      displayLabel: 'Roll length used',
+                      kind: 'calculated',
+                      value: r2(nest.rollLengthMm),
+                      unit: 'mm',
+                    },
+                    {
+                      fieldName: 'Utilization',
+                      displayLabel: 'Roll used by blanks',
+                      kind: 'calculated',
+                      value: r3(nest.utilizationPct),
+                      unit: '%',
+                      formula: 'Blanks x Blank Area / (Roll Width x Roll Length)',
+                    },
+                  ],
+                },
+              ),
+            },
+          }
+        : {}),
+    });
+  });
+  if (plyNests.some((n) => n == null))
+    warnings.push(
+      `Some plies are not nested on the roll (no material_width, or the blank is wider than the roll): they use ${material.name}'s material_utilization.`,
+    );
   const badMaterial = plyMaterialRuns.find((r) => 'reasons' in r);
   if (badMaterial && 'reasons' in badMaterial) return none(...badMaterial.reasons);
   const plyRuns = plyMaterialRuns.map((r) => (r as { run: ReferenceCalcRun }).run);
