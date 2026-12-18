@@ -416,6 +416,7 @@ import { useMachiningNeed } from '@/lib/api/hooks/useFeatureTolerances';
 import { useMHRPickerRows, useMHRRecord, useMHRRegions } from '@/lib/api/hooks/useMHR';
 import { useOperationRemoval } from '@/lib/api/hooks/useOperationRemoval';
 import { camPlanOf, partSetupSeconds } from '@/lib/cam/nc-programs';
+import { isMachinedFlatStack } from '@/lib/composites/machined-stack';
 import { routeMachineDrift } from '@/lib/costing/applied-route';
 import { isMachineOwnLine, machineRuns, ownLineOfRuns } from '@/lib/costing/machine-runs';
 import { isMultiSpindleItem } from '@/lib/costing/multi-spindle-view';
@@ -9246,7 +9247,7 @@ function AnalysisTabsPanel({
           </>
         ) : ['milled', 'turned', 'mill_turn', 'forged'].includes(
             summaryForPartTab?.family ?? item.familyClassification ?? '',
-          ) ? (
+          ) || isMachinedFlatStack(item.featureGraph?.summary) ? (
           <div className="p-3">
             <NcProgramsSection
               itemId={item.id}

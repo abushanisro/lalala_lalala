@@ -41,9 +41,14 @@ CUTTING: Dict[str, Dict[str, Any]] = {
         "drill_vc": 110.0, "drill_f": ((3, 0.11), (6, 0.23), (10, 0.29), (16, 0.35), (20, 0.40)),
         "face_vc": 145.0, "face_fz": 0.20, "tap_vc": 15.0, "dovetail_vc": 61.0, "dovetail_fz": (0.00127, 0.06579),
     },
+    "composite": {
+        "vc": 128.4, "fz": ((6, 0.072), (10, 0.120), (12, 0.144), (16, 0.192), (20, 0.240), (25, 0.300)), "ap": 0.93, "ae": 0.5, "flutes": 4,
+        "drill_vc": 150.0, "drill_f": ((3, 0.10), (6, 0.10), (10, 0.10), (16, 0.10), (20, 0.12)),
+        "face_vc": 128.4, "face_fz": 0.14655, "tap_vc": 7.6, "dovetail_vc": 128.4, "dovetail_fz": (0.00127, 0.06579),
+    },
 }
 UNIT_POWER_KW_MIN_CM3: Dict[str, float] = {"aluminium": 0.0114, "steel": 0.0410, "stainless": 0.0546, "titanium": 0.0318,
-                                           "cast_iron": 0.0250}
+                                           "cast_iron": 0.0250, "composite": 0.0117}
 SPINDLE_EFFICIENCY = 0.8
 ASSUMED_SPINDLE_KW = 15.0
 FINISH_FZ = 0.7

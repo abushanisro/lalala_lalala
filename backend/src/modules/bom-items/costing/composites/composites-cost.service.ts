@@ -1,4 +1,6 @@
 import { Injectable } from '@nestjs/common';
+
+import { machinedFlatStack } from '../../analysis-status';
 import { DatabaseService } from '../../../../common/database/database.service';
 import type { DbClient } from '../../../../common/db/postgrest-client';
 import {
@@ -6,6 +8,7 @@ import {
   quoteFilterValue,
 } from '../../../../common/db/postgrest-filter';
 import { CalculatorCatalogService } from '../../services/calculator-catalog.service';
+import type { CamTime } from '../cam/cam-time';
 import type { CostContext } from '../casting/casting-finishing';
 import { lineToLocal } from '../casting/sand/sand-cost';
 import { SandMachineService } from '../casting/sand/sand-machine.service';
@@ -15,6 +18,7 @@ import { loadCompositesCalculatorSpec } from './calculators/composites-calculato
 import {
   buildCompositesRoutes,
   chooseCompositesRoute,
+  COMPOSITES_CLASS,
   COMPOSITES_PROCESS_GROUP,
   COMPOSITES_ROUTE_CLASSES,
   COMPOSITES_ROUTES,
@@ -70,15 +74,98 @@ export interface CompositeLaminateSummary {
     regionPerimeterMm: number;
     faceIds?: number[];
   }> | null;
+  form?: string | null;
+  stack?: {
+    heightMm?: number | null;
+    stockVolumeMm3?: number | null;
+    removedVolumeMm3?: number | null;
+  } | null;
+}
+
+type Raw = Record<string, unknown>;
+const rec = (v: unknown): Raw | null =>
+  v != null && typeof v === 'object' && !Array.isArray(v) ? (v as Raw) : null;
+const list = (v: unknown): unknown[] => (Array.isArray(v) ? (v as unknown[]) : []);
+
+export function flatStackBoxMm(item: {
+  familyClassification?: string | null;
+  scenarioOverrides?: unknown;
+  featureGraph?: {
+    classification?: { family?: string | null } | null;
+    summary?: Readonly<Record<string, unknown>> | null;
+  } | null;
+}): [number, number, number] | null {
+  const family = item.featureGraph?.classification?.family ?? item.familyClassification;
+  const group = rec(item.scenarioOverrides)?.processGroup;
+  const summary = item.featureGraph?.summary;
+  if (!machinedFlatStack(family, typeof group === 'string' ? group : null, summary))
+    return null;
+  const laminate = rec(summary?.compositeLaminate);
+  const sizes = [
+    ...list(laminate?.footprintMm).slice(0, 2).map(Number),
+    Number(rec(laminate?.stack)?.heightMm ?? laminate?.heightMm),
+  ];
+  const [length, width, height] = sizes;
+  return sizes.length === 3 && sizes.every((v) => Number.isFinite(v) && v > 0)
+    ? [length, width, height]
+    : null;
+}
+
+export function compositeLaminateOf(features: unknown): Raw | null {
+  const f = rec(features);
+  if (!f?.extraction_version) return null;
+  const surfaces = rec(f.surfaces);
+  const outline = rec(f.outline);
+  const stack = rec(f.stack);
+  return {
+    extractionVersion: f.extraction_version,
+    form: f.form ?? null,
+    stack: stack
+      ? {
+          heightMm: stack.height_mm ?? null,
+          stockVolumeMm3: stack.stock_volume_mm3 ?? null,
+          partVolumeMm3: stack.part_volume_mm3 ?? null,
+          removedVolumeMm3: stack.removed_volume_mm3 ?? null,
+        }
+      : null,
+    layupDirection: rec(f.layup_direction)?.vector ?? null,
+    toolAreaMm2: surfaces?.tool_area_mm2 ?? null,
+    bagAreaMm2: surfaces?.bag_area_mm2 ?? null,
+    outerAreaMm2: outline?.outer_area_mm2 ?? null,
+    trimLengthMm: outline?.trim_length_mm ?? null,
+    openingsAreaMm2: list(outline?.openings).reduce<number>(
+      (sum, o) => sum + Number(rec(o)?.area_mm2 ?? 0),
+      0,
+    ),
+    footprintMm: outline?.footprint_mm ?? null,
+    heightMm: outline?.height_mm ?? null,
+    curvaturePerM: rec(f.curvature)?.average_per_m ?? null,
+    holeCount: list(f.holes).length,
+    levels: list(rec(f.thickness)?.levels).map((raw) => {
+      const l = rec(raw) ?? {};
+      return {
+        thicknessMm: Number(l.thickness_mm),
+        regionAreaMm2: Number(l.region_area_mm2),
+        regionPerimeterMm: Number(l.region_perimeter_mm),
+        faceIds: (l.face_ids ?? []) as number[],
+      };
+    }),
+  };
 }
 
 export function compositePart(m: CompositeLaminateSummary | null | undefined): {
   part: CompositePart | null;
   missing: string[];
 } {
-  const again =
-    'the laminate measurements: the part is measured as a composite laminate by its analysis, which starts by itself';
-  if (!m) return { part: null, missing: [again] };
+  if (!m)
+    return {
+      part: null,
+      missing: [
+        'the laminate measurements: the part is measured as a composite laminate by its analysis, which starts by itself',
+      ],
+    };
+  const unmeasured =
+    'the laminate measurements: the analysis of this model found no laminate outline or thickness';
   const [tool, trim, outer] = [m.toolAreaMm2, m.trimLengthMm, m.outerAreaMm2].map(
     positive,
   );
@@ -97,15 +184,25 @@ export function compositePart(m: CompositeLaminateSummary | null | undefined): {
       faceIds: l.faceIds ?? [],
     }));
   if (tool == null || trim == null || outer == null || fp == null || levels.length === 0)
-    return { part: null, missing: [again] };
+    return { part: null, missing: [unmeasured] };
+  const flatStack = m.form === 'flat_stack';
+  const removed = positive(m.stack?.removedVolumeMm3);
   return {
     part: {
+      machining:
+        flatStack && removed != null
+          ? {
+              heightMm: positive(m.stack?.heightMm) ?? positive(m.heightMm) ?? 0,
+              stockVolumeMm3: positive(m.stack?.stockVolumeMm3) ?? 0,
+              removedVolumeMm3: removed,
+            }
+          : null,
       toolAreaMm2: tool,
       bagAreaMm2: positive(m.bagAreaMm2) ?? tool,
       levels,
       outerAreaMm2: outer,
       trimLengthMm: trim,
-      openingsAreaMm2: num(m.openingsAreaMm2) ?? 0,
+      openingsAreaMm2: flatStack ? 0 : (num(m.openingsAreaMm2) ?? 0),
       footprintMm: [Math.max(fp[0]!, fp[1]!), Math.min(fp[0]!, fp[1]!)],
       heightMm: positive(m.heightMm) ?? 0,
       curvaturePerM: num(m.curvaturePerM) ?? 0,
@@ -126,6 +223,7 @@ export interface CompositesCostRequest {
   batchSize: number;
   usdToLocal: number;
   costContext: CostContext;
+  camTimes?: (machineIds: string[]) => Promise<(machineId: string) => CamTime | null>;
 }
 
 export interface CompositesCostResult {
@@ -291,6 +389,11 @@ export class CompositesCostService {
       COMPOSITES_ROUTES.find((r) => r.key === v)?.key ?? null;
     const chosen = keyOf(req.forceRoute) ?? keyOf(o[COMPOSITES_ROUTE_KEY]);
     const core = o[COMPOSITES_CORE_KEY] === 'none' ? 'none' : 'auto';
+    const routerIds = (machines[COMPOSITES_CLASS.router] ?? []).map((m) => m.id);
+    const camTimeOn =
+      part.machining && req.camTimes && routerIds.length
+        ? await req.camTimes(routerIds)
+        : undefined;
     const { routes, gaps, missing } = buildCompositesRoutes({
       ref: reference,
       spec,
@@ -300,6 +403,7 @@ export class CompositesCostService {
       part,
       machinesByClass: machines,
       costContext: req.costContext,
+      camTimeOn,
       scenario: {
         batchSize: req.batchSize,
         route: chosen,

@@ -10,6 +10,7 @@ export const AP_SHARE: Readonly<Record<CuttingGroup, number>> = {
   stainless: 0.7,
   titanium: 0.5,
   cast_iron: 1.0,
+  composite: 0.93,
 };
 
 export function widestRoughingEndMill(widthMm: number): number | null {

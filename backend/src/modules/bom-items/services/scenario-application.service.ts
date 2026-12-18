@@ -442,7 +442,7 @@ export class ScenarioApplicationService {
     );
     if (applied.replacedRouteId) {
       warnings.push(
-        `The applied route ${applied.replacedRouteId} is not a route for this part any more (its process changed): the recommended ${applied.routeLabel} was applied.`,
+        `The applied route ${applied.replacedRouteId} ${applied.replacedBecause ?? 'is not a route for this part any more'}: the recommended ${applied.routeLabel} was applied.`,
       );
     }
     for (const reason of applied.noCostFeatures ?? [])

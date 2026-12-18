@@ -164,10 +164,19 @@ export class RouteApplicationService {
           selectAppliableRoute(comparison.routes)?.routeId ??
           null;
         const askedFor = dto.routeId === AUTO_ROUTE_ID ? recommended : dto.routeId;
-        const replaced =
-          !!askedFor &&
-          options.fallbackToRecommended === true &&
-          !comparison.routes.some((r) => r.routeId === askedFor);
+        const kept = comparison.routes.find((r) => r.routeId === askedFor);
+        const recommendedFeasible = comparison.routes.some(
+          (r) => r.routeId === recommended && r.isFeasible,
+        );
+        const replacedBecause =
+          !askedFor || options.fallbackToRecommended !== true || askedFor === recommended
+            ? null
+            : !kept
+              ? 'is not a route for this part any more (its process changed)'
+              : !kept.isFeasible && recommendedFeasible
+                ? `is not feasible for this part (${kept.capability.warnings[0] ?? 'machine capability constraints not met'})`
+                : null;
+        const replaced = replacedBecause != null;
         const routeId = replaced ? recommended : askedFor;
         const retired = routeId
           ? null
@@ -257,7 +266,9 @@ export class RouteApplicationService {
           operations: insertedOps,
           routeLabel: route.routeLabel,
           routeId: routeId,
-          ...(replaced ? { replacedRouteId: askedFor } : {}),
+          ...(replacedBecause && askedFor
+            ? { replacedRouteId: askedFor, replacedBecause }
+            : {}),
           ...(noCostFeatures.length ? { noCostFeatures } : {}),
         };
       },

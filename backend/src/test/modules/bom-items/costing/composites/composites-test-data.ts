@@ -15,8 +15,10 @@ const {
   readCsv,
   specKey,
 } = require('../../../../../../migrations/scripts/lib/memory-machine-seed.js');
-const DIR = join(__dirname, '../../../../../../../memory/Composites');
-const rows = (rel: string): Array<Record<string, any>> => readCsv(join(DIR, rel)).rows;
+const MEMORY = join(__dirname, '../../../../../../../memory');
+const DIR = join(MEMORY, 'Composites');
+const csvRows = (file: string): Record<string, any>[] => readCsv(file).rows;
+const rows = (rel: string): Record<string, any>[] => csvRows(join(DIR, rel));
 
 const stagedVariables = rows('composite_variables.csv').map((r) => ({
   key: String(r['Variable Name']),
@@ -99,7 +101,33 @@ export const allCompositesMachines = (): Record<string, SandMachine[]> => ({
     'machines_bench_operation.csv',
     COMPOSITES_CLASS.bench,
   ),
+  [COMPOSITES_CLASS.router]: referenceRouters(),
 });
+
+function referenceRouters(): SandMachine[] {
+  const routers: Record<string, unknown>[] = csvRows(
+    join(MEMORY, 'machining/machine/machiningusa.csv'),
+  );
+  return routers
+    .filter((r) => r.categoryName === '3 Axis Router')
+    .map((r, i) =>
+      sandMachineFromRow(
+        {
+          id: `${COMPOSITES_CLASS.router}-${i}`,
+          machine_name: String(r.name),
+          machine_class: COMPOSITES_CLASS.router,
+          location: 'USA',
+          mhr_usd_per_hour: Number(r['accounting.totalOverheadRateUsdPerHr']),
+          usd_labor_rate_per_hr: Number(r['accounting.laborRateUsdPerHr']),
+          operators: Number(r['accounting.numberOfOperators']),
+          setup_time_hr: Number(r['time.setupTimeHr']),
+          machine_power_kw: Number(r['powers.spindlePowerKw']),
+          specs: {},
+        },
+        () => ({ ratePerHr: ENGINE_RATE_USD_PER_HR, assumedDefaults: [] }),
+      ),
+    );
+}
 
 export function compositeMaterial(name: string): CompositeMaterial {
   const r = rows('materials.csv').find((m) => m['Name'] === name);

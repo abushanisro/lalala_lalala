@@ -43,6 +43,7 @@ export const COMPOSITES_CLASS = {
   fiberPlacement: 'automated_fiber_placement',
   autoclave: 'autoclave_cure',
   bench: 'composite_bench_operation',
+  router: '3_axis_router',
 } as const;
 export const COMPOSITES_ROUTE_CLASSES: readonly string[] =
   Object.values(COMPOSITES_CLASS);
@@ -97,6 +98,83 @@ const r3 = (n: number) => Math.round(n * 1000) / 1000;
 const r4 = (n: number) => Math.round(n * 10000) / 10000;
 const fail = (...reasons: string[]): StepOutcome => ({ ok: false, reasons });
 const isGap = (l: ProcessLineCost) => l.physicsGap != null;
+
+export const COMPOSITE_MACHINING = 'Composite Machining';
+export const COMPOSITE_TRIMMING = 'Composite Trimming';
+
+export const TRIM_CUTTER = {
+  diameterMm: 6,
+  flutes: 4,
+  vcMPerMin: 128.4,
+  fzMm: 0.072,
+  source:
+    'cut code 60.0 of tblMilling (128.4 m/min); feed per tooth 0.072 mm for a 6 mm 4-flute carbide router, Harvey Tool speeds and feeds for carbon and glass fibre composites, series 9692xx (accessed 2026-12-18)',
+} as const;
+
+export function trimSeconds(trimLengthMm: number): { sec: number; feedMmPerMin: number } {
+  const rpm = (TRIM_CUTTER.vcMPerMin * 1000) / (Math.PI * TRIM_CUTTER.diameterMm);
+  const feedMmPerMin = rpm * TRIM_CUTTER.flutes * TRIM_CUTTER.fzMm;
+  return { sec: (trimLengthMm / feedMmPerMin) * 60, feedMmPerMin };
+}
+
+type LineCam = NonNullable<ProcessLineCost['camTime']>;
+
+export interface RouteCamTime {
+  source: LineCam['source'];
+  programs: string[];
+  machineName: string | null;
+  millMin: number;
+  drillMin: number;
+  tapMin: number;
+  notes: string[];
+  unreachedPct: number;
+  operations: (Omit<LineCam['operations'][number], 'operation'> & {
+    operation?: string | null;
+  })[];
+}
+
+function camRun(cam: RouteCamTime, sec: number): ReferenceCalcRun {
+  return {
+    sec,
+    value: sec,
+    outputs: {},
+    trace: [
+      {
+        fieldName: 'Cycle Time',
+        displayLabel: 'CAM time on the machine',
+        kind: 'calculated',
+        value: r2(sec),
+        unit: 's',
+        source: `CAM programs ${cam.programs.join(', ')} timed on ${cam.machineName ?? 'this machine'}: mill ${r2(cam.millMin)} min, drill ${r2(cam.drillMin)} min, tap ${r2(cam.tapMin)} min`,
+      },
+    ],
+    missing: [],
+    calculatorId: null,
+    calculatorVersion: null,
+    lookups: {},
+  };
+}
+
+function camOnLine(cam: RouteCamTime): LineCam {
+  return {
+    source: cam.source,
+    programs: cam.programs,
+    machineName: cam.machineName,
+    operations: cam.operations.map((o) => ({
+      name: o.name,
+      program: o.program,
+      timeSec: o.timeSec,
+      holes: o.holes,
+      ...(o.split ? { split: o.split } : {}),
+      ...(o.operation ? { operation: o.operation } : {}),
+      ...(o.faceIds?.length ? { faceIds: o.faceIds } : {}),
+      place: o.place,
+      ...(o.setup ? { setup: o.setup } : {}),
+    })),
+    calculatorMin: null,
+    unreachedPct: cam.unreachedPct,
+  };
+}
 type Row = Readonly<Record<string, unknown>>;
 
 export interface LaminateLevel {
@@ -106,7 +184,16 @@ export interface LaminateLevel {
   faceIds: readonly number[];
 }
 
+export const COMPOSITES_EXTRACTION_VERSION = 'composites-2';
+
+export interface StackMachining {
+  heightMm: number;
+  stockVolumeMm3: number;
+  removedVolumeMm3: number;
+}
+
 export interface CompositePart {
+  machining?: StackMachining | null;
   toolAreaMm2: number;
   bagAreaMm2: number;
   levels: readonly LaminateLevel[];
@@ -145,6 +232,7 @@ export interface CompositesRouteInput {
   machinesByClass: Readonly<Record<string, readonly SandMachine[]>>;
   scenario: CompositesScenario;
   costContext: CostContext;
+  camTimeOn?: ((machineId: string) => RouteCamTime | null) | undefined;
 }
 
 export interface CompositePly {
@@ -843,6 +931,99 @@ export function buildCompositesRoutes(input: CompositesRouteInput): {
           ),
     ['The bench takes the tool'],
   );
+  const trimming = (() => {
+    if (part.machining || !(part.trimLengthMm > 0)) return null;
+    const { sec, feedMmPerMin } = trimSeconds(part.trimLengthMm);
+    const run: ReferenceCalcRun = {
+      sec,
+      value: sec,
+      outputs: {},
+      trace: [
+        {
+          fieldName: 'Trim Length',
+          displayLabel: 'Trim length',
+          kind: 'input',
+          value: r2(part.trimLengthMm),
+          unit: 'mm',
+          source: 'the laminate outline measured from the CAD',
+          evidence: 'trim_length',
+          ref: { kind: 'cad', evidence: 'trim_length' },
+        },
+        {
+          fieldName: 'Feed Rate',
+          displayLabel: 'Router feed',
+          kind: 'calculated',
+          value: r2(feedMmPerMin),
+          unit: 'mm/min',
+          formula: 'vc x 1000 / (pi x D) x flutes x fz',
+          source: TRIM_CUTTER.source,
+        },
+        {
+          fieldName: 'Cycle Time',
+          displayLabel: 'Trim time',
+          kind: 'calculated',
+          value: r2(sec),
+          unit: 's',
+          formula: 'Trim Length / Feed Rate x 60',
+        },
+      ],
+      missing: [],
+      calculatorId: null,
+      calculatorVersion: null,
+      lookups: {},
+    };
+    const costed = step(
+      COMPOSITE_TRIMMING,
+      COMPOSITES_CLASS.router,
+      () => ({ ok: true, sec, run, energyCostUsd: 0, notes: [] }),
+      [
+        `A ${TRIM_CUTTER.diameterMm} mm router cuts the ${r2(part.trimLengthMm)} mm outline`,
+      ],
+    );
+    return { ...costed.line, actsOnWholePart: true };
+  })();
+  const machining = (() => {
+    const m = part.machining;
+    if (!m || !(m.removedVolumeMm3 > 0)) return null;
+    const costed = step(
+      COMPOSITE_MACHINING,
+      COMPOSITES_CLASS.router,
+      (router) => {
+        const cam = input.camTimeOn?.(router.id) ?? null;
+        if (!cam)
+          return fail(
+            'its CAM programs are not generated yet: they are generated by themselves once the analysis is done',
+          );
+        const sec = (cam.millMin + cam.drillMin + cam.tapMin) * 60;
+        return {
+          ok: true,
+          sec,
+          run: camRun(cam, sec),
+          energyCostUsd: 0,
+          notes: cam.notes,
+        };
+      },
+      [
+        `CAM cuts the part from the ${r2(m.heightMm)} mm flat stack: ${r2(m.removedVolumeMm3 / 1000)} cm³ removed, cut code 60.0 cutting data`,
+      ],
+    );
+    const cam = costed.machine ? (input.camTimeOn?.(costed.machine.id) ?? null) : null;
+    if (cam) return { ...costed.line, camTime: camOnLine(cam), actsOnWholePart: true };
+    const host = Object.entries(input.machinesByClass)
+      .flatMap(([machineClass, ms]) =>
+        machineClass === COMPOSITES_CLASS.router ? ms : [],
+      )
+      .flatMap((r) =>
+        r.machineRatePerHr == null ? [] : [{ r, rate: r.machineRatePerHr }],
+      )
+      .sort((a, b) => a.rate - b.rate)
+      .at(0)?.r;
+    return {
+      ...costed.line,
+      actsOnWholePart: true,
+      ...(host ? { mhrId: host.id, machineName: host.name } : {}),
+    };
+  })();
 
   const routes: CompositesRoute[] = [];
   const gaps: CompositesRouteGap[] = [];
@@ -1100,6 +1281,8 @@ export function buildCompositesRoutes(input: CompositesRouteInput): {
       { ...bag.line, actsOnWholePart: true },
       { ...cure.line, actsOnWholePart: true },
       { ...bench.line, actsOnWholePart: true },
+      ...(trimming ? [trimming] : []),
+      ...(machining ? [machining] : []),
     ];
     const complete = !lines.some(isGap);
     const materialCost = plyCost + coreCost;
