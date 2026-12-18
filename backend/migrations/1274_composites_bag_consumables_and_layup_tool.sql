@@ -1,5 +1,5 @@
 -- ============================================================================
--- Migration 1274: the vacuum bag consumables and the layup tool of a composite part, priced
+-- Migration 1274: the vacuum bag consumables, the autoclave energy and the layup tool of a composite part, priced
 -- ============================================================================
 -- The Final Vacuum Bag step timed applying peel ply, release film, breather and bag film over the tool area and sealant tape round the
 -- bag perimeter (memory/Composites calculator Composites - Vacuum bag), and charged none of the materials. memory/ holds no price for
@@ -14,6 +14,11 @@
 --             5000-20000+ for hard-anodised aluminium (Composites UK Mould Tooling guide 2023, s7.4 and Table 7.1)
 --   Steel     1000 USD/ft3 (800-1200), 100000+ parts, 25 mm         Invar 36   7500 USD/ft3 (5000-10000), 20000+ parts, 12 mm
 -- No source gives a cost per m2 of finished tool or a life in autoclave cycles; the guide's lives are parts, from experience.
+--
+-- The autoclave energy per cycle (tblAutoclaveCycleEnergy): Ogugua et al., Composites Part A 166 (2023) 107365, a 4.5 m3 Scholz
+-- autoclave: 17.6 kWh measured at 120 C, 53 kWh at 180 C and 67 kWh at 320 C by its model, heating and fan, no nitrogen; energy rises
+-- about linearly with vessel volume. A load uses the energy at its hold temperature x its vessel's volume / 4.5 m3 (the user's choice,
+-- 2026-12-18, over the rated power for the whole cycle, which is about ten times the measured use).
 -- Idempotent: added only while the table is not staged. Listed in REFERENCE_DATA.json.
 -- ============================================================================
 
@@ -29,4 +34,11 @@ SELECT 'lookup_table', 'USA', '2026-Composites', 'tblLayupToolMaterials', '3', N
        'Layup tool materials: price per volume, plate and life in parts, each with its source (migration 1274)', '{"rows": [{"Material": "Aluminium", "Default": true, "PricePerFt3Usd": "300-1000", "PricePerM3Usd": 22955, "PlateThicknessMm": 25, "LifeCycles": 5000, "Source": "price: midpoint of 300-1000 USD/ft3 (CFOAM, Comparative Analysis of Materials for Aerospace Tooling, Aug 2025, https://cfoam.com/wp-content/uploads/2025/08/Aerospace_Tooling_Comparison_Whitepaper_CFOAM.pdf); life: 5000 parts, the low end of 5000-20000+ for hard-anodised aluminium tools (Composites UK, Mould Tooling for Fibre Reinforced Polymer Composites, 2023, s7.4 p52 and Table 7.1 p46, https://compositesuk.co.uk/wp-content/uploads/GPG/Mould-Tooling-for-Fibre-Reinforced-Polymer-Composites.pdf); plate 25 mm, the user''s choice 2026-12-18"}, {"Material": "Steel", "Default": false, "PricePerFt3Usd": "800-1200", "PricePerM3Usd": 35315, "PlateThicknessMm": 25, "LifeCycles": 100000, "Source": "price: midpoint of 800-1200 USD/ft3 (CFOAM 2025); life: 100000+ parts for P20 or mild steel (Composites UK 2023, Table 7.1 p46); plate 25 mm as the aluminium tool"}, {"Material": "Invar", "Default": false, "PricePerFt3Usd": "5000-10000", "PricePerM3Usd": 264860, "PlateThicknessMm": 12, "LifeCycles": 20000, "Source": "price: midpoint of 5000-10000 USD/ft3 for Invar 36 (CFOAM 2025); life: 20000+ parts (Composites UK 2023, Table 7.1 p46); plate 12 mm"}]}'::jsonb
 WHERE NOT EXISTS (
   SELECT 1 FROM machining_reference_data WHERE source_version = '2026-Composites' AND key = 'tblLayupToolMaterials'
+);
+
+INSERT INTO machining_reference_data (category, source_region, source_version, key, value, unit_type, notes, raw)
+SELECT 'lookup_table', 'USA', '2026-Composites', 'tblAutoclaveCycleEnergy', '3', NULL,
+       'Autoclave energy per cure cycle by hold temperature, measured and modelled on a 4.5 m3 vessel (migration 1274)', '{"rows": [{"HoldTemperatureC": 120, "EnergyKwh": 17.6, "VesselM3": 4.5, "Basis": "measured: 120 C, 2 C/min ramp, 90 min dwell, nitrogen; heating and fan", "Source": "Ogugua et al., Composites Part A 166 (2023) 107365, TU Delft, Scholz LF7M03 autoclave (inner 1.25 m x 3 m, 4.5 m3); energy rises about linearly with vessel volume; nitrogen not included. https://repository.tudelft.nl/record/uuid:354975ba-8c87-405a-a61a-5cb31d3b2399"}, {"HoldTemperatureC": 180, "EnergyKwh": 53, "VesselM3": 4.5, "Basis": "simulated by the paper''s model (1% from its measurement): 180 C M21 cycle; heating and fan", "Source": "Ogugua et al., Composites Part A 166 (2023) 107365, TU Delft, Scholz LF7M03 autoclave (inner 1.25 m x 3 m, 4.5 m3); energy rises about linearly with vessel volume; nitrogen not included. https://repository.tudelft.nl/record/uuid:354975ba-8c87-405a-a61a-5cb31d3b2399"}, {"HoldTemperatureC": 320, "EnergyKwh": 67, "VesselM3": 4.5, "Basis": "simulated: 320 C PAEK cycle; heating and fan", "Source": "Ogugua et al., Composites Part A 166 (2023) 107365, TU Delft, Scholz LF7M03 autoclave (inner 1.25 m x 3 m, 4.5 m3); energy rises about linearly with vessel volume; nitrogen not included. https://repository.tudelft.nl/record/uuid:354975ba-8c87-405a-a61a-5cb31d3b2399"}]}'::jsonb
+WHERE NOT EXISTS (
+  SELECT 1 FROM machining_reference_data WHERE source_version = '2026-Composites' AND key = 'tblAutoclaveCycleEnergy'
 );

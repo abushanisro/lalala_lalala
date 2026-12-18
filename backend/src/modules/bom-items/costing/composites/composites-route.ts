@@ -166,6 +166,37 @@ export function bagConsumablesUsd(
   };
 }
 
+export function autoclaveCycleKwh(
+  rows: readonly Readonly<Record<string, unknown>>[],
+  holdC: number,
+  vesselM3: number,
+): { kwh: number; basis: string } | null {
+  const points = rows
+    .map((r) => ({
+      t: Number(r.HoldTemperatureC),
+      kwh: Number(r.EnergyKwh),
+      m3: Number(r.VesselM3),
+    }))
+    .filter((p) => p.t > 0 && p.kwh > 0 && p.m3 > 0)
+    .sort((a, b) => a.t - b.t);
+  const first = points.at(0);
+  const last = points.at(-1);
+  if (!first || !last || !(vesselM3 > 0)) return null;
+  const upper = points.find((p) => p.t >= holdC) ?? last;
+  const lower = [...points].reverse().find((p) => p.t <= holdC) ?? first;
+  const at =
+    upper.t === lower.t
+      ? upper.kwh / upper.m3
+      : lower.kwh / lower.m3 +
+        ((holdC - lower.t) / (upper.t - lower.t)) *
+          (upper.kwh / upper.m3 - lower.kwh / lower.m3);
+  const kwh = at * vesselM3;
+  return {
+    kwh,
+    basis: `${r2(at * first.m3)} kWh per ${first.m3} m³ cycle at ${holdC} °C (tblAutoclaveCycleEnergy, measured and modelled, Ogugua et al. 2023) x ${r2(vesselM3)} m³ vessel = ${r2(kwh)} kWh per load`,
+  };
+}
+
 export const LAYUP_TOOL = 'Layup Tool (amortized)';
 
 export interface LayupToolMaterial {
@@ -353,6 +384,7 @@ export interface CompositesRouteInput {
   costContext: CostContext;
   camTimeOn?: ((machineId: string) => RouteCamTime | null) | undefined;
   energy?: { usdPerKwh: number; source: string } | null;
+  autoclaveEnergy?: readonly Readonly<Record<string, unknown>>[];
   consumables?: BagConsumablePrices | null;
   layupTool?: { tool: LayupToolMaterial; lifetimeParts: number | null } | null;
 }
@@ -1146,22 +1178,32 @@ function routesOfMaterial(
         {},
       );
       if (!outcome.ok) return outcome;
-      const kwh = m.powerKw != null ? (m.powerKw * outcome.sec) / 3600 : null;
-      const energy = input.energy;
       const loaded = { ...outcome, loadParts: n };
-      if (kwh != null && energy)
+      const diameter = machineValue(m, 'useable_diameter_mm');
+      const length = machineValue(m, 'useable_length_mm');
+      const hold = material.columns.cure_hold_temperature;
+      const cycle =
+        diameter != null && length != null && hold != null
+          ? autoclaveCycleKwh(
+              input.autoclaveEnergy ?? [],
+              hold,
+              (Math.PI * (diameter / 2) ** 2 * length) / 1e9,
+            )
+          : null;
+      const energy = input.energy;
+      if (cycle && energy)
         return {
           ...loaded,
-          energyCostUsd: kwh * energy.usdPerKwh,
-          energyBasis: `${r2(m.powerKw ?? 0)} kW rated x ${r2(outcome.sec / 60)} min per part = ${r2(kwh)} kWh at ${energy.usdPerKwh} USD/kWh (${energy.source})`,
+          energyCostUsd: (cycle.kwh / n) * energy.usdPerKwh,
+          energyBasis: `${cycle.basis} / ${r2(n)} parts at ${energy.usdPerKwh} USD/kWh (${energy.source})`,
         };
       return {
         ...loaded,
         notes: [
           ...outcome.notes,
-          kwh == null
-            ? `${m.name} states no machine power (machine_power_kw): its energy is not charged.`
-            : 'The location has no electricity price: the autoclave energy is not charged.',
+          !cycle
+            ? `The autoclave energy is not charged: ${m.name}'s usable size, the cure hold temperature or tblAutoclaveCycleEnergy (migration 1274) is missing.`
+            : 'The autoclave energy is not charged: the location has no electricity price.',
         ],
       };
     },

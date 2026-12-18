@@ -491,6 +491,7 @@ export class CompositesCostService {
       energy: energy ? { usdPerKwh: energy.usdPerKwh, source: energy.source } : null,
       consumables: consumables.prices,
       layupTool: tool ? { tool, lifetimeParts } : null,
+      autoclaveEnergy: reference.table('tblAutoclaveCycleEnergy'),
       scenario: {
         batchSize: req.batchSize,
         route: chosen,

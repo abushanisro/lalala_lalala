@@ -27,6 +27,7 @@ import {
   MAX_PLIES,
   buildCompositesRoutes,
   chooseCompositesRoute,
+  autoclaveCycleKwh,
   bagConsumablePrices,
   bagConsumablesUsd,
   layupToolMaterialOf,
@@ -740,6 +741,19 @@ describe('the bag consumables and the autoclave energy', () => {
   ];
   const toUsd = (v: number, c: string) =>
     c === 'USD' ? v : c === 'INR' ? v / 92.3 : null;
+  const cycleEnergy = [
+    { HoldTemperatureC: 120, EnergyKwh: 17.6, VesselM3: 4.5 },
+    { HoldTemperatureC: 180, EnergyKwh: 53, VesselM3: 4.5 },
+    { HoldTemperatureC: 320, EnergyKwh: 67, VesselM3: 4.5 },
+  ];
+
+  it('a cycle uses the measured energy at its hold temperature, in proportion to the vessel volume', () => {
+    expect(autoclaveCycleKwh(cycleEnergy, 180, 4.5)?.kwh).toBeCloseTo(53, 6);
+    expect(autoclaveCycleKwh(cycleEnergy, 150, 4.5)?.kwh).toBeCloseTo((17.6 + 53) / 2, 6);
+    expect(autoclaveCycleKwh(cycleEnergy, 180, 1)?.kwh).toBeCloseTo(53 / 4.5, 6);
+    expect(autoclaveCycleKwh(cycleEnergy, 400, 4.5)?.kwh).toBeCloseTo(67, 6);
+    expect(autoclaveCycleKwh([], 180, 4.5)).toBeNull();
+  });
 
   it("an India part uses India's listings in rupees, another location the USA's", () => {
     const india = bagConsumablePrices(rows, 'India', toUsd).prices;
@@ -763,11 +777,12 @@ describe('the bag consumables and the autoclave energy', () => {
     expect(usd).toBeCloseTo(2 * (8.86 + 6.2 + 5.16 + 3.07) + 3 * 0.93, 6);
   });
 
-  it('the bag step charges them on its own tool area and bag perimeter, and the cure its energy at the rated power', () => {
+  it('the bag step charges them on its own tool area and bag perimeter, and the cure its measured energy per load', () => {
     const prices = bagConsumablePrices(rows, 'USA', toUsd).prices;
     const r = routeOf('hand_layup', {
       consumables: prices,
       energy: { usdPerKwh: 0.15, source: 'test tariff' },
+      autoclaveEnergy: cycleEnergy,
     });
     const bag = r.lines.find((l) => l.process === 'Final Vacuum Bag');
     const toolArea = bag?.calculationTrace?.find(
@@ -780,7 +795,7 @@ describe('the bag consumables and the autoclave energy', () => {
     expect(bag?.otherCostPerPartUsd).toBeGreaterThan(0);
     const cure = r.lines.find((l) => l.process === 'Autoclave Cure');
     expect(cure?.otherCostPerPartUsd).toBeGreaterThan(0);
-    expect(cure?.otherCostDetail).toContain('kW rated');
+    expect(cure?.otherCostDetail).toContain('kWh per load');
     expect(Number(perimeter)).toBeGreaterThan(0);
   });
 });
